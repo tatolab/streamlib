@@ -421,15 +421,17 @@ impl ControlOperationDispatcher {
             ) => subscribe_to_project_log_records(project_directories, request_origin)
                 .map(ControlOperationAnswer::SubscribeProjectLogRecords),
             ControlOperationCall::SubscribeGraphChanges(SubscribeGraphChangesRequest {
-                projects: streams,
+                projects: loaded_projects,
             }) => self
-                .subscribe_to_comp_graph_changes(streams, request_origin)
+                .subscribe_to_comp_graph_changes(loaded_projects, request_origin)
                 .await
                 .map(ControlOperationAnswer::SubscribeGraphChanges),
             ControlOperationCall::SubscribeInputValueChanges(
-                SubscribeInputValueChangesRequest { projects: streams },
+                SubscribeInputValueChangesRequest {
+                    projects: loaded_projects,
+                },
             ) => self
-                .subscribe_to_input_value_changes(streams, request_origin)
+                .subscribe_to_input_value_changes(loaded_projects, request_origin)
                 .await
                 .map(ControlOperationAnswer::SubscribeInputValueChanges),
             ControlOperationCall::SubscribeProjectActionChanges(
@@ -458,9 +460,12 @@ impl ControlOperationDispatcher {
                 .list_open_projects()
                 .await
                 .map(ControlOperationAnswer::ListOpenProjects),
-            ControlOperationCall::Graph(GraphRequest { comp: stream }) => {
-                self.graph(stream).await.map(ControlOperationAnswer::Graph)
-            }
+            ControlOperationCall::Graph(GraphRequest {
+                comp: loaded_project,
+            }) => self
+                .graph(loaded_project)
+                .await
+                .map(ControlOperationAnswer::Graph),
             ControlOperationCall::Transact(request) => {
                 self.answer_transact(request, request_origin).await
             }
@@ -771,10 +776,10 @@ impl ControlOperationDispatcher {
     pub(crate) fn the_comp_a_call_names(
         &self,
         method_name: &str,
-        stream: &str,
+        loaded_project: &str,
     ) -> Result<Arc<dyn streamlib::sdk::runtime::RuntimeOperations>, ControlOperationRefusal> {
         self.operations_on_the_loaded_projects
-            .runtime_operations_of_the_project_a_call_names(stream)
+            .runtime_operations_of_the_project_a_call_names(loaded_project)
             .map_err(|refusal| ControlOperationRefusal::of_an_engine_error(method_name, &refusal))
     }
 

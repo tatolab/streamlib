@@ -18,7 +18,7 @@ pub(super) const DOCUMENTS_FIRST: &str =
 /// node each `as` names, the `as` of each node added, and why a `connect` inserted each node it
 /// added on its link.
 pub(super) struct WhatTheTransactionHasStaged<'transaction> {
-    pub(super) streams: BTreeMap<String, ProjectATransactionEdits>,
+    pub(super) projects: BTreeMap<String, ProjectATransactionEdits>,
     pub(super) staged_graph_of_each_comp_not_running: BTreeMap<Uuid, CompGraphDocument>,
     pub(super) comps_taking_their_edits_through_their_staged_graph: BTreeSet<String>,
     /// The comps, of an open project running them, whose own level takes each later edit of the
@@ -90,7 +90,7 @@ impl CompGraphTransactionExecutor<'_> {
                 CompGraphAction::SetNodeInputValue { level, node, .. } => (level, node),
                 _ => continue,
             };
-            let Some(stream) = staged.streams.get(project_id) else {
+            let Some(project) = staged.projects.get(project_id) else {
                 continue;
             };
             let named = (project_id.clone(), level.clone(), node.clone());
@@ -112,7 +112,7 @@ impl CompGraphTransactionExecutor<'_> {
                     let value = value.as_ref().filter(|value| !value.is_null());
                     vec![
                         the_value_set_checked(
-                            stream.project_runtime_operations.as_ref(),
+                            project.project_runtime_operations.as_ref(),
                             &set_on,
                             input,
                             member.as_deref(),
@@ -145,7 +145,7 @@ impl CompGraphTransactionExecutor<'_> {
         self.the_level_a_request_reaches(
             project_id,
             level,
-            &staged.streams,
+            &staged.projects,
             &staged.staged_graph_of_each_comp_not_running,
             staged.project_repository,
         )

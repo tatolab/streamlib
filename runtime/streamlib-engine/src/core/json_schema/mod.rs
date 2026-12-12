@@ -126,7 +126,7 @@ pub struct MachineWideRegistryResponse {
     /// The node types compiled into this runtime, which any project can add.
     pub nodes: Vec<NodeDescriptorOutput>,
     /// Each loaded project's types described in its own interpreter.
-    pub streams: Vec<NodeTypesDescribedInOneProjectOutput>,
+    pub projects: Vec<NodeTypesDescribedInOneProjectOutput>,
 }
 
 /// The node types one loaded project's own interpreter described.
@@ -134,7 +134,7 @@ pub struct MachineWideRegistryResponse {
 #[serde(deny_unknown_fields)]
 pub struct NodeTypesDescribedInOneProjectOutput {
     /// The stream's id.
-    pub stream: String,
+    pub project: String,
     /// The types described in its interpreter that a graph or a live add
     /// named, which only this project adds.
     pub nodes: Vec<NodeDescriptorOutput>,

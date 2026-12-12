@@ -52,13 +52,13 @@ impl ProjectATransactionEdits {
 
 /// The batch of graph edits open on the comp `project_id` of `comps`, to apply a graph edit
 /// through.
-pub(super) fn the_open_batch_of<'streams>(
-    streams: &'streams BTreeMap<String, ProjectATransactionEdits>,
+pub(super) fn the_open_batch_of<'loaded_projects>(
+    loaded_projects: &'loaded_projects BTreeMap<String, ProjectATransactionEdits>,
     project_id: &str,
-) -> Result<&'streams dyn GraphEditBatch, String> {
-    match streams
+) -> Result<&'loaded_projects dyn GraphEditBatch, String> {
+    match loaded_projects
         .get(project_id)
-        .map(|stream| &stream.graph_edit_batch)
+        .map(|loaded_project| &loaded_project.graph_edit_batch)
     {
         Some(GraphEditBatchState::Open(graph_edit_batch)) => Ok(graph_edit_batch.as_ref()),
         Some(_) => Err(format!(
@@ -110,7 +110,7 @@ impl CompGraphTransactionExecutor<'_> {
         let project_id_of_each_comp_asset = self.the_project_id_of_each_loaded_comp_asset(project);
         let staged_graph_of_each_comp_asset =
             the_comp_documents_with_the_reversal_applied(&project_repository, &reversal)?;
-        let mut streams: BTreeMap<String, ProjectATransactionEdits> = BTreeMap::new();
+        let mut loaded_projects: BTreeMap<String, ProjectATransactionEdits> = BTreeMap::new();
         let mut applied_live: Vec<(String, OneOperationAppliedLive)> = Vec::new();
         let mut comps_taking_their_edits_through_their_staged_graph: BTreeSet<String> =
             BTreeSet::new();
@@ -129,11 +129,12 @@ impl CompGraphTransactionExecutor<'_> {
             .operations
             .iter()
             .filter_map(|operation| match operation {
-                ProjectOperation::CompGraph(GraphOperationOnAComp { comp: stream, .. }) => {
-                    project_id_of_each_comp_asset
-                        .get(stream)
-                        .map(|project_id| (project_id, *stream))
-                }
+                ProjectOperation::CompGraph(GraphOperationOnAComp {
+                    comp: loaded_project,
+                    ..
+                }) => project_id_of_each_comp_asset
+                    .get(loaded_project)
+                    .map(|project_id| (project_id, *loaded_project)),
                 _ => None,
             })
             .collect();
@@ -188,7 +189,7 @@ impl CompGraphTransactionExecutor<'_> {
                         )
                         .map_err(|refused| refused.refusal)?,
                 };
-                streams.insert(
+                loaded_projects.insert(
                     project_id.clone(),
                     ProjectATransactionEdits::new(
                         placement.project_runtime_operations,
@@ -206,7 +207,7 @@ impl CompGraphTransactionExecutor<'_> {
                 Some(staged_graph) => staged_graph.clone(),
                 None => project_repository.comp_graph_document(comp_asset)?,
             };
-            streams.insert(
+            loaded_projects.insert(
                 project_id.clone(),
                 ProjectATransactionEdits::new(
                     project_runtime_operations,
@@ -221,13 +222,13 @@ impl CompGraphTransactionExecutor<'_> {
         }
         for operation in &reversal.operations {
             let ProjectOperation::CompGraph(GraphOperationOnAComp {
-                comp: stream,
+                comp: loaded_project,
                 graph_operation,
             }) = operation
             else {
                 continue;
             };
-            let Some(project_id) = project_id_of_each_comp_asset.get(stream) else {
+            let Some(project_id) = project_id_of_each_comp_asset.get(loaded_project) else {
                 continue;
             };
             if graph_operation.reaches_a_running_project_only_through_its_staged_graph()
@@ -237,7 +238,7 @@ impl CompGraphTransactionExecutor<'_> {
                 continue;
             }
             let applied_to_the_running_project = || {
-                let graph_edit_batch = the_open_batch_of(&streams, project_id)?;
+                let graph_edit_batch = the_open_batch_of(&loaded_projects, project_id)?;
                 self.async_runtime
                     .block_on(
                         graph_edit_batch.apply_a_comp_graph_operation_live(graph_operation.clone()),
@@ -254,15 +255,15 @@ impl CompGraphTransactionExecutor<'_> {
             match applied {
                 Ok(applied) => applied_live.push(applied),
                 Err(refusal) => {
-                    take_back_the_graph_edits_of_each_comp(&mut streams);
-                    self.reverse_what_was_applied_live(&streams, applied_live);
+                    take_back_the_graph_edits_of_each_comp(&mut loaded_projects);
+                    self.reverse_what_was_applied_live(&loaded_projects, applied_live);
                     return Err(refusal);
                 }
             }
         }
         let mut placements_reconciled = PlacementsReconciledInTheirBatches::default();
         if let Err(refused) = self.reconcile_each_placement_in_its_batch(
-            &streams,
+            &loaded_projects,
             &project_ids_named,
             &comps_taking_their_edits_through_their_staged_graph,
             StagedGraphsAPlacementReads {
@@ -272,17 +273,17 @@ impl CompGraphTransactionExecutor<'_> {
             &project_repository,
             &mut placements_reconciled,
         ) {
-            take_back_the_graph_edits_of_each_comp(&mut streams);
+            take_back_the_graph_edits_of_each_comp(&mut loaded_projects);
             self.put_back_what_the_refused_transaction_ran(
-                &streams,
+                &loaded_projects,
                 applied_live,
                 placements_reconciled,
             );
             return Err(refused.refusal);
         }
-        if let Err(refusal) = close_the_graph_edits_of_each_comp(&mut streams) {
+        if let Err(refusal) = close_the_graph_edits_of_each_comp(&mut loaded_projects) {
             self.put_back_what_the_refused_transaction_ran(
-                &streams,
+                &loaded_projects,
                 applied_live,
                 placements_reconciled,
             );
@@ -333,7 +334,7 @@ impl CompGraphTransactionExecutor<'_> {
             }
             Err(refusal) => {
                 self.put_back_what_the_refused_transaction_ran(
-                    &streams,
+                    &loaded_projects,
                     applied_live,
                     placements_reconciled,
                 );
@@ -356,7 +357,7 @@ impl CompGraphTransactionExecutor<'_> {
             HashMap::new();
         for operation in operations {
             let ProjectOperation::CompGraph(GraphOperationOnAComp {
-                comp: stream,
+                comp: loaded_project,
                 graph_operation:
                     CompGraphOperation::SetNodeInputValue {
                         node,
@@ -369,13 +370,13 @@ impl CompGraphTransactionExecutor<'_> {
             else {
                 continue;
             };
-            let Some(project_id) = project_id_of_each_comp_asset.get(stream) else {
+            let Some(project_id) = project_id_of_each_comp_asset.get(loaded_project) else {
                 continue;
             };
-            let held = match node_as_the_operations_leave_it.remove(&(*stream, *node)) {
+            let held = match node_as_the_operations_leave_it.remove(&(*loaded_project, *node)) {
                 Some(held) => Some(held),
                 None => project_repository
-                    .comp_graph_document(*stream)
+                    .comp_graph_document(*loaded_project)
                     .ok()
                     .and_then(|document| document.node(*node).ok()),
             };
@@ -415,7 +416,7 @@ impl CompGraphTransactionExecutor<'_> {
                 None,
             )?;
             set_on.input_values = input_values_after_the_set;
-            node_as_the_operations_leave_it.insert((*stream, *node), set_on);
+            node_as_the_operations_leave_it.insert((*loaded_project, *node), set_on);
         }
         Ok(())
     }
@@ -430,38 +431,40 @@ impl CompGraphTransactionExecutor<'_> {
     /// half reversed and a stream's one writer is never waited for while its batch is open.
     pub(super) fn reverse_what_was_applied_live(
         &self,
-        streams: &BTreeMap<String, ProjectATransactionEdits>,
+        loaded_projects: &BTreeMap<String, ProjectATransactionEdits>,
         applied_live: Vec<(String, OneOperationAppliedLive)>,
     ) {
         let applied_live: Vec<(String, OneOperationAppliedLive)> = applied_live
             .into_iter()
             .filter(|(project_id, applied)| {
-                streams.get(project_id).is_some_and(|stream| {
-                    !matches!(
-                        stream.graph_edit_batch,
-                        GraphEditBatchState::TakenBack(HowFarARefusedBatchWasTakenBack::Whole)
-                    ) || sets_a_value_a_take_back_leaves(&applied.operation)
-                })
+                loaded_projects
+                    .get(project_id)
+                    .is_some_and(|loaded_project| {
+                        !matches!(
+                            loaded_project.graph_edit_batch,
+                            GraphEditBatchState::TakenBack(HowFarARefusedBatchWasTakenBack::Whole)
+                        ) || sets_a_value_a_take_back_leaves(&applied.operation)
+                    })
             })
             .collect();
         let projects_to_reverse_in_a_batch_of_their_own: BTreeSet<String> = applied_live
             .iter()
             .map(|(project_id, _)| project_id)
-            .filter(|project_id| the_open_batch_of(streams, project_id).is_err())
+            .filter(|project_id| the_open_batch_of(loaded_projects, project_id).is_err())
             .cloned()
             .collect();
         let mut batch_reversing_each_project: BTreeMap<String, Box<dyn GraphEditBatch>> =
             BTreeMap::new();
         for project_id in projects_to_reverse_in_a_batch_of_their_own {
-            let Some(stream) = streams.get(&project_id) else {
+            let Some(loaded_project) = loaded_projects.get(&project_id) else {
                 continue;
             };
-            match Arc::clone(&stream.project_runtime_operations).open_a_graph_edit_batch() {
+            match Arc::clone(&loaded_project.project_runtime_operations).open_a_graph_edit_batch() {
                 Ok(batch) => {
                     batch_reversing_each_project.insert(project_id, batch);
                 }
                 Err(not_opened) => tracing::error!(
-                    stream = %project_id,
+                    loaded_project = %project_id,
                     %not_opened,
                     "no batch of graph edits was opened to reverse a refused graph \
                      transaction; each part of it is reversed on its own"
@@ -469,17 +472,19 @@ impl CompGraphTransactionExecutor<'_> {
             }
         }
         for (project_id, applied) in applied_live.into_iter().rev() {
-            let Some(stream) = streams.get(&project_id) else {
+            let Some(loaded_project) = loaded_projects.get(&project_id) else {
                 continue;
             };
-            let batch = the_open_batch_of(streams, &project_id).ok().or_else(|| {
-                batch_reversing_each_project
-                    .get(&project_id)
-                    .map(|batch| batch.as_ref())
-            });
+            let batch = the_open_batch_of(loaded_projects, &project_id)
+                .ok()
+                .or_else(|| {
+                    batch_reversing_each_project
+                        .get(&project_id)
+                        .map(|batch| batch.as_ref())
+                });
             self.reverse_one_operation_applied_live(
                 &project_id,
-                stream.project_runtime_operations.as_ref(),
+                loaded_project.project_runtime_operations.as_ref(),
                 batch,
                 &applied,
             );
@@ -487,7 +492,7 @@ impl CompGraphTransactionExecutor<'_> {
         for (project_id, batch) in batch_reversing_each_project {
             if let Err(refused) = batch.close() {
                 tracing::error!(
-                    stream = %project_id,
+                    loaded_project = %project_id,
                     refusal = %refused.refusal,
                     "could not reverse a refused graph transaction on its running comp"
                 );
@@ -516,7 +521,7 @@ impl CompGraphTransactionExecutor<'_> {
         };
         if let Err(not_reversed) = reversed {
             tracing::error!(
-                stream = %project_id,
+                loaded_project = %project_id,
                 %not_reversed,
                 "could not reverse part of a refused graph transaction on its running comp"
             );
@@ -527,7 +532,7 @@ impl CompGraphTransactionExecutor<'_> {
                 project_runtime_operations.set_input_values_live(std::slice::from_ref(live_value))
         {
             tracing::error!(
-                stream = %project_id,
+                loaded_project = %project_id,
                 node = %live_value.node,
                 input = live_value.input,
                 ?not_set_live_again,
@@ -550,11 +555,11 @@ fn sets_a_value_a_take_back_leaves(operation: &CompGraphOperation) -> bool {
 
 /// Take back the batch of graph edits open on each of `comps`, which compiles none of them.
 pub(super) fn take_back_the_graph_edits_of_each_comp(
-    streams: &mut BTreeMap<String, ProjectATransactionEdits>,
+    loaded_projects: &mut BTreeMap<String, ProjectATransactionEdits>,
 ) {
-    for stream in streams.values_mut() {
-        if let GraphEditBatchState::Open(_) = stream.graph_edit_batch {
-            stream.graph_edit_batch =
+    for loaded_project in loaded_projects.values_mut() {
+        if let GraphEditBatchState::Open(_) = loaded_project.graph_edit_batch {
+            loaded_project.graph_edit_batch =
                 GraphEditBatchState::TakenBack(HowFarARefusedBatchWasTakenBack::Whole);
         }
     }
@@ -564,17 +569,18 @@ pub(super) fn take_back_the_graph_edits_of_each_comp(
 /// running comp judges the graph its batch leaves and compiles it in one commit, or takes the
 /// batch back, and the transaction is refused as the first running project refuses.
 pub(super) fn close_the_graph_edits_of_each_comp(
-    streams: &mut BTreeMap<String, ProjectATransactionEdits>,
+    loaded_projects: &mut BTreeMap<String, ProjectATransactionEdits>,
 ) -> Result<(), GraphRequestRefusal> {
     let mut first_refusal = None;
-    for stream in streams.values_mut() {
-        let GraphEditBatchState::Open(graph_edit_batch) =
-            std::mem::replace(&mut stream.graph_edit_batch, GraphEditBatchState::Closed)
-        else {
+    for loaded_project in loaded_projects.values_mut() {
+        let GraphEditBatchState::Open(graph_edit_batch) = std::mem::replace(
+            &mut loaded_project.graph_edit_batch,
+            GraphEditBatchState::Closed,
+        ) else {
             continue;
         };
         if let Err(refused) = graph_edit_batch.close() {
-            stream.graph_edit_batch = GraphEditBatchState::TakenBack(refused.taken_back);
+            loaded_project.graph_edit_batch = GraphEditBatchState::TakenBack(refused.taken_back);
             first_refusal.get_or_insert(refused.refusal);
         }
     }
@@ -594,25 +600,28 @@ fn the_comp_documents_with_the_reversal_applied(
     let mut staged: BTreeMap<Uuid, CompGraphDocument> = BTreeMap::new();
     for operation in &reversal.operations {
         if let ProjectOperation::CompDocument(ProjectCompDocumentOperation::CreateCompDocument {
-            comp: stream,
+            comp: loaded_project,
             document,
             ..
         }) = operation
         {
-            staged.insert(*stream, CompGraphDocument::from_value(document.clone())?);
+            staged.insert(
+                *loaded_project,
+                CompGraphDocument::from_value(document.clone())?,
+            );
             continue;
         }
         let ProjectOperation::CompGraph(GraphOperationOnAComp {
-            comp: stream,
+            comp: loaded_project,
             graph_operation,
         }) = operation
         else {
             continue;
         };
-        let document = match staged.entry(*stream) {
+        let document = match staged.entry(*loaded_project) {
             std::collections::btree_map::Entry::Occupied(held) => held.into_mut(),
             std::collections::btree_map::Entry::Vacant(vacant) => {
-                match project_repository.comp_graph_document(*stream) {
+                match project_repository.comp_graph_document(*loaded_project) {
                     Ok(document) => vacant.insert(document),
                     Err(_) => continue,
                 }

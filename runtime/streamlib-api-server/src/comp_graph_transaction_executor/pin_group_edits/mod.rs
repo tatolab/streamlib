@@ -21,7 +21,7 @@ impl CompGraphTransactionExecutor<'_> {
         staged: &mut WhatTheTransactionHasStaged<'_>,
     ) -> Result<Vec<OneGraphRequestApplied>, GraphRequestRefusal> {
         let CompGraphAction::EditPinGroup {
-            comp: stream,
+            comp: the_comp,
             level,
             node,
             group,
@@ -33,7 +33,7 @@ impl CompGraphTransactionExecutor<'_> {
                 .map(|applied| vec![applied]);
         };
         let project_runtime_operations = staged
-            .streams
+            .projects
             .get(project_id)
             .map(|edits| Arc::clone(&edits.project_runtime_operations))
             .ok_or_else(|| {
@@ -44,7 +44,7 @@ impl CompGraphTransactionExecutor<'_> {
                 .the_level_a_request_reaches(
                     project_id,
                     &level,
-                    &staged.streams,
+                    &staged.projects,
                     &staged.staged_graph_of_each_comp_not_running,
                     staged.project_repository,
                 )?
@@ -69,7 +69,7 @@ impl CompGraphTransactionExecutor<'_> {
                 })?;
             the_steps_of_the_edit(&drawn, &held, group, edit)?
                 .into_iter()
-                .map(|step| step.into_an_action(stream, &level))
+                .map(|step| step.into_an_action(the_comp, &level))
                 .collect()
         };
         let mut applied_by_the_edit = Vec::with_capacity(steps.len());
@@ -83,7 +83,7 @@ impl CompGraphTransactionExecutor<'_> {
                             Some((project_id.to_owned(), applied.applied_live?))
                         })
                         .collect();
-                    self.reverse_what_was_applied_live(&staged.streams, applied_live);
+                    self.reverse_what_was_applied_live(&staged.projects, applied_live);
                     return Err(refusal);
                 }
             }
@@ -106,7 +106,7 @@ enum AnEditStep {
 
 impl AnEditStep {
     /// This step as a transaction's action on the stream `stream` at `level`.
-    fn into_an_action(self, stream: Uuid, level: &[Uuid]) -> CompGraphAction {
+    fn into_an_action(self, the_comp: Uuid, level: &[Uuid]) -> CompGraphAction {
         let end = |end: CompGraphDocumentLinkEnd| CompGraphActionLinkEnd {
             node: end.node.to_string(),
             port: end.port,
@@ -114,19 +114,19 @@ impl AnEditStep {
         };
         match self {
             Self::Disconnect(link) => CompGraphAction::Disconnect {
-                comp: stream,
+                comp: the_comp,
                 level: level.to_vec(),
                 source: end(link.source),
                 target: end(link.target),
             },
             Self::Connect(link) => CompGraphAction::Connect {
-                comp: stream,
+                comp: the_comp,
                 level: level.to_vec(),
                 source: end(link.source),
                 target: end(link.target),
             },
             Self::SetInputValue { node, input, value } => CompGraphAction::SetNodeInputValue {
-                comp: stream,
+                comp: the_comp,
                 level: level.to_vec(),
                 node: node.to_string(),
                 input,

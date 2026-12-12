@@ -105,7 +105,7 @@ impl CompGraphTransactionExecutor<'_> {
     /// that project's words, the projects before it left in `reconciled` to be put back.
     pub(super) fn reconcile_each_placement_in_its_batch(
         &self,
-        streams: &BTreeMap<String, ProjectATransactionEdits>,
+        loaded_projects: &BTreeMap<String, ProjectATransactionEdits>,
         named: &[String],
         taking_their_edits_through_their_staged_graph: &BTreeSet<String>,
         staged: StagedGraphsAPlacementReads<'_>,
@@ -117,26 +117,26 @@ impl CompGraphTransactionExecutor<'_> {
             comps_the_running_project_holds_as_staged,
         } = staged;
         let comp_documents_the_edit_changed = the_comp_documents_the_transaction_changes(
-            streams,
+            loaded_projects,
             staged_graph_of_each_comp_not_running,
             project_repository,
         )?;
-        for (project_id, stream) in streams {
+        for (project_id, loaded_project) in loaded_projects {
             let takes_its_edits_through_its_staged_graph =
                 taking_their_edits_through_their_staged_graph.contains(project_id);
             let places_a_changed_project = || {
                 self.async_runtime
-                    .block_on(stream.project_runtime_operations.to_json_async())
+                    .block_on(loaded_project.project_runtime_operations.to_json_async())
                     .is_ok_and(|live_graph| {
                         places_one_of_the_projects(
-                            &stream.project_location,
+                            &loaded_project.project_location,
                             &live_graph,
-                            Some(&stream.staged_graph.to_value()),
+                            Some(&loaded_project.staged_graph.to_value()),
                             project_repository,
                             |project, comp_asset| {
                                 comp_documents_the_edit_changed.holds(project, comp_asset)
                                     && !a_top_level_comp_the_running_project_holds_as_staged(
-                                        &stream.staged_graph,
+                                        &loaded_project.staged_graph,
                                         comp_asset,
                                         comps_the_running_project_holds_as_staged,
                                         staged_graph_of_each_comp_not_running,
@@ -155,12 +155,12 @@ impl CompGraphTransactionExecutor<'_> {
             let (graph_document, graph_put_back_to) =
                 if named.contains(project_id) || takes_its_edits_through_its_staged_graph {
                     (
-                        Some(stream.staged_graph.to_value()),
+                        Some(loaded_project.staged_graph.to_value()),
                         Some(
                             self.the_graph_document_of_a_loaded_comp_as_it_stands(
                                 Some(project_repository),
-                                &stream.project_location,
-                                stream.project_runtime_operations.as_ref(),
+                                &loaded_project.project_location,
+                                loaded_project.project_runtime_operations.as_ref(),
                             )?
                             .to_value(),
                         ),
@@ -168,7 +168,7 @@ impl CompGraphTransactionExecutor<'_> {
                 } else {
                     (None, None)
                 };
-            let graph_edit_batch = the_open_batch_of(streams, project_id)
+            let graph_edit_batch = the_open_batch_of(loaded_projects, project_id)
                 .map_err(GraphTransactionRefusal::of_the_whole_transaction)?;
             reconciled
                 .graph_put_back_to_of_each_project_id
@@ -190,16 +190,16 @@ impl CompGraphTransactionExecutor<'_> {
     /// its document is on disk, which the refused transaction left as it was.
     pub(super) fn put_back_what_the_refused_transaction_ran(
         &self,
-        streams: &BTreeMap<String, ProjectATransactionEdits>,
+        loaded_projects: &BTreeMap<String, ProjectATransactionEdits>,
         applied_live: Vec<(String, OneOperationAppliedLive)>,
         reconciled: PlacementsReconciledInTheirBatches,
     ) {
-        self.reverse_what_was_applied_live(streams, applied_live);
+        self.reverse_what_was_applied_live(loaded_projects, applied_live);
         for (project_id, graph_put_back_to) in reconciled.graph_put_back_to_of_each_project_id {
-            let Some(stream) = streams.get(&project_id) else {
+            let Some(loaded_project) = loaded_projects.get(&project_id) else {
                 continue;
             };
-            let put_back = Arc::clone(&stream.project_runtime_operations)
+            let put_back = Arc::clone(&loaded_project.project_runtime_operations)
                 .open_a_graph_edit_batch()
                 .and_then(|batch| {
                     self.async_runtime.block_on(
@@ -212,7 +212,7 @@ impl CompGraphTransactionExecutor<'_> {
                 });
             if let Err(not_put_back) = put_back {
                 tracing::error!(
-                    stream = %project_id,
+                    loaded_project = %project_id,
                     %not_put_back,
                     "a comp a refused transaction brought to the comps it places was not put \
                      back to the comps it placed before"
@@ -310,7 +310,7 @@ fn a_top_level_comp_the_running_project_holds_as_staged(
 /// The graph document of each comp of the project `project_repository` holds that the
 /// transaction changes, a loaded one's and one not running, as the transaction has staged it.
 fn the_comp_documents_the_transaction_changes(
-    streams: &BTreeMap<String, ProjectATransactionEdits>,
+    loaded_projects: &BTreeMap<String, ProjectATransactionEdits>,
     staged_graph_of_each_comp_not_running: &BTreeMap<Uuid, CompGraphDocument>,
     project_repository: &ProjectRepository,
 ) -> Result<CompDocumentsAnEditStaged, GraphTransactionRefusal> {
@@ -323,10 +323,15 @@ fn the_comp_documents_the_transaction_changes(
         .collect();
     // A comp not running staged beside a loaded one of the same comp asset holds the
     // edits made through a placement of it, so it is staged last.
-    let staged_graph_of_each_comp = streams
+    let staged_graph_of_each_comp = loaded_projects
         .values()
-        .filter(|stream| stream.project_location.project == project)
-        .map(|stream| (stream.project_location.comp_asset, &stream.staged_graph))
+        .filter(|loaded_project| loaded_project.project_location.project == project)
+        .map(|loaded_project| {
+            (
+                loaded_project.project_location.comp_asset,
+                &loaded_project.staged_graph,
+            )
+        })
         .chain(
             staged_graph_of_each_comp_not_running
                 .iter()

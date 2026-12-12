@@ -34,7 +34,7 @@ pub(crate) struct WhatAGraphOperationNames {
     node_unless_the_refusal_names_one: Option<String>,
     pub(super) link: Option<RefusedGraphLinkOnTheWire>,
     field: Option<String>,
-    stream: Option<String>,
+    project: Option<String>,
     level: Vec<Uuid>,
     level_holds_both_link_ends: bool,
 }
@@ -42,9 +42,9 @@ pub(crate) struct WhatAGraphOperationNames {
 /// The project and level an operation edits, and whether that level holds, by UUID, the node at
 /// each end of the link the operation names.
 #[derive(Clone, Copy)]
-pub(crate) struct WhereAnOperationEdits<'stream> {
-    pub(crate) project_id: &'stream str,
-    pub(crate) level: &'stream [Uuid],
+pub(crate) struct WhereAnOperationEdits<'project> {
+    pub(crate) project_id: &'project str,
+    pub(crate) level: &'project [Uuid],
     pub(crate) level_holds_both_link_ends: bool,
 }
 
@@ -66,7 +66,7 @@ impl WhatAGraphOperationNames {
     /// What the operation names, made where `edits` says.
     pub(super) fn made_in(self, edits: WhereAnOperationEdits<'_>) -> Self {
         Self {
-            stream: Some(edits.project_id.to_owned()),
+            project: Some(edits.project_id.to_owned()),
             level: edits.level.to_vec(),
             level_holds_both_link_ends: edits.level_holds_both_link_ends,
             ..self
@@ -81,7 +81,7 @@ impl WhatAGraphOperationNames {
         conversion: &PinConversion,
     ) -> Option<SuggestedOperationCall> {
         const CONVERSION_LABEL: &str = "conversion";
-        let (stream, link) = (self.stream.as_ref()?, self.link.as_ref()?);
+        let (project, link) = (self.project.as_ref()?, self.link.as_ref()?);
         if !self.level_holds_both_link_ends {
             return None;
         }
@@ -93,16 +93,16 @@ impl WhatAGraphOperationNames {
         };
         let operations = vec![
             at_the_level(json!({
-                "operation": "add_node", "comp": stream,
+                "operation": "add_node", "comp": project,
                 "type": conversion.node_type.as_str(), "as": CONVERSION_LABEL,
             })),
             at_the_level(json!({
-                "operation": "connect", "comp": stream,
+                "operation": "connect", "comp": project,
                 "source": { "node": link.source.node, "port": link.source.port },
                 "target": { "node": CONVERSION_LABEL, "port": conversion.input_port_name },
             })),
             at_the_level(json!({
-                "operation": "connect", "comp": stream,
+                "operation": "connect", "comp": project,
                 "source": { "node": CONVERSION_LABEL, "port": conversion.output_port_name },
                 "target": { "node": link.target.node, "port": link.target.port },
             })),

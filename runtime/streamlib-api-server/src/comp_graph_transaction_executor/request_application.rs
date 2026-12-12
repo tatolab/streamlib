@@ -91,7 +91,7 @@ impl CompGraphTransactionExecutor<'_> {
             ),
             None => None,
         };
-        let mut streams: BTreeMap<String, ProjectATransactionEdits> = BTreeMap::new();
+        let mut loaded_projects: BTreeMap<String, ProjectATransactionEdits> = BTreeMap::new();
         let mut former_port_names_moved: Vec<ProjectOperation> = Vec::new();
         // A committed transaction also holds a batch open on each loaded project an edit of the
         // project's comps reaches through a placement, so each is brought to what it places
@@ -177,7 +177,7 @@ impl CompGraphTransactionExecutor<'_> {
                     project_runtime_operations.as_ref(),
                 )?,
             };
-            streams.insert(
+            loaded_projects.insert(
                 project_id.clone(),
                 ProjectATransactionEdits::new(
                     project_runtime_operations,
@@ -190,7 +190,7 @@ impl CompGraphTransactionExecutor<'_> {
 
         let staged_graph_of_each_comp_not_running = match project_repository_held.as_deref() {
             Some(project_repository) => the_placed_comps_with_each_former_port_name_moved(
-                &streams,
+                &loaded_projects,
                 project_repository,
                 &mut former_port_names_moved,
             )?,
@@ -198,10 +198,10 @@ impl CompGraphTransactionExecutor<'_> {
         };
         // Joined once the named comps' placed comps are staged, so a placement of a comp
         // no comp the transaction names places is never staged as one a request reaches.
-        streams.extend(placements);
+        loaded_projects.extend(placements);
 
         let mut staged = WhatTheTransactionHasStaged {
-            streams,
+            projects: loaded_projects,
             staged_graph_of_each_comp_not_running,
             comps_taking_their_edits_through_their_staged_graph: BTreeSet::new(),
             comps_taking_their_edits_through_their_staged_document: BTreeSet::new(),
@@ -231,7 +231,7 @@ impl CompGraphTransactionExecutor<'_> {
         {
             // An edit inside a comp of the open project running it is named, to its caller, by
             // the comp's asset and the level inside the comp.
-            let runs_an_open_project = staged.streams.get(&project_id).is_some_and(|held| {
+            let runs_an_open_project = staged.projects.get(&project_id).is_some_and(|held| {
                 held.project_location.comp_asset == held.project_location.project
             });
             let (comp_as_named, level_as_named) = match (
@@ -262,7 +262,7 @@ impl CompGraphTransactionExecutor<'_> {
                 .first()
                 .filter(|_| runs_an_open_project)
                 .and_then(|comp| {
-                    let root = &staged.streams.get(&project_id)?.staged_graph;
+                    let root = &staged.projects.get(&project_id)?.staged_graph;
                     Some(root.node(*comp).ok()?.name)
                 });
             if request_count == 1 {
@@ -281,9 +281,9 @@ impl CompGraphTransactionExecutor<'_> {
                         }
                         None => refusal,
                     };
-                    take_back_the_graph_edits_of_each_comp(&mut staged.streams);
+                    take_back_the_graph_edits_of_each_comp(&mut staged.projects);
                     self.put_back_what_the_refused_transaction_ran(
-                        &staged.streams,
+                        &staged.projects,
                         applied_live,
                         PlacementsReconciledInTheirBatches::default(),
                     );
@@ -315,7 +315,7 @@ impl CompGraphTransactionExecutor<'_> {
         let mut placements_reconciled = PlacementsReconciledInTheirBatches::default();
         if let Some(project_repository) = staged.project_repository
             && let Err(refusal) = self.reconcile_each_placement_in_its_batch(
-                &staged.streams,
+                &staged.projects,
                 &project_ids_in_order,
                 &staged.comps_taking_their_edits_through_their_staged_graph,
                 staged.the_graphs_a_placement_reads(),
@@ -323,9 +323,9 @@ impl CompGraphTransactionExecutor<'_> {
                 &mut placements_reconciled,
             )
         {
-            take_back_the_graph_edits_of_each_comp(&mut staged.streams);
+            take_back_the_graph_edits_of_each_comp(&mut staged.projects);
             self.put_back_what_the_refused_transaction_ran(
-                &staged.streams,
+                &staged.projects,
                 applied_live,
                 placements_reconciled,
             );
@@ -341,16 +341,16 @@ impl CompGraphTransactionExecutor<'_> {
                 None => refusal,
             });
         }
-        if let Err(refusal) = close_the_graph_edits_of_each_comp(&mut staged.streams) {
+        if let Err(refusal) = close_the_graph_edits_of_each_comp(&mut staged.projects) {
             self.put_back_what_the_refused_transaction_ran(
-                &staged.streams,
+                &staged.projects,
                 applied_live,
                 placements_reconciled,
             );
             return Err(GraphTransactionRefusal::of_the_whole_transaction(refusal));
         }
         let WhatTheTransactionHasStaged {
-            streams,
+            projects: loaded_projects,
             what_the_answer_names_of_each_added_node,
             ..
         } = staged;
@@ -386,7 +386,7 @@ impl CompGraphTransactionExecutor<'_> {
                     }
                     Err(refusal) => {
                         self.put_back_what_the_refused_transaction_ran(
-                            &streams,
+                            &loaded_projects,
                             applied_live,
                             placements_reconciled,
                         );
@@ -401,9 +401,9 @@ impl CompGraphTransactionExecutor<'_> {
             transaction,
             commit,
             &|project_id| {
-                streams
+                loaded_projects
                     .get(project_id)
-                    .map(|stream| Arc::clone(&stream.project_runtime_operations))
+                    .map(|loaded_project| Arc::clone(&loaded_project.project_runtime_operations))
                     .or_else(|| self.the_operations_running(project_id))
             },
             operations_answered,
@@ -430,7 +430,7 @@ impl CompGraphTransactionExecutor<'_> {
         staged: &mut WhatTheTransactionHasStaged<'_>,
     ) -> Result<OneGraphRequestApplied, GraphRequestRefusal> {
         let WhatTheTransactionHasStaged {
-            streams,
+            projects: loaded_projects,
             staged_graph_of_each_comp_not_running,
             comps_taking_their_edits_through_their_staged_graph,
             comps_taking_their_edits_through_their_staged_document,
@@ -449,14 +449,14 @@ impl CompGraphTransactionExecutor<'_> {
             _ => None,
         };
         let level = request.level().to_vec();
-        let stream = streams
+        let loaded_project = loaded_projects
             .get(project_id)
             .ok_or_else(|| format!("project `{project_id}` is not loaded"))?;
-        let project_runtime_operations = Arc::clone(&stream.project_runtime_operations);
+        let project_runtime_operations = Arc::clone(&loaded_project.project_runtime_operations);
         let reached = self.the_level_a_request_reaches(
             project_id,
             &level,
-            streams,
+            loaded_projects,
             staged_graph_of_each_comp_not_running,
             project_repository,
         )?;
@@ -468,7 +468,7 @@ impl CompGraphTransactionExecutor<'_> {
                 let placement = *level
                     .first()
                     .ok_or("a comp's own level is reached through its placement")?;
-                Some(stream.staged_graph.node(placement)?.name)
+                Some(loaded_project.staged_graph.node(placement)?.name)
             } else {
                 None
             };
@@ -513,7 +513,7 @@ impl CompGraphTransactionExecutor<'_> {
             })?;
             the_document_a_placed_comp_holds(
                 held_comp,
-                streams,
+                loaded_projects,
                 staged_graph_of_each_comp_not_running,
                 project_repository,
             )
@@ -685,7 +685,7 @@ impl CompGraphTransactionExecutor<'_> {
                 Some(path) => edit_as_drawn.with_each_node_name_as(|name| format!("{path}{name}")),
                 None => edit_as_drawn,
             };
-            let graph_edit_batch = the_open_batch_of(streams, project_id)?;
+            let graph_edit_batch = the_open_batch_of(loaded_projects, project_id)?;
             let applied = self
                 .async_runtime
                 .block_on(graph_edit_batch.apply_a_comp_graph_operation_live(edit_as_run))?;
@@ -740,7 +740,7 @@ impl CompGraphTransactionExecutor<'_> {
                 _ => applied,
             };
             let staged = if reached.is_the_projects_own_level() {
-                streams
+                loaded_projects
                     .get_mut(project_id)
                     .ok_or_else(|| format!("project `{project_id}` is not loaded"))?
                     .staged_graph
@@ -771,7 +771,7 @@ impl CompGraphTransactionExecutor<'_> {
                 self.reverse_one_operation_applied_live(
                     project_id,
                     project_runtime_operations.as_ref(),
-                    the_open_batch_of(streams, project_id).ok(),
+                    the_open_batch_of(loaded_projects, project_id).ok(),
                     &applied_on_the_running_project,
                 );
                 return Err(format!(
@@ -887,11 +887,11 @@ impl CompGraphTransactionExecutor<'_> {
             for (placing_project, carry) in self.the_links_carried_in_every_project_placing(
                 &reached,
                 &placed_document_after_the_edit,
-                streams,
+                loaded_projects,
                 staged_graph_of_each_comp_not_running,
                 project_repository,
             )? {
-                if let Some((placing_project_id, _)) = streams
+                if let Some((placing_project_id, _)) = loaded_projects
                     .iter()
                     .find(|(_, held)| held.project_location.comp_asset == placing_project)
                 {
@@ -904,7 +904,7 @@ impl CompGraphTransactionExecutor<'_> {
                 }));
             }
         }
-        match streams
+        match loaded_projects
             .values_mut()
             .find(|held| held.project_location.comp_asset == reached.comp)
         {
@@ -933,7 +933,7 @@ impl CompGraphTransactionExecutor<'_> {
         &self,
         reached: &CompGraphLevelOfAPlacedComp,
         placed_document_after_the_edit: &CompGraphDocument,
-        streams: &mut BTreeMap<String, ProjectATransactionEdits>,
+        loaded_projects: &mut BTreeMap<String, ProjectATransactionEdits>,
         staged_graph_of_each_comp_not_running: &mut BTreeMap<Uuid, CompGraphDocument>,
         project_repository: &ProjectRepository,
     ) -> Result<Vec<(Uuid, CompGraphOperation)>, GraphRequestRefusal> {
@@ -954,7 +954,7 @@ impl CompGraphTransactionExecutor<'_> {
             }
             let mut placing_document = the_staged_graph_of_the_comp(
                 placing_project,
-                streams,
+                loaded_projects,
                 staged_graph_of_each_comp_not_running,
                 project_repository,
             )?;
@@ -967,7 +967,7 @@ impl CompGraphTransactionExecutor<'_> {
                 continue;
             };
             placing_document.apply(&carry)?;
-            match streams
+            match loaded_projects
                 .values_mut()
                 .find(|held| held.project_location.comp_asset == placing_project)
             {

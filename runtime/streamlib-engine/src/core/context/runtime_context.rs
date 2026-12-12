@@ -798,19 +798,19 @@ mod one_off_acquisition_counting_tests {
         let project_directory =
             a_temporary_directory_at_owner_only_mode().expect("a project directory");
         let runner = Runner::new().expect("a runner boots without a graph");
-        let stream = runner
+        let project = runner
             .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
                 project_directory.path(),
                 "main",
             ))
             .expect("an empty project loads");
-        stream.start().expect("the project starts");
+        project.start().expect("the project starts");
         body(
-            &stream
+            &project
                 .runtime_context_while_started()
                 .expect("a started project carries its runtime context"),
         );
-        stream.stop().expect("the project stops");
+        project.stop().expect("the project stops");
     }
 
     fn a_256_byte_storage_buffer() -> TensorStorageBufferLayout {

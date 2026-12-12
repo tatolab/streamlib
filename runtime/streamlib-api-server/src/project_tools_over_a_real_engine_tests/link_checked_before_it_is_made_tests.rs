@@ -34,9 +34,9 @@ fn a_project_whose_main_comp_holds_a_mixer_and_a_graph_input() -> ProjectWithGra
 }
 
 /// The link from `source` to `target`, each `(node, port)`, in `stream`, as `check_link` takes it.
-pub(super) fn the_link(stream: Value, source: (&str, &str), target: (&str, &str)) -> Value {
+pub(super) fn the_link(comp: Value, source: (&str, &str), target: (&str, &str)) -> Value {
     json!({
-        "comp": stream,
+        "comp": comp,
         "source": { "node": source.0, "port": source.1 },
         "target": { "node": target.0, "port": target.1 },
     })
@@ -68,12 +68,12 @@ async fn check_link_answers_the_refusal_connect_answers_for_each_link_it_refuses
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_a_mixer_and_a_graph_input();
     engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
     let links_connect_refuses = [
         (
             "pin types that do not connect",
             the_link(
-                stream.clone(),
+                comp.clone(),
                 (MIXER_NODE_UUID, "level"),
                 (MIXER_NODE_UUID, "video"),
             ),
@@ -81,7 +81,7 @@ async fn check_link_answers_the_refusal_connect_answers_for_each_link_it_refuses
         (
             "a setting",
             the_link(
-                stream.clone(),
+                comp.clone(),
                 (MIXER_NODE_UUID, "level"),
                 (VOLUME_GRAPH_INPUT_NODE_UUID, "value"),
             ),
@@ -89,7 +89,7 @@ async fn check_link_answers_the_refusal_connect_answers_for_each_link_it_refuses
         (
             "a Float into a Texture input",
             the_link(
-                stream.clone(),
+                comp.clone(),
                 (MIXER_NODE_UUID, "level"),
                 (SOURCE_NODE_UUID, "video"),
             ),
@@ -97,7 +97,7 @@ async fn check_link_answers_the_refusal_connect_answers_for_each_link_it_refuses
         (
             "a port the node does not have",
             the_link(
-                stream.clone(),
+                comp.clone(),
                 (MIXER_NODE_UUID, "level"),
                 (MIXER_NODE_UUID, "nothing"),
             ),
@@ -105,18 +105,14 @@ async fn check_link_answers_the_refusal_connect_answers_for_each_link_it_refuses
         (
             "a node the project does not hold",
             the_link(
-                stream.clone(),
+                comp.clone(),
                 (MIXER_NODE_UUID, "level"),
                 (NO_NODE_UUID, "gain"),
             ),
         ),
         (
             "a node named by no UUID",
-            the_link(
-                stream.clone(),
-                ("mixer", "level"),
-                (MIXER_NODE_UUID, "gain"),
-            ),
+            the_link(comp.clone(), ("mixer", "level"), (MIXER_NODE_UUID, "gain")),
         ),
         (
             "a project the runtime does not hold",
@@ -483,17 +479,17 @@ async fn check_link_answers_the_refusal_connect_answers_for_each_link_an_island_
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_function_nodes();
     engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
     let links_an_island_cannot_take = [
         (
             "a second link into a port an island feeds",
-            the_link(stream.clone(), (SECOND_LFO_UUID, "result"), (MIX_UUID, "a")),
+            the_link(comp.clone(), (SECOND_LFO_UUID, "result"), (MIX_UUID, "a")),
             "shares the port with no other link",
         ),
         (
             "an island into a port declaring an audio window",
             the_link(
-                stream.clone(),
+                comp.clone(),
                 (WAVE_UUID, "result"),
                 (WINDOWED_UUID, "audio"),
             ),

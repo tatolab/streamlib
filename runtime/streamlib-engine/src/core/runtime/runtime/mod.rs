@@ -294,15 +294,19 @@ pub(crate) fn what_interrupted_a_load() -> &'static str {
 /// Walk a project a load is still building — in no table the machine's walk
 /// reaches — to the machine's shutdown level, and interrupt its runs of its interpreter out of
 /// stream.
-fn walk_a_project_being_loaded_to_the_machines_shutdown_level(stream: &LoadedProjectInThisRuntime) {
+fn walk_a_project_being_loaded_to_the_machines_shutdown_level(
+    project: &LoadedProjectInThisRuntime,
+) {
     let machines_level = crate::core::runtime::the_machines_shutdown_escalation();
-    stream
+    project
         .this_projects_shutdown_escalation()
         .raise_to_graceful();
     if machines_level >= RuntimeShutdownEscalation::Forced {
-        stream.this_projects_shutdown_escalation().raise_to_forced();
+        project
+            .this_projects_shutdown_escalation()
+            .raise_to_forced();
     }
-    stream.interrupt_every_node_interpreter_run_out_of_project();
+    project.interrupt_every_node_interpreter_run_out_of_project();
 }
 
 /// Ask `stream` for its shutdown and block until it has ended. Once its
@@ -311,17 +315,17 @@ fn walk_a_project_being_loaded_to_the_machines_shutdown_level(stream: &LoadedPro
 /// forced meanwhile forces this stream too, whichever thread is waiting on the
 /// machine.
 pub(super) fn request_a_projects_shutdown_and_wait_until_it_has_ended(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     reason: &str,
 ) {
     loop {
-        stream.ask_for_this_projects_shutdown(reason);
+        project.ask_for_this_projects_shutdown(reason);
         if crate::core::runtime::the_machines_shutdown_escalation()
             >= RuntimeShutdownEscalation::Forced
         {
-            stream.force_this_projects_shutdown("the machine's shutdown was forced");
+            project.force_this_projects_shutdown("the machine's shutdown was forced");
         }
-        if stream.wait_for_this_projects_end_within(
+        if project.wait_for_this_projects_end_within(
             crate::core::runtime::RUNTIME_SHUTDOWN_REQUEST_OBSERVATION_POLL_INTERVAL,
         ) {
             return;
@@ -354,18 +358,18 @@ impl Drop for TheMachineShutdownSignalsOwnedByOneEngine<'_> {
 /// Stop a project a refused load built, which never entered the table, and
 /// close its JSONL log.
 pub(in crate::core::runtime) fn tear_down_a_project_that_never_entered_the_table(
-    stream: &Arc<LoadedProjectInThisRuntime>,
+    project: &Arc<LoadedProjectInThisRuntime>,
 ) {
-    if let Err(teardown_failure) = stream.stop() {
-        stream.log_route().run_entered(|| {
+    if let Err(teardown_failure) = project.stop() {
+        project.log_route().run_entered(|| {
             tracing::error!(
                 "the project `{}`, refused before it was loaded, failed to tear down: \
                  {teardown_failure}",
-                stream.project_id()
+                project.project_id()
             )
         });
     }
-    stream.log_route().write_every_record_it_emitted_and_sync();
+    project.log_route().write_every_record_it_emitted_and_sync();
 }
 
 /// Own SIGINT, SIGTERM and SIGHUP until the returned value drops.

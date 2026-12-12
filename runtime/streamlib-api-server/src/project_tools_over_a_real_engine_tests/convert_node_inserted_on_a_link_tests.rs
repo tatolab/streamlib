@@ -76,9 +76,9 @@ pub(super) fn a_project_whose_main_comp_holds_a_camera_and_a_model() -> ProjectW
 }
 
 /// The link from `camera`'s `output` to `model`'s `input` in `stream`, as `check_link` takes it.
-pub(super) fn camera_into_model(stream: Uuid, output: &str, input: &str) -> Value {
+pub(super) fn camera_into_model(comp: Uuid, output: &str, input: &str) -> Value {
     json!({
-        "comp": stream,
+        "comp": comp,
         "source": { "node": CAMERA_NODE_UUID, "port": output },
         "target": { "node": MODEL_NODE_UUID, "port": input },
     })

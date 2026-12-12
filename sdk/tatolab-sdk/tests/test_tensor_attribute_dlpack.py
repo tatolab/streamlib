@@ -34,7 +34,7 @@ class TensorSurfaceHandleStandIn:
 
     def __dlpack__(
         self,
-        stream: object | None = None,
+        project: object | None = None,
         max_version: tuple[int, int] | None = None,
         dl_device: tuple[int, int] | None = None,
         copy: bool | None = None,

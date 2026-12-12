@@ -40,7 +40,7 @@ use super::*;
 /// input the value is saved under, and what the answer names of it, among it the value it saves
 /// next.
 struct SavedValueARetypeCarries {
-    stream: Uuid,
+    the_comp: Uuid,
     level: Vec<Uuid>,
     node: String,
     held_under: &'static str,
@@ -84,12 +84,12 @@ impl SavedValueRetypesWorkedOutBeforeTheEdit {
     /// one carrying the same was worked out.
     fn of(
         &self,
-        stream: Uuid,
+        the_comp: Uuid,
         node: Uuid,
         carried: &WhatARetypeCarries,
     ) -> Option<SavedValueRetyped> {
         self.by_project_and_node
-            .get(&(stream, node))
+            .get(&(the_comp, node))
             .filter(|worked_out| worked_out.carried == *carried)
             .map(|worked_out| worked_out.retyped.clone())
     }
@@ -105,7 +105,7 @@ const AN_EARLIER_CHANGE_IN_THE_TRANSACTION_TOUCHED_THE_INPUT: &str = "an earlier
 /// `None` for any other request.
 fn what_a_retype_names(request: &CompGraphAction) -> Option<(Uuid, &[Uuid], &str, &Value)> {
     let CompGraphAction::SetNodeInputValue {
-        comp: stream,
+        comp: the_comp,
         level,
         node,
         input,
@@ -116,7 +116,7 @@ fn what_a_retype_names(request: &CompGraphAction) -> Option<(Uuid, &[Uuid], &str
         return None;
     };
     (input == GRAPH_INTERFACE_PIN_TYPE_SETTING).then_some((
-        *stream,
+        *the_comp,
         level.as_slice(),
         node.as_str(),
         chosen,
@@ -230,10 +230,10 @@ impl CompGraphTransactionExecutor<'_> {
             requests_and_the_project_id_each_names
                 .iter()
                 .filter_map(|(request, project_id)| {
-                    let (stream, level, node, chosen) = what_a_retype_names(request)?;
+                    let (the_comp, level, node, chosen) = what_a_retype_names(request)?;
                     match level {
-                        [] => Some((project_id.as_str(), stream, None, node, chosen)),
-                        [comp] => Some((project_id.as_str(), stream, Some(*comp), node, chosen)),
+                        [] => Some((project_id.as_str(), the_comp, None, node, chosen)),
+                        [comp] => Some((project_id.as_str(), the_comp, Some(*comp), node, chosen)),
                         _ => None,
                     }
                 })
@@ -269,12 +269,15 @@ impl CompGraphTransactionExecutor<'_> {
             }
         }
         let mut worked_out = SavedValueRetypesWorkedOutBeforeTheEdit::default();
-        for (project_id, stream, comp, node, chosen) in retypes {
+        for (project_id, the_comp, comp, node, chosen) in retypes {
             let Ok(node) = Uuid::parse_str(node) else {
                 continue;
             };
             // Only a node's first retype is kept, so a later one runs no cast.
-            if worked_out.by_project_and_node.contains_key(&(stream, node)) {
+            if worked_out
+                .by_project_and_node
+                .contains_key(&(the_comp, node))
+            {
                 continue;
             }
             let Some(retype) = documents
@@ -293,7 +296,7 @@ impl CompGraphTransactionExecutor<'_> {
             };
             let retyped = what_becomes_of_the_saved_value(&retype.carried, &conversions);
             worked_out.by_project_and_node.insert(
-                (stream, node),
+                (the_comp, node),
                 ASavedValueRetypeWorkedOut {
                     carried: retype.carried,
                     retyped,
@@ -321,7 +324,7 @@ impl CompGraphTransactionExecutor<'_> {
                 .map(|applied| vec![applied]);
         };
         let set = |input: &str, value: Option<Value>| CompGraphAction::SetNodeInputValue {
-            comp: carried.stream,
+            comp: carried.the_comp,
             level: carried.level.clone(),
             node: carried.node.clone(),
             input: input.to_owned(),
@@ -344,7 +347,7 @@ impl CompGraphTransactionExecutor<'_> {
                 Ok(applied) => applied_by_the_retype.push(applied),
                 Err(refusal) => {
                     tracing::warn!(
-                        stream = %project_id,
+                        the_comp = %project_id,
                         node = %carried.node,
                         input = %input_set,
                         refusal = %refusal.runtime_words(),
@@ -355,7 +358,7 @@ impl CompGraphTransactionExecutor<'_> {
                         .into_iter()
                         .filter_map(|applied| Some((project_id.to_owned(), applied.applied_live?)))
                         .collect();
-                    self.reverse_what_was_applied_live(&staged.streams, applied_live);
+                    self.reverse_what_was_applied_live(&staged.projects, applied_live);
                     return Err(refusal);
                 }
             }
@@ -379,7 +382,7 @@ impl CompGraphTransactionExecutor<'_> {
         project_id: &str,
         staged: &WhatTheTransactionHasStaged<'_>,
     ) -> Option<SavedValueARetypeCarries> {
-        let (stream, level, node, chosen) = what_a_retype_names(request)?;
+        let (the_comp, level, node, chosen) = what_a_retype_names(request)?;
         let node_uuid = staged
             .node_by_label
             .get(node)
@@ -389,7 +392,7 @@ impl CompGraphTransactionExecutor<'_> {
             .the_level_a_request_reaches(
                 project_id,
                 level,
-                &staged.streams,
+                &staged.projects,
                 &staged.staged_graph_of_each_comp_not_running,
                 staged.project_repository,
             )
@@ -398,7 +401,7 @@ impl CompGraphTransactionExecutor<'_> {
         let retype =
             the_retype_of_what_a_node_saves(&retyped, reached.runs_as_a_top_level(), chosen)?;
         let what_became_of_it = match staged.saved_value_retypes_worked_out_before_the_edit.of(
-            stream,
+            the_comp,
             node_uuid,
             &retype.carried,
         ) {
@@ -439,7 +442,7 @@ impl CompGraphTransactionExecutor<'_> {
             },
         };
         Some(SavedValueARetypeCarries {
-            stream,
+            the_comp,
             level: level.to_vec(),
             node: node.to_owned(),
             held_under: retype.held_under,

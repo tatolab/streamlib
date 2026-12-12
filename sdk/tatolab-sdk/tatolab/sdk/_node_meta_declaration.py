@@ -208,8 +208,8 @@ def _refuse_more_than_one_input_taking_a_wire(
     """
     if kind == PROCESS_NODE_KIND:
         fields = [port["name"] for port in wired_inputs if "pin_default" in port]
-        streams = [port["name"] for port in wired_inputs if "pin_default" not in port]
-        named = [*streams, *fields]
+        projects = [port["name"] for port in wired_inputs if "pin_default" not in port]
+        named = [*projects, *fields]
         to_fix = (
             "keep one input that takes a wire, the `InputPin` of what it converts, beside which "
             "each value input is read by its builds"

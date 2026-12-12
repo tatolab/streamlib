@@ -159,7 +159,7 @@ fn setting_the_overrides_of(node: String) -> CompGraphAction {
 
 #[test]
 fn a_contents_edit_after_another_operation_on_its_node_is_refused_in_any_spelling_of_its_uuid() {
-    let streams = vec!["main".to_owned(), "main".to_owned()];
+    let projects = vec!["main".to_owned(), "main".to_owned()];
     let spelled_upper = the_scene().to_string().to_uppercase();
 
     let refusal = refuse_a_contents_edit_following_another_operation_on_its_node(
@@ -167,7 +167,7 @@ fn a_contents_edit_after_another_operation_on_its_node_is_refused_in_any_spellin
             setting_the_overrides_of(spelled_upper),
             moving_the_chair(Vec::new(), the_scene().to_string()),
         ],
-        &streams,
+        &projects,
     )
     .expect_err("the edit is refused");
 

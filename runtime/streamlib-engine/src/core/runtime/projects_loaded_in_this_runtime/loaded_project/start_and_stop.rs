@@ -122,7 +122,7 @@ impl LoadedProjectInThisRuntime {
     /// cache, its own runtime context, then a commit of every queued change.
     ///
     /// A refused start answers what its failure is beside the refusal.
-    #[tracing::instrument(name = "project.start", skip_all, fields(stream = %self.project_id()))]
+    #[tracing::instrument(name = "project.start", skip_all, fields(project = %self.project_id()))]
     pub fn start(self: &Arc<Self>) -> std::result::Result<(), ProjectStartRefusal> {
         let _entered_this_projects_log_route = self.log_route().enter_on_this_thread();
         let _no_graph_edits_open = self
@@ -262,10 +262,10 @@ impl LoadedProjectInThisRuntime {
                 async move {
                     loop {
                         carried.a_node_waits_for_its_values().await;
-                        let Some(stream) = this_project.upgrade() else {
+                        let Some(project) = this_project.upgrade() else {
                             return;
                         };
-                        stream.hand_each_node_what_the_wires_into_its_settings_carried();
+                        project.hand_each_node_what_the_wires_into_its_settings_carried();
                     }
                 },
             ));
@@ -352,7 +352,7 @@ impl LoadedProjectInThisRuntime {
         ))
     }
 
-    #[tracing::instrument(name = "project.stop", skip_all, fields(stream = %self.project_id()))]
+    #[tracing::instrument(name = "project.stop", skip_all, fields(project = %self.project_id()))]
     pub fn stop(&self) -> Result<()> {
         let _no_graph_edits_open =
             self.hold_the_one_writer_for_a_lifecycle_change(ALifecycleChange::Stop)?;
@@ -470,7 +470,7 @@ impl LoadedProjectInThisRuntime {
     /// End this comp's run after its start was refused, holding it from its document until
     /// its next start: every node torn down and put back as the graph held it, each with the
     /// values set live on its inputs.
-    #[tracing::instrument(name = "comp.end_its_run_holding_the_graph", skip_all, fields(stream = %self.project_id()))]
+    #[tracing::instrument(name = "comp.end_its_run_holding_the_graph", skip_all, fields(project = %self.project_id()))]
     pub fn end_its_run_holding_the_graph(&self) -> Result<()> {
         let _no_graph_edits_open =
             self.hold_the_one_writer_for_a_lifecycle_change(ALifecycleChange::Stop)?;

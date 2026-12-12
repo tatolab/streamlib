@@ -396,9 +396,9 @@ fn a_run_leaves_a_project_its_host_loaded_and_replaces_its_own_record() {
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
 
-    let (stream, _, _) = the_one_running_project_of(&run);
-    assert_eq!(stream.project_id, project.project_id_of("studio"));
-    assert!(stream.replaced_a_recorded_comp);
+    let (loaded_project, _, _) = the_one_running_project_of(&run);
+    assert_eq!(loaded_project.project_id, project.project_id_of("studio"));
+    assert!(loaded_project.replaced_a_recorded_comp);
     assert!(!hosted.has_ended());
     assert!(
         recorded.has_ended(),
@@ -620,7 +620,7 @@ fn a_run_records_its_project_before_the_start_and_a_refused_start_holds_it_recor
         .load_the_project_off_its_queue(project.run_request())
         .expect("a refused start is a failed project, not a refused run");
 
-    let (stream, failed_because) = the_one_failed_project_of(&run);
+    let (loaded_project, failed_because) = the_one_failed_project_of(&run);
     assert!(
         failed_because.contains("the setup hook refuses"),
         "{failed_because}"
@@ -632,11 +632,11 @@ fn a_run_records_its_project_before_the_start_and_a_refused_start_holds_it_recor
     );
     assert!(
         runner
-            .loaded_project_of_the_id(&stream.project_id)
+            .loaded_project_of_the_id(&loaded_project.project_id)
             .unwrap()
             .is_held_from_its_document(),
         "the project whose start was refused stays held"
     );
-    let recorded = the_record_of(state_directory.path(), &stream.project_id);
+    let recorded = the_record_of(state_directory.path(), &loaded_project.project_id);
     assert_eq!(recorded.failed_because.as_deref(), Some(failed_because));
 }

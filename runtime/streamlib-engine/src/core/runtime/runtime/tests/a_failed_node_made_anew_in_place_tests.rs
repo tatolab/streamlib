@@ -202,7 +202,7 @@ fn register_the_node_type_on_a_stub_device_once() {
 /// A playing stream of three nodes on stub devices, the first opening `first_device`.
 struct ThreeNodesOnStubDevices {
     runner: Arc<Runner>,
-    stream: Arc<LoadedProjectInThisRuntime>,
+    project: Arc<LoadedProjectInThisRuntime>,
     _project_directory: tempfile::TempDir,
     failing: (Uuid, NodeRunId),
     others: Vec<(Uuid, NodeRunId)>,
@@ -215,10 +215,10 @@ impl ThreeNodesOnStubDevices {
         register_the_node_type_on_a_stub_device_once();
         let project_directory = a_project_directory_this_test_owns();
         let runner = Runner::new().expect("Runner::new");
-        let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "stub");
+        let project = an_empty_project_loaded_into(&runner, project_directory.path(), "stub");
         let add = |device: i64| {
             let node_uuid = Uuid::new_v4();
-            let node_run_id = stream
+            let node_run_id = project
                 .add_node(
                     NodeSpec::new(
                         the_node_type_on_a_stub_device(),
@@ -234,12 +234,12 @@ impl ThreeNodesOnStubDevices {
         if let Some(how) = misbehaving {
             STUB_DEVICES.lock().push((failing.0, how));
         }
-        stream
+        project
             .start()
             .expect("a project starts whatever its nodes do");
         Self {
             runner,
-            stream,
+            project,
             _project_directory: project_directory,
             failing,
             others,
@@ -297,7 +297,7 @@ impl ThreeNodesOnStubDevices {
 
     /// The node run id of each node by its UUID, as the graph holds it now.
     fn the_node_run_id_of_each_node(&self) -> HashMap<Uuid, NodeRunId> {
-        self.stream.compiler.scope_reading(|graph| {
+        self.project.compiler.scope_reading(|graph| {
             graph
                 .traversal()
                 .v(())
@@ -311,7 +311,7 @@ impl ThreeNodesOnStubDevices {
     fn the_diagnostic_once_answered(&self, within: Duration) -> Option<DiagnosticOnTheWire> {
         let deadline = Instant::now() + within;
         loop {
-            if let Some(diagnostic) = self.stream.diagnostics_of_its_nodes().into_iter().next() {
+            if let Some(diagnostic) = self.project.diagnostics_of_its_nodes().into_iter().next() {
                 return Some(diagnostic);
             }
             if Instant::now() >= deadline {
@@ -325,9 +325,9 @@ impl ThreeNodesOnStubDevices {
     fn every_node_runs_again_within(&self, within: Duration) -> bool {
         let deadline = Instant::now() + within;
         loop {
-            if self.stream.diagnostics_of_its_nodes().is_empty()
+            if self.project.diagnostics_of_its_nodes().is_empty()
                 && self
-                    .stream
+                    .project
                     .wait_until_every_node_is_running(Duration::from_millis(10))
                     .is_ok()
             {
@@ -344,7 +344,7 @@ impl ThreeNodesOnStubDevices {
     /// values, and no link.
     fn the_graph_document_of_the_live_graph(&self) -> Value {
         let nodes: Vec<Value> = self
-            .stream
+            .project
             .the_live_nodes()
             .into_iter()
             .map(|node| {
@@ -390,7 +390,7 @@ fn a_node_failed_on_a_bad_value_runs_again_once_the_value_changes() {
     let before = played.what_a_make_anew_alone_keeps();
 
     played
-        .stream
+        .project
         .set_pin_value(&played.failing.1, THE_DEVICE_INPUT, None, Some(json!(3)))
         .expect("the device is set on the failed node");
 
@@ -450,7 +450,7 @@ fn a_reload_keeping_a_failed_node_makes_it_anew() {
 
     let document = played.the_graph_document_of_the_live_graph();
     played
-        .stream
+        .project
         .reconcile_the_live_graph_to_the_graph_document_from_synchronous_code(
             document,
             LinksAReconcileMakes::EachAsASavedGraphsLink,
@@ -500,31 +500,31 @@ fn a_node_failed_on_a_link_runs_again_once_the_link_is_removed() {
     crate::core::test_support::ensure_test_mocks_registered();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "unsettled");
-    let source = stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "unsettled");
+    let source = project
         .add_node(NodeSpec::new(
             MockChannelsSourceNode::node_class_import_path(),
             Value::Null,
         ))
         .expect("the source is added");
-    let reader = stream
+    let reader = project
         .add_node(NodeSpec::new(
             MockDeviceMatchedAudioConsumerNode::node_class_import_path(),
             Value::Null,
         ))
         .expect("the reader is added");
-    let link = stream
+    let link = project
         .connect(
             OutputLinkPortRef::new(source.as_str(), "audio"),
             InputLinkPortRef::new(reader.as_str(), "audio"),
         )
         .expect("the link is queued");
-    stream
+    project
         .start()
         .expect("a project starts whatever its nodes do");
     let deadline = Instant::now() + A_PROJECT_ENDS_WITHIN;
     let failure = loop {
-        if let Some(diagnostic) = stream.diagnostics_of_its_nodes().into_iter().next() {
+        if let Some(diagnostic) = project.diagnostics_of_its_nodes().into_iter().next() {
             break Some(diagnostic);
         }
         if Instant::now() >= deadline {
@@ -532,7 +532,7 @@ fn a_node_failed_on_a_link_runs_again_once_the_link_is_removed() {
         }
         std::thread::sleep(Duration::from_millis(10));
     };
-    let node_run_ids_before: Vec<NodeRunId> = stream.compiler.scope_reading(|graph| {
+    let node_run_ids_before: Vec<NodeRunId> = project.compiler.scope_reading(|graph| {
         graph
             .traversal()
             .v(())
@@ -541,12 +541,12 @@ fn a_node_failed_on_a_link_runs_again_once_the_link_is_removed() {
             .collect()
     });
 
-    stream.disconnect(&link).expect("the link is removed");
+    project.disconnect(&link).expect("the link is removed");
 
     let deadline = Instant::now() + RUNS_AGAIN_WITHIN;
     let runs_again = loop {
-        if stream.diagnostics_of_its_nodes().is_empty()
-            && stream
+        if project.diagnostics_of_its_nodes().is_empty()
+            && project
                 .wait_until_every_node_is_running(Duration::from_millis(10))
                 .is_ok()
         {
@@ -557,7 +557,7 @@ fn a_node_failed_on_a_link_runs_again_once_the_link_is_removed() {
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    let node_run_ids_after: Vec<NodeRunId> = stream.compiler.scope_reading(|graph| {
+    let node_run_ids_after: Vec<NodeRunId> = project.compiler.scope_reading(|graph| {
         graph
             .traversal()
             .v(())

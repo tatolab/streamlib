@@ -137,10 +137,10 @@ impl ControlOperationDispatcher {
 
     pub(super) async fn graph(
         &self,
-        stream: Option<String>,
+        loaded_project: Option<String>,
     ) -> Result<Value, ControlOperationRefusal> {
-        match stream {
-            Some(stream) => {
+        match loaded_project {
+            Some(loaded_project) => {
                 let operations_on_the_loaded_projects =
                     Arc::clone(&self.operations_on_the_loaded_projects);
                 let async_runtime = tokio::runtime::Handle::current();
@@ -149,11 +149,11 @@ impl ControlOperationDispatcher {
                     // the project's graph.
                     let listings = operations_on_the_loaded_projects.list_open_projects();
                     let projects_held = crate::comp_graph_transaction_executor::ProjectsTheRuntimeHolds::listed_in(&listings);
-                    let named = streamlib_project_repository::GraphEditComp::parse(stream.clone());
-                    let (stream, comp_and_its_level) =
+                    let named = streamlib_project_repository::GraphEditComp::parse(loaded_project.clone());
+                    let (loaded_project, comp_and_its_level) =
                         match projects_held.the_comp_or_the_comp_named(&named) {
                             Ok((_, project_id, Some(comp))) => (project_id, Some((comp, vec![comp]))),
-                            Ok(_) => (stream, None),
+                            Ok(_) => (loaded_project, None),
                             Err(_) => match named {
                                 streamlib_project_repository::GraphEditComp::CompAsset(comp) => {
                                     match projects_held
@@ -162,22 +162,22 @@ impl ControlOperationDispatcher {
                                         Some((_, project_id, level)) => {
                                             (project_id, Some((comp, level)))
                                         }
-                                        None => (stream, None),
+                                        None => (loaded_project, None),
                                     }
                                 }
                                 streamlib_project_repository::GraphEditComp::ProjectId(_) => {
-                                    (stream, None)
+                                    (loaded_project, None)
                                 }
                             },
                         };
                     drop(projects_held);
-                    let streams = operations_on_the_loaded_projects
-                        .the_projects_to_read_or_edit(std::slice::from_ref(&stream))
+                    let loaded_projects = operations_on_the_loaded_projects
+                        .the_projects_to_read_or_edit(std::slice::from_ref(&loaded_project))
                         .map_err(|refusal| {
                             ControlOperationRefusal::of_an_engine_error("graph", &refusal)
                         })?;
-                    let mut comp_graph = streams
-                        .runtime_operations_of(&stream)
+                    let mut comp_graph = loaded_projects
+                        .runtime_operations_of(&loaded_project)
                         .and_then(|project_runtime_operations| {
                             async_runtime.block_on(project_runtime_operations.to_json_async())
                         })
@@ -306,32 +306,36 @@ impl ControlOperationDispatcher {
 
     pub(super) async fn subscribe_to_comp_graph_changes(
         &self,
-        streams: Vec<String>,
+        loaded_projects: Vec<String>,
         request_origin: &ControlRequestOrigin,
     ) -> Result<SubscribeGraphChangesResult, ControlOperationRefusal> {
         self.follow_the_projects(
             "subscribe_graph_changes",
-            streams,
+            loaded_projects,
             WhatAConnectionFollowsOfAProject::Graph,
             request_origin,
         )
         .await
-        .map(|streams| SubscribeGraphChangesResult { projects: streams })
+        .map(|loaded_projects| SubscribeGraphChangesResult {
+            projects: loaded_projects,
+        })
     }
 
     pub(super) async fn subscribe_to_input_value_changes(
         &self,
-        streams: Vec<String>,
+        loaded_projects: Vec<String>,
         request_origin: &ControlRequestOrigin,
     ) -> Result<SubscribeInputValueChangesResult, ControlOperationRefusal> {
         self.follow_the_projects(
             "subscribe_input_value_changes",
-            streams,
+            loaded_projects,
             WhatAConnectionFollowsOfAProject::InputValues,
             request_origin,
         )
         .await
-        .map(|streams| SubscribeInputValueChangesResult { projects: streams })
+        .map(|loaded_projects| SubscribeInputValueChangesResult {
+            projects: loaded_projects,
+        })
     }
 
     /// Follow `what` of each of `streams`, by stream id, on the connection `request_origin`
@@ -339,7 +343,7 @@ impl ControlOperationDispatcher {
     async fn follow_the_projects(
         &self,
         method_name: &'static str,
-        streams: Vec<String>,
+        loaded_projects: Vec<String>,
         what: WhatAConnectionFollowsOfAProject,
         request_origin: &ControlRequestOrigin,
     ) -> Result<Vec<String>, ControlOperationRefusal> {
@@ -349,18 +353,18 @@ impl ControlOperationDispatcher {
                 request_origin,
             )?,
         );
-        if streams.is_empty() {
+        if loaded_projects.is_empty() {
             return Err(ControlOperationRefusal::failed(format!(
                 "{method_name} failed: `projects` names no project"
             )));
         }
         let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         tokio::task::spawn_blocking(move || {
-            let projects_as_loaded_now = streams
+            let projects_as_loaded_now = loaded_projects
                 .iter()
-                .map(|stream| {
+                .map(|loaded_project| {
                     operations_on_the_loaded_projects
-                        .loaded_project_identity_of_the_project_a_call_names(stream)
+                        .loaded_project_identity_of_the_project_a_call_names(loaded_project)
                 })
                 .collect::<streamlib::sdk::error::Result<Vec<_>>>()
                 .map_err(|refusal| {

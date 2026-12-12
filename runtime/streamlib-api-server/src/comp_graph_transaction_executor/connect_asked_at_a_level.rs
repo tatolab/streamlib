@@ -26,7 +26,7 @@ pub(crate) struct AConnectJudgedInsideAPlacedComp {
 pub(crate) fn a_connect_judged_inside_a_placed_comp(
     source: CompGraphActionLinkEnd,
     target: CompGraphActionLinkEnd,
-    stream: Uuid,
+    comp: Uuid,
     level: &[Uuid],
     rendered_graph: &Value,
     project_runtime_operations: &dyn RuntimeOperations,
@@ -35,8 +35,8 @@ pub(crate) fn a_connect_judged_inside_a_placed_comp(
     let mut level_holds_both_link_ends = false;
     let mut judged = || {
         let reached = the_level_reached(
-            project_repository.comp_graph_document(stream)?,
-            stream,
+            project_repository.comp_graph_document(comp)?,
+            comp,
             level,
             &|placed_comp| Ok(project_repository.comp_graph_document(placed_comp)?),
         )?;

@@ -100,7 +100,7 @@ pub(super) fn the_request_under_the_current_port_names(
     };
     match request {
         CompGraphAction::SetNodeInputValue {
-            comp: stream,
+            comp: the_comp,
             level,
             node,
             input,
@@ -108,14 +108,14 @@ pub(super) fn the_request_under_the_current_port_names(
             value,
         } => CompGraphAction::SetNodeInputValue {
             input: current_name(&node, input, PortDirection::Input),
-            comp: stream,
+            comp: the_comp,
             level,
             node,
             member,
             value,
         },
         CompGraphAction::Connect {
-            comp: stream,
+            comp: the_comp,
             level,
             source,
             target,
@@ -130,12 +130,12 @@ pub(super) fn the_request_under_the_current_port_names(
             CompGraphAction::Connect {
                 source,
                 target,
-                comp: stream,
+                comp: the_comp,
                 level,
             }
         }
         CompGraphAction::Disconnect {
-            comp: stream,
+            comp: the_comp,
             level,
             source,
             target,
@@ -150,7 +150,7 @@ pub(super) fn the_request_under_the_current_port_names(
             CompGraphAction::Disconnect {
                 source,
                 target,
-                comp: stream,
+                comp: the_comp,
                 level,
             }
         }
@@ -285,17 +285,17 @@ pub(super) fn move_each_former_port_name(
 /// comp that places it, the one whose node types its nodes run as, and only a document
 /// something moved in is staged; each move is recorded in `moved`.
 pub(super) fn the_placed_comps_with_each_former_port_name_moved(
-    streams: &BTreeMap<String, ProjectATransactionEdits>,
+    the_comps: &BTreeMap<String, ProjectATransactionEdits>,
     project_repository: &ProjectRepository,
     moved: &mut Vec<ProjectOperation>,
 ) -> Result<BTreeMap<Uuid, CompGraphDocument>, GraphTransactionRefusal> {
-    let held_by_the_transaction: BTreeSet<Uuid> = streams
+    let held_by_the_transaction: BTreeSet<Uuid> = the_comps
         .values()
         .map(|held| held.project_location.comp_asset)
         .collect();
     let mut reached: BTreeSet<Uuid> = held_by_the_transaction.clone();
     let mut staged = BTreeMap::new();
-    for held in streams.values() {
+    for held in the_comps.values() {
         let mut placed_to_visit: Vec<Uuid> =
             comp_assets_of_the_project_a_graph_document_places(&held.staged_graph.to_value())
                 .into_iter()

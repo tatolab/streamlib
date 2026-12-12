@@ -518,7 +518,7 @@ impl crate::core::pubsub::EventListener for EveryStateChangeHeardOnOneTopic {
 /// Mental-revert: drop the publish from any one write path and its change is missing below.
 #[test]
 fn each_write_that_changes_a_published_state_is_published_on_its_projects_topic() {
-    let stream = LoadedProjectIdentity {
+    let project = LoadedProjectIdentity {
         runtime_id: "node-state-publication-test".to_string(),
         project_id: "main".to_string(),
         project_tag: crate::core::runtime::LoadedProjectTag::numbered_for_a_test(7),
@@ -528,14 +528,14 @@ fn each_write_that_changes_a_published_state_is_published_on_its_projects_topic(
         Arc::new(Mutex::new(EveryStateChangeHeardOnOneTopic(heard)));
     crate::core::pubsub::PUBSUB
         .subscribe(
-            &crate::core::pubsub::topics::loaded_project(&stream),
+            &crate::core::pubsub::topics::loaded_project(&project),
             Arc::clone(&listener),
         )
         .expect("subscribe");
     let node_run_id = NodeRunId::from("camera");
     let state = ObservableNodeState::new(NodeState::Pending);
     state.transition_to(NodeState::Pending);
-    state.publish_each_change_as_a_node_of(node_run_id.clone(), stream);
+    state.publish_each_change_as_a_node_of(node_run_id.clone(), project);
 
     state.transition_to(NodeState::Idle);
     state.transition_to(NodeState::Idle);

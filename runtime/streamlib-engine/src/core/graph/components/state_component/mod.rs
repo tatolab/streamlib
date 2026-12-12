@@ -58,7 +58,7 @@ pub struct ObservableNodeState {
 
 struct NodeStateChangesPublishedOnItsProjectsTopic {
     node_run_id: NodeRunId,
-    stream: LoadedProjectIdentity,
+    project: LoadedProjectIdentity,
 }
 
 /// The waits before the runtime makes a failed node anew: doubling with each failure, and back
@@ -100,12 +100,12 @@ impl ObservableNodeState {
     pub fn publish_each_change_as_a_node_of(
         &self,
         node_run_id: NodeRunId,
-        stream: LoadedProjectIdentity,
+        project: LoadedProjectIdentity,
     ) {
         *self.state_changes_published_as.lock() =
             Some(NodeStateChangesPublishedOnItsProjectsTopic {
                 node_run_id,
-                stream,
+                project,
             });
     }
 
@@ -132,7 +132,7 @@ impl ObservableNodeState {
         }
         if let Some(published_as) = &*self.state_changes_published_as.lock() {
             published_as
-                .stream
+                .project
                 .publish_on_this_projects_topic(RuntimeEvent::NodeStateDidChange {
                     node_run_id: published_as.node_run_id.clone(),
                     old_state,
@@ -507,9 +507,10 @@ impl StateComponent {
     pub fn publish_each_change_as_a_node_of(
         &self,
         node_run_id: NodeRunId,
-        stream: LoadedProjectIdentity,
+        project: LoadedProjectIdentity,
     ) {
-        self.0.publish_each_change_as_a_node_of(node_run_id, stream);
+        self.0
+            .publish_each_change_as_a_node_of(node_run_id, project);
     }
 
     pub fn clone_inner(&self) -> Arc<ObservableNodeState> {

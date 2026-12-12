@@ -43,22 +43,22 @@ impl CompGraphTransactionExecutor<'_> {
         let project = project_repository.project_file().project;
         // A comp is answered by its asset, as an edit inside it is.
         let project_id_of_each_comp_asset = self.the_project_id_of_each_loaded_comp_asset(project);
-        let project_id_of = |stream: Uuid| {
+        let project_id_of = |the_comp: Uuid| {
             project_id_of_each_comp_asset
-                .get(&stream)
+                .get(&the_comp)
                 .cloned()
-                .unwrap_or_else(|| stream.to_string())
+                .unwrap_or_else(|| the_comp.to_string())
         };
         let mut applied_live: Vec<(String, CompGraphOperation)> = Vec::new();
         for operation in applied_before.transaction.operations {
             let ProjectOperation::CompGraph(GraphOperationOnAComp {
-                comp: stream,
+                comp: the_comp,
                 graph_operation,
             }) = operation
             else {
                 continue;
             };
-            applied_live.push((project_id_of(stream), graph_operation));
+            applied_live.push((project_id_of(the_comp), graph_operation));
         }
         let what_the_answer_names_of_each_added_node = applied_before
             .transaction
@@ -174,7 +174,7 @@ impl CompGraphTransactionExecutor<'_> {
                             Ok(graph_render) => Some(graph_render),
                             Err(unreadable) => {
                                 tracing::warn!(
-                                    stream = %project_id,
+                                    the_comp = %project_id,
                                     "a link was connected and its comp's graph could not \
                                      be read to say what state it is in: {unreadable}"
                                 );

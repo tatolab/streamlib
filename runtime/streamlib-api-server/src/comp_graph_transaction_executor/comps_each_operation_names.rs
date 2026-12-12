@@ -19,16 +19,16 @@ impl CompGraphTransactionExecutor<'_> {
         operations: &[CompGraphAction<GraphEditComp>],
     ) -> Vec<Uuid> {
         let listings = self.operations_on_the_loaded_projects.list_open_projects();
-        let streams = ProjectsTheRuntimeHolds::listed_in(&listings);
+        let the_comps = ProjectsTheRuntimeHolds::listed_in(&listings);
         operations
             .iter()
             .filter_map(|operation| match operation.comp() {
                 GraphEditComp::CompAsset(comp_asset) => Some(
-                    streams
+                    the_comps
                         .the_open_project_placing_the_comp(*comp_asset)
                         .map(|(project, _)| project)
                         .or_else(|| {
-                            streams
+                            the_comps
                                 .the_open_project_placing_the_comp_inside_another(*comp_asset)
                                 .map(|(project, _, _)| project)
                         })
@@ -90,7 +90,7 @@ pub(super) fn the_comp_each_operation_names(
     operations: Vec<CompGraphAction<GraphEditComp>>,
     listings: &[OpenProjectListing],
 ) -> Result<Vec<(CompGraphAction, String, Option<CompAnOperationNames>)>, GraphTransactionRefusal> {
-    let streams = ProjectsTheRuntimeHolds::listed_in(listings);
+    let the_comps = ProjectsTheRuntimeHolds::listed_in(listings);
     operations
         .into_iter()
         .enumerate()
@@ -99,7 +99,7 @@ pub(super) fn the_comp_each_operation_names(
                 GraphEditComp::CompAsset(comp) => Some(*comp),
                 GraphEditComp::ProjectId(_) => None,
             };
-            match streams.the_comp_or_the_comp_named(operation.comp()) {
+            match the_comps.the_comp_or_the_comp_named(operation.comp()) {
                 Ok((comp_asset, project_id, None)) => {
                     Ok((operation.map_comp(|_| comp_asset), project_id, None))
                 }
@@ -112,7 +112,7 @@ pub(super) fn the_comp_each_operation_names(
                     }),
                 )),
                 Err(runtime_words) => match nested_comp.and_then(|comp| {
-                    streams
+                    the_comps
                         .the_open_project_placing_the_comp_inside_another(comp)
                         .map(|found| (comp, found))
                 }) {
@@ -285,11 +285,11 @@ impl<'listed> ProjectsTheRuntimeHolds<'listed> {
     /// the id it runs under, with the comp.
     pub(crate) fn the_comp_or_the_comp_named(
         &self,
-        stream: &GraphEditComp,
+        the_comp: &GraphEditComp,
     ) -> Result<(Uuid, String, Option<Uuid>), String> {
-        self.the_comp_named(stream)
+        self.the_comp_named(the_comp)
             .map(|(comp_asset, project_id)| (comp_asset, project_id, None))
-            .or_else(|runtime_words| match stream {
+            .or_else(|runtime_words| match the_comp {
                 GraphEditComp::CompAsset(comp) => self
                     .the_open_project_placing_the_comp(*comp)
                     .map(|(project, project_id)| (project, project_id, Some(*comp)))
@@ -307,8 +307,11 @@ impl<'listed> ProjectsTheRuntimeHolds<'listed> {
     /// The stream asset `stream` names and the stream id of the stream it applies to: a stream
     /// id keeps the stream it names, and a stream asset's UUID takes the stream running it. The
     /// words of why, naming the streams the runtime holds, when it matches none.
-    pub(crate) fn the_comp_named(&self, stream: &GraphEditComp) -> Result<(Uuid, String), String> {
-        match stream {
+    pub(crate) fn the_comp_named(
+        &self,
+        the_comp: &GraphEditComp,
+    ) -> Result<(Uuid, String), String> {
+        match the_comp {
             GraphEditComp::ProjectId(project_id) => {
                 the_location_of_the_project_listed_as(self.listings, project_id)
                     .map(|project_location| (project_location.comp_asset, project_id.clone()))

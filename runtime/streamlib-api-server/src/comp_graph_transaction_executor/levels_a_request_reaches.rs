@@ -43,7 +43,7 @@ impl CompGraphTransactionExecutor<'_> {
         let Ok(reached) = self.the_level_a_request_reaches(
             project_id,
             request.level(),
-            &staged.streams,
+            &staged.projects,
             &staged.staged_graph_of_each_comp_not_running,
             staged.project_repository,
         ) else {
@@ -61,22 +61,22 @@ impl CompGraphTransactionExecutor<'_> {
         &self,
         project_id: &str,
         level: &[Uuid],
-        streams: &BTreeMap<String, ProjectATransactionEdits>,
+        the_comps: &BTreeMap<String, ProjectATransactionEdits>,
         staged_graph_of_each_comp_not_running: &BTreeMap<Uuid, CompGraphDocument>,
         project_repository: Option<&ProjectRepository>,
     ) -> Result<CompGraphLevelOfAPlacedComp, GraphRequestRefusal> {
-        let stream = streams
+        let the_comp = the_comps
             .get(project_id)
             .ok_or_else(|| format!("project `{project_id}` is not loaded"))?;
         the_level_reached(
-            stream.staged_graph.clone(),
-            stream.project_location.comp_asset,
+            the_comp.staged_graph.clone(),
+            the_comp.project_location.comp_asset,
             level,
             &|placed_comp| {
                 let Some(project_repository) = project_repository else {
                     // A comp the open project's root places runs at a top level of its own, so a
                     // live edit there reads the comp's document as it sits in the project.
-                    return the_document_of_a_comp_of_the_open_project(stream, placed_comp)
+                    return the_document_of_a_comp_of_the_open_project(the_comp, placed_comp)
                         .ok_or_else(|| {
                             format!(
                                 "an edit inside a placed comp is refused live: {DOCUMENTS_FIRST}"
@@ -86,7 +86,7 @@ impl CompGraphTransactionExecutor<'_> {
                 };
                 the_staged_graph_of_the_comp(
                     placed_comp,
-                    streams,
+                    the_comps,
                     staged_graph_of_each_comp_not_running,
                     project_repository,
                 )
@@ -98,11 +98,11 @@ impl CompGraphTransactionExecutor<'_> {
 /// The document of the comp `comp` the open project `stream` runs places at its root, as it sits
 /// in the project; `None` for a stream that is no open project, or a comp it does not place.
 pub(super) fn the_document_of_a_comp_of_the_open_project(
-    stream: &ProjectATransactionEdits,
+    the_comp: &ProjectATransactionEdits,
     comp: Uuid,
 ) -> Option<CompGraphDocument> {
-    let location = &stream.project_location;
-    if location.comp_asset != location.project || stream.staged_graph.node(comp).is_err() {
+    let location = &the_comp.project_location;
+    if location.comp_asset != location.project || the_comp.staged_graph.node(comp).is_err() {
         return None;
     }
     streamlib_project_repository::the_top_level_comp_documents(
@@ -123,13 +123,13 @@ pub(super) fn the_document_of_a_comp_of_the_open_project(
 /// refused as that read refuses, or as the path refuses.
 pub(super) fn the_level_reached(
     document: CompGraphDocument,
-    stream: Uuid,
+    the_comp: Uuid,
     level: &[Uuid],
     document_of_the_comp: &dyn Fn(Uuid) -> Result<CompGraphDocument, GraphRequestRefusal>,
 ) -> Result<CompGraphLevelOfAPlacedComp, GraphRequestRefusal> {
     let kept = std::cell::RefCell::new(None);
     document
-        .the_level_a_path_of_placed_comps_reaches(stream, level, &mut |placed_comp| {
+        .the_level_a_path_of_placed_comps_reaches(the_comp, level, &mut |placed_comp| {
             document_of_the_comp(placed_comp).map_err(|refusal| refusal.words_kept_in(&kept))
         })
         .map_err(|why| GraphRequestRefusal::kept_in_or(&kept, why))

@@ -36,12 +36,12 @@ impl Runner {
         graph: &GraphSnapshot,
         load_options: OptionsForLoadingOneProject,
     ) -> Result<Arc<LoadedProjectInThisRuntime>> {
-        let stream = self.build_the_comp_a_load_names(
+        let project = self.build_the_comp_a_load_names(
             load_options,
             LoadedProjectHolding::LivesWithTheHostProcess,
         )?;
-        self.load_the_graph_into_the_comp(&stream, graph)?;
-        self.insert_a_complete_project(stream)
+        self.load_the_graph_into_the_comp(&project, graph)?;
+        self.insert_a_complete_project(project)
     }
 
     /// Load `graph` as a comp on a thread of its own while this one watches
@@ -76,8 +76,8 @@ impl Runner {
 
         use crate::core::runtime::RUNTIME_SHUTDOWN_REQUEST_OBSERVATION_POLL_INTERVAL;
 
-        let stream = match self.build_the_comp_a_load_names(load_options, holding) {
-            Ok(stream) => stream,
+        let project = match self.build_the_comp_a_load_names(load_options, holding) {
+            Ok(project) => project,
             // Read after the build, so an interrupt landing during it abandons
             // the load rather than refusing it.
             Err(build_refusal) if is_interrupted() => {
@@ -93,7 +93,7 @@ impl Runner {
         let load_outcome = std::thread::scope(|scope| {
             // Never sent on: the loading thread's end drops it, a panic included.
             let (load_ended_sender, load_ended_receiver) = std::sync::mpsc::channel::<()>();
-            let project_being_loaded = &stream;
+            let project_being_loaded = &project;
             let loading = scope.spawn(move || {
                 let load_outcome = self.load_the_graph_into_the_comp(project_being_loaded, graph);
                 drop(load_ended_sender);
@@ -103,7 +103,7 @@ impl Runner {
                 // Repeated, because the load forgets an interrupt that lands
                 // before it begins.
                 if is_interrupted() {
-                    walk_a_project_being_loaded_to_the_machines_shutdown_level(&stream);
+                    walk_a_project_being_loaded_to_the_machines_shutdown_level(&project);
                 }
                 if let Err(RecvTimeoutError::Disconnected) = load_ended_receiver
                     .recv_timeout(RUNTIME_SHUTDOWN_REQUEST_OBSERVATION_POLL_INTERVAL)
@@ -119,7 +119,7 @@ impl Runner {
         if !is_interrupted() {
             load_outcome?;
             return self
-                .insert_a_complete_project(stream)
+                .insert_a_complete_project(project)
                 .map(ProjectLoadObservingInterrupts::Loaded);
         }
         match load_outcome {
@@ -127,9 +127,9 @@ impl Runner {
                 tracing::info!(
                     "{} while the project `{}` loaded, so it was never loaded or started",
                     what_interrupted_a_load(),
-                    stream.project_id()
+                    project.project_id()
                 );
-                tear_down_a_project_that_never_entered_the_table(&stream);
+                tear_down_a_project_that_never_entered_the_table(&project);
             }
             Err(interrupted_load) => tracing::info!(
                 "{} while the project loaded, so it was never started; the interrupted load \
@@ -173,13 +173,13 @@ impl Runner {
     ) -> Result<Arc<LoadedProjectInThisRuntime>> {
         self.refuse_a_load_while_the_machine_shuts_down(&load_options.project_id)?;
         let project_id = the_cast_project_id_a_load_names(&load_options.project_id)?;
-        let stream = self.build_a_project(
+        let project = self.build_a_project(
             project_id,
             load_options,
             teardown_watchdog_budget,
             LoadedProjectHolding::LivesWithTheHostProcess,
         )?;
-        self.insert_a_complete_project(stream)
+        self.insert_a_complete_project(project)
     }
 
     /// The loaded project whose id is exactly `project_id`, refused naming the
@@ -249,7 +249,7 @@ impl Runner {
         let project_directory = load_options.resolved_project_directory(&project_id)?;
         let why_none_of_its_node_code_is_read = load_options.why_none_of_its_node_code_is_read;
         let project_time_held = load_options.project_time_held;
-        let stream = LoadedProjectInThisRuntime::new(
+        let project = LoadedProjectInThisRuntime::new(
             Arc::clone(&self.engine_resources_shared_by_every_project),
             LoadedProjectNaming {
                 display_name: load_options
@@ -266,29 +266,29 @@ impl Runner {
             project_time_held,
         )?;
         if let Some(why_none_of_its_node_code_is_read) = why_none_of_its_node_code_is_read {
-            stream
+            project
                 .node_types_this_project_resolves()
                 .hold_every_node_type_as_a_placeholder_reading_no_node_code(
                     why_none_of_its_node_code_is_read,
                 );
         }
-        Ok(stream)
+        Ok(project)
     }
 
     /// Load `graph` into `stream`, which is not in the table; a refused load
     /// tears the stream down through its own stop.
     pub(in crate::core::runtime) fn load_the_graph_into_the_comp(
         &self,
-        stream: &Arc<LoadedProjectInThisRuntime>,
+        project: &Arc<LoadedProjectInThisRuntime>,
         graph: &GraphSnapshot,
     ) -> Result<()> {
         let lend_directory = self
             .engine_resources_shared_by_every_project
             .node_interpreter_lend_directory
             .get();
-        if let Err(load_refusal) = stream.load_graph_snapshot_into_this_comp(graph, lend_directory)
+        if let Err(load_refusal) = project.load_graph_snapshot_into_this_comp(graph, lend_directory)
         {
-            tear_down_a_project_that_never_entered_the_table(stream);
+            tear_down_a_project_that_never_entered_the_table(project);
             return Err(load_refusal);
         }
         Ok(())
@@ -296,26 +296,27 @@ impl Runner {
 
     pub(super) fn insert_a_complete_project(
         &self,
-        stream: Arc<LoadedProjectInThisRuntime>,
+        project: Arc<LoadedProjectInThisRuntime>,
     ) -> Result<Arc<LoadedProjectInThisRuntime>> {
-        let mut streams = self
+        let mut projects = self
             .engine_resources_shared_by_every_project
             .projects_loaded_in_this_runtime
             .lock();
-        if let Err(refusal) = self.refuse_a_load_once_the_engine_is_shut_down(stream.project_id()) {
-            drop(streams);
-            tear_down_a_project_that_never_entered_the_table(&stream);
+        if let Err(refusal) = self.refuse_a_load_once_the_engine_is_shut_down(project.project_id())
+        {
+            drop(projects);
+            tear_down_a_project_that_never_entered_the_table(&project);
             return Err(refusal);
         }
-        if let Some(first) = streams.get(stream.project_id()) {
+        if let Some(first) = projects.get(project.project_id()) {
             let refusal =
                 a_project_id_already_loaded_refusal(first, LOAD_UNDER_ANOTHER_PROJECT_ID_IN_CODE);
-            drop(streams);
-            tear_down_a_project_that_never_entered_the_table(&stream);
+            drop(projects);
+            tear_down_a_project_that_never_entered_the_table(&project);
             return Err(refusal);
         }
-        streams.insert(stream.project_id().to_string(), Arc::clone(&stream));
-        Ok(stream)
+        projects.insert(project.project_id().to_string(), Arc::clone(&project));
+        Ok(project)
     }
 
     pub(super) fn refuse_a_project_id_already_loaded(&self, project_id: &str) -> Result<()> {

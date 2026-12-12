@@ -101,12 +101,12 @@ impl Runner {
     /// it records it not failed, or records none.
     pub(super) fn why_the_record_of_a_loaded_project_holds_it_failed(
         &self,
-        stream: &LoadedProjectInThisRuntime,
+        project: &LoadedProjectInThisRuntime,
     ) -> Option<ProjectFailure> {
-        if stream.holding() != LoadedProjectHolding::RecordedByTheRuntime {
+        if project.holding() != LoadedProjectHolding::RecordedByTheRuntime {
             return None;
         }
-        match self.project_record_of_the_id(stream.project_id()) {
+        match self.project_record_of_the_id(project.project_id()) {
             Ok(Some(ProjectRecordAsRead::Current(record))) => record.failure(),
             _ => None,
         }
@@ -117,16 +117,16 @@ impl Runner {
     /// held says, then any other failure its record holds; `None` when it can run.
     fn why_a_loaded_project_cannot_run(
         &self,
-        stream: &LoadedProjectInThisRuntime,
+        project: &LoadedProjectInThisRuntime,
     ) -> Option<ProjectFailure> {
-        let recorded_failure = self.why_the_record_of_a_loaded_project_holds_it_failed(stream);
+        let recorded_failure = self.why_the_record_of_a_loaded_project_holds_it_failed(project);
         if let Some(venv_not_made) = recorded_failure
             .as_ref()
             .filter(|failure| failure.kind == ProjectFailureKind::ProjectVenvNotMade)
         {
             return Some(venv_not_made.clone());
         }
-        stream
+        project
             .why_its_graph_as_held_keeps_this_comp_from_running()
             .or(recorded_failure)
     }
@@ -138,8 +138,8 @@ impl Runner {
         let mut listings: Vec<OpenProjectListing> = self
             .every_loaded_project()
             .iter()
-            .map(|stream| {
-                let why_it_cannot_run = self.why_a_loaded_project_cannot_run(stream);
+            .map(|project| {
+                let why_it_cannot_run = self.why_a_loaded_project_cannot_run(project);
                 let state = if why_it_cannot_run.is_some() {
                     OpenProjectListingState::Failed
                 } else {
@@ -148,20 +148,20 @@ impl Runner {
                 let condition = the_condition_of_a_project(
                     ProjectLoadOnTheWire::Loaded,
                     why_it_cannot_run.as_ref().map(ProjectFailure::diagnostic),
-                    stream.diagnostics_of_its_nodes(),
+                    project.diagnostics_of_its_nodes(),
                 );
                 OpenProjectListing {
-                    project_id: stream.project_id().to_string(),
-                    display_name: stream.display_name(),
-                    project_location: Some(stream.project_location().clone()),
+                    project_id: project.project_id().to_string(),
+                    display_name: project.display_name(),
+                    project_location: Some(project.project_location().clone()),
                     state,
-                    node_count: Some(stream.node_count()),
+                    node_count: Some(project.node_count()),
                     failed_because: why_it_cannot_run.map(|failure| failure.words),
                     condition,
-                    capture_devices_whose_access_was_never_asked_for: stream
+                    capture_devices_whose_access_was_never_asked_for: project
                         .capture_devices_whose_access_was_never_asked_for(),
                     project_action_under_way: None,
-                    project_time_held: stream.project_time_is_held(),
+                    project_time_held: project.project_time_is_held(),
                 }
             })
             .collect();

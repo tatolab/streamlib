@@ -39,7 +39,7 @@ class PortPayloadBorrow(Protocol):
     def __dlpack__(
         self,
         *,
-        stream: Any | None = None,
+        project: Any | None = None,
         max_version: tuple[int, int] | None = None,
         dl_device: tuple[int, int] | None = None,
         copy: bool | None = None,
@@ -119,7 +119,7 @@ class Audio(Protocol):
     def __dlpack__(
         self,
         *,
-        stream: Any | None = None,
+        project: Any | None = None,
         max_version: tuple[int, int] | None = None,
         dl_device: tuple[int, int] | None = None,
         copy: bool | None = None,
@@ -154,7 +154,7 @@ class TensorCpuAttribute(Protocol):
     def __dlpack__(
         self,
         *,
-        stream: Any | None = None,
+        project: Any | None = None,
         max_version: tuple[int, int] | None = None,
         dl_device: tuple[int, int] | None = None,
         copy: bool | None = None,
@@ -244,7 +244,7 @@ class PortPayloadLoan(Protocol):
     def __dlpack__(
         self,
         *,
-        stream: Any | None = None,
+        project: Any | None = None,
         max_version: tuple[int, int] | None = None,
         dl_device: tuple[int, int] | None = None,
         copy: bool | None = None,

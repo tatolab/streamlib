@@ -63,19 +63,19 @@ fn a_project_holding(
     REGISTERED.call_once(|| NODE_REGISTRY.register::<PlainAudioConsumerOfAGraphEditTest::Node>());
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = Runner::new().expect("the engine builds");
-    let stream = runner
+    let project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "a",
         ))
         .expect("the project loads");
-    stream
+    project
         .load_graph_snapshot_into_this_comp(
             &GraphSnapshot::from_graph_document(a_document_of(nodes, links)).unwrap(),
             None,
         )
         .expect("the graph loads");
-    (runner, stream, project_directory)
+    (runner, project, project_directory)
 }
 
 fn a_document_of(nodes: &[(&str, &str)], links: &[((&str, &str), (&str, &str))]) -> Value {
@@ -141,9 +141,9 @@ fn a_project_whose_windowed_port_one_source_feeds() -> (
     )
 }
 
-fn play(stream: &Arc<LoadedProjectInThisRuntime>) {
-    stream.start().expect("the stream plays");
-    stream
+fn play(project: &Arc<LoadedProjectInThisRuntime>) {
+    project.start().expect("the stream plays");
+    project
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("every node runs");
 }
@@ -156,8 +156,8 @@ fn an_async_runtime() -> tokio::runtime::Runtime {
         .unwrap()
 }
 
-fn a_graph_edit_batch_of(stream: &Arc<LoadedProjectInThisRuntime>) -> Box<dyn GraphEditBatch> {
-    <LoadedProjectInThisRuntime as RuntimeOperations>::open_a_graph_edit_batch(Arc::clone(stream))
+fn a_graph_edit_batch_of(project: &Arc<LoadedProjectInThisRuntime>) -> Box<dyn GraphEditBatch> {
+    <LoadedProjectInThisRuntime as RuntimeOperations>::open_a_graph_edit_batch(Arc::clone(project))
         .expect("the batch opens")
 }
 
@@ -196,8 +196,8 @@ fn apply_each(
 }
 
 /// Each link the stream's graph holds that stands, as `source -> target`, by node name.
-fn the_links_standing(stream: &LoadedProjectInThisRuntime) -> Vec<String> {
-    let mut links: Vec<String> = stream.compiler.scope_reading(|graph| {
+fn the_links_standing(project: &LoadedProjectInThisRuntime) -> Vec<String> {
+    let mut links: Vec<String> = project.compiler.scope_reading(|graph| {
         let name_of = |node_run_id| {
             graph
                 .traversal()
@@ -225,11 +225,11 @@ fn the_links_standing(stream: &LoadedProjectInThisRuntime) -> Vec<String> {
 }
 
 /// Whether the node named `name` is in the graph, built.
-fn is_built(stream: &LoadedProjectInThisRuntime, name: &str) -> bool {
-    let Ok(node) = stream.the_node_named(name) else {
+fn is_built(project: &LoadedProjectInThisRuntime, name: &str) -> bool {
+    let Ok(node) = project.the_node_named(name) else {
         return false;
     };
-    stream.compiler.scope_reading(|graph| {
+    project.compiler.scope_reading(|graph| {
         graph
             .traversal()
             .v(&node.node_run_id)
@@ -247,13 +247,13 @@ fn is_built(stream: &LoadedProjectInThisRuntime, name: &str) -> bool {
 #[serial]
 fn a_batch_swapping_the_source_of_a_windowed_port_is_taken_stopped_and_playing() {
     for playing in [false, true] {
-        let (_runner, stream, _project) = a_project_whose_windowed_port_one_source_feeds();
+        let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
         if playing {
-            play(&stream);
+            play(&project);
         }
         let async_runtime = an_async_runtime();
 
-        let batch = a_graph_edit_batch_of(&stream);
+        let batch = a_graph_edit_batch_of(&project);
         apply_each(
             &async_runtime,
             batch.as_ref(),
@@ -263,12 +263,12 @@ fn a_batch_swapping_the_source_of_a_windowed_port_is_taken_stopped_and_playing()
         batch.close().expect("the swap closes");
 
         assert_eq!(
-            the_links_standing(&stream),
+            the_links_standing(&project),
             ["two -> windowed"],
             "playing: {playing}"
         );
         if playing {
-            stream.stop().expect("the project stops");
+            project.stop().expect("the project stops");
         }
     }
 }
@@ -281,10 +281,10 @@ fn a_batch_swapping_the_source_of_a_windowed_port_is_taken_stopped_and_playing()
 #[test]
 #[serial]
 fn a_reconcile_swapping_the_source_of_a_windowed_port_sets_nothing_aside() {
-    let (_runner, stream, _project) = a_project_whose_windowed_port_one_source_feeds();
+    let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
     let (source, windowed, idle) = (a_channels_source(), a_windowed_consumer(), an_idle_node());
 
-    stream
+    project
         .reconcile_the_live_graph_to_the_graph_document_from_synchronous_code(
             a_document_of(
                 &[
@@ -300,13 +300,13 @@ fn a_reconcile_swapping_the_source_of_a_windowed_port_sets_nothing_aside() {
         .expect("the reconcile swaps the source");
 
     assert!(
-        stream
+        project
             .graph_only_nodes_as_drawn
             .lock()
             .links_set_aside
             .is_empty()
     );
-    assert_eq!(the_links_standing(&stream), ["two -> windowed"]);
+    assert_eq!(the_links_standing(&project), ["two -> windowed"]);
 }
 
 /// A batch on a playing project refused part-way and dropped leaves the project as it was: the
@@ -314,15 +314,15 @@ fn a_reconcile_swapping_the_source_of_a_windowed_port_sets_nothing_aside() {
 #[test]
 #[serial]
 fn a_refused_batch_on_a_playing_project_leaves_it_as_it_was() {
-    let (_runner, stream, _project) = a_project_whose_windowed_port_one_source_feeds();
-    play(&stream);
+    let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
+    play(&project);
     let async_runtime = an_async_runtime();
-    let idle = CompGraphDocument::from_value(stream.to_json().unwrap())
+    let idle = CompGraphDocument::from_value(project.to_json().unwrap())
         .unwrap()
         .node(the_uuid_of("idle"))
         .unwrap();
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&project);
     apply_each(
         &async_runtime,
         batch.as_ref(),
@@ -344,12 +344,12 @@ fn a_refused_batch_on_a_playing_project_leaves_it_as_it_was() {
 
     assert!(refused.to_string().contains("windowed port"), "{refused}");
     assert!(
-        is_built(&stream, "idle"),
+        is_built(&project, "idle"),
         "the node taken out is back, built"
     );
-    assert_eq!(the_links_standing(&stream), ["one -> windowed"]);
-    assert_eq!(stream.status(), RuntimeStatus::Started);
-    stream.stop().expect("the project stops");
+    assert_eq!(the_links_standing(&project), ["one -> windowed"]);
+    assert_eq!(project.status(), RuntimeStatus::Started);
+    project.stop().expect("the project stops");
 }
 
 /// A stop of a playing project while a batch is open on another thread waits for the batch to
@@ -361,11 +361,11 @@ fn a_refused_batch_on_a_playing_project_leaves_it_as_it_was() {
 #[serial]
 fn a_stop_waits_for_an_open_batch_then_tears_every_node_down() {
     for closed in [true, false] {
-        let (_runner, stream, _project) = a_project_whose_windowed_port_one_source_feeds();
-        play(&stream);
+        let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
+        play(&project);
         let async_runtime = an_async_runtime();
 
-        let batch = a_graph_edit_batch_of(&stream);
+        let batch = a_graph_edit_batch_of(&project);
         apply_each(
             &async_runtime,
             batch.as_ref(),
@@ -375,8 +375,8 @@ fn a_stop_waits_for_an_open_batch_then_tears_every_node_down() {
         )
         .expect("the disconnect waits for the close");
         let stopping = {
-            let stream = Arc::clone(&stream);
-            std::thread::spawn(move || stream.stop())
+            let project = Arc::clone(&project);
+            std::thread::spawn(move || project.stop())
         };
         std::thread::sleep(Duration::from_millis(300));
         let stopped_before_the_batch_let_go = stopping.is_finished();
@@ -394,9 +394,9 @@ fn a_stop_waits_for_an_open_batch_then_tears_every_node_down() {
             !stopped_before_the_batch_let_go,
             "the stop waited for the batch (closed: {closed})"
         );
-        assert_eq!(stream.status(), RuntimeStatus::Stopped);
+        assert_eq!(project.status(), RuntimeStatus::Stopped);
         assert_eq!(
-            stream
+            project
                 .compiler
                 .scope_reading(|graph| graph.traversal().v(()).iter().count()),
             0,
@@ -409,11 +409,11 @@ fn a_stop_waits_for_an_open_batch_then_tears_every_node_down() {
 #[test]
 #[serial]
 fn a_stop_on_the_thread_holding_a_batch_is_refused() {
-    let (_runner, stream, _project) = a_project_whose_windowed_port_one_source_feeds();
-    play(&stream);
+    let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
+    play(&project);
 
-    let batch = a_graph_edit_batch_of(&stream);
-    let refused = stream.stop().expect_err("the stop would wait for itself");
+    let batch = a_graph_edit_batch_of(&project);
+    let refused = project.stop().expect_err("the stop would wait for itself");
     batch.close().expect("the batch closes");
 
     assert!(
@@ -422,7 +422,7 @@ fn a_stop_on_the_thread_holding_a_batch_is_refused() {
             .contains("close the batch of graph edits first"),
         "{refused}"
     );
-    stream
+    project
         .stop()
         .expect("the project stops once the batch closed");
 }
@@ -441,7 +441,7 @@ fn a_batch_whose_commit_fails_after_a_removal_says_it_was_not_taken_back_whole()
         a_windowed_consumer(),
         an_idle_node(),
     );
-    let (_runner, stream, _project) = a_project_holding(
+    let (_runner, project, _project) = a_project_holding(
         &[
             ("source", &source),
             ("plain", &plain),
@@ -450,14 +450,14 @@ fn a_batch_whose_commit_fails_after_a_removal_says_it_was_not_taken_back_whole()
         ],
         &[(("source", AUDIO), ("plain", AUDIO))],
     );
-    play(&stream);
+    play(&project);
     let async_runtime = an_async_runtime();
-    let idle = CompGraphDocument::from_value(stream.to_json().unwrap())
+    let idle = CompGraphDocument::from_value(project.to_json().unwrap())
         .unwrap()
         .node(the_uuid_of("idle"))
         .unwrap();
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&project);
     apply_each(
         &async_runtime,
         batch.as_ref(),
@@ -485,9 +485,9 @@ fn a_batch_whose_commit_fails_after_a_removal_says_it_was_not_taken_back_whole()
         refused.taken_back,
         HowFarARefusedBatchWasTakenBack::AsFarAsNothingBuiltOrWiredHoldsIt
     );
-    assert!(stream.the_node_named("idle").is_err(), "the removal ran");
-    assert_eq!(stream.status(), RuntimeStatus::Started);
-    stream.stop().expect("the project stops");
+    assert!(project.the_node_named("idle").is_err(), "the removal ran");
+    assert_eq!(project.status(), RuntimeStatus::Started);
+    project.stop().expect("the project stops");
 }
 
 /// A forced shutdown of a playing stream ends it even while a batch stays open: the stop gives
@@ -501,11 +501,11 @@ fn a_batch_whose_commit_fails_after_a_removal_says_it_was_not_taken_back_whole()
 #[serial]
 fn a_forced_shutdown_ends_a_project_whose_batch_stays_open() {
     for closed in [true, false] {
-        let (_runner, stream, _project) = a_project_whose_windowed_port_one_source_feeds();
-        play(&stream);
+        let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
+        play(&project);
         let async_runtime = an_async_runtime();
 
-        let batch = a_graph_edit_batch_of(&stream);
+        let batch = a_graph_edit_batch_of(&project);
         apply_each(
             &async_runtime,
             batch.as_ref(),
@@ -514,19 +514,19 @@ fn a_forced_shutdown_ends_a_project_whose_batch_stays_open() {
             }],
         )
         .expect("the disconnect waits for the close");
-        stream.force_this_projects_shutdown("a batch stays open");
-        let ended = stream.wait_for_this_projects_end_within(Duration::from_secs(10));
+        project.force_this_projects_shutdown("a batch stays open");
+        let ended = project.wait_for_this_projects_end_within(Duration::from_secs(10));
         let the_stopped_project = || {
             (
-                stream.status(),
-                stream.compiler.scope_reading(|graph| {
+                project.status(),
+                project.compiler.scope_reading(|graph| {
                     (
                         graph.traversal().v(()).iter().count(),
                         graph.traversal().e(()).iter().count(),
                     )
                 }),
-                stream.compiler.logged_pending_operations().len(),
-                stream.compiler.the_transaction_is_held_for_one_commit(),
+                project.compiler.logged_pending_operations().len(),
+                project.compiler.the_transaction_is_held_for_one_commit(),
             )
         };
         let stopped = the_stopped_project();
@@ -571,11 +571,11 @@ fn a_forced_shutdown_ends_a_project_whose_batch_stays_open() {
 #[test]
 #[serial]
 fn a_second_batch_on_the_thread_holding_one_is_refused() {
-    let (_runner, stream, _project) = a_project_whose_windowed_port_one_source_feeds();
+    let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&project);
     let second = <LoadedProjectInThisRuntime as RuntimeOperations>::open_a_graph_edit_batch(
-        Arc::clone(&stream),
+        Arc::clone(&project),
     );
     batch.close().expect("the first batch closes");
 
@@ -588,7 +588,7 @@ fn a_second_batch_on_the_thread_holding_one_is_refused() {
             .contains("close the batch of graph edits first"),
         "{refused}"
     );
-    a_graph_edit_batch_of(&stream)
+    a_graph_edit_batch_of(&project)
         .close()
         .expect("a batch opens once the first closed");
 }
@@ -600,10 +600,10 @@ fn a_second_batch_on_the_thread_holding_one_is_refused() {
 #[test]
 #[serial]
 fn a_dropped_batch_takes_back_its_rename() {
-    let (_runner, stream, _project) = a_project_whose_windowed_port_one_source_feeds();
+    let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
     let async_runtime = an_async_runtime();
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&project);
     apply_each(
         &async_runtime,
         batch.as_ref(),
@@ -614,12 +614,12 @@ fn a_dropped_batch_takes_back_its_rename() {
         }],
     )
     .expect("the rename is made in the batch");
-    assert!(stream.the_node_named("renamed").is_ok());
+    assert!(project.the_node_named("renamed").is_ok());
     drop(batch);
 
     assert!(
-        stream.the_node_named("idle").is_ok(),
+        project.the_node_named("idle").is_ok(),
         "the node is named as before"
     );
-    assert!(stream.the_node_named("renamed").is_err());
+    assert!(project.the_node_named("renamed").is_err());
 }

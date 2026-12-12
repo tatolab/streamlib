@@ -266,7 +266,7 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         project_id: &str,
     ) -> Result<Arc<dyn RuntimeOperations>> {
         self.loaded_project_of_the_id(project_id)
-            .map(|stream| stream as Arc<dyn RuntimeOperations>)
+            .map(|loaded_project| loaded_project as Arc<dyn RuntimeOperations>)
     }
 
     fn loaded_project_identity_of_the_project_a_call_names(
@@ -274,7 +274,7 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         project_id: &str,
     ) -> Result<LoadedProjectIdentity> {
         self.loaded_project_of_the_id(project_id)
-            .map(|stream| stream.loaded_project_identity().clone())
+            .map(|loaded_project| loaded_project.loaded_project_identity().clone())
     }
 
     fn node_catalog_of_the_comp_a_call_names(
@@ -289,8 +289,8 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         &self,
         project_id: &str,
     ) -> Result<Vec<NodeDescriptor>> {
-        self.loaded_project_of_the_id(project_id).map(|stream| {
-            stream
+        self.loaded_project_of_the_id(project_id).map(|loaded_project| {
+            loaded_project
                 .node_types_this_project_resolves()
                 .descriptors_described_in_this_projects_node_interpreter_no_installed_module_declares()
         })
@@ -300,11 +300,12 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         &self,
         project_id: &str,
     ) -> Result<Vec<(NodeDescriptor, InstalledModuleOfANodeType)>> {
-        self.loaded_project_of_the_id(project_id).map(|stream| {
-            stream
-                .node_types_this_project_resolves()
-                .node_types_installed_modules_declare()
-        })
+        self.loaded_project_of_the_id(project_id)
+            .map(|loaded_project| {
+                loaded_project
+                    .node_types_this_project_resolves()
+                    .node_types_installed_modules_declare()
+            })
     }
 
     fn pin_conversions_of_the_comp_a_call_names(
@@ -312,7 +313,11 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         project_id: &str,
     ) -> Result<Arc<[PinConversion]>> {
         self.loaded_project_of_the_id(project_id)
-            .map(|stream| stream.node_types_this_project_resolves().pin_conversions())
+            .map(|loaded_project| {
+                loaded_project
+                    .node_types_this_project_resolves()
+                    .pin_conversions()
+            })
     }
 
     fn run_a_graph_generator_in_the_interpreter_of_the_comp_a_call_names(
@@ -322,14 +327,14 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         fragment_name: Option<&str>,
         promoted_settings: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<serde_json::Value> {
-        let stream = self.loaded_project_of_the_id(project_id)?;
-        let project_environment = stream.project_environment().ok_or_else(|| {
+        let loaded_project = self.loaded_project_of_the_id(project_id)?;
+        let project_environment = loaded_project.project_environment().ok_or_else(|| {
             crate::core::error::Error::Configuration(format!(
                 "project `{project_id}` was loaded with no project environment, so it has no \
                  interpreter to run graph generator `{generator}` in"
             ))
         })?;
-        let _entered_this_projects_log_route = stream.log_route().enter_on_this_thread();
+        let _entered_this_projects_log_route = loaded_project.log_route().enter_on_this_thread();
         crate::core::compiler::compiler_ops::graph_generator_run_in_the_projects_interpreter::run_a_graph_generator_in_the_projects_interpreter(
             project_environment,
             generator,

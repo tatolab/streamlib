@@ -70,9 +70,9 @@ impl Runner {
             .cancel_the_project_action(action_id, refuse_the_cancel_of_a_running_unload)?;
         let action = match canceled {
             ProjectActionCancelOutcome::DroppedFromItsQueue(action) => {
-                for stream in &action.comps {
+                for project in &action.comps {
                     self.finish_the_pending_project_action_on_the_record(
-                        &stream.project_id,
+                        &project.project_id,
                         action_id,
                     );
                 }
@@ -154,12 +154,12 @@ impl Runner {
                     action
                         .comps
                         .iter()
-                        .filter(|stream| stream.state.is_none())
-                        .map(|stream| {
+                        .filter(|project| project.state.is_none())
+                        .map(|project| {
                             (
-                                stream.project_id.clone(),
-                                stream.display_name.clone(),
-                                stream.project_location.clone(),
+                                project.project_id.clone(),
+                                project.display_name.clone(),
+                                project.project_location.clone(),
                             )
                         })
                         .collect()

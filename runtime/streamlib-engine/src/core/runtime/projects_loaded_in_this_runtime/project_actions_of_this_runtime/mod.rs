@@ -814,31 +814,36 @@ fn refuse_a_comp_whose_project_removal_is_queued(
 
 /// Hold `stream`, whose start was refused, from its document with its graph kept to read and
 /// edit; unloaded instead while the machine shuts down, or when its graph is not put back.
-fn hold_a_comp_whose_start_was_refused_from_its_document(stream: &Arc<LoadedProjectInThisRuntime>) {
+fn hold_a_comp_whose_start_was_refused_from_its_document(
+    loaded_project: &Arc<LoadedProjectInThisRuntime>,
+) {
     if is_the_machines_shutdown_requested() {
-        unload_a_project_an_action_took_back(stream, "its start was refused");
+        unload_a_project_an_action_took_back(loaded_project, "its start was refused");
         return;
     }
-    if let Err(not_held) = stream.end_its_run_holding_the_graph() {
-        stream.log_route().run_entered(|| {
+    if let Err(not_held) = loaded_project.end_its_run_holding_the_graph() {
+        loaded_project.log_route().run_entered(|| {
             tracing::warn!(
                 "the project `{}` was not held from its document after its refused start: \
                  {not_held}",
-                stream.project_id()
+                loaded_project.project_id()
             )
         });
-        unload_a_project_an_action_took_back(stream, "its start was refused");
+        unload_a_project_an_action_took_back(loaded_project, "its start was refused");
     }
 }
 
-fn unload_a_project_an_action_took_back(stream: &Arc<LoadedProjectInThisRuntime>, reason: &str) {
-    request_a_projects_shutdown_and_wait_until_it_has_ended(stream, reason);
-    if let Err(failing_end) = stream.how_this_project_ended_as_a_waiter_reports_it() {
-        stream.log_route().run_entered(|| {
+fn unload_a_project_an_action_took_back(
+    loaded_project: &Arc<LoadedProjectInThisRuntime>,
+    reason: &str,
+) {
+    request_a_projects_shutdown_and_wait_until_it_has_ended(loaded_project, reason);
+    if let Err(failing_end) = loaded_project.how_this_project_ended_as_a_waiter_reports_it() {
+        loaded_project.log_route().run_entered(|| {
             tracing::warn!(
                 "the project `{}` was unloaded because {reason}, and its end reported: \
                  {failing_end}",
-                stream.project_id()
+                loaded_project.project_id()
             )
         });
     }

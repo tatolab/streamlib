@@ -324,21 +324,21 @@ fn the_location_of_each_listed_project(
 /// The graph document of the stream asset `stream` as the transaction has staged it: a loaded
 /// stream's, one staged for a stream not running, or the project's own.
 fn the_staged_graph_of_the_comp(
-    stream: Uuid,
-    streams: &BTreeMap<String, ProjectATransactionEdits>,
+    the_comp: Uuid,
+    the_comps: &BTreeMap<String, ProjectATransactionEdits>,
     staged_graph_of_each_comp_not_running: &BTreeMap<Uuid, CompGraphDocument>,
     project_repository: &ProjectRepository,
 ) -> Result<CompGraphDocument, GraphRequestRefusal> {
-    if let Some(held) = streams
+    if let Some(held) = the_comps
         .values()
-        .find(|held| held.project_location.comp_asset == stream)
+        .find(|held| held.project_location.comp_asset == the_comp)
     {
         return Ok(held.staged_graph.clone());
     }
-    if let Some(staged) = staged_graph_of_each_comp_not_running.get(&stream) {
+    if let Some(staged) = staged_graph_of_each_comp_not_running.get(&the_comp) {
         return Ok(staged.clone());
     }
-    Ok(project_repository.comp_graph_document(stream)?)
+    Ok(project_repository.comp_graph_document(the_comp)?)
 }
 
 /// The graph document of the stream a stream fragment's `held_comp`, its config's `stream`,
@@ -346,18 +346,18 @@ fn the_staged_graph_of_the_comp(
 /// folder holds it, each asset it references made a reference into that import.
 fn the_document_a_placed_comp_holds(
     held_comp: &Value,
-    streams: &BTreeMap<String, ProjectATransactionEdits>,
+    the_comps: &BTreeMap<String, ProjectATransactionEdits>,
     staged_graph_of_each_comp_not_running: &BTreeMap<Uuid, CompGraphDocument>,
     project_repository: &ProjectRepository,
 ) -> Result<CompGraphDocument, GraphRequestRefusal> {
-    let stream = held_comp["asset"]
+    let the_comp = held_comp["asset"]
         .as_str()
         .and_then(|asset| Uuid::parse_str(asset).ok())
         .ok_or("a placed comp names its comp asset under `asset`")?;
     match held_comp.get("from") {
         None => the_staged_graph_of_the_comp(
-            stream,
-            streams,
+            the_comp,
+            the_comps,
             staged_graph_of_each_comp_not_running,
             project_repository,
         ),
@@ -369,7 +369,7 @@ fn the_document_a_placed_comp_holds(
             let (mut document, _) = the_comp_document_of_an_import(
                 project_repository.project_directory(),
                 from,
-                stream,
+                the_comp,
             )?;
             asset_references_made_references_into_the_import(&mut document, from);
             Ok(CompGraphDocument::from_value(document)?)
@@ -668,7 +668,7 @@ impl CompGraphTransactionExecutor<'_> {
                     .reconcile_each_comp_fragment_to_the_comp_it_references_live(),
             ) {
                 tracing::warn!(
-                    stream = %loaded_project.project_id,
+                    the_comp = %loaded_project.project_id,
                     comp_asset = %loaded_project.project_location.comp_asset,
                     %refusal,
                     "a loaded comp's fragments were not brought to the comps they reference; \
@@ -838,8 +838,8 @@ impl CompGraphTransactionExecutor<'_> {
 
 /// A run of one of a comp's graph generators, `(generator, fragment name, promoted settings)`,
 /// answering the fragment node it placed or the refusal.
-type GraphGeneratorRunOfTheComp<'stream> =
-    dyn Fn(&str, Option<&str>, &Map<String, Value>) -> Result<Value, GraphRequestRefusal> + 'stream;
+type GraphGeneratorRunOfTheComp<'the_comp> = dyn Fn(&str, Option<&str>, &Map<String, Value>) -> Result<Value, GraphRequestRefusal>
+    + 'the_comp;
 
 /// The placement of an imported stream under the fragment node `(fragment node, held stream)`
 /// names, `held_comp` its config's `stream`: the fragment it places and the stream's name.
@@ -852,24 +852,24 @@ type DocumentOfAPlacedComp<'repository> =
 
 /// The pin type an output port of the running stream carries, read from its `graph`; `None`
 /// for one of no one type yet.
-type PinTypeOfAnOutputPortOfTheRunningProject<'stream> =
-    dyn Fn(&CompGraphDocumentLinkEnd) -> Result<Option<Value>, GraphRequestRefusal> + 'stream;
+type PinTypeOfAnOutputPortOfTheRunningProject<'the_comp> =
+    dyn Fn(&CompGraphDocumentLinkEnd) -> Result<Option<Value>, GraphRequestRefusal> + 'the_comp;
 
 /// The UUID of each node the running comp's `graph` renders as a function node.
-type FunctionNodesOfTheRunningProject<'stream> =
-    dyn Fn() -> Result<HashSet<Uuid>, GraphRequestRefusal> + 'stream;
+type FunctionNodesOfTheRunningProject<'the_comp> =
+    dyn Fn() -> Result<HashSet<Uuid>, GraphRequestRefusal> + 'the_comp;
 
 /// The built-in convert node a transaction's `connect` places on a link of the running stream,
 /// when its two ends' pin types connect only through one, or the refusal of such a link that
 /// `connect` cannot carry through it; `None` for a link the running stream does not judge so,
 /// which is connected, or refused, as it is.
-type ConvertNodeALinkOfTheRunningProjectNeeds<'stream> = dyn Fn(&CompGraphDocumentLink) -> Result<Option<ConvertNodeToInsert>, GraphRequestRefusal>
-    + 'stream;
+type ConvertNodeALinkOfTheRunningProjectNeeds<'the_comp> = dyn Fn(&CompGraphDocumentLink) -> Result<Option<ConvertNodeToInsert>, GraphRequestRefusal>
+    + 'the_comp;
 
 /// The refusal, before anything is written, of a link a transaction's `connect` cannot have the
 /// running project judge as it makes it; `Ok` for any other link, which the project judges.
-type RefusalOfALinkJudgedBeforeCommit<'stream> =
-    dyn Fn(&CompGraphDocumentLink) -> Result<(), GraphRequestRefusal> + 'stream;
+type RefusalOfALinkJudgedBeforeCommit<'the_comp> =
+    dyn Fn(&CompGraphDocumentLink) -> Result<(), GraphRequestRefusal> + 'the_comp;
 
 /// What building a graph request's operation reads of the running comp and its project.
 struct WhatAGraphRequestReadsOfItsCompAndProject<'reads> {

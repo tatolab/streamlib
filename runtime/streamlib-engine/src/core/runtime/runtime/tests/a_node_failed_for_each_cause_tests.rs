@@ -217,9 +217,9 @@ fn register_the_failing_node_types_once() {
 /// The state of `stream`'s first node, held from before the start: a stream whose clock steps
 /// stops itself as its node fails, removing the node, and its failure is read from it then.
 fn the_state_of_the_first_node_of(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
 ) -> Option<Arc<ObservableNodeState>> {
-    stream.compiler.scope_reading(|graph| {
+    project.compiler.scope_reading(|graph| {
         graph
             .traversal()
             .v(())
@@ -232,12 +232,12 @@ fn the_state_of_the_first_node_of(
 /// The diagnostic `stream`'s one node answers once it failed, or `None` when it did not fail
 /// within the wait; once the node is gone, the failure `state_of_the_node` holds.
 fn the_failure_of_the_one_node_of(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     state_of_the_node: Option<Arc<ObservableNodeState>>,
 ) -> Option<DiagnosticOnTheWire> {
     let deadline = Instant::now() + A_PROJECT_ENDS_WITHIN;
     loop {
-        if let Some(failure) = stream.diagnostics_of_its_nodes().into_iter().next() {
+        if let Some(failure) = project.diagnostics_of_its_nodes().into_iter().next() {
             return Some(failure);
         }
         if let Some(failure) = state_of_the_node.as_ref().and_then(|state| state.failure()) {
@@ -273,18 +273,18 @@ fn the_failure_of_the_one_node_of_type(
 ) -> Option<DiagnosticOnTheWire> {
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "failing");
-    stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "failing");
+    project
         .compiler
         .scope(|graph, _tx| graph.set_project_clock_spec(project_clock));
-    stream
+    project
         .add_node(NodeSpec::new(node_type, Value::Null))
         .expect("the node is added");
-    let state_of_the_node = the_state_of_the_first_node_of(&stream);
-    stream
+    let state_of_the_node = the_state_of_the_first_node_of(&project);
+    project
         .start()
         .expect("a project starts whatever its nodes do");
-    let failure = the_failure_of_the_one_node_of(&stream, state_of_the_node);
+    let failure = the_failure_of_the_one_node_of(&project, state_of_the_node);
     runner.shut_down().expect("the engine shuts down");
     failure
 }
@@ -393,29 +393,29 @@ fn a_node_whose_device_stream_format_never_settled_reads_as_its_own_kind() {
     crate::core::test_support::ensure_test_mocks_registered();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "unsettled");
-    let source = stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "unsettled");
+    let source = project
         .add_node(NodeSpec::new(
             MockChannelsSourceNode::node_class_import_path(),
             Value::Null,
         ))
         .expect("the source is added");
-    let reader = stream
+    let reader = project
         .add_node(NodeSpec::new(
             MockDeviceMatchedAudioConsumerNode::node_class_import_path(),
             Value::Null,
         ))
         .expect("the reader is added");
-    stream
+    project
         .connect(
             OutputLinkPortRef::new(source.as_str(), "audio"),
             InputLinkPortRef::new(reader.as_str(), "audio"),
         )
         .expect("the link is queued");
-    stream
+    project
         .start()
         .expect("a project starts whatever its nodes do");
-    let failure = the_failure_of_the_one_node_of(&stream, None);
+    let failure = the_failure_of_the_one_node_of(&project, None);
     runner.shut_down().expect("the engine shuts down");
     let failure = failure.expect("a node left awaiting its device's stream format fails");
 
@@ -455,21 +455,21 @@ fn a_node_refused_at_setup_or_failed_once_it_runs_lists_its_project_running_and_
     ] {
         let project_directory = a_project_directory_this_test_owns();
         let runner = Runner::new().expect("Runner::new");
-        let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "failing");
-        stream
+        let project = an_empty_project_loaded_into(&runner, project_directory.path(), "failing");
+        project
             .add_node(NodeSpec::new(how_it_fails.node_type(), Value::Null))
             .expect("the node is added");
-        let state_of_the_node = the_state_of_the_first_node_of(&stream);
-        stream
+        let state_of_the_node = the_state_of_the_first_node_of(&project);
+        project
             .start()
             .expect("a project starts whatever its nodes do");
-        the_failure_of_the_one_node_of(&stream, state_of_the_node)
+        the_failure_of_the_one_node_of(&project, state_of_the_node)
             .unwrap_or_else(|| panic!("the node that fails as {how_it_fails:?} never failed"));
 
         let listed = runner
             .list_open_projects()
             .into_iter()
-            .find(|listed| listed.project_id == stream.project_id())
+            .find(|listed| listed.project_id == project.project_id())
             .expect("the project is listed");
         runner.shut_down().expect("the engine shuts down");
 

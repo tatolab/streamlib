@@ -204,16 +204,16 @@ impl TheEndOfOneLoadedProject {
 /// The project is held weakly: the thread ending it still lets go of it before
 /// it records the end.
 pub(crate) struct LoadedProjectOutOfTheTableUntilItsEndIsRecorded {
-    stream: Weak<LoadedProjectInThisRuntime>,
+    project: Weak<LoadedProjectInThisRuntime>,
     the_end_of_this_project: Arc<TheEndOfOneLoadedProject>,
 }
 
 impl LoadedProjectOutOfTheTableUntilItsEndIsRecorded {
     /// `stream`, as it leaves the stream table.
-    pub(crate) fn leaving_the_table(stream: &Arc<LoadedProjectInThisRuntime>) -> Self {
+    pub(crate) fn leaving_the_table(project: &Arc<LoadedProjectInThisRuntime>) -> Self {
         Self {
-            stream: Arc::downgrade(stream),
-            the_end_of_this_project: Arc::clone(&stream.the_end_of_this_project),
+            project: Arc::downgrade(project),
+            the_end_of_this_project: Arc::clone(&project.the_end_of_this_project),
         }
     }
 
@@ -226,7 +226,7 @@ impl LoadedProjectOutOfTheTableUntilItsEndIsRecorded {
     pub(crate) fn project_while_anything_still_holds_it(
         &self,
     ) -> Option<Arc<LoadedProjectInThisRuntime>> {
-        self.stream.upgrade()
+        self.project.upgrade()
     }
 }
 
