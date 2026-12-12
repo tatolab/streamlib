@@ -4,6 +4,7 @@
 //! A batch of draws: one recording in which a later pass reads what an
 //! earlier one rendered, and the batches refused whole before anything runs.
 
+use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
 use super::graphics_draw_rendering_and_synchronization_tests::{
     registered_draw_source_and_target, sampled_pass_draw_req,
 };
@@ -32,7 +33,11 @@ fn registered_intermediate(
 }
 
 /// Fill `texture`, registered as `surface_id`, with [`SEED_RGBA`].
-fn seed(sandbox: &GpuContextLimitedAccess, texture: &crate::core::rhi::Texture, surface_id: &str) {
+pub(super) fn seed(
+    sandbox: &GpuContextLimitedAccess,
+    texture: &crate::core::rhi::Texture,
+    surface_id: &str,
+) {
     sandbox
         .escalate(|full| {
             let (_pool_id, seed_buffer) = full.acquire_pixel_buffer(64, 64, PixelFormat::Rgba32)?;
@@ -152,14 +157,12 @@ fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
             let waited = ok
                 .gpu_wait_ms
                 .expect("the wait on the GPU is always measured");
+            // Host clocks: a paused test thread may stretch them, so no upper bound.
             for (what, ms) in [
-                ("CPU up to the submit", cpu_time_through_the_submit),
+                ("CPU through the submit", cpu_time_through_the_submit),
                 ("GPU wait", waited),
             ] {
-                assert!(
-                    ms.is_finite() && (0.0..1000.0).contains(&ms),
-                    "{what}: {ms} ms"
-                );
+                assert!(ms.is_finite() && ms >= 0.0, "{what}: {ms} ms");
             }
             // A queue may write no timestamps, which leaves the times out.
             if let Some(times) = &ok.gpu_time_of_each_draw_ms {
@@ -194,7 +197,9 @@ fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
                 target.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the target reads back");
     for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
@@ -325,7 +330,9 @@ fn one_kernel_drawn_twice_in_a_batch_through_two_sets_draws_each_with_its_own_bi
                 target.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the target reads back");
     for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
@@ -715,7 +722,9 @@ fn a_copy_after_a_batchs_draws_copies_what_they_rendered() {
                 unused_target.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the target reads back");
     for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
@@ -816,7 +825,9 @@ fn a_draw_in_a_batch_reads_what_a_copy_before_the_draws_wrote() {
                 target.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the target reads back");
     let halved_seed = SEED_RGBA.map(|channel| channel / 2);

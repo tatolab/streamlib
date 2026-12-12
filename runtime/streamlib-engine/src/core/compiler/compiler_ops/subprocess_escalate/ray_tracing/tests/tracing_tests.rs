@@ -4,6 +4,7 @@
 //! Tracing over a ray-tracing device: the bindings a trace resolves by name,
 //! the ones it refuses, and the escalate gate a trace every frame never enters.
 
+use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
 use super::*;
 
 #[test]
@@ -202,7 +203,9 @@ fn a_trace_resolves_its_bindings_by_name_and_writes_the_storage_image() {
                 scene._held_output.texture(),
                 crate::core::rhi::TextureSourceLayout::General,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the storage image reads back");
 

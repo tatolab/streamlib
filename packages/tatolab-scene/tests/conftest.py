@@ -14,3 +14,4 @@ import tatolab.scene
 @pytest.fixture(autouse=True)
 def every_frame_looks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tatolab.scene, "SCENE_INTERVAL_BETWEEN_LOOKS_MS", 0)
+

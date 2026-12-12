@@ -40,6 +40,36 @@ default-filter = """
 path = "junit.xml"
 store-success-output = true
 
+# The engine's own tests under the Khronos validation layer with synchronization
+# validation, where the first validation error panics the test, run over the `ci`
+# profile's build; every GPU test of the engine is one of its library tests. The
+# two tests that raise a validation error on purpose run in the profile below.
+[profile.ci-synchronization-validation]
+fail-fast = false
+default-filter = """
+    package(streamlib-engine) & kind(lib)
+  & not (test(=vulkan::rhi::device::vulkan_validation_messenger::hardware_tests::a_deliberately_invalid_vulkan_call_moves_the_validation_error_count) | test(=vulkan::rhi::device::vulkan_validation_messenger::hardware_tests::two_writes_with_no_barrier_between_move_the_error_count_only_under_synchronization_validation))
+"""
+
+[profile.ci-synchronization-validation.junit]
+path = "junit.xml"
+store-success-output = true
+
+# The two tests that raise a validation error on purpose, a core one and a
+# synchronization hazard, under the layer with no panic on an error: they prove
+# the layer, synchronization validation included, reports what the profile above
+# fails on.
+[profile.ci-the-validation-layer-reports-an-error]
+fail-fast = false
+default-filter = """
+    package(streamlib-engine) & kind(lib)
+  & (test(=vulkan::rhi::device::vulkan_validation_messenger::hardware_tests::a_deliberately_invalid_vulkan_call_moves_the_validation_error_count) | test(=vulkan::rhi::device::vulkan_validation_messenger::hardware_tests::two_writes_with_no_barrier_between_move_the_error_count_only_under_synchronization_validation))
+"""
+
+[profile.ci-the-validation-layer-reports-an-error.junit]
+path = "junit.xml"
+store-success-output = true
+
 # The crates whose test build moves the machine's runtime directory, state
 # directory and runtime lock under `TATOLAB_TEST_MACHINE_ROOT`; `tatolabd`'s
 # `hardware-tests` suite with them.

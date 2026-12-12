@@ -32,6 +32,9 @@ impl HostVulkanDevice {
         memory_type_bits: u32,
         preferred_flags: vk::MemoryPropertyFlags,
     ) -> Result<vk::DeviceMemory> {
+        self.refuse_unless_dma_buf_memory_import_is_supported(
+            "HostVulkanDevice::import_dma_buf_memory",
+        )?;
         #[cfg(target_os = "linux")]
         let dma_buf_fd = refuse_a_file_descriptor_that_is_not_a_dma_buf(dma_buf_fd)?;
         let memory_type_index = self.find_memory_type(memory_type_bits, preferred_flags)?;
@@ -52,6 +55,22 @@ impl HostVulkanDevice {
         );
 
         Ok(memory)
+    }
+
+    /// Refuse `operation` unless the device enabled
+    /// `VK_EXT_external_memory_dma_buf`: no create or allocate call may name a
+    /// DMA-BUF handle type on a device without it.
+    pub(crate) fn refuse_unless_dma_buf_memory_import_is_supported(
+        &self,
+        operation: &str,
+    ) -> Result<()> {
+        if self.supports_dma_buf_memory_import {
+            return Ok(());
+        }
+        Err(Error::NotSupported(format!(
+            "{operation}: {} did not enable VK_EXT_external_memory_dma_buf, so it imports no DMA-BUF",
+            self.device_name
+        )))
     }
 
     /// The `vkAllocateMemory` import both fd import paths share, after each

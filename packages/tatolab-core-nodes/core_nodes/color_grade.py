@@ -11,7 +11,9 @@ moving a control changes a value in the next frame's draw and builds no shader:
 3. a look-up table file as the look, mixed with the picture by its strength.
 
 The frame's passes go to the GPU as one batch, and the node reports their GPU time as its
-`grade` timing. A pass whose controls are all neutral is not drawn, so a grade left at neutral hands the picture
+`grade` timing. The batch first copies the picture into a texture of the node's own, because a
+picture may arrive as a pixel buffer, as a shader node writes it, and a draw samples only a
+texture. A pass whose controls are all neutral is not drawn, so a grade left at neutral hands the picture
 on unchanged, pixel for pixel. Between passes the picture is held in 16-bit float, so one pass's
 rounding does not band the next.
 
@@ -56,6 +58,7 @@ PICTURE_FORMAT = "rgba8_unorm"
 #: The format the picture is held in between passes.
 BETWEEN_PASSES_FORMAT = "rgba16_float"
 _DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
+_SAMPLED_USAGE = ["texture_binding"]
 
 #: Each control's lowest and highest setting: within what OCIO's grading transforms accept, and
 #: short of where one stops acting, as Gain at 0 does.
@@ -400,6 +403,8 @@ def ColorGrade(
     look_pass = computed(build_look)
     between_passes = _BetweenPasses()
     output_ring = NodeOutputTextureRing(PICTURE_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
+    # Read only inside the frame's batch, which returns once the GPU is done with it.
+    landing_ring = NodeOutputTextureRing(PICTURE_FORMAT, _SAMPLED_USAGE, depth=1)
 
     def grade_one_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
@@ -432,11 +437,13 @@ def ColorGrade(
         if chosen_look is not None and controls.look_strength > 0.0:
             passes.append((chosen_look, controls.look_strength))
 
-        picture: Any = frame.surface_id
+        landed = landing_ring.next_texture_for_this_frame(gpu, frame.width, frame.height)
+        picture: Any = landed
         textures = between_passes.textures(gpu, extent) if passes else []
         output = output_ring.next_texture_for_this_frame(gpu, frame.width, frame.height)
-        # One submission for the frame's passes: one round trip and one wait, however many.
+        # One submission for the frame's copy and passes: one round trip and one wait, however many.
         with gpu.graphics_draw_batch() as batch:
+            batch.copy_before_the_draws(frame.surface_id, landed)
             for index, (transform, strength) in enumerate(passes):
                 target = textures[index % 2]
                 arguments = transform.draw_arguments(picture, target, extent, strength)

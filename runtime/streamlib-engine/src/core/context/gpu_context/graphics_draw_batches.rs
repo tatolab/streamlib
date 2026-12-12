@@ -174,11 +174,14 @@ impl BatchedGraphicsKernelDraw {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphicsBatchTimes {
-    /// The CPU's time from the start of the batch's recording through its
-    /// submission.
-    pub cpu_time_through_the_submit: std::time::Duration,
-    /// The CPU's wait on the GPU after the submission: the GPU's own execution
-    /// and whatever the queue held ahead of it.
+    /// The CPU's time from the start of the batch's recording until it hands
+    /// the recording to the queue, which the wire carries as
+    /// `cpu_ms_through_the_submit`.
+    pub cpu_time_until_the_submit: std::time::Duration,
+    /// The CPU's time from handing the recording to the queue until the GPU
+    /// finished it: the submit, publishing the layouts the batch leaves, the
+    /// GPU's own execution, which may begin before the submit returns,
+    /// whatever the queue held ahead of it, and waking this thread.
     pub gpu_wait: std::time::Duration,
     /// How long the GPU spent on each draw, in the batch's order, read from a
     /// timestamp the recording writes after each: from the previous draw
@@ -186,6 +189,11 @@ pub struct GraphicsBatchTimes {
     /// draw's barriers count as its own. `None` when the queue writes no
     /// timestamps, or the batch holds more draws than a recording marks.
     pub gpu_time_of_each_draw: Option<Vec<std::time::Duration>>,
+    /// How long the GPU spent on the batch's whole submission, from its
+    /// recording's first timestamp to its last; the wait less this is the
+    /// time the submission spent queued and the waiting thread took to wake.
+    /// `None` when the queue writes no timestamps.
+    pub gpu_execution: Option<std::time::Duration>,
 }
 
 impl GpuContext {
@@ -241,9 +249,10 @@ impl GpuContext {
     ) -> Result<GraphicsBatchTimes> {
         if copies_before.is_empty() && batch.is_empty() && copies_after.is_empty() {
             return Ok(GraphicsBatchTimes {
-                cpu_time_through_the_submit: std::time::Duration::ZERO,
+                cpu_time_until_the_submit: std::time::Duration::ZERO,
                 gpu_wait: std::time::Duration::ZERO,
                 gpu_time_of_each_draw: Some(Vec::new()),
+                gpu_execution: Some(std::time::Duration::ZERO),
             });
         }
         for (index, draw) in batch.iter().enumerate() {
@@ -314,7 +323,10 @@ impl GpuContext {
             copied_layouts,
             ..
         } = recorded;
-        recorder.submit()?;
+        // One boundary before the submit: the GPU may start on the recording
+        // before the submit returns, so all of its execution falls after it.
+        let submitting = std::time::Instant::now();
+        self.submit_the_graphics_batch(recorder)?;
         for settled in &copied_layouts {
             settled.registration.update_layout(settled.settled_layout);
         }
@@ -335,19 +347,18 @@ impl GpuContext {
                 registration.update_layout(*layout_landed_in);
             }
         }
-        let submitted = std::time::Instant::now();
         recorder.wait_for_completion_on_the_queue_completion_timeline()?;
 
         // Up to the submit is the CPU's own cost of the batch. The wait is the
-        // GPU's own execution plus whatever is not: the queue ahead of it and
-        // waking this thread. The GPU's part is read from the recording's own
+        // GPU's own execution plus whatever is not: the submit, the queue ahead
+        // of it and waking this thread. The GPU's part is read from the recording's own
         // timestamps, so the three are reported apart. An idle GPU clocks
         // down, so a short batch's execution stretches with the clock and not
         // with what it draws; a wait close to its execution is that, not a
         // stall.
         let times = GraphicsBatchTimes {
-            cpu_time_through_the_submit: submitted.duration_since(started),
-            gpu_wait: submitted.elapsed(),
+            cpu_time_until_the_submit: submitting.duration_since(started),
+            gpu_wait: submitting.elapsed(),
             gpu_time_of_each_draw: recorder
                 .gpu_times_between_the_latest_submissions_marks()
                 .map(|mut times| {
@@ -357,18 +368,48 @@ impl GpuContext {
                     times
                 })
                 .filter(|times| times.len() == batch.len()),
+            gpu_execution: recorder.gpu_time_of_the_latest_submission(),
         };
         tracing::debug!(
             rhi_op = "draw_graphics_kernel_batch",
             draws = batch.len(),
-            before_the_wait_ms = times.cpu_time_through_the_submit.as_secs_f64() * 1000.0,
+            before_the_wait_ms = times.cpu_time_until_the_submit.as_secs_f64() * 1000.0,
             waited_ms = times.gpu_wait.as_secs_f64() * 1000.0,
-            gpu_execution_ms = recorder
-                .gpu_time_of_the_latest_submission()
-                .map(|gpu| gpu.as_secs_f64() * 1000.0),
+            gpu_execution_ms = times.gpu_execution.map(|gpu| gpu.as_secs_f64() * 1000.0),
             "GpuContext::draw_graphics_kernel_batch — one submission, one wait"
         );
         Ok(times)
+    }
+
+    /// Submit a recorded batch of graphics draws, held back behind the timeline
+    /// a test set where it set one.
+    fn submit_the_graphics_batch(
+        &self,
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+    ) -> Result<()> {
+        #[cfg(all(test, target_os = "linux"))]
+        if let Some(held_back) = self.graphics_batch_held_back_until.lock().take() {
+            return recorder
+                .host_inner_mut()
+                .submit_waiting_and_signaling_timeline(
+                    Some((&held_back.timeline, held_back.value)),
+                    None,
+                );
+        }
+        recorder.submit()
+    }
+
+    /// Hold the next batch of graphics draws back on the GPU until `timeline`
+    /// reaches `value`: it is submitted as any batch is, and runs once the
+    /// test signals the timeline.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn hold_the_next_graphics_batch_back_until(
+        &self,
+        timeline: Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
+        value: u64,
+    ) {
+        *self.graphics_batch_held_back_until.lock() =
+            Some(GraphicsBatchHeldBackUntil { timeline, value });
     }
 
     /// The draw recorder, held: no batch stages a binding or records while the
@@ -656,4 +697,12 @@ impl CopiesRecordedInABatch {
         }
         Ok(())
     }
+}
+
+/// The timeline, and the value on it, the next batch of graphics draws waits
+/// on before the GPU runs it.
+#[cfg(all(test, target_os = "linux"))]
+pub(super) struct GraphicsBatchHeldBackUntil {
+    timeline: Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
+    value: u64,
 }

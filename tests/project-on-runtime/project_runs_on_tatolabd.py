@@ -86,11 +86,21 @@ SUITE_FILES_THE_SUITE_VENV_IS_SYNCED_FROM = frozenset(
     {"pyproject.toml", "uv.lock", ".python-version"}
 )
 
+#: The stress projects `cargo xtask stress-benchmark` stages a project of its own for.
+STRESS_PROJECTS_DIRECTORY_NAME = "stress-projects"
+
 #: The suite directory's entries a project written here links none of: its own venv and what
-#: it is synced from, what Python and pytest write beside the modules, and what makes the
-#: project a project.
+#: it is synced from, what Python and pytest write beside the modules, what makes the project
+#: a project, and the stress projects' comp documents, which are no comps of a project written here.
 SUITE_DIRECTORY_ENTRIES_A_WRITTEN_PROJECT_LINKS_NONE_OF = frozenset(
-    {".venv", "__pycache__", ".pytest_cache", PROJECT_FILE_NAME, GRAPH_DOCUMENTS_DIRECTORY_NAME}
+    {
+        ".venv",
+        "__pycache__",
+        ".pytest_cache",
+        PROJECT_FILE_NAME,
+        GRAPH_DOCUMENTS_DIRECTORY_NAME,
+        STRESS_PROJECTS_DIRECTORY_NAME,
+    }
 ) | SUITE_FILES_THE_SUITE_VENV_IS_SYNCED_FROM
 
 

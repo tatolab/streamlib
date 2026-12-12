@@ -6,6 +6,7 @@
 //! states a padded plane layout, and each refusal. GPU-gated: each skips when
 //! no device is present.
 
+use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::bytes_of_a_registered_texture;
 use super::super::handle_escalate_op;
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedNodeReaches;
@@ -106,54 +107,9 @@ fn storage_and_copy_usage() -> TextureUsages {
     TextureUsages::STORAGE_BINDING | TextureUsages::COPY_SRC | TextureUsages::TEXTURE_BINDING
 }
 
-/// The texture's RGBA pixels, read with a copy of this test's own.
+/// The texture's RGBA8 pixels, read with a copy of this test's own.
 fn read_registered_texture(gpu: &GpuContext, surface_id: &str) -> Vec<u8> {
-    let registration = gpu
-        .producer_registered_texture_for_surface_id(surface_id)
-        .expect("the texture is registered in this process");
-    let known_layout = registration.current_layout();
-    let texture = registration.texture();
-    let byte_count = (PIXEL_WIDTH * PIXEL_HEIGHT * 4) as usize;
-    let readback = gpu
-        .acquire_storage_buffer(
-            &crate::core::rhi::TensorStorageBufferLayout::of_bytes(byte_count as u64)
-                .expect("a non-zero readback"),
-        )
-        .expect("readback allocation");
-    let mut recorder = gpu
-        .create_command_recorder("surface_color_conversion_test_readback")
-        .expect("recorder");
-    recorder.begin().expect("begin");
-    recorder
-        .record_image_barrier(
-            texture,
-            known_layout,
-            VulkanLayout::TRANSFER_SRC_OPTIMAL,
-            VulkanStage::ALL_COMMANDS,
-            VulkanStage::ALL_TRANSFER,
-            VulkanAccess::MEMORY_WRITE,
-            VulkanAccess::TRANSFER_READ,
-        )
-        .expect("to transfer-src");
-    recorder
-        .record_copy_image_to_buffer(
-            texture,
-            VulkanLayout::TRANSFER_SRC_OPTIMAL,
-            &readback,
-            ImageCopyRegion::tightly_packed(PIXEL_WIDTH, PIXEL_HEIGHT),
-        )
-        .expect("read back");
-    recorder
-        .record_buffer_barrier(
-            &readback,
-            VulkanStage::ALL_TRANSFER,
-            VulkanStage::HOST,
-            VulkanAccess::TRANSFER_WRITE,
-            VulkanAccess::HOST_READ,
-        )
-        .expect("host-read barrier");
-    recorder.submit_and_wait().expect("submit the readback");
-    unsafe { std::slice::from_raw_parts(readback.mapped_ptr(), byte_count) }.to_vec()
+    bytes_of_a_registered_texture(gpu, surface_id, 4)
 }
 
 fn assert_white_left_and_black_right(rgba: &[u8]) {

@@ -9,6 +9,8 @@ pub(crate) mod dma_buf_mapped_for_cpu_reads;
 pub(crate) mod folder_moved_to_the_freedesktop_trash;
 pub(crate) mod pipewire_audio_device_backend;
 pub(crate) mod pipewire_runtime_library;
+#[cfg(test)]
+mod pipewire_thread_loop_stop_tests;
 pub(crate) mod pipewire_video_source;
 pub(crate) mod rtkit;
 pub(crate) mod surface_share;

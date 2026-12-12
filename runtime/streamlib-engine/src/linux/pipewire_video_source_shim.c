@@ -473,7 +473,7 @@ struct StreamLibPipeWireVideoSource *streamlib_pipewire_video_source_open(
     resolved->pw_thread_loop_lock(video_source->thread_loop);
     thread_loop_is_locked = true;
 
-    if (resolved->pw_thread_loop_start(video_source->thread_loop) < 0) {
+    if (streamlib_pipewire_start_the_thread_loop(resolved, video_source->thread_loop) != 0) {
         failure_reason = "PipeWire's camera thread loop would not start";
         goto fail;
     }

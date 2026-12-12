@@ -42,7 +42,9 @@ pub(crate) use gpu_surface_check_out_lease::{
 };
 pub(crate) use gpu_surface_device_tensor_scope::PythonGpuSurfaceDeviceTensorScope;
 pub(crate) use gpu_surface_handle::PythonGpuSurfaceHandle;
-pub(crate) use graphics_draws::{GraphicsBatchTimesTheParentReplied, PythonGraphicsDrawBatch};
+pub(crate) use graphics_draws::{
+    ExchangedNs, GraphicsBatchTimesTheParentReplied, PythonGraphicsDrawBatch,
+};
 pub(crate) use graphics_kernel_request::{
     GraphicsKernelNotReady, GraphicsKernelRefused, PythonGraphicsKernelRequest,
 };

@@ -7,6 +7,10 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// The environment variable a runtime reads for the bytes its JSONL segments rotate at; `0`
+/// never rotates.
+pub const LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_LOG_ROTATE_BYTES";
+
 /// `<project_directory>/.tatolab/logs/`, where a project's one log lives.
 pub fn project_log_directory(project_directory: &Path) -> PathBuf {
     project_directory.join(".tatolab").join("logs")

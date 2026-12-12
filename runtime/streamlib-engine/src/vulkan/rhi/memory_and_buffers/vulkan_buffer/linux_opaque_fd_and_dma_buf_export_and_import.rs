@@ -672,6 +672,9 @@ fn import_single_plane(
     dma_buf_fd: std::os::fd::OwnedFd,
     effective_size: vk::DeviceSize,
 ) -> Result<VulkanImportedPlane> {
+    vulkan_device.refuse_unless_dma_buf_memory_import_is_supported(
+        "HostVulkanBuffer: DMA-BUF plane import",
+    )?;
     create_bind_and_map_imported_plane(
         vulkan_device,
         effective_size,

@@ -316,6 +316,7 @@ impl HostVulkanTexture {
         usage: streamlib_consumer_rhi::VulkanImageUsage,
     ) -> Result<Self> {
         const OPERATION: &str = "HostVulkanTexture::import_dma_buf_with_drm_format_modifier";
+        vulkan_device.refuse_unless_dma_buf_memory_import_is_supported(OPERATION)?;
         if plane_fds.is_empty() {
             return Err(Error::GpuError(format!("{OPERATION}: no plane fd")));
         }
@@ -445,6 +446,9 @@ impl HostVulkanTexture {
         format: TextureFormat,
         allocation_size: vk::DeviceSize,
     ) -> Result<Self> {
+        vulkan_device.refuse_unless_dma_buf_memory_import_is_supported(
+            "HostVulkanTexture::from_dma_buf_fd",
+        )?;
         let device = vulkan_device.device();
         let vk_format = texture_format_to_vk(format);
         let usage_flags = vk::ImageUsageFlags::TRANSFER_SRC

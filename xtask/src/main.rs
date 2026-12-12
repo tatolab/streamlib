@@ -41,6 +41,7 @@ pub mod stage_runtime_unit_carried_packages;
 pub mod stage_runtime_unit_code_checkers;
 pub mod stage_runtime_unit_uv;
 pub mod stage_sample_projects;
+pub mod stress_benchmark;
 
 /// Tracked (and untracked-but-not-ignored) files under one repo-relative root.
 ///
@@ -322,6 +323,40 @@ fn run_local_ci_gates(workspace_root: &Path) -> Result<()> {
                 "--tests",
             ],
         ),
+        // The engine's GPU tests again under the Khronos validation layer with
+        // synchronization validation, over the build the entry above made, as
+        // `ci.yml`'s Linux lane runs them: the first validation error panics a
+        // test, the deliberate errors must be reported, and a validation test
+        // that skipped for want of the layer fails. Needs the layer installed
+        // (Debian and Ubuntu: `vulkan-validationlayers`).
+        #[cfg(target_os = "linux")]
+        (
+            "engine GPU tests under synchronization validation (nextest profiles \
+             `ci-synchronization-validation`, `ci-the-validation-layer-reports-an-error`)",
+            "sh",
+            &[
+                "-c",
+                "selection='-p streamlib -p streamlib-macros -p streamlib-node-schema \
+                 -p streamlib-ipc-types -p streamlib-surface-client \
+                 -p streamlib-gpu-frame-import-client -p streamlib-error \
+                 -p streamlib-runtime-client-contract -p streamlib-engine \
+                 -p streamlib-media-builtins -p streamlib-consumer-rhi -p tatolab-cli \
+                 -p streamlib-python-wheel -p tatolab-module-sdk -p tatolab-read-track \
+                 -p streamlib-relay-track-reader -p streamlib-asset-media-facts \
+                 --features streamlib-engine/hardware-tests,streamlib-media-builtins/hardware-tests,tatolab-module-sdk/pyo3,tatolab-module-sdk/function-node \
+                 --lib --bins --tests' \
+                 && STREAMLIB_VULKAN_SYNC_VALIDATION=1 STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR=1 \
+                 cargo nextest run --locked --profile ci-synchronization-validation $selection \
+                 && STREAMLIB_VULKAN_SYNC_VALIDATION=1 \
+                 cargo nextest run --locked --profile ci-the-validation-layer-reports-an-error $selection \
+                 && python3 scripts/ci/check_hardware_test_skip_lines.py \
+                 --skip-line-prefix 'hardware test skipped, needing ' \
+                 --skip-line-reasons 'Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device' \
+                 --expected-device '' --synchronization-validation-is-on \
+                 target/nextest/ci-synchronization-validation/junit.xml \
+                 target/nextest/ci-the-validation-layer-reports-an-error/junit.xml",
+            ],
+        ),
         (
             "engine and media built-ins doctests",
             "cargo",
@@ -563,6 +598,12 @@ enum Commands {
     /// a FLIP error map per shot and a contact sheet. See [`render_score`].
     RenderScore(render_score::RenderScoreArguments),
 
+    /// Run a stress project of `tests/project-on-runtime/stress-projects`, or `all` of them, on the
+    /// runtime unit under a machine root of its own, and measure it after its warm-up: each Scene
+    /// Render's frame period, gaps, CPU wait on the GPU per frame, and the GPU's busy share and
+    /// frames in flight. Writes `stress-benchmark.json`. See [`stress_benchmark`].
+    StressBenchmark(stress_benchmark::StressBenchmarkArguments),
+
     /// Write the render benchmark's moving clip as a USD layer: the reference camera's path, one
     /// time sample per frame, for the Scene node to override the set with while Scene Render
     /// plays the camera's time samples. See [`render_score::clip_camera`].
@@ -710,6 +751,7 @@ fn main() -> Result<()> {
         }
         Commands::Psnr(psnr_command) => psnr::run(psnr_command)?,
         Commands::RenderScore(arguments) => render_score::run(arguments)?,
+        Commands::StressBenchmark(arguments) => stress_benchmark::run(arguments)?,
         Commands::RenderScoreClipCamera(arguments) => render_score::clip_camera::run(arguments)?,
         Commands::RenderScoreFetchScene(arguments) => {
             render_score::reference_suite::fetch_scene::run(arguments)?

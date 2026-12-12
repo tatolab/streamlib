@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
 use super::super::handle_escalate_op;
 use super::super::handle_lifecycle::{EscalateHandleRegistry, RegisteredHandle};
 use super::super::kernel_shader_stage_source::{SPIRV_MAGIC_LE, registered_shader_stage_source};
@@ -49,6 +50,9 @@ use crate::core::rhi::{
     TextureFormat, TextureUsages,
 };
 
+mod a_batch_s_reply_splits_its_time_tests;
+#[cfg(target_os = "linux")]
+mod a_picture_read_before_the_gpu_draws_it_tests;
 mod binding_planner_tests;
 mod depth_tested_draw_tests;
 mod depth_tested_mesh_draw_tests;
@@ -498,7 +502,9 @@ fn every_pixel_of(
                 color,
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the color target reads back")
 }

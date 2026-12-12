@@ -4,6 +4,7 @@
 //! Draws that keep what their targets hold, so several draws build one
 //! picture, and a draw that writes several color targets in one pass.
 
+use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
 use super::*;
 
 const SIDE: u32 = 64;
@@ -339,7 +340,9 @@ fn one_draw_writes_two_color_targets_each_with_its_own_format() {
                 value.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the second target reads back");
     for (pixel_index, bytes) in values.as_chunks::<4>().0.iter().enumerate() {

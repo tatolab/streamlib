@@ -52,6 +52,8 @@ mod ownership_transfer_and_uploads;
 #[cfg(target_os = "linux")]
 mod pipeline_prewarm;
 mod queue_submission;
+#[cfg(target_os = "linux")]
+mod ray_tracing_device_extensions;
 mod texture_creation;
 #[cfg(target_os = "linux")]
 mod vulkan_memory_budget_readings;
@@ -106,6 +108,9 @@ pub struct HostVulkanDevice {
     /// Whether frames can cross as DMA-BUF: `VK_EXT_external_memory_dma_buf`
     /// and `VK_EXT_image_drm_format_modifier`, never on a software device.
     supports_dma_buf_export: bool,
+    /// Whether `VK_EXT_external_memory_dma_buf` was enabled at device
+    /// creation, so a DMA-BUF may be imported.
+    supports_dma_buf_memory_import: bool,
     /// Whether a timeline semaphore can be exported as an OPAQUE_FD.
     supports_semaphore_export: bool,
     /// Whether the driver tolerates a failed cross-device DMA-BUF import

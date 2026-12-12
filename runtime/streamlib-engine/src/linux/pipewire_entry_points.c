@@ -65,7 +65,7 @@ int streamlib_pipewire_daemon_answers(const void *const *entry_points, char *fai
 
     int verdict = 0;
     resolved.pw_thread_loop_lock(thread_loop);
-    if (resolved.pw_thread_loop_start(thread_loop) < 0) {
+    if (streamlib_pipewire_start_the_thread_loop(&resolved, thread_loop) != 0) {
         streamlib_pipewire_copy_failure_text(failure_text, failure_text_capacity,
                           "libpipewire loaded but its thread loop would not start");
         verdict = 1;

@@ -315,6 +315,19 @@ jobs:
       # prints, and the closed list it may name; a unit test there holds both to it.
       HARDWARE_TEST_SKIP_LINE_PREFIX: "hardware test skipped, needing "
       HARDWARE_TEST_SKIP_LINE_REASONS: "Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device"
+      # The one test build every test run of this job shares, so each after the first compiles
+      # nothing.
+      TEST_BUILD_SELECTION: >-
+        -p streamlib -p streamlib-macros -p streamlib-node-schema
+        -p streamlib-ipc-types -p streamlib-surface-client -p streamlib-gpu-frame-import-client
+        -p streamlib-error
+        -p streamlib-runtime-client-contract -p streamlib-engine
+        -p streamlib-media-builtins -p streamlib-consumer-rhi -p streamlib-vulkan-video
+        -p streamlib-video-bitstream -p streamlib-owned-device-video-codec-nodes -p tatolab-cli -p streamlib-python-wheel -p tatolab-module-sdk -p tatolab-module-sdk-macros
+        -p tatolab-read-track -p streamlib-relay-track-reader -p streamlib-asset-media-facts
+        -p streamlib-scope
+        --features streamlib-engine/hardware-tests,streamlib-media-builtins/hardware-tests,streamlib-vulkan-video/hardware-tests,streamlib-owned-device-video-codec-nodes/hardware-tests,tatolab-module-sdk/pyo3,tatolab-module-sdk/function-node
+        --lib --bins --tests
     steps:
       - uses: actions/checkout@v7
         with:
@@ -330,6 +343,7 @@ jobs:
             libclang-common-18-dev
             python3-dev
             strace
+            vulkan-validationlayers
 
       # Engine tests run the system `python3` against msgpack, which PyPI serves
       # without the Ubuntu mirrors.
@@ -402,18 +416,42 @@ jobs:
         run: bash scripts/stage_slang_compiler_libraries.sh
 
       - name: Unit, integration and hardware tests
+        run: |
+          # shellcheck disable=SC2086 # TEST_BUILD_SELECTION is a list of arguments.
+          cargo nextest run --locked --profile ci $TEST_BUILD_SELECTION
+
+      # The engine's GPU tests again, the frame-ordering test among them, under the Khronos
+      # validation layer with synchronization validation: the first validation error panics the
+      # test it happens in, so any error fails the job.
+      - name: Engine GPU tests under synchronization validation
+        if: ${{ !cancelled() }}
+        env:
+          STREAMLIB_VULKAN_SYNC_VALIDATION: "1"
+          STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR: "1"
+        run: |
+          # shellcheck disable=SC2086 # TEST_BUILD_SELECTION is a list of arguments.
+          cargo nextest run --locked --profile ci-synchronization-validation $TEST_BUILD_SELECTION
+
+      - name: The validation layer reports a deliberate error
+        if: ${{ !cancelled() }}
+        env:
+          STREAMLIB_VULKAN_SYNC_VALIDATION: "1"
+        run: |
+          # shellcheck disable=SC2086 # TEST_BUILD_SELECTION is a list of arguments.
+          cargo nextest run --locked --profile ci-the-validation-layer-reports-an-error $TEST_BUILD_SELECTION
+
+      # The validation tests skip where no messenger is installed; here the layer is on, so one
+      # that skipped means the layer is missing.
+      - name: Every validation test ran under the layer
+        if: ${{ !cancelled() }}
         run: >-
-          cargo nextest run --locked --profile ci
-          -p streamlib -p streamlib-macros -p streamlib-node-schema
-          -p streamlib-ipc-types -p streamlib-surface-client -p streamlib-gpu-frame-import-client
-          -p streamlib-error
-          -p streamlib-runtime-client-contract -p streamlib-engine
-          -p streamlib-media-builtins -p streamlib-consumer-rhi -p streamlib-vulkan-video
-          -p streamlib-video-bitstream -p streamlib-owned-device-video-codec-nodes -p tatolab-cli -p streamlib-python-wheel -p tatolab-module-sdk -p tatolab-module-sdk-macros
-          -p tatolab-read-track -p streamlib-relay-track-reader -p streamlib-asset-media-facts
-          -p streamlib-scope
-          --features streamlib-engine/hardware-tests,streamlib-media-builtins/hardware-tests,streamlib-vulkan-video/hardware-tests,streamlib-owned-device-video-codec-nodes/hardware-tests,tatolab-module-sdk/pyo3,tatolab-module-sdk/function-node
-          --lib --bins --tests
+          python3 scripts/ci/check_hardware_test_skip_lines.py
+          --skip-line-prefix "$HARDWARE_TEST_SKIP_LINE_PREFIX"
+          --skip-line-reasons "$HARDWARE_TEST_SKIP_LINE_REASONS"
+          --expected-device llvmpipe
+          --synchronization-validation-is-on
+          target/nextest/ci-synchronization-validation/junit.xml
+          target/nextest/ci-the-validation-layer-reports-an-error/junit.xml
 
       # Its own target dir: `--cfg loom` rebuilds every dependency, and the
       # workspace build must not see that cfg.

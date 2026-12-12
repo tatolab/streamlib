@@ -613,6 +613,105 @@ mod hardware_tests {
         );
     }
 
+    /// Two writes to one buffer in one submission with no barrier between
+    /// them are a write-after-write hazard only synchronization validation
+    /// reports: under it the error count moves, and under core validation
+    /// alone it stays where it was. So a sweep that raises nothing under
+    /// synchronization validation ran with it on.
+    #[cfg_attr(
+        not(feature = "hardware-tests"),
+        ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+    )]
+    #[test]
+    fn two_writes_with_no_barrier_between_move_the_error_count_only_under_synchronization_validation()
+     {
+        let configuration = VulkanValidationConfiguration::from_environment();
+        if configuration.abort_process_on_validation_error {
+            println!(
+                "Skipping — STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set, and this test \
+                 provokes a validation error on purpose."
+            );
+            return;
+        }
+        let Some((device, before)) = device_counting_validation_messages() else {
+            return;
+        };
+        const BYTE_SIZE: u64 = 4096;
+        let written_twice = HostVulkanBuffer::new(&device, BYTE_SIZE).expect("a buffer");
+
+        let raw_device = device.device();
+        // SAFETY: every handle is created and destroyed here, on `raw_device`,
+        // and the fence wait retires the submission before the pool goes.
+        unsafe {
+            let command_pool = raw_device
+                .create_command_pool(
+                    &vk::CommandPoolCreateInfo::builder()
+                        .queue_family_index(device.queue_family_index())
+                        .flags(vk::CommandPoolCreateFlags::TRANSIENT),
+                    None,
+                )
+                .expect("command pool");
+            let command_buffer = raw_device
+                .allocate_command_buffers(
+                    &vk::CommandBufferAllocateInfo::builder()
+                        .command_pool(command_pool)
+                        .level(vk::CommandBufferLevel::PRIMARY)
+                        .command_buffer_count(1),
+                )
+                .expect("command buffer")[0];
+            raw_device
+                .begin_command_buffer(
+                    command_buffer,
+                    &vk::CommandBufferBeginInfo::builder()
+                        .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
+                )
+                .expect("begin");
+            for value in [1, 2] {
+                raw_device.cmd_fill_buffer(
+                    command_buffer,
+                    written_twice.buffer(),
+                    0,
+                    BYTE_SIZE,
+                    value,
+                );
+            }
+            raw_device.end_command_buffer(command_buffer).expect("end");
+            let fence = raw_device
+                .create_fence(&vk::FenceCreateInfo::default(), None)
+                .expect("fence");
+            let command_buffers = [command_buffer];
+            raw_device
+                .queue_submit(
+                    device.queue(),
+                    &[vk::SubmitInfo::builder().command_buffers(&command_buffers)],
+                    fence,
+                )
+                .expect("submit");
+            raw_device
+                .wait_for_fences(&[fence], true, u64::MAX)
+                .expect("the writes complete");
+            raw_device.destroy_fence(fence, None);
+            raw_device.destroy_command_pool(command_pool, None);
+        }
+
+        let after = device
+            .validation_layer_message_counts()
+            .expect("messenger still installed");
+        if configuration.enable_synchronization_validation {
+            assert!(
+                after.error_count > before.error_count,
+                "synchronization validation reported no write-after-write hazard, so a sweep \
+                 under it would pass vacuously (before {before:?}, after {after:?})"
+            );
+        } else {
+            assert_eq!(
+                after.error_count, before.error_count,
+                "core validation alone reported the hazard, so it cannot tell synchronization \
+                 validation is on"
+            );
+        }
+    }
+
     /// The gate itself: a real upload → image → readback round trip through
     /// the engine's own recorder raises nothing.
     #[cfg_attr(

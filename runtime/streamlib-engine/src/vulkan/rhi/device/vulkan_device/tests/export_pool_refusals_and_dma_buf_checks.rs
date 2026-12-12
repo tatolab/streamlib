@@ -93,6 +93,54 @@ fn a_memory_type_refusal_before_the_import_closes_the_fd_it_was_handed() {
     );
 }
 
+/// A DMA-BUF import on a device without `VK_EXT_external_memory_dma_buf` is
+/// refused by name before any create or allocate call names the handle type,
+/// and the fd it was handed is closed; a device with the extension refuses the
+/// same memfd as no DMA-BUF instead. Lavapipe is the first, a GPU the second.
+#[cfg(target_os = "linux")]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_dma_buf_import_on_a_device_without_the_extension_is_refused_by_name_and_closes_its_fd() {
+    use std::os::fd::{FromRawFd as _, OwnedFd};
+
+    let device = HostVulkanDevice::new().expect("a Vulkan device");
+    let memfd = unsafe { libc::memfd_create(c"a-dma-buf-import".as_ptr(), 0) };
+    assert!(
+        memfd >= 0,
+        "memfd_create: {}",
+        std::io::Error::last_os_error()
+    );
+    let memfd_duplicate = unsafe { libc::fcntl(memfd, libc::F_DUPFD_CLOEXEC, 0) };
+    let _memfd_kept_open = unsafe { OwnedFd::from_raw_fd(memfd_duplicate) };
+    let inode = inode_of(memfd).expect("a fresh memfd must stat");
+
+    let refusal = device
+        .import_dma_buf_memory(
+            unsafe { OwnedFd::from_raw_fd(memfd) },
+            4096,
+            u32::MAX,
+            vk::MemoryPropertyFlags::empty(),
+        )
+        .expect_err("a memfd never imports")
+        .to_string();
+    if device.supports_dma_buf_memory_import() {
+        assert!(refusal.contains("is not a DMA-BUF"), "{refusal}");
+    } else {
+        assert!(
+            refusal.contains("did not enable VK_EXT_external_memory_dma_buf"),
+            "{refusal}"
+        );
+    }
+    assert_ne!(
+        inode_of(memfd),
+        Some(inode),
+        "the refused import left its fd open — no owner remains to close it"
+    );
+}
+
 /// A memfd and a pipe are refused and closed without a device. A kept
 /// second descriptor of each file holds its inode, so a closed number
 /// that a parallel test reopens can never stat as the same file.
