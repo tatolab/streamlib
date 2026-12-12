@@ -274,7 +274,7 @@ impl LoadedStreamInThisRuntime {
             Some(graph_document) => graph_document,
             None => self.the_graph_as_drawn_once_what_is_pending_deletion_leaves()?,
         };
-        self.reconcile_the_live_graph_to_the_graph_document(
+        self.reconcile_the_live_graph_to_the_graph_document_an_edit_drew(
             graph_document,
             LinksAReconcileMakes::EachAsASavedGraphsLink,
             stream_documents_an_edit_staged,
@@ -315,7 +315,7 @@ impl LoadedStreamInThisRuntime {
             .apply(&graph_operation)
             .map_err(Error::GraphError)?;
         if let Err(refusal) = self
-            .reconcile_the_live_graph_to_the_graph_document(
+            .reconcile_the_live_graph_to_the_graph_document_an_edit_drew(
                 graph_document.to_value(),
                 LinksAReconcileMakes::ThoseTheLiveGraphKeptThoughConnectRefusesThem,
                 &StreamDocumentsAnEditStaged::default(),
@@ -323,7 +323,7 @@ impl LoadedStreamInThisRuntime {
             .await
         {
             if let Err(not_restored) = self
-                .reconcile_the_live_graph_to_the_graph_document(
+                .reconcile_the_live_graph_to_the_graph_document_an_edit_drew(
                     graph_as_drawn,
                     LinksAReconcileMakes::EachAsASavedGraphsLink,
                     &StreamDocumentsAnEditStaged::default(),

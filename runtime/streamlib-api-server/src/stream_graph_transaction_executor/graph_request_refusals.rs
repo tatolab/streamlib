@@ -373,6 +373,30 @@ impl GraphTransactionRefusal {
         Self::of_the_operation(0, what_the_connect_names, refusal)
     }
 
+    /// This refusal of the whole transaction as the refusal of its one operation, the one at
+    /// `refused_operation_index` naming `what_it_names`, inside the comp `comp_name` when it
+    /// edits one; a refusal that already names its operation is left as it is.
+    pub(super) fn as_the_refusal_of_its_one_operation(
+        self,
+        refused_operation_index: usize,
+        what_it_names: WhatAGraphOperationNames,
+        comp_name: Option<&str>,
+    ) -> Self {
+        if self.refused_operation_index.is_some() {
+            return self;
+        }
+        let refusal = match comp_name {
+            Some(comp_name) => self
+                .refusal
+                .naming_each_node_of_the_comp_by_its_own_name(comp_name),
+            None => self.refusal,
+        };
+        Self {
+            suggested_call: self.suggested_call,
+            ..Self::of_the_operation(refused_operation_index, what_it_names, refusal)
+        }
+    }
+
     pub(crate) fn of_the_whole_transaction(refusal: impl Into<GraphRequestRefusal>) -> Self {
         Self {
             refused_operation_index: None,

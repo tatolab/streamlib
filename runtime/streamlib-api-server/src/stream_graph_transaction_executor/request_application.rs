@@ -237,6 +237,8 @@ impl StreamGraphTransactionExecutor<'_> {
         let mut why_each_link_was_made_unjudged = BTreeMap::new();
         let mut links_made_unjudged_as_kept = Vec::new();
         let mut project_operations: Vec<ProjectOperation> = Vec::new();
+        let request_count = requests_and_the_stream_id_each_names.len();
+        let mut the_one_request_and_its_comp = None;
         for (request_index, (request, stream_id)) in requests_and_the_stream_id_each_names
             .into_iter()
             .enumerate()
@@ -275,6 +277,13 @@ impl StreamGraphTransactionExecutor<'_> {
                     let root = &staged.streams.get(&stream_id)?.staged_graph;
                     Some(root.node(*comp).ok()?.name)
                 });
+            if request_count == 1 {
+                the_one_request_and_its_comp = Some((
+                    request_index,
+                    what_the_request_names.clone(),
+                    name_of_the_comp_the_request_edits.clone(),
+                ));
+            }
             let applied = match self.apply_one_action(request, &stream_id, &mut staged) {
                 Ok(applied) => applied,
                 Err(refusal) => {
@@ -332,7 +341,17 @@ impl StreamGraphTransactionExecutor<'_> {
                 applied_live,
                 placements_reconciled,
             );
-            return Err(refusal);
+            // A comp's edit reaches the open project as its placement is reconciled, so a
+            // refusal there of a transaction's one operation is that operation's.
+            return Err(match the_one_request_and_its_comp {
+                Some((request_index, what_the_request_names, comp_name)) => refusal
+                    .as_the_refusal_of_its_one_operation(
+                        request_index,
+                        what_the_request_names,
+                        comp_name.as_deref(),
+                    ),
+                None => refusal,
+            });
         }
         if let Err(refusal) = close_the_graph_edits_of_each_stream(&mut staged.streams) {
             self.put_back_what_the_refused_transaction_ran(

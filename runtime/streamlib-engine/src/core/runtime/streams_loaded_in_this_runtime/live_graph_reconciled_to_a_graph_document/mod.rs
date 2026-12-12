@@ -89,6 +89,20 @@ pub(in crate::core::runtime) enum LinksAReconcileMakes {
     ThoseTheLiveGraphKeptThoughConnectRefusesThem,
 }
 
+/// What drew the document a reconcile brings the live graph to, which sets the node types it
+/// describes in the stream's interpreter and what it does with a link it keeps that the engine
+/// cannot wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WhatDrewTheDocumentAReconcileTakes {
+    /// A saved graph, read from disk or as the stream drew it: every type it names is described
+    /// anew, as a load does, and a kept link the engine cannot wire is set aside so the stream
+    /// still plays.
+    ASavedGraph,
+    /// A graph edit: only a type the stream does not resolve yet is described, and a kept link
+    /// the engine cannot wire refuses the edit, as a live add and a live removal do.
+    AGraphEdit,
+}
+
 impl LinksAReconcileMakes {
     /// How a reconcile making `link`, whose two ends are now judged by `ends_now`, judges it,
     /// `kept_though_connect_refuses_them` holding what the ends of each link the live graph held
@@ -171,6 +185,25 @@ impl LoadedStreamInThisRuntime {
             graph_document,
             links_it_makes,
             stream_documents_an_edit_staged,
+            WhatDrewTheDocumentAReconcileTakes::ASavedGraph,
+        ))
+        .await
+    }
+
+    /// Bring this stream's live graph to `graph_document`, the document a graph edit drew, as
+    /// [`Self::reconcile_the_live_graph_to_the_graph_document`] does, as
+    /// [`WhatDrewTheDocumentAReconcileTakes::AGraphEdit`] says.
+    pub(in crate::core::runtime) async fn reconcile_the_live_graph_to_the_graph_document_an_edit_drew(
+        &self,
+        graph_document: Value,
+        links_it_makes: LinksAReconcileMakes,
+        stream_documents_an_edit_staged: &StreamDocumentsAnEditStaged,
+    ) -> Result<()> {
+        self.in_one_commit(self.reconcile_the_live_graph_within_the_graph_edits_held(
+            graph_document,
+            links_it_makes,
+            stream_documents_an_edit_staged,
+            WhatDrewTheDocumentAReconcileTakes::AGraphEdit,
         ))
         .await
     }
@@ -201,6 +234,7 @@ impl LoadedStreamInThisRuntime {
         mut graph_document: Value,
         links_it_makes: LinksAReconcileMakes,
         stream_documents_an_edit_staged: &StreamDocumentsAnEditStaged,
+        what_drew_the_document: WhatDrewTheDocumentAReconcileTakes,
     ) -> Result<()> {
         if let Value::Object(document) = &mut graph_document {
             let stream_asset = self.stream_location().stream_asset;
@@ -226,6 +260,7 @@ impl LoadedStreamInThisRuntime {
             .the_graph_document_described_resolved_and_validated(
                 graph_whose_every_node_holds_a_uuid,
                 node_types_the_document_names,
+                what_drew_the_document,
             )
             .await
         {
@@ -486,6 +521,15 @@ impl LoadedStreamInThisRuntime {
                 }
             }
         }
+        // A graph edit that leaves a reader fed only by islands is refused, as a live removal
+        // is, rather than played on with the island's link set aside.
+        if what_drew_the_document == WhatDrewTheDocumentAReconcileTakes::AGraphEdit {
+            links_made_now.extend(
+                self.the_live_links_by_node_uuid()
+                    .into_iter()
+                    .flat_map(|live_link| live_link.wired_as),
+            );
+        }
         self.set_aside_each_link_the_engine_cannot_wire_now(
             &document_links,
             &live_links,
@@ -523,13 +567,23 @@ impl LoadedStreamInThisRuntime {
         }
     }
 
-    /// Describe each type `graph_whose_every_node_holds_a_uuid` names into this stream, then
+    /// Describe each type `graph_whose_every_node_holds_a_uuid` names into this stream, as
+    /// `what_drew_the_document` says, then
     /// resolve its graph-only nodes and validate it, as a load does, touching no live node.
     async fn the_graph_document_described_resolved_and_validated(
         &self,
         graph_whose_every_node_holds_a_uuid: GraphSnapshot,
-        node_types_the_document_names: Vec<NodeClassImportPath>,
+        mut node_types_the_document_names: Vec<NodeClassImportPath>,
+        what_drew_the_document: WhatDrewTheDocumentAReconcileTakes,
     ) -> Result<GraphDocumentAcceptedForAReconcile> {
+        if what_drew_the_document == WhatDrewTheDocumentAReconcileTakes::AGraphEdit
+        {
+            node_types_the_document_names.retain(|node_type| {
+                self.node_types_this_stream_resolves()
+                    .descriptor(node_type)
+                    .is_none()
+            });
+        }
         if let Some(why_none_of_its_node_code_is_read) = self
             .node_types_this_stream_resolves()
             .why_every_node_type_is_held_as_a_placeholder()
