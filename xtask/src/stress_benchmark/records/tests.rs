@@ -59,17 +59,20 @@ fn a_submission_with_one_end_or_its_ends_out_of_order_is_left_out() {
 
 #[test]
 fn an_inference_record_is_read_and_one_whose_end_comes_first_is_not() {
-    let line = r#"{"host_ts":7,"message":"A model ran on a frame","attrs":{"model":"estimate depth","began_ns":100,"ended_ns":250}}"#;
+    let line = r#"{"host_ts":7,"message":"A model ran on a frame","node_run_id":"D1","attrs":{"model":"estimate depth","began_ns":100,"ended_ns":250}}"#;
     assert_eq!(
         InferenceRecord::from_log_line(line).unwrap(),
         Some(InferenceRecord {
             model: "estimate depth".to_owned(),
+            node_run_id: "D1".to_owned(),
             host_ns: 7,
             ran: Span::new(100, 250).unwrap(),
         })
     );
-    let backwards = r#"{"host_ts":7,"message":"A model ran on a frame","attrs":{"model":"estimate depth","began_ns":250,"ended_ns":100}}"#;
+    let backwards = r#"{"host_ts":7,"message":"A model ran on a frame","node_run_id":"D1","attrs":{"model":"estimate depth","began_ns":250,"ended_ns":100}}"#;
     assert_eq!(InferenceRecord::from_log_line(backwards).unwrap(), None);
+    let of_no_node = r#"{"host_ts":7,"message":"A model ran on a frame","attrs":{"model":"estimate depth","began_ns":100,"ended_ns":250}}"#;
+    assert_eq!(InferenceRecord::from_log_line(of_no_node).unwrap(), None);
     let frame = r#"{"host_ts":7,"message":"Scene Render drew a frame","attrs":{}}"#;
     assert_eq!(InferenceRecord::from_log_line(frame).unwrap(), None);
 }
@@ -87,6 +90,7 @@ fn two_spans_share_the_time_both_hold() {
 fn the_window_selects_the_records_taken_in_it_and_refuses_being_empty() {
     let at = |host_ns| InferenceRecord {
         model: "m".to_owned(),
+        node_run_id: "M1".to_owned(),
         host_ns,
         ran: Span::new(0, 1).unwrap(),
     };

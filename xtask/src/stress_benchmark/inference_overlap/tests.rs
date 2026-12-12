@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::stress_benchmark::records::SubmissionSplit;
+use crate::stress_benchmark::records::{MeasuredWindow, SubmissionSplit};
 
 const MS: u64 = 1_000_000;
 
@@ -21,8 +21,13 @@ fn submission_of(scene_render: &str, began_ms: u64, ended_ms: u64) -> FrameRecor
 }
 
 fn inference(model: &str, began_ms: u64, ended_ms: u64) -> InferenceRecord {
+    inference_of_node(model, "D1", began_ms, ended_ms)
+}
+
+fn inference_of_node(model: &str, node: &str, began_ms: u64, ended_ms: u64) -> InferenceRecord {
     InferenceRecord {
         model: model.to_owned(),
+        node_run_id: node.to_owned(),
         host_ns: 10 * MS,
         ran: Span::new(began_ms * MS, ended_ms * MS).unwrap(),
     }
@@ -109,7 +114,86 @@ fn the_trace_lays_each_scene_render_and_model_on_a_row_of_its_own_from_the_first
         spans,
         [
             ("Scene Render R", 0.0, 10_000.0),
-            ("estimate depth", 2_000.0, 18_000.0)
+            ("estimate depth D1", 2_000.0, 18_000.0)
         ]
     );
+}
+
+#[test]
+fn two_nodes_of_one_model_are_laid_against_the_submissions_apart() {
+    let frames = [submission_of("R", 0, 10)];
+    let inferences = [
+        inference_of_node("estimate depth", "D1", 0, 10),
+        inference_of_node("estimate depth", "D2", 20, 30),
+    ];
+
+    let overlaps = inference_overlaps(
+        &frames.iter().collect::<Vec<_>>(),
+        &inferences.iter().collect::<Vec<_>>(),
+    )
+    .unwrap();
+
+    let by_node: Vec<(&str, usize, f64)> = overlaps
+        .iter()
+        .map(|overlap| {
+            (
+                overlap.model_node.as_str(),
+                overlap.inferences,
+                overlap.share_of_inference_time_overlapping,
+            )
+        })
+        .collect();
+    assert_eq!(by_node, [("D1", 1, 1.0), ("D2", 1, 0.0)]);
+    let trace = chrome_trace(
+        &frames.iter().collect::<Vec<_>>(),
+        &inferences.iter().collect::<Vec<_>>(),
+    );
+    let rows: Vec<&str> = trace["traceEvents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["ph"] == "M")
+        .map(|event| event["args"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        rows,
+        ["Scene Render R", "estimate depth D1", "estimate depth D2"]
+    );
+}
+
+#[test]
+fn the_windows_inferences_are_those_logged_in_it_and_those_that_ran_during_its_submissions() {
+    let window = MeasuredWindow::new(0, 200 * MS).unwrap();
+    let frames = [submission_of("R", 0, 10), submission_of("R", 100, 110)];
+    let at = |host_ms: u64, inference: InferenceRecord| InferenceRecord {
+        host_ns: host_ms * MS,
+        ..inference
+    };
+    let inferences = [
+        at(15, inference_of_node("estimate depth", "D1", 5, 15)),
+        // Ran in the window and never during a submission: still the window's.
+        at(50, inference_of_node("estimate depth", "D1", 40, 50)),
+        at(50, inference_of_node("estimate depth", "D2", 40, 50)),
+        // Logged after the window ended, yet ran during its last submission.
+        at(900, inference_of_node("estimate depth", "D1", 105, 150)),
+        // Logged after the window and never during a submission.
+        at(900, inference_of_node("estimate depth", "D1", 300, 310)),
+    ];
+    let frames: Vec<&FrameRecord> = frames.iter().collect();
+
+    let taken = inferences_of_the_window(&window, &frames, &inferences);
+    assert_eq!(taken.len(), 4, "{taken:?}");
+
+    let overlaps = inference_overlaps(&frames, &taken).unwrap();
+    let by_node: Vec<(&str, usize, f64)> = overlaps
+        .iter()
+        .map(|overlap| {
+            (
+                overlap.model_node.as_str(),
+                overlap.inferences,
+                overlap.share_of_inference_time_overlapping,
+            )
+        })
+        .collect();
+    assert_eq!(by_node, [("D1", 3, 10.0 / 65.0), ("D2", 1, 0.0)]);
 }

@@ -64,8 +64,8 @@ RECORD_EACH_FRAME_DESCRIPTION = (
 def the_frames_submission_split(passes: PassesDrawn, pass_list_ms: "float | None") -> "dict[str, float]":
     """Where a frame's submission spent its time, as its record names each part: building its
     passes here (their list and the batch, up to its request leaving), on the wire and in
-    hand-offs, the engine's typed decode, its resolution of the bindings, its recording through
-    the submit, the submission queued, the GPU's own execution, and the rest of the engine's
+    hand-offs, the engine's typed decode, its resolution of the bindings, its recording until it
+    hands the batch to the queue, the submit and the submission queued, the GPU's own execution, and the rest of the engine's
     handling; and when the submission was sent and came back, on the engine's monotonic clock.
     A part nobody timed is left out."""
     split: "dict[str, float]" = {}

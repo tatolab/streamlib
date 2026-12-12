@@ -174,11 +174,14 @@ impl BatchedGraphicsKernelDraw {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphicsBatchTimes {
-    /// The CPU's time from the start of the batch's recording through its
-    /// submission.
-    pub cpu_time_through_the_submit: std::time::Duration,
-    /// The CPU's wait on the GPU after the submission: the GPU's own execution
-    /// and whatever the queue held ahead of it.
+    /// The CPU's time from the start of the batch's recording until it hands
+    /// the recording to the queue, which the wire carries as
+    /// `cpu_ms_through_the_submit`.
+    pub cpu_time_until_the_submit: std::time::Duration,
+    /// The CPU's time from handing the recording to the queue until the GPU
+    /// finished it: the submit, publishing the layouts the batch leaves, the
+    /// GPU's own execution, which may begin before the submit returns,
+    /// whatever the queue held ahead of it, and waking this thread.
     pub gpu_wait: std::time::Duration,
     /// How long the GPU spent on each draw, in the batch's order, read from a
     /// timestamp the recording writes after each: from the previous draw
@@ -246,7 +249,7 @@ impl GpuContext {
     ) -> Result<GraphicsBatchTimes> {
         if copies_before.is_empty() && batch.is_empty() && copies_after.is_empty() {
             return Ok(GraphicsBatchTimes {
-                cpu_time_through_the_submit: std::time::Duration::ZERO,
+                cpu_time_until_the_submit: std::time::Duration::ZERO,
                 gpu_wait: std::time::Duration::ZERO,
                 gpu_time_of_each_draw: Some(Vec::new()),
                 gpu_execution: Some(std::time::Duration::ZERO),
@@ -320,6 +323,9 @@ impl GpuContext {
             copied_layouts,
             ..
         } = recorded;
+        // One boundary before the submit: the GPU may start on the recording
+        // before the submit returns, so all of its execution falls after it.
+        let submitting = std::time::Instant::now();
         self.submit_the_graphics_batch(recorder)?;
         for settled in &copied_layouts {
             settled.registration.update_layout(settled.settled_layout);
@@ -341,19 +347,18 @@ impl GpuContext {
                 registration.update_layout(*layout_landed_in);
             }
         }
-        let submitted = std::time::Instant::now();
         recorder.wait_for_completion_on_the_queue_completion_timeline()?;
 
         // Up to the submit is the CPU's own cost of the batch. The wait is the
-        // GPU's own execution plus whatever is not: the queue ahead of it and
-        // waking this thread. The GPU's part is read from the recording's own
+        // GPU's own execution plus whatever is not: the submit, the queue ahead
+        // of it and waking this thread. The GPU's part is read from the recording's own
         // timestamps, so the three are reported apart. An idle GPU clocks
         // down, so a short batch's execution stretches with the clock and not
         // with what it draws; a wait close to its execution is that, not a
         // stall.
         let times = GraphicsBatchTimes {
-            cpu_time_through_the_submit: submitted.duration_since(started),
-            gpu_wait: submitted.elapsed(),
+            cpu_time_until_the_submit: submitting.duration_since(started),
+            gpu_wait: submitting.elapsed(),
             gpu_time_of_each_draw: recorder
                 .gpu_times_between_the_latest_submissions_marks()
                 .map(|mut times| {
@@ -368,7 +373,7 @@ impl GpuContext {
         tracing::debug!(
             rhi_op = "draw_graphics_kernel_batch",
             draws = batch.len(),
-            before_the_wait_ms = times.cpu_time_through_the_submit.as_secs_f64() * 1000.0,
+            before_the_wait_ms = times.cpu_time_until_the_submit.as_secs_f64() * 1000.0,
             waited_ms = times.gpu_wait.as_secs_f64() * 1000.0,
             gpu_execution_ms = times.gpu_execution.map(|gpu| gpu.as_secs_f64() * 1000.0),
             "GpuContext::draw_graphics_kernel_batch — one submission, one wait"

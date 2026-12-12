@@ -19,7 +19,7 @@ from typing import Any, Sequence
 
 import numpy
 
-from tatolab.stream import RuntimeContextLimitedAccess, monotonic_now_ns
+from tatolab.stream import RuntimeContextLimitedAccess
 
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 
@@ -391,7 +391,8 @@ class PassesDrawn:
     binding_resolution_ms: "float | None" = None
     gpu_execution_ms: "float | None" = None
     parent_other_ms: "float | None" = None
-    #: When the batch was sent and when it came back, on the engine's monotonic clock.
+    #: When the batch's request left for the engine and its reply came back, on the engine's
+    #: monotonic clock.
     submission_began_ns: "int | None" = None
     submission_ended_ns: "int | None" = None
     #: When the batch was opened, a `time.perf_counter()`.
@@ -415,8 +416,6 @@ def draw_the_passes(
             frame.draw(each.kernel, **each.arguments)
         for source, destination in copies_after:
             frame.copy_after_the_draws(source, destination)
-        submission_began_ns = monotonic_now_ns()
-    submission_ended_ns = monotonic_now_ns()
     times = frame.gpu_time_of_each_draw_ms
     return PassesDrawn(
         [] if times is None else [(each.name, milliseconds) for each, milliseconds in zip(passes, times)],
@@ -428,8 +427,8 @@ def draw_the_passes(
         frame.binding_resolution_ms,
         frame.gpu_execution_ms,
         frame.parent_other_ms,
-        submission_began_ns,
-        submission_ended_ns,
+        frame.sent_ns,
+        frame.returned_ns,
         opened_at,
     )
 

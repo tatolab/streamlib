@@ -57,6 +57,11 @@ impl MeasuredWindow {
         Ok(Self(start_ns..end_ns))
     }
 
+    /// Whether `host_ns` falls in the window.
+    pub fn holds(&self, host_ns: u64) -> bool {
+        self.0.contains(&host_ns)
+    }
+
     pub fn start_ns(&self) -> u64 {
         self.0.start
     }
@@ -73,7 +78,7 @@ impl MeasuredWindow {
     pub fn select<'a, Record: LogRecord>(&self, records: &'a [Record]) -> Vec<&'a Record> {
         records
             .iter()
-            .filter(|record| self.0.contains(&record.host_ns()))
+            .filter(|record| self.holds(record.host_ns()))
             .collect()
     }
 }
@@ -136,9 +141,9 @@ pub struct SubmissionSplit {
     pub parent_decode_ms: Option<f64>,
     /// The engine resolving the batch's kernels, bindings, geometry and attachments.
     pub binding_resolution_ms: Option<f64>,
-    /// The engine recording the batch through its submission.
+    /// The engine recording the batch, until it hands it to the queue.
     pub recording_ms: Option<f64>,
-    /// The submission queued behind other work, and the engine waking: its wait less the GPU's
+    /// The submit, the submission queued behind other work, and the engine waking: its wait less the GPU's
     /// execution.
     pub queue_wait_ms: Option<f64>,
     /// The GPU's execution of the whole submission.
@@ -275,6 +280,8 @@ impl LogRecord for FrameRecord {
 #[derive(Debug, Clone, PartialEq)]
 pub struct InferenceRecord {
     pub model: String,
+    /// The model node's run, which tells two nodes of one model apart.
+    pub node_run_id: String,
     pub host_ns: u64,
     /// When the inference began and ended.
     pub ran: Span,
@@ -294,8 +301,13 @@ impl LogRecord for InferenceRecord {
         let (Some(model), Some(ran)) = (model, parsed.span("began_ns", "ended_ns")) else {
             return Ok(None);
         };
+        let model = model.to_owned();
+        let Some(node_run_id) = parsed.node_run_id else {
+            return Ok(None);
+        };
         Ok(Some(Self {
-            model: model.to_owned(),
+            model,
+            node_run_id,
             host_ns: parsed.host_ts,
             ran,
         }))

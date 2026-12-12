@@ -10,13 +10,15 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 use super::measurement::Spread;
-use super::records::{FrameRecord, InferenceRecord, Span};
+use super::records::{FrameRecord, InferenceRecord, MeasuredWindow, Span};
 
 /// How one model's inference fell against one Scene Render's submissions over the measured
 /// window.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct InferenceOverlap {
     pub model: String,
+    /// The model node's run.
+    pub model_node: String,
     /// The Scene Render node's run.
     pub scene_render: String,
     pub inferences: usize,
@@ -36,7 +38,27 @@ fn milliseconds_of_ns(ns: u64) -> f64 {
     ns as f64 / 1e6
 }
 
-/// Each model's overlap with each Scene Render's submissions, from the `frames` and the
+/// The `inferences` of the measured `window`: each logged in it, and each that ran during one
+/// of its `frames`' submissions wherever its record was logged, as one that ended after the
+/// window did still overlaps the submissions in it.
+pub fn inferences_of_the_window<'record>(
+    window: &MeasuredWindow,
+    frames: &[&FrameRecord],
+    inferences: &'record [InferenceRecord],
+) -> Vec<&'record InferenceRecord> {
+    let submissions: Vec<Span> = frames.iter().filter_map(|frame| frame.submission).collect();
+    inferences
+        .iter()
+        .filter(|inference| {
+            window.holds(inference.host_ns)
+                || submissions
+                    .iter()
+                    .any(|submission| submission.overlap_ns(&inference.ran) > 0)
+        })
+        .collect()
+}
+
+/// Each model node's overlap with each Scene Render's submissions, from the `frames` and the
 /// `inferences` of the measured window; none when no model recorded an inference.
 pub fn inference_overlaps(
     frames: &[&FrameRecord],
@@ -51,15 +73,15 @@ pub fn inference_overlaps(
                 .push(submission);
         }
     }
-    let mut runs_by_model: BTreeMap<&str, Vec<Span>> = BTreeMap::new();
+    let mut runs_by_model_node: BTreeMap<(&str, &str), Vec<Span>> = BTreeMap::new();
     for inference in inferences {
-        runs_by_model
-            .entry(&inference.model)
+        runs_by_model_node
+            .entry((&inference.model, &inference.node_run_id))
             .or_default()
             .push(inference.ran);
     }
     let mut overlaps = Vec::new();
-    for (model, runs) in &runs_by_model {
+    for ((model, model_node), runs) in &runs_by_model_node {
         let durations_ms: Vec<f64> = runs
             .iter()
             .map(|run| milliseconds_of_ns(run.duration_ns()))
@@ -81,6 +103,7 @@ pub fn inference_overlaps(
             let overlapping_ns: u64 = overlap_of_each_submission_ns.iter().sum();
             overlaps.push(InferenceOverlap {
                 model: (*model).to_owned(),
+                model_node: (*model_node).to_owned(),
                 scene_render: (*scene_render).to_owned(),
                 inferences: runs.len(),
                 inference_time,
@@ -99,7 +122,7 @@ pub fn inference_overlaps(
 }
 
 /// The window's Scene Render submissions and model inferences as a Chrome trace event file,
-/// which Perfetto and `chrome://tracing` open: one row for each Scene Render and each model, in
+/// which Perfetto and `chrome://tracing` open: one row for each Scene Render and each model node, in
 /// microseconds from the first span.
 pub fn chrome_trace(frames: &[&FrameRecord], inferences: &[&InferenceRecord]) -> serde_json::Value {
     let mut rows: BTreeMap<String, Vec<Span>> = BTreeMap::new();
@@ -111,7 +134,7 @@ pub fn chrome_trace(frames: &[&FrameRecord], inferences: &[&InferenceRecord]) ->
         }
     }
     for inference in inferences {
-        rows.entry(inference.model.clone())
+        rows.entry(format!("{} {}", inference.model, inference.node_run_id))
             .or_default()
             .push(inference.ran);
     }

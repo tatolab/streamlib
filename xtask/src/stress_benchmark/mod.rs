@@ -24,10 +24,17 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 
-use self::inference_overlap::chrome_trace;
+use self::inference_overlap::{chrome_trace, inferences_of_the_window};
 use self::measurement::{StressStreamMeasurement, each_frame_table};
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
 use self::staging::stage_the_stress_stream_project;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    GraphNodeComponentsOnTheWire, NodeHealthOnTheWire, NodeStateOnTheWire,
+};
+use streamlib_runtime_client_contract::runtime_log_file_paths::{
+    LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE, rotated_runtime_log_segment_path,
+    rotated_runtime_log_segment_sequences_on_disk,
+};
 
 /// Where the stress streams' graph documents are, from the repository root.
 pub const STRESS_STREAMS_DIRECTORY: &str = "tests/stream-on-runtime/stress-streams";
@@ -40,6 +47,11 @@ const STREAMS_HEADER_LINES: usize = 1;
 
 /// The column of `tatolab streams` that holds a stream's state.
 const STREAMS_STATE_COLUMN: usize = 2;
+
+/// Where a test build of the runtime keeps the machine's directories, and the port its local API
+/// listens on; `streamlib_runtime_client_contract` names them only in a test build.
+const TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE: &str = "TATOLAB_TEST_MACHINE_ROOT";
+const TEST_LOOPBACK_HTTP_PORT_ENVIRONMENT_VARIABLE: &str = "TATOLAB_TEST_LOOPBACK_HTTP_PORT";
 
 /// Longest the runtime may take to answer once started, and to end once interrupted.
 const RUNTIME_ANSWERS_WITHIN: Duration = Duration::from_secs(60);
@@ -97,6 +109,7 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
             path.display()
         );
     }
+    refuse_a_unit_that_would_take_the_machine_s_runtime(&runtime_unit)?;
     let out_root = repository_root.join(&arguments.out);
     let mut measured = Vec::new();
     for stream in &streams {
@@ -126,6 +139,23 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
     Ok(())
 }
 
+/// Refused unless `runtime_unit` was built to keep the machine's directories under
+/// `TATOLAB_TEST_MACHINE_ROOT`: a unit built without it would take this machine's real runtime
+/// lock, state directory and local API socket.
+fn refuse_a_unit_that_would_take_the_machine_s_runtime(runtime_unit: &Path) -> Result<()> {
+    let marker =
+        crate::build_runtime::machine_directories_under_a_test_root_marker_in(runtime_unit);
+    anyhow::ensure!(
+        marker.is_file(),
+        "the runtime unit at {} carries no `{}` marker, so its binaries would take this \
+         machine's real runtime; build one with `cargo xtask build-runtime \
+         --machine-directories-under-a-test-root`",
+        runtime_unit.display(),
+        crate::build_runtime::MACHINE_DIRECTORIES_UNDER_A_TEST_ROOT_MARKER_FILE_NAME
+    );
+    Ok(())
+}
+
 const TATOLABD: &str = "tatolabd";
 const TATOLAB: &str = "tatolab";
 
@@ -147,6 +177,22 @@ fn every_stress_stream(repository_root: &Path) -> Result<Vec<String>> {
     Ok(streams)
 }
 
+/// The environment the runtime runs in: its machine directories under `machine_root`, its local
+/// API on `loopback_port`, and its logs never rolling over, as the project's log is read whole.
+fn runtime_environment(machine_root: &Path, loopback_port: u16) -> Vec<(&'static str, String)> {
+    vec![
+        (
+            TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE,
+            machine_root.display().to_string(),
+        ),
+        (
+            TEST_LOOPBACK_HTTP_PORT_ENVIRONMENT_VARIABLE,
+            loopback_port.to_string(),
+        ),
+        (LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE, "0".to_owned()),
+    ]
+}
+
 /// The runtime this command started, under its own machine root: interrupted and waited for when
 /// dropped, so a failed run never leaves it behind.
 struct RuntimeUnderItsOwnRoot {
@@ -164,13 +210,7 @@ impl RuntimeUnderItsOwnRoot {
         let loopback_port = std::net::TcpListener::bind("127.0.0.1:0")?
             .local_addr()?
             .port();
-        let environment = vec![
-            (
-                "TATOLAB_TEST_MACHINE_ROOT",
-                machine_root.path().display().to_string(),
-            ),
-            ("TATOLAB_TEST_LOOPBACK_HTTP_PORT", loopback_port.to_string()),
-        ];
+        let environment = runtime_environment(machine_root.path(), loopback_port);
         let log_file = std::fs::File::create(log)?;
         let tatolabd = Command::new(runtime_executable(runtime_unit, TATOLABD))
             .envs(environment.iter().cloned())
@@ -265,39 +305,91 @@ impl RuntimeUnderItsOwnRoot {
             .filter(|line| line.split_whitespace().nth(STREAMS_STATE_COLUMN) == Some("failed")))
     }
 
-    /// Why a node of the stream is not running and ready yet, as `tatolab graph` shows it, or
-    /// `None` once every node is.
-    fn a_node_not_ready(&self) -> Result<Option<String>> {
+    /// The first node of the stream that is not running, ready and healthy, as `tatolab graph`
+    /// shows it, or `None` once every node is.
+    fn a_node_not_ready(&self) -> Result<Option<NodeNotReady>> {
         let Some(line) = self.the_stream_line()? else {
-            return Ok(Some("the stream is not listed yet".to_owned()));
+            return Ok(Some(NodeNotReady::StillStarting(
+                "the stream is not listed yet".to_owned(),
+            )));
         };
         let stream_id = line.split_whitespace().next().unwrap_or_default();
         let answered = self.tatolab(&["graph", "--stream", stream_id])?;
         if !answered.status.success() {
-            return Ok(Some(format!(
+            return Ok(Some(NodeNotReady::StillStarting(format!(
                 "its graph is not answered yet: {}",
                 String::from_utf8_lossy(&answered.stderr).trim()
-            )));
+            ))));
         }
         let graph: serde_json::Value =
             serde_json::from_slice(&answered.stdout).context("tatolab graph's answer")?;
-        let nodes: Vec<&serde_json::Value> = match &graph["nodes"] {
-            serde_json::Value::Object(by_id) => by_id.values().collect(),
-            serde_json::Value::Array(listed) => listed.iter().collect(),
-            _ => bail!("tatolab graph listed no nodes"),
-        };
-        Ok(nodes.into_iter().find_map(|node| {
-            let name = node["name"].as_str().unwrap_or("a node");
-            let components = &node["components"];
-            if components["state"] != "Running" {
-                Some(format!("{name} is {}", components["state"]))
-            } else {
-                components["not_ready_because"]
-                    .as_str()
-                    .map(|why| format!("{name} is not ready: {why}"))
-            }
-        }))
+        first_node_not_ready(&graph)
     }
+}
+
+/// Why a node is not running, ready and healthy.
+#[derive(Debug, PartialEq)]
+enum NodeNotReady {
+    /// Still coming up: not running yet, or running and not ready.
+    StillStarting(String),
+    /// Failed, raising, or stopping, which a measurement of it would hide.
+    Unhealthy(String),
+}
+
+impl std::fmt::Display for NodeNotReady {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::StillStarting(why) | Self::Unhealthy(why)) = self;
+        formatter.write_str(why)
+    }
+}
+
+/// The first node of `graph`, as `tatolab graph` answers it, that is not both running and
+/// reported healthy by the runtime; a node that keeps no state has neither and is left out.
+fn first_node_not_ready(graph: &serde_json::Value) -> Result<Option<NodeNotReady>> {
+    use serde::Deserialize as _;
+    let nodes: Vec<&serde_json::Value> = match &graph["nodes"] {
+        serde_json::Value::Object(by_id) => by_id.values().collect(),
+        serde_json::Value::Array(listed) => listed.iter().collect(),
+        _ => bail!("tatolab graph listed no nodes"),
+    };
+    for node in nodes {
+        let name = node["name"].as_str().unwrap_or("a node");
+        let components = GraphNodeComponentsOnTheWire::deserialize(&node["components"])
+            .with_context(|| format!("{name}'s components in tatolab graph's answer"))?;
+        let why = || {
+            let diagnosed: Vec<&str> = components
+                .diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.words.as_str())
+                .collect();
+            if diagnosed.is_empty() {
+                format!(
+                    "{name} is {:?} and {:?}",
+                    components.state, components.health
+                )
+            } else {
+                format!("{name}: {}", diagnosed.join("; "))
+            }
+        };
+        let not_ready = match (components.state, components.health) {
+            (None, None)
+            | (Some(NodeStateOnTheWire::Running), Some(NodeHealthOnTheWire::Healthy)) => {
+                continue;
+            }
+            (_, Some(NodeHealthOnTheWire::Raising | NodeHealthOnTheWire::Failed))
+            | (
+                Some(
+                    NodeStateOnTheWire::Stopping
+                    | NodeStateOnTheWire::Stopped
+                    | NodeStateOnTheWire::Error,
+                ),
+                _,
+            ) => NodeNotReady::Unhealthy(why()),
+            _ => NodeNotReady::StillStarting(why()),
+        };
+        return Ok(Some(not_ready));
+    }
+    Ok(None)
 }
 
 impl Drop for RuntimeUnderItsOwnRoot {
@@ -379,11 +471,15 @@ fn run_one_stress_stream(
     }
     // A model node may still be loading its weights after Scene Render's first frame; the
     // measurement is of every node running.
-    while let Some(not_ready) = runtime.a_node_not_ready()? {
-        anyhow::ensure!(
-            opened_at.elapsed() < STREAM_DRAWS_WITHIN,
-            "not every node ran within {STREAM_DRAWS_WITHIN:?}: {not_ready}"
-        );
+    loop {
+        match runtime.a_node_not_ready()? {
+            None => break,
+            Some(NodeNotReady::Unhealthy(why)) => bail!("a node is unhealthy: {why}"),
+            Some(NodeNotReady::StillStarting(why)) => anyhow::ensure!(
+                opened_at.elapsed() < STREAM_DRAWS_WITHIN,
+                "not every node ran within {STREAM_DRAWS_WITHIN:?}: {why}"
+            ),
+        }
         std::thread::sleep(Duration::from_secs(2));
     }
     println!(
@@ -414,7 +510,7 @@ fn run_one_stress_stream(
         );
     }
     if let Some(not_ready) = runtime.a_node_not_ready()? {
-        bail!("a node stopped while the stream was measured: {not_ready}");
+        bail!("a node was not running, ready and healthy when the window ended: {not_ready}");
     }
     let removed = runtime.tatolab(&["rm", "--dir", &project_argument])?;
     if !removed.status.success() {
@@ -425,10 +521,16 @@ fn run_one_stress_stream(
     }
     drop(runtime);
 
+    refuse_a_log_that_rolled_over(&log)?;
     let records = records_in::<FrameRecord>(&log)?;
     let inferences = records_in::<InferenceRecord>(&log)?;
-    write_the_frame_table(out, &window.select(&records), print_each_frame)?;
-    write_the_inference_trace(out, &window.select(&records), &window.select(&inferences))?;
+    let frames_in_the_window = window.select(&records);
+    write_the_frame_table(out, &frames_in_the_window, print_each_frame)?;
+    write_the_inference_trace(
+        out,
+        &frames_in_the_window,
+        &inferences_of_the_window(&window, &frames_in_the_window, &inferences),
+    )?;
     StressStreamMeasurement::of(
         stream,
         selected_device_in(&std::fs::read_to_string(out.join("tatolabd.log"))?),
@@ -482,6 +584,25 @@ pub fn selected_device_in(runtime_log: &str) -> Option<String> {
                 .to_owned(),
         )
     })
+}
+
+/// Refused when `log` rolled over into a segment beside it, which would leave part of the
+/// measured window out of the records read.
+fn refuse_a_log_that_rolled_over(log: &Path) -> Result<()> {
+    let rotated = rotated_runtime_log_segment_sequences_on_disk(log)
+        .with_context(|| format!("listing {}'s rotated segments", log.display()))?;
+    anyhow::ensure!(
+        rotated.is_empty(),
+        "the project log rolled over into {}, so the measured window may be incomplete",
+        rotated
+            .iter()
+            .map(|sequence| rotated_runtime_log_segment_path(log, *sequence)
+                .display()
+                .to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    Ok(())
 }
 
 /// The `host_ts` of the newest frame record in `log`.

@@ -154,12 +154,14 @@ reply_times.update(
     gpu_wait_ms=3.5,
 )
 assert batch_0.wire_ms is None and batch_0.parent_other_ms is None and batch_0.building_ms is None
+assert batch_0.sent_ns is None and batch_0.returned_ns is None
 with batch_0 as frame:
     draw_into(frame, first, "target")
 assert frame.parent_other_ms == 0.5, frame.parent_other_ms
 round_trip_ms = frame.wire_ms + 10.0
 assert 0.0 <= round_trip_ms < 1000.0, frame.wire_ms
 assert 0.0 <= frame.building_ms < 1000.0, frame.building_ms
+assert 0 < frame.sent_ns <= frame.returned_ns, (frame.sent_ns, frame.returned_ns)
 "#,
     );
 }

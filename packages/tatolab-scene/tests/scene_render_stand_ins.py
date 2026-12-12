@@ -182,6 +182,9 @@ class GraphicsDrawBatchStandIn:
     PARENT_DECODE_MS = 0.0625
     BINDING_RESOLUTION_MS = 0.375
     PARENT_OTHER_MS = 0.03125
+    #: When each batch's request leaves and its reply returns, on the engine's clock.
+    SENT_NS = 5_000_000
+    RETURNED_NS = 15_000_000
     #: The most draws of one kernel a batch holds, as the engine counts them.
     DRAWS_OF_ONE_KERNEL = 8
 
@@ -200,6 +203,8 @@ class GraphicsDrawBatchStandIn:
         self.parent_decode_ms: "float | None" = None
         self.binding_resolution_ms: "float | None" = None
         self.parent_other_ms: "float | None" = None
+        self.sent_ns: "int | None" = None
+        self.returned_ns: "int | None" = None
 
     def __enter__(self) -> "GraphicsDrawBatchStandIn":
         return self
@@ -240,6 +245,8 @@ class GraphicsDrawBatchStandIn:
         self.parent_decode_ms = self.PARENT_DECODE_MS
         self.binding_resolution_ms = self.BINDING_RESOLUTION_MS
         self.parent_other_ms = self.PARENT_OTHER_MS
+        self.sent_ns = self.SENT_NS
+        self.returned_ns = self.RETURNED_NS
 
 
 class GpuStandIn:
