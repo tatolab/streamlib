@@ -550,6 +550,26 @@ wheels = [
 ]
 
 [[package]]
+name = "materialx"
+version = "1.39.6"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/89/19/78bde4405123bbb2ba90e20e98c5297969f1174e74acba0c488d02f0c91d/materialx-1.39.6.tar.gz", hash = "sha256:7bdae8b0fc7221b208c4eed40b87b73fdc0090fd6f6ba52636ec1fe7f5b8b7ba", size = 9531395, upload-time = "2026-12-03T00:37:35.278Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cb/45/1d48758135002815de2e8dce75928d22a038d0516399f943c3056662800a/materialx-1.39.6-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:c2f9eb6a499926f12f018f7f411a238d48428ef7d9e97c414da0b1f169255470", size = 5662699, upload-time = "2026-12-03T00:37:10.436Z" },
+    { url = "https://files.pythonhosted.org/packages/ca/c1/2bb902d3cc157e51b4fd3775af69b38140b8bbcbf52abf6839425a9a84ce/materialx-1.39.6-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:266a2906c35e8e853941ae15779907347bb708ce3c2ee740abd4068292a3b4ef", size = 10723416, upload-time = "2026-12-03T00:37:12.17Z" },
+    { url = "https://files.pythonhosted.org/packages/2f/cb/db4ee9e0a6be479e46a3f7cbe60c0edb32ab2efb35fd135d2c299107e1e7/materialx-1.39.6-cp312-cp312-win_amd64.whl", hash = "sha256:27f0002cae744b0809762c727f3cf5c261c2e5777289b7c808b58e258894abb2", size = 5772011, upload-time = "2026-12-03T00:37:13.961Z" },
+    { url = "https://files.pythonhosted.org/packages/34/e7/ceab01c8788b0bd20ea299cef9e637b8d72db7904ed71e8101a91ebb1010/materialx-1.39.6-cp312-cp312-win_arm64.whl", hash = "sha256:ba4fb50b0830d7db9d3dc6796d6f1c05f09e87fba9cab4100f283ba1937e7ac2", size = 5431721, upload-time = "2026-12-03T00:37:15.323Z" },
+    { url = "https://files.pythonhosted.org/packages/74/eb/f34a28c30f04d93447bb866917a78c2412ac44c97757586807b23f26fffc/materialx-1.39.6-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:c6d8021180a0160d55dc370535dcba9dc7e5a993ad065f142541aa1e0983f6de", size = 5663241, upload-time = "2026-12-03T00:37:16.687Z" },
+    { url = "https://files.pythonhosted.org/packages/a3/ef/b9e1555bddb1d3128c114fce8e52fb84c8899fdd4fc4c1bcfe360507a90b/materialx-1.39.6-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:c39b6f19c6cda0997d04f6307d764a5088e7b352f1f8c91f385d39e0361402c6", size = 10726288, upload-time = "2026-12-03T00:37:18.475Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/d3/7a6b08354f7074d3b91250fa29930cd7579c01141175f7b64439574862d7/materialx-1.39.6-cp313-cp313-win_amd64.whl", hash = "sha256:2daebe3e9e4cb90c2baec6b6d22ca52947126ce4ad62909fad339ca554bc16d4", size = 5772051, upload-time = "2026-12-03T00:37:20.523Z" },
+    { url = "https://files.pythonhosted.org/packages/a1/b4/ab368a4bbd2394cf9d52380aac86cc7f6e26747ac053efce670e60906955/materialx-1.39.6-cp313-cp313-win_arm64.whl", hash = "sha256:24ae48454e16f8d83679e92eeb2c0066e86f4aa0c843e5a10f1065772577249a", size = 5431799, upload-time = "2026-12-03T00:37:21.85Z" },
+    { url = "https://files.pythonhosted.org/packages/57/80/90e81a1df3618019434f0c408e1e49aed959858890b1261054b5872926d6/materialx-1.39.6-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:ab09ccb048de0ad624866ce77b15a928b251e3ef02972753cdcf285a2b28e593", size = 5670182, upload-time = "2026-12-03T00:37:24.069Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/8c/bd74a771d4f4962559a762d85f379792ce242cb2db5c155edbd7bbb6481f/materialx-1.39.6-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:94c9ba4157accb9a8c8f2fa1bf69fb0be8ee463d8227855d65aa6fdd704db96a", size = 10731148, upload-time = "2026-12-03T00:37:25.708Z" },
+    { url = "https://files.pythonhosted.org/packages/17/fd/669845893ac943818ac42ce4006d39bb20d6caa4dd0b65fdcab85f624215/materialx-1.39.6-cp314-cp314-win_amd64.whl", hash = "sha256:39ba3df5a273f93f76ded5dcf2009389f0073d570ba1f13ef73d7c8d1d598999", size = 5969274, upload-time = "2026-12-03T00:37:27.641Z" },
+    { url = "https://files.pythonhosted.org/packages/82/6f/60d820e9ad820f5c210fe1ea1afbe14ab3c8d1a0e3580bfb93f77bb37fb4/materialx-1.39.6-cp314-cp314-win_arm64.whl", hash = "sha256:4caf4a29bc6210e2b96340c1ba22211a9609dc917535b935f0a053c62f39729b", size = 5580829, upload-time = "2026-12-03T00:37:28.986Z" },
+]
+
+[[package]]
 name = "mcp"
 version = "2.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1310,6 +1330,7 @@ dependencies = [
     { name = "tatolab-microphone" },
     { name = "tatolab-moq" },
     { name = "tatolab-opus" },
+    { name = "tatolab-scene" },
     { name = "tatolab-speaker" },
     { name = "tatolab-stream" },
     { name = "tatolab-testpattern" },
@@ -1339,6 +1360,7 @@ requires-dist = [
     { name = "tatolab-microphone", directory = "../../packages/tatolab-microphone" },
     { name = "tatolab-moq", directory = "../../packages/tatolab-moq" },
     { name = "tatolab-opus", directory = "../../packages/tatolab-opus" },
+    { name = "tatolab-scene", directory = "../../packages/tatolab-scene" },
     { name = "tatolab-speaker", directory = "../../packages/tatolab-speaker" },
     { name = "tatolab-stream", editable = "../../sdk/tatolab-stream" },
     { name = "tatolab-testpattern", directory = "../../packages/tatolab-testpattern" },
@@ -1448,6 +1470,25 @@ requires-dist = [
 ]
 
 [[package]]
+name = "tatolab-scene"
+version = "0.68.82"
+source = { directory = "../../packages/tatolab-scene" }
+dependencies = [
+    { name = "materialx" },
+    { name = "numpy" },
+    { name = "opencolorio" },
+    { name = "tatolab-stream" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "materialx", specifier = ">=1.39.6" },
+    { name = "numpy", specifier = ">=2.1" },
+    { name = "opencolorio", specifier = ">=2.5" },
+    { name = "tatolab-stream", specifier = ">=0.68.82" },
+]
+
+[[package]]
 name = "tatolab-speaker"
 version = "0.68.82"
 source = { directory = "../../packages/tatolab-speaker" }
@@ -1468,6 +1509,7 @@ source = { editable = "../../sdk/tatolab-stream" }
 [package.metadata.requires-dev]
 test = [
     { name = "numpy", specifier = ">=2.1" },
+    { name = "opencolorio", specifier = ">=2.5" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pytest", specifier = ">=7.0" },
     { name = "typing-extensions", specifier = ">=4.6" },
