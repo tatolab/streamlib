@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use streamlib_project_repository::{
-    ProjectOperation, ProjectRepository, ProjectStreamDocumentOperation, ProjectTransactionAuthor,
-    ProjectTransactionLineage, StreamDocumentsAnEditStaged, StreamGraphDocumentLink,
-    StreamGraphDocumentLinkEnd, StreamGraphDocumentNode, StreamGraphOperation,
-    StreamGraphOperationOnAStream, graph_document_as_its_project_reads_it,
+    GraphOperationOnAComp, ProjectCompDocumentOperation, ProjectOperation, ProjectRepository,
+    ProjectTransactionAuthor, ProjectTransactionLineage, StreamDocumentsAnEditStaged,
+    StreamGraphDocumentLink, StreamGraphDocumentLinkEnd, StreamGraphDocumentNode,
+    StreamGraphOperation, graph_document_as_its_project_reads_it,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
@@ -99,7 +99,7 @@ impl ProjectPlacingTitleInMain {
                         "id": PLACING_NODE,
                         "name": "title",
                         "type": "tatolab.project:StreamFragment",
-                        "input_values": { "stream": held_stream }
+                        "input_values": { "comp": held_stream }
                     },
                     { "id": PREVIEW, "name": "preview", "type": "nodes.preview:Preview" }
                 ],
@@ -234,8 +234,8 @@ fn a_document_link(
 }
 
 fn on(stream: &str, graph_operation: StreamGraphOperation) -> ProjectOperation {
-    ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-        stream: uuid(stream),
+    ProjectOperation::StreamGraph(GraphOperationOnAComp {
+        comp: uuid(stream),
         graph_operation,
     })
 }
@@ -494,8 +494,8 @@ fn a_stream_created_and_placed_in_one_transaction_is_linked_by_its_interface_nod
         .insert("stream".to_owned(), json!({ "asset": lower_third }));
 
     project.apply(vec![
-        ProjectOperation::StreamDocument(ProjectStreamDocumentOperation::CreateStreamDocument {
-            stream: uuid(lower_third),
+        ProjectOperation::StreamDocument(ProjectCompDocumentOperation::CreateCompDocument {
+            comp: uuid(lower_third),
             path: streamlib_project_repository::ProjectRelativeAssetPath::parse(
                 "streams/lower_third.graph.json",
             )
@@ -571,7 +571,7 @@ fn a_link_inside_a_placed_stream_onto_a_stream_it_places_runs_by_its_port_name()
                 {
                     "id": title_inside_outer, "name": "title",
                     "type": "tatolab.project:StreamFragment",
-                    "input_values": { "stream": { "asset": TITLE } }
+                    "input_values": { "comp": { "asset": TITLE } }
                 }
             ],
             "links": [a_link(outer_in, "value", title_inside_outer, VIDEO_IN)]
@@ -585,7 +585,7 @@ fn a_link_inside_a_placed_stream_onto_a_stream_it_places_runs_by_its_port_name()
             { "id": CAMERA, "name": "camera", "type": "nodes.camera:Camera" },
             {
                 "id": PLACING_NODE, "name": "outer", "type": "tatolab.project:StreamFragment",
-                "input_values": { "stream": { "asset": outer } }
+                "input_values": { "comp": { "asset": outer } }
             }
         ],
         "links": [a_link(CAMERA, "video", PLACING_NODE, outer_in)]

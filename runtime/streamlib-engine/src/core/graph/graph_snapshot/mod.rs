@@ -34,7 +34,7 @@ use std::collections::hash_map::Entry;
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
-use crate::core::context::StreamClockSpec;
+use crate::core::context::ProjectClockSpec;
 use crate::core::descriptors::NodeClassImportPath;
 use crate::core::graph::GraphNodePorts;
 use crate::core::graph::graph_interface_resolution::{
@@ -69,13 +69,13 @@ pub struct GraphSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
 
-    /// The stream this graph is. Absent on a graph no stream was loaded as.
+    /// The open project this graph runs in. Absent on a graph no project was loaded as.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub stream: Option<String>,
+    pub project_id: Option<String>,
 
     /// The clock the stream runs on. Absent reads as real time.
-    #[serde(skip_serializing_if = "StreamClockSpec::is_real")]
-    pub clock: StreamClockSpec,
+    #[serde(skip_serializing_if = "ProjectClockSpec::is_real")]
+    pub clock: ProjectClockSpec,
 
     /// Whether this graph is an open project's root: one node placing each of its top-level
     /// comps, whose `GraphInput` and `GraphOutput` nodes run as a top level's do.
@@ -111,9 +111,9 @@ struct GraphSnapshotAsWritten {
     #[serde(default)]
     display_name: Option<String>,
     #[serde(default)]
-    stream: Option<String>,
+    project_id: Option<String>,
     #[serde(default)]
-    clock: StreamClockSpec,
+    clock: ProjectClockSpec,
     #[serde(default)]
     project_root: bool,
     #[serde(default)]
@@ -147,7 +147,7 @@ const GRAPH_DOCUMENT_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
     spec_keys: &[
         "asset",
         "display_name",
-        "stream",
+        "project_id",
         "clock",
         "project_root",
         "comps_that_do_not_read",
@@ -339,7 +339,7 @@ impl GraphSnapshot {
         let GraphSnapshotAsWritten {
             asset,
             display_name,
-            stream,
+            project_id,
             clock,
             project_root,
             comps_that_do_not_read,
@@ -352,7 +352,7 @@ impl GraphSnapshot {
         let mut graph = Self {
             asset,
             display_name,
-            stream,
+            project_id,
             clock,
             project_root,
             comps_that_do_not_read,
@@ -377,7 +377,7 @@ impl GraphSnapshot {
     }
 
     /// This graph as its stream asset's graph document: canonical JSON, keys sorted, two-space
-    /// indent and one trailing newline, each link end naming its node by UUID, and no `stream`,
+    /// indent and one trailing newline, each link end naming its node by UUID, and no `project_id`,
     /// which the runtime computes. Refused for a graph with no `asset` or with a node without a UUID.
     pub fn graph_document_bytes(&self) -> Result<Vec<u8>> {
         if self.asset.is_none() {
@@ -388,7 +388,7 @@ impl GraphSnapshot {
             ));
         }
         let mut document = Self {
-            stream: None,
+            project_id: None,
             ..self.clone()
         };
         name_each_link_end_of_one_level_by_its_nodes_uuid(

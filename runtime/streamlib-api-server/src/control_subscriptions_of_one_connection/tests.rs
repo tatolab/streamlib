@@ -21,27 +21,25 @@ fn a_follower_of_input_values_alone_is_sent_missed_and_no_other_graph_change() {
     let input_values_alone = following(WhatAConnectionFollowsOfAStream::InputValues);
     let graph = following(WhatAConnectionFollowsOfAStream::Graph);
     for change in [
-        StreamGraphChangeKindOnTheWire::Edited,
-        StreamGraphChangeKindOnTheWire::NodeStateChanged,
-        StreamGraphChangeKindOnTheWire::StartedOrEnded,
-        StreamGraphChangeKindOnTheWire::Missed,
+        GraphChangeKindOnTheWire::Edited,
+        GraphChangeKindOnTheWire::NodeStateChanged,
+        GraphChangeKindOnTheWire::StartedOrEnded,
+        GraphChangeKindOnTheWire::Missed,
     ] {
         assert!(graph.is_sent_the_graph_change(change), "{change:?}");
         assert_eq!(
             input_values_alone.is_sent_the_graph_change(change),
-            change == StreamGraphChangeKindOnTheWire::Missed,
+            change == GraphChangeKindOnTheWire::Missed,
             "{change:?}"
         );
     }
-    assert!(
-        !StreamFollowed::default().is_sent_the_graph_change(StreamGraphChangeKindOnTheWire::Missed)
-    );
+    assert!(!StreamFollowed::default().is_sent_the_graph_change(GraphChangeKindOnTheWire::Missed));
 }
 
 /// The wire names a node's state as `graph` renders it.
 ///
 /// Mental-revert: a wire spelling other than the engine's `Display` leaves a client reading
-/// one name from `graph` and another from `stream_graph_changed`.
+/// one name from `graph` and another from `graph_changed`.
 #[test]
 fn a_node_state_on_the_wire_is_spelled_as_graph_renders_it() {
     for node_state in [

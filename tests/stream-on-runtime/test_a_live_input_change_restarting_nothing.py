@@ -218,7 +218,7 @@ def test_an_input_of_a_python_node_set_through_transact_while_playing_restarts_n
         "STUB_DEVICE_OPENED",
     ], f"one setup, one open, no teardown:\n{tatolabd.recent_stderr()}"
     (listed,) = [
-        listed for listed in local_api.list_streams() if listed["stream"] == stream_id
+        listed for listed in local_api.list_open_projects() if listed["stream"] == stream_id
     ]
     assert listed["state"] == "running", listed
     assert listed["condition"]["health"] == "healthy", (
@@ -284,7 +284,7 @@ def test_a_node_written_as_one_function_rebuilds_only_what_read_an_input_set_whi
     ], f"one body, one rebuild, the replaced value closed:\n{tatolabd.recent_stderr()}"
     assert {payload["pid"] for _, payload in reported} == {first_read["pid"]}
     (listed,) = [
-        listed for listed in local_api.list_streams() if listed["stream"] == stream_id
+        listed for listed in local_api.list_open_projects() if listed["stream"] == stream_id
     ]
     assert listed["state"] == "running", listed
     assert listed["condition"]["health"] == "healthy", listed

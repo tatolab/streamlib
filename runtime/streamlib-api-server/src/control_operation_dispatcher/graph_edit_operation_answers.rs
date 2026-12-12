@@ -45,7 +45,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let AddNodeRequest {
-            stream,
+            comp: stream,
             level,
             node_type,
             name,
@@ -57,7 +57,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "add_node",
             vec![StreamGraphAction::AddNode {
-                stream,
+                comp: stream,
                 level: level.unwrap_or_default(),
                 node_type,
                 name,
@@ -79,7 +79,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let OneLinkGraphEditRequest {
-            stream,
+            comp: stream,
             level,
             source,
             target,
@@ -90,7 +90,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "connect",
             vec![StreamGraphAction::Connect {
-                stream,
+                comp: stream,
                 level: level.unwrap_or_default(),
                 source,
                 target,
@@ -110,7 +110,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let ImportGraphGeneratorRequest {
-            stream,
+            comp: stream,
             generator,
             name,
             mode,
@@ -120,7 +120,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "import_graph_generator",
             vec![StreamGraphAction::ImportGraphGenerator {
-                stream,
+                comp: stream,
                 level: Vec::new(),
                 generator,
                 name,
@@ -141,7 +141,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let OneNodeGraphEditRequest {
-            stream,
+            comp: stream,
             level,
             node,
             mode,
@@ -151,7 +151,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "remove_node",
             vec![StreamGraphAction::RemoveNode {
-                stream,
+                comp: stream,
                 level: level.unwrap_or_default(),
                 node,
             }],
@@ -170,7 +170,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let OneLinkGraphEditRequest {
-            stream,
+            comp: stream,
             level,
             source,
             target,
@@ -181,7 +181,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "disconnect",
             vec![StreamGraphAction::Disconnect {
-                stream,
+                comp: stream,
                 level: level.unwrap_or_default(),
                 source,
                 target,
@@ -201,7 +201,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let SetNodeInputValueRequest {
-            stream,
+            comp: stream,
             level,
             node,
             input,
@@ -224,7 +224,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             ACTION_NAME,
             vec![StreamGraphAction::SetNodeInputValue {
-                stream,
+                comp: stream,
                 level,
                 node,
                 input,
@@ -246,7 +246,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let RenameNodeRequest {
-            stream,
+            comp: stream,
             level,
             node,
             name,
@@ -257,7 +257,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "rename_node",
             vec![StreamGraphAction::RenameNode {
-                stream,
+                comp: stream,
                 level: level.unwrap_or_default(),
                 node,
                 name,
@@ -277,7 +277,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let SetStudioFieldsRequest {
-            stream,
+            comp: stream,
             level,
             node,
             studio,
@@ -288,7 +288,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "set_studio_fields",
             vec![StreamGraphAction::SetStudioFields {
-                stream,
+                comp: stream,
                 level: level.unwrap_or_default(),
                 node,
                 studio,
@@ -308,7 +308,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let AddGroupRequest {
-            stream,
+            comp: stream,
             level,
             title,
             description,
@@ -321,7 +321,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "add_group",
             vec![StreamGraphAction::AddGroup {
-                stream,
+                comp: stream,
                 level: level.unwrap_or_default(),
                 title,
                 description,
@@ -343,7 +343,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let SetGroupFieldsRequest {
-            stream,
+            comp: stream,
             level,
             group,
             title,
@@ -356,7 +356,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "set_group_fields",
             vec![StreamGraphAction::SetGroupFields {
-                stream,
+                comp: stream,
                 level: level.unwrap_or_default(),
                 group,
                 title,
@@ -378,7 +378,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let CollapseSelectionIntoSubgraphRequest {
-            stream,
+            comp: stream,
             level,
             nodes,
             name,
@@ -389,7 +389,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "collapse_selection_into_subgraph",
             vec![StreamGraphAction::CollapseSelectionIntoSubgraph {
-                stream,
+                comp: stream,
                 level: level.unwrap_or_default(),
                 nodes,
                 name,
@@ -410,7 +410,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let UnlockSubgraphRequest {
-            stream,
+            comp: stream,
             level,
             fragment,
             mode,
@@ -420,7 +420,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "unlock_subgraph",
             vec![StreamGraphAction::UnlockSubgraph {
-                stream,
+                comp: stream,
                 level: level.unwrap_or_default(),
                 fragment,
             }],
@@ -439,7 +439,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let AddNoteRequest {
-            stream,
+            comp: stream,
             text,
             position,
             size,
@@ -450,7 +450,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "add_note",
             vec![StreamGraphAction::AddNote {
-                stream,
+                comp: stream,
                 level: Vec::new(),
                 text,
                 position,
@@ -471,7 +471,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let SetNoteFieldsRequest {
-            stream,
+            comp: stream,
             note,
             text,
             position,
@@ -483,7 +483,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "set_note_fields",
             vec![StreamGraphAction::SetNoteFields {
-                stream,
+                comp: stream,
                 level: Vec::new(),
                 note,
                 text,
@@ -505,7 +505,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let RemoveNoteRequest {
-            stream,
+            comp: stream,
             note,
             mode,
             author,
@@ -514,7 +514,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "remove_note",
             vec![StreamGraphAction::RemoveNote {
-                stream,
+                comp: stream,
                 level: Vec::new(),
                 note,
             }],
@@ -533,7 +533,7 @@ impl ControlOperationDispatcher {
         request_origin: &ControlRequestOrigin,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let RemoveGroupRequest {
-            stream,
+            comp: stream,
             level,
             group,
             mode,
@@ -543,7 +543,7 @@ impl ControlOperationDispatcher {
         self.apply_a_graph_transaction(
             "remove_group",
             vec![StreamGraphAction::RemoveGroup {
-                stream,
+                comp: stream,
                 level: level.unwrap_or_default(),
                 group,
             }],

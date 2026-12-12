@@ -158,7 +158,7 @@ fn a_project_whose_main_stream_holds_a_graph_input_saved_with_a_default()
     register_the_convert_node_test_node_types_once();
     let node_type = ConvertNodeTestEnd::node_class_import_path();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": CAMERA_NODE_UUID, "name": "camera", "type": node_type.as_str(),
               "studio": { "position": [0.0, 0.0] } },

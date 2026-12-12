@@ -35,18 +35,18 @@ use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 use serde::Serialize;
 use serde_json::Value;
 use streamlib::sdk::runtime::{
-    OperationsOnTheStreamsLoadedInThisRuntime, ProjectVenvSyncPackage, ProjectVenvSyncPackageKind,
-    ProjectVenvSyncPackageState, ProjectVenvSyncPhase, ProjectVenvSyncProgress, StreamAction,
-    StreamActionKind, StreamActionState,
+    OperationsOnTheStreamsLoadedInThisRuntime, ProjectLifecycleAction, ProjectLifecycleActionKind,
+    ProjectLifecycleActionState, ProjectVenvSyncPackage, ProjectVenvSyncPackageKind,
+    ProjectVenvSyncPackageState, ProjectVenvSyncPhase, ProjectVenvSyncProgress,
 };
 use streamlib_control_contract::ControlOperationCall;
 use streamlib_project_repository::ProjectRepositoriesOpenInThisRuntime;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, DescribeStreamActionToolResult,
-    DescribeStreamActionToolResultStream, ProjectVenvSyncOnTheWire,
-    ProjectVenvSyncPackageKindOnTheWire, ProjectVenvSyncPackageOnTheWire,
-    ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire, StreamActionKindOnTheWire,
-    StreamActionStateOnTheWire,
+    ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, DescribeProjectActionToolResult,
+    DescribeProjectActionToolResultProject, ProjectActionKindOnTheWire,
+    ProjectActionStateOnTheWire, ProjectVenvSyncOnTheWire, ProjectVenvSyncPackageKindOnTheWire,
+    ProjectVenvSyncPackageOnTheWire, ProjectVenvSyncPackageStateOnTheWire,
+    ProjectVenvSyncPhaseOnTheWire,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -253,14 +253,14 @@ pub(crate) type ToolCallAnswer = Result<CallToolResult, Box<ControlOperationRefu
 
 /// A stream action's state as the local API spells it.
 pub(crate) fn stream_action_state_on_the_wire(
-    state: StreamActionState,
-) -> StreamActionStateOnTheWire {
+    state: ProjectLifecycleActionState,
+) -> ProjectActionStateOnTheWire {
     match state {
-        StreamActionState::Queued => StreamActionStateOnTheWire::Queued,
-        StreamActionState::InProgress => StreamActionStateOnTheWire::InProgress,
-        StreamActionState::Done => StreamActionStateOnTheWire::Done,
-        StreamActionState::Failed => StreamActionStateOnTheWire::Failed,
-        StreamActionState::Canceled => StreamActionStateOnTheWire::Canceled,
+        ProjectLifecycleActionState::Queued => ProjectActionStateOnTheWire::Queued,
+        ProjectLifecycleActionState::InProgress => ProjectActionStateOnTheWire::InProgress,
+        ProjectLifecycleActionState::Done => ProjectActionStateOnTheWire::Done,
+        ProjectLifecycleActionState::Failed => ProjectActionStateOnTheWire::Failed,
+        ProjectLifecycleActionState::Canceled => ProjectActionStateOnTheWire::Canceled,
     }
 }
 
@@ -322,30 +322,32 @@ fn project_venv_sync_package_on_the_wire(
     }
 }
 
-/// A stream action as `describe_stream_action` answers it.
+/// A stream action as `describe_project_action` answers it.
 pub(crate) fn describe_stream_action_tool_result_of(
-    stream_action: StreamAction,
-) -> DescribeStreamActionToolResult {
-    DescribeStreamActionToolResult {
+    stream_action: ProjectLifecycleAction,
+) -> DescribeProjectActionToolResult {
+    DescribeProjectActionToolResult {
         action: stream_action.action_id,
         project_directory: stream_action.project_directory,
         kind: match stream_action.kind {
-            StreamActionKind::Open => StreamActionKindOnTheWire::Open,
-            StreamActionKind::Load => StreamActionKindOnTheWire::Load,
-            StreamActionKind::Close => StreamActionKindOnTheWire::Close,
-            StreamActionKind::Remove => StreamActionKindOnTheWire::Remove,
-            StreamActionKind::Delete => StreamActionKindOnTheWire::Delete,
-            StreamActionKind::ReloadAtStart => StreamActionKindOnTheWire::ReloadAtStart,
-            StreamActionKind::MakeTheVenvCurrent => StreamActionKindOnTheWire::MakeVenvCurrent,
+            ProjectLifecycleActionKind::Open => ProjectActionKindOnTheWire::Open,
+            ProjectLifecycleActionKind::Load => ProjectActionKindOnTheWire::Load,
+            ProjectLifecycleActionKind::Close => ProjectActionKindOnTheWire::Close,
+            ProjectLifecycleActionKind::Remove => ProjectActionKindOnTheWire::Remove,
+            ProjectLifecycleActionKind::Delete => ProjectActionKindOnTheWire::Delete,
+            ProjectLifecycleActionKind::ReloadAtStart => ProjectActionKindOnTheWire::ReloadAtStart,
+            ProjectLifecycleActionKind::MakeTheVenvCurrent => {
+                ProjectActionKindOnTheWire::MakeVenvCurrent
+            }
         },
         state: stream_action_state_on_the_wire(stream_action.state),
         step: stream_action.step.map(stream_action_step_on_the_wire),
         venv_sync: stream_action.venv_sync.map(project_venv_sync_on_the_wire),
-        streams: stream_action
+        projects: stream_action
             .streams
             .into_iter()
-            .map(|stream| DescribeStreamActionToolResultStream {
-                stream: stream.stream_id,
+            .map(|stream| DescribeProjectActionToolResultProject {
+                project_id: stream.stream_id,
                 display_name: stream.display_name,
                 state: stream.state.map(listed_stream_state_on_the_wire),
             })

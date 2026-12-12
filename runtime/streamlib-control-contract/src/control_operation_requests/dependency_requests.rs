@@ -10,7 +10,7 @@ use serde::Deserialize;
 use streamlib_project_repository::{
     DEPENDENCY_PROJECT_ARGUMENT_DESCRIPTION, DEPENDENCY_STREAM_ARGUMENT_DESCRIPTION,
     DEPENDENCY_STREAM_NAME_ARGUMENT_DESCRIPTION, GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION,
-    GraphEditStream,
+    GraphEditComp,
 };
 
 use super::{
@@ -112,13 +112,13 @@ pub struct RemoveDependencyRequest {
     pub idempotency_key: Option<String>,
 }
 
-/// `use_dependency_stream`'s params.
+/// `use_dependency_comp`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct UseDependencyStreamRequest {
+pub struct UseDependencyCompRequest {
     /// The stream the edit is to, by its stream id or its stream asset's UUID.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The imported project, by the UUID `add_dependency` answers and `tatolab-project.json` lists
     /// under `dependencies`.
     #[schemars(description = DEPENDENCY_PROJECT_ARGUMENT_DESCRIPTION)]
@@ -126,7 +126,7 @@ pub struct UseDependencyStreamRequest {
     /// The imported project's stream, by its stream asset's UUID, the `asset` its graph document
     /// under `imports/<folder>/` holds.
     #[schemars(description = DEPENDENCY_STREAM_ARGUMENT_DESCRIPTION)]
-    pub dependency_stream: String,
+    pub dependency_comp: String,
     /// The fragment node's name, cast to lowercase URL-safe.
     #[schemars(description = DEPENDENCY_STREAM_NAME_ARGUMENT_DESCRIPTION)]
     pub name: Option<String>,

@@ -39,7 +39,7 @@ async fn tools_call_add_node_applies_the_node_live_and_answers_its_new_uuid_and_
             runtime,
             "add_node",
             json!({
-                "stream": STUB_STREAM_ASSET,
+                "comp": STUB_STREAM_ASSET,
                 "type": "nodes.grayscale_effect:GrayscaleEffect",
                 "name": "Gray",
                 "mode": "live",
@@ -68,7 +68,7 @@ async fn tools_call_add_node_applies_the_node_live_and_answers_its_new_uuid_and_
     );
     assert_eq!(
         stated["added_nodes"],
-        json!([{ "stream": STUB_STREAM_ID, "node": node.id.to_string(), "name": "gray" }]),
+        json!([{ "project_id": STUB_STREAM_ID, "node": node.id.to_string(), "name": "gray" }]),
         "the answer is the UUID the runtime made and the name the engine cast"
     );
 }
@@ -87,7 +87,7 @@ async fn tools_call_add_node_carries_back_an_engine_refusal_in_its_own_words() {
         runtime,
         "add_node",
         json!({
-            "stream": STUB_STREAM_ASSET,
+            "comp": STUB_STREAM_ASSET,
             "type": "nodes.grayscale_effect:GrayscaleEffect",
             "name": "gray",
             "mode": "live",
@@ -132,7 +132,7 @@ async fn a_transact_whose_live_add_the_engine_refuses_answers_the_engine_refusal
                 "mode": "live",
                 "operations": [{
                     "operation": "add_node",
-                    "stream": STUB_STREAM_ASSET,
+                    "comp": STUB_STREAM_ASSET,
                     "type": "nodes.absent:Absent",
                     "name": "gray",
                 }],
@@ -155,7 +155,7 @@ async fn a_committed_edit_to_a_stream_whose_directory_holds_no_project_is_refuse
     let body = tool_call_result(
         runtime,
         "add_node",
-        json!({ "stream": STUB_STREAM_ASSET, "type": "nodes.fx:Fx" }),
+        json!({ "comp": STUB_STREAM_ASSET, "type": "nodes.fx:Fx" }),
     )
     .await;
 
@@ -174,7 +174,7 @@ async fn tools_call_add_node_without_a_name_answers_the_engines_name() {
         &tool_call_result(
             runtime,
             "add_node",
-            json!({ "stream": STUB_STREAM_ASSET, "type": "tatolab.moq:MoqTrackReceive", "mode": "live" }),
+            json!({ "comp": STUB_STREAM_ASSET, "type": "tatolab.moq:MoqTrackReceive", "mode": "live" }),
         )
         .await,
     );
@@ -204,7 +204,7 @@ async fn tools_call_add_node_refuses_an_argument_it_does_not_take() {
         runtime,
         "add_node",
         json!({
-            "stream": STUB_STREAM_ASSET,
+            "comp": STUB_STREAM_ASSET,
             "type": "nodes.grayscale_effect:GrayscaleEffect",
             "display_name": "gray",
             "mode": "live",
@@ -225,7 +225,7 @@ async fn tools_call_connect_and_disconnect_name_each_end_by_its_nodes_uuid() {
     let recorded = runtime.recorded_graph_mutations.clone();
     let link_onto = |target_port: &str| {
         json!({
-            "stream": STUB_STREAM_ASSET,
+            "comp": STUB_STREAM_ASSET,
             "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" },
             "target": { "node": STUB_EFFECT_NODE_UUID, "port": target_port },
             "mode": "live",
@@ -265,7 +265,7 @@ async fn tools_call_connect_and_disconnect_name_each_end_by_its_nodes_uuid() {
     assert_eq!(
         connected["connected_links"],
         json!([{
-            "stream": STUB_STREAM_ID,
+            "project_id": STUB_STREAM_ID,
             "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" },
             "target": { "node": STUB_EFFECT_NODE_UUID, "port": "mask" },
         }]),
@@ -282,13 +282,13 @@ async fn a_graph_tool_naming_a_node_by_its_name_or_an_absent_uuid_is_refused_nam
     for (tool_name, arguments, what_the_refusal_names) in [
         (
             "remove_node",
-            json!({ "stream": STUB_STREAM_ASSET, "node": "fx", "mode": "live" }),
+            json!({ "comp": STUB_STREAM_ASSET, "node": "fx", "mode": "live" }),
             "`fx` is neither a node's UUID",
         ),
         (
             "connect",
             json!({
-                "stream": STUB_STREAM_ASSET,
+                "comp": STUB_STREAM_ASSET,
                 "source": { "node": "camera", "port": "video" },
                 "target": { "node": STUB_EFFECT_NODE_UUID, "port": "video_in" },
                 "mode": "live",
@@ -297,7 +297,7 @@ async fn a_graph_tool_naming_a_node_by_its_name_or_an_absent_uuid_is_refused_nam
         ),
         (
             "set_node_input_value",
-            json!({ "stream": STUB_STREAM_ASSET, "node": absent_node_uuid, "input": "fps",
+            json!({ "comp": STUB_STREAM_ASSET, "node": absent_node_uuid, "input": "fps",
                     "value": 60, "mode": "live" }),
             absent_node_uuid,
         ),
@@ -346,7 +346,7 @@ async fn each_node_edit_carries_what_the_node_held_before_it() {
         ("remove_node", json!({ "node": STUB_EFFECT_NODE_UUID })),
     ] {
         let mut arguments = arguments;
-        arguments["stream"] = json!(STUB_STREAM_ASSET);
+        arguments["comp"] = json!(STUB_STREAM_ASSET);
         arguments["mode"] = json!("live");
         first_text_block_json(&tool_call_result(runtime.clone(), tool_name, arguments).await);
     }
@@ -417,9 +417,9 @@ async fn transact_names_an_added_node_by_its_as_and_reverses_itself_when_refused
             json!({
                 "mode": "live",
                 "operations": [
-                    { "operation": "add_node", "stream": STUB_STREAM_ASSET,
+                    { "operation": "add_node", "comp": STUB_STREAM_ASSET,
                       "type": "nodes.blur:Blur", "as": "blur" },
-                    { "operation": "connect", "stream": STUB_STREAM_ASSET,
+                    { "operation": "connect", "comp": STUB_STREAM_ASSET,
                       "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" },
                       "target": { "node": "blur", "port": "video_in" } },
                 ],
@@ -441,9 +441,9 @@ async fn transact_names_an_added_node_by_its_as_and_reverses_itself_when_refused
         json!({
             "mode": "live",
             "operations": [
-                { "operation": "rename_node", "stream": STUB_STREAM_ASSET,
+                { "operation": "rename_node", "comp": STUB_STREAM_ASSET,
                   "node": STUB_EFFECT_NODE_UUID, "name": "glow" },
-                { "operation": "remove_node", "stream": STUB_STREAM_ASSET,
+                { "operation": "remove_node", "comp": STUB_STREAM_ASSET,
                   "node": "33333333-3333-4333-8333-333333333333" },
             ],
         }),
@@ -476,9 +476,9 @@ async fn a_refused_graph_edit_answers_a_structured_refusal_naming_what_it_refuse
         json!({
             "mode": "live",
             "operations": [
-                { "operation": "rename_node", "stream": STUB_STREAM_ASSET,
+                { "operation": "rename_node", "comp": STUB_STREAM_ASSET,
                   "node": STUB_EFFECT_NODE_UUID, "name": "glow" },
-                { "operation": "remove_node", "stream": STUB_STREAM_ASSET,
+                { "operation": "remove_node", "comp": STUB_STREAM_ASSET,
                   "node": absent_node },
             ],
         }),
@@ -496,7 +496,7 @@ async fn a_refused_graph_edit_answers_a_structured_refusal_naming_what_it_refuse
         a_stub_holding_a_camera_linked_to_an_effect(),
         "connect",
         json!({
-            "stream": STUB_STREAM_ASSET, "mode": "live",
+            "comp": STUB_STREAM_ASSET, "mode": "live",
             "source": { "node": absent_node, "port": "video" },
             "target": { "node": STUB_EFFECT_NODE_UUID, "port": "video_in" },
         }),
@@ -523,7 +523,7 @@ async fn a_graph_edit_under_a_blank_idempotency_key_is_refused() {
         runtime,
         "rename_node",
         json!({
-            "stream": STUB_STREAM_ASSET, "mode": "live", "node": STUB_EFFECT_NODE_UUID,
+            "comp": STUB_STREAM_ASSET, "mode": "live", "node": STUB_EFFECT_NODE_UUID,
             "name": "glow", "idempotency_key": " ",
         }),
     )
@@ -544,13 +544,13 @@ async fn a_mutation_tool_with_malformed_arguments_is_a_tool_error_that_reaches_n
     for (tool_name, arguments, what_the_refusal_names) in [
         (
             "connect",
-            json!({ "stream": STUB_STREAM_ASSET, "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" } }),
+            json!({ "comp": STUB_STREAM_ASSET, "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" } }),
             "target",
         ),
         (
             "connect",
             json!({
-                "stream": STUB_STREAM_ASSET,
+                "comp": STUB_STREAM_ASSET,
                 "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" },
                 "target": { "node": STUB_EFFECT_NODE_UUID, "prot": "video_in" },
             }),
@@ -558,12 +558,12 @@ async fn a_mutation_tool_with_malformed_arguments_is_a_tool_error_that_reaches_n
         ),
         (
             "disconnect",
-            json!({ "stream": STUB_STREAM_ASSET, "link_id": "link-9" }),
+            json!({ "comp": STUB_STREAM_ASSET, "link_id": "link-9" }),
             "link_id",
         ),
         (
             "remove_node",
-            json!({ "stream": STUB_STREAM_ASSET, "name": "fx" }),
+            json!({ "comp": STUB_STREAM_ASSET, "name": "fx" }),
             "name",
         ),
         (

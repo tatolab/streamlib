@@ -29,12 +29,12 @@ pub struct SubscribeProjectChangesResult {
     pub projects: Vec<Uuid>,
 }
 
-/// What `subscribe_stream_graph_changes` answers: the streams the connection is now sent graph
+/// What `subscribe_graph_changes` answers: the streams the connection is now sent graph
 /// changes of.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SubscribeStreamGraphChangesResult {
+pub struct SubscribeGraphChangesResult {
     /// Every stream the connection is subscribed to, by stream id, this call's among them.
-    pub streams: Vec<String>,
+    pub projects: Vec<String>,
 }
 
 /// What `subscribe_input_value_changes` answers: the streams the connection is now sent input
@@ -43,7 +43,7 @@ pub struct SubscribeStreamGraphChangesResult {
 pub struct SubscribeInputValueChangesResult {
     /// Every stream the connection is subscribed to the input value changes of, by stream id,
     /// this call's among them.
-    pub streams: Vec<String>,
+    pub projects: Vec<String>,
 }
 
 /// What `subscribe_project_log_records` answers: the projects the connection is now told of new
@@ -55,10 +55,10 @@ pub struct SubscribeProjectLogRecordsResult {
     pub project_directories: Vec<std::path::PathBuf>,
 }
 
-/// What `subscribe_stream_action_changes` answers: the actions under way when the subscription
+/// What `subscribe_project_action_changes` answers: the actions under way when the subscription
 /// began, which the client describes once to follow from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SubscribeStreamActionChangesResult {
+pub struct SubscribeProjectActionChangesResult {
     /// The id of each stream action queued or running as the subscription began.
     pub actions_under_way: Vec<String>,
 }

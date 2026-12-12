@@ -17,7 +17,7 @@ use crate::core::compiler::compiler_ops::extension_code_checked_against_the_kit:
     ExtensionCodeCheck, ExtensionSdkKitTemplate,
 };
 use crate::core::context::{
-    AudioCaptureDevice, AudioCaptureDeviceKind, AudioDeviceBackend, StreamClockReading,
+    AudioCaptureDevice, AudioCaptureDeviceKind, AudioDeviceBackend, ProjectClockReading,
     VideoCaptureDevice, VideoDeviceBackend, list_audio_capture_devices, probe_audio_device_backend,
     probe_video_device_backend,
 };
@@ -27,8 +27,9 @@ use crate::core::nodes::InstalledModuleOfANodeType;
 use crate::core::pubsub::LoadedStreamIdentity;
 use crate::core::runtime::operations::RuntimeOperations;
 use crate::core::runtime::{
-    CreateProjectRequest, MachineName, ProjectCreationQueued, ProjectOpenOrReloadRequest, Runner,
-    StreamAction, StreamActionQueued, StreamListing, StreamsToReadOrEdit,
+    CreateProjectRequest, MachineName, OpenProjectListing, ProjectCreationQueued,
+    ProjectLifecycleAction, ProjectOpenOrReloadRequest, Runner, StreamActionQueued,
+    StreamsToReadOrEdit,
 };
 
 /// What the local API reaches a runtime through: the runtime's description, the
@@ -145,14 +146,14 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
     /// [`Runner::list_samples`].
     fn list_samples(&self) -> ListSamplesToolResult;
 
-    /// [`Runner::describe_stream_action`].
-    fn describe_stream_action(&self, action_id: &str) -> Result<StreamAction>;
+    /// [`Runner::describe_project_action`].
+    fn describe_project_action(&self, action_id: &str) -> Result<ProjectLifecycleAction>;
 
-    /// [`Runner::cancel_stream_action`].
-    fn cancel_stream_action(&self, action_id: &str) -> Result<StreamAction>;
+    /// [`Runner::cancel_project_action`].
+    fn cancel_project_action(&self, action_id: &str) -> Result<ProjectLifecycleAction>;
 
     /// [`Runner::stream_actions_under_way`].
-    fn stream_actions_under_way(&self) -> Vec<StreamAction>;
+    fn stream_actions_under_way(&self) -> Vec<ProjectLifecycleAction>;
 
     /// [`Runner::listen_for_each_stream_action_change`].
     fn listen_for_each_stream_action_change(&self) -> tokio::sync::broadcast::Receiver<String>;
@@ -191,8 +192,8 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
         project_directory: &Path,
     ) -> Option<StreamActionQueued>;
 
-    /// [`Runner::list_streams`].
-    fn list_streams(&self) -> Vec<StreamListing>;
+    /// [`Runner::list_open_projects`].
+    fn list_open_projects(&self) -> Vec<OpenProjectListing>;
 
     /// Whether the project in `project_directory` is open once the actions queued on it have
     /// run, which is when `reload_project` is queued for it and `open_project` refused.
@@ -202,11 +203,11 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
     fn the_streams_to_read_or_edit(&self, stream_ids: &[String])
     -> Result<StreamsToReadOrEdit<'_>>;
 
-    /// [`Runner::set_stream_clock_scale`].
-    fn set_stream_clock_scale(&self, stream_id: &str, scale: f64) -> Result<StreamClockReading>;
+    /// [`Runner::set_project_clock_scale`].
+    fn set_project_clock_scale(&self, stream_id: &str, scale: f64) -> Result<ProjectClockReading>;
 
-    /// [`Runner::set_stream_time_held`].
-    fn set_stream_time_held(&self, stream_id: &str, held: bool) -> Result<()>;
+    /// [`Runner::set_project_time_held`].
+    fn set_project_time_held(&self, stream_id: &str, held: bool) -> Result<()>;
 
     /// [`Runner::lock_the_python_requirements_of_the_project_in`].
     fn lock_the_python_requirements_of_the_project_in(
@@ -365,15 +366,15 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
         Runner::list_samples(self)
     }
 
-    fn describe_stream_action(&self, action_id: &str) -> Result<StreamAction> {
-        Runner::describe_stream_action(self, action_id)
+    fn describe_project_action(&self, action_id: &str) -> Result<ProjectLifecycleAction> {
+        Runner::describe_project_action(self, action_id)
     }
 
-    fn cancel_stream_action(&self, action_id: &str) -> Result<StreamAction> {
-        Runner::cancel_stream_action(self, action_id)
+    fn cancel_project_action(&self, action_id: &str) -> Result<ProjectLifecycleAction> {
+        Runner::cancel_project_action(self, action_id)
     }
 
-    fn stream_actions_under_way(&self) -> Vec<StreamAction> {
+    fn stream_actions_under_way(&self) -> Vec<ProjectLifecycleAction> {
         Runner::stream_actions_under_way(self)
     }
 
@@ -431,8 +432,8 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
         Runner::the_streams_to_read_or_edit(self, stream_ids)
     }
 
-    fn list_streams(&self) -> Vec<StreamListing> {
-        Runner::list_streams(self)
+    fn list_open_projects(&self) -> Vec<OpenProjectListing> {
+        Runner::list_open_projects(self)
     }
 
     fn the_project_is_open_once_its_queued_actions_run(&self, project_directory: &Path) -> bool {
@@ -442,12 +443,12 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
         )
     }
 
-    fn set_stream_clock_scale(&self, stream_id: &str, scale: f64) -> Result<StreamClockReading> {
-        Runner::set_stream_clock_scale(self, stream_id, scale)
+    fn set_project_clock_scale(&self, stream_id: &str, scale: f64) -> Result<ProjectClockReading> {
+        Runner::set_project_clock_scale(self, stream_id, scale)
     }
 
-    fn set_stream_time_held(&self, stream_id: &str, held: bool) -> Result<()> {
-        Runner::set_stream_time_held(self, stream_id, held)
+    fn set_project_time_held(&self, stream_id: &str, held: bool) -> Result<()> {
+        Runner::set_project_time_held(self, stream_id, held)
     }
 
     fn lock_the_python_requirements_of_the_project_in(

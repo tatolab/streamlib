@@ -55,7 +55,7 @@ fn graph_answers_the_machine_by_its_hostname_cast_and_no_streams() {
 
     assert_eq!(
         graph,
-        serde_json::json!({ "machine": the_hostname_cast, "streams": [] })
+        serde_json::json!({ "machine": the_hostname_cast, "projects": [] })
     );
 }
 
@@ -261,11 +261,11 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
         "graph",
         &serde_json::json!({}),
     );
-    let mut streams_in_the_graph: Vec<&str> = graph["streams"]
+    let mut streams_in_the_graph: Vec<&str> = graph["projects"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|each_stream| each_stream["stream"].as_str().unwrap())
+        .map(|each_stream| each_stream["project_id"].as_str().unwrap())
         .collect();
     streams_in_the_graph.sort_unstable();
     let mut streams_held = vec![front.stream_id.as_str(), orphan.stream_id.as_str()];
@@ -273,15 +273,15 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     assert_eq!(streams_in_the_graph, streams_held, "{graph}");
     let listed = call_a_tool_over_the_local_api(
         &machine_root.local_api_socket_path(),
-        "list_streams",
+        "list_open_projects",
         serde_json::json!({}),
     )
     .json();
-    let listed_streams = listed["streams"].as_array().unwrap().clone();
+    let listed_streams = listed["projects"].as_array().unwrap().clone();
     let listing_of = |stream_id: &str| {
         listed_streams
             .iter()
-            .find(|listing| listing["stream"] == stream_id)
+            .find(|listing| listing["project_id"] == stream_id)
             .unwrap_or_else(|| panic!("`{stream_id}` is listed: {listed}"))
             .clone()
     };
@@ -314,7 +314,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     );
     assert_eq!(
         listing_of(&parked.stream_id),
-        serde_json::json!({"stream": parked.stream_id, "display_name": "parked", "location": location_of("parked"), "state": "closed", "condition": {"load": "not_loaded", "health": "healthy", "diagnostics": []}, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false})
+        serde_json::json!({"comp": parked.stream_id, "display_name": "parked", "location": location_of("parked"), "state": "closed", "condition": {"load": "not_loaded", "health": "healthy", "diagnostics": []}, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false})
     );
     let orphan_listing = listing_of(&orphan.stream_id);
     assert_eq!(orphan_listing["state"], "failed", "{listed}");
@@ -402,11 +402,11 @@ fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open()
     );
     let listed = call_a_tool_over_the_local_api(
         &machine_root.local_api_socket_path(),
-        "list_streams",
+        "list_open_projects",
         serde_json::json!({}),
     )
     .json();
-    let listed_streams = listed["streams"].as_array().unwrap();
+    let listed_streams = listed["projects"].as_array().unwrap();
     assert_eq!(listed_streams.len(), 2, "{listed}");
     for listing in listed_streams {
         assert_eq!(listing["state"], "closed", "{listed}");
@@ -482,7 +482,7 @@ fn a_projects_run_log_is_kept_under_its_tatolab_folder_and_no_streamlib_folder_i
     assert!(
         logged_records
             .iter()
-            .any(|record| record["stream"] == front.stream_id.as_str()),
+            .any(|record| record["project_id"] == front.stream_id.as_str()),
         "{logged}"
     );
     assert!(
@@ -546,7 +546,7 @@ fn a_streams_record_round_trips_through_a_restart_until_it_is_removed() {
     );
     let listed = call_a_tool_over_the_local_api(
         &machine_root.local_api_socket_path(),
-        "list_streams",
+        "list_open_projects",
         serde_json::json!({}),
     )
     .json();
@@ -565,11 +565,11 @@ fn a_streams_record_round_trips_through_a_restart_until_it_is_removed() {
     second_runtime.interrupt_and_expect_a_clean_exit();
 
     assert_eq!(
-        listed["streams"][0]["stream"],
+        listed["projects"][0]["project_id"],
         parked_stream_id.as_str(),
         "{listed}"
     );
-    assert_eq!(listed["streams"][0]["state"], "closed", "{listed}");
+    assert_eq!(listed["projects"][0]["state"], "closed", "{listed}");
     assert_eq!(
         (&removal_once_ended["kind"], &removal_once_ended["state"]),
         (&"remove".into(), &"done".into()),

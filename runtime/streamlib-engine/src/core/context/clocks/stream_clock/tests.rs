@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn a_real_clock_reads_the_machine_clock_itself() {
-    let clock = StreamClock::starting_now(StreamClockSpec::Real);
+    let clock = ProjectClock::starting_now(ProjectClockSpec::Real);
     let before = machine_monotonic_now_ns();
     let stream_now = clock.now_ns();
     let after = machine_monotonic_now_ns();
@@ -17,10 +17,10 @@ fn a_real_clock_reads_the_machine_clock_itself() {
 #[test]
 fn a_scaled_clock_starts_at_the_machine_clock_and_runs_at_its_scale() {
     let started_at = 1_000_000_000;
-    let clock = StreamClock::starting_at(
-        StreamClockSpec::Scaled {
+    let clock = ProjectClock::starting_at(
+        ProjectClockSpec::Scaled {
             scale: 0.5,
-            step_ns: DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+            step_ns: DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
         },
         started_at,
     );
@@ -36,8 +36,8 @@ fn a_scaled_clock_starts_at_the_machine_clock_and_runs_at_its_scale() {
 #[test]
 fn a_published_clock_reads_the_same_in_any_process() {
     let started_at = 5_000;
-    let clock = StreamClock::starting_at(
-        StreamClockSpec::Scaled {
+    let clock = ProjectClock::starting_at(
+        ProjectClockSpec::Scaled {
             scale: 0.25,
             step_ns: 10,
         },
@@ -56,8 +56,8 @@ fn a_published_clock_reads_the_same_in_any_process() {
 
 #[test]
 fn a_stepped_clock_reads_its_open_steps_time() {
-    let mut published = StreamClock::starting_at(
-        StreamClockSpec::Stepped {
+    let mut published = ProjectClock::starting_at(
+        ProjectClockSpec::Stepped {
             step_ns: 100,
             pace: None,
             stop_after_steps: None,
@@ -74,8 +74,8 @@ fn a_stepped_clock_reads_its_open_steps_time() {
 
 #[test]
 fn a_stepped_clock_reads_no_open_step_on_its_board_until_the_first_opens() {
-    let stream_clock = StreamClock::starting_at(
-        StreamClockSpec::Stepped {
+    let stream_clock = ProjectClock::starting_at(
+        ProjectClockSpec::Stepped {
             step_ns: 100,
             pace: None,
             stop_after_steps: None,
@@ -95,21 +95,21 @@ fn a_stepped_clock_reads_no_open_step_on_its_board_until_the_first_opens() {
 
 #[test]
 fn the_spec_reads_and_writes_the_graph_documents_clock_key() {
-    let read = |json: serde_json::Value| serde_json::from_value::<StreamClockSpec>(json);
+    let read = |json: serde_json::Value| serde_json::from_value::<ProjectClockSpec>(json);
     assert_eq!(
         read(serde_json::json!({"mode": "real"})).unwrap(),
-        StreamClockSpec::Real
+        ProjectClockSpec::Real
     );
     assert_eq!(
         read(serde_json::json!({"mode": "scaled", "scale": 0.5})).unwrap(),
-        StreamClockSpec::Scaled {
+        ProjectClockSpec::Scaled {
             scale: 0.5,
-            step_ns: DEFAULT_SCALED_STREAM_CLOCK_STEP_NS
+            step_ns: DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS
         }
     );
     assert_eq!(
         read(serde_json::json!({"mode": "stepped", "step_ns": 10})).unwrap(),
-        StreamClockSpec::Stepped {
+        ProjectClockSpec::Stepped {
             step_ns: 10,
             pace: None,
             stop_after_steps: None
@@ -118,7 +118,7 @@ fn the_spec_reads_and_writes_the_graph_documents_clock_key() {
     assert!(read(serde_json::json!({"mode": "scaled", "scale": 0.5, "speed": 2})).is_err());
     assert!(read(serde_json::json!({"mode": "warped"})).is_err());
     assert_eq!(
-        serde_json::to_value(StreamClockSpec::Scaled {
+        serde_json::to_value(ProjectClockSpec::Scaled {
             scale: 0.5,
             step_ns: 20
         })
@@ -129,27 +129,27 @@ fn the_spec_reads_and_writes_the_graph_documents_clock_key() {
 
 #[test]
 fn a_spec_this_runtime_cannot_run_is_refused_naming_the_stream() {
-    let refusal = |spec: StreamClockSpec| {
+    let refusal = |spec: ProjectClockSpec| {
         refuse_a_stream_clock_this_runtime_cannot_run(&spec, "rig")
             .unwrap_err()
             .to_string()
     };
     assert!(
-        refusal(StreamClockSpec::Scaled {
+        refusal(ProjectClockSpec::Scaled {
             scale: 0.0,
             step_ns: 1
         })
         .contains("`rig`")
     );
     assert!(
-        refusal(StreamClockSpec::Scaled {
+        refusal(ProjectClockSpec::Scaled {
             scale: f64::NAN,
             step_ns: 1
         })
         .contains("finite")
     );
     assert!(
-        refusal(StreamClockSpec::Stepped {
+        refusal(ProjectClockSpec::Stepped {
             step_ns: 0,
             pace: None,
             stop_after_steps: None
@@ -157,7 +157,7 @@ fn a_spec_this_runtime_cannot_run_is_refused_naming_the_stream() {
         .contains("a step of 0 ns")
     );
     assert!(
-        refusal(StreamClockSpec::Stepped {
+        refusal(ProjectClockSpec::Stepped {
             step_ns: 1,
             pace: Some(-1.0),
             stop_after_steps: None
@@ -165,7 +165,7 @@ fn a_spec_this_runtime_cannot_run_is_refused_naming_the_stream() {
         .contains("paced at -1")
     );
     assert!(
-        refusal(StreamClockSpec::Stepped {
+        refusal(ProjectClockSpec::Stepped {
             step_ns: 1,
             pace: None,
             stop_after_steps: Some(0)
@@ -173,7 +173,7 @@ fn a_spec_this_runtime_cannot_run_is_refused_naming_the_stream() {
         .contains("after 0 steps")
     );
     refuse_a_stream_clock_this_runtime_cannot_run(
-        &StreamClockSpec::Stepped {
+        &ProjectClockSpec::Stepped {
             step_ns: 1,
             pace: Some(2.0),
             stop_after_steps: Some(1),
@@ -181,9 +181,9 @@ fn a_spec_this_runtime_cannot_run_is_refused_naming_the_stream() {
         "rig",
     )
     .unwrap();
-    refuse_a_stream_clock_this_runtime_cannot_run(&StreamClockSpec::Real, "rig").unwrap();
+    refuse_a_stream_clock_this_runtime_cannot_run(&ProjectClockSpec::Real, "rig").unwrap();
     refuse_a_stream_clock_this_runtime_cannot_run(
-        &StreamClockSpec::Scaled {
+        &ProjectClockSpec::Scaled {
             scale: 1.0,
             step_ns: 1,
         },
@@ -191,7 +191,7 @@ fn a_spec_this_runtime_cannot_run_is_refused_naming_the_stream() {
     )
     .unwrap();
     refuse_a_stream_clock_this_runtime_cannot_run(
-        &StreamClockSpec::Scaled {
+        &ProjectClockSpec::Scaled {
             scale: 8.0,
             step_ns: 1,
         },
@@ -200,11 +200,11 @@ fn a_spec_this_runtime_cannot_run_is_refused_naming_the_stream() {
     .unwrap();
 }
 
-fn a_half_speed_clock_started_at(machine_now_ns: i64) -> StreamClock {
-    StreamClock::starting_at(
-        StreamClockSpec::Scaled {
+fn a_half_speed_clock_started_at(machine_now_ns: i64) -> ProjectClock {
+    ProjectClock::starting_at(
+        ProjectClockSpec::Scaled {
             scale: 0.5,
-            step_ns: DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+            step_ns: DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
         },
         machine_now_ns,
     )
@@ -222,16 +222,16 @@ fn a_rescale_carries_stream_time_on_from_where_it_stands() {
     assert_eq!(clock.reading().scale, 0.25);
     assert_eq!(
         clock.spec(),
-        StreamClockSpec::Scaled {
+        ProjectClockSpec::Scaled {
             scale: 0.25,
-            step_ns: DEFAULT_SCALED_STREAM_CLOCK_STEP_NS
+            step_ns: DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS
         }
     );
 }
 
 #[test]
 fn a_rescale_is_refused_on_a_clock_that_does_not_scale_or_past_what_runs() {
-    let real = StreamClock::starting_at(StreamClockSpec::Real, 0);
+    let real = ProjectClock::starting_at(ProjectClockSpec::Real, 0);
     let refusal = real.rescale_at("on-the-wall", 0.5, 10).unwrap_err();
     assert!(
         refusal
@@ -256,13 +256,13 @@ fn a_stream_deadline_converts_to_the_machine_time_the_clock_reaches_it() {
         .expect("a scaled clock rescales");
     assert_eq!(clock.machine_time_ns_reaching(1_750, 2_000), 3_000);
 
-    let real = StreamClock::starting_at(StreamClockSpec::Real, 0);
+    let real = ProjectClock::starting_at(ProjectClockSpec::Real, 0);
     assert_eq!(real.machine_time_ns_reaching(700, 500), 700);
 }
 
-fn a_clock_at_four_times_real_time_started_at(machine_now_ns: i64) -> StreamClock {
-    StreamClock::starting_at(
-        StreamClockSpec::Scaled {
+fn a_clock_at_four_times_real_time_started_at(machine_now_ns: i64) -> ProjectClock {
+    ProjectClock::starting_at(
+        ProjectClockSpec::Scaled {
             scale: 4.0,
             step_ns: 100,
         },
@@ -296,8 +296,8 @@ fn a_scaled_clock_above_real_time_runs_in_steps_paced_at_its_scale() {
 
 #[test]
 fn crossing_real_time_live_moves_the_clock_in_and_out_of_steps_at_its_stream_time() {
-    let clock = StreamClock::starting_at(
-        StreamClockSpec::Scaled {
+    let clock = ProjectClock::starting_at(
+        ProjectClockSpec::Scaled {
             scale: 0.5,
             step_ns: 100,
         },
@@ -351,8 +351,8 @@ fn a_rescale_above_real_time_keeps_the_open_step_and_paces_the_next_at_the_new_s
 #[test]
 fn a_paced_stepped_clocks_steps_open_no_earlier_than_their_share_of_real_time() {
     let stepped_at = |pace: Option<f64>| {
-        StreamClock::starting_at(
-            StreamClockSpec::Stepped {
+        ProjectClock::starting_at(
+            ProjectClockSpec::Stepped {
                 step_ns: 10_000_000,
                 pace,
                 stop_after_steps: None,
@@ -381,8 +381,8 @@ fn a_scaled_clock_that_falls_behind_its_pace_slows_rather_than_bursting() {
     assert!(clock.open_the_step_after_at(0, 1_000));
     assert_eq!(clock.machine_time_ns_the_step_opens(2), Some(1_025));
 
-    let stepped = StreamClock::starting_at(
-        StreamClockSpec::Stepped {
+    let stepped = ProjectClock::starting_at(
+        ProjectClockSpec::Stepped {
             step_ns: 100,
             pace: Some(4.0),
             stop_after_steps: None,
@@ -396,8 +396,8 @@ fn a_scaled_clock_that_falls_behind_its_pace_slows_rather_than_bursting() {
 
 #[test]
 fn no_node_is_admitted_while_the_clock_steps() {
-    let clock = StreamClock::starting_at(
-        StreamClockSpec::Scaled {
+    let clock = ProjectClock::starting_at(
+        ProjectClockSpec::Scaled {
             scale: 0.5,
             step_ns: 100,
         },
@@ -467,8 +467,8 @@ fn a_held_clock_behind_the_step_barrier_still_opens_every_step_while_its_stream_
     assert!(clock.open_the_step_after_at(2, 1_000_000));
     assert_eq!(clock.stream_time_ns_at(1_000_000), 100);
 
-    let stepped = StreamClock::starting_at(
-        StreamClockSpec::Stepped {
+    let stepped = ProjectClock::starting_at(
+        ProjectClockSpec::Stepped {
             step_ns: 100,
             pace: Some(4.0),
             stop_after_steps: None,
@@ -486,7 +486,7 @@ fn a_held_clock_behind_the_step_barrier_still_opens_every_step_while_its_stream_
 
 #[test]
 fn a_held_real_time_clock_stands_still_while_the_machine_clock_runs_on_then_runs_behind_it() {
-    let clock = StreamClock::starting_at(StreamClockSpec::Real, 1_000);
+    let clock = ProjectClock::starting_at(ProjectClockSpec::Real, 1_000);
     clock.hold_where_it_stands_at(4_000);
     assert!(clock.is_held());
     assert_eq!(clock.stream_time_ns_at(9_000), 4_000);
@@ -560,9 +560,9 @@ fn a_rescale_reads_the_machine_time_while_no_node_can_read_stream_time() {
 
 #[test]
 fn stream_time_never_steps_back_in_the_engine_while_its_clock_is_rescaled_slower_and_faster() {
-    let clock = StreamClock::starting_now(StreamClockSpec::Scaled {
+    let clock = ProjectClock::starting_now(ProjectClockSpec::Scaled {
         scale: 0.5,
-        step_ns: DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+        step_ns: DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
     });
 
     assert_stream_time_never_steps_back_while(

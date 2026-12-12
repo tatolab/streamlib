@@ -265,7 +265,10 @@ fn dev_queues_a_load_of_the_project_and_prints_each_record_under_its_folder_name
                 logs_arguments["project_directory"],
                 json!(scratch_project.canonical_path())
             );
-            assert!(logs_arguments.get("stream").is_none(), "{logs_arguments}");
+            assert!(
+                logs_arguments.get("project_id").is_none(),
+                "{logs_arguments}"
+            );
             assert!(logs_arguments.get("action").is_none(), "{logs_arguments}");
             logs_arguments.get("after").cloned().unwrap_or_default()
         })
@@ -609,7 +612,7 @@ fn dev_waits_for_a_save_when_the_runtime_answers_logs_with_a_page_it_cannot_read
                 ),
                 (
                     "logs".to_owned(),
-                    vec![StubToolAnswer::tool_result(r#"{"stream": "cam"}"#)],
+                    vec![StubToolAnswer::tool_result(r#"{"project_id": "cam"}"#)],
                 ),
             ]),
             ..StubLocalApiScript::default()
@@ -826,12 +829,12 @@ fn ctrl_c_while_dev_reconnects_to_a_runtime_that_never_opens_the_connection_exit
     assert_eq!(exit_status.code(), Some(0), "{standard_error_lines:?}");
 }
 
-/// `list_streams`' answer: `cam`, loaded from `project_directory`, running with three nodes.
+/// `list_open_projects`' answer: `cam`, loaded from `project_directory`, running with three nodes.
 fn the_stream_listed_running_from(project_directory: &Path) -> StubToolAnswer {
     StubToolAnswer::tool_result(
-        &json!({"streams": [{
-            "stream": STREAM_ID, "display_name": "main", "state": "running",
-            "location": {"project_directory": project_directory, "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
+        &json!({"projects": [{
+            "project_id": STREAM_ID, "display_name": "main", "state": "running",
+            "location": {"project_directory": project_directory, "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
             "node_count": 3, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
             "condition": {"load": "loaded", "health": "healthy", "diagnostics": []},
         }]})
@@ -849,7 +852,7 @@ fn a_runtime_logs_follows(
     isolated_machine_directories.serve_stub_local_api(StubLocalApiScript {
         tool_answers_by_name: HashMap::from([
             (
-                "list_streams".to_owned(),
+                "list_open_projects".to_owned(),
                 vec![the_stream_listed_running_from(project_directory)],
             ),
             (
@@ -891,7 +894,7 @@ fn ctrl_c_on_logs_follow_exits_zero_and_never_stops_the_stream() {
     assert_eq!(calls_to(&stub_local_api_server, "close_project"), 0);
     assert_eq!(
         tool_calls_besides_logs(&stub_local_api_server),
-        ["list_streams"]
+        ["list_open_projects"]
     );
 }
 
@@ -960,7 +963,7 @@ fn logs_follow_reads_on_across_a_re_load_of_the_stream() {
         stub_local_api_server
             .recorded_arguments_of("logs")
             .iter()
-            .all(|logs_arguments| logs_arguments["stream"] == STREAM_ID),
+            .all(|logs_arguments| logs_arguments["project_id"] == STREAM_ID),
         "every page asks for the one stream"
     );
 }

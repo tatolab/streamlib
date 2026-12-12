@@ -10,7 +10,7 @@ use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRun
 
 use super::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess,
-    OneOffAcquisitionsCountedForOneNativeNode, SharedAudioClock, StreamClock,
+    OneOffAcquisitionsCountedForOneNativeNode, ProjectClock, SharedAudioClock,
 };
 use crate::core::graph::{BuildsOfItsComputedValues, NodeRunId};
 use crate::core::logging::ProjectLogRouteEntry;
@@ -77,7 +77,7 @@ impl StoreOfOneNodeOpenedOnFirstUse {
 pub struct RuntimeContext {
     pub(crate) gpu: GpuContext,
     /// The clock this context's stream runs on; `now_ns` is stream time.
-    pub stream_clock: Arc<StreamClock>,
+    pub stream_clock: Arc<ProjectClock>,
     /// Unique identifier for this runtime instance.
     runtime_id: Arc<RuntimeUniqueId>,
     node_run_id: Option<NodeRunId>,
@@ -122,7 +122,7 @@ pub struct RuntimeContext {
 impl RuntimeContext {
     pub(crate) fn new(
         gpu: GpuContext,
-        stream_clock: Arc<StreamClock>,
+        stream_clock: Arc<ProjectClock>,
         runtime_id: Arc<RuntimeUniqueId>,
         runtime_ops: Arc<dyn RuntimeOperations>,
         tokio_handle: tokio::runtime::Handle,

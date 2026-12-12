@@ -143,7 +143,7 @@ impl ControlNotification for ProjectChanged {
 /// What changed in a loaded stream's live graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum StreamGraphChangeKindOnTheWire {
+pub enum GraphChangeKindOnTheWire {
     /// A node or a link was added, removed or changed; or an input's value changed, told
     /// at most once each 500 ms for each stream to a connection not subscribed to the stream's
     /// input value changes.
@@ -161,28 +161,28 @@ pub enum StreamGraphChangeKindOnTheWire {
     Missed,
 }
 
-/// `stream_graph_changed`'s params.
+/// `graph_changed`'s params.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct StreamGraphChangedNotificationParams {
+pub struct GraphChangedNotificationParams {
     /// The stream, by stream id.
-    pub stream: String,
+    pub project_id: String,
     /// What changed; `missed` when the client reads the graph again.
-    pub change: StreamGraphChangeKindOnTheWire,
+    pub change: GraphChangeKindOnTheWire,
     /// The node whose state changed, by its graph `id`, when `change` is `node_state_changed`.
     pub node: Option<String>,
     /// The node's new state, when `change` is `node_state_changed`.
     pub node_state: Option<NodeStateOnTheWire>,
 }
 
-/// `stream_graph_changed`: one change in the live graph of a stream the connection subscribed to.
-pub struct StreamGraphChanged;
+/// `graph_changed`: one change in the live graph of a stream the connection subscribed to.
+pub struct GraphChanged;
 
-impl ControlNotification for StreamGraphChanged {
-    type Params = StreamGraphChangedNotificationParams;
-    const METHOD_NAME: &'static str = "stream_graph_changed";
+impl ControlNotification for GraphChanged {
+    type Params = GraphChangedNotificationParams;
+    const METHOD_NAME: &'static str = "graph_changed";
     const ONE_LINE_DOC: &'static str = "A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a start or end of the stream, new drops, raises or link states, or `missed`.";
-    const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_stream_graph_changes";
-    const SINCE_CONTRACT_VERSION: u32 = 2;
+    const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_graph_changes";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const EXPOSURES: &'static [ControlOperationExposure] = &[
         ControlOperationExposure::Studio,
@@ -194,7 +194,7 @@ impl ControlNotification for StreamGraphChanged {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct InputValueChangedNotificationParams {
     /// The stream, by stream id.
-    pub stream: String,
+    pub project_id: String,
     /// The node, by its graph `id`.
     pub node: String,
     /// The input, by name.
@@ -232,33 +232,33 @@ impl ControlNotification for InputValueChanged {
 /// What happened to the stream actions a connection follows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum StreamActionChangeKindOnTheWire {
+pub enum ProjectActionChangeKindOnTheWire {
     /// The action named by `action` changed.
     Changed,
     /// The connection missed changes, and the client describes each action it follows again.
     Missed,
 }
 
-/// `stream_action_changed`'s params.
+/// `project_action_changed`'s params.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct StreamActionChangedNotificationParams {
-    /// What happened; `missed` when the client calls `describe_stream_action` for each action it
+pub struct ProjectActionChangedNotificationParams {
+    /// What happened; `missed` when the client calls `describe_project_action` for each action it
     /// follows.
-    pub change: StreamActionChangeKindOnTheWire,
+    pub change: ProjectActionChangeKindOnTheWire,
     /// The action that changed, by id, when `change` is `changed`.
     pub action: Option<String>,
 }
 
-/// `stream_action_changed`: one stream action changed.
-pub struct StreamActionChanged;
+/// `project_action_changed`: one stream action changed.
+pub struct ProjectActionChanged;
 
-impl ControlNotification for StreamActionChanged {
-    type Params = StreamActionChangedNotificationParams;
-    const METHOD_NAME: &'static str = "stream_action_changed";
+impl ControlNotification for ProjectActionChanged {
+    type Params = ProjectActionChangedNotificationParams;
+    const METHOD_NAME: &'static str = "project_action_changed";
     const ONE_LINE_DOC: &'static str =
-        "A stream action changed, which `describe_stream_action` describes, or `missed`.";
-    const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_stream_action_changes";
-    const SINCE_CONTRACT_VERSION: u32 = 2;
+        "A stream action changed, which `describe_project_action` describes, or `missed`.";
+    const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_project_action_changes";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const EXPOSURES: &'static [ControlOperationExposure] = &[
         ControlOperationExposure::Studio,
@@ -307,9 +307,9 @@ impl ControlNotification for ProjectLogRecordsWritten {
 /// Every notification the contract declares.
 pub const CONTROL_NOTIFICATIONS: &[ControlNotificationDeclaration] = &[
     ControlNotificationDeclaration::of::<ProjectChanged>(),
-    ControlNotificationDeclaration::of::<StreamGraphChanged>(),
+    ControlNotificationDeclaration::of::<GraphChanged>(),
     ControlNotificationDeclaration::of::<InputValueChanged>(),
-    ControlNotificationDeclaration::of::<StreamActionChanged>(),
+    ControlNotificationDeclaration::of::<ProjectActionChanged>(),
     ControlNotificationDeclaration::of::<ProjectLogRecordsWritten>(),
 ];
 

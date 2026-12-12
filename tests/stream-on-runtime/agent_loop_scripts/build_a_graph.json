@@ -25,7 +25,7 @@
   "steps": [
     {
       "name": "streams",
-      "tool": "list_streams",
+      "tool": "list_open_projects",
       "arguments": {},
       "expect": [
         { "at": "/streams", "has_length": 1 },

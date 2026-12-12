@@ -50,7 +50,7 @@ fn a_helper_reporting_a_raised_build_shows_the_node_raising_by_its_own_kind() {
             &what_the_node_reaches.computed_value_builds_its_helper_reports,
         )),
     );
-    let place = DiagnosticPlaceOnTheWire::Stream;
+    let place = DiagnosticPlaceOnTheWire::Project;
     assert_eq!(
         state.the_health_of_the_node(&place),
         (NodeHealthOnTheWire::Healthy, Vec::new())
@@ -105,7 +105,7 @@ fn a_helper_reporting_a_panicked_build_words_it_as_the_host_does() {
             &what_the_node_reaches.computed_value_builds_its_helper_reports,
         )),
     );
-    let place = DiagnosticPlaceOnTheWire::Stream;
+    let place = DiagnosticPlaceOnTheWire::Project;
 
     for (failed, kind, words) in [
         (
@@ -173,7 +173,8 @@ fn a_helper_reporting_a_build_its_device_refused_shows_the_devices_own_kind() {
             )),
         );
         report(&what_the_node_reaches, vec![the_scene(false, Some(failed))]);
-        let (health, diagnostics) = state.the_health_of_the_node(&DiagnosticPlaceOnTheWire::Stream);
+        let (health, diagnostics) =
+            state.the_health_of_the_node(&DiagnosticPlaceOnTheWire::Project);
         assert_eq!(health, NodeHealthOnTheWire::Raising);
         let [refused] = diagnostics.try_into().expect("one diagnostic");
         assert_eq!(refused.kind, kind);
@@ -209,7 +210,7 @@ fn a_helper_reporting_a_stream_the_runtime_ended_shows_the_node_failed_by_that_k
             ),
         }],
     );
-    let (health, diagnostics) = state.the_health_of_the_node(&DiagnosticPlaceOnTheWire::Stream);
+    let (health, diagnostics) = state.the_health_of_the_node(&DiagnosticPlaceOnTheWire::Project);
     assert_eq!(health, NodeHealthOnTheWire::Raising);
     let [ended] = diagnostics.try_into().expect("one diagnostic");
     assert_eq!(

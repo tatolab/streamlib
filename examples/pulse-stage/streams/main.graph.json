@@ -667,7 +667,7 @@
     {
       "id": "16ae2834-a12e-5387-987f-36c73db1bb37",
       "input_values": {
-        "stream": {
+        "comp": {
           "asset": "c82f4e17-6a3b-4d95-b1e0-7f2a9c4d3b58"
         }
       },

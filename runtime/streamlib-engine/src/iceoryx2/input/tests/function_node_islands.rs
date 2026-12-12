@@ -293,13 +293,13 @@ fn an_unlinked_input_port_reads_its_pin_value_until_a_link_feeds_it() {
 /// `wet-mix` with nothing.
 #[test]
 fn an_unlinked_input_reads_its_number_or_bool_value_at_stream_time() {
-    use crate::core::context::{StreamClock, StreamClockSpec};
+    use crate::core::context::{ProjectClock, ProjectClockSpec};
     use crate::core::media_clock::MediaClock;
 
     let mailboxes = InputMailboxesInner::new();
     let one_second_ago_ns = MediaClock::now().as_nanos() as i64 - 1_000_000_000;
-    let half_speed_since_a_second_ago = Arc::new(StreamClock::starting_at(
-        StreamClockSpec::Scaled {
+    let half_speed_since_a_second_ago = Arc::new(ProjectClock::starting_at(
+        ProjectClockSpec::Scaled {
             scale: 0.5,
             step_ns: 1_000,
         },

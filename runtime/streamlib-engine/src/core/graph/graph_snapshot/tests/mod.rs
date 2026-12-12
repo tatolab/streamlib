@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 use crate::core::Error;
-use crate::core::context::StreamClockSpec;
+use crate::core::context::ProjectClockSpec;
 use crate::core::descriptors::NodeClassImportPath;
 use crate::core::json_schema::LinkPortRefOutput;
 use crate::core::nodes::NODE_REGISTRY;

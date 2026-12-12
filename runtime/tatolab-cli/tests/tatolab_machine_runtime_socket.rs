@@ -87,7 +87,7 @@ mod against_an_isolated_machine {
             &["reload", "--dir", project_directory][..],
             &["dev", "--dir", project_directory][..],
             &["rm", "--dir", project_directory][..],
-            &["streams"][..],
+            &["projects"][..],
             &["graph"][..],
             &["graph", "--stream", "camera"][..],
             &["logs", "--stream", "camera"][..],

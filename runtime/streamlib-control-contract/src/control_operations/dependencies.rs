@@ -15,7 +15,7 @@ use crate::control_operation::{
 };
 use crate::control_operation_requests::{
     AddDependencyRequest, ListDependenciesRequest, RefreshFragmentsRequest,
-    RemoveDependencyRequest, UpdateDependencyRequest, UseDependencyStreamRequest,
+    RemoveDependencyRequest, UpdateDependencyRequest, UseDependencyCompRequest,
 };
 
 /// `add_dependency`: import another project into a project, as one transaction.
@@ -26,7 +26,7 @@ impl ControlOperation for AddDependency {
     type Result = DependencyTransactionToolResult;
     const METHOD_NAME: &'static str = "add_dependency";
     const ONE_LINE_DOC: &'static str = "Import another project into a project, as one transaction.";
-    const AGENT_USAGE_NOTE: &'static str = "Import another project, as one transaction by `author`: the project `source` holds, a folder or a `.zip` of one on this machine, or a module archive by its `https://` URL, which the runtime fetches once and keeps, is copied whole into `imports/<folder>/` and recorded in `tatolab-project.json` under `dependencies` with the `version` its copy carries, the SHA-256 over its files. Only an `https://` source reaches the network. The copy is this project's own from then on: its assets are referenced as `{\"asset\": \"<uuid>\", \"from\": \"<project uuid>\"}` and read from its folder, its streams are placed with `use_dependency_stream`, and to edit it, open `imports/<folder>/` as a project of its own. Answers the `dependency`. Once it applies, a project with a `pyproject.toml` has its `.venv` made current on its stream action queue, a `make_venv_current` action that touches no stream, and its change feed carries `venv_made_current` once that is done, so the node types its imports install list. Refused, nothing copied, for a module archive that could not be fetched, a source holding no `tatolab-project.json` or no project UUID in it, naming what is missing, for this project itself, a project already imported, or a folder already held.";
+    const AGENT_USAGE_NOTE: &'static str = "Import another project, as one transaction by `author`: the project `source` holds, a folder or a `.zip` of one on this machine, or a module archive by its `https://` URL, which the runtime fetches once and keeps, is copied whole into `imports/<folder>/` and recorded in `tatolab-project.json` under `dependencies` with the `version` its copy carries, the SHA-256 over its files. Only an `https://` source reaches the network. The copy is this project's own from then on: its assets are referenced as `{\"asset\": \"<uuid>\", \"from\": \"<project uuid>\"}` and read from its folder, its streams are placed with `use_dependency_comp`, and to edit it, open `imports/<folder>/` as a project of its own. Answers the `dependency`. Once it applies, a project with a `pyproject.toml` has its `.venv` made current on its stream action queue, a `make_venv_current` action that touches no stream, and its change feed carries `venv_made_current` once that is done, so the node types its imports install list. Refused, nothing copied, for a module archive that could not be fetched, a source holding no `tatolab-project.json` or no project UUID in it, naming what is missing, for this project itself, a project already imported, or a folder already held.";
     const SINCE_CONTRACT_VERSION: u32 = 1;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Dependency;
@@ -96,17 +96,17 @@ impl ControlOperation for RemoveDependency {
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::REMOVE_DEPENDENCY);
 }
 
-/// `use_dependency_stream`: place an imported project's stream in a loaded stream's graph as a
+/// `use_dependency_comp`: place an imported project's stream in a loaded stream's graph as a
 /// fragment node, as one transaction.
-pub struct UseDependencyStream;
+pub struct UseDependencyComp;
 
-impl ControlOperation for UseDependencyStream {
-    type Request = UseDependencyStreamRequest;
+impl ControlOperation for UseDependencyComp {
+    type Request = UseDependencyCompRequest;
     type Result = GraphTransactionToolResult;
-    const METHOD_NAME: &'static str = "use_dependency_stream";
+    const METHOD_NAME: &'static str = "use_dependency_comp";
     const ONE_LINE_DOC: &'static str = "Place an imported project's stream in a loaded stream's graph as a fragment node, as one transaction.";
     const AGENT_USAGE_NOTE: &'static str = "Place a stream of an imported project in a loaded stream's graph, as one committed transaction: a fragment node of type `tatolab.project:StreamFragment` whose input `stream`, `{\"asset\", \"from\"}`, references the stream. The graph document stores the reference alone; each load, and each change to the stream or its import, places the stream's nodes and links as its graph document under `imports/<folder>/` is on disk, each node under the UUID UUIDv5(fragment node's UUID, its own). Its Graph Input and Output nodes are the fragment's ports. Answers as `transact` does. Refused for a name a node of the graph already holds, and for a stream that holds the stream it is placed in, naming each stream of the cycle.";
-    const SINCE_CONTRACT_VERSION: u32 = 1;
+    const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Dependency;
     const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;

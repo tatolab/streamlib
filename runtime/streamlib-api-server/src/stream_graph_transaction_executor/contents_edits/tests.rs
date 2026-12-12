@@ -12,7 +12,7 @@ fn the_scene() -> Uuid {
 
 fn moving_the_chair(level: Vec<Uuid>, node: String) -> StreamGraphAction {
     StreamGraphAction::EditNodeContents {
-        stream: Uuid::from_u128(0x57),
+        comp: Uuid::from_u128(0x57),
         level,
         node,
         edit: json!({ "path": "/World/Chair", "properties": { "translate": [4, 5, 6] } })
@@ -48,7 +48,7 @@ fn a_contents_edit_comes_to_the_value_set_of_the_input_its_node_keeps_it_in() {
     assert_eq!(
         set,
         StreamGraphAction::SetNodeInputValue {
-            stream: Uuid::from_u128(0x57),
+            comp: Uuid::from_u128(0x57),
             level: Vec::new(),
             node: the_scene().to_string(),
             input: "overrides".to_owned(),
@@ -64,7 +64,7 @@ fn a_contents_edit_comes_to_the_value_set_of_the_input_its_node_keeps_it_in() {
 #[test]
 fn every_other_action_is_left_as_it_is_and_asks_no_node() {
     let rename = StreamGraphAction::RenameNode {
-        stream: Uuid::from_u128(0x57),
+        comp: Uuid::from_u128(0x57),
         level: Vec::new(),
         node: the_scene().to_string(),
         name: "room".to_owned(),
@@ -148,7 +148,7 @@ fn an_answer_naming_other_than_one_input_is_refused() {
 
 fn setting_the_overrides_of(node: String) -> StreamGraphAction {
     StreamGraphAction::SetNodeInputValue {
-        stream: Uuid::from_u128(0x57),
+        comp: Uuid::from_u128(0x57),
         level: Vec::new(),
         node,
         input: "overrides".into(),

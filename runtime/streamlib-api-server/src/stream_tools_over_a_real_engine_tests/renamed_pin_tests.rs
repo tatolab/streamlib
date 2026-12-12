@@ -8,9 +8,9 @@
 //! no value and no wire.
 
 use streamlib_project_repository::{
-    ProjectOperation, ProjectRepository, ProjectStore, ProjectStoreTableName,
-    ProjectTransactionAuthor, ProjectTransactionLineage, StreamGraphOperation,
-    StreamGraphOperationOnAStream,
+    GraphOperationOnAComp, ProjectOperation, ProjectRepository, ProjectStore,
+    ProjectStoreTableName, ProjectTransactionAuthor, ProjectTransactionLineage,
+    StreamGraphOperation,
 };
 
 use super::input_value_set_tests::{the_input_named, the_input_values_of};
@@ -51,7 +51,7 @@ fn a_project_saved_under_the_names_the_pins_had() -> ProjectWithGraphDocuments {
     register_the_renamed_pin_test_node_once();
     let node_type = RenamedPinTestNode::node_class_import_path();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": DIMMER_NODE_UUID, "name": "dimmer", "type": node_type.as_str(),
               "input_values": { "level": 0.3 } },
@@ -138,7 +138,7 @@ async fn a_stream_saved_under_old_pin_names_loads_onto_the_renamed_pins_and_save
     let applied = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": project.stream_asset_of("main"), "node": DIMMER_NODE_UUID,
+            json!({ "comp": project.stream_asset_of("main"), "node": DIMMER_NODE_UUID,
                     "input": "level", "value": 0.6, "author": an_agent_named("alice") }),
         )
         .await
@@ -201,7 +201,7 @@ async fn a_request_naming_ports_by_their_old_names_is_answered_under_their_names
     let disconnected = engine
         .the_answer_or_the_refusal_of(
             "disconnect",
-            json!({ "stream": project.stream_asset_of("main"),
+            json!({ "comp": project.stream_asset_of("main"),
                     "source": { "node": DIMMER_NODE_UUID, "port": "out" },
                     "target": { "node": FADER_NODE_UUID, "port": "level" },
                     "author": an_agent_named("alice") }),
@@ -231,18 +231,16 @@ async fn an_edit_recorded_under_the_old_name_undoes_and_redoes_onto_the_renamed_
             &alice,
             None,
             Vec::new(),
-            vec![ProjectOperation::StreamGraph(
-                StreamGraphOperationOnAStream {
-                    stream: project.stream_asset_of("main"),
-                    graph_operation: StreamGraphOperation::SetNodeInputValue {
-                        member: None,
-                        node: Uuid::parse_str(DIMMER_NODE_UUID).expect("a UUID"),
-                        input: "level".to_owned(),
-                        from: Some(json!(0.3)),
-                        to: Some(json!(0.9)),
-                    },
+            vec![ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                comp: project.stream_asset_of("main"),
+                graph_operation: StreamGraphOperation::SetNodeInputValue {
+                    member: None,
+                    node: Uuid::parse_str(DIMMER_NODE_UUID).expect("a UUID"),
+                    input: "level".to_owned(),
+                    from: Some(json!(0.3)),
+                    to: Some(json!(0.9)),
                 },
-            )],
+            })],
             ProjectTransactionLineage::NewEdit,
         )
         .expect("the edit is recorded under the old name");
@@ -382,7 +380,7 @@ async fn an_input_that_may_be_unset_starts_its_node_with_no_value_and_no_wire() 
 fn a_stream_holding_one_link_and_one_input_under_several_names(stream_name: &str) -> Value {
     let node_type = RenamedPinTestNode::node_class_import_path();
     json!({
-        "stream": stream_name,
+        "comp": stream_name,
         "nodes": [
             { "id": DIMMER_NODE_UUID, "name": "dimmer", "type": node_type.as_str(),
               "input_values": { "level": 0.3, "volume": 0.9 } },
@@ -429,7 +427,7 @@ async fn a_link_and_a_value_under_several_names_move_once_and_undo_and_redo_keep
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": project.stream_asset_of("main"), "node": DIMMER_NODE_UUID,
+            json!({ "comp": project.stream_asset_of("main"), "node": DIMMER_NODE_UUID,
                     "input": "trim", "value": 0.1, "author": an_agent_named("alice") }),
         )
         .await
@@ -492,13 +490,13 @@ const PLACEMENT_NODE_UUID: &str = "7c7c7c7c-7c7c-4c7c-8c7c-7c7c7c7c7c7c";
 async fn a_request_inside_a_placed_stream_reaches_a_link_saved_there_under_old_port_names() {
     let project = a_project_saved_under_the_names_the_pins_had();
     let mut sub = project.the_graph_document_of("main");
-    sub["stream"] = json!("sub");
+    sub["comp"] = json!("sub");
     project.write_the_graph_document(sub);
     project.write_the_graph_document(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": PLACEMENT_NODE_UUID, "name": "sub", "type": STREAM_FRAGMENT_NODE_TYPE,
-              "input_values": { "stream": { "asset": project.stream_asset_of("sub") } } },
+              "input_values": { "comp": { "asset": project.stream_asset_of("sub") } } },
         ],
         "links": [],
     }));
@@ -510,7 +508,7 @@ async fn a_request_inside_a_placed_stream_reaches_a_link_saved_there_under_old_p
     engine
         .the_answer_or_the_refusal_of(
             "disconnect",
-            json!({ "stream": project.stream_asset_of("main"), "level": [PLACEMENT_NODE_UUID],
+            json!({ "comp": project.stream_asset_of("main"), "level": [PLACEMENT_NODE_UUID],
                     "source": { "node": drawn_uuid_of("dimmer"), "port": "signal" },
                     "target": { "node": drawn_uuid_of("fader"), "port": "gain" },
                     "author": an_agent_named("alice") }),
@@ -541,7 +539,7 @@ async fn connecting_a_link_the_stream_holds_is_refused_and_keeps_its_one_link() 
         let refusal = engine
             .the_answer_or_the_refusal_of(
                 "connect",
-                json!({ "stream": project.stream_asset_of("main"),
+                json!({ "comp": project.stream_asset_of("main"),
                         "source": { "node": DIMMER_NODE_UUID, "port": source_port },
                         "target": { "node": FADER_NODE_UUID, "port": target_port },
                         "author": an_agent_named("alice") }),

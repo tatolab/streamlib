@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream verb's stream argument resolved to the one stream id it means, through `list_streams`:
+//! A stream verb's stream argument resolved to the one stream id it means, through `list_open_projects`:
 //! a stream id, a display name exactly one stream holds, or — omitted — the one stream recorded
 //! from the working directory. Anything else is refused listing the candidates' ids and display
 //! names, so a script or an agent can name one by its id. The tools only ever see ids.
@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ListStreamsToolResult, ListStreamsToolResultStream,
+    ListOpenProjectsToolResult, ListOpenProjectsToolResultProject,
 };
 
 use crate::TatolabCommandFailure;
@@ -20,9 +20,9 @@ use crate::stream_actions_on_the_runtime::{StreamActionTool, call_one_stream_act
 pub(crate) fn stream_id_the_stream_argument_names_on_the_running_runtime(
     stream_argument: Option<&str>,
 ) -> Result<String, TatolabCommandFailure> {
-    let list_streams_result: ListStreamsToolResult =
-        call_one_stream_action_tool(StreamActionTool::ListStreams, serde_json::Map::new())?;
-    stream_id_the_stream_argument_names(&list_streams_result.streams, stream_argument, || {
+    let list_streams_result: ListOpenProjectsToolResult =
+        call_one_stream_action_tool(StreamActionTool::ListOpenProjects, serde_json::Map::new())?;
+    stream_id_the_stream_argument_names(&list_streams_result.projects, stream_argument, || {
         let working_directory = crate::caller_working_directory()?;
         working_directory.canonicalize().map_err(|io_failure| {
             TatolabCommandFailure::refused(format!(
@@ -39,7 +39,7 @@ pub(crate) fn stream_id_the_stream_argument_names_on_the_running_runtime(
 /// argument names nothing and is refused, so an unset variable never falls back to the working
 /// directory.
 pub(crate) fn stream_id_the_stream_argument_names(
-    listed_streams: &[ListStreamsToolResultStream],
+    listed_streams: &[ListOpenProjectsToolResultProject],
     stream_argument: Option<&str>,
     read_the_resolved_working_directory: impl FnOnce() -> Result<PathBuf, TatolabCommandFailure>,
 ) -> Result<String, TatolabCommandFailure> {
@@ -61,14 +61,14 @@ pub(crate) fn stream_id_the_stream_argument_names(
 }
 
 fn stream_id_named_by_id_or_display_name(
-    listed_streams: &[ListStreamsToolResultStream],
+    listed_streams: &[ListOpenProjectsToolResultProject],
     stream_argument: &str,
 ) -> Result<String, String> {
     if let Some(listed_stream) = listed_streams
         .iter()
-        .find(|listed_stream| listed_stream.stream == stream_argument)
+        .find(|listed_stream| listed_stream.project_id == stream_argument)
     {
-        return Ok(listed_stream.stream.clone());
+        return Ok(listed_stream.project_id.clone());
     }
     the_one_candidates_stream_id(
         listed_streams,
@@ -86,7 +86,7 @@ fn stream_id_named_by_id_or_display_name(
 }
 
 fn stream_id_recorded_from_the_directory(
-    listed_streams: &[ListStreamsToolResultStream],
+    listed_streams: &[ListOpenProjectsToolResultProject],
     resolved_working_directory: &Path,
 ) -> Result<String, String> {
     let directory = resolved_working_directory.display();
@@ -115,17 +115,17 @@ fn stream_id_recorded_from_the_directory(
 /// The id of the one stream of `listed_streams` that `is_a_candidate`; else `refusal_for_none`,
 /// or `heading_for_several` over the candidates, one per line.
 fn the_one_candidates_stream_id(
-    listed_streams: &[ListStreamsToolResultStream],
-    is_a_candidate: impl Fn(&ListStreamsToolResultStream) -> bool,
+    listed_streams: &[ListOpenProjectsToolResultProject],
+    is_a_candidate: impl Fn(&ListOpenProjectsToolResultProject) -> bool,
     refusal_for_none: impl FnOnce() -> String,
     heading_for_several: impl FnOnce(usize) -> String,
 ) -> Result<String, String> {
-    let candidates: Vec<&ListStreamsToolResultStream> = listed_streams
+    let candidates: Vec<&ListOpenProjectsToolResultProject> = listed_streams
         .iter()
         .filter(|listed_stream| is_a_candidate(listed_stream))
         .collect();
     match candidates.as_slice() {
-        [the_one] => Ok(the_one.stream.clone()),
+        [the_one] => Ok(the_one.project_id.clone()),
         [] => Err(refusal_for_none()),
         several => Err(format!(
             "{}:\n{}",
@@ -136,7 +136,9 @@ fn the_one_candidates_stream_id(
 }
 
 /// `:` and every stream the runtime holds, one per line, or that it holds none.
-fn every_stream_listed_as_a_candidate(listed_streams: &[ListStreamsToolResultStream]) -> String {
+fn every_stream_listed_as_a_candidate(
+    listed_streams: &[ListOpenProjectsToolResultProject],
+) -> String {
     if listed_streams.is_empty() {
         return ". This runtime holds no stream.".to_owned();
     }
@@ -145,10 +147,10 @@ fn every_stream_listed_as_a_candidate(listed_streams: &[ListStreamsToolResultStr
 
 /// Each candidate on its own line: its id, then its display name in quotes.
 fn candidates_listed<'listing>(
-    candidates: impl Iterator<Item = &'listing ListStreamsToolResultStream>,
+    candidates: impl Iterator<Item = &'listing ListOpenProjectsToolResultProject>,
 ) -> String {
     candidates
-        .map(|candidate| format!("  {}  \"{}\"", candidate.stream, candidate.display_name))
+        .map(|candidate| format!("  {}  \"{}\"", candidate.project_id, candidate.display_name))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -158,7 +160,8 @@ mod tests {
     use std::path::PathBuf;
 
     use streamlib_runtime_client_contract::local_api_wire_contract::{
-        ListedStreamState, StreamConditionOnTheWire, StreamLoadOnTheWire, StreamLocationOnTheWire,
+        ListedProjectState, ProjectConditionOnTheWire, ProjectLoadOnTheWire,
+        ProjectLocationOnTheWire,
     };
 
     use super::*;
@@ -167,22 +170,21 @@ mod tests {
         stream_id: &str,
         display_name: &str,
         project_directory: Option<&str>,
-        state: ListedStreamState,
-    ) -> ListStreamsToolResultStream {
-        ListStreamsToolResultStream {
-            stream: stream_id.to_owned(),
+        state: ListedProjectState,
+    ) -> ListOpenProjectsToolResultProject {
+        ListOpenProjectsToolResultProject {
+            project_id: stream_id.to_owned(),
             display_name: display_name.to_owned(),
             location: project_directory.map(|project_directory| {
-                serde_json::from_value::<StreamLocationOnTheWire>(serde_json::json!({
+                serde_json::from_value::<ProjectLocationOnTheWire>(serde_json::json!({
                     "project_directory": project_directory,
                     "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10",
-                    "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21",
                 }))
                 .unwrap()
             }),
             state,
-            condition: Some(StreamConditionOnTheWire::healthy(
-                StreamLoadOnTheWire::NotLoaded,
+            condition: Some(ProjectConditionOnTheWire::healthy(
+                ProjectLoadOnTheWire::NotLoaded,
             )),
             node_count: None,
             failed_because: None,
@@ -193,34 +195,34 @@ mod tests {
         }
     }
 
-    fn the_machines_streams() -> Vec<ListStreamsToolResultStream> {
+    fn the_machines_streams() -> Vec<ListOpenProjectsToolResultProject> {
         vec![
             listed(
                 "hello-main-3f2a9c",
                 "Hello camera",
                 Some("/srv/hello"),
-                ListedStreamState::Running,
+                ListedProjectState::Running,
             ),
             listed(
                 "rig-front-0a1b2c",
                 "camera",
                 Some("/srv/rig"),
-                ListedStreamState::Closed,
+                ListedProjectState::Closed,
             ),
             listed(
                 "rig-back-9f8e7d",
                 "camera",
                 Some("/srv/rig"),
-                ListedStreamState::Failed,
+                ListedProjectState::Failed,
             ),
-            listed("main", "main", None, ListedStreamState::Failed),
+            listed("main", "main", None, ListedProjectState::Failed),
         ]
     }
 
     /// What `stream_id_the_stream_argument_names` answers over `listed_streams` from
     /// `working_directory`, a refusal read as its message.
     fn resolved_over(
-        listed_streams: &[ListStreamsToolResultStream],
+        listed_streams: &[ListOpenProjectsToolResultProject],
         stream_argument: Option<&str>,
         working_directory: &str,
     ) -> Result<String, String> {
@@ -262,7 +264,7 @@ mod tests {
             "desk-main-112233",
             "hello-main-3f2a9c",
             Some("/srv/desk"),
-            ListedStreamState::Running,
+            ListedProjectState::Running,
         ));
 
         assert_eq!(
@@ -342,7 +344,7 @@ mod tests {
             "rig-back-9f8e7d",
             "camera",
             Some("/srv/rig"),
-            ListedStreamState::Failed,
+            ListedProjectState::Failed,
         )];
 
         assert_eq!(

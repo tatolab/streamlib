@@ -16,7 +16,7 @@ use super::{
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct RemoveProjectToolResult {
-    /// The queued removal, as `describe_stream_action` takes it.
+    /// The queued removal, as `describe_project_action` takes it.
     pub action: String,
     /// The project whose streams it unloads and forgets, symlinks resolved.
     pub project_directory: PathBuf,
@@ -26,7 +26,7 @@ pub struct RemoveProjectToolResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct DeleteProjectToolResult {
-    /// The queued deletion, as `describe_stream_action` takes it.
+    /// The queued deletion, as `describe_project_action` takes it.
     pub action: String,
     /// The project whose streams it forgets and whose folder it moves to the Trash, symlinks
     /// resolved.
@@ -72,10 +72,10 @@ pub struct ProjectSettingsTransactionToolResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct CreateProjectToolResult {
-    /// The queued action's id, which `describe_stream_action` and `logs` take.
+    /// The queued action's id, which `describe_project_action` and `logs` take.
     pub action: String,
     /// The id the new project's `streams/main.graph.json` loads as.
-    pub stream: String,
+    pub project_id: String,
     /// The project's directory, symlinks resolved.
     pub project_directory: PathBuf,
 }
@@ -483,7 +483,7 @@ pub struct SuggestedOperationCall {
 pub enum NodeNotRunningBecauseOnTheWire {
     /// Its stream holds its graph from its document with nothing running: it failed, and its
     /// condition names the failure and what recovers it, or its project is closed or still
-    /// being prepared, as `list_streams` lists it.
+    /// being prepared, as `list_open_projects` lists it.
     HeldFromItsDocument,
     /// Its stream is starting, or has not compiled the node yet.
     Preparing,

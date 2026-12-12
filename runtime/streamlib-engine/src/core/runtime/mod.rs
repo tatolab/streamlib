@@ -133,7 +133,7 @@ pub use streams_loaded_in_this_runtime::loaded_stream::{
 };
 pub use streams_loaded_in_this_runtime::machine_state_directory::{
     PendingStreamActionKind, PendingStreamActionOnTheRecord, STREAM_RECORD_SCHEMA_VERSION,
-    StreamFailureKind, StreamRecord, StreamRecordAsRead, StreamRecordOfAnEarlierRuntime,
+    ProjectFailureKind, StreamRecord, StreamRecordAsRead, StreamRecordOfAnEarlierRuntime,
     StreamRecordReadFailure, StreamRecordsInTheStateDirectory,
 };
 pub use streams_loaded_in_this_runtime::operations_on_the_streams_loaded_in_this_runtime::OperationsOnTheStreamsLoadedInThisRuntime;
@@ -141,15 +141,15 @@ pub use streams_loaded_in_this_runtime::output_port_viewer::{
     OutputPortViewerChannelHandOff, OutputPortViewerHeldOpen,
 };
 pub use streams_loaded_in_this_runtime::project_stream_action_queue::{
-    FINISHED_STREAM_ACTIONS_HELD_PER_PROJECT, StreamAction, StreamActionKind, StreamActionQueued,
-    StreamActionState, StreamActionStep, StreamActionWorkingOnAStream, StreamOfAStreamAction,
+    FINISHED_STREAM_ACTIONS_HELD_PER_PROJECT, ProjectLifecycleAction, ProjectLifecycleActionKind, StreamActionQueued,
+    ProjectLifecycleActionState, ProjectLifecycleActionStep, StreamActionWorkingOnAStream, StreamOfAStreamAction,
 };
 pub use streams_loaded_in_this_runtime::status::RuntimeStatus;
 pub use streams_loaded_in_this_runtime::stream_actions_of_this_runtime::{
     CreateProjectRequest, LoadedStreamHolding, ProjectCreationQueued, ProjectLoadedFromScratch, ProjectOpenOrReloadRequest,
-    RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_STREAM, StreamListing,
-    StreamListingState, StreamReloadAtTheStart, StreamsToReadOrEdit,
+    RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_STREAM, OpenProjectListing,
+    OpenProjectListingState, StreamReloadAtTheStart, StreamsToReadOrEdit,
 };
 pub use streams_loaded_in_this_runtime::stream_environment::StreamEnvironment;
 pub use streams_loaded_in_this_runtime::stream_input_declared_by_a_graph_input::TopLevelGraphInputDeclaringAStreamInput;
-pub use streams_loaded_in_this_runtime::stream_location_and_id::StreamLocation;
+pub use streams_loaded_in_this_runtime::stream_location_and_id::ProjectLocation;

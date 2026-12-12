@@ -32,7 +32,7 @@ def run_probe(
     for project_directory in sorted(
         {
             listed["location"]["project_directory"]
-            for listed in local_api.list_streams()
+            for listed in local_api.list_open_projects()
             if listed["location"]
         }
     ):

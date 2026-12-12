@@ -155,7 +155,7 @@ def test_numbers_wired_through_the_combine_nodes_drive_a_color_and_a_vector_of_t
     tatolabd = start_tatolabd_running_stream(TatolabRunOfAProject(working_directory=project_directory))
     ended_load = tatolabd.stream_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     assert ended_load["state"] == "done", ended_load
-    [listed] = tatolabd.local_api_client().list_streams()
+    [listed] = tatolabd.local_api_client().list_open_projects()
     assert listed["failed_because"] is None, listed
 
     levels = tatolabd.await_marker(LEVELS_READ_MARKER, timeout=LEVELS_READ_TIMEOUT_SECONDS)

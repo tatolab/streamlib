@@ -36,7 +36,7 @@ fn a_project_whose_main_stream_holds_a_mixer_and_a_graph_input() -> ProjectWithG
 /// The link from `source` to `target`, each `(node, port)`, in `stream`, as `check_link` takes it.
 pub(super) fn the_link(stream: Value, source: (&str, &str), target: (&str, &str)) -> Value {
     json!({
-        "stream": stream,
+        "comp": stream,
         "source": { "node": source.0, "port": source.1 },
         "target": { "node": target.0, "port": target.1 },
     })
@@ -455,7 +455,7 @@ pub(super) fn a_project_whose_main_stream_holds_function_nodes() -> ProjectWithG
                 "target": { "node": target.0, "port": target.1 } })
     };
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             node(FIRST_LFO_UUID, "first_lfo", LFO_TYPE),
             node(SECOND_LFO_UUID, "second_lfo", LFO_TYPE),
@@ -615,10 +615,7 @@ async fn a_connected_link_carries_the_warnings_its_verdict_gives() {
         "{connected}"
     );
     let graph = engine
-        .the_answer_or_the_refusal_of(
-            "graph",
-            json!({ "stream": project.stream_asset_of("main") }),
-        )
+        .the_answer_or_the_refusal_of("graph", json!({ "comp": project.stream_asset_of("main") }))
         .await
         .unwrap_or_else(|refusal| panic!("graph answers: {refusal:?}"));
     let into_the_counter = graph["links"]
@@ -661,7 +658,7 @@ async fn a_loop_closed_inside_a_placed_stream_has_its_previous_value_links_judge
     let collapsed = engine
         .the_answer_or_the_refusal_of(
             "collapse_selection_into_subgraph",
-            json!({ "stream": stream_asset, "nodes": [FIRST_LFO_UUID, MIX_UUID, REMAP_UUID],
+            json!({ "comp": stream_asset, "nodes": [FIRST_LFO_UUID, MIX_UUID, REMAP_UUID],
                     "name": "sub", "author": an_agent_named("alice") }),
         )
         .await
@@ -738,10 +735,10 @@ async fn check_link_refuses_unchecked_a_link_reaching_a_fragment_node() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
     project.write_the_graph_document(json!({
-        "stream": "left",
+        "comp": "left",
         "nodes": [
             { "id": FRAGMENT_NODE_UUID, "name": "main", "type": STREAM_FRAGMENT_NODE_TYPE,
-              "input_values": { "stream": { "asset": project.stream_asset_of("main") } } },
+              "input_values": { "comp": { "asset": project.stream_asset_of("main") } } },
             { "id": SOURCE_NODE_UUID, "name": "monitor",
               "type": StreamToolsTestSink::node_class_import_path().as_str() },
         ],

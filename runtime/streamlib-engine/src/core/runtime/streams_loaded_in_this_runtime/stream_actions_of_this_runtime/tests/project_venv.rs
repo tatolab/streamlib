@@ -38,12 +38,12 @@ fn making_a_projects_venv_current_syncs_it_with_the_runtime_unit_uv_and_loads_no
         .unwrap();
 
     let done = the_stream_action_once_finished(&runner, &queued.action_id);
-    assert_eq!(done.state, StreamActionState::Done, "{done:?}");
-    assert_eq!(done.kind, StreamActionKind::MakeTheVenvCurrent);
+    assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
+    assert_eq!(done.kind, ProjectLifecycleActionKind::MakeTheVenvCurrent);
     assert!(done.streams.is_empty(), "{:?}", done.streams);
     assert_eq!(stub_uv.runs(), ["sync"]);
     assert!(project.interpreter().is_file());
-    assert!(runner.list_streams().is_empty());
+    assert!(runner.list_open_projects().is_empty());
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn a_projects_streams_keep_their_listed_state_while_its_venv_is_made_current() {
     the_stream_action_once_finished(&runner, &opened.action_id);
     let the_listed_states = |runner: &Runner| {
         runner
-            .list_streams()
+            .list_open_projects()
             .into_iter()
             .map(|listing| {
                 (
@@ -86,13 +86,13 @@ fn a_projects_streams_keep_their_listed_state_while_its_venv_is_made_current() {
         .make_the_projects_venv_current(project.path())
         .unwrap();
     the_stream_action_once(&runner, &queued.action_id, |action| {
-        action.step == Some(StreamActionStep::MakingTheVenv)
+        action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
 
     assert_eq!(the_listed_states(&runner), listed_before_the_sync);
     std::fs::write(&gate, "").unwrap();
     let done = the_stream_action_once_finished(&runner, &queued.action_id);
-    assert_eq!(done.state, StreamActionState::Done, "{done:?}");
+    assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(stub_uv.runs().len(), 2, "{:?}", stub_uv.runs());
 }
 
@@ -110,7 +110,11 @@ fn making_a_projects_venv_current_fails_in_uvs_words_when_its_sync_fails() {
         .unwrap();
 
     let failed = the_stream_action_once_finished(&runner, &queued.action_id);
-    assert_eq!(failed.state, StreamActionState::Failed, "{failed:?}");
+    assert_eq!(
+        failed.state,
+        ProjectLifecycleActionState::Failed,
+        "{failed:?}"
+    );
     assert!(
         failed
             .failed_because
@@ -198,11 +202,11 @@ fn a_run_whose_venv_uv_cannot_make_holds_each_stream_from_its_document_failed_in
     let held = runner.loaded_stream_of_the_id(&stream.stream_id).unwrap();
     assert!(held.is_held_from_its_document() && held.runtime_context.lock().is_none());
     let listed = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listed| listed.stream_id == stream.stream_id)
         .unwrap();
-    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(listed.failed_because.as_deref(), Some(failed_because));
     assert_eq!(
         the_record_of(state_directory.path(), &stream.stream_id).failed_because,
@@ -230,11 +234,11 @@ fn a_stream_naming_python_node_types_whose_venv_uv_cannot_make_is_listed_failed_
         "{failed_because}"
     );
     let listed = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listed| listed.stream_id == stream.stream_id)
         .unwrap();
-    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(listed.failed_because.as_deref(), Some(failed_because));
     assert!(
         listed
@@ -408,7 +412,11 @@ fn a_from_scratch_reload_makes_the_venv_again_and_records_the_project_updated_wi
         .expect("a from-scratch reload of an open project is queued");
     let reloaded = the_stream_action_once_finished(&runner, &queued.action_id);
 
-    assert_eq!(reloaded.state, StreamActionState::Done, "{reloaded:?}");
+    assert_eq!(
+        reloaded.state,
+        ProjectLifecycleActionState::Done,
+        "{reloaded:?}"
+    );
     assert_eq!(
         stub_uv.runs(),
         ["sync", "sync"],
@@ -461,7 +469,11 @@ fn a_from_scratch_open_asked_to_moves_each_unrecorded_import_folder_to_the_trash
     let opened = the_stream_action_once_finished(&runner, &queued.action_id);
     unsafe { std::env::remove_var("XDG_DATA_HOME") };
 
-    assert_eq!(opened.state, StreamActionState::Done, "{opened:?}");
+    assert_eq!(
+        opened.state,
+        ProjectLifecycleActionState::Done,
+        "{opened:?}"
+    );
     assert!(!unrecorded_import_folder.exists());
     assert!(
         data_home
@@ -493,7 +505,7 @@ fn a_from_scratch_open_on_a_runtime_given_no_uv_fails_with_nothing_of_the_projec
 
     assert!(unrecorded_import_folder.is_dir());
     assert!(marker_in_the_venv.is_file());
-    let listed = runner.list_streams();
+    let listed = runner.list_open_projects();
     assert!(
         !listed.is_empty()
             && listed.iter().all(|listing| listing
@@ -538,7 +550,7 @@ fn a_from_scratch_open_whose_first_party_packages_do_not_move_fails_and_leaves_t
         the_runtime_version_last_updated_with(&project),
         updated_with_before
     );
-    let listed = runner.list_streams();
+    let listed = runner.list_open_projects();
     assert!(
         !listed.is_empty()
             && listed.iter().all(|listing| listing
@@ -568,7 +580,7 @@ fn a_from_scratch_open_whose_venv_is_not_made_leaves_the_project_not_updated() {
         the_runtime_version_last_updated_with(&project),
         updated_with_before
     );
-    let listed = runner.list_streams();
+    let listed = runner.list_open_projects();
     assert!(
         !listed.is_empty()
             && listed.iter().all(|listing| listing

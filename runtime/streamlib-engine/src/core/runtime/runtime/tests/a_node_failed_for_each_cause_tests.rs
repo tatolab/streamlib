@@ -13,7 +13,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 
 use super::*;
 use crate::core::context::{
-    RuntimeContextFullAccess, RuntimeContextLimitedAccess, StreamClockSpec,
+    ProjectClockSpec, RuntimeContextFullAccess, RuntimeContextLimitedAccess,
 };
 use crate::core::descriptors::{NodeClassImportPath, NodeClassShortName, NodeDescriptor};
 use crate::core::error::{DeviceRefusal, PrivacyGatedCaptureDevice, WhyTheDeviceRefused};
@@ -243,7 +243,7 @@ fn the_failure_of_the_one_node_of(
         if let Some(failure) = state_of_the_node.as_ref().and_then(|state| state.failure()) {
             return Some(DiagnosticOnTheWire::of(
                 failure.cause.on_the_wire(),
-                DiagnosticPlaceOnTheWire::Stream,
+                DiagnosticPlaceOnTheWire::Project,
                 failure.words,
             ));
         }
@@ -258,7 +258,7 @@ fn the_failure_of_the_one_node_of(
 /// `stream_clock`, and the diagnostic its failure is answered as.
 fn the_failure_of_a_node_that(
     how_it_fails: HowTheNodeFails,
-    stream_clock: StreamClockSpec,
+    stream_clock: ProjectClockSpec,
 ) -> DiagnosticOnTheWire {
     register_the_failing_node_types_once();
     the_failure_of_the_one_node_of_type(how_it_fails.node_type(), stream_clock)
@@ -269,7 +269,7 @@ fn the_failure_of_a_node_that(
 /// and the diagnostic its failure is answered as, or `None` when it did not fail.
 fn the_failure_of_the_one_node_of_type(
     node_type: NodeClassImportPath,
-    stream_clock: StreamClockSpec,
+    stream_clock: ProjectClockSpec,
 ) -> Option<DiagnosticOnTheWire> {
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
@@ -300,67 +300,67 @@ fn each_cause_that_fails_a_node_of_a_playing_stream_reads_as_its_own_kind() {
     let cases = [
         (
             HowTheNodeFails::ItsSetupIsRefused,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::NodeSetupRefused,
             "no camera at /dev/video9",
         ),
         (
             HowTheNodeFails::ItsSetupNeedsACameraNeverAskedFor,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::CaptureDeviceAccessNeverAskedFor,
             "Camera access has not been asked for yet",
         ),
         (
             HowTheNodeFails::ItsCameraIsMissing,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::DeviceMissing,
             "no camera at /dev/video9",
         ),
         (
             HowTheNodeFails::ItsCameraIsBusy,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::DeviceBusy,
             "/dev/video9 is busy",
         ),
         (
             HowTheNodeFails::ItsCameraIsNotPermitted,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::DeviceNotPermitted,
             "/dev/video9 is not permitted",
         ),
         (
             HowTheNodeFails::ItsDeviceListIsNotRead,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::DeviceListNotRead,
             "the system could not list its video devices",
         ),
         (
             HowTheNodeFails::ItsStartFails,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::NodeStartFailed,
             "the device went away",
         ),
         (
             HowTheNodeFails::ItsStartPanics,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::NodePanicked,
             "a callback thread was never made",
         ),
         (
             HowTheNodeFails::ItSaysItFailed,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::NodeFailedItself,
             "its encoder ran out of buffers",
         ),
         (
             HowTheNodeFails::ItStopsAnswering,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::HelperProcessStoppedAnswering,
             "stopped answering",
         ),
         (
             HowTheNodeFails::Never,
-            StreamClockSpec::Stepped {
+            ProjectClockSpec::Stepped {
                 step_ns: 1_000_000,
                 pace: None,
                 stop_after_steps: None,
@@ -437,10 +437,10 @@ fn a_node_whose_device_stream_format_never_settled_reads_as_its_own_kind() {
 #[serial]
 fn a_node_refused_at_setup_or_failed_once_it_runs_lists_its_stream_running_and_degraded() {
     use streamlib_runtime_client_contract::local_api_wire_contract::{
-        StreamHealthOnTheWire, StreamLoadOnTheWire,
+        ProjectHealthOnTheWire, ProjectLoadOnTheWire,
     };
 
-    use crate::core::runtime::StreamListingState;
+    use crate::core::runtime::OpenProjectListingState;
 
     register_the_failing_node_types_once();
     for (how_it_fails, kind) in [
@@ -467,7 +467,7 @@ fn a_node_refused_at_setup_or_failed_once_it_runs_lists_its_stream_running_and_d
             .unwrap_or_else(|| panic!("the node that fails as {how_it_fails:?} never failed"));
 
         let listed = runner
-            .list_streams()
+            .list_open_projects()
             .into_iter()
             .find(|listed| listed.stream_id == stream.stream_id())
             .expect("the stream is listed");
@@ -475,18 +475,18 @@ fn a_node_refused_at_setup_or_failed_once_it_runs_lists_its_stream_running_and_d
 
         assert_eq!(
             listed.state,
-            StreamListingState::Running,
+            OpenProjectListingState::Running,
             "{how_it_fails:?}"
         );
         assert_eq!(listed.failed_because, None, "{how_it_fails:?}");
         assert_eq!(
             listed.condition.load,
-            StreamLoadOnTheWire::Loaded,
+            ProjectLoadOnTheWire::Loaded,
             "{how_it_fails:?}"
         );
         assert_eq!(
             listed.condition.health,
-            StreamHealthOnTheWire::Degraded,
+            ProjectHealthOnTheWire::Degraded,
             "{how_it_fails:?}"
         );
         assert!(

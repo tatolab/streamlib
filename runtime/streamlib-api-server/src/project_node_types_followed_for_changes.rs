@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use parking_lot::Mutex;
-use streamlib::sdk::runtime::StreamAction;
+use streamlib::sdk::runtime::ProjectLifecycleAction;
 use streamlib_control_contract::{ControlOperation, ListNodeTypes};
 use streamlib_project_repository::{ProjectChangeFeedAnnouncement, ProjectChangeOnTheFeed};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -236,7 +236,7 @@ impl ProjectNodeTypesLastListed {
     /// action and the listing both spell the directory with its symbolic links resolved.
     fn projects_a_stream_action_can_make_listable(
         &self,
-        stream_action: &StreamAction,
+        stream_action: &ProjectLifecycleAction,
     ) -> Vec<Uuid> {
         if !stream_action.state.is_finished() {
             return Vec::new();
@@ -350,7 +350,7 @@ fn projects_to_list_again_after_a_stream_action_change(
             Some(
                 dispatcher
                     .operations_on_the_loaded_streams
-                    .describe_stream_action(&changed_action_id)
+                    .describe_project_action(&changed_action_id)
                     .map(|stream_action| {
                         dispatcher
                             .project_node_types_last_listed
@@ -445,7 +445,7 @@ fn node_types_changed_between(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use streamlib::sdk::runtime::{StreamActionKind, StreamActionState};
+    use streamlib::sdk::runtime::{ProjectLifecycleActionKind, ProjectLifecycleActionState};
     use streamlib_runtime_client_contract::local_api_wire_contract::{
         NodeTypeReadFromSource, NodeTypeSourceOrigin, NodeTypeSourceReadWithoutRunningIt,
     };
@@ -631,11 +631,14 @@ mod tests {
         );
     }
 
-    fn a_stream_action_of(project_directory: &str, state: StreamActionState) -> StreamAction {
-        StreamAction {
+    fn a_stream_action_of(
+        project_directory: &str,
+        state: ProjectLifecycleActionState,
+    ) -> ProjectLifecycleAction {
+        ProjectLifecycleAction {
             action_id: "runtime-1".to_owned(),
             project_directory: PathBuf::from(project_directory),
-            kind: StreamActionKind::Open,
+            kind: ProjectLifecycleActionKind::Open,
             state,
             step: None,
             venv_sync: None,
@@ -698,7 +701,7 @@ mod tests {
             last_listed
                 .projects_a_stream_action_can_make_listable(&a_stream_action_of(
                     "/projects/show",
-                    StreamActionState::Done
+                    ProjectLifecycleActionState::Done
                 ))
                 .is_empty()
         );
@@ -713,27 +716,27 @@ mod tests {
             refused_listing_started,
             Path::new("/projects/show"),
         );
-        let listable = |project_directory: &str, state: StreamActionState| {
+        let listable = |project_directory: &str, state: ProjectLifecycleActionState| {
             last_listed.projects_a_stream_action_can_make_listable(&a_stream_action_of(
                 project_directory,
                 state,
             ))
         };
 
-        assert!(listable("/projects/show", StreamActionState::Queued).is_empty());
-        assert!(listable("/projects/show", StreamActionState::InProgress).is_empty());
-        assert!(listable("/projects/other", StreamActionState::Done).is_empty());
+        assert!(listable("/projects/show", ProjectLifecycleActionState::Queued).is_empty());
+        assert!(listable("/projects/show", ProjectLifecycleActionState::InProgress).is_empty());
+        assert!(listable("/projects/other", ProjectLifecycleActionState::Done).is_empty());
         assert_eq!(
-            listable("/projects/show", StreamActionState::Done),
+            listable("/projects/show", ProjectLifecycleActionState::Done),
             [Uuid::nil()]
         );
         assert_eq!(
-            listable("/projects/show", StreamActionState::Failed),
+            listable("/projects/show", ProjectLifecycleActionState::Failed),
             [Uuid::nil()]
         );
 
         what_the_listing_changed(&last_listed, &a_listing_of(Vec::new()));
-        assert!(listable("/projects/show", StreamActionState::Done).is_empty());
+        assert!(listable("/projects/show", ProjectLifecycleActionState::Done).is_empty());
     }
 
     #[test]

@@ -28,9 +28,9 @@ fn the_gpu_refused_to_the_first_start_of(runner: &Runner) {
 }
 
 /// The listing of the stream `stream_id` on `runner`.
-fn the_listing_of(runner: &Runner, stream_id: &str) -> StreamListing {
+fn the_listing_of(runner: &Runner, stream_id: &str) -> OpenProjectListing {
     runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listed| listed.stream_id == stream_id)
         .unwrap_or_else(|| panic!("`{stream_id}` is listed"))
@@ -86,7 +86,7 @@ fn an_open_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
             .iter()
             .map(|stream| (stream.stream_id.as_str(), stream.state))
             .collect::<Vec<_>>(),
-        [(camera.as_str(), Some(StreamListingState::Failed))],
+        [(camera.as_str(), Some(OpenProjectListingState::Failed))],
         "{played:?}"
     );
     assert!(
@@ -100,7 +100,7 @@ fn an_open_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
         "a refused start waits to start again: {record:?}"
     );
     let listed = the_listing_of(&runner, &camera);
-    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(
         listed
             .condition
@@ -121,7 +121,7 @@ fn an_open_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
     assert!(Arc::ptr_eq(&held, &still_loaded), "started in place");
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
     let listed = the_listing_of(&runner, &camera);
-    assert_eq!(listed.state, StreamListingState::Running, "{listed:?}");
+    assert_eq!(listed.state, OpenProjectListingState::Running, "{listed:?}");
     assert!(listed.condition.diagnostics.is_empty(), "{listed:?}");
 }
 
@@ -139,7 +139,7 @@ fn a_stream_refused_its_start_starts_at_the_runtimes_next_start_and_again_once_t
     let refused = project.stream_id_of("refused");
     let mut record = a_record_of(&project, "refused");
     record.fail_as(
-        StreamFailureKind::GpuContextNotMade,
+        ProjectFailureKind::GpuContextNotMade,
         "the GPU was not ready".to_owned(),
     );
     records_in(state_directory.path()).write(&record).unwrap();
@@ -186,7 +186,7 @@ fn a_stream_refused_its_start_is_reloaded_running_at_the_runtimes_next_start() {
     let refused = project.stream_id_of("refused");
     let mut record = a_record_of(&project, "refused");
     record.fail_as(
-        StreamFailureKind::GpuContextNotMade,
+        ProjectFailureKind::GpuContextNotMade,
         "the GPU was not ready".to_owned(),
     );
     records_in(state_directory.path()).write(&record).unwrap();
@@ -264,7 +264,7 @@ fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_stream() {
     }
     assert_eq!(
         the_listing_of(&runner, &camera).state,
-        StreamListingState::Failed
+        OpenProjectListingState::Failed
     );
     // Past the timed starts at one and three seconds, each refused again; the next is due at
     // seven.
@@ -344,7 +344,7 @@ fn a_stream_that_keeps_crashing_the_runtime_is_held_and_never_started_by_itself(
         "the runtime never starts a stream crashing it by itself"
     );
     let listed = the_listing_of(&runner, &crasher);
-    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(the_record_of(state_directory.path(), &crasher), failed);
 }
 
@@ -371,7 +371,11 @@ fn a_close_ends_the_starts_again_of_a_stream_whose_start_was_refused() {
     let closed = runner.close_project(project.path()).unwrap();
     let closed = the_stream_action_once_finished(&runner, &closed.action_id);
 
-    assert_eq!(closed.state, StreamActionState::Done, "{closed:?}");
+    assert_eq!(
+        closed.state,
+        ProjectLifecycleActionState::Done,
+        "{closed:?}"
+    );
     assert!(the_record_of(state_directory.path(), &camera).closed);
     std::thread::sleep(Duration::from_millis(2_500));
     assert!(held.has_ended() && held.runtime_context.lock().is_none());

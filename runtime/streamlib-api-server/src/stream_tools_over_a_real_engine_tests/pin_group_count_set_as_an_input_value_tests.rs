@@ -46,7 +46,7 @@ fn the_pin_group_count_node_type_registered() {
 fn a_project_holding_a_taps_node() -> ProjectWithGraphDocuments {
     the_pin_group_count_node_type_registered();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [{ "id": TAPS_UUID, "name": "taps", "type": TAPS_TYPE }],
         "links": [],
     }))
@@ -77,7 +77,7 @@ async fn a_count_set_with_set_node_input_value_is_saved_grows_the_group_and_one_
     let applied = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": project.stream_asset_of("main"), "node": TAPS_UUID,
+            json!({ "comp": project.stream_asset_of("main"), "node": TAPS_UUID,
                     "input": "taps", "value": 3, "author": an_agent_named("alice") }),
         )
         .await

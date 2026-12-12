@@ -14,8 +14,8 @@ use streamlib_control_contract::{
 };
 use streamlib_project_repository::StreamGraphActionLinkEnd;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    LinkCandidateChecked, LinkCandidateEnd, LinkCandidateNotChecked, LinkCandidatesCheckResult,
-    PinLinkOutcomeOnTheWire, StreamGraphOnTheWire,
+    GraphOnTheWire, LinkCandidateChecked, LinkCandidateEnd, LinkCandidateNotChecked,
+    LinkCandidatesCheckResult, PinLinkOutcomeOnTheWire,
 };
 
 use crate::control_operation_dispatcher::{ControlOperationDispatcher, ControlOperationRefusal};
@@ -32,7 +32,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn check_link_candidates(
         &self,
         CheckLinkCandidatesRequest {
-            stream,
+            comp: stream,
             level,
             from,
             among,
@@ -50,7 +50,7 @@ impl ControlOperationDispatcher {
             .the_running_graph_links_are_checked_on(method_name, &stream, level.as_deref())
             .await
             .map_err(|no_running_graph| match no_running_graph {
-                NoRunningGraphToCheckLinksOn::StreamNotFound(refusal) => refusing_the_call(refusal),
+                NoRunningGraphToCheckLinksOn::CompNotFound(refusal) => refusing_the_call(refusal),
                 NoRunningGraphToCheckLinksOn::Refused(refusal) => refusal,
             })?;
         let (held, held_direction) = match from {
@@ -153,7 +153,7 @@ impl ControlOperationDispatcher {
 /// Each port of `direction` of each node at the level `rendered` holds, as `graph` lists them,
 /// each followed by each member of the bundle it carries.
 fn the_placed_ports_of(
-    rendered: &StreamGraphOnTheWire,
+    rendered: &GraphOnTheWire,
     direction: PortDirection,
 ) -> Vec<LinkCandidateEnd> {
     rendered

@@ -3,7 +3,7 @@
 
 //! Every graph edit names its comp by the comp asset's UUID: an edit records one action, under
 //! that UUID, whose undo works once the project is loaded again; and a stream id the runtime
-//! holds nothing under is refused with `stream_not_found`, naming what it holds.
+//! holds nothing under is refused with `comp_not_found`, naming what it holds.
 
 use super::*;
 
@@ -50,11 +50,11 @@ async fn every_graph_edit_takes_the_comp_by_its_asset() {
     let added = the_edit_applied(
         &engine,
         "add_node",
-        json!({ "stream": stream_asset, "type": sink_type.as_str(), "name": "monitor" }),
+        json!({ "comp": stream_asset, "type": sink_type.as_str(), "name": "monitor" }),
     )
     .await;
     assert_eq!(
-        added["added_nodes"][0]["stream"],
+        added["added_nodes"][0]["project_id"],
         stream_asset.to_string(),
         "{added}"
     );
@@ -66,7 +66,7 @@ async fn every_graph_edit_takes_the_comp_by_its_asset() {
     let mixed = the_edit_applied(
         &engine,
         "add_node",
-        json!({ "stream": stream_asset, "name": "mixer",
+        json!({ "comp": stream_asset, "name": "mixer",
                 "type": super::input_value_test_node::InputValueTestNode::node_class_import_path().as_str() }),
     )
     .await;
@@ -74,59 +74,59 @@ async fn every_graph_edit_takes_the_comp_by_its_asset() {
     the_edit_applied(
         &engine,
         "set_node_input_value",
-        json!({ "stream": stream_asset, "node": mixer, "input": "frame_width", "value": 640 }),
+        json!({ "comp": stream_asset, "node": mixer, "input": "frame_width", "value": 640 }),
     )
     .await;
     the_edit_applied(
         &engine,
         "set_node_input_value",
-        json!({ "stream": stream_asset, "node": mixer, "input": "gain", "value": 0.25 }),
+        json!({ "comp": stream_asset, "node": mixer, "input": "gain", "value": 0.25 }),
     )
     .await;
-    let link = json!({ "stream": stream_asset,
+    let link = json!({ "comp": stream_asset,
                        "source": { "node": SOURCE_NODE_UUID, "port": "video" },
                        "target": { "node": monitor, "port": "video" } });
     let connected = the_edit_applied(&engine, "connect", link.clone()).await;
     assert_eq!(
-        connected["connected_links"][0]["stream"],
+        connected["connected_links"][0]["project_id"],
         stream_asset.to_string()
     );
     the_edit_applied(
         &engine,
         "rename_node",
-        json!({ "stream": stream_asset, "node": SOURCE_NODE_UUID, "name": "camera" }),
+        json!({ "comp": stream_asset, "node": SOURCE_NODE_UUID, "name": "camera" }),
     )
     .await;
     the_edit_applied(
         &engine,
         "set_studio_fields",
-        json!({ "stream": stream_asset, "node": SOURCE_NODE_UUID,
+        json!({ "comp": stream_asset, "node": SOURCE_NODE_UUID,
                 "studio": { "position": [120, 40] } }),
     )
     .await;
     let grouped = the_edit_applied(
         &engine,
         "add_group",
-        json!({ "stream": stream_asset, "title": "sources", "nodes": [SOURCE_NODE_UUID] }),
+        json!({ "comp": stream_asset, "title": "sources", "nodes": [SOURCE_NODE_UUID] }),
     )
     .await;
     let group = grouped["added_groups"][0]["group"].as_str().unwrap();
     the_edit_applied(
         &engine,
         "set_group_fields",
-        json!({ "stream": stream_asset, "group": group, "title": "cameras" }),
+        json!({ "comp": stream_asset, "group": group, "title": "cameras" }),
     )
     .await;
     the_edit_applied(
         &engine,
         "remove_group",
-        json!({ "stream": stream_asset, "group": group }),
+        json!({ "comp": stream_asset, "group": group }),
     )
     .await;
     let noted = the_edit_applied(
         &engine,
         "add_note",
-        json!({ "stream": stream_asset, "text": "check the exposure",
+        json!({ "comp": stream_asset, "text": "check the exposure",
                 "position": [40, 300], "size": [240, 120] }),
     )
     .await;
@@ -134,36 +134,36 @@ async fn every_graph_edit_takes_the_comp_by_its_asset() {
     the_edit_applied(
         &engine,
         "set_note_fields",
-        json!({ "stream": stream_asset, "note": note, "text": "check the focus" }),
+        json!({ "comp": stream_asset, "note": note, "text": "check the focus" }),
     )
     .await;
     the_edit_applied(
         &engine,
         "remove_note",
-        json!({ "stream": stream_asset, "note": note }),
+        json!({ "comp": stream_asset, "note": note }),
     )
     .await;
     the_edit_applied(&engine, "disconnect", link).await;
     the_edit_applied(
         &engine,
         "remove_node",
-        json!({ "stream": stream_asset, "node": monitor }),
+        json!({ "comp": stream_asset, "node": monitor }),
     )
     .await;
     let transacted = the_edit_applied(
         &engine,
         "transact",
         json!({ "operations": [
-            { "operation": "add_node", "stream": stream_asset, "type": sink_type.as_str(),
+            { "operation": "add_node", "comp": stream_asset, "type": sink_type.as_str(),
               "name": "spare", "as": "spare" },
-            { "operation": "connect", "stream": stream_asset,
+            { "operation": "connect", "comp": stream_asset,
               "source": { "node": SOURCE_NODE_UUID, "port": "video" },
               "target": { "node": "spare", "port": "video" } },
         ] }),
     )
     .await;
     assert_eq!(
-        transacted["added_nodes"][0]["stream"],
+        transacted["added_nodes"][0]["project_id"],
         stream_asset.to_string()
     );
 
@@ -196,7 +196,7 @@ async fn every_graph_edit_takes_the_comp_by_its_asset() {
         .collect();
     assert_eq!(actions.len(), 17, "{actions:?}");
     for action in &actions {
-        assert_eq!(action["stream"], stream_asset.to_string(), "{action}");
+        assert_eq!(action["comp"], stream_asset.to_string(), "{action}");
     }
 }
 
@@ -208,7 +208,7 @@ async fn an_edit_sent_twice_records_the_same_action_and_undoes_after_a_reload() 
     let stream_asset = project.stream_asset_of("main");
     let sink_type = StreamToolsTestSink::node_class_import_path();
     let add_the_monitor =
-        |stream: Value| json!({ "stream": stream, "type": sink_type.as_str(), "name": "monitor" });
+        |stream: Value| json!({ "comp": stream, "type": sink_type.as_str(), "name": "monitor" });
     {
         let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
         let _ = engine.a_stream_loaded_from_its_graph_document(&project, "main");
@@ -224,7 +224,7 @@ async fn an_edit_sent_twice_records_the_same_action_and_undoes_after_a_reload() 
     let recorded = the_actions_recorded_oldest_first(&project, 3);
     assert_eq!(recorded.len(), 3, "{recorded:?}");
     assert_eq!(recorded[0], recorded[2], "{recorded:?}");
-    assert_eq!(recorded[2][0]["stream"], stream_asset.to_string());
+    assert_eq!(recorded[2][0]["comp"], stream_asset.to_string());
 
     let reloaded = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let reloaded_stream_id = reloaded.a_stream_loaded_from_its_graph_document(&project, "main");
@@ -248,7 +248,7 @@ async fn an_edit_sent_twice_records_the_same_action_and_undoes_after_a_reload() 
     );
 }
 
-/// A stream id the runtime holds no stream under is refused with `stream_not_found`, at the
+/// A stream id the runtime holds no stream under is refused with `comp_not_found`, at the
 /// operation that names it, in words naming the streams the runtime holds; nothing is saved.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stream_id_no_stream_is_held_under_is_refused_naming_the_streams_held() {
@@ -261,9 +261,9 @@ async fn a_stream_id_no_stream_is_held_under_is_refused_naming_the_streams_held(
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
-                { "operation": "rename_node", "stream": stream_id,
+                { "operation": "rename_node", "comp": stream_id,
                   "node": SOURCE_NODE_UUID, "name": "camera" },
-                { "operation": "rename_node", "stream": "nowhere-0a1b2c",
+                { "operation": "rename_node", "comp": "nowhere-0a1b2c",
                   "node": SOURCE_NODE_UUID, "name": "lens" },
             ] }),
         )
@@ -271,7 +271,7 @@ async fn a_stream_id_no_stream_is_held_under_is_refused_naming_the_streams_held(
         .expect_err("a stream id no stream is held under is refused");
     assert_eq!(
         refusal.refusal_code,
-        streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalCode::StreamNotFound,
+        streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalCode::CompNotFound,
         "{refusal:?}"
     );
     assert_eq!(refusal.refused_operation_index, Some(1), "{refusal:?}");
@@ -308,9 +308,9 @@ async fn a_refused_edit_naming_its_comp_is_kept_on_the_change_feed() {
         .to_owned();
 
     let operations_by_id = json!([
-        { "operation": "rename_node", "stream": stream_asset,
+        { "operation": "rename_node", "comp": stream_asset,
           "node": SOURCE_NODE_UUID, "name": "camera" },
-        { "operation": "rename_node", "stream": "nowhere-0a1b2c",
+        { "operation": "rename_node", "comp": "nowhere-0a1b2c",
           "node": SOURCE_NODE_UUID, "name": "lens" },
     ]);
     let refused_by_id = tool_call_over_the_connection(
@@ -323,7 +323,7 @@ async fn a_refused_edit_naming_its_comp_is_kept_on_the_change_feed() {
     let refused_for_its_key = tool_call_over_the_connection(
         &connection,
         "rename_node",
-        json!({ "stream": stream_asset, "node": SOURCE_NODE_UUID, "name": "camera",
+        json!({ "comp": stream_asset, "node": SOURCE_NODE_UUID, "name": "camera",
                 "author": an_agent_named("bob"), "idempotency_key": "" }),
     )
     .await;
@@ -346,7 +346,7 @@ async fn a_refused_edit_naming_its_comp_is_kept_on_the_change_feed() {
     assert_eq!(newest["author_name"], "bob", "{feed}");
     assert_eq!(
         newest["operations"],
-        json!([{ "operation": "rename_node", "stream": stream_asset,
+        json!([{ "operation": "rename_node", "comp": stream_asset,
                  "node": SOURCE_NODE_UUID, "name": "camera" }])
     );
     assert_eq!(refused_before_it["status"], "refused", "{feed}");
@@ -354,6 +354,6 @@ async fn a_refused_edit_naming_its_comp_is_kept_on_the_change_feed() {
     assert_eq!(refused_before_it["operations"], operations_by_id);
     assert_eq!(
         refused_before_it["refusal"]["refusal_code"],
-        "stream_not_found"
+        "comp_not_found"
     );
 }

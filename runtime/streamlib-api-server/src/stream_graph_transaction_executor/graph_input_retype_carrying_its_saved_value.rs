@@ -105,7 +105,7 @@ const AN_EARLIER_CHANGE_IN_THE_TRANSACTION_TOUCHED_THE_INPUT: &str = "an earlier
 /// `None` for any other request.
 fn what_a_retype_names(request: &StreamGraphAction) -> Option<(Uuid, &[Uuid], &str, &Value)> {
     let StreamGraphAction::SetNodeInputValue {
-        stream,
+        comp: stream,
         level,
         node,
         input,
@@ -219,7 +219,7 @@ impl StreamGraphTransactionExecutor<'_> {
     pub(super) fn the_saved_value_retypes_worked_out_before_the_edit(
         &self,
         requests_and_the_stream_id_each_names: &[(StreamGraphAction, String)],
-        stream_locations: &HashMap<String, StreamLocation>,
+        stream_locations: &HashMap<String, ProjectLocation>,
         project_repository: Option<
             &streamlib_project_repository::ProjectRepositoryOneWriterAtATime,
         >,
@@ -321,7 +321,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 .map(|applied| vec![applied]);
         };
         let set = |input: &str, value: Option<Value>| StreamGraphAction::SetNodeInputValue {
-            stream: carried.stream,
+            comp: carried.stream,
             level: carried.level.clone(),
             node: carried.node.clone(),
             input: input.to_owned(),
@@ -414,7 +414,7 @@ impl StreamGraphTransactionExecutor<'_> {
             ),
         };
         let answered = |value: Option<Value>| GraphTransactionSavedValueRetyped {
-            stream: stream_id.to_owned(),
+            project_id: stream_id.to_owned(),
             node: node_uuid.to_string(),
             value_before: retype.carried.saved.clone(),
             value,

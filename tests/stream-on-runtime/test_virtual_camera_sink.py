@@ -457,7 +457,7 @@ def the_pipewire_camera_created_or_its_refusal(
         ]
         if created:
             return created[0], None
-        (listed,) = [listed for listed in local_api.list_streams() if listed["stream"] == stream_id]
+        (listed,) = [listed for listed in local_api.list_open_projects() if listed["stream"] == stream_id]
         for diagnostic in listed["condition"]["diagnostics"]:
             place = diagnostic["place"]
             if (

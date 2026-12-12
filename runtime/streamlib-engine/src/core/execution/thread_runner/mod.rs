@@ -13,7 +13,7 @@ use crate::core::RuntimeContext;
 use crate::core::child_process_restart_backoff::{
     CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF, ChildProcessRestartBackoff,
 };
-use crate::core::context::StreamClock;
+use crate::core::context::ProjectClock;
 use crate::core::context::{
     FullAccessGrant, IsolationTier, RuntimeContextFullAccess, RuntimeContextLimitedAccess,
 };
@@ -126,7 +126,7 @@ struct NodeSchedulingLoopHostOnAnEngineThread<'a, Process> {
     /// Owned for as long as the loop runs, which registers it by its raw fd.
     #[cfg(unix)]
     shutdown_wake_fd: Option<OwnedFd>,
-    stream_clock: &'a StreamClock,
+    stream_clock: &'a ProjectClock,
     step_progress: &'a StepProgressOfOneNode,
     process: Process,
 }

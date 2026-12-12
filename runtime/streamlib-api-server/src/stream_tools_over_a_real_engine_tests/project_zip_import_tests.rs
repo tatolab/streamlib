@@ -104,7 +104,7 @@ async fn a_project_imported_from_a_zip_of_one_loads_its_stream_as_a_project_of_i
             .as_str()
             .is_some_and(|commit| !commit.is_empty())
     );
-    let stream_id = the_one_stream_of(&finished)["stream"]
+    let stream_id = the_one_stream_of(&finished)["project_id"]
         .as_str()
         .expect("the stream's id")
         .to_owned();
@@ -115,7 +115,6 @@ async fn a_project_imported_from_a_zip_of_one_loads_its_stream_as_a_project_of_i
         json!({
             "project_directory": project_directory,
             "project": imported["project"],
-            "stream_asset": imported["project"],
         }),
         "{listing}"
     );

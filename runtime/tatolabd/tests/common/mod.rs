@@ -26,7 +26,7 @@ use streamlib::sdk::node_interpreter::{
     node_interpreter_bootstrap_path,
 };
 use streamlib::sdk::runtime::{
-    StreamEnvironment, StreamLocation, StreamRecord, StreamRecordAsRead,
+    ProjectLocation, StreamEnvironment, StreamRecord, StreamRecordAsRead,
     StreamRecordsInTheStateDirectory,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::control_rest_operation_route_path;
@@ -343,7 +343,7 @@ impl TatolabTestMachineRoot {
 /// A stream of one native numbered message writer.
 pub(crate) fn a_native_only_stream_graph(stream_id: &str) -> serde_json::Value {
     serde_json::json!({
-        "stream": stream_id,
+        "comp": stream_id,
         "nodes": [{
             "name": "numbers",
             "type": "tatolabd::numbered_message_writer_test_node::NumberedMessageWriterTestNode",
@@ -359,7 +359,7 @@ pub(crate) const CRASH_ON_DEMAND_TEST_NODE_TYPE: &str =
 /// `SIGSEGV` at the stream's load while `trigger` exists.
 pub(crate) fn a_stream_graph_crashing_while(stream_id: &str, trigger: &Path) -> serde_json::Value {
     serde_json::json!({
-        "stream": stream_id,
+        "comp": stream_id,
         "nodes": [{
             "name": "crasher",
             "type": CRASH_ON_DEMAND_TEST_NODE_TYPE,
@@ -412,9 +412,9 @@ pub(crate) fn the_project_at(project_directory: &Path) -> uuid::Uuid {
 pub(crate) fn the_location_of_the_stream(
     project_directory: &Path,
     stream_name: &str,
-) -> StreamLocation {
+) -> ProjectLocation {
     let project = the_project_at(project_directory);
-    StreamLocation {
+    ProjectLocation {
         project_directory: project_directory.to_path_buf(),
         project,
         stream_asset: uuid::Uuid::new_v5(&project, stream_name.as_bytes()),
@@ -833,7 +833,7 @@ pub(crate) fn the_reloads_queued_at_the_start(standard_error: &str) -> Vec<Strin
 /// How long a stream action queued over the local API takes to end.
 pub(crate) const A_STREAM_ACTION_ENDS_WITHIN: Duration = Duration::from_secs(120);
 
-/// `describe_stream_action`'s answer for `action_id` once its `state` is `done`
+/// `describe_project_action`'s answer for `action_id` once its `state` is `done`
 /// or `failed`.
 pub(crate) fn the_stream_action_once_ended(
     local_api_socket_path: &Path,
@@ -843,7 +843,7 @@ pub(crate) fn the_stream_action_once_ended(
     loop {
         let described = call_a_tool_over_the_local_api(
             local_api_socket_path,
-            "describe_stream_action",
+            "describe_project_action",
             serde_json::json!({"action": action_id}),
         )
         .json();

@@ -33,7 +33,7 @@ use crate::core::runtime::streams_loaded_in_this_runtime::stream_step_coordinato
     StepLedgerReading, StreamStepCoordinatorOfOneStream,
 };
 use crate::core::runtime::{
-    RuntimeStatus, ShutdownEscalationOfOneStream, StreamEnvironment, StreamLocation,
+    ProjectLocation, RuntimeStatus, ShutdownEscalationOfOneStream, StreamEnvironment,
     TeardownProgressNoteOfOneStream,
 };
 use crate::core::{Error, Result};
@@ -160,7 +160,7 @@ pub struct LoadedStreamInThisRuntime {
     /// The label the stream is shown under, which a rename replaces.
     display_name: RwLock<String>,
     /// The project and stream asset the stream is.
-    stream_location: StreamLocation,
+    stream_location: ProjectLocation,
     /// Whether its stream time is held, which every clock it starts on takes; held across a
     /// change of it and the start that applies it to the clock it starts on.
     stream_time_held: Mutex<bool>,
@@ -175,7 +175,7 @@ pub struct LoadedStreamInThisRuntime {
 pub(crate) struct LoadedStreamNaming {
     pub(crate) stream_id: String,
     pub(crate) display_name: String,
-    pub(crate) stream_location: StreamLocation,
+    pub(crate) stream_location: ProjectLocation,
 }
 
 /// How a loaded stream ended, and the wait for it. Held apart from the stream
@@ -391,12 +391,12 @@ impl LoadedStreamInThisRuntime {
     /// Show the stream under `display_name` from now on.
     pub(crate) fn rename(&self, display_name: String) {
         self.compiler
-            .scope(|graph, _tx| graph.set_stream_display_name(Some(display_name.clone())));
+            .scope(|graph, _tx| graph.set_comp_display_name(Some(display_name.clone())));
         *self.display_name.write() = display_name;
     }
 
     /// The project and stream asset the stream is.
-    pub fn stream_location(&self) -> &StreamLocation {
+    pub fn stream_location(&self) -> &ProjectLocation {
         &self.stream_location
     }
 

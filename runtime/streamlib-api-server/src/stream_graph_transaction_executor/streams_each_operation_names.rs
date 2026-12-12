@@ -5,7 +5,7 @@
 //! UUID, read from one listing of the streams the runtime holds as the stream asset history
 //! records and the stream the operation applies to.
 
-use streamlib::sdk::runtime::StreamListing;
+use streamlib::sdk::runtime::OpenProjectListing;
 
 use super::*;
 
@@ -16,14 +16,14 @@ impl StreamGraphTransactionExecutor<'_> {
     /// runtime holds under it; a stream id it holds no stream under names none.
     pub(crate) fn the_stream_assets_the_operations_name(
         &self,
-        operations: &[StreamGraphAction<GraphEditStream>],
+        operations: &[StreamGraphAction<GraphEditComp>],
     ) -> Vec<Uuid> {
-        let listings = self.operations_on_the_loaded_streams.list_streams();
+        let listings = self.operations_on_the_loaded_streams.list_open_projects();
         let streams = StreamsTheRuntimeHolds::listed_in(&listings);
         operations
             .iter()
-            .filter_map(|operation| match operation.stream() {
-                GraphEditStream::StreamAsset(stream_asset) => Some(
+            .filter_map(|operation| match operation.comp() {
+                GraphEditComp::CompAsset(stream_asset) => Some(
                     streams
                         .the_open_project_placing_the_comp(*stream_asset)
                         .map(|(project, _)| project)
@@ -34,7 +34,7 @@ impl StreamGraphTransactionExecutor<'_> {
                         })
                         .unwrap_or(*stream_asset),
                 ),
-                GraphEditStream::StreamId(stream_id) => {
+                GraphEditComp::ProjectId(stream_id) => {
                     the_location_of_the_stream_listed_as(&listings, stream_id)
                         .map(|stream_location| stream_location.stream_asset)
                 }
@@ -46,9 +46,9 @@ impl StreamGraphTransactionExecutor<'_> {
 /// The location of the stream `listings` lists under the stream id `stream_id`, when it lists
 /// one with a location.
 fn the_location_of_the_stream_listed_as<'listed>(
-    listings: &'listed [StreamListing],
+    listings: &'listed [OpenProjectListing],
     stream_id: &str,
-) -> Option<&'listed StreamLocation> {
+) -> Option<&'listed ProjectLocation> {
     listings
         .iter()
         .find(|listing| listing.stream_id == stream_id)
@@ -58,10 +58,10 @@ fn the_location_of_the_stream_listed_as<'listed>(
 /// Each of `operations` to the stream asset its `stream` names, with the stream id of the
 /// stream it applies to, read from `listings`, one listing of the streams the runtime holds, as
 /// [`StreamsTheRuntimeHolds::the_stream_named`] reads it. A name that matches no stream is
-/// refused with `stream_not_found` at its operation, naming the streams the runtime holds.
+/// refused with `comp_not_found` at its operation, naming the streams the runtime holds.
 pub(super) fn the_stream_each_operation_names(
-    operations: Vec<StreamGraphAction<GraphEditStream>>,
-    listings: &[StreamListing],
+    operations: Vec<StreamGraphAction<GraphEditComp>>,
+    listings: &[OpenProjectListing],
 ) -> Result<Vec<(StreamGraphAction, String, Option<CompAnOperationNames>)>, GraphTransactionRefusal>
 {
     let streams = StreamsTheRuntimeHolds::listed_in(listings);
@@ -69,16 +69,16 @@ pub(super) fn the_stream_each_operation_names(
         .into_iter()
         .enumerate()
         .map(|(operation_index, operation)| {
-            let nested_comp = match operation.stream() {
-                GraphEditStream::StreamAsset(comp) => Some(*comp),
-                GraphEditStream::StreamId(_) => None,
+            let nested_comp = match operation.comp() {
+                GraphEditComp::CompAsset(comp) => Some(*comp),
+                GraphEditComp::ProjectId(_) => None,
             };
-            match streams.the_stream_or_the_comp_named(operation.stream()) {
+            match streams.the_stream_or_the_comp_named(operation.comp()) {
                 Ok((stream_asset, stream_id, None)) => {
-                    Ok((operation.map_stream(|_| stream_asset), stream_id, None))
+                    Ok((operation.map_comp(|_| stream_asset), stream_id, None))
                 }
                 Ok((project, stream_id, Some(comp))) => Ok((
-                    operation.map_stream(|_| project).under_the_placement(comp),
+                    operation.map_comp(|_| project).under_the_placement(comp),
                     stream_id,
                     Some(CompAnOperationNames {
                         comp,
@@ -95,7 +95,7 @@ pub(super) fn the_stream_each_operation_names(
                         let operation = placements
                             .into_iter()
                             .rev()
-                            .fold(operation.map_stream(|_| project), |operation, placing| {
+                            .fold(operation.map_comp(|_| project), |operation, placing| {
                                 operation.under_the_placement(placing)
                             });
                         Ok((
@@ -111,7 +111,7 @@ pub(super) fn the_stream_each_operation_names(
                         operation_index,
                         what_a_graph_action_names(&operation),
                         GraphRequestRefusal::coded(
-                            RefusalCodeAndPlace::coded(ControlOperationRefusalCode::StreamNotFound),
+                            RefusalCodeAndPlace::coded(ControlOperationRefusalCode::CompNotFound),
                             runtime_words,
                         ),
                     )),
@@ -132,15 +132,15 @@ pub(super) struct CompAnOperationNames {
 
 /// The streams one listing of the runtime's streams holds, by stream id and by stream asset.
 pub(crate) struct StreamsTheRuntimeHolds<'listed> {
-    listings: &'listed [StreamListing],
+    listings: &'listed [OpenProjectListing],
     stream_id_of_each_stream_asset: HashMap<Uuid, &'listed str>,
 }
 
 impl<'listed> StreamsTheRuntimeHolds<'listed> {
     /// The streams `listings` lists; a stream asset two listings run is run by the loaded one
     /// over one only recorded.
-    pub(crate) fn listed_in(listings: &'listed [StreamListing]) -> Self {
-        let mut listings_loaded_last: Vec<&StreamListing> = listings.iter().collect();
+    pub(crate) fn listed_in(listings: &'listed [OpenProjectListing]) -> Self {
+        let mut listings_loaded_last: Vec<&OpenProjectListing> = listings.iter().collect();
         listings_loaded_last.sort_by_key(|listing| listing.node_count.is_some());
         let stream_id_of_each_stream_asset = listings_loaded_last
             .into_iter()
@@ -259,22 +259,22 @@ impl<'listed> StreamsTheRuntimeHolds<'listed> {
     /// the id it runs under, with the comp.
     pub(crate) fn the_stream_or_the_comp_named(
         &self,
-        stream: &GraphEditStream,
+        stream: &GraphEditComp,
     ) -> Result<(Uuid, String, Option<Uuid>), String> {
         self.the_stream_named(stream)
             .map(|(stream_asset, stream_id)| (stream_asset, stream_id, None))
             .or_else(|runtime_words| match stream {
-                GraphEditStream::StreamAsset(comp) => self
+                GraphEditComp::CompAsset(comp) => self
                     .the_open_project_placing_the_comp(*comp)
                     .map(|(project, stream_id)| (project, stream_id, Some(*comp)))
                     .ok_or(runtime_words),
-                GraphEditStream::StreamId(_) => Err(runtime_words),
+                GraphEditComp::ProjectId(_) => Err(runtime_words),
             })
     }
 
     /// Where the stream listed under the stream id `stream_id` lives, when it is listed with a
     /// location.
-    pub(crate) fn the_location_of(&self, stream_id: &str) -> Option<&'listed StreamLocation> {
+    pub(crate) fn the_location_of(&self, stream_id: &str) -> Option<&'listed ProjectLocation> {
         the_location_of_the_stream_listed_as(self.listings, stream_id)
     }
 
@@ -283,17 +283,17 @@ impl<'listed> StreamsTheRuntimeHolds<'listed> {
     /// words of why, naming the streams the runtime holds, when it matches none.
     pub(crate) fn the_stream_named(
         &self,
-        stream: &GraphEditStream,
+        stream: &GraphEditComp,
     ) -> Result<(Uuid, String), String> {
         match stream {
-            GraphEditStream::StreamId(stream_id) => {
+            GraphEditComp::ProjectId(stream_id) => {
                 the_location_of_the_stream_listed_as(self.listings, stream_id)
                     .map(|stream_location| (stream_location.stream_asset, stream_id.clone()))
                     .ok_or_else(|| {
                         the_words_of_a_stream_id_no_stream_is_held_under(stream_id, self.listings)
                     })
             }
-            GraphEditStream::StreamAsset(stream_asset) => self
+            GraphEditComp::CompAsset(stream_asset) => self
                 .stream_id_of_each_stream_asset
                 .get(stream_asset)
                 .map(|stream_id| (*stream_asset, (*stream_id).to_owned()))
@@ -311,7 +311,7 @@ impl<'listed> StreamsTheRuntimeHolds<'listed> {
 /// location, the streams the runtime holds.
 fn the_words_of_a_stream_id_no_stream_is_held_under(
     stream_id: &str,
-    listings: &[StreamListing],
+    listings: &[OpenProjectListing],
 ) -> String {
     format!(
         "the runtime holds no stream `{stream_id}`; the streams it holds are: {}",

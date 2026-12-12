@@ -68,7 +68,7 @@ fn a_project_whose_main_stream_holds_two_typed_function_nodes() -> ProjectWithGr
     register_the_loop_check_node_types_once();
     let node = |id: &str, name: &str| json!({ "id": id, "name": name, "type": TYPED_LOOP_TYPE });
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [node(FIRST_UUID, "first"), node(SECOND_UUID, "second"), node(SPARE_UUID, "spare")],
         "links": [
             { "source": { "node": SECOND_UUID, "port": "level" },
@@ -95,9 +95,9 @@ async fn a_loop_closing_link_on_a_stream_taking_its_edits_later_is_judged_before
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "operations": [
-                { "operation": "collapse_selection_into_subgraph", "stream": stream_asset,
+                { "operation": "collapse_selection_into_subgraph", "comp": stream_asset,
                   "nodes": [SPARE_UUID], "name": "sub" },
-                { "operation": "connect", "stream": stream_asset,
+                { "operation": "connect", "comp": stream_asset,
                   "source": { "node": FIRST_UUID, "port": "level" },
                   "target": { "node": SECOND_UUID, "port": "text" } },
             ], "author": an_agent_named("alice") }),
@@ -130,7 +130,7 @@ async fn a_loop_closing_link_inside_a_placed_stream_is_judged_and_answered_again
     let collapsed = engine
         .the_answer_or_the_refusal_of(
             "collapse_selection_into_subgraph",
-            json!({ "stream": stream_asset, "nodes": [FIRST_UUID, SECOND_UUID],
+            json!({ "comp": stream_asset, "nodes": [FIRST_UUID, SECOND_UUID],
                     "name": "sub", "author": an_agent_named("alice") }),
         )
         .await
@@ -146,7 +146,7 @@ async fn a_loop_closing_link_inside_a_placed_stream_is_judged_and_answered_again
     let (first_drawn, second_drawn) = (drawn("first"), drawn("second"));
     let sub_before = project.the_graph_document_of("sub");
     let closing = |input: &str| {
-        json!({ "stream": stream_asset, "level": [subgraph],
+        json!({ "comp": stream_asset, "level": [subgraph],
                 "source": { "node": first_drawn, "port": "level" },
                 "target": { "node": second_drawn, "port": input },
                 "author": an_agent_named("alice"), "idempotency_key": format!("close-{input}") })

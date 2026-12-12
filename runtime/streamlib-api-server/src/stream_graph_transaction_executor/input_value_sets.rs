@@ -200,7 +200,7 @@ pub(super) fn the_link_overriding_the_input(
         .into_iter()
         .find(|link| link.target.node == node && link.target.port == input)
         .map(|link| GraphTransactionInputOverriddenByALink {
-            stream: stream_id.to_owned(),
+            project_id: stream_id.to_owned(),
             node: node.to_string(),
             input: input.to_owned(),
             from_node: link.source.node.to_string(),

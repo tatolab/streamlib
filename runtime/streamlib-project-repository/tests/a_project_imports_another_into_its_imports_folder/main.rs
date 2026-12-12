@@ -7,12 +7,12 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 use streamlib_project_repository::{
-    ProjectAssetAction, ProjectAssetImportSource, ProjectOperation, ProjectRelativeAssetPath,
+    GraphOperationOnAComp, ProjectAssetAction, ProjectAssetImportSource,
+    ProjectCompDocumentOperation, ProjectOperation, ProjectRelativeAssetPath,
     ProjectRepositoriesOpenInThisRuntime, ProjectRepository, ProjectRepositoryRefusal,
-    ProjectStreamDocumentOperation, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
-    ProjectTransactionLineage, STREAM_FRAGMENT_NODE_TYPE, StreamGraphDocumentNode,
-    StreamGraphOperation, StreamGraphOperationOnAStream, graph_document_as_its_project_reads_it,
-    the_file_of_an_imported_asset,
+    ProjectTransactionAuthor, ProjectTransactionAuthorKind, ProjectTransactionLineage,
+    STREAM_FRAGMENT_NODE_TYPE, StreamGraphDocumentNode, StreamGraphOperation,
+    graph_document_as_its_project_reads_it, the_file_of_an_imported_asset,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
@@ -77,23 +77,21 @@ impl ProjectWithOneStream {
                 &a_person(),
                 None,
                 Vec::new(),
-                vec![ProjectOperation::StreamGraph(
-                    StreamGraphOperationOnAStream {
-                        stream: self.stream,
-                        graph_operation: StreamGraphOperation::AddNode {
-                            node: StreamGraphDocumentNode {
-                                id: node,
-                                name: name.to_owned(),
-                                node_type: node_type.to_owned(),
-                                input_values,
-                                exposed_config_fields: Vec::new(),
-                                studio: Default::default(),
-                                fragment: None,
-                            },
-                            links: Vec::new(),
+                vec![ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                    comp: self.stream,
+                    graph_operation: StreamGraphOperation::AddNode {
+                        node: StreamGraphDocumentNode {
+                            id: node,
+                            name: name.to_owned(),
+                            node_type: node_type.to_owned(),
+                            input_values,
+                            exposed_config_fields: Vec::new(),
+                            studio: Default::default(),
+                            fragment: None,
                         },
+                        links: Vec::new(),
                     },
-                )],
+                })],
                 ProjectTransactionLineage::NewEdit,
             )
             .unwrap()
@@ -238,7 +236,7 @@ impl CellImportingArm {
         self.cell.add_a_node(
             "arm",
             STREAM_FRAGMENT_NODE_TYPE,
-            json!({ "stream": { "asset": self.arm.stream, "from": self.arm.project() } }),
+            json!({ "comp": { "asset": self.arm.stream, "from": self.arm.project() } }),
         )
     }
 }

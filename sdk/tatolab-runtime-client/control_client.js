@@ -14,16 +14,16 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("subscribe_project_changes", params, callOptions);
   }
 
-  subscribe_stream_graph_changes(params, callOptions) {
-    return this.call("subscribe_stream_graph_changes", params, callOptions);
+  subscribe_graph_changes(params, callOptions) {
+    return this.call("subscribe_graph_changes", params, callOptions);
   }
 
   subscribe_input_value_changes(params, callOptions) {
     return this.call("subscribe_input_value_changes", params, callOptions);
   }
 
-  subscribe_stream_action_changes(params = {}, callOptions) {
-    return this.call("subscribe_stream_action_changes", params, callOptions);
+  subscribe_project_action_changes(params = {}, callOptions) {
+    return this.call("subscribe_project_action_changes", params, callOptions);
   }
 
   subscribe_project_log_records(params, callOptions) {
@@ -42,8 +42,8 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("list_video_capture_devices", params, callOptions);
   }
 
-  list_streams(params = {}, callOptions) {
-    return this.call("list_streams", params, callOptions);
+  list_open_projects(params = {}, callOptions) {
+    return this.call("list_open_projects", params, callOptions);
   }
 
   graph(params = {}, callOptions) {
@@ -142,12 +142,12 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("remove_project", params, callOptions);
   }
 
-  describe_stream_action(params, callOptions) {
-    return this.call("describe_stream_action", params, callOptions);
+  describe_project_action(params, callOptions) {
+    return this.call("describe_project_action", params, callOptions);
   }
 
-  cancel_stream_action(params, callOptions) {
-    return this.call("cancel_stream_action", params, callOptions);
+  cancel_project_action(params, callOptions) {
+    return this.call("cancel_project_action", params, callOptions);
   }
 
   rename_project(params, callOptions) {
@@ -214,16 +214,16 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("replace_asset", params, callOptions);
   }
 
-  create_stream(params, callOptions) {
-    return this.call("create_stream", params, callOptions);
+  create_comp(params, callOptions) {
+    return this.call("create_comp", params, callOptions);
   }
 
-  delete_stream(params, callOptions) {
-    return this.call("delete_stream", params, callOptions);
+  delete_comp(params, callOptions) {
+    return this.call("delete_comp", params, callOptions);
   }
 
-  set_stream_display_name(params, callOptions) {
-    return this.call("set_stream_display_name", params, callOptions);
+  set_comp_display_name(params, callOptions) {
+    return this.call("set_comp_display_name", params, callOptions);
   }
 
   add_dependency(params, callOptions) {
@@ -242,8 +242,8 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("remove_dependency", params, callOptions);
   }
 
-  use_dependency_stream(params, callOptions) {
-    return this.call("use_dependency_stream", params, callOptions);
+  use_dependency_comp(params, callOptions) {
+    return this.call("use_dependency_comp", params, callOptions);
   }
 
   list_project_files(params, callOptions) {
@@ -310,12 +310,12 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("close_viewer", params, callOptions);
   }
 
-  set_stream_clock_scale(params, callOptions) {
-    return this.call("set_stream_clock_scale", params, callOptions);
+  set_project_clock_scale(params, callOptions) {
+    return this.call("set_project_clock_scale", params, callOptions);
   }
 
-  set_stream_time_held(params, callOptions) {
-    return this.call("set_stream_time_held", params, callOptions);
+  set_project_time_held(params, callOptions) {
+    return this.call("set_project_time_held", params, callOptions);
   }
 
   create_project(params = {}, callOptions) {
@@ -342,16 +342,16 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.onNotification("project_changed", listener);
   }
 
-  on_stream_graph_changed(listener) {
-    return this.onNotification("stream_graph_changed", listener);
+  on_graph_changed(listener) {
+    return this.onNotification("graph_changed", listener);
   }
 
   on_input_value_changed(listener) {
     return this.onNotification("input_value_changed", listener);
   }
 
-  on_stream_action_changed(listener) {
-    return this.onNotification("stream_action_changed", listener);
+  on_project_action_changed(listener) {
+    return this.onNotification("project_action_changed", listener);
   }
 
   on_project_log_records_written(listener) {

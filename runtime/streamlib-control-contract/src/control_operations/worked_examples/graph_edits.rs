@@ -32,7 +32,7 @@ fn the_source_into_the_clamp() -> Value {
 /// `params` with the stream added.
 fn on_the_stream(params: Value) -> Value {
     let mut params = params;
-    params["stream"] = json!(STREAM);
+    params["comp"] = json!(STREAM);
     params
 }
 
@@ -53,19 +53,19 @@ pub(in crate::control_operations) const TRANSACT: ControlOperationExample =
                 "operations": [
                     {
                         "operation": "add_node",
-                        "stream": STREAM,
+                        "comp": STREAM,
                         "type": SOURCE_NODE_TYPE,
                         "as": "source",
                     },
                     {
                         "operation": "connect",
-                        "stream": STREAM,
+                        "comp": STREAM,
                         "source": { "node": "source", "port": "video" },
                         "target": { "node": COMPOSITOR_NODE, "port": "layers.0.picture" },
                     },
                     {
                         "operation": "set_node_input_value",
-                        "stream": STREAM,
+                        "comp": STREAM,
                         "node": "source",
                         "input": "width",
                         "value": 320,
@@ -82,33 +82,33 @@ pub(in crate::control_operations) const TRANSACT: ControlOperationExample =
                 "operations": [
                     {
                         "operation": "add_node",
-                        "stream": STREAM,
+                        "comp": STREAM,
                         "node": ADDED_SOURCE_NODE,
                         "type": SOURCE_NODE_TYPE,
                         "name": "source",
                     },
                     {
                         "operation": "connect",
-                        "stream": STREAM,
+                        "comp": STREAM,
                         "source": { "node": ADDED_SOURCE_NODE, "port": "video" },
                         "target": { "node": COMPOSITOR_NODE, "port": "layers.0.picture" },
                     },
                     {
                         "operation": "set_node_input_value",
-                        "stream": STREAM,
+                        "comp": STREAM,
                         "node": ADDED_SOURCE_NODE,
                         "input": "width",
                         "value": 320,
                     },
                 ],
                 "added_nodes": [{
-                    "stream": STREAM,
+                    "project_id": STREAM,
                     "node": ADDED_SOURCE_NODE,
                     "name": "source",
                     "as": "source",
                 }],
                 "connected_links": [{
-                    "stream": STREAM,
+                    "project_id": STREAM,
                     "source": { "node": ADDED_SOURCE_NODE, "port": "video" },
                     "target": { "node": COMPOSITOR_NODE, "port": "layers.0.picture" },
                     "state": "wired",
@@ -202,7 +202,7 @@ pub(in crate::control_operations) const CHECK_LINK_CANDIDATES: ControlOperationE
                 "refusal_code": "node_not_found",
                 "action": "check_link_candidates",
                 "refused_node": "8b3e6d1a-0c4f-4a7b-9e2d-5f8a1c4e7b30",
-                "suggested_call": { "operation": "graph", "params": { "stream": STREAM } },
+                "suggested_call": { "operation": "graph", "params": { "comp": STREAM } },
                 "runtime_words": format!("check_link_candidates failed: the stream `{STREAM}` holds no node `8b3e6d1a-0c4f-4a7b-9e2d-5f8a1c4e7b30`"),
             })
         }),
@@ -347,10 +347,10 @@ pub(in crate::control_operations) const UNDO: ControlOperationExample = ControlO
             "parent_commit": COMMIT,
             "author_kind": "agent",
             "author_name": "Assistant",
-            "operations": [{ "operation": "remove_node", "stream": STREAM, "node": SOURCE_NODE }],
+            "operations": [{ "operation": "remove_node", "comp": STREAM, "node": SOURCE_NODE }],
             "inverse_operations": [{
                 "operation": "add_node",
-                "stream": STREAM,
+                "comp": STREAM,
                 "node": SOURCE_NODE,
                 "type": SOURCE_NODE_TYPE,
                 "name": "source",

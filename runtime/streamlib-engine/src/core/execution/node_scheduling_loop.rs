@@ -7,7 +7,7 @@ use std::time::Duration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::os::fd::OwnedFd;
 
-use crate::core::context::{StreamClock, StreamClockSpec};
+use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 
 pub const NO_WAITER_FALLBACK_SLEEP: Duration = Duration::from_millis(100);
@@ -34,9 +34,9 @@ pub trait ClockANodeSchedulingLoopPacesOn {
     fn runs_behind_the_step_barrier(&self) -> bool;
 }
 
-impl ClockANodeSchedulingLoopPacesOn for StreamClock {
+impl ClockANodeSchedulingLoopPacesOn for ProjectClock {
     fn pace_now_ns(&self) -> i64 {
-        StreamClock::pace_now_ns(self)
+        ProjectClock::pace_now_ns(self)
     }
 
     fn machine_ns_until(&self, deadline_ns: i64) -> i64 {
@@ -46,7 +46,7 @@ impl ClockANodeSchedulingLoopPacesOn for StreamClock {
     }
 
     fn runs_behind_the_step_barrier(&self) -> bool {
-        StreamClock::runs_behind_the_step_barrier(self)
+        ProjectClock::runs_behind_the_step_barrier(self)
     }
 }
 
@@ -257,7 +257,7 @@ pub fn run_continuous_scheduling_loop_on_real_time(
     host: &mut impl NodeSchedulingLoopHost,
     interval_ms: u32,
 ) {
-    let machine_clock = StreamClock::starting_now(StreamClockSpec::Real);
+    let machine_clock = ProjectClock::starting_now(ProjectClockSpec::Real);
     let why_the_loop_left =
         run_continuous_scheduling_on_the_interval_grid(host, &machine_clock, interval_ms, || false);
     debug_assert_eq!(why_the_loop_left, ContinuousLoopLeftItsMode::Stopped);

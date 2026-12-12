@@ -89,7 +89,7 @@ fn a_graph_document_saved_from_a_running_stream_loads_back_as_the_same_graph() {
         "a node keeps its UUID through a load"
     );
     assert_eq!(
-        rendered_second["stream"], "built-in-code",
+        rendered_second["project_id"], "built-in-code",
         "a stream built in code renders its own name, and a load of it keeps that name"
     );
 }
@@ -97,7 +97,7 @@ fn a_graph_document_saved_from_a_running_stream_loads_back_as_the_same_graph() {
 #[test]
 fn a_graph_carrying_exposed_is_refused_naming_the_keys_a_graph_has() {
     let refusal = GraphSnapshot::from_graph_document(serde_json::json!({
-        "stream": "main",
+        "project_id": "main",
         "nodes": [{"name": "camera", "type": "tatolab.testpattern:TestPatternSource"}],
         "exposed": [{"node": "camera", "port": "video"}]
     }))
@@ -107,7 +107,7 @@ fn a_graph_carrying_exposed_is_refused_naming_the_keys_a_graph_has() {
     assert!(refusal.contains("the key `exposed`"), "{refusal}");
     assert!(
         refusal.contains(
-            "`asset`, `display_name`, `stream`, `clock`, `nodes`, `links`, `groups` and `studio`"
+            "`asset`, `display_name`, `project_id`, `clock`, `project_root`, `comps_that_do_not_read`, `nodes`, `links`, `groups` and `studio`"
         ),
         "{refusal}"
     );
@@ -126,12 +126,12 @@ fn a_loaded_stream_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_casti
         &runner,
         project_directory.path(),
         serde_json::json!({
-            "stream": "My Stream",
+            "project_id": "My Stream",
             "nodes": [{"name": "camera", "type": camera.as_str()}]
         }),
     )
     .expect("the graph loads");
-    assert_eq!(the_graph_document_of(&stream)["stream"], "my-stream");
+    assert_eq!(the_graph_document_of(&stream)["project_id"], "my-stream");
     assert_eq!(runner.ids_of_the_loaded_streams(), ["my-stream"]);
     assert!(
         Arc::ptr_eq(
@@ -152,7 +152,7 @@ fn a_loaded_stream_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_casti
             &runner,
             project_directory.path(),
             serde_json::json!({
-                "stream": "!!!",
+                "project_id": "!!!",
                 "nodes": [{"name": "camera", "type": camera.as_str()}]
             }),
         ),
@@ -181,7 +181,7 @@ fn a_stream_id_already_loaded_is_refused_naming_where_the_first_came_from() {
     let first = runner
         .load_stream_from_graph_snapshot(
             &the_spec_in(serde_json::json!({
-                "stream": "main",
+                "project_id": "main",
                 "nodes": [{"name": "camera", "type": camera.as_str()}]
             })),
             in_the_project(first_project_directory.path(), "main"),
@@ -191,7 +191,7 @@ fn a_stream_id_already_loaded_is_refused_naming_where_the_first_came_from() {
     let refusal = the_refusal_of(
         runner.load_stream_from_graph_snapshot(
             &the_spec_in(serde_json::json!({
-                "stream": "Main",
+                "project_id": "Main",
                 "nodes": [
                     {"name": "camera", "type": camera.as_str()},
                     {"name": "other", "type": camera.as_str()}
@@ -224,7 +224,7 @@ fn a_stream_id_already_loaded_is_refused_naming_where_the_first_came_from() {
     let renamed = runner
         .load_stream_from_graph_snapshot(
             &the_spec_in(serde_json::json!({
-                "stream": "Main",
+                "project_id": "Main",
                 "nodes": [{"name": "camera", "type": camera.as_str()}]
             })),
             in_the_project(second_project_directory.path(), "second"),
@@ -246,7 +246,7 @@ fn a_graph_holding_no_node_loads_as_an_empty_stream() {
     let empty_stream = load(
         &runner,
         project_directory.path(),
-        serde_json::json!({"stream": "main", "nodes": []}),
+        serde_json::json!({"project_id": "main", "nodes": []}),
     )
     .expect("an empty graph loads");
     assert_eq!(empty_stream.node_count(), 0);
@@ -278,7 +278,7 @@ fn a_load_refused_for_a_missing_link_port_adds_none_of_its_nodes() {
             &runner,
             project_directory.path(),
             serde_json::json!({
-                "stream": "main",
+                "project_id": "main",
                 "nodes": [
                     {"name": "front", "type": camera.as_str()},
                     {"name": "back", "type": camera.as_str()}
@@ -353,7 +353,7 @@ fn a_load_refused_at_a_link_adds_no_stream() {
             &runner,
             project_directory.path(),
             serde_json::json!({
-                "stream": "main",
+                "project_id": "main",
                 "nodes": [
                     {"name": "camera", "type": camera.as_str()},
                     {"name": "display", "type": display.as_str()}
@@ -377,7 +377,7 @@ fn a_load_refused_at_a_link_adds_no_stream() {
         &runner,
         project_directory.path(),
         serde_json::json!({
-            "stream": "main",
+            "project_id": "main",
             "nodes": [{"name": "display", "type": display.as_str()}]
         }),
     )
@@ -391,7 +391,7 @@ fn a_streams_clock_loads_renders_and_loads_back() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let graph = serde_json::json!({
-        "stream": "slow-motion",
+        "project_id": "slow-motion",
         "clock": {"mode": "scaled", "scale": 0.5, "step_ns": 1000},
         "nodes": [{"name": "source", "type": source.as_str()}],
     });
@@ -421,7 +421,7 @@ fn a_stream_on_real_time_renders_no_clock_key() {
         &runner,
         project_directory.path(),
         serde_json::json!({
-            "stream": "live",
+            "project_id": "live",
             "nodes": [{"name": "source", "type": source.as_str()}],
         }),
     )
@@ -446,7 +446,7 @@ fn a_clock_this_runtime_does_not_run_is_refused_at_load_naming_the_stream() {
                 &runner,
                 project_directory.path(),
                 serde_json::json!({
-                    "stream": "warped",
+                    "project_id": "warped",
                     "clock": clock,
                     "nodes": [{"name": "source", "type": source.as_str()}],
                 }),

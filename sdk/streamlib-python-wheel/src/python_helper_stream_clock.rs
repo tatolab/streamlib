@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 use pyo3::prelude::*;
 use streamlib::sdk::context::{
-    StreamClockReading, machine_time_ns_a_published_clock_reaches,
+    ProjectClockReading, machine_time_ns_a_published_clock_reaches,
     pace_time_ns_on_a_published_clock, stream_clock_reading_of_a_published_clock,
     stream_time_ns_on_a_published_clock,
 };
@@ -123,10 +123,10 @@ pub(crate) fn helper_stream_clock_open_step_index() -> Option<u64> {
 }
 
 /// Which clock this helper's stream runs on and where it stands.
-fn helper_stream_clock_reading() -> StreamClockReading {
+fn helper_stream_clock_reading() -> ProjectClockReading {
     match STREAM_CLOCK_BOARD_THIS_HELPER_READS.get() {
         Some(board) => stream_clock_reading_of_a_published_clock(&board.read()),
-        None => StreamClockReading {
+        None => ProjectClockReading {
             mode: "real",
             scale: 1.0,
             step_ns: None,
@@ -136,9 +136,9 @@ fn helper_stream_clock_reading() -> StreamClockReading {
 }
 
 /// Which clock the node's stream runs on and where it stands, read when asked.
-#[pyclass(name = "StreamClockReading", module = "tatolab.stream", frozen)]
+#[pyclass(name = "ProjectClockReading", module = "tatolab.stream", frozen)]
 pub(crate) struct PythonStreamClockReading {
-    reading: StreamClockReading,
+    reading: ProjectClockReading,
 }
 
 impl PythonStreamClockReading {

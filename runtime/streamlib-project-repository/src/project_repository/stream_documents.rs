@@ -60,11 +60,11 @@ impl ProjectRepository {
         staged_assets: &mut BTreeMap<Uuid, ProjectAsset>,
         staged_documents: &mut BTreeMap<Uuid, StreamGraphDocument>,
         stream_documents_taken_out: &mut BTreeSet<ProjectRelativeAssetPath>,
-        operation: &ProjectStreamDocumentOperation,
+        operation: &ProjectCompDocumentOperation,
     ) -> Result<(), ProjectRepositoryRefusal> {
         match operation {
-            ProjectStreamDocumentOperation::CreateStreamDocument {
-                stream,
+            ProjectCompDocumentOperation::CreateCompDocument {
+                comp: stream,
                 path,
                 document,
             } => {
@@ -129,8 +129,8 @@ impl ProjectRepository {
                 staged_documents.insert(*stream, staged_document);
                 stream_documents_taken_out.remove(path);
             }
-            ProjectStreamDocumentOperation::DeleteStreamDocument {
-                stream,
+            ProjectCompDocumentOperation::DeleteCompDocument {
+                comp: stream,
                 path,
                 document,
             } => {
@@ -166,8 +166,8 @@ impl ProjectRepository {
                 staged_documents.remove(stream);
                 stream_documents_taken_out.insert(path.clone());
             }
-            ProjectStreamDocumentOperation::SetStreamDisplayName {
-                stream,
+            ProjectCompDocumentOperation::SetCompDisplayName {
+                comp: stream,
                 path,
                 from,
                 to,

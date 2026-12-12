@@ -8,7 +8,7 @@ use std::path::Path;
 
 use streamlib::sdk::runtime::TopLevelGraphInputDeclaringAStreamInput;
 use streamlib_project_repository::{
-    GraphEditStream, ProjectNodeUiElementsListed, ProjectViewFolderRead, TatolabViewDeclaredPort,
+    GraphEditComp, ProjectNodeUiElementsListed, ProjectViewFolderRead, TatolabViewDeclaredPort,
     every_node_ui_element_a_project_and_its_imports_bring,
     every_view_a_project_and_its_imports_bring,
 };
@@ -144,7 +144,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn the_node_a_set_naming_no_node_sets(
         &self,
         action_name: &str,
-        stream: &GraphEditStream,
+        stream: &GraphEditComp,
         level: &[Uuid],
         input: &str,
     ) -> Result<String, ControlOperationRefusal> {
@@ -160,12 +160,12 @@ impl ControlOperationDispatcher {
                 },
             )));
         }
-        let listings = self.operations_on_the_loaded_streams.list_streams();
+        let listings = self.operations_on_the_loaded_streams.list_open_projects();
         let (_, stream_id, comp) = StreamsTheRuntimeHolds::listed_in(&listings)
             .the_stream_or_the_comp_named(stream)
             .map_err(|runtime_words| {
                 ControlOperationRefusal::coded(
-                    RefusalCodeAndPlace::coded(ControlOperationRefusalCode::StreamNotFound),
+                    RefusalCodeAndPlace::coded(ControlOperationRefusalCode::CompNotFound),
                     format!("{action_name} failed: {runtime_words}"),
                 )
             })?;

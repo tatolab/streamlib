@@ -108,7 +108,7 @@ def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_clos
     loaded = stream_run.await_loaded(timeout=NODE_READY_TIMEOUT_SECONDS)
     local_api = tatolabd.local_api_client()
     running_graph = local_api.await_every_node_running(stream=stream_id)
-    listed_streams = local_api.list_streams()
+    listed_streams = local_api.list_open_projects()
 
     assert loaded["stream_id"] == stream_id
     assert loaded["display_name"] == "main"
@@ -147,7 +147,7 @@ def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_clos
     assert stream_run.await_exit(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0, (
         f"`tatolab {verb}` must exit cleanly; standard error:\n{stream_run.recent_stderr()}"
     )
-    assert local_api.list_streams() == [listed_running], (
+    assert local_api.list_open_projects() == [listed_running], (
         f"the stream runs on once `tatolab {verb}` has ended"
     )
     assert the_stream_stopped_log_line(stream_id) not in tatolabd.stderr_text
@@ -162,7 +162,7 @@ def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_clos
         "condition": {**listed_running["condition"], "load": "not_loaded"},
         "node_count": None,
     }
-    assert local_api.list_streams() == [listed_closed], (
+    assert local_api.list_open_projects() == [listed_closed], (
         "`tatolab close` unloads the stream and records it closed"
     )
     assert tatolabd.process.poll() is None, "the runtime outlives the stream it unloaded"
@@ -518,7 +518,7 @@ def test_a_bad_config_is_reported_without_a_launcher_traceback(
     assert "`tatolab.stream:TensorToAudio`" in failed_because, failed_because
     assert "`widht`" in failed_because, failed_because
     assert ENGINE_STARTED_LOG_LINE not in tatolabd.stderr_text
-    [listed] = tatolabd.local_api_client().list_streams()
+    [listed] = tatolabd.local_api_client().list_open_projects()
     assert (listed["stream"], listed["state"]) == (failed_stream_id, "failed"), listed
 
 
@@ -650,7 +650,7 @@ def test_a_run_takes_in_every_graph_document_and_forgets_a_stream_whose_document
 
     states = {
         listed["stream"]: listed["state"]
-        for listed in tatolabd.local_api_client().list_streams()
+        for listed in tatolabd.local_api_client().list_open_projects()
     }
     assert states == {
         stream_id_of("camera"): "running",

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
-use streamlib::sdk::runtime::StreamLocation;
+use streamlib::sdk::runtime::ProjectLocation;
 use streamlib_control_contract::{ControlOperation, DescribeNodeTypes, the_suggested_call};
 use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalCode;
 
@@ -21,7 +21,7 @@ impl StreamGraphTransactionExecutor<'_> {
         &self,
         refusal: GraphTransactionRefusal,
         stream_id_of_each_request: &[String],
-        stream_locations: &HashMap<String, StreamLocation>,
+        stream_locations: &HashMap<String, ProjectLocation>,
     ) -> GraphTransactionRefusal {
         if refusal.the_node_whose_port_was_not_found().is_none() {
             return refusal;

@@ -59,7 +59,7 @@ fn start_tatolabd_re_loading_the_recorded_native_only_stream(
     (runtime, main.stream_id)
 }
 
-/// `list_streams` once the re-loads `runtime` queued at its start have ended: a
+/// `list_open_projects` once the re-loads `runtime` queued at its start have ended: a
 /// recorded stream starts inside the action that re-loads it, so its `started`
 /// line can come before the listing stops showing it `preparing`.
 fn the_listed_streams_once_the_reloads_ended(
@@ -69,8 +69,12 @@ fn the_listed_streams_once_the_reloads_ended(
     for reload in the_reloads_queued_at_the_start(&runtime.standard_error()) {
         the_stream_action_once_ended(local_api_socket_path, &reload);
     }
-    call_a_tool_over_the_local_api(local_api_socket_path, "list_streams", serde_json::json!({}))
-        .json()
+    call_a_tool_over_the_local_api(
+        local_api_socket_path,
+        "list_open_projects",
+        serde_json::json!({}),
+    )
+    .json()
 }
 
 #[test]
@@ -93,14 +97,14 @@ fn a_recorded_stream_is_re_loaded_and_started_at_the_start_and_stopped_cleanly_b
     runtime.interrupt_and_expect_a_clean_exit();
 
     assert_eq!(
-        graph["streams"][0]["stream"],
+        graph["projects"][0]["project_id"],
         main_stream_id.as_str(),
         "{graph}"
     );
     assert_eq!(
-        listed["streams"],
+        listed["projects"],
         serde_json::json!([{
-            "stream": main_stream_id,
+            "comp": main_stream_id,
             "display_name": "main",
             "location": the_location_of_the_stream(&machine_root.project_directory(), "main"),
             "state": "running",
@@ -223,15 +227,15 @@ fn a_stream_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_ru
     );
     let listed_after_the_retry = call_a_tool_over_the_local_api(
         &machine_root.local_api_socket_path(),
-        "list_streams",
+        "list_open_projects",
         serde_json::json!({}),
     )
     .json();
     runtime.interrupt_and_expect_a_clean_exit();
 
-    let listed_crasher = &listed_after_two_crashes["streams"][0];
+    let listed_crasher = &listed_after_two_crashes["projects"][0];
     assert_eq!(
-        listed_crasher["stream"],
+        listed_crasher["project_id"],
         crasher.stream_id.as_str(),
         "{listed_after_two_crashes}"
     );
@@ -245,10 +249,10 @@ fn a_stream_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_ru
             .is_some_and(|failed_because| failed_because.contains("last 2 crashes in a row")),
         "{listed_after_two_crashes}"
     );
-    let listed_main = &listed_after_two_crashes["streams"][1];
+    let listed_main = &listed_after_two_crashes["projects"][1];
     assert_eq!(
         (
-            &listed_main["stream"],
+            &listed_main["project_id"],
             &listed_main["state"],
             &listed_main["node_count"]
         ),
@@ -264,7 +268,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_ru
         (&"load".into(), &"done".into()),
         "{start_once_ended}"
     );
-    let retried_crasher = &listed_after_the_retry["streams"][0];
+    let retried_crasher = &listed_after_the_retry["projects"][0];
     assert_eq!(
         (
             &retried_crasher["state"],

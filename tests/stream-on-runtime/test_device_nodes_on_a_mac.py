@@ -186,7 +186,7 @@ class DeviceStreamOnAMac:
         while True:
             (listed,) = [
                 listed
-                for listed in self.local_api.list_streams()
+                for listed in self.local_api.list_open_projects()
                 if listed["stream"] == self.stream_id
             ]
             if listed["condition"]["health"] == "healthy" or time.monotonic() >= deadline:
@@ -509,7 +509,7 @@ def test_a_camera_node_that_failed_with_its_camera_unplugged_runs_once_it_is_plu
         stream=stream_id, timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS
     )
     (listed_stream,) = [
-        listed for listed in local_api.list_streams() if listed["stream"] == stream_id
+        listed for listed in local_api.list_open_projects() if listed["stream"] == stream_id
     ]
     assert listed_stream["condition"]["diagnostics"] == [], listed_stream["condition"]
     (camera,) = [node for node in graph["nodes"] if node["name"] == CAMERA_NODE_NAME]
@@ -572,7 +572,7 @@ def test_a_running_camera_pulled_out_shows_it_missing_and_runs_again_once_plugge
         stream=stream_id, timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS
     )
     (listed_stream,) = [
-        listed for listed in local_api.list_streams() if listed["stream"] == stream_id
+        listed for listed in local_api.list_open_projects() if listed["stream"] == stream_id
     ]
     assert listed_stream["condition"]["diagnostics"] == [], listed_stream["condition"]
     (camera,) = [node for node in graph["nodes"] if node["name"] == CAMERA_NODE_NAME]

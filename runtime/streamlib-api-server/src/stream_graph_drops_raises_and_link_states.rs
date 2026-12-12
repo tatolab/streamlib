@@ -97,7 +97,7 @@ mod tests {
         link_state: &str,
     ) -> Value {
         json!({
-            "stream": "s-main-1",
+            "comp": "s-main-1",
             "nodes": [{
                 "id": "breaker",
                 "config": { "every": 3 },

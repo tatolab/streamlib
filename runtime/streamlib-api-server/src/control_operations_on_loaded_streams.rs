@@ -9,12 +9,12 @@ use std::sync::Arc;
 
 use streamlib::sdk::runtime::OutputPortViewerHeldOpen;
 use streamlib_control_contract::{
-    CloseViewerRequest, LogsRequest, OpenViewerRequest, SetStreamClockScaleRequest,
-    SetStreamTimeHeldRequest,
+    CloseViewerRequest, LogsRequest, OpenViewerRequest, SetProjectClockScaleRequest,
+    SetProjectTimeHeldRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    CloseViewerToolResult, LogsToolResult, OpenViewerToolResult, SetStreamClockScaleToolResult,
-    SetStreamTimeHeldToolResult,
+    CloseViewerToolResult, LogsToolResult, OpenViewerToolResult, SetProjectClockScaleToolResult,
+    SetProjectTimeHeldToolResult,
 };
 use streamlib_runtime_client_contract::project_log_records::{
     ProjectLogRecordsPage, project_log_records_between,
@@ -86,7 +86,7 @@ impl ControlOperationDispatcher {
         &self,
         LogsRequest {
             project_directory,
-            stream,
+            project_id: stream,
             action,
             after,
             until,
@@ -128,7 +128,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn open_viewer(
         &self,
         OpenViewerRequest {
-            stream,
+            project_id: stream,
             node_id,
             port,
             viewer_process_id,
@@ -190,7 +190,7 @@ impl ControlOperationDispatcher {
         }
         Ok(OpenViewerToolResult {
             viewer,
-            stream: hand_off.stream,
+            project_id: hand_off.stream,
             node_id: hand_off.node_id,
             node_name: hand_off.node_name,
             port: hand_off.port,
@@ -228,33 +228,39 @@ impl ControlOperationDispatcher {
         Ok(CloseViewerToolResult { viewer })
     }
 
-    pub(crate) async fn set_stream_clock_scale(
+    pub(crate) async fn set_project_clock_scale(
         &self,
-        SetStreamClockScaleRequest { stream, scale }: SetStreamClockScaleRequest,
-    ) -> Result<SetStreamClockScaleToolResult, ControlOperationRefusal> {
+        SetProjectClockScaleRequest {
+            project_id: stream,
+            scale,
+        }: SetProjectClockScaleRequest,
+    ) -> Result<SetProjectClockScaleToolResult, ControlOperationRefusal> {
         let stream_for_the_result = stream.clone();
         let rescaled = self
             .a_stream_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
-                operations_on_the_loaded_streams.set_stream_clock_scale(&stream, scale)
+                operations_on_the_loaded_streams.set_project_clock_scale(&stream, scale)
             })
             .await?;
-        Ok(SetStreamClockScaleToolResult {
-            stream: stream_for_the_result,
+        Ok(SetProjectClockScaleToolResult {
+            project_id: stream_for_the_result,
             scale: rescaled.scale,
         })
     }
 
-    pub(crate) async fn set_stream_time_held(
+    pub(crate) async fn set_project_time_held(
         &self,
-        SetStreamTimeHeldRequest { stream, held }: SetStreamTimeHeldRequest,
-    ) -> Result<SetStreamTimeHeldToolResult, ControlOperationRefusal> {
+        SetProjectTimeHeldRequest {
+            project_id: stream,
+            held,
+        }: SetProjectTimeHeldRequest,
+    ) -> Result<SetProjectTimeHeldToolResult, ControlOperationRefusal> {
         let stream_for_the_result = stream.clone();
         self.a_stream_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
-            operations_on_the_loaded_streams.set_stream_time_held(&stream, held)
+            operations_on_the_loaded_streams.set_project_time_held(&stream, held)
         })
         .await?;
-        Ok(SetStreamTimeHeldToolResult {
-            stream: stream_for_the_result,
+        Ok(SetProjectTimeHeldToolResult {
+            project_id: stream_for_the_result,
             time_held: held,
         })
     }

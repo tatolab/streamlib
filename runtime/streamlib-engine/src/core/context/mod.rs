@@ -86,7 +86,7 @@ pub use capture_and_playback_devices::video_device_backend::{
 };
 pub(crate) use clocks::stream_clock::stream_time_now_ns_on;
 pub use clocks::stream_clock::{
-    DEFAULT_SCALED_STREAM_CLOCK_STEP_NS, StreamClock, StreamClockReading, StreamClockSpec,
+    DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectClock, ProjectClockReading, ProjectClockSpec,
     machine_time_ns_a_published_clock_reaches, pace_time_ns_on_a_published_clock,
     refuse_a_stream_clock_this_runtime_cannot_run, stream_clock_reading_of_a_published_clock,
     stream_time_ns_on_a_published_clock,

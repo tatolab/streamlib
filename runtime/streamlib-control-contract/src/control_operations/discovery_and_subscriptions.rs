@@ -3,7 +3,7 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DescribeRuntimeToolResult, GraphToolResult, ListAudioCaptureDevicesToolResult,
-    ListStreamsToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult,
+    ListOpenProjectsToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult,
     ProjectTransactionsResourceContents,
 };
 
@@ -16,15 +16,15 @@ use crate::control_operation::{
 };
 use crate::control_operation_requests::{
     DescribeRuntimeRequest, DiscoverRequest, GraphRequest, ListAudioCaptureDevicesRequest,
-    ListStreamsRequest, ListVideoCaptureDevicesRequest, LogsRequest,
-    OneProjectByItsDirectoryRequest, SubscribeInputValueChangesRequest,
+    ListOpenProjectsRequest, ListVideoCaptureDevicesRequest, LogsRequest,
+    OneProjectByItsDirectoryRequest, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeProjectActionChangesRequest,
     SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
-    SubscribeStreamActionChangesRequest, SubscribeStreamGraphChangesRequest,
 };
 use crate::control_operation_results::{
-    DiscoverResult, SubscribeInputValueChangesResult, SubscribeProjectChangesResult,
-    SubscribeProjectLogRecordsResult, SubscribeStreamActionChangesResult,
-    SubscribeStreamGraphChangesResult,
+    DiscoverResult, SubscribeGraphChangesResult, SubscribeInputValueChangesResult,
+    SubscribeProjectActionChangesResult, SubscribeProjectChangesResult,
+    SubscribeProjectLogRecordsResult,
 };
 
 /// `discover`: the contract a runtime serves, which a client checks before any other call.
@@ -102,18 +102,18 @@ impl ControlOperation for ReadProjectChanges {
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
 }
 
-/// `subscribe_stream_graph_changes`: the connection is sent each change in some loaded streams'
+/// `subscribe_graph_changes`: the connection is sent each change in some loaded streams'
 /// live graphs.
-pub struct SubscribeStreamGraphChanges;
+pub struct SubscribeGraphChanges;
 
-impl ControlOperation for SubscribeStreamGraphChanges {
-    type Request = SubscribeStreamGraphChangesRequest;
-    type Result = SubscribeStreamGraphChangesResult;
-    const METHOD_NAME: &'static str = "subscribe_stream_graph_changes";
+impl ControlOperation for SubscribeGraphChanges {
+    type Request = SubscribeGraphChangesRequest;
+    type Result = SubscribeGraphChangesResult;
+    const METHOD_NAME: &'static str = "subscribe_graph_changes";
     const NEEDS_A_CONNECTION_THAT_STAYS_OPEN: bool = true;
-    const ONE_LINE_DOC: &'static str = "Send this connection a `stream_graph_changed` notification for each change in the named loaded streams' live graphs.";
-    const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to the live graphs of `streams`, by stream id, each loaded: from then on, each edit of one's graph is sent as a `stream_graph_changed` notification with `change` `edited`, each change of a node's state with `node_state_changed`, its `node` by graph `id` and its `node_state`, and each start of the stream, refusal of its start, or end of it with `started_or_ended`, until the connection closes. A connection that falls behind, and a stream loaded again or unloaded, is sent `missed`, and the client reads the stream's `graph` again; the subscription follows the stream id across a reload. Served only on a connection that stays open; refused for an empty `streams` or a stream not loaded. Answers every stream the connection is subscribed to.";
-    const SINCE_CONTRACT_VERSION: u32 = 2;
+    const ONE_LINE_DOC: &'static str = "Send this connection a `graph_changed` notification for each change in the named loaded streams' live graphs.";
+    const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to the live graphs of `streams`, by stream id, each loaded: from then on, each edit of one's graph is sent as a `graph_changed` notification with `change` `edited`, each change of a node's state with `node_state_changed`, its `node` by graph `id` and its `node_state`, and each start of the stream, refusal of its start, or end of it with `started_or_ended`, until the connection closes. A connection that falls behind, and a stream loaded again or unloaded, is sent `missed`, and the client reads the stream's `graph` again; the subscription follows the stream id across a reload. Served only on a connection that stays open; refused for an empty `streams` or a stream not loaded. Answers every stream the connection is subscribed to.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
     const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE_BUT_THE_AGENT_SURFACE;
@@ -132,7 +132,7 @@ impl ControlOperation for SubscribeInputValueChanges {
     const METHOD_NAME: &'static str = "subscribe_input_value_changes";
     const NEEDS_A_CONNECTION_THAT_STAYS_OPEN: bool = true;
     const ONE_LINE_DOC: &'static str = "Send this connection an `input_value_changed` notification for each change of the value an input of the named loaded streams reads.";
-    const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to the input values of `streams`, by stream id, each loaded: from then on, each change of the value an input reads while unlinked, set live or saved, is sent as an `input_value_changed` notification naming its `node` and `input`, with the `value` and `value_comes_from` `graph` renders for that input, until the connection closes; the caller of a set is sent it too. A bundle input's change is sent for each member it changes, naming the `member`, with the `value` and `value_comes_from` of that member's row of `member_values`. Changes are sent at most once each 33 ms for one input, or one member of a bundle input, the newest kept, and the last value is always sent. A connection that follows a stream's graph and has not subscribed here is sent `stream_graph_changed` `edited` for a value change instead, at most once each 500 ms for each stream; one that subscribed is sent no `edited` for a value set live, and `stream_graph_changed` `missed` when it may have missed changes, so it reads `graph` again. Served only on a connection that stays open; refused for an empty `streams` or a stream not loaded. Answers every stream the connection is subscribed to.";
+    const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to the input values of `streams`, by stream id, each loaded: from then on, each change of the value an input reads while unlinked, set live or saved, is sent as an `input_value_changed` notification naming its `node` and `input`, with the `value` and `value_comes_from` `graph` renders for that input, until the connection closes; the caller of a set is sent it too. A bundle input's change is sent for each member it changes, naming the `member`, with the `value` and `value_comes_from` of that member's row of `member_values`. Changes are sent at most once each 33 ms for one input, or one member of a bundle input, the newest kept, and the last value is always sent. A connection that follows a stream's graph and has not subscribed here is sent `graph_changed` `edited` for a value change instead, at most once each 500 ms for each stream; one that subscribed is sent no `edited` for a value set live, and `graph_changed` `missed` when it may have missed changes, so it reads `graph` again. Served only on a connection that stays open; refused for an empty `streams` or a stream not loaded. Answers every stream the connection is subscribed to.";
     const SINCE_CONTRACT_VERSION: u32 = 3;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
@@ -142,17 +142,17 @@ impl ControlOperation for SubscribeInputValueChanges {
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
 }
 
-/// `subscribe_stream_action_changes`: the connection is sent each change of a stream action.
-pub struct SubscribeStreamActionChanges;
+/// `subscribe_project_action_changes`: the connection is sent each change of a stream action.
+pub struct SubscribeProjectActionChanges;
 
-impl ControlOperation for SubscribeStreamActionChanges {
-    type Request = SubscribeStreamActionChangesRequest;
-    type Result = SubscribeStreamActionChangesResult;
-    const METHOD_NAME: &'static str = "subscribe_stream_action_changes";
+impl ControlOperation for SubscribeProjectActionChanges {
+    type Request = SubscribeProjectActionChangesRequest;
+    type Result = SubscribeProjectActionChangesResult;
+    const METHOD_NAME: &'static str = "subscribe_project_action_changes";
     const NEEDS_A_CONNECTION_THAT_STAYS_OPEN: bool = true;
-    const ONE_LINE_DOC: &'static str = "Send this connection a `stream_action_changed` notification each time a stream action changes.";
-    const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to every stream action: from then on, each time one is queued, moves on or ends, its id is sent as a `stream_action_changed` notification with `change` `changed`, and `describe_stream_action` describes it, until the connection closes. A connection that falls behind is sent `missed`, and the client describes each action it follows again. Served only on a connection that stays open. Answers `actions_under_way`, the id of each action queued or running as the subscription began.";
-    const SINCE_CONTRACT_VERSION: u32 = 2;
+    const ONE_LINE_DOC: &'static str = "Send this connection a `project_action_changed` notification each time a stream action changes.";
+    const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to every stream action: from then on, each time one is queued, moves on or ends, its id is sent as a `project_action_changed` notification with `change` `changed`, and `describe_project_action` describes it, until the connection closes. A connection that falls behind is sent `missed`, and the client describes each action it follows again. Served only on a connection that stays open. Answers `actions_under_way`, the id of each action queued or running as the subscription began.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Stream;
     const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE_BUT_THE_AGENT_SURFACE;
@@ -223,17 +223,17 @@ impl ControlOperation for ListVideoCaptureDevices {
         Some(worked_examples::LIST_VIDEO_CAPTURE_DEVICES);
 }
 
-/// `list_streams`: every stream the runtime holds, with its state.
-pub struct ListStreams;
+/// `list_open_projects`: every stream the runtime holds, with its state.
+pub struct ListOpenProjects;
 
-impl ControlOperation for ListStreams {
-    type Request = ListStreamsRequest;
-    type Result = ListStreamsToolResult;
-    const METHOD_NAME: &'static str = "list_streams";
+impl ControlOperation for ListOpenProjects {
+    type Request = ListOpenProjectsRequest;
+    type Result = ListOpenProjectsToolResult;
+    const METHOD_NAME: &'static str = "list_open_projects";
     const ONE_LINE_DOC: &'static str =
         "List every stream the runtime holds, by stream id, with its location and state.";
     const AGENT_USAGE_NOTE: &'static str = "List every stream the runtime holds: its stream id as `stream`, its `display_name`, its `location` — its project directory, its project's UUID as `project` and its stream asset's UUID as `stream_asset`, `null` for a record an earlier runtime wrote — and its state: `running` (its project open and the stream running, or recorded open and run again at the runtime's next start), `closed` (its project closed by `close_project`, not loaded, until `open_project`), `preparing` (an action that loads it — an `open_project` or `reload_project` — is queued or under way on it, named by `action`, on its `step`: `reading_the_graph_documents`, `making_the_venv` or `starting`, `null` while it waits), `closing` (a `close_project`, `remove_project` or `delete_project` of its project is queued or under way on it, named by `action`, on the step `unloading`, `null` while it waits), or `failed` (its code, its venv or its load failed, and held from its document when that reads, its graph there to read and edit and nothing running, until a `reload_project` retries it; its start was refused, and held loaded with its graph to read and edit while the runtime starts it again by itself, after doubling waits and on each edit, at its next start too, until a start lands or a `close_project` ends the tries; implicated in the runtime's last two crashes in a row, and held at a start from its document with none of its node code read until a `reload_project` of its project tries it; or recorded by an earlier runtime, never loaded, with `failed_because` saying to run it again and `remove_project` forgetting it), with the node count of its loaded graph (`null` when it is not loaded), `failed_because`, why a failed stream failed (`null` otherwise), and `capture_devices_whose_access_was_never_asked_for`, each of `camera` and `microphone` that a node of the loaded stream refused because nobody has asked the user for its access, as when the runtime re-loaded the stream on its own at its start (empty otherwise): a `close_project` then `open_project` of its project asks. Its `condition` answers its load and health apart, whatever `state` says: `load` (`not_loaded`, `loading`, `loaded` — its graph held to read and edit, running unless it failed — or `unloading`), `health` (`healthy`, `degraded` while a node of it fails, raises or is not ready, or `failed` until a recovery is made), and `diagnostics`, each problem behind its health: its `kind`, its `place` (`{\"on\": \"stream\"}`, a node by `node_id` and `node_name`, or a link by `from_node`, `from_port`, `to_node` and `to_port`), the runtime's `words` and the `recovery` that applies: `retry_the_load` (a `reload_project` of its project), `fix_the_code`, `fix_the_dependencies`, `fix_the_link`, `remove_the_stream` (a `remove_project` of the project directory its record names), `wait_for_the_node`, `change_an_input_the_build_read` (set or wire a new value on an input a failed build of a node's computed value read), `change_an_input` (set or wire a new value on an input of the failed node, change a link of it or fix its code, and the runtime makes that node anew in place while the rest of the stream runs), `wait_while_the_runtime_retries` (nothing: the runtime tries again by itself, waiting twice as long after each failure, making the failed node anew in place or building again the computed value of it a device refused), `close_and_open_the_project` (a `close_project` then `open_project` of its project, which asks for a capture device's access) or `wait_for_the_start` (nothing: the runtime starts the stream again by itself, and an edit that removes what the words name starts it at once). A kind or value this client does not know reads as the set's fallback: `other` for a kind, `not_loaded`, `failed` and `retry_the_load` for the rest.";
-    const SINCE_CONTRACT_VERSION: u32 = 1;
+    const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Stream;
     const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
@@ -251,7 +251,7 @@ impl ControlOperation for Graph {
     type Result = GraphToolResult;
     const METHOD_NAME: &'static str = "graph";
     const ONE_LINE_DOC: &'static str = "Export a loaded stream's graph, or every loaded stream's, with each node's and link's state.";
-    const AGENT_USAGE_NOTE: &'static str = "Export a loaded stream's current graph as JSON: the stream it was loaded as, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<stream id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each stream graph carries its `condition`, as `list_streams` answers it. Without `stream`, `{machine, streams}` holds every loaded stream's graph.";
+    const AGENT_USAGE_NOTE: &'static str = "Export a loaded stream's current graph as JSON: the stream it was loaded as, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<stream id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each stream graph carries its `condition`, as `list_open_projects` answers it. Without `stream`, `{machine, streams}` holds every loaded stream's graph.";
     const SINCE_CONTRACT_VERSION: u32 = 1;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;

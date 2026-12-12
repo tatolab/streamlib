@@ -142,11 +142,11 @@ impl Runner {
                 .runtime_id
                 .as_str(),
         );
-        let action = StreamAction {
+        let action = ProjectLifecycleAction {
             action_id: action_id.clone(),
             project_directory: project_directory.clone(),
-            kind: StreamActionKind::MakeTheVenvCurrent,
-            state: StreamActionState::Queued,
+            kind: ProjectLifecycleActionKind::MakeTheVenvCurrent,
+            state: ProjectLifecycleActionState::Queued,
             step: None,
             venv_sync: None,
             streams: Vec::new(),
@@ -172,7 +172,7 @@ impl Runner {
         project_directory: &Path,
     ) {
         let progress = self.progress_of_the_stream_action(action_id);
-        progress.is_on(StreamActionStep::MakingTheVenv);
+        progress.is_on(ProjectLifecycleActionStep::MakingTheVenv);
         let made = self.make_the_projects_venv(
             project_directory,
             None,

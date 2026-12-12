@@ -16,7 +16,7 @@ use crate::core::compiler::compiler_ops::function_node_island::{
 };
 use crate::core::compiler::compiler_ops::unlinked_input_values_delivery::deliver_the_unlinked_input_values_of_each_node;
 use crate::core::context::{
-    GpuContext, RuntimeContext, StreamClock, StreamClockReading, StreamClockSpec,
+    GpuContext, RuntimeContext, ProjectClock, ProjectClockReading, ProjectClockSpec,
     platform_audio_clock_for_one_stream,
 };
 use crate::core::error::PrivacyGatedCaptureDevice;
@@ -33,7 +33,7 @@ use crate::core::runtime::streams_loaded_in_this_runtime::live_graph_reconciled_
     the_live_nodes_as_given_of,
 };
 use crate::core::runtime::runtime::EngineResourcesSharedByEveryStream;
-use crate::core::runtime::streams_loaded_in_this_runtime::machine_state_directory::StreamFailureKind;
+use crate::core::runtime::streams_loaded_in_this_runtime::machine_state_directory::ProjectFailureKind;
 use crate::core::runtime::streams_loaded_in_this_runtime::stream_condition::StreamStartRefusal;
 use crate::core::runtime::streams_loaded_in_this_runtime::stream_step_coordinator::StreamStepCoordinatorOfOneStream;
 use crate::core::runtime::{RuntimeOperations, RuntimeStatus};
@@ -46,9 +46,9 @@ impl LoadedStreamInThisRuntime {
     fn this_streams_clock_starting_now(
         &self,
         engine: &EngineResourcesSharedByEveryStream,
-        stream_clock_spec: StreamClockSpec,
-    ) -> Result<StreamClock> {
-        let stream_clock = StreamClock::starting_now(stream_clock_spec);
+        stream_clock_spec: ProjectClockSpec,
+    ) -> Result<ProjectClock> {
+        let stream_clock = ProjectClock::starting_now(stream_clock_spec);
         let board_service_name = format!(
             "streamlib/{}/stream-clock/{}",
             self.stream_id(),
@@ -75,7 +75,7 @@ impl LoadedStreamInThisRuntime {
     /// stepped, or `scale` is one this runtime does not run; and a scale above
     /// 1, which runs the clock in steps, naming a node that runs its own
     /// callbacks when the stream holds one.
-    pub fn set_stream_clock_scale(&self, scale: f64) -> Result<StreamClockReading> {
+    pub fn set_project_clock_scale(&self, scale: f64) -> Result<ProjectClockReading> {
         let Some(this_streams_runtime_context) = self.runtime_context.lock().clone() else {
             return Err(Error::Runtime(format!(
                 "the stream `{}` is not started, so it has no clock running to scale",
@@ -128,12 +128,12 @@ impl LoadedStreamInThisRuntime {
         let _no_graph_edits_open = self
             .hold_the_one_writer_for_a_lifecycle_change(ALifecycleChange::Start)
             .map_err(StreamStartRefusal::as_a(
-                StreamFailureKind::GraphEditsHeldOpen,
+                ProjectFailureKind::GraphEditsHeldOpen,
             ))?;
         let _one_start_or_stop_at_a_time = self.one_start_or_stop_at_a_time.lock();
         if self.this_streams_shutdown_escalation().is_requested() {
             return Err(StreamStartRefusal {
-                kind: StreamFailureKind::StreamShuttingDown,
+                kind: ProjectFailureKind::StreamShuttingDown,
                 refusal: Error::Runtime(format!(
                     "the stream `{}` was not started: its shutdown has been requested, and a \
                      stream that shut down is loaded again rather than restarted",
@@ -157,7 +157,7 @@ impl LoadedStreamInThisRuntime {
             self.stream_id(),
         )
         .map_err(StreamStartRefusal::as_a(
-            StreamFailureKind::StreamClockNotRunnable,
+            ProjectFailureKind::StreamClockNotRunnable,
         ))?;
         *self.status.lock() = RuntimeStatus::Starting;
         self.is_held_from_its_document
@@ -171,14 +171,14 @@ impl LoadedStreamInThisRuntime {
                 self.this_streams_view_of_the_engines_gpu_context(engine_gpu_context)
             })
             .map_err(|engine_refusal| StreamStartRefusal {
-                kind: StreamFailureKind::GpuContextNotMade,
+                kind: ProjectFailureKind::GpuContextNotMade,
                 refusal: Error::EngineResourceRefusedAtAStreamsStart(engine_refusal.to_string()),
             })?;
 
         let stream_clock = Arc::new(
             self.this_streams_clock_starting_now(engine, stream_clock_spec)
                 .map_err(StreamStartRefusal::as_a(
-                    StreamFailureKind::StreamClockBoardNotMade,
+                    ProjectFailureKind::StreamClockBoardNotMade,
                 ))?,
         );
         let audio_clock = platform_audio_clock_for_one_stream();
@@ -219,7 +219,7 @@ impl LoadedStreamInThisRuntime {
         self.compiler
             .commit(&this_streams_runtime_context)
             .map_err(StreamStartRefusal::as_a(
-                StreamFailureKind::GraphCompileFailed,
+                ProjectFailureKind::GraphCompileFailed,
             ))?;
         self.start_the_hand_over_of_what_wires_into_settings_carry(&this_streams_runtime_context);
 
@@ -235,7 +235,7 @@ impl LoadedStreamInThisRuntime {
                     Arc::clone(&this_streams_runtime_context.stream_clock),
                 )
                 .map_err(StreamStartRefusal::as_a(
-                    StreamFailureKind::StepCoordinatorNotStarted,
+                    ProjectFailureKind::StepCoordinatorNotStarted,
                 ))?,
             );
         }

@@ -237,16 +237,16 @@ async fn each_operation_answers_over_control_what_its_mcp_tool_answers() {
         ("describe_runtime", json!({})),
         ("list_audio_capture_devices", json!({})),
         ("list_video_capture_devices", json!({})),
-        ("list_streams", json!({})),
+        ("list_open_projects", json!({})),
         ("graph", json!({})),
         ("transact", json!({ "operations": [], "mode": "live" })),
         (
             "add_node",
-            json!({ "stream": stream_asset, "type": "nodes.fx:Fx", "mode": "live" }),
+            json!({ "comp": stream_asset, "type": "nodes.fx:Fx", "mode": "live" }),
         ),
         (
             "connect",
-            json!({ "stream": stream_asset, "mode": "live",
+            json!({ "comp": stream_asset, "mode": "live",
                         "source": { "node": "nowhere", "port": "video" },
                         "target": { "node": "nobody", "port": "video" } }),
         ),
@@ -259,30 +259,30 @@ async fn each_operation_answers_over_control_what_its_mcp_tool_answers() {
             json!({ "project_directory": "relative/rig" }),
         ),
         (
-            "describe_stream_action",
+            "describe_project_action",
             json!({ "action": "an action nobody queued" }),
         ),
         (
             "remove_node",
-            json!({ "stream": stream_asset, "node": "nobody", "mode": "live" }),
+            json!({ "comp": stream_asset, "node": "nobody", "mode": "live" }),
         ),
         ("list_samples", json!({})),
         ("logs", json!({ "project_directory": "relative/rig" })),
         (
             "open_viewer",
-            json!({ "stream": "no such stream", "node_id": "nobody", "port": "video" }),
+            json!({ "project_id": "no such stream", "node_id": "nobody", "port": "video" }),
         ),
         (
             "close_viewer",
             json!({ "viewer": "a viewer nobody opened" }),
         ),
         (
-            "set_stream_clock_scale",
-            json!({ "stream": "no such stream", "scale": 0.5 }),
+            "set_project_clock_scale",
+            json!({ "project_id": "no such stream", "scale": 0.5 }),
         ),
         (
             "set_node_input_value",
-            json!({ "stream": "no such stream", "input": "gain", "value": 1, "mode": "live" }),
+            json!({ "comp": "no such stream", "input": "gain", "value": 1, "mode": "live" }),
         ),
         ("undo", json!({ "project_directory": "relative/rig" })),
         (
@@ -411,7 +411,7 @@ async fn a_malformed_call_is_refused_with_the_json_rpc_code_for_it() {
          suggested here"
     );
     let invalid = served
-        .control_call("list_streams", json!({ "unexpected": true }))
+        .control_call("list_open_projects", json!({ "unexpected": true }))
         .await;
     assert_eq!(invalid["error"]["code"], -32602, "{invalid}");
     let refusal = &invalid["error"]["data"];
@@ -430,7 +430,7 @@ async fn a_malformed_call_is_refused_with_the_json_rpc_code_for_it() {
     let (status_line, unanswered) = served
         .control_post_with_headers(
             "",
-            &json!({ "jsonrpc": "2.0", "method": "list_streams" }).to_string(),
+            &json!({ "jsonrpc": "2.0", "method": "list_open_projects" }).to_string(),
         )
         .await;
     assert!(status_line.contains(" 204 "), "{status_line}");
@@ -507,7 +507,7 @@ async fn a_refused_transact_answers_its_code_and_the_operation_it_refused_over_c
                 "mode": "live",
                 "operations": [{
                     "operation": "remove_node",
-                    "stream": crate::control_plane_stub_support::STUB_STREAM_ASSET,
+                    "comp": crate::control_plane_stub_support::STUB_STREAM_ASSET,
                     "node": absent_node,
                 }],
             }),
@@ -543,7 +543,7 @@ async fn a_transact_naming_a_stream_asset_no_stream_runs_answers_stream_not_foun
                 "mode": "live",
                 "operations": [{
                     "operation": "remove_node",
-                    "stream": uuid::Uuid::new_v4(),
+                    "comp": uuid::Uuid::new_v4(),
                     "node": uuid::Uuid::new_v4(),
                 }],
             }),
@@ -552,7 +552,7 @@ async fn a_transact_naming_a_stream_asset_no_stream_runs_answers_stream_not_foun
 
     assert_eq!(refused["error"]["code"], 1, "{refused}");
     let refusal = &refused["error"]["data"];
-    assert_eq!(refusal["refusal_code"], "stream_not_found", "{refusal}");
+    assert_eq!(refusal["refusal_code"], "comp_not_found", "{refusal}");
     assert_eq!(refusal["refused_operation_index"], 0, "{refusal}");
 }
 
@@ -565,7 +565,7 @@ async fn an_engine_error_answers_its_code_over_control() {
         .control_call(
             "set_node_input_value",
             json!({
-                "stream": crate::control_plane_stub_support::STUB_STREAM_ID,
+                "comp": crate::control_plane_stub_support::STUB_STREAM_ID,
                 "input": "speed",
                 "value": 1.0,
                 "mode": "live",
@@ -591,7 +591,7 @@ async fn the_websocket_answers_each_request_by_its_id_and_a_binary_frame_as_not_
         .send(json!({ "jsonrpc": "2.0", "id": "a", "method": "discover", "params": {} }))
         .await;
     stream
-        .send(json!({ "jsonrpc": "2.0", "id": "b", "method": "list_streams" }))
+        .send(json!({ "jsonrpc": "2.0", "id": "b", "method": "list_open_projects" }))
         .await;
     let mut answered_ids = vec![
         stream.next_message().await["id"].clone(),
@@ -826,7 +826,9 @@ async fn the_typescript_client_is_served_and_hears_a_change_another_client_made(
     assert_eq!(
         connected["listed_streams"],
         crate::mcp::tests::first_text_block_json(
-            &served.mcp_tool_result("list_streams", json!({})).await
+            &served
+                .mcp_tool_result("list_open_projects", json!({}))
+                .await
         )
     );
     assert_eq!(

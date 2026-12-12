@@ -102,7 +102,7 @@ async fn an_imported_graph_generator_runs_as_a_fragment_and_a_rerun_keeps_each_n
     let import_the_look = || {
         let operations_on_the_loaded_streams = engine.operations_on_the_loaded_streams();
         let arguments = json!({
-            "stream": stream_asset, "generator": LOOK_GENERATOR, "author": an_agent_named("alice"),
+            "comp": stream_asset, "generator": LOOK_GENERATOR, "author": an_agent_named("alice"),
         });
         async move {
             tool_answer(
@@ -180,7 +180,7 @@ async fn an_imported_graph_generator_runs_as_a_fragment_and_a_rerun_keeps_each_n
     );
 }
 
-/// A stream `create_stream` just made loads holding no node, and `import_graph_generator`
+/// A stream `create_comp` just made loads holding no node, and `import_graph_generator`
 /// fills it as its first content.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_graph_generator_seeds_a_stream_create_stream_just_made() {
@@ -198,7 +198,7 @@ async fn a_graph_generator_seeds_a_stream_create_stream_just_made() {
     };
 
     let created = call(
-        "create_stream",
+        "create_comp",
         json!({
             "project_directory": project.path(),
             "path": "streams/looks.graph.json",
@@ -222,7 +222,7 @@ async fn a_graph_generator_seeds_a_stream_create_stream_just_made() {
     project.next_look_run_places(a_source_into_a_sink_fragment(false));
     let placed = call(
         "import_graph_generator",
-        json!({ "stream": created["asset"]["asset"], "generator": LOOK_GENERATOR }),
+        json!({ "comp": created["asset"]["asset"], "generator": LOOK_GENERATOR }),
     )
     .await
     .expect("the generator seeds the new stream");
@@ -259,7 +259,7 @@ async fn an_import_under_the_name_of_a_node_that_is_no_fragment_is_refused() {
         &tool_call_result(
             engine.operations_on_the_loaded_streams(),
             "import_graph_generator",
-            json!({ "stream": stream_asset, "generator": LOOK_GENERATOR, "name": "source" }),
+            json!({ "comp": stream_asset, "generator": LOOK_GENERATOR, "name": "source" }),
         )
         .await,
     )
@@ -287,7 +287,7 @@ async fn refresh_fragments_reruns_the_fragments_a_changed_module_defines() {
         &tool_call_result(
             engine.operations_on_the_loaded_streams(),
             "import_graph_generator",
-            json!({ "stream": stream_asset, "generator": LOOK_GENERATOR }),
+            json!({ "comp": stream_asset, "generator": LOOK_GENERATOR }),
         )
         .await,
     )
@@ -356,7 +356,7 @@ async fn a_link_connected_to_a_fragments_port_feeds_the_nodes_its_input_feeds() 
         &tool_call_result(
             engine.operations_on_the_loaded_streams(),
             "import_graph_generator",
-            json!({ "stream": stream_asset, "generator": LOOK_GENERATOR }),
+            json!({ "comp": stream_asset, "generator": LOOK_GENERATOR }),
         )
         .await,
     )
@@ -368,7 +368,7 @@ async fn a_link_connected_to_a_fragments_port_feeds_the_nodes_its_input_feeds() 
             engine.operations_on_the_loaded_streams(),
             "connect",
             json!({
-                "stream": stream_asset,
+                "comp": stream_asset,
                 "source": { "node": SOURCE_NODE_UUID, "port": "video" },
                 "target": { "node": look, "port": "video" },
             }),
@@ -463,7 +463,7 @@ async fn a_generators_setting_is_an_input_of_its_node_and_setting_it_runs_the_ge
     engine
         .the_answer_or_the_refusal_of(
             "import_graph_generator",
-            json!({ "stream": stream_asset, "generator": LOOK_GENERATOR,
+            json!({ "comp": stream_asset, "generator": LOOK_GENERATOR,
                     "author": an_agent_named("alice") }),
         )
         .await
@@ -485,7 +485,7 @@ async fn a_generators_setting_is_an_input_of_its_node_and_setting_it_runs_the_ge
     let set = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": the_node_named(&first_document, "look")["id"],
+            json!({ "comp": stream_asset, "node": the_node_named(&first_document, "look")["id"],
                     "input": "passes", "value": 5, "author": an_agent_named("alice") }),
         )
         .await
@@ -549,7 +549,7 @@ async fn a_reimport_and_a_refresh_each_keep_the_settings_a_fragment_node_holds()
     let import = || {
         engine.the_answer_or_the_refusal_of(
             "import_graph_generator",
-            json!({ "stream": stream_asset, "generator": LOOK_GENERATOR,
+            json!({ "comp": stream_asset, "generator": LOOK_GENERATOR,
                     "author": an_agent_named("alice") }),
         )
     };
@@ -560,7 +560,7 @@ async fn a_reimport_and_a_refresh_each_keep_the_settings_a_fragment_node_holds()
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": look["id"], "input": "passes", "value": 5,
+            json!({ "comp": stream_asset, "node": look["id"], "input": "passes", "value": 5,
                     "author": an_agent_named("alice") }),
         )
         .await

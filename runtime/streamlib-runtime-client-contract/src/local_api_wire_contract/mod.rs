@@ -45,10 +45,9 @@ pub use graph_answer_node_component_wire_types::{
 pub use graph_answer_wire_types::{
     BundleMemberValueReadOnTheWire, CompThatDoesNotRead, ConfigNodeReferenceEdgeOnTheWire,
     FunctionNodeLanguageOnTheWire, GraphFragmentOnTheWire, GraphNodeKindOnTheWire,
-    GraphNodeOnTheWire, GraphNodePortOnTheWire, GraphNodePortsOnTheWire, GraphToolResult,
-    InputValueComesFromOnTheWire, InputValueReadOnTheWire, LabeledNodeGroup,
+    GraphNodeOnTheWire, GraphNodePortOnTheWire, GraphNodePortsOnTheWire, GraphOnTheWire,
+    GraphToolResult, InputValueComesFromOnTheWire, InputValueReadOnTheWire, LabeledNodeGroup,
     MachineWideGraphOnTheWire, PinGroupSlotOnTheWire, PortKindOnTheWire, PortStreamFactsOnTheWire,
-    StreamGraphOnTheWire,
 };
 pub use graph_wire_types::{
     GraphLinkEndOnTheWire, GraphTransactionAddedGroup, GraphTransactionAddedNode,
@@ -110,23 +109,23 @@ pub use runtime_health_wire_types::{
     MACHINE_RUNTIME_LOCK_HOLDER_ROUTE_PATH, MachineRuntimeLockHolderPidAnswer,
     TatoStudioCameraStateOnTheWire,
 };
-pub use stream_clock_spec::{DEFAULT_SCALED_STREAM_CLOCK_STEP_NS, StreamClockSpec};
+pub use stream_clock_spec::{DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectClockSpec};
 pub use stream_condition_wire_types::{
     DiagnosticKindOnTheWire, DiagnosticOnTheWire, DiagnosticPlaceOnTheWire,
-    DiagnosticRecoveryOnTheWire, NodeHealthOnTheWire, StreamConditionOnTheWire,
-    StreamHealthOnTheWire, StreamLoadOnTheWire,
+    DiagnosticRecoveryOnTheWire, NodeHealthOnTheWire, ProjectConditionOnTheWire,
+    ProjectHealthOnTheWire, ProjectLoadOnTheWire,
 };
 pub use stream_wire_types::{
-    CancelStreamActionToolResult, CaptureDeviceOnTheWire, CloseViewerToolResult,
-    DescribeStreamActionToolResult, DescribeStreamActionToolResultStream,
-    DisplayViewAViewerAsksFor, DisplayViewOfAViewer, ListStreamsToolResult,
-    ListStreamsToolResultStream, ListedStreamState, OpenViewerToolResult, OutputPortViewerReads,
-    ProjectStreamActionQueuedToolResult, ProjectVenvSyncOnTheWire,
+    CancelProjectActionToolResult, CaptureDeviceOnTheWire, CloseViewerToolResult,
+    DescribeProjectActionToolResult, DescribeProjectActionToolResultProject,
+    DisplayViewAViewerAsksFor, DisplayViewOfAViewer, ListOpenProjectsToolResult,
+    ListOpenProjectsToolResultProject, ListedProjectState, OpenViewerToolResult,
+    OutputPortViewerReads, ProjectActionKindOnTheWire, ProjectActionQueuedToolResult,
+    ProjectActionStateOnTheWire, ProjectActionStepOnTheWire,
+    ProjectActionsUnderWayResourceContents, ProjectLocationOnTheWire, ProjectVenvSyncOnTheWire,
     ProjectVenvSyncPackageKindOnTheWire, ProjectVenvSyncPackageOnTheWire,
     ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire,
-    SetStreamClockScaleToolResult, SetStreamTimeHeldToolResult, StreamActionKindOnTheWire,
-    StreamActionStateOnTheWire, StreamActionStepOnTheWire, StreamActionsUnderWayResourceContents,
-    StreamLocationOnTheWire,
+    SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
 };
 pub use video_capture_device_wire_types::{
     ListVideoCaptureDevicesToolResult, VideoCaptureDeviceOnTheWire,

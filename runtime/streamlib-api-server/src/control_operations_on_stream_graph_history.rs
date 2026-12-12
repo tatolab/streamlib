@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use streamlib_control_contract::{GraphEditMode, RefreshFragmentsRequest, UndoOrRedoRequest};
 use streamlib_project_repository::{
-    GraphEditStream, ProjectRepository, ProjectRepositoryRefusal, ProjectTransactionAuthor,
+    GraphEditComp, ProjectRepository, ProjectRepositoryRefusal, ProjectTransactionAuthor,
     ProjectTransactionReversal,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -81,7 +81,7 @@ impl ControlOperationDispatcher {
             "refresh_fragments",
             refreshes
                 .into_iter()
-                .map(|refresh| refresh.map_stream(GraphEditStream::StreamAsset))
+                .map(|refresh| refresh.map_comp(GraphEditComp::CompAsset))
                 .collect(),
             mode,
             author,

@@ -263,7 +263,7 @@ fn a_stream_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
         .apply_asset_changes(
             &a_person(),
             None,
-            vec![ProjectAssetAction::CreateStream {
+            vec![ProjectAssetAction::CreateComp {
                 path: "streams/preview.graph.json".to_owned(),
                 display_name: "Preview".to_owned(),
             }],
@@ -274,8 +274,8 @@ fn a_stream_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
         .operations[0]
     {
         ProjectOperation::StreamDocument(
-            streamlib_project_repository::ProjectStreamDocumentOperation::CreateStreamDocument {
-                stream,
+            streamlib_project_repository::ProjectCompDocumentOperation::CreateCompDocument {
+                comp: stream,
                 ..
             },
         ) => *stream,

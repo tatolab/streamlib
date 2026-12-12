@@ -260,7 +260,7 @@ impl ProjectRepository {
                     asset_file_waiting_for_its_import: Some((asset, waiting)),
                 }))
             }
-            ProjectAssetAction::CreateStream { path, display_name } => {
+            ProjectAssetAction::CreateComp { path, display_name } => {
                 let display_name = refuse_a_display_name_that_shows_nothing(display_name)?;
                 let path = ProjectRelativeAssetPath::parse(&path)?;
                 let stream = Uuid::new_v4();
@@ -276,8 +276,8 @@ impl ProjectRepository {
                 document.set_display_name(Some(&display_name));
                 Ok(Some(StagedAssetChange {
                     operation: ProjectOperation::StreamDocument(
-                        ProjectStreamDocumentOperation::CreateStreamDocument {
-                            stream,
+                        ProjectCompDocumentOperation::CreateCompDocument {
+                            comp: stream,
                             path,
                             document: document.to_value(),
                         },
@@ -285,7 +285,7 @@ impl ProjectRepository {
                     asset_file_waiting_for_its_import: None,
                 }))
             }
-            ProjectAssetAction::DeleteStream { stream_asset } => {
+            ProjectAssetAction::DeleteComp { stream_asset } => {
                 let current = staged_assets
                     .get(&stream_asset)
                     .filter(|asset| asset.kind == ProjectAssetKind::Stream)
@@ -293,7 +293,7 @@ impl ProjectRepository {
                 self.refuse_a_path_through_a_symbolic_link(&current.path)?;
                 self.deletion_of_the_stream_document(staged_assets, stream_asset)
             }
-            ProjectAssetAction::SetStreamDisplayName {
+            ProjectAssetAction::SetCompDisplayName {
                 stream_asset,
                 display_name,
             } => {
@@ -307,8 +307,8 @@ impl ProjectRepository {
                 }
                 Ok(Some(StagedAssetChange {
                     operation: ProjectOperation::StreamDocument(
-                        ProjectStreamDocumentOperation::SetStreamDisplayName {
-                            stream: stream_asset,
+                        ProjectCompDocumentOperation::SetCompDisplayName {
+                            comp: stream_asset,
                             path,
                             from,
                             to: Some(display_name),
@@ -329,8 +329,8 @@ impl ProjectRepository {
         let (path, document) = self.read_stream_graph_document(staged_assets, stream)?;
         Ok(Some(StagedAssetChange {
             operation: ProjectOperation::StreamDocument(
-                ProjectStreamDocumentOperation::DeleteStreamDocument {
-                    stream,
+                ProjectCompDocumentOperation::DeleteCompDocument {
+                    comp: stream,
                     path,
                     document: serde_json::from_slice(&document.canonical_bytes()?)?,
                 },

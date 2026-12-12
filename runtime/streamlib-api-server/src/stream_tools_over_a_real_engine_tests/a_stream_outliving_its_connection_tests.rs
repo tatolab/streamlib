@@ -166,19 +166,19 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
     ) -> streamlib_runtime_client_contract::local_api_wire_contract::ListSamplesToolResult {
         self.engine.list_samples()
     }
-    fn describe_stream_action(
+    fn describe_project_action(
         &self,
         action_id: &str,
-    ) -> Result<streamlib::sdk::runtime::StreamAction> {
-        self.engine.describe_stream_action(action_id)
+    ) -> Result<streamlib::sdk::runtime::ProjectLifecycleAction> {
+        self.engine.describe_project_action(action_id)
     }
-    fn cancel_stream_action(
+    fn cancel_project_action(
         &self,
         action_id: &str,
-    ) -> Result<streamlib::sdk::runtime::StreamAction> {
-        self.engine.cancel_stream_action(action_id)
+    ) -> Result<streamlib::sdk::runtime::ProjectLifecycleAction> {
+        self.engine.cancel_project_action(action_id)
     }
-    fn stream_actions_under_way(&self) -> Vec<streamlib::sdk::runtime::StreamAction> {
+    fn stream_actions_under_way(&self) -> Vec<streamlib::sdk::runtime::ProjectLifecycleAction> {
         self.engine.stream_actions_under_way()
     }
     fn listen_for_each_stream_action_change(&self) -> tokio::sync::broadcast::Receiver<String> {
@@ -246,8 +246,8 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
             stream_ids,
         )
     }
-    fn list_streams(&self) -> Vec<StreamListing> {
-        OperationsOnTheStreamsLoadedInThisRuntime::list_streams(self.engine.as_ref())
+    fn list_open_projects(&self) -> Vec<OpenProjectListing> {
+        OperationsOnTheStreamsLoadedInThisRuntime::list_open_projects(self.engine.as_ref())
     }
     fn the_project_is_open_once_its_queued_actions_run(
         &self,
@@ -258,19 +258,19 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
             project_directory,
         )
     }
-    fn set_stream_clock_scale(
+    fn set_project_clock_scale(
         &self,
         stream_id: &str,
         scale: f64,
-    ) -> Result<streamlib::sdk::context::StreamClockReading> {
-        OperationsOnTheStreamsLoadedInThisRuntime::set_stream_clock_scale(
+    ) -> Result<streamlib::sdk::context::ProjectClockReading> {
+        OperationsOnTheStreamsLoadedInThisRuntime::set_project_clock_scale(
             self.engine.as_ref(),
             stream_id,
             scale,
         )
     }
-    fn set_stream_time_held(&self, stream_id: &str, held: bool) -> Result<()> {
-        OperationsOnTheStreamsLoadedInThisRuntime::set_stream_time_held(
+    fn set_project_time_held(&self, stream_id: &str, held: bool) -> Result<()> {
+        OperationsOnTheStreamsLoadedInThisRuntime::set_project_time_held(
             self.engine.as_ref(),
             stream_id,
             held,
@@ -367,11 +367,12 @@ async fn a_stream_run_over_an_mcp_stdio_connection_outlives_it_and_lists_running
 
     assert_eq!(engine.ids_of_the_loaded_streams(), ["camera"]);
     let next_session = rmcp_client_over_the_upgraded_stream(&served).await;
-    let listed =
-        tool_answer(&tool_call_over_the_connection(&next_session, "list_streams", json!({})).await)
-            .expect("list_streams answers");
-    assert_eq!(listed["streams"][0]["stream"], "camera", "{listed}");
-    assert_eq!(listed["streams"][0]["state"], "running", "{listed}");
+    let listed = tool_answer(
+        &tool_call_over_the_connection(&next_session, "list_open_projects", json!({})).await,
+    )
+    .expect("list_open_projects answers");
+    assert_eq!(listed["projects"][0]["project_id"], "camera", "{listed}");
+    assert_eq!(listed["projects"][0]["state"], "running", "{listed}");
 }
 
 /// Stopping the local API ends every upgraded connection and unloads no

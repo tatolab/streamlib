@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_project_repository::{
-    ProjectAssetAction, ProjectAssetKind, ProjectOperation, ProjectRepository,
-    ProjectRepositoryRefusal, ProjectStreamDocumentOperation, ProjectTransactionAuthor,
+    ProjectAssetAction, ProjectAssetKind, ProjectCompDocumentOperation, ProjectOperation,
+    ProjectRepository, ProjectRepositoryRefusal, ProjectTransactionAuthor,
     ProjectTransactionAuthorKind,
 };
 use uuid::Uuid;
@@ -54,7 +54,7 @@ impl AProjectOnDisk {
 
     fn created_stream(&mut self, path: &str, display_name: &str) -> Uuid {
         let applied = self
-            .apply(ProjectAssetAction::CreateStream {
+            .apply(ProjectAssetAction::CreateComp {
                 path: path.to_owned(),
                 display_name: display_name.to_owned(),
             })
@@ -62,7 +62,7 @@ impl AProjectOnDisk {
         match &applied.transaction.operations[..] {
             [
                 ProjectOperation::StreamDocument(
-                    ProjectStreamDocumentOperation::CreateStreamDocument { stream, .. },
+                    ProjectCompDocumentOperation::CreateCompDocument { comp: stream, .. },
                 ),
             ] => *stream,
             other => panic!("a create records one created document, not {other:?}"),
@@ -126,7 +126,7 @@ fn a_deleted_stream_leaves_the_project_and_its_undo_restores_it_as_it_was() {
     let stream = project.created_stream("streams/preview.graph.json", "Preview");
 
     project
-        .apply(ProjectAssetAction::DeleteStream {
+        .apply(ProjectAssetAction::DeleteComp {
             stream_asset: stream,
         })
         .unwrap();
@@ -144,7 +144,7 @@ fn a_display_name_is_written_in_the_graph_document_and_its_undo_writes_the_earli
     let stream = project.created_stream("streams/preview.graph.json", "Preview");
 
     project
-        .apply(ProjectAssetAction::SetStreamDisplayName {
+        .apply(ProjectAssetAction::SetCompDisplayName {
             stream_asset: stream,
             display_name: "Front camera".to_owned(),
         })
@@ -165,14 +165,14 @@ fn a_display_name_that_shows_nothing_and_a_stream_the_project_does_not_hold_are_
     let stream = project.created_stream("streams/preview.graph.json", "Preview");
 
     assert!(matches!(
-        project.apply(ProjectAssetAction::SetStreamDisplayName {
+        project.apply(ProjectAssetAction::SetCompDisplayName {
             stream_asset: stream,
             display_name: "   ".to_owned(),
         }),
         Err(ProjectRepositoryRefusal::DisplayNameShowsNothing(_))
     ));
     assert!(matches!(
-        project.apply(ProjectAssetAction::CreateStream {
+        project.apply(ProjectAssetAction::CreateComp {
             path: "streams/empty.graph.json".to_owned(),
             display_name: String::new(),
         }),
@@ -180,7 +180,7 @@ fn a_display_name_that_shows_nothing_and_a_stream_the_project_does_not_hold_are_
     ));
     let unheld = Uuid::new_v4();
     assert!(matches!(
-        project.apply(ProjectAssetAction::DeleteStream {
+        project.apply(ProjectAssetAction::DeleteComp {
             stream_asset: unheld
         }),
         Err(ProjectRepositoryRefusal::NoSuchStream(asset)) if asset == unheld

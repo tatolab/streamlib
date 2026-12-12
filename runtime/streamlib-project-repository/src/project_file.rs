@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
-use streamlib_runtime_client_contract::local_api_wire_contract::StreamClockSpec;
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectClockSpec;
 use uuid::Uuid;
 
 use crate::canonical_project_json::canonical_project_json_bytes;
@@ -48,7 +48,7 @@ pub struct TatolabProjectFile {
     /// The one clock every comp of the project runs on, as a graph document's `clock` names
     /// it; with none, the machine's monotonic clock. A comp's own document names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub clock: Option<StreamClockSpec>,
+    pub clock: Option<ProjectClockSpec>,
 }
 
 /// Another project copied whole into `imports/<folder>/` and referenced there.

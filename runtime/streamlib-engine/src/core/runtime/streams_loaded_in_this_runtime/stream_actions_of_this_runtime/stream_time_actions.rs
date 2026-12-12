@@ -10,7 +10,7 @@ impl Runner {
     /// edit still applies; only the stream time they read and stamp stands still. A stream
     /// whose start was refused takes it at the start that lands. Refused, changing nothing,
     /// for a stream that is not loaded, and for a recorded stream whose record is not written.
-    pub fn set_stream_time_held(&self, stream_id: &str, held: bool) -> Result<()> {
+    pub fn set_project_time_held(&self, stream_id: &str, held: bool) -> Result<()> {
         let loaded = self.loaded_stream_of_the_id(stream_id)?;
         let recorded = loaded.holding() == LoadedStreamHolding::RecordedByTheRuntime;
         loaded.log_route().run_entered(|| {

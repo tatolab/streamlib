@@ -273,7 +273,7 @@ fn a_setup_refusing_a_capture_device_never_asked_for_keeps_the_device() {
         refused_otherwise.capture_device_access_never_asked_for(),
         None
     );
-    let place = DiagnosticPlaceOnTheWire::Stream;
+    let place = DiagnosticPlaceOnTheWire::Project;
     assert_eq!(
         [&waiting_for_the_camera, &refused_otherwise]
             .map(|state| state.the_health_of_the_node(&place).1[0].kind),

@@ -11,7 +11,7 @@ use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crate::core::context::{StreamClock, StreamClockSpec};
+use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
 };
@@ -296,7 +296,7 @@ impl StreamStepCoordinatorOfOneStream {
     pub(crate) fn start(
         stream: Weak<LoadedStreamInThisRuntime>,
         stream_id: &str,
-        stream_clock: Arc<StreamClock>,
+        stream_clock: Arc<ProjectClock>,
     ) -> Result<Self> {
         let (stop_requested, stop_request_arrival) = crossbeam_channel::bounded::<()>(1);
         let thread = std::thread::Builder::new()
@@ -335,7 +335,7 @@ enum OpenStepWatchOutcome {
 
 fn run_the_step_barrier(
     stream: &Weak<LoadedStreamInThisRuntime>,
-    stream_clock: &StreamClock,
+    stream_clock: &ProjectClock,
     stop_request_arrival: &crossbeam_channel::Receiver<()>,
 ) {
     let a_stop_was_requested = || {
@@ -400,7 +400,7 @@ fn run_the_step_barrier(
         }
         tracing::trace!("step {step_index} closed");
 
-        if let StreamClockSpec::Stepped {
+        if let ProjectClockSpec::Stepped {
             stop_after_steps: Some(stop_after_steps),
             ..
         } = stream_clock.spec()
@@ -445,7 +445,7 @@ fn run_the_step_barrier(
 /// row, a node fails, or the step is no longer the one open.
 fn watch_the_open_step_until_it_closes(
     stream: &Weak<LoadedStreamInThisRuntime>,
-    stream_clock: &StreamClock,
+    stream_clock: &ProjectClock,
     step_index: u64,
     baselines: &mut StepLedgerLinkBaselines,
     a_stop_was_requested: &impl Fn() -> bool,

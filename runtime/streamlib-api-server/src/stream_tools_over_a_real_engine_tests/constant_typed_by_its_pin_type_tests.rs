@@ -72,7 +72,7 @@ fn a_project_whose_main_stream_holds_a_constant(
         links.push(json!({ "source": { "node": "greeting", "port": "value" },
                            "target": { "node": "reader", "port": "word" } }));
     }
-    ProjectWithGraphDocuments::holding(json!({ "stream": "main", "nodes": nodes, "links": links }))
+    ProjectWithGraphDocuments::holding(json!({ "comp": "main", "nodes": nodes, "links": links }))
 }
 
 /// The value `greeting` saves and the pin type it chooses, as `stream_id`'s live graph and
@@ -202,7 +202,7 @@ async fn a_float_constant_choosing_an_integer_casts_its_value_and_one_undo_puts_
 
     let retyped = transact_by_alice(
         &engine,
-        json!([{ "operation": "set_node_input_value", "stream": stream,
+        json!([{ "operation": "set_node_input_value", "comp": stream,
                  "node": CONSTANT_NODE_UUID, "input": "pin_type",
                  "value": { "type": "integer" } }]),
     )
@@ -210,7 +210,7 @@ async fn a_float_constant_choosing_an_integer_casts_its_value_and_one_undo_puts_
     .expect("the retype casts the saved value");
     assert_eq!(
         retyped["saved_values_retyped"],
-        json!([{ "stream": stream_id, "node": CONSTANT_NODE_UUID, "value_before": 0.1,
+        json!([{ "project_id": stream_id, "node": CONSTANT_NODE_UUID, "value_before": 0.1,
                  "value": 0, "cast_by": "tatolab.stream:FloatToInteger" }]),
         "{retyped}"
     );
@@ -247,7 +247,7 @@ async fn a_core_nodes_constant_saved_with_its_link_loads_as_the_runtimes_own() {
     register_the_input_value_test_node_once();
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": CONSTANT_NODE_UUID, "name": "greeting",
               "type": "imports/core-nodes/core_nodes.math_nodes:Constant",
@@ -288,7 +288,7 @@ async fn a_constant_inside_a_placed_stream_choosing_an_integer_casts_its_value()
     let collapsed = engine
         .the_answer_or_the_refusal_of(
             "collapse_selection_into_subgraph",
-            json!({ "stream": stream, "nodes": [CONSTANT_NODE_UUID], "name": "sub",
+            json!({ "comp": stream, "nodes": [CONSTANT_NODE_UUID], "name": "sub",
                     "author": an_agent_named("alice") }),
         )
         .await
@@ -310,7 +310,7 @@ async fn a_constant_inside_a_placed_stream_choosing_an_integer_casts_its_value()
 
     let retyped = transact_by_alice(
         &engine,
-        json!([{ "operation": "set_node_input_value", "stream": stream, "level": [subgraph],
+        json!([{ "operation": "set_node_input_value", "comp": stream, "level": [subgraph],
                  "node": drawn, "input": "pin_type", "value": { "type": "integer" } }]),
     )
     .await

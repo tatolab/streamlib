@@ -13,36 +13,36 @@ use streamlib::sdk::runtime::{OperationsOnTheStreamsLoadedInThisRuntime, StreamA
 use streamlib_control_contract::{
     ControlContractVersionMismatch, ControlOperationCall, DescribeRuntimeRequest, DiscoverRequest,
     DiscoverResult, GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest,
-    ListStreamsRequest, ListVideoCaptureDevicesRequest, OneProjectByItsDirectoryRequest,
+    ListOpenProjectsRequest, ListVideoCaptureDevicesRequest, OneProjectByItsDirectoryRequest,
     ProjectTransactionAuthorArgument, ProjectTransactionAuthorKindArgument,
-    SubscribeInputValueChangesRequest, SubscribeInputValueChangesResult,
-    SubscribeProjectChangesRequest, SubscribeProjectChangesResult,
-    SubscribeProjectLogRecordsRequest, SubscribeProjectLogRecordsResult,
-    SubscribeStreamActionChangesRequest, SubscribeStreamActionChangesResult,
-    SubscribeStreamGraphChangesRequest, SubscribeStreamGraphChangesResult,
+    SubscribeGraphChangesRequest, SubscribeGraphChangesResult, SubscribeInputValueChangesRequest,
+    SubscribeInputValueChangesResult, SubscribeProjectActionChangesRequest,
+    SubscribeProjectActionChangesResult, SubscribeProjectChangesRequest,
+    SubscribeProjectChangesResult, SubscribeProjectLogRecordsRequest,
+    SubscribeProjectLogRecordsResult,
 };
 use streamlib_project_repository::{
-    GraphEditStream, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
+    GraphEditComp, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
     ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
     StreamGraphAction,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AssetTransactionToolResult, CancelStreamActionToolResult, CloseViewerToolResult,
+    AssetTransactionToolResult, CancelProjectActionToolResult, CloseViewerToolResult,
     ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, CreateNodeFileToolResult,
     CreateNodeUiElementToolResult, CreateProjectToolResult, DeleteProjectToolResult,
     DependencyTransactionToolResult, DescribeAssetToolResult, DescribeNodeTypesToolResult,
-    DescribeRuntimeToolResult, DescribeStreamActionToolResult, DuplicateProjectToolResult,
+    DescribeProjectActionToolResult, DescribeRuntimeToolResult, DuplicateProjectToolResult,
     GraphTransactionToolResult, ImportProjectToolResult, LinkCandidatesCheckResult,
     LinkCheckResult, ListAssetsToolResult, ListAudioCaptureDevicesToolResult,
     ListColorSpacesToolResult, ListDependenciesToolResult, ListNodeTypesToolResult,
-    ListPinTypesToolResult, ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult,
-    ListProjectViewsToolResult, ListSamplesToolResult, ListStreamsToolResult,
+    ListOpenProjectsToolResult, ListPinTypesToolResult, ListProjectFilesToolResult,
+    ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult, ListSamplesToolResult,
     ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
-    ProjectCodeCheckResult, ProjectFileTransactionToolResult, ProjectSettingsTransactionToolResult,
-    ProjectStreamActionQueuedToolResult, ProjectTransactionOnTheWire,
+    ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
+    ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
     ProjectTransactionsResourceContents, ReadAssetPreviewToolResult, ReadProjectFileToolResult,
-    RemoveProjectToolResult, SetNodeTypeGroupToolResult, SetStreamClockScaleToolResult,
-    SetStreamTimeHeldToolResult, UpdateDependencyToolResult,
+    RemoveProjectToolResult, SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult,
+    SetProjectTimeHeldToolResult, UpdateDependencyToolResult,
 };
 
 use crate::asset_media_facts_reads::AssetMediaFactsReadsInThisRuntime;
@@ -100,20 +100,20 @@ pub(crate) enum ControlOperationAnswer {
     SubscribeProjectChanges(SubscribeProjectChangesResult),
     /// `subscribe_project_log_records`'.
     SubscribeProjectLogRecords(SubscribeProjectLogRecordsResult),
-    /// `subscribe_stream_graph_changes`'.
-    SubscribeStreamGraphChanges(SubscribeStreamGraphChangesResult),
+    /// `subscribe_graph_changes`'.
+    SubscribeGraphChanges(SubscribeGraphChangesResult),
     /// `subscribe_input_value_changes`'.
     SubscribeInputValueChanges(SubscribeInputValueChangesResult),
-    /// `subscribe_stream_action_changes`'.
-    SubscribeStreamActionChanges(SubscribeStreamActionChangesResult),
+    /// `subscribe_project_action_changes`'.
+    SubscribeProjectActionChanges(SubscribeProjectActionChangesResult),
     /// `describe_runtime`'s.
     DescribeRuntime(DescribeRuntimeToolResult),
     /// `list_audio_capture_devices`'.
     ListAudioCaptureDevices(ListAudioCaptureDevicesToolResult),
     /// `list_video_capture_devices`'.
     ListVideoCaptureDevices(ListVideoCaptureDevicesToolResult),
-    /// `list_streams`'s.
-    ListStreams(ListStreamsToolResult),
+    /// `list_open_projects`'s.
+    ListOpenProjects(ListOpenProjectsToolResult),
     /// `graph`'s: one stream's graph, or every loaded stream's.
     Graph(Value),
     /// A graph edit's: the transaction it applied.
@@ -123,13 +123,13 @@ pub(crate) enum ControlOperationAnswer {
     /// `check_link_candidates`': what `check_link` would answer for each candidate.
     CheckLinkCandidates(LinkCandidatesCheckResult),
     /// A queued project stream action's: its id and its project.
-    ProjectStreamActionQueued(ProjectStreamActionQueuedToolResult),
+    ProjectStreamActionQueued(ProjectActionQueuedToolResult),
     /// `remove_project`'s.
     RemoveProject(RemoveProjectToolResult),
-    /// `describe_stream_action`'s.
-    DescribeStreamAction(DescribeStreamActionToolResult),
-    /// `cancel_stream_action`'s.
-    CancelStreamAction(CancelStreamActionToolResult),
+    /// `describe_project_action`'s.
+    DescribeProjectAction(DescribeProjectActionToolResult),
+    /// `cancel_project_action`'s.
+    CancelProjectAction(CancelProjectActionToolResult),
     /// A project settings change's: the transaction it applied and how people see the project.
     ProjectSettingsTransaction(ProjectSettingsTransactionToolResult),
     /// `duplicate_project`'s.
@@ -184,10 +184,10 @@ pub(crate) enum ControlOperationAnswer {
     OpenViewer(OpenViewerToolResult),
     /// `close_viewer`'s.
     CloseViewer(CloseViewerToolResult),
-    /// `set_stream_clock_scale`'s.
-    SetStreamClockScale(SetStreamClockScaleToolResult),
-    /// `set_stream_time_held`'s.
-    SetStreamTimeHeld(SetStreamTimeHeldToolResult),
+    /// `set_project_clock_scale`'s.
+    SetProjectClockScale(SetProjectClockScaleToolResult),
+    /// `set_project_time_held`'s.
+    SetProjectTimeHeld(SetProjectTimeHeldToolResult),
     /// `list_color_spaces`'s.
     ListColorSpaces(ListColorSpacesToolResult),
     /// `create_project`'s.
@@ -418,24 +418,24 @@ impl ControlOperationDispatcher {
                 },
             ) => subscribe_to_project_log_records(project_directories, request_origin)
                 .map(ControlOperationAnswer::SubscribeProjectLogRecords),
-            ControlOperationCall::SubscribeStreamGraphChanges(
-                SubscribeStreamGraphChangesRequest { streams },
-            ) => self
+            ControlOperationCall::SubscribeGraphChanges(SubscribeGraphChangesRequest {
+                projects: streams,
+            }) => self
                 .subscribe_to_stream_graph_changes(streams, request_origin)
                 .await
-                .map(ControlOperationAnswer::SubscribeStreamGraphChanges),
+                .map(ControlOperationAnswer::SubscribeGraphChanges),
             ControlOperationCall::SubscribeInputValueChanges(
-                SubscribeInputValueChangesRequest { streams },
+                SubscribeInputValueChangesRequest { projects: streams },
             ) => self
                 .subscribe_to_input_value_changes(streams, request_origin)
                 .await
                 .map(ControlOperationAnswer::SubscribeInputValueChanges),
-            ControlOperationCall::SubscribeStreamActionChanges(
-                SubscribeStreamActionChangesRequest {},
+            ControlOperationCall::SubscribeProjectActionChanges(
+                SubscribeProjectActionChangesRequest {},
             ) => self
                 .subscribe_to_stream_action_changes(request_origin)
                 .await
-                .map(ControlOperationAnswer::SubscribeStreamActionChanges),
+                .map(ControlOperationAnswer::SubscribeProjectActionChanges),
             ControlOperationCall::DescribeRuntime(DescribeRuntimeRequest {}) => {
                 Ok(ControlOperationAnswer::DescribeRuntime(
                     self.operations_on_the_loaded_streams
@@ -452,11 +452,11 @@ impl ControlOperationDispatcher {
                     .await
                     .map(ControlOperationAnswer::ListVideoCaptureDevices)
             }
-            ControlOperationCall::ListStreams(ListStreamsRequest {}) => self
-                .list_streams()
+            ControlOperationCall::ListOpenProjects(ListOpenProjectsRequest {}) => self
+                .list_open_projects()
                 .await
-                .map(ControlOperationAnswer::ListStreams),
-            ControlOperationCall::Graph(GraphRequest { stream }) => {
+                .map(ControlOperationAnswer::ListOpenProjects),
+            ControlOperationCall::Graph(GraphRequest { comp: stream }) => {
                 self.graph(stream).await.map(ControlOperationAnswer::Graph)
             }
             ControlOperationCall::Transact(request) => {
@@ -529,10 +529,10 @@ impl ControlOperationDispatcher {
             ControlOperationCall::RemoveProject(request) => {
                 self.answer_remove_project(request).await
             }
-            ControlOperationCall::DescribeStreamAction(request) => {
+            ControlOperationCall::DescribeProjectAction(request) => {
                 self.answer_describe_stream_action(request).await
             }
-            ControlOperationCall::CancelStreamAction(request) => {
+            ControlOperationCall::CancelProjectAction(request) => {
                 self.answer_cancel_stream_action(request).await
             }
             ControlOperationCall::RenameProject(request) => self
@@ -601,16 +601,16 @@ impl ControlOperationDispatcher {
                 .replace_asset(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::AssetTransaction),
-            ControlOperationCall::CreateStream(request) => self
-                .create_stream(request, request_origin)
+            ControlOperationCall::CreateComp(request) => self
+                .create_comp(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::AssetTransaction),
-            ControlOperationCall::DeleteStream(request) => self
-                .delete_stream(request, request_origin)
+            ControlOperationCall::DeleteComp(request) => self
+                .delete_comp(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::AssetTransaction),
-            ControlOperationCall::SetStreamDisplayName(request) => self
-                .set_stream_display_name(request, request_origin)
+            ControlOperationCall::SetCompDisplayName(request) => self
+                .set_comp_display_name(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::AssetTransaction),
             ControlOperationCall::AddDependency(request) => self
@@ -629,8 +629,8 @@ impl ControlOperationDispatcher {
                 .remove_dependency(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::DependencyTransaction),
-            ControlOperationCall::UseDependencyStream(request) => self
-                .use_dependency_stream(request, request_origin)
+            ControlOperationCall::UseDependencyComp(request) => self
+                .use_dependency_comp(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::GraphTransaction),
             ControlOperationCall::ListProjectFiles(request) => self
@@ -696,14 +696,14 @@ impl ControlOperationDispatcher {
                 .close_viewer(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::CloseViewer),
-            ControlOperationCall::SetStreamClockScale(request) => self
-                .set_stream_clock_scale(request)
+            ControlOperationCall::SetProjectClockScale(request) => self
+                .set_project_clock_scale(request)
                 .await
-                .map(ControlOperationAnswer::SetStreamClockScale),
-            ControlOperationCall::SetStreamTimeHeld(request) => self
-                .set_stream_time_held(request)
+                .map(ControlOperationAnswer::SetProjectClockScale),
+            ControlOperationCall::SetProjectTimeHeld(request) => self
+                .set_project_time_held(request)
                 .await
-                .map(ControlOperationAnswer::SetStreamTimeHeld),
+                .map(ControlOperationAnswer::SetProjectTimeHeld),
             ControlOperationCall::CreateProject(request) => self
                 .create_project(request)
                 .await
@@ -821,7 +821,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn apply_a_graph_transaction(
         &self,
         action_name: &'static str,
-        operations: Vec<StreamGraphAction<GraphEditStream>>,
+        operations: Vec<StreamGraphAction<GraphEditComp>>,
         mode: Option<GraphEditMode>,
         author: Option<ProjectTransactionAuthorArgument>,
         idempotency_key: Option<String>,

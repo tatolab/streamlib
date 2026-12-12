@@ -10,7 +10,7 @@ import pytest
 
 from stream_graph_builder_nodes import FrameInverter
 from tatolab.stream import (
-    DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+    DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
     RealTimeStreamClock,
     ScaledStreamClock,
     SteppedStreamClock,
@@ -67,7 +67,7 @@ def test_a_scaled_clock_compiles_to_the_clock_key_beside_the_stream() -> None:
     assert graph["clock"] == {
         "mode": "scaled",
         "scale": 0.5,
-        "step_ns": DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+        "step_ns": DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
     }
     assert json.loads(json.dumps(graph)) == graph
 

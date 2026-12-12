@@ -84,7 +84,7 @@ async fn the_graph_resource_renders_every_loaded_streams_graph_as_it_stands_at_e
         before,
         json!({
             "machine": STUB_MACHINE_NAME,
-            "streams": [{ "nodes": [], "links": [] }],
+            "projects": [{ "nodes": [], "links": [] }],
         })
     );
 
@@ -94,7 +94,7 @@ async fn the_graph_resource_renders_every_loaded_streams_graph_as_it_stands_at_e
         after,
         json!({
             "machine": STUB_MACHINE_NAME,
-            "streams": [as_a_graph_call_answers_it(two_linked_nodes_graph())],
+            "projects": [as_a_graph_call_answers_it(two_linked_nodes_graph())],
         })
     );
 }

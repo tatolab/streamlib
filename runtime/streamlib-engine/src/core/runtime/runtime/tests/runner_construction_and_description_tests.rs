@@ -385,11 +385,11 @@ fn the_records_no_stream_emitted_land_in_the_runtimes_own_log_and_a_streams_do_n
             .iter()
             .any(|record| record.message == "token-no-stream-emitted"
                 && record.runtime_id == runtime_id
-                && record.stream.is_none()),
+                && record.project_id.is_none()),
         "the runtime's own log lacks the record no stream emitted: {records:#?}"
     );
     for record in &records {
-        assert_eq!(record.stream, None, "{record:?}");
+        assert_eq!(record.project_id, None, "{record:?}");
         assert_ne!(record.message, "token-of-the-stream", "{record:?}");
     }
 }

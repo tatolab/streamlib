@@ -13,7 +13,7 @@ use std::time::Duration;
 use clap::Args;
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ListStreamsToolResult, ListStreamsToolResultStream,
+    ListOpenProjectsToolResult, ListOpenProjectsToolResultProject,
 };
 use streamlib_runtime_client_contract::runtime_log_event::{LogLevel, Source};
 
@@ -129,11 +129,13 @@ pub(crate) fn run_runtime_logs_verb(
     let stream_id = match logs_arguments.requested_stream.as_deref() {
         None => None,
         Some(stream_argument) => {
-            let list_streams_result: ListStreamsToolResult =
-                call_one_stream_action_tool(StreamActionTool::ListStreams, serde_json::Map::new())?;
-            let streams_listed_from_the_project: Vec<ListStreamsToolResultStream> =
+            let list_streams_result: ListOpenProjectsToolResult = call_one_stream_action_tool(
+                StreamActionTool::ListOpenProjects,
+                serde_json::Map::new(),
+            )?;
+            let streams_listed_from_the_project: Vec<ListOpenProjectsToolResultProject> =
                 list_streams_result
-                    .streams
+                    .projects
                     .into_iter()
                     .filter(|listed_stream| {
                         listed_stream
@@ -190,11 +192,11 @@ pub(crate) fn run_runtime_logs_verb(
 /// name only one of them holds — or, naming none of them, the argument itself: the id of a stream
 /// whose records outlive its record. A display name several hold is refused listing each.
 fn stream_id_the_logs_stream_argument_names(
-    listed_streams: &[ListStreamsToolResultStream],
+    listed_streams: &[ListOpenProjectsToolResultProject],
     stream_argument: &str,
 ) -> Result<String, TatolabCommandFailure> {
     let names_a_listed_stream = listed_streams.iter().any(|listed_stream| {
-        listed_stream.stream == stream_argument || listed_stream.display_name == stream_argument
+        listed_stream.project_id == stream_argument || listed_stream.display_name == stream_argument
     });
     if !stream_argument.is_empty() && !names_a_listed_stream {
         return Ok(stream_argument.to_owned());
@@ -504,9 +506,9 @@ mod tests {
         );
     }
 
-    fn a_listed_stream(stream: &str, display_name: &str) -> ListStreamsToolResultStream {
+    fn a_listed_stream(stream: &str, display_name: &str) -> ListOpenProjectsToolResultProject {
         serde_json::from_value(serde_json::json!({
-            "stream": stream, "display_name": display_name, "state": "running",
+            "project_id": stream, "display_name": display_name, "state": "running",
             "location": null, "node_count": 1, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
             "condition": {"load": "loaded", "health": "healthy", "diagnostics": []},
         }))

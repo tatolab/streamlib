@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The actions on a stream's graph every caller sends, and their argument descriptions.
+//! The actions on a comp's graph every caller sends, and their argument descriptions.
 
 #[cfg(feature = "mcp-tool-json-schema")]
 use schemars::JsonSchema;
@@ -11,14 +11,14 @@ use uuid::Uuid;
 
 use crate::StudioCanvasPair;
 
-/// How a graph action's `stream` is described to its caller.
-pub const GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION: &str = "The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.";
+/// How a graph action's `comp` is described to its caller.
+pub const GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION: &str = "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.";
 /// How a graph action's `level` is described to its caller.
-pub const GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION: &str = "The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.";
+pub const GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION: &str = "The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.";
 /// How a graph action's `node` is described to its caller.
 pub const GRAPH_EDIT_NODE_ARGUMENT_DESCRIPTION: &str = "The node, by the UUID `graph` lists as its `id` and `add_node` answers; in `transact`, also the `as` of a node an earlier `add_node` of the same transaction adds.";
 /// How `import_graph_generator`'s `generator` is described to its caller.
-pub const IMPORT_GRAPH_GENERATOR_GENERATOR_ARGUMENT_DESCRIPTION: &str = "The graph generator by its import path, `<module>:<function>`, a `@graph_generator` function the stream's own interpreter imports from its project, e.g. `generators.looks:soft_look`.";
+pub const IMPORT_GRAPH_GENERATOR_GENERATOR_ARGUMENT_DESCRIPTION: &str = "The graph generator by its import path, `<module>:<function>`, a `@graph_generator` function the comp's own interpreter imports from its project, e.g. `generators.looks:soft_look`.";
 /// How `import_graph_generator`'s `name` is described to its caller.
 pub const IMPORT_GRAPH_GENERATOR_NAME_ARGUMENT_DESCRIPTION: &str = "The fragment node's name, cast to lowercase URL-safe; the generator's own name when omitted. A top-level fragment of that name is refreshed, and any other node of that name refuses the import.";
 /// How a group action's `group` is described to its caller.
@@ -33,12 +33,12 @@ pub const GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION: &str =
 /// How a group's `color` is described to its caller.
 pub const GROUP_COLOR_ARGUMENT_DESCRIPTION: &str =
     "The color Tato Studio draws the group's frame with, e.g. `#3b82f6`.";
-/// How `use_dependency_stream`'s `project` is described to its caller.
+/// How `use_dependency_comp`'s `project` is described to its caller.
 pub const DEPENDENCY_PROJECT_ARGUMENT_DESCRIPTION: &str = "The imported project, by the UUID `add_dependency` answers and `tatolab-project.json` lists under `dependencies`.";
-/// How `use_dependency_stream`'s `dependency_stream` is described to its caller.
-pub const DEPENDENCY_STREAM_ARGUMENT_DESCRIPTION: &str = "The imported project's stream, by its stream asset's UUID, the `asset` its graph document under `imports/<folder>/` holds.";
-/// How `use_dependency_stream`'s `name` is described to its caller.
-pub const DEPENDENCY_STREAM_NAME_ARGUMENT_DESCRIPTION: &str = "The fragment node's name, cast to lowercase URL-safe; the stream's own name when omitted. Any node of that name already in the graph refuses the placement.";
+/// How `use_dependency_comp`'s `dependency_comp` is described to its caller.
+pub const DEPENDENCY_STREAM_ARGUMENT_DESCRIPTION: &str = "The imported project's comp, by its comp asset's UUID, the `asset` its graph document under `imports/<folder>/` holds.";
+/// How `use_dependency_comp`'s `name` is described to its caller.
+pub const DEPENDENCY_STREAM_NAME_ARGUMENT_DESCRIPTION: &str = "The fragment node's name, cast to lowercase URL-safe; the comp's own name when omitted. Any node of that name already in the graph refuses the placement.";
 
 /// How `set_node_input_value`'s `input` is described to its caller.
 pub const NODE_INPUT_ARGUMENT_DESCRIPTION: &str = "The input's name, as `graph` lists it under the node's `ports.inputs`, or an input the node is handed among its `input_values`.";
@@ -82,64 +82,64 @@ pub struct StreamGraphActionLinkEnd {
     pub member: Option<String>,
 }
 
-/// The stream a graph edit is to, as its caller named it: by the stream id `list_streams`
-/// answers, or by its stream asset's UUID. One string on the wire: a string in UUID form names
-/// the stream asset, and any other a stream id, since a stream id the runtime makes ends in six
-/// hex digits where a UUID ends in twelve.
+/// The comp a graph edit is to, as its caller named it: by its asset's UUID, or by the id
+/// `list_open_projects` answers for the open project, whose `level` then reaches the comp. One
+/// string on the wire: a string in UUID form names a comp's asset, and any other a project id,
+/// since a project id the runtime makes ends in six hex digits where a UUID ends in twelve.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum GraphEditStream {
-    /// The stream asset, by the UUID its graph document holds as `asset`.
-    StreamAsset(Uuid),
-    /// The stream, by the stream id `list_streams` answers.
-    StreamId(String),
+pub enum GraphEditComp {
+    /// The comp, by the UUID its graph document holds as `asset`.
+    CompAsset(Uuid),
+    /// The open project, by the id `list_open_projects` answers.
+    ProjectId(String),
 }
 
-impl From<Uuid> for GraphEditStream {
-    fn from(stream_asset: Uuid) -> Self {
-        Self::StreamAsset(stream_asset)
+impl From<Uuid> for GraphEditComp {
+    fn from(comp_asset: Uuid) -> Self {
+        Self::CompAsset(comp_asset)
     }
 }
 
-impl GraphEditStream {
-    /// The stream `named` names: its stream asset when it is in UUID form, and a stream id
-    /// otherwise.
+impl GraphEditComp {
+    /// The comp or project `named` names: a comp's asset when it is in UUID form, and a
+    /// project id otherwise.
     pub fn parse(named: String) -> Self {
         match Uuid::parse_str(&named) {
-            Ok(stream_asset) => Self::StreamAsset(stream_asset),
-            Err(_) => Self::StreamId(named),
+            Ok(comp_asset) => Self::CompAsset(comp_asset),
+            Err(_) => Self::ProjectId(named),
         }
     }
 }
 
-impl std::fmt::Display for GraphEditStream {
+impl std::fmt::Display for GraphEditComp {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::StreamAsset(stream_asset) => stream_asset.fmt(formatter),
-            Self::StreamId(stream_id) => stream_id.fmt(formatter),
+            Self::CompAsset(comp_asset) => comp_asset.fmt(formatter),
+            Self::ProjectId(project_id) => project_id.fmt(formatter),
         }
     }
 }
 
-impl Serialize for GraphEditStream {
+impl Serialize for GraphEditComp {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
 }
 
-impl<'de> Deserialize<'de> for GraphEditStream {
+impl<'de> Deserialize<'de> for GraphEditComp {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         String::deserialize(deserializer).map(Self::parse)
     }
 }
 
 #[cfg(feature = "mcp-tool-json-schema")]
-impl JsonSchema for GraphEditStream {
+impl JsonSchema for GraphEditComp {
     fn inline_schema() -> bool {
         true
     }
 
     fn schema_name() -> std::borrow::Cow<'static, str> {
-        "GraphEditStream".into()
+        "GraphEditComp".into()
     }
 
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
@@ -147,7 +147,7 @@ impl JsonSchema for GraphEditStream {
     }
 }
 
-/// One action on a stream's graph, as every caller sends it and history records it.
+/// One action on a comp's graph, as every caller sends it and history records it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "mcp-tool-json-schema", derive(JsonSchema))]
 #[cfg_attr(
@@ -155,11 +155,11 @@ impl JsonSchema for GraphEditStream {
     schemars(rename = "StreamGraphAction")
 )]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
-pub enum StreamGraphAction<Stream = Uuid> {
+pub enum StreamGraphAction<Comp = Uuid> {
     /// Place a node, answering the UUID the runtime makes for it.
     AddNode {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -200,7 +200,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
     /// Take a node out, with every link it has.
     RemoveNode {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -211,7 +211,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
     /// with no `PreviousValue` node in it adds one and runs through it.
     Connect {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -229,7 +229,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
     /// Take out the link between two ports.
     Disconnect {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -247,7 +247,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
     /// Give a node another name.
     RenameNode {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -264,7 +264,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
     /// Replace a node's studio fields whole.
     SetStudioFields {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -282,7 +282,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
     /// refresh the fragment of that name with a fresh run.
     ImportGraphGenerator {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -301,10 +301,10 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
     },
-    /// Make a labeled group of nodes of one level of the stream.
+    /// Make a labeled group of nodes of one level of the comp.
     AddGroup {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -327,7 +327,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
     /// Set a labeled group's title, description or color.
     SetGroupFields {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -343,17 +343,17 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         color: Option<String>,
     },
-    /// Place a stream of an imported project as a fragment node referencing it.
-    UseDependencyStream {
+    /// Place a comp of an imported project as a fragment node referencing it.
+    UseDependencyComp {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = DEPENDENCY_PROJECT_ARGUMENT_DESCRIPTION))]
         project: String,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = DEPENDENCY_STREAM_ARGUMENT_DESCRIPTION))]
-        dependency_stream: String,
+        dependency_comp: String,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = DEPENDENCY_STREAM_NAME_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
@@ -367,12 +367,12 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
     },
-    /// Save nodes of one level of the stream, and the links between them, as a new stream of the
+    /// Save nodes of one level of the comp, and the links between them, as a new comp of the
     /// project, `streams/<name>.graph.json`, and place it where they were, each link that crossed
-    /// the selection carried through a `GraphInput` or `GraphOutput` of the new stream.
+    /// the selection carried through a `GraphInput` or `GraphOutput` of the new comp.
     CollapseSelectionIntoSubgraph {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -386,7 +386,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[cfg_attr(
             feature = "mcp-tool-json-schema",
             schemars(
-                description = "The subgraph node's name, lowercase URL-safe, and the new stream's, `streams/<name>.graph.json`; refused when a node outside the selection or a stream of the project has it."
+                description = "The subgraph node's name, lowercase URL-safe, and the new comp's, `streams/<name>.graph.json`; refused when a node outside the selection or a comp of the project has it."
             )
         )]
         name: String,
@@ -400,26 +400,26 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
     },
-    /// Replace a subgraph node of one level of the stream with the nodes and links it places, as
-    /// plain nodes no refresh or edit of a placed stream reaches.
+    /// Replace a subgraph node of one level of the comp with the nodes and links it places, as
+    /// plain nodes no refresh or edit of a placed comp reaches.
     UnlockSubgraph {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
         #[cfg_attr(
             feature = "mcp-tool-json-schema",
             schemars(
-                description = "The subgraph node, by its UUID: one holding a graph generator's output, or one placing a stream, whose nodes come back as a copy under new UUIDs."
+                description = "The subgraph node, by its UUID: one holding a graph generator's output, or one placing a comp, whose nodes come back as a copy under new UUIDs."
             )
         )]
         fragment: String,
     },
-    /// Place a canvas note on the stream's graph, answering the UUID the runtime makes for it.
+    /// Place a canvas note on the comp's graph, answering the UUID the runtime makes for it.
     AddNote {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -433,7 +433,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
     /// Set a canvas note's text, position or size.
     SetNoteFields {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -449,10 +449,10 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         size: Option<StudioCanvasPair>,
     },
-    /// Take a canvas note off the stream's graph.
+    /// Take a canvas note off the comp's graph.
     RemoveNote {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -462,7 +462,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
     /// Take out a labeled group, its nodes left ungrouped.
     RemoveGroup {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -473,7 +473,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
     /// input reads its declared default.
     SetNodeInputValue {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -494,11 +494,11 @@ pub enum StreamGraphAction<Stream = Uuid> {
     /// not run, and with the node's own words for an edit it refuses.
     EditNodeContents {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(
             feature = "mcp-tool-json-schema",
             schemars(
-                description = "Leave out, or `[]`: only a node of the stream's own level runs, so only it edits its contents."
+                description = "Leave out, or `[]`: only a node of the comp's own level runs, so only it edits its contents."
             )
         )]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -506,7 +506,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[cfg_attr(
             feature = "mcp-tool-json-schema",
             schemars(
-                description = "The running node, by the UUID `graph` lists as its `id`; a node of the stream's own level."
+                description = "The running node, by the UUID `graph` lists as its `id`; a node of the comp's own level."
             )
         )]
         node: String,
@@ -522,7 +522,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
     /// of the elements it shifts moving with them, as one step of history.
     EditPinGroup {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
-        stream: Stream,
+        comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
@@ -562,9 +562,9 @@ pub enum PinGroupEdit {
 /// What a set's `member` says, as every tool that takes one says.
 pub const NODE_INPUT_MEMBER_ARGUMENT_DESCRIPTION: &str = "The member of a bundle input the value is for, by name: that member alone is set, or taken off with no value, and every other member keeps its value; a member that declares no default is not taken off the saved bundle. Omitted, the value is the whole input's: for a bundle input, each member the object names is set and every other taken off.";
 
-impl<Stream> StreamGraphAction<Stream> {
-    /// The path of fragment nodes, from the stream's own level inward, whose inside the action
-    /// edits; empty for the stream's own level.
+impl<Comp> StreamGraphAction<Comp> {
+    /// The path of fragment nodes, from the comp's own level inward, whose inside the action
+    /// edits; empty for the comp's own level.
     pub fn level(&self) -> &[Uuid] {
         match self {
             Self::AddNode { level, .. }
@@ -582,7 +582,7 @@ impl<Stream> StreamGraphAction<Stream> {
             | Self::CollapseSelectionIntoSubgraph { level, .. }
             | Self::UnlockSubgraph { level, .. }
             | Self::ImportGraphGenerator { level, .. }
-            | Self::UseDependencyStream { level, .. }
+            | Self::UseDependencyComp { level, .. }
             | Self::AddNote { level, .. }
             | Self::SetNoteFields { level, .. }
             | Self::RemoveNote { level, .. } => level,
@@ -597,7 +597,7 @@ impl<Stream> StreamGraphAction<Stream> {
     }
 
     /// The placement the action's level is reached through first, and the action as the inside
-    /// of that placement sees it; `None` for an action at the stream's own level.
+    /// of that placement sees it; `None` for an action at the comp's own level.
     pub fn inside_its_outermost_placement(mut self) -> Option<(Uuid, Self)> {
         let level = self.level_mut();
         if level.is_empty() {
@@ -624,134 +624,130 @@ impl<Stream> StreamGraphAction<Stream> {
             | Self::CollapseSelectionIntoSubgraph { level, .. }
             | Self::UnlockSubgraph { level, .. }
             | Self::ImportGraphGenerator { level, .. }
-            | Self::UseDependencyStream { level, .. }
+            | Self::UseDependencyComp { level, .. }
             | Self::AddNote { level, .. }
             | Self::SetNoteFields { level, .. }
             | Self::RemoveNote { level, .. } => level,
         }
     }
 
-    /// The stream whose graph the action is to.
-    pub fn stream(&self) -> &Stream {
+    /// The comp whose graph the action is to.
+    pub fn comp(&self) -> &Comp {
         match self {
-            Self::AddNode { stream, .. }
-            | Self::RemoveNode { stream, .. }
-            | Self::Connect { stream, .. }
-            | Self::Disconnect { stream, .. }
-            | Self::SetNodeInputValue { stream, .. }
-            | Self::EditNodeContents { stream, .. }
-            | Self::EditPinGroup { stream, .. }
-            | Self::RenameNode { stream, .. }
-            | Self::SetStudioFields { stream, .. }
-            | Self::ImportGraphGenerator { stream, .. }
-            | Self::AddGroup { stream, .. }
-            | Self::SetGroupFields { stream, .. }
-            | Self::RemoveGroup { stream, .. }
-            | Self::UseDependencyStream { stream, .. }
-            | Self::CollapseSelectionIntoSubgraph { stream, .. }
-            | Self::UnlockSubgraph { stream, .. }
-            | Self::AddNote { stream, .. }
-            | Self::SetNoteFields { stream, .. }
-            | Self::RemoveNote { stream, .. } => stream,
+            Self::AddNode { comp, .. }
+            | Self::RemoveNode { comp, .. }
+            | Self::Connect { comp, .. }
+            | Self::Disconnect { comp, .. }
+            | Self::SetNodeInputValue { comp, .. }
+            | Self::EditNodeContents { comp, .. }
+            | Self::EditPinGroup { comp, .. }
+            | Self::RenameNode { comp, .. }
+            | Self::SetStudioFields { comp, .. }
+            | Self::ImportGraphGenerator { comp, .. }
+            | Self::AddGroup { comp, .. }
+            | Self::SetGroupFields { comp, .. }
+            | Self::RemoveGroup { comp, .. }
+            | Self::UseDependencyComp { comp, .. }
+            | Self::CollapseSelectionIntoSubgraph { comp, .. }
+            | Self::UnlockSubgraph { comp, .. }
+            | Self::AddNote { comp, .. }
+            | Self::SetNoteFields { comp, .. }
+            | Self::RemoveNote { comp, .. } => comp,
         }
     }
 
-    /// The same action, its stream named as `name_the_stream` names the one it names now.
-    pub fn map_stream<Other>(
+    /// The same action, its comp named as `name_the_comp` names the one it names now.
+    pub fn map_comp<Other>(
         self,
-        name_the_stream: impl FnOnce(Stream) -> Other,
+        name_the_comp: impl FnOnce(Comp) -> Other,
     ) -> StreamGraphAction<Other> {
         match self {
             Self::AddNode {
-                stream,
+                comp,
                 level,
                 node_type,
                 name,
                 studio,
                 label,
             } => StreamGraphAction::AddNode {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 node_type,
                 name,
                 studio,
                 label,
             },
-            Self::RemoveNode {
-                stream,
-                level,
-                node,
-            } => StreamGraphAction::RemoveNode {
-                stream: name_the_stream(stream),
+            Self::RemoveNode { comp, level, node } => StreamGraphAction::RemoveNode {
+                comp: name_the_comp(comp),
                 level,
                 node,
             },
             Self::Connect {
-                stream,
+                comp,
                 level,
                 source,
                 target,
             } => StreamGraphAction::Connect {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 source,
                 target,
             },
             Self::Disconnect {
-                stream,
+                comp,
                 level,
                 source,
                 target,
             } => StreamGraphAction::Disconnect {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 source,
                 target,
             },
             Self::RenameNode {
-                stream,
+                comp,
                 level,
                 node,
                 name,
             } => StreamGraphAction::RenameNode {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 node,
                 name,
             },
             Self::SetStudioFields {
-                stream,
+                comp,
                 level,
                 node,
                 studio,
             } => StreamGraphAction::SetStudioFields {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 node,
                 studio,
             },
             Self::ImportGraphGenerator {
-                stream,
+                comp,
                 level,
                 generator,
                 name,
                 label,
             } => StreamGraphAction::ImportGraphGenerator {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 generator,
                 name,
                 label,
             },
             Self::AddGroup {
-                stream,
+                comp,
                 level,
                 title,
                 description,
                 color,
                 nodes,
             } => StreamGraphAction::AddGroup {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 title,
                 description,
@@ -759,112 +755,104 @@ impl<Stream> StreamGraphAction<Stream> {
                 nodes,
             },
             Self::SetGroupFields {
-                stream,
+                comp,
                 level,
                 group,
                 title,
                 description,
                 color,
             } => StreamGraphAction::SetGroupFields {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 group,
                 title,
                 description,
                 color,
             },
-            Self::UseDependencyStream {
-                stream,
+            Self::UseDependencyComp {
+                comp,
                 level,
                 project,
-                dependency_stream,
+                dependency_comp,
                 name,
                 label,
-            } => StreamGraphAction::UseDependencyStream {
-                stream: name_the_stream(stream),
+            } => StreamGraphAction::UseDependencyComp {
+                comp: name_the_comp(comp),
                 level,
                 project,
-                dependency_stream,
+                dependency_comp,
                 name,
                 label,
             },
             Self::CollapseSelectionIntoSubgraph {
-                stream,
+                comp,
                 level,
                 nodes,
                 name,
                 label,
             } => StreamGraphAction::CollapseSelectionIntoSubgraph {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 nodes,
                 name,
                 label,
             },
             Self::UnlockSubgraph {
-                stream,
+                comp,
                 level,
                 fragment,
             } => StreamGraphAction::UnlockSubgraph {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 fragment,
             },
             Self::AddNote {
-                stream,
+                comp,
                 level,
                 text,
                 position,
                 size,
             } => StreamGraphAction::AddNote {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 text,
                 position,
                 size,
             },
             Self::SetNoteFields {
-                stream,
+                comp,
                 level,
                 note,
                 text,
                 position,
                 size,
             } => StreamGraphAction::SetNoteFields {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 note,
                 text,
                 position,
                 size,
             },
-            Self::RemoveNote {
-                stream,
+            Self::RemoveNote { comp, level, note } => StreamGraphAction::RemoveNote {
                 level,
-                note,
-            } => StreamGraphAction::RemoveNote {
-                level,
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 note,
             },
-            Self::RemoveGroup {
-                stream,
-                level,
-                group,
-            } => StreamGraphAction::RemoveGroup {
-                stream: name_the_stream(stream),
+            Self::RemoveGroup { comp, level, group } => StreamGraphAction::RemoveGroup {
+                comp: name_the_comp(comp),
                 level,
                 group,
             },
             Self::SetNodeInputValue {
-                stream,
+                comp,
                 level,
                 node,
                 input,
                 member,
                 value,
             } => StreamGraphAction::SetNodeInputValue {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 node,
                 input,
@@ -872,24 +860,24 @@ impl<Stream> StreamGraphAction<Stream> {
                 value,
             },
             Self::EditNodeContents {
-                stream,
+                comp,
                 level,
                 node,
                 edit,
             } => StreamGraphAction::EditNodeContents {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 node,
                 edit,
             },
             Self::EditPinGroup {
-                stream,
+                comp,
                 level,
                 node,
                 group,
                 edit,
             } => StreamGraphAction::EditPinGroup {
-                stream: name_the_stream(stream),
+                comp: name_the_comp(comp),
                 level,
                 node,
                 group,

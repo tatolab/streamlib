@@ -53,7 +53,7 @@ fn a_stream_resolving_a_reactive_reader(
     engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
 ) -> (String, ProjectWithGraphDocuments) {
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main", "nodes": [], "links": [],
+        "comp": "main", "nodes": [], "links": [],
     }));
     let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = engine
@@ -101,16 +101,16 @@ async fn add_a_reader_fed_by_a_source_and_an_island(
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "add_node", "stream": stream, "type": SWITCH_TYPE,
+                    { "operation": "add_node", "comp": stream, "type": SWITCH_TYPE,
                       "name": "switch", "as": "switch" },
-                    { "operation": "add_node", "stream": stream, "type": READER_TYPE,
+                    { "operation": "add_node", "comp": stream, "type": READER_TYPE,
                       "name": "reader", "as": "reader" },
-                    { "operation": "connect", "stream": stream,
+                    { "operation": "connect", "comp": stream,
                       "source": { "node": "switch", "port": "result" },
                       "target": { "node": "reader", "port": "in1" } },
-                    { "operation": "add_node", "stream": stream, "type": SOURCE_TYPE,
+                    { "operation": "add_node", "comp": stream, "type": SOURCE_TYPE,
                       "name": "source", "as": "source" },
-                    { "operation": "connect", "stream": stream,
+                    { "operation": "connect", "comp": stream,
                       "source": { "node": "source", "port": "out" },
                       "target": { "node": "reader", "port": "in2" } },
                 ],
@@ -126,7 +126,7 @@ fn the_removals_of(project: &ProjectWithGraphDocuments, names: &[&str]) -> Vec<V
     names
         .iter()
         .map(|name| {
-            json!({ "operation": "remove_node", "stream": project.stream_asset_of("main"),
+            json!({ "operation": "remove_node", "comp": project.stream_asset_of("main"),
                     "node": the_uuid_of_the_node_named(&document, name) })
         })
         .collect()
@@ -263,7 +263,7 @@ async fn a_transaction_swapping_the_island_feeding_a_port_is_taken() {
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "add_node", "stream": stream, "type": SWITCH_TYPE,
+                    { "operation": "add_node", "comp": stream, "type": SWITCH_TYPE,
                       "name": "other_switch" },
                 ],
             }),
@@ -279,10 +279,10 @@ async fn a_transaction_swapping_the_island_feeding_a_port_is_taken() {
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "disconnect", "stream": stream,
+                    { "operation": "disconnect", "comp": stream,
                       "source": { "node": uuid_of("switch"), "port": "result" },
                       "target": { "node": uuid_of("reader"), "port": "in1" } },
-                    { "operation": "connect", "stream": stream,
+                    { "operation": "connect", "comp": stream,
                       "source": { "node": uuid_of("other_switch"), "port": "result" },
                       "target": { "node": uuid_of("reader"), "port": "in1" } },
                 ],

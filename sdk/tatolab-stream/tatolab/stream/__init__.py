@@ -165,13 +165,13 @@ from .claimed_surface_pixel_access import (
 from .claimed_surface_pixel_access import (
     PixelAccessToOneClaimedSurface as PixelAccessToOneClaimedSurface,
 )
-from .clock import DEFAULT_SCALED_STREAM_CLOCK_STEP_NS as DEFAULT_SCALED_STREAM_CLOCK_STEP_NS
+from .clock import DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS as DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS
 from .clock import MonotonicTimer as MonotonicTimer
 from .clock import RealTimeStreamClock as RealTimeStreamClock
 from .clock import ScaledStreamClock as ScaledStreamClock
 from .clock import SteppedStreamClock as SteppedStreamClock
-from .clock import StreamClock as StreamClock
-from .clock import StreamClockReading as StreamClockReading
+from .clock import ProjectClock as ProjectClock
+from .clock import ProjectClockReading as ProjectClockReading
 from .clock import monotonic_now_ns as monotonic_now_ns
 from .clock import start_monotonic_timer as start_monotonic_timer
 from .model_input_tensor_kernel import ModelInputTensor as ModelInputTensor
@@ -205,7 +205,7 @@ __all__ = [
     "ComputeKernel",
     "Computed",
     "Connection",
-    "DEFAULT_SCALED_STREAM_CLOCK_STEP_NS",
+    "DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS",
     "FloatToBoolean",
     "FloatToInteger",
     "GeometryBuffer",
@@ -316,8 +316,8 @@ __all__ = [
     "SteppedStreamClock",
     "StoreScopedToThisNode",
     "StreamBuilder",
-    "StreamClock",
-    "StreamClockReading",
+    "ProjectClock",
+    "ProjectClockReading",
     "TensorToAudio",
     "TensorToTexture",
     "TextureFormatConvert",

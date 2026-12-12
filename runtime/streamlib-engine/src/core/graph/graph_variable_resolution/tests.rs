@@ -586,7 +586,7 @@ pub(super) fn a_graph_response_of(nodes: Vec<GraphNodeOutput>) -> GraphResponse 
     GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),
@@ -663,7 +663,7 @@ fn the_render_matches_a_runtime_link_whose_ports_the_runtime_cast() {
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),
@@ -698,7 +698,7 @@ fn the_render_carries_each_runtime_links_id_and_drops_a_drawn_link_whose_reader_
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),
@@ -766,7 +766,7 @@ fn the_render_lists_each_setting_of_a_variable_node_as_an_input_reading_its_valu
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),
@@ -839,7 +839,7 @@ fn a_drawn_link_read_through_a_variable_says_what_its_running_link_converts_and_
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),
@@ -900,7 +900,7 @@ fn a_gets_variable_renders_as_a_menu_of_the_variables_it_may_read_and_its_value_
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),
@@ -970,7 +970,7 @@ fn a_get_whose_setter_holds_a_node_renders_its_value_of_any_type() {
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),

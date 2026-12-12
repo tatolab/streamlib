@@ -20,7 +20,7 @@ from ._stream_clock_spec import (
     RealTimeStreamClock,
     ScaledStreamClock,
     SteppedStreamClock,
-    StreamClock,
+    ProjectClock,
 )
 from ._exposed_name_cast import (
     EXPOSED_NAME_MAXIMUM_LENGTH,
@@ -220,7 +220,7 @@ class StreamBuilder:
         self._recorded_nodes_by_name: dict[str, _RecordedNode] = {}
         self._recorded_links: list[dict[str, dict[str, str]]] = []
         self._recorded_groups_by_title: dict[str, dict[str, Any]] = {}
-        self._stream_clock: StreamClock | None = None
+        self._stream_clock: ProjectClock | None = None
 
     @property
     def name(self) -> str:
@@ -463,7 +463,7 @@ class StreamBuilder:
             recorded_group["color"] = color
         self._recorded_groups_by_title[title] = recorded_group
 
-    def run_on_clock(self, stream_clock: StreamClock) -> None:
+    def run_on_clock(self, stream_clock: ProjectClock) -> None:
         """Run this stream on `stream_clock` instead of real time; called at most once."""
         if not isinstance(
             stream_clock, (RealTimeStreamClock, ScaledStreamClock, SteppedStreamClock)

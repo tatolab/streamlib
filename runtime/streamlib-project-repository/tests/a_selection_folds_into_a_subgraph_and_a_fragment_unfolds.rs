@@ -148,7 +148,7 @@ fn a_collapsed_selection_is_a_new_stream_placed_where_its_nodes_were() {
     assert_eq!(look.node_type, STREAM_FRAGMENT_NODE_TYPE);
     assert_eq!(
         Value::Object(look.input_values),
-        json!({ "stream": { "asset": LOOK_STREAM } })
+        json!({ "comp": { "asset": LOOK_STREAM } })
     );
     assert!(look.fragment.is_none());
     assert_eq!(
@@ -378,7 +378,7 @@ fn an_unlocked_placed_stream_passing_its_input_straight_to_its_output_links_the_
         "nodes": [
             { "id": SOURCE, "name": "source", "type": "looks.nodes:Source" },
             { "id": placing, "name": "look", "type": STREAM_FRAGMENT_NODE_TYPE,
-              "input_values": { "stream": { "asset": LOOK_STREAM } } },
+              "input_values": { "comp": { "asset": LOOK_STREAM } } },
             { "id": SINK, "name": "sink", "type": "looks.nodes:Sink" },
         ],
         "links": [
@@ -494,7 +494,7 @@ fn a_stream_interface_node_and_a_name_clash_are_refused() {
               "input_values": { "port": "camera", "pin_type": { "type": "texture" } } },
             { "id": BLUR, "name": "blur", "type": "looks.nodes:Blur" },
             { "id": placed, "name": "other", "type": STREAM_FRAGMENT_NODE_TYPE,
-              "input_values": { "stream": { "asset": "00000000-0000-4000-8000-000000000002" } } },
+              "input_values": { "comp": { "asset": "00000000-0000-4000-8000-000000000002" } } },
             { "id": look, "name": "look", "type": "looks.generators:look",
               "fragment": { "nodes": [{ "id": inner_blur, "name": "blur",
                                         "type": "looks.nodes:Blur" }],
@@ -583,7 +583,7 @@ fn an_unlocked_placed_stream_holding_a_generators_output_copies_every_node_and_g
         "nodes": [
             { "id": SOURCE, "name": "source", "type": "looks.nodes:Source" },
             { "id": placing, "name": "look", "type": STREAM_FRAGMENT_NODE_TYPE,
-              "input_values": { "stream": { "asset": LOOK_STREAM } } },
+              "input_values": { "comp": { "asset": LOOK_STREAM } } },
             { "id": SINK, "name": "sink", "type": "looks.nodes:Sink" },
         ],
         "links": [

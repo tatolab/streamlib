@@ -78,7 +78,7 @@ fn a_live_add_or_config_update_naming_a_node_the_graph_does_not_hold_is_refused_
 fn a_load_listing_a_referrer_before_the_node_it_names_loads() {
     let (gateway, track_import_path) = register_a_gateway_and_a_track_naming_one();
     let graph = serde_json::json!({
-        "stream": "referrer-listed-first",
+        "project_id": "referrer-listed-first",
         "nodes": [
             {
                 "name": "camera-track",
@@ -107,7 +107,7 @@ fn a_load_listing_a_referrer_before_the_node_it_names_loads() {
 fn a_reference_edge_in_a_config_renders_beside_the_links_and_loads_back() {
     let (gateway, track_import_path) = register_a_gateway_and_a_track_naming_one();
     let graph = serde_json::json!({
-        "stream": "reference-edges",
+        "project_id": "reference-edges",
         "nodes": [
             {"name": "cloudflare", "type": gateway.as_str()},
             {

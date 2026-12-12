@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The kinds of their own a failed node and a refused start are answered as, served on the
-//! control contract: `graph` and `list_streams` answer a node whose frame panicked as
-//! `node_panicked`, and `list_streams` answers a start given no GPU context as
+//! control contract: `graph` and `list_open_projects` answer a node whose frame panicked as
+//! `node_panicked`, and `list_open_projects` answers a start given no GPU context as
 //! `gpu_context_not_made`.
 
 use streamlib::sdk::context::RuntimeContextLimitedAccess;
@@ -26,7 +26,7 @@ fn a_project_whose_one_node_panics_in_its_frame() -> ProjectWithGraphDocuments {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED.call_once(|| NODE_REGISTRY.register::<ANodeWhoseFramePanics::Node>());
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": PANICKING_NODE_UUID, "name": "panicking",
               "type": ANodeWhoseFramePanics::Node::node_class_import_path().as_str() },
@@ -79,10 +79,7 @@ async fn a_node_whose_frame_panics_is_served_as_node_panicked_by_graph_and_list_
         "the stream plays on: {listing}"
     );
     let graph = served
-        .control_call(
-            "graph",
-            json!({ "stream": project.stream_asset_of("main") }),
-        )
+        .control_call("graph", json!({ "comp": project.stream_asset_of("main") }))
         .await;
     let node = &graph["result"]["nodes"][0];
     assert_eq!(node["id"], PANICKING_NODE_UUID, "{graph}");
@@ -113,7 +110,7 @@ async fn a_start_given_no_gpu_context_is_listed_as_gpu_context_not_made() {
         })
         .expect("a hook installed before any start is queued");
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [],
         "links": [],
     }));

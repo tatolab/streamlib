@@ -33,8 +33,8 @@ fn a_project_open_when_the_runtime_ended_is_loaded_running_at_its_next_start() {
     let reloaded = restarted.loaded_stream_of_the_id(&camera).unwrap();
     assert!(!reloaded.is_held_from_its_document() && reloaded.runtime_context.lock().is_some());
     assert_eq!(
-        restarted.list_streams()[0].state,
-        StreamListingState::Running
+        restarted.list_open_projects()[0].state,
+        OpenProjectListingState::Running
     );
 }
 
@@ -63,14 +63,14 @@ fn a_held_stream_time_is_listed_and_kept_across_the_runtimes_restart_until_relea
     };
 
     runner
-        .set_stream_time_held(&camera, true)
+        .set_project_time_held(&camera, true)
         .expect("a loaded stream's time is held");
 
     assert!(the_clock_of(&runner).is_held());
-    let listed = runner.list_streams();
+    let listed = runner.list_open_projects();
     assert_eq!(
         (listed[0].state, listed[0].stream_time_held),
-        (StreamListingState::Running, true)
+        (OpenProjectListingState::Running, true)
     );
     assert!(the_record_of(state_directory.path(), &camera).stream_time_held);
     drop(runner);
@@ -78,13 +78,13 @@ fn a_held_stream_time_is_listed_and_kept_across_the_runtimes_restart_until_relea
     let restarted = a_runner_recording_its_streams_in(Some(state_directory.path()));
     restarted.reload_every_recorded_stream_not_closed_at_once();
     assert!(the_clock_of(&restarted).is_held());
-    assert!(restarted.list_streams()[0].stream_time_held);
+    assert!(restarted.list_open_projects()[0].stream_time_held);
 
     restarted
-        .set_stream_time_held(&camera, false)
+        .set_project_time_held(&camera, false)
         .expect("a held stream's time is released");
     assert!(!the_clock_of(&restarted).is_held());
-    assert!(!restarted.list_streams()[0].stream_time_held);
+    assert!(!restarted.list_open_projects()[0].stream_time_held);
     assert!(!the_record_of(state_directory.path(), &camera).stream_time_held);
 }
 
@@ -112,7 +112,7 @@ fn holds_and_releases_made_at_once_leave_the_record_and_the_clock_agreeing() {
             std::thread::spawn(move || {
                 for change in 0..25 {
                     runner
-                        .set_stream_time_held(&camera, (changer + change) % 2 == 0)
+                        .set_project_time_held(&camera, (changer + change) % 2 == 0)
                         .expect("a loaded stream's time is held or released");
                 }
             })
@@ -132,7 +132,7 @@ fn holds_and_releases_made_at_once_leave_the_record_and_the_clock_agreeing() {
             .is_held(),
         held
     );
-    assert_eq!(runner.list_streams()[0].stream_time_held, held);
+    assert_eq!(runner.list_open_projects()[0].stream_time_held, held);
     assert_eq!(
         the_record_of(state_directory.path(), &camera).stream_time_held,
         held
@@ -144,6 +144,6 @@ fn holds_and_releases_made_at_once_leave_the_record_and_the_clock_agreeing() {
 #[serial]
 fn holding_the_time_of_a_stream_that_is_not_loaded_is_refused() {
     let runner = a_runner_recording_its_streams_in(None);
-    let refusal = refusal_of(runner.set_stream_time_held("nowhere", true));
+    let refusal = refusal_of(runner.set_project_time_held("nowhere", true));
     assert!(refusal.contains("`nowhere`"), "{refusal}");
 }

@@ -115,14 +115,14 @@ async fn each_operation_answers_over_rest_what_it_answers_over_control() {
             "discover",
             json!({ "contract_version": CONTROL_CONTRACT_VERSION }),
         ),
-        ("list_streams", json!({})),
+        ("list_open_projects", json!({})),
         ("graph", json!({})),
-        ("graph", json!({ "stream": stream_id })),
-        ("graph", json!({ "stream": "elsewhere" })),
-        ("list_streams", json!({ "unexpected": true })),
+        ("graph", json!({ "comp": stream_id })),
+        ("graph", json!({ "comp": "elsewhere" })),
+        ("list_open_projects", json!({ "unexpected": true })),
         (
             "add_node",
-            json!({ "stream": stream_asset, "type": "nodes.fx:Fx", "mode": "live" }),
+            json!({ "comp": stream_asset, "type": "nodes.fx:Fx", "mode": "live" }),
         ),
         (
             "transact",
@@ -130,14 +130,14 @@ async fn each_operation_answers_over_rest_what_it_answers_over_control() {
                 "mode": "live",
                 "operations": [{
                     "operation": "remove_node",
-                    "stream": stream_asset,
+                    "comp": stream_asset,
                     "node": uuid::Uuid::nil(),
                 }],
             }),
         ),
         (
             "set_node_input_value",
-            json!({ "stream": stream_id, "input": "speed", "value": 1.0, "mode": "live" }),
+            json!({ "comp": stream_id, "input": "speed", "value": 1.0, "mode": "live" }),
         ),
         (
             "subscribe_project_changes",
@@ -234,17 +234,17 @@ async fn an_operation_that_needs_a_connection_is_refused_over_rest_as_over_contr
             json!({ "project_directories": ["/tmp"] }),
         ),
         (
-            "subscribe_stream_graph_changes",
-            json!({ "streams": [stream_id] }),
+            "subscribe_graph_changes",
+            json!({ "projects": [stream_id] }),
         ),
         (
             "subscribe_input_value_changes",
-            json!({ "streams": [stream_id] }),
+            json!({ "projects": [stream_id] }),
         ),
-        ("subscribe_stream_action_changes", json!({})),
+        ("subscribe_project_action_changes", json!({})),
         (
             "open_viewer",
-            json!({ "stream": stream_id, "node_id": "nobody", "port": "video" }),
+            json!({ "project_id": stream_id, "node_id": "nobody", "port": "video" }),
         ),
         (
             "close_viewer",
@@ -282,11 +282,12 @@ async fn a_client_of_another_contract_is_refused_over_rest_as_over_control() {
          {CONTROL_CONTRACT_REVISION_HEADER_NAME}: {}\r\n",
         CONTROL_CONTRACT_REVISION + 1
     );
-    let (status, refused) = rest_post_with_headers(&served, "list_streams", &headers, "{}").await;
+    let (status, refused) =
+        rest_post_with_headers(&served, "list_open_projects", &headers, "{}").await;
     let (_, over_control) = served
         .control_post_with_headers(
             &headers,
-            &json!({ "jsonrpc": "2.0", "id": 1, "method": "list_streams" }).to_string(),
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": "list_open_projects" }).to_string(),
         )
         .await;
     assert_eq!(status, 409, "{refused}");
@@ -298,7 +299,7 @@ async fn a_client_of_another_contract_is_refused_over_rest_as_over_control() {
 
     let (status, refused) = rest_post_with_headers(
         &served,
-        "list_streams",
+        "list_open_projects",
         &format!("{CONTROL_CONTRACT_REVISION_HEADER_NAME}: one\r\n"),
         "{}",
     )
@@ -315,10 +316,10 @@ async fn a_refusal_answers_the_status_its_refusal_code_gives() {
     let served = ControlServedWithAnMcpClient::over_the_stub().await;
     let stream_id = crate::control_plane_stub_support::STUB_STREAM_ID;
     let calls = [
-        ("graph", json!({ "stream": "elsewhere" }), "refused", 422),
+        ("graph", json!({ "comp": "elsewhere" }), "refused", 422),
         (
             "set_node_input_value",
-            json!({ "stream": stream_id, "input": "speed", "value": 1.0, "mode": "live" }),
+            json!({ "comp": stream_id, "input": "speed", "value": 1.0, "mode": "live" }),
             "node_not_found",
             404,
         ),

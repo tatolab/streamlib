@@ -4,7 +4,7 @@
 //! The streams the machine's runtime holds, managed one call at a time: `new`, `open`, `reload`,
 //! `close`, `rm`, `cancel`, `streams` and `clock`, each the
 //! local API tool of the same purpose, and the lines or table each prints. A verb naming one
-//! stream resolves its stream argument to an id through `list_streams` first. `open`, `reload` and
+//! stream resolves its stream argument to an id through `list_open_projects` first. `open`, `reload` and
 //! `dev` share the project load request.
 
 use std::borrow::Cow;
@@ -13,11 +13,11 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    CancelStreamActionToolResult, CreateProjectToolResult, DiagnosticKindOnTheWire,
-    DiagnosticOnTheWire, DiagnosticPlaceOnTheWire, ListStreamsToolResult,
-    ListStreamsToolResultStream, ListedStreamState, ProjectStreamActionQueuedToolResult,
-    RemoveProjectToolResult, SetStreamClockScaleToolResult, StreamActionStateOnTheWire,
-    StreamConditionOnTheWire, StreamHealthOnTheWire,
+    CancelProjectActionToolResult, CreateProjectToolResult, DiagnosticKindOnTheWire,
+    DiagnosticOnTheWire, DiagnosticPlaceOnTheWire, ListOpenProjectsToolResult,
+    ListOpenProjectsToolResultProject, ListedProjectState, ProjectActionQueuedToolResult,
+    ProjectActionStateOnTheWire, ProjectConditionOnTheWire, ProjectHealthOnTheWire,
+    RemoveProjectToolResult, SetProjectClockScaleToolResult,
 };
 
 use crate::TatolabCommandFailure;
@@ -41,11 +41,11 @@ pub(crate) enum StreamActionTool {
     /// Unloads every stream of a project and forgets every record of it.
     RemoveProject,
     /// Drops a queued stream action, or stops a running one at its step.
-    CancelStreamAction,
+    CancelProjectAction,
     /// Lists the streams the runtime holds.
-    ListStreams,
+    ListOpenProjects,
     /// Runs a started stream's scaled clock at a new scale.
-    SetStreamClockScale,
+    SetProjectClockScale,
 }
 
 impl StreamActionTool {
@@ -57,9 +57,9 @@ impl StreamActionTool {
             StreamActionTool::CloseProject => "close_project",
             StreamActionTool::CreateProject => "create_project",
             StreamActionTool::RemoveProject => "remove_project",
-            StreamActionTool::CancelStreamAction => "cancel_stream_action",
-            StreamActionTool::ListStreams => "list_streams",
-            StreamActionTool::SetStreamClockScale => "set_stream_clock_scale",
+            StreamActionTool::CancelProjectAction => "cancel_project_action",
+            StreamActionTool::ListOpenProjects => "list_open_projects",
+            StreamActionTool::SetProjectClockScale => "set_project_clock_scale",
         }
     }
 }
@@ -83,7 +83,7 @@ const NOT_LOADED_NODE_COUNT_CELL: &str = "-";
 /// What `streams` prints in place of a step for a preparing stream whose action waits its turn.
 const STREAM_ACTION_STILL_QUEUED_CELL: &str = "queued";
 
-/// The `PROJECT` and `ASSET` cells of a stream with no location: a record an earlier runtime
+/// The `PROJECT` cell of a project with no location: a record an earlier runtime
 /// wrote.
 const NO_LOCATION_CELL: &str = "-";
 
@@ -238,7 +238,7 @@ fn queue_a_project_stream_action_given(
     )?;
     let mut tool_arguments = project_load_request.project_tool_arguments();
     tool_arguments.extend(arguments_beside_the_project);
-    let project_stream_action_queued: ProjectStreamActionQueuedToolResult =
+    let project_stream_action_queued: ProjectActionQueuedToolResult =
         call_one_stream_action_tool(project_action_tool, tool_arguments)?;
     write_verb_standard_output(&rendered_project_stream_action_queued_lines(
         &project_stream_action_queued,
@@ -296,7 +296,7 @@ fn rendered_create_project_lines(create_project_result: &CreateProjectToolResult
 /// `<action> queued: <kind> of <project>`, then how to follow it from
 /// `caller_working_directory`: the project's log, named with `--dir` when the caller is elsewhere.
 fn rendered_project_stream_action_queued_lines(
-    project_stream_action_queued: &ProjectStreamActionQueuedToolResult,
+    project_stream_action_queued: &ProjectActionQueuedToolResult,
     stream_action_kind: &str,
     caller_working_directory: &Path,
 ) -> String {
@@ -317,11 +317,12 @@ fn rendered_project_stream_action_queued_lines(
     )
 }
 
-/// `{"stream": stream}`, the arguments of every tool that names one stream and nothing else.
-fn stream_tool_arguments(stream: &str) -> serde_json::Map<String, serde_json::Value> {
-    let mut stream_arguments = serde_json::Map::new();
-    stream_arguments.insert("stream".to_owned(), stream.into());
-    stream_arguments
+/// `{"project_id": project_id}`, the arguments of every tool that names one open project and
+/// nothing else.
+fn stream_tool_arguments(project_id: &str) -> serde_json::Map<String, serde_json::Value> {
+    let mut project_arguments = serde_json::Map::new();
+    project_arguments.insert("project_id".to_owned(), project_id.into());
+    project_arguments
 }
 
 /// `tatolab rm [--dir DIR]`: the removal of the whole project — `--dir` resolved against
@@ -362,11 +363,11 @@ pub(crate) fn remove_project(
 }
 
 /// `tatolab cancel <ACTION>`: the action's state once the runtime took the cancel.
-pub(crate) fn cancel_stream_action(action: &str) -> Result<u8, TatolabCommandFailure> {
+pub(crate) fn cancel_project_action(action: &str) -> Result<u8, TatolabCommandFailure> {
     let mut cancel_stream_action_arguments = serde_json::Map::new();
     cancel_stream_action_arguments.insert("action".to_owned(), action.into());
-    let cancel_stream_action_result: CancelStreamActionToolResult = call_one_stream_action_tool(
-        StreamActionTool::CancelStreamAction,
+    let cancel_stream_action_result: CancelProjectActionToolResult = call_one_stream_action_tool(
+        StreamActionTool::CancelProjectAction,
         cancel_stream_action_arguments,
     )?;
     write_verb_standard_output(&rendered_canceled_stream_action_line(
@@ -376,9 +377,9 @@ pub(crate) fn cancel_stream_action(action: &str) -> Result<u8, TatolabCommandFai
 
 /// The line `cancel` prints: `<action> canceled`, or for a running action
 /// `<action> canceling`, with what happens next.
-fn rendered_canceled_stream_action_line(canceled: &CancelStreamActionToolResult) -> String {
+fn rendered_canceled_stream_action_line(canceled: &CancelProjectActionToolResult) -> String {
     match canceled.state {
-        StreamActionStateOnTheWire::InProgress => format!(
+        ProjectActionStateOnTheWire::InProgress => format!(
             "{} canceling: it stops at the step it is on, then ends canceled\n",
             canceled.action
         ),
@@ -422,21 +423,21 @@ pub(crate) fn the_project_directory_a_verb_names(
 }
 
 /// `tatolab streams`.
-pub(crate) fn list_streams() -> Result<u8, TatolabCommandFailure> {
-    let list_streams_result: ListStreamsToolResult =
-        call_one_stream_action_tool(StreamActionTool::ListStreams, serde_json::Map::new())?;
-    write_verb_standard_output(&rendered_streams_table(&list_streams_result.streams))
+pub(crate) fn list_open_projects() -> Result<u8, TatolabCommandFailure> {
+    let list_streams_result: ListOpenProjectsToolResult =
+        call_one_stream_action_tool(StreamActionTool::ListOpenProjects, serde_json::Map::new())?;
+    write_verb_standard_output(&rendered_streams_table(&list_streams_result.projects))
 }
 
 /// The condition of `listed_stream` while it is degraded: a node of it failed, keeps raising or
 /// is not ready, or a link of it is not wired. A failed stream is not: the line under the table
 /// says its failure.
 fn condition_of_a_degraded_stream(
-    listed_stream: &ListStreamsToolResultStream,
-) -> Option<&StreamConditionOnTheWire> {
+    listed_stream: &ListOpenProjectsToolResultProject,
+) -> Option<&ProjectConditionOnTheWire> {
     listed_stream.condition.as_ref().filter(|condition| {
-        listed_stream.state != ListedStreamState::Failed
-            && condition.health == StreamHealthOnTheWire::Degraded
+        listed_stream.state != ListedProjectState::Failed
+            && condition.health == ProjectHealthOnTheWire::Degraded
     })
 }
 
@@ -444,7 +445,7 @@ fn condition_of_a_degraded_stream(
 /// under the table; none otherwise. Capture-device access nobody asked for is left out, since
 /// the stream's waiting line already says it and how to ask.
 fn diagnostics_of_a_degraded_stream(
-    listed_stream: &ListStreamsToolResultStream,
+    listed_stream: &ListOpenProjectsToolResultProject,
 ) -> impl Iterator<Item = &DiagnosticOnTheWire> {
     condition_of_a_degraded_stream(listed_stream)
         .into_iter()
@@ -455,7 +456,7 @@ fn diagnostics_of_a_degraded_stream(
 }
 
 /// `listed_stream`'s STATE cell: its state, with `(degraded)` after it while it is degraded.
-fn stream_state_cell(listed_stream: &ListStreamsToolResultStream) -> String {
+fn stream_state_cell(listed_stream: &ListOpenProjectsToolResultProject) -> String {
     if condition_of_a_degraded_stream(listed_stream).is_some() {
         format!("{} (degraded)", listed_stream.state)
     } else {
@@ -473,7 +474,7 @@ fn in_comp(comp: &Option<String>) -> String {
 /// runtime's words for it.
 fn rendered_degraded_stream_line(stream_id: &str, diagnostic: &DiagnosticOnTheWire) -> String {
     let place: Cow<'_, str> = match &diagnostic.place {
-        DiagnosticPlaceOnTheWire::Stream => Cow::Borrowed(""),
+        DiagnosticPlaceOnTheWire::Project => Cow::Borrowed(""),
         DiagnosticPlaceOnTheWire::Comp { comp } => Cow::Owned(format!("comp {comp}: ")),
         DiagnosticPlaceOnTheWire::Node {
             node_name, comp, ..
@@ -492,12 +493,12 @@ fn rendered_degraded_stream_line(stream_id: &str, diagnostic: &DiagnosticOnTheWi
     format!("{stream_id} is degraded: {place}{}.\n", diagnostic.words)
 }
 
-/// The `ID  NAME  STATE  NODES  PROJECT  ASSET` table, each column as wide as its widest cell,
+/// The `ID  NAME  STATE  NODES  PROJECT` table, each column as wide as its widest cell,
 /// then an `<id> <step>` line per preparing stream, a line per failed stream saying why it
 /// failed, a line per diagnostic of a degraded stream saying where it applies, and a line per
 /// stream waiting for capture-device access nobody has asked for; one line when there is no
 /// stream.
-fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> String {
+fn rendered_streams_table(listed_streams: &[ListOpenProjectsToolResultProject]) -> String {
     if listed_streams.is_empty() {
         return NO_STREAMS_IN_THIS_RUNTIME_LINE.to_owned();
     }
@@ -507,18 +508,14 @@ fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> Str
         "STATE".to_owned(),
         "NODES".to_owned(),
         "PROJECT".to_owned(),
-        "ASSET".to_owned(),
     ];
     let stream_rows = listed_streams.iter().map(|listed_stream| {
-        let (project_cell, stream_asset_cell) = match &listed_stream.location {
-            Some(location) => (
-                location.project_directory.display().to_string(),
-                location.stream_asset.to_string(),
-            ),
-            None => (NO_LOCATION_CELL.to_owned(), NO_LOCATION_CELL.to_owned()),
+        let project_cell = match &listed_stream.location {
+            Some(location) => location.project_directory.display().to_string(),
+            None => NO_LOCATION_CELL.to_owned(),
         };
         [
-            listed_stream.stream.clone(),
+            listed_stream.project_id.clone(),
             listed_stream.display_name.clone(),
             stream_state_cell(listed_stream),
             listed_stream.node_count.map_or_else(
@@ -526,17 +523,16 @@ fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> Str
                 |node_count| node_count.to_string(),
             ),
             project_cell,
-            stream_asset_cell,
         ]
     });
-    let table_rows: Vec<[String; 6]> = std::iter::once(header_row).chain(stream_rows).collect();
+    let table_rows: Vec<[String; 5]> = std::iter::once(header_row).chain(stream_rows).collect();
     let mut rendered_table = rendered_padded_table(&table_rows);
     if listed_streams.iter().any(|listed_stream| {
         listed_stream.failed_because.is_some()
             || diagnostics_of_a_degraded_stream(listed_stream)
                 .next()
                 .is_some()
-            || listed_stream.state == ListedStreamState::Preparing
+            || listed_stream.state == ListedProjectState::Preparing
             || !listed_stream
                 .capture_devices_whose_access_was_never_asked_for
                 .is_empty()
@@ -545,18 +541,18 @@ fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> Str
     }
     for listed_stream in listed_streams
         .iter()
-        .filter(|listed_stream| listed_stream.state == ListedStreamState::Preparing)
+        .filter(|listed_stream| listed_stream.state == ListedProjectState::Preparing)
     {
         let step_cell = listed_stream
             .step
             .map_or(STREAM_ACTION_STILL_QUEUED_CELL, |step| step.wire_spelling());
-        rendered_table.push_str(&format!("{} {step_cell}\n", listed_stream.stream));
+        rendered_table.push_str(&format!("{} {step_cell}\n", listed_stream.project_id));
     }
     for listed_stream in listed_streams {
         let Some(failed_because) = &listed_stream.failed_because else {
             continue;
         };
-        let stream_id = &listed_stream.stream;
+        let stream_id = &listed_stream.project_id;
         let failed_line = match &listed_stream.location {
             Some(location) => format!(
                 "{stream_id} failed: {failed_because}. `tatolab reload --dir {project_directory}` \
@@ -570,7 +566,7 @@ fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> Str
     for listed_stream in listed_streams {
         for diagnostic in diagnostics_of_a_degraded_stream(listed_stream) {
             rendered_table.push_str(&rendered_degraded_stream_line(
-                &listed_stream.stream,
+                &listed_stream.project_id,
                 diagnostic,
             ));
         }
@@ -588,7 +584,7 @@ fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> Str
             .map(|capture_device| capture_device.wire_spelling())
             .collect::<Vec<_>>()
             .join(" and ");
-        let stream_id = &listed_stream.stream;
+        let stream_id = &listed_stream.project_id;
         let waiting_line = match &listed_stream.location {
             Some(location) => format!(
                 "{stream_id} is waiting for {capture_devices} access, which nobody has asked for \
@@ -606,7 +602,7 @@ fn rendered_streams_table(listed_streams: &[ListStreamsToolResultStream]) -> Str
     rendered_table
 }
 
-/// `set_stream_clock_scale`'s arguments for `stream` at `scale`.
+/// `set_project_clock_scale`'s arguments for `stream` at `scale`.
 fn set_stream_clock_scale_tool_arguments(
     stream: &str,
     scale: f64,
@@ -617,22 +613,22 @@ fn set_stream_clock_scale_tool_arguments(
 }
 
 /// `tatolab clock [STREAM] --scale SCALE`: run the stream's scaled clock at `scale` from now on.
-pub(crate) fn set_stream_clock_scale(
+pub(crate) fn set_project_clock_scale(
     stream_argument: Option<&str>,
     scale: f64,
 ) -> Result<u8, TatolabCommandFailure> {
     let stream = stream_id_the_stream_argument_names_on_the_running_runtime(stream_argument)?;
-    let rescaled: SetStreamClockScaleToolResult = call_one_stream_action_tool(
-        StreamActionTool::SetStreamClockScale,
+    let rescaled: SetProjectClockScaleToolResult = call_one_stream_action_tool(
+        StreamActionTool::SetProjectClockScale,
         set_stream_clock_scale_tool_arguments(&stream, scale),
     )?;
     write_verb_standard_output(&rendered_stream_clock_scale_line(&rescaled))
 }
 
-fn rendered_stream_clock_scale_line(rescaled: &SetStreamClockScaleToolResult) -> String {
+fn rendered_stream_clock_scale_line(rescaled: &SetProjectClockScaleToolResult) -> String {
     format!(
         "{} runs its clock at {}× from now on.\n",
-        rescaled.stream, rescaled.scale
+        rescaled.project_id, rescaled.scale
     )
 }
 
@@ -674,7 +670,7 @@ mod tests {
 
     #[test]
     fn the_queued_project_action_lines_name_the_action_and_how_to_follow_it() {
-        let project_stream_action_queued = ProjectStreamActionQueuedToolResult {
+        let project_stream_action_queued = ProjectActionQueuedToolResult {
             action: "Rabc-1".to_owned(),
             project_directory: PathBuf::from("/srv/project"),
         };
@@ -711,47 +707,47 @@ mod tests {
 
     #[test]
     fn the_streams_table_lists_each_stream_by_id_with_its_name_and_location() {
-        let list_streams_result: ListStreamsToolResult = serde_json::from_value(json!({
-            "streams": [
-                {"stream": "cam-main-0a1b2c", "display_name": "Desk camera", "state": "running",
-                 "location": {"project_directory": "/srv/cam", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
+        let list_streams_result: ListOpenProjectsToolResult = serde_json::from_value(json!({
+            "projects": [
+                {"project_id": "cam-main-0a1b2c", "display_name": "Desk camera", "state": "running",
+                 "location": {"project_directory": "/srv/cam", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
                  "node_count": 4, "capture_devices_whose_access_was_never_asked_for": [], "condition": {"load": "loaded", "health": "healthy", "diagnostics": []}},
-                {"stream": "a-back-9f8e7d", "display_name": "back", "state": "closed",
-                 "location": {"project_directory": "/srv/a", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f"},
+                {"project_id": "a-back-9f8e7d", "display_name": "back", "state": "closed",
+                 "location": {"project_directory": "/srv/a", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
                  "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "condition": {"load": "not_loaded", "health": "healthy", "diagnostics": []}},
             ]
         }))
         .unwrap();
 
         assert_eq!(
-            rendered_streams_table(&list_streams_result.streams),
-            "ID               NAME         STATE    NODES  PROJECT   ASSET\n\
-             cam-main-0a1b2c  Desk camera  running  4      /srv/cam  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
-             a-back-9f8e7d    back         closed   -      /srv/a    0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f\n"
+            rendered_streams_table(&list_streams_result.projects),
+            "ID               NAME         STATE    NODES  PROJECT\n\
+             cam-main-0a1b2c  Desk camera  running  4      /srv/cam\n\
+             a-back-9f8e7d    back         closed   -      /srv/a\n"
         );
         assert_eq!(rendered_streams_table(&[]), "No streams in this runtime.\n");
     }
 
     #[test]
     fn the_streams_table_says_under_it_why_each_failed_stream_failed() {
-        let list_streams_result: ListStreamsToolResult = serde_json::from_value(json!({
-            "streams": [
-                {"stream": "cam-main-0a1b2c", "display_name": "main", "state": "running",
-                 "location": {"project_directory": "/srv/cam", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
+        let list_streams_result: ListOpenProjectsToolResult = serde_json::from_value(json!({
+            "projects": [
+                {"project_id": "cam-main-0a1b2c", "display_name": "main", "state": "running",
+                 "location": {"project_directory": "/srv/cam", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
                  "node_count": 4, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
                  "condition": {"load": "loaded", "health": "healthy", "diagnostics": []}},
-                {"stream": "main", "display_name": "main", "state": "failed", "location": null,
+                {"project_id": "main", "display_name": "main", "state": "failed", "location": null,
                  "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": "an earlier runtime recorded it",
-                 "condition": {"load": "not_loaded", "health": "failed", "diagnostics": [{"kind": "recorded_by_an_earlier_runtime", "place": {"on": "stream"}, "words": "an earlier runtime recorded it", "recovery": "remove_the_stream"}]}},
+                 "condition": {"load": "not_loaded", "health": "failed", "diagnostics": [{"kind": "recorded_by_an_earlier_runtime", "place": {"on": "project"}, "words": "an earlier runtime recorded it", "recovery": "remove_the_stream"}]}},
             ]
         }))
         .unwrap();
 
         assert_eq!(
-            rendered_streams_table(&list_streams_result.streams),
-            "ID               NAME  STATE    NODES  PROJECT   ASSET\n\
-             cam-main-0a1b2c  main  running  4      /srv/cam  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
-             main             main  failed   -      -         -\n\
+            rendered_streams_table(&list_streams_result.projects),
+            "ID               NAME  STATE    NODES  PROJECT\n\
+             cam-main-0a1b2c  main  running  4      /srv/cam\n\
+             main             main  failed   -      -\n\
              \n\
              main failed: an earlier runtime recorded it.\n"
         );
@@ -760,15 +756,15 @@ mod tests {
     #[test]
     fn the_streams_table_shows_a_degraded_stream_as_degraded_and_says_under_it_what_is_wrong_where()
     {
-        let list_streams_result: ListStreamsToolResult = serde_json::from_value(json!({
-            "streams": [
-                {"stream": "mic-main-0a1b2c", "display_name": "main", "state": "running",
-                 "location": {"project_directory": "/srv/mic", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
+        let list_streams_result: ListOpenProjectsToolResult = serde_json::from_value(json!({
+            "projects": [
+                {"project_id": "mic-main-0a1b2c", "display_name": "main", "state": "running",
+                 "location": {"project_directory": "/srv/mic", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
                  "node_count": 3, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
                  "condition": {"load": "loaded", "health": "degraded", "diagnostics": [
                      {"kind": "node_setup_refused", "place": {"on": "node", "node_id": "N1", "node_name": "microphone"}, "words": "no audio input has the id 'usb-9'", "recovery": "change_an_input"},
                      {"kind": "link_not_wired", "place": {"on": "link", "from_node": "microphone", "from_port": "audio", "to_node": "meter", "to_port": "audio_in"}, "words": "its output has no frames", "recovery": "fix_the_link"}]}},
-                {"stream": "cam-main-9f8e7d", "display_name": "main", "state": "running", "location": null,
+                {"project_id": "cam-main-9f8e7d", "display_name": "main", "state": "running", "location": null,
                  "node_count": 2, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
                  "condition": {"load": "loaded", "health": "healthy", "diagnostics": []}},
             ]
@@ -776,10 +772,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            rendered_streams_table(&list_streams_result.streams),
-            "ID               NAME  STATE               NODES  PROJECT   ASSET\n\
-             mic-main-0a1b2c  main  running (degraded)  3      /srv/mic  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
-             cam-main-9f8e7d  main  running             2      -         -\n\
+            rendered_streams_table(&list_streams_result.projects),
+            "ID               NAME  STATE               NODES  PROJECT\n\
+             mic-main-0a1b2c  main  running (degraded)  3      /srv/mic\n\
+             cam-main-9f8e7d  main  running             2      -\n\
              \n\
              mic-main-0a1b2c is degraded: node microphone: no audio input has the id 'usb-9'.\n\
              mic-main-0a1b2c is degraded: link microphone.audio -> meter.audio_in: its output has no frames.\n"
@@ -788,10 +784,10 @@ mod tests {
 
     #[test]
     fn the_streams_table_says_under_it_which_access_each_waiting_stream_needs_asked_for() {
-        let list_streams_result: ListStreamsToolResult = serde_json::from_value(json!({
-            "streams": [
-                {"stream": "desk-0a1b2c", "display_name": "desk", "state": "running",
-                 "location": {"project_directory": "/srv/desk", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
+        let list_streams_result: ListOpenProjectsToolResult = serde_json::from_value(json!({
+            "projects": [
+                {"project_id": "desk-0a1b2c", "display_name": "desk", "state": "running",
+                 "location": {"project_directory": "/srv/desk", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
                  "node_count": 3,
                  "capture_devices_whose_access_was_never_asked_for": ["camera", "microphone"], "condition": {"load": "loaded", "health": "degraded", "diagnostics": [
                      {"kind": "capture_device_access_never_asked_for", "place": {"on": "node", "node_id": "n1", "node_name": "camera"}, "words": "camera access was never asked for", "recovery": "close_and_open_the_project"}]}},
@@ -800,9 +796,9 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            rendered_streams_table(&list_streams_result.streams),
-            "ID           NAME  STATE               NODES  PROJECT    ASSET\n\
-             desk-0a1b2c  desk  running (degraded)  3      /srv/desk  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
+            rendered_streams_table(&list_streams_result.projects),
+            "ID           NAME  STATE               NODES  PROJECT\n\
+             desk-0a1b2c  desk  running (degraded)  3      /srv/desk\n\
              \n\
              desk-0a1b2c is waiting for camera and microphone access, which nobody has asked \
              for yet: `tatolab close --dir /srv/desk` then `tatolab open --dir /srv/desk` asks for it.\n"
@@ -811,23 +807,23 @@ mod tests {
 
     #[test]
     fn the_streams_table_says_under_it_the_step_each_preparing_stream_is_on() {
-        let list_streams_result: ListStreamsToolResult = serde_json::from_value(json!({
-            "streams": [
-                {"stream": "desk-0a1b2c", "display_name": "desk", "state": "preparing",
-                 "location": {"project_directory": "/srv/desk", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
+        let list_streams_result: ListOpenProjectsToolResult = serde_json::from_value(json!({
+            "projects": [
+                {"project_id": "desk-0a1b2c", "display_name": "desk", "state": "preparing",
+                 "location": {"project_directory": "/srv/desk", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
                  "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "action": "Rabc-1", "step": "making_the_venv", "condition": {"load": "loading", "health": "healthy", "diagnostics": []}},
-                {"stream": "hall-3d4e5f", "display_name": "hall", "state": "preparing",
-                 "location": {"project_directory": "/srv/hall", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f"},
+                {"project_id": "hall-3d4e5f", "display_name": "hall", "state": "preparing",
+                 "location": {"project_directory": "/srv/hall", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
                  "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "action": "Rabc-2", "step": null, "condition": {"load": "loading", "health": "healthy", "diagnostics": []}},
             ]
         }))
         .unwrap();
 
         assert_eq!(
-            rendered_streams_table(&list_streams_result.streams),
-            "ID           NAME  STATE      NODES  PROJECT    ASSET\n\
-             desk-0a1b2c  desk  preparing  -      /srv/desk  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
-             hall-3d4e5f  hall  preparing  -      /srv/hall  0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f\n\
+            rendered_streams_table(&list_streams_result.projects),
+            "ID           NAME  STATE      NODES  PROJECT\n\
+             desk-0a1b2c  desk  preparing  -      /srv/desk\n\
+             hall-3d4e5f  hall  preparing  -      /srv/hall\n\
              \n\
              desk-0a1b2c making_the_venv\n\
              hall-3d4e5f queued\n"
@@ -836,7 +832,7 @@ mod tests {
 
     #[test]
     fn an_answer_that_is_not_the_tools_result_is_refused_naming_the_tool() {
-        let refusal = tool_result_from::<ProjectStreamActionQueuedToolResult>(
+        let refusal = tool_result_from::<ProjectActionQueuedToolResult>(
             StreamActionTool::CloseProject.tool_name(),
             "{}",
         )

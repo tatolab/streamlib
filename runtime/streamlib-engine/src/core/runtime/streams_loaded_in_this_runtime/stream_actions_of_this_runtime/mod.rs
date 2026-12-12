@@ -24,7 +24,7 @@ use streamlib_project_repository::{
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DiagnosticKindOnTheWire, DiagnosticOnTheWire, DiagnosticPlaceOnTheWire, ListSamplesToolResult,
-    ListSamplesToolResultSample, StreamConditionOnTheWire, StreamLoadOnTheWire,
+    ListSamplesToolResultSample, ProjectConditionOnTheWire, ProjectLoadOnTheWire,
 };
 use uuid::Uuid;
 
@@ -34,8 +34,8 @@ use crate::core::runtime::projects_and_their_venv::project_first_party_packages_
 use crate::core::runtime::projects_and_their_venv::project_folder_moved_to_the_trash::{move_a_folder_to_the_trash, move_the_project_folder_to_the_trash};
 use crate::core::runtime::projects_and_their_venv::project_node_code_a_load_describes::ProjectNodeCodeContentHash;
 use crate::core::runtime::streams_loaded_in_this_runtime::project_stream_action_queue::{
-    StreamAction, StreamActionCancelOutcome, StreamActionKind, StreamActionProgress,
-    StreamActionQueueOfEachProject, StreamActionQueued, StreamActionState, StreamActionStep,
+    ProjectLifecycleAction, StreamActionCancelOutcome, ProjectLifecycleActionKind, StreamActionProgress,
+    StreamActionQueueOfEachProject, StreamActionQueued, ProjectLifecycleActionState, ProjectLifecycleActionStep,
     StreamActionVenvSyncReport, StreamActionWorkingOnAStream, StreamOfAStreamAction,
     a_stream_action_not_held,
 };
@@ -55,12 +55,12 @@ use crate::core::runtime::runtime::{
 use crate::core::runtime::{
     CrashOfThePreviousRuntimeRun, HowThePreviousRuntimeRunEnded, LoadedStreamInThisRuntime,
     LoadedStreamTag, OptionsForLoadingOneStream, PendingStreamActionKind, Runner,
-    StreamEnvironment, StreamFailureKind, StreamLoadObservingInterrupts, StreamLocation, StreamRecord,
+    StreamEnvironment, ProjectFailureKind, StreamLoadObservingInterrupts, ProjectLocation, StreamRecord,
     StreamRecordAsRead, StreamRecordReadFailure, StreamRecordsInTheStateDirectory,
     is_the_machines_shutdown_requested,
 };
 use crate::core::compiler::compiler_ops::cross_floor_check_in_the_projects_interpreter::warn_of_what_binds_the_project_to_one_floor;
-use crate::core::context::{CaptureDeviceAccessPrompting, StreamClockReading};
+use crate::core::context::{CaptureDeviceAccessPrompting, ProjectClockReading};
 use crate::core::error::PrivacyGatedCaptureDevice;
 use crate::core::graph::graph_snapshot::{
     GraphSnapshot, refuse_an_integer_literal_wider_than_64_bits,
@@ -69,7 +69,7 @@ use crate::core::graph::names_listed_for_a_refusal;
 use crate::core::logging::{ProjectLogRouteEntry, ProjectLogRouteEntryEnteredOnThisThread};
 use crate::core::{Error, Result};
 use crate::core::runtime::streams_loaded_in_this_runtime::stream_condition::{
-    StreamFailure, StreamStartRefusal, the_condition_of_a_stream,
+    ProjectFailure, StreamStartRefusal, the_condition_of_a_stream,
     the_condition_while_an_action_works_on_it,
 };
 use crate::core::runtime::streams_loaded_in_this_runtime::live_graph_reconciled_to_a_graph_document::{
@@ -131,7 +131,7 @@ pub struct CreateProjectRequest {
 /// The load [`Runner::create_project`] queued of the project it created.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectCreationQueued {
-    /// The queued action's id, which [`Runner::describe_stream_action`] follows.
+    /// The queued action's id, which [`Runner::describe_project_action`] follows.
     pub action_id: String,
     /// The project's directory, symlinks resolved.
     pub project_directory: PathBuf,
@@ -231,8 +231,8 @@ impl ProjectAsALoadReadsIt {
     }
 
     /// Where the stream `stream_document` holds lives.
-    fn location_of(&self, stream_document: &ProjectStreamDocument) -> StreamLocation {
-        StreamLocation {
+    fn location_of(&self, stream_document: &ProjectStreamDocument) -> ProjectLocation {
+        ProjectLocation {
             project_directory: self.project_directory.clone(),
             project: self.project_file.project,
             stream_asset: stream_document.stream_asset(self.project_file.project),
@@ -266,7 +266,7 @@ impl ProjectAsALoadReadsIt {
 /// One stream asset a load read: where it lives, its name, and the graph its document holds
 /// or why it holds none.
 struct StreamAssetRead {
-    stream_location: StreamLocation,
+    stream_location: ProjectLocation,
     stream_name: String,
     display_name: String,
     graph_or_why_none: std::result::Result<GraphSnapshot, String>,
@@ -399,7 +399,7 @@ fn every_node_uuid_the_graph_documents_of_the_project_hold(
 /// The project file of the stream at `location` and the graph document holding its stream
 /// asset, or why its project or document is not where it was recorded.
 fn the_graph_document_of_the_stream_at(
-    location: &StreamLocation,
+    location: &ProjectLocation,
 ) -> std::result::Result<(TatolabProjectFile, ProjectStreamDocument), String> {
     let project_directory = &location.project_directory;
     let project_file = TatolabProjectFile::read_from_project_directory(project_directory)
@@ -441,7 +441,7 @@ fn the_graph_document_of_the_stream_at(
 /// The graph document of the stream at `location` as its project holds it on disk now, as the
 /// JSON a reconcile of its live graph takes, or why it does not read.
 pub(in crate::core::runtime) fn the_graph_document_json_of_the_stream_at(
-    location: &StreamLocation,
+    location: &ProjectLocation,
 ) -> std::result::Result<serde_json::Value, String> {
     let (_, stream_document) = the_graph_document_of_the_stream_at(location)?;
     let bytes = stream_document
@@ -453,7 +453,7 @@ pub(in crate::core::runtime) fn the_graph_document_json_of_the_stream_at(
 
 /// The name the stream at `location` is shown under, read from its graph document; its
 /// `stream_id` while the document does not read.
-fn the_display_name_of_the_stream_at(location: &StreamLocation, stream_id: &str) -> String {
+fn the_display_name_of_the_stream_at(location: &ProjectLocation, stream_id: &str) -> String {
     the_graph_document_of_the_stream_at(location).map_or_else(
         |_| stream_id.to_owned(),
         |(_, stream_document)| stream_document.display_name(),
@@ -478,7 +478,7 @@ pub(crate) struct StreamLoadedOrFailedByARun {
     /// The label the stream is shown under.
     pub display_name: String,
     /// Where the stream's code lives.
-    pub stream_location: StreamLocation,
+    pub stream_location: ProjectLocation,
     /// Whether it runs, or why it is failed.
     pub state: StreamStateAfterItsRun,
     /// Whether the run replaced the recorded stream of the same location.
@@ -530,9 +530,9 @@ pub(crate) enum StreamStateAfterItsRun {
     },
 }
 
-/// The state one stream of [`Runner::list_streams`] is in.
+/// The state one stream of [`Runner::list_open_projects`] is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum StreamListingState {
+pub enum OpenProjectListingState {
     /// Loaded and running; or recorded, neither closed nor failed, and re-loaded at the
     /// runtime's next start.
     Running,
@@ -550,7 +550,7 @@ pub enum StreamListingState {
     Closing,
 }
 
-impl StreamListingState {
+impl OpenProjectListingState {
     /// The state as a listing spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -563,30 +563,30 @@ impl StreamListingState {
     }
 }
 
-impl std::fmt::Display for StreamListingState {
+impl std::fmt::Display for OpenProjectListingState {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(self.as_str())
     }
 }
 
-/// One stream the runtime holds, as [`Runner::list_streams`] lists it.
+/// One stream the runtime holds, as [`Runner::list_open_projects`] lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StreamListing {
+pub struct OpenProjectListing {
     /// The stream's id.
     pub stream_id: String,
     /// The label the stream is shown under.
     pub display_name: String,
     /// The project and stream asset the stream is; `None` for a record an earlier runtime
     /// wrote.
-    pub stream_location: Option<StreamLocation>,
+    pub stream_location: Option<ProjectLocation>,
     /// Whether it is running, failed or closed.
-    pub state: StreamListingState,
+    pub state: OpenProjectListingState,
     /// How many nodes its loaded graph holds; `None` when it is not loaded.
     pub node_count: Option<usize>,
     /// Why it is failed; `None` when it is not.
     pub failed_because: Option<String>,
     /// Its load and health apart, with each diagnostic behind its health.
-    pub condition: StreamConditionOnTheWire,
+    pub condition: ProjectConditionOnTheWire,
     /// Each capture device a node of the loaded stream refused because nobody
     /// had asked the user for its access; a close and open of its project asks. Empty
     /// when it is not loaded.
@@ -661,7 +661,7 @@ pub(crate) struct StreamActionsOfTheEngine {
 struct OneStreamAStreamActionLoads<'load> {
     stream_id: &'load str,
     display_name: &'load str,
-    stream_location: &'load StreamLocation,
+    stream_location: &'load ProjectLocation,
     graph: &'load GraphSnapshot,
     stream_environment: StreamEnvironment,
     capture_device_access_prompting: CaptureDeviceAccessPrompting,
@@ -745,7 +745,7 @@ fn why_a_directory_is_no_project(project_directory: &Path) -> Option<String> {
 /// Whether the project at `recorded_location`'s directory is another copy of the project at
 /// `project_directory`: a directory besides it whose project file names the same project.
 fn another_copy_of_the_project_holds(
-    recorded_location: &StreamLocation,
+    recorded_location: &ProjectLocation,
     project_directory: &Path,
 ) -> bool {
     !the_same_directory(&recorded_location.project_directory, project_directory)
@@ -781,7 +781,7 @@ fn the_same_directory(first: &Path, second: &Path) -> bool {
 fn record_a_stream_held_from_its_document_failed(
     stream_records: &StreamRecordsInTheStateDirectory,
     stream_record: &mut StreamRecord,
-    failure: StreamFailure,
+    failure: ProjectFailure,
 ) -> Result<StreamStateAfterItsRun> {
     let failed_because = failure.words.clone();
     stream_record.record_the_failure(failure);
@@ -852,7 +852,7 @@ fn unload_a_stream_an_action_took_back(stream: &Arc<LoadedStreamInThisRuntime>, 
 
 /// Refuse the cancel of the running stream action `running` when it unloads
 /// its streams: a close, removal or delete that has begun cannot be cut short.
-fn refuse_the_cancel_of_a_running_unload(running: &StreamAction) -> Result<()> {
+fn refuse_the_cancel_of_a_running_unload(running: &ProjectLifecycleAction) -> Result<()> {
     if running.kind.unloads_its_streams() {
         return Err(Error::Configuration(format!(
             "the stream action `{}` is a running {}, which has begun unloading its streams and \

@@ -66,9 +66,9 @@ async fn an_open_project_end_to_end_outlives_its_connection_through_close_open_a
     .await;
     assert_eq!(opened["state"], "done", "{opened}");
     assert_eq!(
-        opened["streams"],
+        opened["projects"],
         json!([{
-            "stream": camera_stream_id,
+            "project_id": camera_stream_id,
             "display_name": "camera",
             "state": "running",
         }])
@@ -120,7 +120,7 @@ async fn an_open_project_end_to_end_outlives_its_connection_through_close_open_a
         assert_eq!(finished["state"], "done", "{tool_name}: {finished}");
         if !state_the_action_leaves.is_null() {
             assert_eq!(
-                finished["streams"][0]["state"], state_the_action_leaves,
+                finished["projects"][0]["state"], state_the_action_leaves,
                 "{tool_name}: {finished}"
             );
         }
@@ -195,7 +195,7 @@ async fn a_run_of_a_recorded_location_replaces_its_stream_from_any_connection() 
     )
     .await;
     let replaced = the_one_stream_of(&replaced);
-    assert_eq!(replaced["stream"], camera_stream_id.as_str());
+    assert_eq!(replaced["project_id"], camera_stream_id.as_str());
     assert_eq!(replaced["state"], "running");
     assert_ne!(stream_tag_loaded_as_camera(), first_load);
 
@@ -215,7 +215,7 @@ async fn a_run_of_a_recorded_location_replaces_its_stream_from_any_connection() 
     );
     let listed_ids: Vec<String> = engine
         .engine
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .map(|listing| listing.stream_id)
         .collect();

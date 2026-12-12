@@ -39,7 +39,7 @@ impl Runner {
     pub(super) fn hold_a_stream_whose_start_was_refused_and_start_it_again(
         &self,
         stream: &Arc<LoadedStreamInThisRuntime>,
-        refused_as: StreamFailureKind,
+        refused_as: ProjectFailureKind,
     ) {
         hold_a_stream_whose_start_was_refused_from_its_document(stream);
         if stream.has_ended() || !refused_as.is_a_refused_start_the_runtime_makes_again() {

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::core::context::StreamClockSpec;
+use crate::core::context::ProjectClockSpec;
 use crate::core::nodes::NodeTypesOneStreamResolves;
 
 use super::edges::Link;
@@ -61,7 +61,7 @@ pub struct Graph {
     stream_display_name: Option<String>,
 
     /// The clock the stream this graph was loaded as runs on.
-    stream_clock_spec: StreamClockSpec,
+    stream_clock_spec: ProjectClockSpec,
 
     /// Whether this graph is an open project's, whose root places each of its comps.
     project_root: bool,
@@ -229,7 +229,7 @@ impl Graph {
             loaded_stream_id: None,
             stream_asset: None,
             stream_display_name: None,
-            stream_clock_spec: StreamClockSpec::Real,
+            stream_clock_spec: ProjectClockSpec::Real,
             project_root: false,
             comps_the_project_places: HashSet::new(),
             comps_that_do_not_read: Vec::new(),
@@ -496,12 +496,12 @@ impl Graph {
     }
 
     /// Record the display name the graph document of the stream this graph was loaded as writes.
-    pub fn set_stream_display_name(&mut self, display_name: Option<String>) {
+    pub fn set_comp_display_name(&mut self, display_name: Option<String>) {
         self.stream_display_name = display_name;
     }
 
     /// The clock the stream this graph was loaded as runs on.
-    pub fn stream_clock_spec(&self) -> StreamClockSpec {
+    pub fn stream_clock_spec(&self) -> ProjectClockSpec {
         self.stream_clock_spec
     }
 
@@ -599,7 +599,7 @@ impl Graph {
     }
 
     /// Record the clock the stream this graph was loaded as runs on.
-    pub fn set_stream_clock_spec(&mut self, stream_clock_spec: StreamClockSpec) {
+    pub fn set_stream_clock_spec(&mut self, stream_clock_spec: ProjectClockSpec) {
         self.stream_clock_spec = stream_clock_spec;
     }
 
@@ -700,7 +700,7 @@ impl Graph {
                 .stream_asset
                 .map(|stream_asset| stream_asset.to_string()),
             display_name: self.stream_display_name.clone(),
-            stream: self.loaded_stream_id.clone(),
+            project_id: self.loaded_stream_id.clone(),
             clock: (!self.stream_clock_spec.is_real()).then_some(self.stream_clock_spec),
             project_root: self.project_root,
             comps_that_do_not_read: self.comps_that_do_not_read.clone(),

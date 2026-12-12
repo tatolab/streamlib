@@ -34,7 +34,7 @@ pub struct GraphLinkEndOnTheWire {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionAddedNode {
     /// The stream it was added to, by stream id.
-    pub stream: String,
+    pub project_id: String,
     /// The UUID the runtime made for it.
     pub node: String,
     /// The name it took.
@@ -81,7 +81,7 @@ pub enum GraphTransactionNodeInsertedBecause {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionAddedGroup {
     /// The stream it was made in, by stream id.
-    pub stream: String,
+    pub project_id: String,
     /// The UUID the runtime made for it.
     pub group: String,
     /// Its title.
@@ -93,7 +93,7 @@ pub struct GraphTransactionAddedGroup {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionAddedNote {
     /// The stream it was placed in, by stream id.
-    pub stream: String,
+    pub project_id: String,
     /// The UUID the runtime made for it.
     pub note: String,
 }
@@ -103,7 +103,7 @@ pub struct GraphTransactionAddedNote {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionConnectedLink {
     /// The stream it was made in, by stream id.
-    pub stream: String,
+    pub project_id: String,
     /// The output port it carries from.
     pub source: GraphLinkEndOnTheWire,
     /// The input port it carries into.
@@ -130,7 +130,7 @@ pub struct GraphTransactionConnectedLink {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionInputOverriddenByALink {
     /// The stream the node is in, by stream id.
-    pub stream: String,
+    pub project_id: String,
     /// The node's UUID.
     pub node: String,
     /// The input set.
@@ -148,7 +148,7 @@ pub struct GraphTransactionInputOverriddenByALink {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionSavedValueRetyped {
     /// The stream the `GraphInput` is in, by stream id.
-    pub stream: String,
+    pub project_id: String,
     /// The `GraphInput`'s UUID.
     pub node: String,
     /// The value it saved under its former type.

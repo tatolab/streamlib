@@ -24,17 +24,17 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   subscribe_project_changes(params: ControlOperations["subscribe_project_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_project_changes"]["result"]>;
   /**
-   * Send this connection a `stream_graph_changed` notification for each change in the named loaded streams' live graphs.
+   * Send this connection a `graph_changed` notification for each change in the named loaded streams' live graphs.
    */
-  subscribe_stream_graph_changes(params: ControlOperations["subscribe_stream_graph_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_stream_graph_changes"]["result"]>;
+  subscribe_graph_changes(params: ControlOperations["subscribe_graph_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_graph_changes"]["result"]>;
   /**
    * Send this connection an `input_value_changed` notification for each change of the value an input of the named loaded streams reads.
    */
   subscribe_input_value_changes(params: ControlOperations["subscribe_input_value_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_input_value_changes"]["result"]>;
   /**
-   * Send this connection a `stream_action_changed` notification each time a stream action changes.
+   * Send this connection a `project_action_changed` notification each time a stream action changes.
    */
-  subscribe_stream_action_changes(params?: ControlOperations["subscribe_stream_action_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_stream_action_changes"]["result"]>;
+  subscribe_project_action_changes(params?: ControlOperations["subscribe_project_action_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_project_action_changes"]["result"]>;
   /**
    * Send this connection each new record of the named projects' logs as `project_log_records_written` notifications.
    */
@@ -54,7 +54,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
   /**
    * List every stream the runtime holds, by stream id, with its location and state.
    */
-  list_streams(params?: ControlOperations["list_streams"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_streams"]["result"]>;
+  list_open_projects(params?: ControlOperations["list_open_projects"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_open_projects"]["result"]>;
   /**
    * Export a loaded stream's graph, or every loaded stream's, with each node's and link's state.
    */
@@ -154,11 +154,11 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
   /**
    * Describe one stream action by its id: its state, its step and each stream it reached.
    */
-  describe_stream_action(params: ControlOperations["describe_stream_action"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["describe_stream_action"]["result"]>;
+  describe_project_action(params: ControlOperations["describe_project_action"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["describe_project_action"]["result"]>;
   /**
    * Cancel one stream action that is still queued or under way.
    */
-  cancel_stream_action(params: ControlOperations["cancel_stream_action"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["cancel_stream_action"]["result"]>;
+  cancel_project_action(params: ControlOperations["cancel_project_action"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["cancel_project_action"]["result"]>;
   /**
    * Rename a project, as one transaction on its history.
    */
@@ -226,15 +226,15 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
   /**
    * Create a stream in a project, as one transaction.
    */
-  create_stream(params: ControlOperations["create_stream"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["create_stream"]["result"]>;
+  create_comp(params: ControlOperations["create_comp"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["create_comp"]["result"]>;
   /**
    * Delete a stream from a project, as one transaction.
    */
-  delete_stream(params: ControlOperations["delete_stream"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["delete_stream"]["result"]>;
+  delete_comp(params: ControlOperations["delete_comp"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["delete_comp"]["result"]>;
   /**
    * Set the name a stream is shown under, as one transaction.
    */
-  set_stream_display_name(params: ControlOperations["set_stream_display_name"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_stream_display_name"]["result"]>;
+  set_comp_display_name(params: ControlOperations["set_comp_display_name"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_comp_display_name"]["result"]>;
   /**
    * Import another project into a project, as one transaction.
    */
@@ -254,7 +254,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
   /**
    * Place an imported project's stream in a loaded stream's graph as a fragment node, as one transaction.
    */
-  use_dependency_stream(params: ControlOperations["use_dependency_stream"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["use_dependency_stream"]["result"]>;
+  use_dependency_comp(params: ControlOperations["use_dependency_comp"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["use_dependency_comp"]["result"]>;
   /**
    * List the files of a project that are not assets.
    */
@@ -322,11 +322,11 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
   /**
    * Run a started stream's scaled clock at another scale from now on.
    */
-  set_stream_clock_scale(params: ControlOperations["set_stream_clock_scale"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_stream_clock_scale"]["result"]>;
+  set_project_clock_scale(params: ControlOperations["set_project_clock_scale"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_project_clock_scale"]["result"]>;
   /**
    * Hold a loaded stream's time while every node keeps running, or release it.
    */
-  set_stream_time_held(params: ControlOperations["set_stream_time_held"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_stream_time_held"]["result"]>;
+  set_project_time_held(params: ControlOperations["set_project_time_held"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_project_time_held"]["result"]>;
   /**
    * Queue the creation of a project from the starter or a sample.
    */
@@ -352,17 +352,17 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   on_project_changed(listener: (params: ControlNotifications["project_changed"]) => void): () => void;
   /**
-   * Hear each `stream_graph_changed` the connection is sent, checked against the contract; the returned function stops it. A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a start or end of the stream, new drops, raises or link states, or `missed`.
+   * Hear each `graph_changed` the connection is sent, checked against the contract; the returned function stops it. A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a start or end of the stream, new drops, raises or link states, or `missed`.
    */
-  on_stream_graph_changed(listener: (params: ControlNotifications["stream_graph_changed"]) => void): () => void;
+  on_graph_changed(listener: (params: ControlNotifications["graph_changed"]) => void): () => void;
   /**
    * Hear each `input_value_changed` the connection is sent, checked against the contract; the returned function stops it. The value an input of a stream the connection subscribed to reads changed, set live or saved, with the `value` and `value_comes_from` `graph` renders for it; sent at most once each 33 ms for one input, ending on the last value.
    */
   on_input_value_changed(listener: (params: ControlNotifications["input_value_changed"]) => void): () => void;
   /**
-   * Hear each `stream_action_changed` the connection is sent, checked against the contract; the returned function stops it. A stream action changed, which `describe_stream_action` describes, or `missed`.
+   * Hear each `project_action_changed` the connection is sent, checked against the contract; the returned function stops it. A stream action changed, which `describe_project_action` describes, or `missed`.
    */
-  on_stream_action_changed(listener: (params: ControlNotifications["stream_action_changed"]) => void): () => void;
+  on_project_action_changed(listener: (params: ControlNotifications["project_action_changed"]) => void): () => void;
   /**
    * Hear each `project_log_records_written` the connection is sent, checked against the contract; the returned function stops it. The new records of a project's log the connection subscribed to, with the cursors they follow and end at.
    */

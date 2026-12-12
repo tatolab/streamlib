@@ -348,7 +348,7 @@ fn a_render_of(graph: &GraphSnapshot) -> GraphResponse {
     GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),
@@ -694,7 +694,7 @@ fn a_placed_stream_renders_its_stream_setting_as_an_input_reading_the_asset_it_p
     let placed_asset = serde_json::json!({"asset": "0b8f6f2e-9a51-4d3c-8f0e-2f6b4c1d7a10"});
     let mut graph = a_camera_through_look_holding_soft_into_a_display();
     graph["nodes"][1]["type"] = serde_json::json!(STREAM_FRAGMENT_NODE_TYPE);
-    graph["nodes"][1]["input_values"] = serde_json::json!({"stream": placed_asset});
+    graph["nodes"][1]["input_values"] = serde_json::json!({"comp": placed_asset});
     let flattening = flattened(graph).expect("flattens");
     let mut render = a_render_of(&flattening.graph_the_runtime_runs);
     flattening.fragments_as_drawn.render_into(&mut render);
@@ -706,7 +706,7 @@ fn a_placed_stream_renders_its_stream_setting_as_an_input_reading_the_asset_it_p
         .iter()
         .map(|input| input.name.as_str())
         .collect();
-    assert_eq!(input_names, ["stream", "video"]);
+    assert_eq!(input_names, ["comp", "video"]);
     let stream = &placed.ports.inputs[0];
     assert_eq!(
         stream.pin.as_ref().map(|pin| &pin.pin_type),
@@ -722,7 +722,7 @@ fn a_placed_stream_renders_its_stream_setting_as_an_input_reading_the_asset_it_p
         Some(placed_asset.clone())
     );
     assert_eq!(
-        placed.input_values["stream"], placed_asset,
+        placed.input_values["comp"], placed_asset,
         "the input values `graph` serves keep their keys"
     );
 }
@@ -732,7 +732,7 @@ fn a_placed_look_whose_input_is_named(input_port: &str) -> serde_json::Value {
     let mut graph = a_camera_through_look_holding_soft_into_a_display();
     graph["nodes"][1]["type"] = serde_json::json!(STREAM_FRAGMENT_NODE_TYPE);
     graph["nodes"][1]["input_values"] =
-        serde_json::json!({"stream": {"asset": "0b8f6f2e-9a51-4d3c-8f0e-2f6b4c1d7a10"}});
+        serde_json::json!({"comp": {"asset": "0b8f6f2e-9a51-4d3c-8f0e-2f6b4c1d7a10"}});
     graph["nodes"][1]["fragment"]["nodes"][0]["input_values"]["port"] =
         serde_json::json!(input_port);
     graph["links"][0]["target"]["port"] = serde_json::json!(input_port);
@@ -743,7 +743,7 @@ fn a_placed_look_whose_input_is_named(input_port: &str) -> serde_json::Value {
 /// `stream` also marks its `stream` setting as fed by that link.
 #[test]
 fn a_placed_stream_whose_input_is_named_like_its_stream_setting_is_refused_naming_both() {
-    for input_port in ["stream", "Stream"] {
+    for input_port in ["comp", "Comp"] {
         let refusal = flattened(a_placed_look_whose_input_is_named(input_port))
             .expect_err("an Input named like the placed stream's setting is refused")
             .to_string();
@@ -751,7 +751,7 @@ fn a_placed_stream_whose_input_is_named_like_its_stream_setting_is_refused_namin
             "placed stream `look`".to_string(),
             format!("the Input `{input_port}`"),
             "Graph Input `source`".to_string(),
-            "own setting `stream`".to_string(),
+            "own setting `comp`".to_string(),
         ] {
             assert!(refusal.contains(&named), "{named} in {refusal}");
         }

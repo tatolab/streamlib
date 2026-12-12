@@ -9,7 +9,7 @@ use streamlib::sdk::runtime::{GraphEditBatch, HowFarARefusedBatchWasTakenBack};
 /// transaction has staged it, and the batch of graph edits it makes on the running stream.
 pub(super) struct StreamATransactionEdits {
     pub(super) stream_operations: Arc<dyn RuntimeOperations>,
-    pub(super) stream_location: StreamLocation,
+    pub(super) stream_location: ProjectLocation,
     pub(super) staged_graph: StreamGraphDocument,
     graph_edit_batch: GraphEditBatchState,
 }
@@ -31,7 +31,7 @@ impl StreamATransactionEdits {
     /// `staged_graph`, with a batch of graph edits opened on it, once no other writer's is open.
     pub(super) fn new(
         stream_operations: Arc<dyn RuntimeOperations>,
-        stream_location: StreamLocation,
+        stream_location: ProjectLocation,
         staged_graph: StreamGraphDocument,
     ) -> Result<Self, String> {
         let graph_edit_batch = GraphEditBatchState::Open(
@@ -128,7 +128,7 @@ impl StreamGraphTransactionExecutor<'_> {
             .operations
             .iter()
             .filter_map(|operation| match operation {
-                ProjectOperation::StreamGraph(StreamGraphOperationOnAStream { stream, .. }) => {
+                ProjectOperation::StreamGraph(GraphOperationOnAComp { comp: stream, .. }) => {
                     stream_id_of_each_stream_asset
                         .get(stream)
                         .map(|stream_id| (stream_id, *stream))
@@ -209,7 +209,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 stream_id.clone(),
                 StreamATransactionEdits::new(
                     stream_operations,
-                    StreamLocation {
+                    ProjectLocation {
                         project_directory: project_repository.project_directory().to_path_buf(),
                         project,
                         stream_asset,
@@ -219,8 +219,8 @@ impl StreamGraphTransactionExecutor<'_> {
             );
         }
         for operation in &reversal.operations {
-            let ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-                stream,
+            let ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                comp: stream,
                 graph_operation,
             }) = operation
             else {
@@ -353,8 +353,8 @@ impl StreamGraphTransactionExecutor<'_> {
         let mut node_as_the_operations_leave_it: HashMap<(Uuid, Uuid), StreamGraphDocumentNode> =
             HashMap::new();
         for operation in operations {
-            let ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-                stream,
+            let ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                comp: stream,
                 graph_operation:
                     StreamGraphOperation::SetNodeInputValue {
                         node,
@@ -591,16 +591,18 @@ fn the_stream_documents_with_the_reversal_applied(
     let mut staged: BTreeMap<Uuid, StreamGraphDocument> = BTreeMap::new();
     for operation in &reversal.operations {
         if let ProjectOperation::StreamDocument(
-            ProjectStreamDocumentOperation::CreateStreamDocument {
-                stream, document, ..
+            ProjectCompDocumentOperation::CreateCompDocument {
+                comp: stream,
+                document,
+                ..
             },
         ) = operation
         {
             staged.insert(*stream, StreamGraphDocument::from_value(document.clone())?);
             continue;
         }
-        let ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-            stream,
+        let ProjectOperation::StreamGraph(GraphOperationOnAComp {
+            comp: stream,
             graph_operation,
         }) = operation
         else {

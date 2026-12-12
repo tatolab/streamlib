@@ -35,7 +35,7 @@ impl ControlOperationDispatcher {
             .await?;
         Ok(CreateProjectToolResult {
             action: queued.action_id,
-            stream: queued.stream_id,
+            project_id: queued.stream_id,
             project_directory: queued.project_directory,
         })
     }

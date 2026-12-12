@@ -3,7 +3,7 @@
 
 //! The stream actions as resources a client follows live: `streamlib://stream-actions` holds
 //! every action queued or under way, and `streamlib://stream-action/<action>` one action as
-//! `describe_stream_action` answers it; a `subscriptions/listen` naming either is sent
+//! `describe_project_action` answers it; a `subscriptions/listen` naming either is sent
 //! `notifications/resources/updated` each time an action it covers is queued or changes —
 //! its state, its step, its streams or its venv sync.
 
@@ -17,7 +17,7 @@ use rmcp::model::{
 use rmcp::service::SubscriptionContext;
 use serde_json::json;
 use streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime;
-use streamlib_runtime_client_contract::local_api_wire_contract::StreamActionsUnderWayResourceContents;
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectActionsUnderWayResourceContents;
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
 
@@ -51,7 +51,7 @@ fn is_a_stream_action_resource_uri(uri: &str) -> bool {
 pub(crate) fn stream_actions_under_way_resource() -> Resource {
     Resource::new(STREAM_ACTIONS_UNDER_WAY_RESOURCE_URI, "stream-actions")
         .with_title("Stream actions under way")
-        .with_description("Every stream action queued or running on this runtime, whoever queued it — `open_project`, `reload_project`, `create_project`, `close_project`, `remove_project`, `delete_project` or the runtime at its start — the earliest queued first, under `actions`, each as `describe_stream_action` answers it: while its `step` is `making_the_venv`, its `venv_sync` follows uv's sync of the project's `.venv` package by package. An action leaves the list as it finishes; `streamlib://stream-action/<action>` and `describe_stream_action` answer how it ended. Name the URI in `subscriptions/listen`'s resource subscriptions to be sent `notifications/resources/updated` for it each time an action is queued or changes, then read it.")
+        .with_description("Every stream action queued or running on this runtime, whoever queued it — `open_project`, `reload_project`, `create_project`, `close_project`, `remove_project`, `delete_project` or the runtime at its start — the earliest queued first, under `actions`, each as `describe_project_action` answers it: while its `step` is `making_the_venv`, its `venv_sync` follows uv's sync of the project's `.venv` package by package. An action leaves the list as it finishes; `streamlib://stream-action/<action>` and `describe_project_action` answer how it ended. Name the URI in `subscriptions/listen`'s resource subscriptions to be sent `notifications/resources/updated` for it each time an action is queued or changes, then read it.")
         .with_mime_type(JSON_RESOURCE_MIME_TYPE)
 }
 
@@ -62,7 +62,7 @@ pub(crate) fn stream_action_resource_template() -> ResourceTemplate {
         "stream-action",
     )
     .with_title("Stream action")
-    .with_description("One stream action by the `action` id the call that queued it answered, as `describe_stream_action` answers it, held while it is queued or running and among the last 64 finished actions of its project. Name the URI in `subscriptions/listen`'s resource subscriptions to be sent `notifications/resources/updated` for it each time it changes — its `state`, its `step`, its `streams` or its `venv_sync` — then read it.")
+    .with_description("One stream action by the `action` id the call that queued it answered, as `describe_project_action` answers it, held while it is queued or running and among the last 64 finished actions of its project. Name the URI in `subscriptions/listen`'s resource subscriptions to be sent `notifications/resources/updated` for it each time it changes — its `state`, its `step`, its `streams` or its `venv_sync` — then read it.")
     .with_mime_type(JSON_RESOURCE_MIME_TYPE)
 }
 
@@ -136,7 +136,7 @@ pub(crate) async fn read_stream_action_resource(
     let operations_on_the_loaded_streams = Arc::clone(operations_on_the_loaded_streams);
     let rendering = if uri == STREAM_ACTIONS_UNDER_WAY_RESOURCE_URI {
         tokio::task::spawn_blocking(move || {
-            serde_json::to_string_pretty(&StreamActionsUnderWayResourceContents {
+            serde_json::to_string_pretty(&ProjectActionsUnderWayResourceContents {
                 actions: operations_on_the_loaded_streams
                     .stream_actions_under_way()
                     .into_iter()
@@ -152,7 +152,7 @@ pub(crate) async fn read_stream_action_resource(
         let action_id = the_action_a_stream_action_resource_uri_names(uri)?.to_owned();
         tokio::task::spawn_blocking(move || {
             let stream_action = operations_on_the_loaded_streams
-                .describe_stream_action(&action_id)
+                .describe_project_action(&action_id)
                 .map_err(|refusal| {
                     McpError::resource_not_found(
                         refusal.to_string(),

@@ -22,14 +22,14 @@ pub(in crate::control_operations) const CANCEL_STREAM_ACTION: ControlOperationEx
 
 pub(in crate::control_operations) const SET_STREAM_CLOCK_SCALE: ControlOperationExample =
     ControlOperationExample {
-        params: || json!({ "stream": STREAM, "scale": 0.5 }),
+        params: || json!({ "project_id": STREAM, "scale": 0.5 }),
         answer: None,
         refusal: None,
     };
 
 pub(in crate::control_operations) const SET_STREAM_TIME_HELD: ControlOperationExample =
     ControlOperationExample {
-        params: || json!({ "stream": STREAM, "held": true }),
+        params: || json!({ "project_id": STREAM, "held": true }),
         answer: None,
         refusal: None,
     };

@@ -294,7 +294,7 @@ def test_a_neutral_grade_is_the_ramp_and_a_grade_and_a_look_match_ocios_cpu_resu
     tatolabd = start_tatolabd_running_stream(TatolabRunOfAProject(working_directory=project_directory))
     ended_load = tatolabd.stream_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     assert ended_load["state"] == "done", ended_load
-    [listed] = tatolabd.local_api_client().list_streams()
+    [listed] = tatolabd.local_api_client().list_open_projects()
     assert listed["failed_because"] is None, listed
 
     read = tatolabd.await_marker(GRADES_READ_MARKER, timeout=GRADES_READ_TIMEOUT_SECONDS)

@@ -310,7 +310,7 @@ def test_every_verb_that_reaches_the_runtime_fails_at_once_naming_the_socket_and
             f"`tatolab {' '.join(verb_arguments)}` left a socket behind: a verb started a runtime"
         )
 
-    assert start_tatolabd().local_api_client().list_streams() == [], (
+    assert start_tatolabd().local_api_client().list_open_projects() == [], (
         "no verb may hold the machine lock or leave a stream behind"
     )
 
@@ -388,18 +388,18 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
     bravo_running = listing_of(bravo_stream_id, BRAVO_STREAM_FUNCTION, "running", bravo_project, PROJECT_STREAM_NODE_COUNT)
 
     def listed_through(agent: McpJsonRpcClientOverTheVerb) -> "dict[str, dict[str, Any]]":
-        return {listed["stream"]: listed for listed in agent.call_tool("list_streams")["streams"]}
+        return {listed["stream"]: listed for listed in agent.call_tool("list_open_projects")["streams"]}
 
     def the_one_stream_of_the_project_action_once_done(
         agent: McpJsonRpcClientOverTheVerb, project_directory: Path, tool_name: str
     ) -> "dict[str, Any]":
         """The one stream the action `tool_name` queued of `project_directory` took in, once
-        `describe_stream_action` says the action is done."""
+        `describe_project_action` says the action is done."""
         queued = agent.call_tool(tool_name, {"project_directory": str(project_directory)})
         assert queued["project_directory"] == str(project_directory), queued
         deadline = time.monotonic() + STREAM_RUNNING_TIMEOUT_SECONDS
         while (
-            described := agent.call_tool("describe_stream_action", {"action": queued["action"]})
+            described := agent.call_tool("describe_project_action", {"action": queued["action"]})
         )["state"] not in ("done", "failed"):
             assert time.monotonic() < deadline, described
             time.sleep(0.1)

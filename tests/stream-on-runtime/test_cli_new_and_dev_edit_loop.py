@@ -355,7 +355,7 @@ def test_the_edit_loop_survives_a_bad_save_and_runs_a_good_one(
     tatolabd.await_stderr_containing(
         the_stream_stopped_log_line(stream_id), timeout=NODE_READY_TIMEOUT_SECONDS
     )
-    [listed] = local_api.list_streams()
+    [listed] = local_api.list_open_projects()
     assert (listed["stream"], listed["state"]) == (stream_id, "failed"), listed
     assert "SyntaxError" in listed["failed_because"], listed
 
@@ -381,7 +381,7 @@ def test_the_edit_loop_survives_a_bad_save_and_runs_a_good_one(
     assert node_ids_after_the_good_save == node_ids_before_the_bad_save, (
         "a node keeps the UUID its graph document gives it on every load"
     )
-    assert [listed["state"] for listed in local_api.list_streams()] == ["running"]
+    assert [listed["state"] for listed in local_api.list_open_projects()] == ["running"]
     assert tatolabd.process.poll() is None, "every load of the edit loop lands on the one runtime"
 
     dev.interrupt()

@@ -82,7 +82,7 @@ async fn send_live_gains_at_sixty_a_second(
         let answered = served
             .control_call(
                 "set_node_input_value",
-                json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
+                json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
                         "value": gain, "mode": "live" }),
             )
             .await;
@@ -160,7 +160,7 @@ async fn six_hundred_live_sets_render_no_graph_start_no_compile_and_change_no_gr
     let committed = served
         .control_call(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
+            json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
                     "value": 0.125, "author": an_agent_named("alice") }),
         )
         .await;
@@ -215,15 +215,15 @@ async fn a_subscribed_follower_is_sent_each_input_at_most_once_in_33_ms_and_anot
 
     let mut follower = served.control_websocket().await;
     for (id, method) in [
-        (1, "subscribe_stream_graph_changes"),
+        (1, "subscribe_graph_changes"),
         (2, "subscribe_input_value_changes"),
     ] {
         follower
             .send(json!({ "jsonrpc": "2.0", "id": id, "method": method,
-                          "params": { "streams": [stream_id] } }))
+                          "params": { "projects": [stream_id] } }))
             .await;
         assert_eq!(
-            the_next_answer_but_its_notifications(&mut follower).await["result"]["streams"],
+            the_next_answer_but_its_notifications(&mut follower).await["result"]["projects"],
             json!([stream_id]),
             "{method}"
         );
@@ -231,12 +231,12 @@ async fn a_subscribed_follower_is_sent_each_input_at_most_once_in_33_ms_and_anot
     let mut graph_follower = served.control_websocket().await;
     graph_follower
         .send(
-            json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_stream_graph_changes",
-                      "params": { "streams": [stream_id] } }),
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_graph_changes",
+                      "params": { "projects": [stream_id] } }),
         )
         .await;
     assert_eq!(
-        the_next_answer_but_its_notifications(&mut graph_follower).await["result"]["streams"],
+        the_next_answer_but_its_notifications(&mut graph_follower).await["result"]["projects"],
         json!([stream_id])
     );
 
@@ -267,7 +267,7 @@ async fn a_subscribed_follower_is_sent_each_input_at_most_once_in_33_ms_and_anot
         |interval: Duration| (sent_for.as_millis() / interval.as_millis()) as usize + 2;
 
     assert!(
-        notifications_under(&follower_messages, "stream_graph_changed", Some("edited")).is_empty(),
+        notifications_under(&follower_messages, "graph_changed", Some("edited")).is_empty(),
         "a subscribed follower was sent `edited` for a value set live"
     );
     let input_value_changes = notifications_under(&follower_messages, "input_value_changed", None);
@@ -280,7 +280,7 @@ async fn a_subscribed_follower_is_sent_each_input_at_most_once_in_33_ms_and_anot
     let (_, last_change) = input_value_changes.last().expect("one change was sent");
     assert_eq!(
         last_change,
-        &json!({ "stream": stream_id, "node": MIXER_NODE_UUID, "input": "gain",
+        &json!({ "project_id": stream_id, "node": MIXER_NODE_UUID, "input": "gain",
                  "value": last_gain, "value_comes_from": "live" })
     );
 
@@ -288,11 +288,7 @@ async fn a_subscribed_follower_is_sent_each_input_at_most_once_in_33_ms_and_anot
         notifications_under(&graph_follower_messages, "input_value_changed", None).is_empty(),
         "a connection that did not subscribe was sent `input_value_changed`"
     );
-    let edited = notifications_under(
-        &graph_follower_messages,
-        "stream_graph_changed",
-        Some("edited"),
-    );
+    let edited = notifications_under(&graph_follower_messages, "graph_changed", Some("edited"));
     assert!(
         !edited.is_empty() && edited.len() <= most_sent_each(Duration::from_millis(500)),
         "{} `edited` over {sent_for:?}",
@@ -315,11 +311,11 @@ async fn live_sets_sent_at_once_end_on_the_last_one_made() {
     connection
         .send(
             json!({ "jsonrpc": "2.0", "id": 0, "method": "subscribe_input_value_changes",
-                      "params": { "streams": [stream_id] } }),
+                      "params": { "projects": [stream_id] } }),
         )
         .await;
     assert_eq!(
-        the_next_answer_but_its_notifications(&mut connection).await["result"]["streams"],
+        the_next_answer_but_its_notifications(&mut connection).await["result"]["projects"],
         json!([stream_id])
     );
 
@@ -328,7 +324,7 @@ async fn live_sets_sent_at_once_end_on_the_last_one_made() {
         connection
             .send(
                 json!({ "jsonrpc": "2.0", "id": set, "method": "set_node_input_value",
-                          "params": { "stream": stream_asset, "node": MIXER_NODE_UUID,
+                          "params": { "comp": stream_asset, "node": MIXER_NODE_UUID,
                                       "input": "gain", "mode": "live",
                                       "value": f64::from(set) / f64::from(SETS_SENT_AT_ONCE) } }),
             )
@@ -389,7 +385,7 @@ async fn a_refused_live_set_sets_nothing_and_a_mixed_live_transaction_is_staged(
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
+            json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
                     "value": "loud", "mode": "live" }),
         )
         .await
@@ -417,9 +413,9 @@ async fn a_refused_live_set_sets_nothing_and_a_mixed_live_transaction_is_staged(
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "mode": "live", "operations": [
-                { "operation": "set_node_input_value", "stream": stream_asset,
+                { "operation": "set_node_input_value", "comp": stream_asset,
                   "node": MIXER_NODE_UUID, "input": "gain", "value": 0.4 },
-                { "operation": "rename_node", "stream": stream_asset,
+                { "operation": "rename_node", "comp": stream_asset,
                   "node": MIXER_NODE_UUID, "name": "mixer renamed" },
             ] }),
         )

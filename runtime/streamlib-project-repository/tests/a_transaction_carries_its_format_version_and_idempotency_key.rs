@@ -3,12 +3,11 @@
 
 use serde_json::{Map, Value, json};
 use streamlib_project_repository::{
-    PROJECT_TRANSACTION_COMMIT_TRAILER, PROJECT_TRANSACTION_FORMAT_VERSION,
+    GraphOperationOnAComp, PROJECT_TRANSACTION_COMMIT_TRAILER, PROJECT_TRANSACTION_FORMAT_VERSION,
     ProjectActionApplyOutcome, ProjectActionIdempotencyKey, ProjectOperation, ProjectRepository,
     ProjectRepositoryRefusal, ProjectTransaction, ProjectTransactionAuthor,
     ProjectTransactionAuthorKind, ProjectTransactionLineage, ProjectTransactionNodeInsertedOnALink,
     StreamGraphDocument, StreamGraphDocumentNode, StreamGraphOperation,
-    StreamGraphOperationOnAStream,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::GraphTransactionNodeInsertedBecause;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
@@ -51,8 +50,8 @@ impl ProjectHoldingOneStream {
     }
 
     fn add_node_operation(&self, node: &StreamGraphDocumentNode) -> ProjectOperation {
-        ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-            stream: self.stream,
+        ProjectOperation::StreamGraph(GraphOperationOnAComp {
+            comp: self.stream,
             graph_operation: StreamGraphOperation::AddNode {
                 node: node.clone(),
                 links: Vec::new(),
@@ -219,7 +218,7 @@ const TRANSACTION_OF_THE_RECORD_BEFORE_FORMAT_VERSIONS: &str =
 
 /// A trailer as a runtime before format versions recorded an `add_node` of `grade`, with
 /// `{parent_commit}` standing for the commit history was at.
-const TRAILER_RECORDED_BEFORE_FORMAT_VERSIONS: &str = r#"{"transaction":"5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d","author":{"kind":"person","name":"Ada"},"parent_commit":"{parent_commit}","operations":[{"stream":"0b9f8e7d-6c5b-4a39-8281-706f5e4d3c2b","operation":"add_node","node":{"id":"6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7","name":"grade","type":"nodes.grade:Node","config":{}}}],"inverse_operations":[{"stream":"0b9f8e7d-6c5b-4a39-8281-706f5e4d3c2b","operation":"remove_node","node":{"id":"6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7","name":"grade","type":"nodes.grade:Node","config":{}}}]}"#;
+const TRAILER_RECORDED_BEFORE_FORMAT_VERSIONS: &str = r#"{"transaction":"5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d","author":{"kind":"person","name":"Ada"},"parent_commit":"{parent_commit}","operations":[{"comp":"0b9f8e7d-6c5b-4a39-8281-706f5e4d3c2b","operation":"add_node","node":{"id":"6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7","name":"grade","type":"nodes.grade:Node","config":{}}}],"inverse_operations":[{"comp":"0b9f8e7d-6c5b-4a39-8281-706f5e4d3c2b","operation":"remove_node","node":{"id":"6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7","name":"grade","type":"nodes.grade:Node","config":{}}}]}"#;
 
 /// Commit, as a runtime before format versions did, the edit the recorded trailer names: the
 /// graph document written with `grade` added and the trailer as that runtime wrote it.

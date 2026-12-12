@@ -104,7 +104,7 @@ fn a_project_whose_tensor_to_texture_feeds_a_reader() -> ProjectWithGraphDocumen
         NODE_REGISTRY.register::<AReaderOfImageFrames::Node>();
     });
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": SOURCE_NODE_UUID, "name": "source",
               "type": ASourceOfTwoImagesInOneArrayFrame::Node::node_class_import_path().as_str() },
@@ -134,7 +134,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
                     { "operation": "set_node_input_value",
-                      "stream": project.stream_asset_of("main"),
+                      "comp": project.stream_asset_of("main"),
                       "node": TO_TEXTURE_NODE_UUID, "input": input, "value": value },
                 ] }),
         )

@@ -20,7 +20,7 @@ fn a_listed_tool_is_called_by_its_name_and_any_other_operation_through_call_oper
     });
 
     for (operation, operation_params) in [
-        ("graph", json!({"stream": "camera"})),
+        ("graph", json!({"comp": "camera"})),
         ("describe_operations", json!({"operations": ["add_node"]})),
         ("add_node", json!({"type": "effects:Blur"})),
     ] {
@@ -67,8 +67,8 @@ fn a_refused_call_exits_one() {
 #[test]
 fn params_must_be_one_json_object() {
     assert_eq!(
-        operation_params_argument(r#"{"stream": "camera"}"#),
-        Ok(params(json!({"stream": "camera"})))
+        operation_params_argument(r#"{"comp": "camera"}"#),
+        Ok(params(json!({"comp": "camera"})))
     );
     assert_eq!(
         operation_params_argument("[1]"),

@@ -31,8 +31,8 @@ use crate::core::runtime::operations_runtime::{
     ALinkConnectedOrSetAside, WhenTheEngineCannotWireALink, connect_impl,
 };
 use crate::core::runtime::streams_loaded_in_this_runtime::stream_actions_of_this_runtime::LoadedStreamHolding;
-use crate::core::runtime::streams_loaded_in_this_runtime::stream_condition::StreamFailure;
-use crate::core::runtime::{RuntimeOperations, StreamFailureKind};
+use crate::core::runtime::streams_loaded_in_this_runtime::stream_condition::ProjectFailure;
+use crate::core::runtime::{ProjectFailureKind, RuntimeOperations};
 use crate::core::{Error, InputLinkPortRef, OutputLinkPortRef, Result};
 
 impl LoadedStreamInThisRuntime {
@@ -330,7 +330,7 @@ impl LoadedStreamInThisRuntime {
     /// Why this stream cannot run: a node of its graph is of a type its node code did not
     /// describe, held as a placeholder; `None` when none is. A link of its document set aside,
     /// which the engine does not wire, keeps nothing from running: the stream runs without it.
-    pub fn why_its_graph_as_held_keeps_this_stream_from_running(&self) -> Option<StreamFailure> {
+    pub fn why_its_graph_as_held_keeps_this_stream_from_running(&self) -> Option<ProjectFailure> {
         self.why_a_node_of_a_type_not_described_keeps_this_stream_from_running()
     }
 
@@ -352,13 +352,13 @@ impl LoadedStreamInThisRuntime {
     /// this stream from running.
     fn why_a_node_of_a_type_not_described_keeps_this_stream_from_running(
         &self,
-    ) -> Option<StreamFailure> {
+    ) -> Option<ProjectFailure> {
         if let Some(why_none_of_its_node_code_is_read) = self
             .node_types_this_stream_resolves
             .why_every_node_type_is_held_as_a_placeholder()
         {
-            return Some(StreamFailure::of_the_stream(
-                StreamFailureKind::NodeTypeNotDescribed,
+            return Some(ProjectFailure::of_the_stream(
+                ProjectFailureKind::NodeTypeNotDescribed,
                 format!(
                     "it is held as its document is written, none of its node code read: \
                      {why_none_of_its_node_code_is_read}"
@@ -369,8 +369,8 @@ impl LoadedStreamInThisRuntime {
             graph.traversal().v(()).iter().find_map(|node| {
                 self.node_types_this_stream_resolves
                     .placeholder_of_the_node_type_not_described(&node.node_type)
-                    .map(|placeholder| StreamFailure {
-                        kind: StreamFailureKind::NodeTypeNotDescribed,
+                    .map(|placeholder| ProjectFailure {
+                        kind: ProjectFailureKind::NodeTypeNotDescribed,
                         place: graph.the_diagnostic_place_of(node),
                         words: format!(
                             "its node `{}` is of the type `{}`, which its node code did not \
@@ -461,7 +461,7 @@ impl LoadedStreamInThisRuntime {
                     .the_comps_a_projects_root_places(),
             );
             this_streams_graph.set_stream_asset(graph.asset);
-            this_streams_graph.set_stream_display_name(graph.display_name.clone());
+            this_streams_graph.set_comp_display_name(graph.display_name.clone());
             this_streams_graph
                 .set_node_names_the_graph_only_nodes_hold(node_names_the_graph_only_nodes_hold);
         });

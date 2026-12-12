@@ -50,7 +50,7 @@ fn an_image_variable_read_by_two_readers(
     second_reader: &NodeClassImportPath,
 ) -> serde_json::Value {
     serde_json::json!({
-        "stream": "image-variable",
+        "project_id": "image-variable",
         "nodes": [
             {"name": "camera", "type": camera.as_str()},
             {"name": "set-camera", "type": "tatolab.stream:SetVariable",
@@ -181,7 +181,7 @@ fn a_variable_holding_a_gateway_reference_renders_a_reference_edge_and_loads_bac
         ),
     );
     let graph = serde_json::json!({
-        "stream": "gateway-variable",
+        "project_id": "gateway-variable",
         "nodes": [
             {"name": "cloudflare", "type": gateway.as_str()},
             {"name": "set-connection", "type": "tatolab.stream:SetVariable",
@@ -251,7 +251,7 @@ fn a_streams_interface_renders_as_drawn_loads_back_and_a_type_that_does_not_conn
     let display = register_a_typed_type("InterfaceDisplay", &[("video_in", texture())], &[]);
     let graph_offering = |output_pin_type: serde_json::Value| {
         serde_json::json!({
-            "stream": "interface",
+            "project_id": "interface",
             "nodes": [
                 {"name": "camera", "type": camera.as_str()},
                 {"name": "camera-out", "type": "tatolab.stream:GraphOutput",

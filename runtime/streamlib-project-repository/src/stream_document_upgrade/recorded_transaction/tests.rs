@@ -14,18 +14,18 @@ fn upgraded(transaction: Value) -> Option<Value> {
 }
 
 fn set_node_input_value(input: &str, from: Value, to: Value) -> Value {
-    json!({ "stream": STREAM, "operation": "set_node_input_value", "node": NODE,
+    json!({ "comp": STREAM, "operation": "set_node_input_value", "node": NODE,
             "input": input, "from": from, "to": to })
 }
 
 #[test]
 fn a_set_pin_value_reads_as_a_set_of_the_one_input() {
     let transaction = json!({
-        "operations": [{ "stream": STREAM, "operation": "set_pin_value", "node": NODE,
+        "operations": [{ "comp": STREAM, "operation": "set_pin_value", "node": NODE,
                          "input": "gain", "from": 0.75, "to": 0.9 }],
-        "inverse_operations": [{ "stream": STREAM, "operation": "set_pin_value", "node": NODE,
+        "inverse_operations": [{ "comp": STREAM, "operation": "set_pin_value", "node": NODE,
                                  "input": "gain", "from": 0.9, "to": 0.75 }],
-        "actions": [{ "operation": "set_pin_value", "stream": STREAM, "node": NODE,
+        "actions": [{ "operation": "set_pin_value", "comp": STREAM, "node": NODE,
                       "input": "gain", "value": 0.9 }],
     });
     assert_eq!(
@@ -33,7 +33,7 @@ fn a_set_pin_value_reads_as_a_set_of_the_one_input() {
         Some(json!({
             "operations": [set_node_input_value("gain", json!(0.75), json!(0.9))],
             "inverse_operations": [set_node_input_value("gain", json!(0.9), json!(0.75))],
-            "actions": [{ "operation": "set_node_input_value", "stream": STREAM, "node": NODE,
+            "actions": [{ "operation": "set_node_input_value", "comp": STREAM, "node": NODE,
                           "input": "gain", "value": 0.9 }],
         }))
     );
@@ -42,10 +42,10 @@ fn a_set_pin_value_reads_as_a_set_of_the_one_input() {
 #[test]
 fn a_set_node_config_reads_as_one_set_for_each_name_that_differs() {
     let transaction = json!({
-        "operations": [{ "stream": STREAM, "operation": "set_node_config", "node": NODE,
+        "operations": [{ "comp": STREAM, "operation": "set_node_config", "node": NODE,
                          "from": { "frame_width": 640, "gain": 0.25, "mode": "soft" },
                          "to": { "frame_width": 1280, "gain": 0.25, "level": 3 } }],
-        "inverse_operations": [{ "stream": STREAM, "operation": "set_node_config", "node": NODE,
+        "inverse_operations": [{ "comp": STREAM, "operation": "set_node_config", "node": NODE,
                                  "from": { "frame_width": 1280, "gain": 0.25, "level": 3 },
                                  "to": { "frame_width": 640, "gain": 0.25, "mode": "soft" } }],
     });
@@ -69,7 +69,7 @@ fn a_set_node_config_reads_as_one_set_for_each_name_that_differs() {
 #[test]
 fn a_set_node_config_that_changed_nothing_reads_as_sets_to_the_values_held() {
     let transaction = json!({
-        "operations": [{ "stream": STREAM, "operation": "set_node_config", "node": NODE,
+        "operations": [{ "comp": STREAM, "operation": "set_node_config", "node": NODE,
                          "from": { "gain": 0.25 }, "to": { "gain": 0.25 } }],
     });
     assert_eq!(
@@ -83,9 +83,9 @@ fn a_set_node_config_that_changed_nothing_reads_as_sets_to_the_values_held() {
 #[test]
 fn a_set_node_config_that_names_no_value_stays_as_written() {
     let transaction = json!({
-        "operations": [{ "stream": STREAM, "operation": "set_node_config", "node": NODE,
+        "operations": [{ "comp": STREAM, "operation": "set_node_config", "node": NODE,
                          "from": {}, "to": {} }],
-        "inverse_operations": [{ "stream": STREAM, "operation": "set_node_config", "node": NODE,
+        "inverse_operations": [{ "comp": STREAM, "operation": "set_node_config", "node": NODE,
                                  "from": null, "to": {} }],
     });
     assert_eq!(upgraded(transaction), None);
@@ -94,7 +94,7 @@ fn a_set_node_config_that_names_no_value_stays_as_written() {
 #[test]
 fn a_set_node_config_that_is_no_object_stays_as_written() {
     let transaction = json!({
-        "operations": [{ "stream": STREAM, "operation": "set_node_config", "node": NODE,
+        "operations": [{ "comp": STREAM, "operation": "set_node_config", "node": NODE,
                          "from": 3, "to": { "gain": 0.25 } }],
     });
     assert_eq!(upgraded(transaction), None);
@@ -103,16 +103,16 @@ fn a_set_node_config_that_is_no_object_stays_as_written() {
 #[test]
 fn a_set_node_config_action_reads_as_a_set_of_each_name_it_sent() {
     let transaction = json!({
-        "actions": [{ "operation": "set_node_config", "stream": STREAM, "node": NODE,
+        "actions": [{ "operation": "set_node_config", "comp": STREAM, "node": NODE,
                       "config": { "gain": 0.25, "mode": null } }],
     });
     assert_eq!(
         upgraded(transaction),
         Some(json!({
             "actions": [
-                { "operation": "set_node_input_value", "stream": STREAM, "node": NODE,
+                { "operation": "set_node_input_value", "comp": STREAM, "node": NODE,
                   "input": "gain", "value": 0.25 },
-                { "operation": "set_node_input_value", "stream": STREAM, "node": NODE,
+                { "operation": "set_node_input_value", "comp": STREAM, "node": NODE,
                   "input": "mode" },
             ],
         }))
@@ -122,14 +122,14 @@ fn a_set_node_config_action_reads_as_a_set_of_each_name_it_sent() {
 #[test]
 fn a_set_exposed_config_fields_reads_as_an_edit_that_changes_nothing() {
     let transaction = json!({
-        "operations": [{ "stream": STREAM, "operation": "set_exposed_config_fields",
+        "operations": [{ "comp": STREAM, "operation": "set_exposed_config_fields",
                          "node": NODE, "from": [], "to": ["gain"] }],
-        "inverse_operations": [{ "stream": STREAM, "operation": "set_exposed_config_fields",
+        "inverse_operations": [{ "comp": STREAM, "operation": "set_exposed_config_fields",
                                  "node": NODE, "from": ["gain"], "to": [] }],
-        "actions": [{ "operation": "set_exposed_config_fields", "stream": STREAM, "node": NODE,
+        "actions": [{ "operation": "set_exposed_config_fields", "comp": STREAM, "node": NODE,
                       "exposed_config_fields": ["gain"] }],
     });
-    let change_of_nothing = json!({ "stream": STREAM, "operation": "set_node_config",
+    let change_of_nothing = json!({ "comp": STREAM, "operation": "set_node_config",
                                     "node": NODE, "from": {}, "to": {} });
     assert_eq!(
         upgraded(transaction),
@@ -145,10 +145,10 @@ fn a_set_exposed_config_fields_reads_as_an_edit_that_changes_nothing() {
 fn an_add_node_and_an_import_read_without_the_keys_no_action_takes_now() {
     let transaction = json!({
         "actions": [
-            { "operation": "add_node", "stream": STREAM, "type": "Tone", "as": "tone",
+            { "operation": "add_node", "comp": STREAM, "type": "Tone", "as": "tone",
               "config": { "pitch": 440 }, "pins": { "gain": 0.5 },
               "exposed_config_fields": ["pitch"] },
-            { "operation": "import_graph_generator", "stream": STREAM,
+            { "operation": "import_graph_generator", "comp": STREAM,
               "generator": "generators.looks:soft_look", "config": { "strength": 2 } },
         ],
     });
@@ -156,8 +156,8 @@ fn an_add_node_and_an_import_read_without_the_keys_no_action_takes_now() {
         upgraded(transaction),
         Some(json!({
             "actions": [
-                { "operation": "add_node", "stream": STREAM, "type": "Tone", "as": "tone" },
-                { "operation": "import_graph_generator", "stream": STREAM,
+                { "operation": "add_node", "comp": STREAM, "type": "Tone", "as": "tone" },
+                { "operation": "import_graph_generator", "comp": STREAM,
                   "generator": "generators.looks:soft_look" },
             ],
         }))
@@ -169,7 +169,7 @@ fn a_transaction_in_current_forms_needs_no_upgrade() {
     let transaction = json!({
         "operations": [
             set_node_input_value("gain", json!(0.75), json!(0.9)),
-            { "stream": STREAM, "operation": "rename_node", "node": NODE,
+            { "comp": STREAM, "operation": "rename_node", "node": NODE,
               "from": "mixer", "to": "mix" },
             { "operation": "set_project_name", "from": "a", "to": "b" },
         ],
@@ -177,4 +177,23 @@ fn a_transaction_in_current_forms_needs_no_upgrade() {
     });
     assert_eq!(upgraded(transaction), None);
     assert_eq!(upgraded(json!("no object")), None);
+}
+
+#[test]
+fn an_edit_recorded_naming_its_stream_reads_naming_its_comp() {
+    let transaction = json!({
+        "operations": [{ "stream": STREAM, "operation": "remove_node", "node": NODE }],
+        "inverse_operations": [],
+        "actions": [{ "operation": "use_dependency_comp", "stream": STREAM, "project": "lib",
+                      "dependency_stream": NODE, "name": "lib" }],
+    });
+    assert_eq!(
+        upgraded(transaction),
+        Some(json!({
+            "operations": [{ "comp": STREAM, "operation": "remove_node", "node": NODE }],
+            "inverse_operations": [],
+            "actions": [{ "operation": "use_dependency_comp", "comp": STREAM, "project": "lib",
+                          "dependency_comp": NODE, "name": "lib" }],
+        }))
+    );
 }

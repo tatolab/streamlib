@@ -226,7 +226,7 @@ def test_each_stream_of_the_core_nodes_project_and_each_shader_node_keeps_runnin
 
     listed_by_display_name = {
         listed["display_name"]: listed
-        for listed in tatolabd.local_api_client().list_streams()
+        for listed in tatolabd.local_api_client().list_open_projects()
     }
     assert listed_by_display_name.keys() == {
         stream_document["display_name"] for stream_document in stream_documents.values()
@@ -355,7 +355,7 @@ def test_a_project_with_no_node_of_its_own_places_core_nodes_from_the_runtimes_c
     )
 
     local_api = tatolabd.local_api_client()
-    [listed] = local_api.list_streams()
+    [listed] = local_api.list_open_projects()
     assert listed["failed_because"] is None, listed
     node_types = local_api.call_tool(
         "list_node_types", {"project_directory": str(project_directory)}
@@ -427,7 +427,7 @@ def streams_of_the_project(
 ) -> "list[dict[str, Any]]":
     return [
         listed
-        for listed in tatolabd.local_api_client().list_streams()
+        for listed in tatolabd.local_api_client().list_open_projects()
         if listed["location"]["project_directory"] == str(project_directory)
     ]
 

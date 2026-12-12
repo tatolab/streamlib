@@ -95,7 +95,7 @@ fn removing_a_recorded_stream_unloads_it_and_forgets_its_record() {
     );
 
     assert!(running.has_ended());
-    assert!(runner.list_streams().is_empty());
+    assert!(runner.list_open_projects().is_empty());
     assert!(records_in(state_directory.path()).read_every().is_empty());
 }
 
@@ -128,7 +128,7 @@ fn a_project_is_shown_under_its_name_loaded_or_not_and_after_a_restart_whatever_
     expected.sort_by(|first, second| first.0.cmp(&second.0));
     let shown_as = |runner: &Runner| -> Vec<(String, String)> {
         runner
-            .list_streams()
+            .list_open_projects()
             .into_iter()
             .map(|listing| (listing.stream_id, listing.display_name))
             .collect()
@@ -223,7 +223,7 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
         ))
         .unwrap();
 
-    let listing_of = |function_name: &str, state, node_count, condition| StreamListing {
+    let listing_of = |function_name: &str, state, node_count, condition| OpenProjectListing {
         stream_id: project_of[function_name].stream_id_of(function_name),
         display_name: TEST_PROJECT_NAME.to_string(),
         stream_location: Some(project_of[function_name].location_of(function_name)),
@@ -236,36 +236,36 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
         stream_time_held: false,
     };
     let mut expected = [
-        StreamListing {
+        OpenProjectListing {
             display_name: project_of["a-hosted"].stream_id_of("a-hosted"),
             ..listing_of(
                 "a-hosted",
-                StreamListingState::Running,
+                OpenProjectListingState::Running,
                 Some(1),
-                StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loaded),
+                ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::Loaded),
             )
         },
         listing_of(
             "b-recorded",
-            StreamListingState::Running,
+            OpenProjectListingState::Running,
             Some(1),
-            StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loaded),
+            ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::Loaded),
         ),
         listing_of(
             "c-closed",
-            StreamListingState::Closed,
+            OpenProjectListingState::Closed,
             None,
-            StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::NotLoaded),
+            ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::NotLoaded),
         ),
         listing_of(
             "d-not-re-loaded",
-            StreamListingState::Running,
+            OpenProjectListingState::Running,
             None,
-            StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::NotLoaded),
+            ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::NotLoaded),
         ),
     ];
     expected.sort_by(|first, second| first.stream_id.cmp(&second.stream_id));
-    assert_eq!(runner.list_streams(), expected);
+    assert_eq!(runner.list_open_projects(), expected);
 }
 
 #[test]
@@ -276,26 +276,26 @@ fn a_failed_record_not_loaded_is_listed_not_loaded_and_failed_with_its_kind_and_
     let project = ProjectWithGraphDocuments::with_no_venv();
     let mut failed = a_record_of(&project, "camera");
     failed.fail_as(
-        StreamFailureKind::KeepsCrashingTheRuntime,
+        ProjectFailureKind::KeepsCrashingTheRuntime,
         "it was implicated in the runtime's last 2 crashes in a row".to_owned(),
     );
     records_in(state_directory.path()).write(&failed).unwrap();
 
     let listed = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listed| listed.stream_id == failed.stream_id)
         .unwrap();
 
-    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(
         listed.condition,
-        StreamConditionOnTheWire {
-            load: StreamLoadOnTheWire::NotLoaded,
-            health: StreamHealthOnTheWire::Failed,
+        ProjectConditionOnTheWire {
+            load: ProjectLoadOnTheWire::NotLoaded,
+            health: ProjectHealthOnTheWire::Failed,
             diagnostics: vec![DiagnosticOnTheWire::of(
                 DiagnosticKindOnTheWire::KeepsCrashingTheRuntime,
-                DiagnosticPlaceOnTheWire::Stream,
+                DiagnosticPlaceOnTheWire::Project,
                 "it was implicated in the runtime's last 2 crashes in a row".to_owned(),
             )],
         }
@@ -317,7 +317,7 @@ fn a_record_an_earlier_runtime_wrote_is_listed_failed_never_loaded_and_removed_b
         "project_directory": "/home/someone/hello",
         "interpreter": "/home/someone/hello/.venv/bin/python",
         "stream_function": null,
-        "graph": {"stream": "main", "nodes": [], "links": []},
+        "graph": {"project_id": "main", "nodes": [], "links": []},
         "stopped": false,
         "failed_because": null,
         "runtime_crashes_in_a_row_implicating_it": 0,
@@ -331,7 +331,7 @@ fn a_record_an_earlier_runtime_wrote_is_listed_failed_never_loaded_and_removed_b
         "main",
     ]));
     let reloads = runner.reload_every_recorded_stream_not_closed_at_once();
-    let listing = runner.list_streams();
+    let listing = runner.list_open_projects();
 
     assert_eq!(
         std::fs::read(&earlier_record_path).unwrap(),
@@ -358,7 +358,7 @@ fn a_record_an_earlier_runtime_wrote_is_listed_failed_never_loaded_and_removed_b
     assert_eq!(listed.stream_id, "main");
     assert_eq!(listed.display_name, "main");
     assert_eq!(listed.stream_location, None);
-    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(listed.node_count, None);
     let listed_failed_because = listed.failed_because.as_deref().unwrap_or_default();
     assert!(
@@ -377,7 +377,7 @@ fn a_record_an_earlier_runtime_wrote_is_listed_failed_never_loaded_and_removed_b
         }
     );
     assert!(!earlier_record_path.exists());
-    assert!(runner.list_streams().is_empty());
+    assert!(runner.list_open_projects().is_empty());
 }
 
 #[test]
@@ -511,33 +511,33 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
         Some(a_record_of(&preview_project, "preview"))
     );
     let mut expected_listing = [
-        StreamListing {
+        OpenProjectListing {
             stream_id: camera.clone(),
             display_name: "camera".to_string(),
             stream_location: Some(camera_project.location_of("camera")),
-            state: StreamListingState::Running,
+            state: OpenProjectListingState::Running,
             node_count: Some(1),
             failed_because: None,
-            condition: StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loaded),
+            condition: ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::Loaded),
             capture_devices_whose_access_was_never_asked_for: Vec::new(),
             stream_action_under_way: None,
             stream_time_held: false,
         },
-        StreamListing {
+        OpenProjectListing {
             stream_id: preview.clone(),
             display_name: "preview".to_string(),
             stream_location: Some(preview_project.location_of("preview")),
-            state: StreamListingState::Running,
+            state: OpenProjectListingState::Running,
             node_count: Some(1),
             failed_because: None,
-            condition: StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loaded),
+            condition: ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::Loaded),
             capture_devices_whose_access_was_never_asked_for: Vec::new(),
             stream_action_under_way: None,
             stream_time_held: false,
         },
     ];
     expected_listing.sort_by(|first, second| first.stream_id.cmp(&second.stream_id));
-    assert_eq!(runner.list_streams(), expected_listing);
+    assert_eq!(runner.list_open_projects(), expected_listing);
     let running = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert_eq!(
         running.status(),
@@ -545,7 +545,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
     );
     assert_eq!(running.holding(), LoadedStreamHolding::RecordedByTheRuntime);
     assert_eq!(
-        running.to_json().unwrap()["stream"],
+        running.to_json().unwrap()["project_id"],
         serde_json::json!(camera),
         "the loaded graph's stream is the id"
     );

@@ -69,7 +69,7 @@ def follow_every_action_the_verb_queued(
     timeout: float = STREAM_RUNNING_TIMEOUT_SECONDS,
 ) -> "list[dict[str, Any]]":
     """Follow each stream action a `tatolab open`, `close` or `rm` printed it
-    queued to `done`, in order; return each as `describe_stream_action` ended it."""
+    queued to `done`, in order; return each as `describe_project_action` ended it."""
     queued_actions = list(QUEUED_STREAM_ACTION_LINE_PATTERN.finditer(verb_standard_output))
     assert queued_actions, verb_standard_output
     local_api = tatolabd.local_api_client()
@@ -183,7 +183,7 @@ def test_a_closed_project_stays_closed_across_restarts_and_rm_forgets_it(
 
     tatolabd = start_tatolabd()
     await_the_reloads_queued_at_the_start(tatolabd, 0)
-    assert tatolabd.local_api_client().list_streams() == [closed_listing]
+    assert tatolabd.local_api_client().list_open_projects() == [closed_listing]
     listed_table = assert_tatolab_succeeded(run_tatolab("streams", working_directory=project_directory))
     assert listed_table.splitlines()[0].split() == [
         "ID",
@@ -204,7 +204,7 @@ def test_a_closed_project_stays_closed_across_restarts_and_rm_forgets_it(
 
     tatolabd = restart_tatolabd(tatolabd, start_tatolabd)
     await_the_reloads_queued_at_the_start(tatolabd, 0)
-    assert tatolabd.local_api_client().list_streams() == [closed_listing]
+    assert tatolabd.local_api_client().list_open_projects() == [closed_listing]
     restarted_record = read_stream_record(tatolabd, alpha_stream_id)
     assert restarted_record["closed"] is True
     refused_close = run_tatolab("close", working_directory=project_directory)
@@ -225,7 +225,7 @@ def test_a_closed_project_stays_closed_across_restarts_and_rm_forgets_it(
 
     tatolabd = restart_tatolabd(tatolabd, start_tatolabd)
     await_the_reloads_queued_at_the_start(tatolabd, 0)
-    assert tatolabd.local_api_client().list_streams() == []
+    assert tatolabd.local_api_client().list_open_projects() == []
     stop_tatolabd_cleanly(tatolabd)
 
 
@@ -472,7 +472,7 @@ def test_a_close_or_rm_made_while_tatolabd_re_loads_its_recorded_streams_holds(
     re_load_reached_them_first = any(
         listed["stream"] in (closed_stream_id, removed_stream_id)
         and listed["state"] == "running"
-        for listed in local_api.list_streams()
+        for listed in local_api.list_open_projects()
     )
     await_the_reloads_queued_at_the_start(
         tatolabd, len(projects_by_stream_function), timeout=RE_LOAD_OF_SEVEN_STREAMS_TIMEOUT_SECONDS

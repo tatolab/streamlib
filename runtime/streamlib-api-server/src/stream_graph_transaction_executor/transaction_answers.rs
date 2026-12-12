@@ -52,8 +52,8 @@ impl StreamGraphTransactionExecutor<'_> {
         };
         let mut applied_live: Vec<(String, StreamGraphOperation)> = Vec::new();
         for operation in applied_before.transaction.operations {
-            let ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-                stream,
+            let ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                comp: stream,
                 graph_operation,
             }) = operation
             else {
@@ -89,7 +89,7 @@ impl StreamGraphTransactionExecutor<'_> {
                     .transaction
                     .links_made_unjudged
                     .into_iter()
-                    .map(|unjudged| ((stream_id_of(unjudged.stream), unjudged.link), unjudged.why))
+                    .map(|unjudged| ((stream_id_of(unjudged.comp), unjudged.link), unjudged.why))
                     .collect(),
                 saved_values_retyped: Vec::new(),
             },
@@ -120,7 +120,7 @@ impl StreamGraphTransactionExecutor<'_> {
             match &applied {
                 StreamGraphOperation::AddNode { node, .. } => {
                     added_nodes.push(GraphTransactionAddedNode {
-                        stream: stream_id.clone(),
+                        project_id: stream_id.clone(),
                         node: node.id.to_string(),
                         name: node.name.clone(),
                         label: what_the_answer_names_of_each_added_node
@@ -138,7 +138,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 StreamGraphOperation::FoldIntoFragment { fold } => {
                     if let Some(fragment) = fold.fragment_node() {
                         added_nodes.push(GraphTransactionAddedNode {
-                            stream: stream_id.clone(),
+                            project_id: stream_id.clone(),
                             node: fragment.to_string(),
                             name: fold.fragment_name().to_owned(),
                             label: what_the_answer_names_of_each_added_node
@@ -150,13 +150,13 @@ impl StreamGraphTransactionExecutor<'_> {
                 }
                 StreamGraphOperation::AddNote { note } => {
                     added_notes.push(GraphTransactionAddedNote {
-                        stream: stream_id.clone(),
+                        project_id: stream_id.clone(),
                         note: note.id.to_string(),
                     });
                 }
                 StreamGraphOperation::AddGroup { group, .. } => {
                     added_groups.push(GraphTransactionAddedGroup {
-                        stream: stream_id.clone(),
+                        project_id: stream_id.clone(),
                         group: group.id.to_string(),
                         title: group.fields.title.clone(),
                     });
@@ -192,7 +192,7 @@ impl StreamGraphTransactionExecutor<'_> {
                     .map(|graph_render| how_the_graph_reads_the_link(graph_render, link))
                     .unwrap_or_default();
                 connected_links.push(GraphTransactionConnectedLink {
-                    stream: stream_id.clone(),
+                    project_id: stream_id.clone(),
                     source: link_end_on_the_wire(&link.source),
                     target: link_end_on_the_wire(&link.target),
                     state,
@@ -204,7 +204,7 @@ impl StreamGraphTransactionExecutor<'_> {
             }
             let mut operation = serde_json::to_value(&applied).unwrap_or_default();
             if let Value::Object(operation) = &mut operation {
-                operation.insert("stream".to_owned(), Value::String(stream_id));
+                operation.insert("comp".to_owned(), Value::String(stream_id));
             }
             operations.push(operation);
         }

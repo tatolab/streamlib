@@ -46,14 +46,14 @@ use crate::project_pyproject_import_sources::{
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
 use crate::project_stream_document::{STREAM_DOCUMENT_ASSET_KEY, project_stream_documents};
 use crate::project_transaction::{
-    AppliedProjectTransaction, PROJECT_TRANSACTION_FORMAT_VERSION, ProjectAction,
-    ProjectActionApplyOutcome, ProjectActionIdempotencyKey, ProjectAssetAction,
-    ProjectAssetContent, ProjectAssetImportSource, ProjectAssetOperation, ProjectFileContent,
-    ProjectFileOperation, ProjectImportFiles, ProjectImportOperation, ProjectOperation,
-    ProjectSettingsAction, ProjectStreamDocumentOperation, ProjectTransaction,
+    AppliedProjectTransaction, GraphOperationOnAComp, PROJECT_TRANSACTION_FORMAT_VERSION,
+    ProjectAction, ProjectActionApplyOutcome, ProjectActionIdempotencyKey, ProjectAssetAction,
+    ProjectAssetContent, ProjectAssetImportSource, ProjectAssetOperation,
+    ProjectCompDocumentOperation, ProjectFileContent, ProjectFileOperation, ProjectImportFiles,
+    ProjectImportOperation, ProjectOperation, ProjectSettingsAction, ProjectTransaction,
     ProjectTransactionAsSentAndAnswered, ProjectTransactionAuthor,
     ProjectTransactionEnvelopeHeader, ProjectTransactionLineage, ProjectTransactionReversal,
-    ProjectTransactionUndoState, StreamGraphOperationOnAStream,
+    ProjectTransactionUndoState,
 };
 use crate::stream_document_upgrade::recorded_transaction::upgrade_recorded_transaction_in_place;
 use crate::stream_graph_document::{StreamGraphDocument, assets_a_nodes_input_values_reference};

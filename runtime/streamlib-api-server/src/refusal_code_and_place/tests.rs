@@ -66,7 +66,7 @@ fn a_project_repository_refusal_names_its_stream_node_or_file_and_its_kind() {
     let cases = [
         (
             ProjectRepositoryRefusal::NoSuchStream(uuid::Uuid::new_v4()),
-            ControlOperationRefusalCode::StreamNotFound,
+            ControlOperationRefusalCode::CompNotFound,
             None,
             None,
         ),

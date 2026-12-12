@@ -34,7 +34,7 @@ fn a_project_whose_stream_holds_the_deck() -> ProjectWithGraphDocuments {
 /// A project bringing the view `deck`, whose stream `main` holds `nodes`.
 fn a_project_bringing_the_deck_whose_stream_holds(nodes: Value) -> ProjectWithGraphDocuments {
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main", "nodes": nodes, "links": [],
+        "comp": "main", "nodes": nodes, "links": [],
     }));
     let folder = project.path().join("views").join("deck");
     create_directory_and_its_missing_parents_at_the_process_umask(&folder)
@@ -64,7 +64,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     ) -> std::result::Result<Value, Box<ControlOperationRefusalOnTheWire>> {
         self.the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": project.stream_id_of("main"), "node": DECK_NODE_UUID,
+            json!({ "comp": project.stream_id_of("main"), "node": DECK_NODE_UUID,
                     "input": port, "value": value, "mode": "live" }),
         )
         .await
@@ -193,7 +193,7 @@ async fn a_value_the_output_does_not_carry_or_a_saved_value_on_its_input_is_refu
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": project.stream_asset_of("main"), "node": DECK_NODE_UUID,
+            json!({ "comp": project.stream_asset_of("main"), "node": DECK_NODE_UUID,
                     "input": "cue", "value": "intro", "mode": "commit" }),
         )
         .await
@@ -287,12 +287,12 @@ async fn a_live_transaction_setting_one_input_twice_is_refused_before_anything_i
     engine.playing(&project).await;
     let stream_asset = project.stream_asset_of("main");
     let set_cue_on = |node: &str, record: Value| {
-        json!({ "operation": "set_node_input_value", "stream": stream_asset,
+        json!({ "operation": "set_node_input_value", "comp": stream_asset,
                 "node": node, "input": "cue", "value": record })
     };
     let intro = json!("intro");
     let drop = json!("drop");
-    let adding_a_second_deck = json!({ "operation": "add_node", "stream": stream_asset,
+    let adding_a_second_deck = json!({ "operation": "add_node", "comp": stream_asset,
                                        "type": format!("{}:deck", project.project),
                                        "name": "second", "as": "second" });
 

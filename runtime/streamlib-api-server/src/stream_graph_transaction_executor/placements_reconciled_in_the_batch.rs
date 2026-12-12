@@ -25,7 +25,7 @@ impl StreamGraphTransactionExecutor<'_> {
     pub(super) fn the_graph_document_of_a_loaded_stream_as_it_stands(
         &self,
         project_repository: Option<&ProjectRepository>,
-        stream_location: &StreamLocation,
+        stream_location: &ProjectLocation,
         stream_operations: &dyn RuntimeOperations,
     ) -> Result<StreamGraphDocument, GraphTransactionRefusal> {
         self.the_stream_graph_document_as_it_stands(
@@ -204,7 +204,7 @@ impl StreamGraphTransactionExecutor<'_> {
 /// `project_repository` holds, one its graph document, `staged_graph` or else the one on disk,
 /// places through that project's streams as their documents are on disk now.
 fn places_one_of_the_streams(
-    stream_location: &StreamLocation,
+    stream_location: &ProjectLocation,
     live_graph: &Value,
     staged_graph: Option<&Value>,
     project_repository: &ProjectRepository,

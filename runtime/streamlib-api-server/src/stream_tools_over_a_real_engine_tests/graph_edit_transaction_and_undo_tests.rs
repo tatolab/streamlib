@@ -25,16 +25,16 @@ async fn five_edits_in_one_transaction_are_kept_across_a_restart_and_one_undo_re
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "add_node", "stream": stream_asset, "type": sink_type.as_str(),
+                    { "operation": "add_node", "comp": stream_asset, "type": sink_type.as_str(),
                       "name": "monitor", "as": "monitor" },
-                    { "operation": "connect", "stream": stream_asset,
+                    { "operation": "connect", "comp": stream_asset,
                       "source": { "node": SOURCE_NODE_UUID, "port": "video" },
                       "target": { "node": "monitor", "port": "video" } },
-                    { "operation": "rename_node", "stream": stream_asset,
+                    { "operation": "rename_node", "comp": stream_asset,
                       "node": SOURCE_NODE_UUID, "name": "camera" },
-                    { "operation": "set_studio_fields", "stream": stream_asset,
+                    { "operation": "set_studio_fields", "comp": stream_asset,
                       "node": SOURCE_NODE_UUID, "studio": { "position": [120, 40] } },
-                    { "operation": "add_node", "stream": stream_asset, "type": sink_type.as_str(),
+                    { "operation": "add_node", "comp": stream_asset, "type": sink_type.as_str(),
                       "name": "spare" },
                 ],
             }),
@@ -113,7 +113,7 @@ async fn a_graph_input_added_with_no_port_takes_the_next_free_input_name() {
     engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let add_a_graph_input = || {
-        json!({ "operation": "add_node", "stream": stream_asset,
+        json!({ "operation": "add_node", "comp": stream_asset,
                 "type": "tatolab.stream:GraphInput" })
     };
     let add_the_graph_inputs = |operations: Vec<Value>| {
@@ -160,9 +160,9 @@ async fn an_interface_node_added_with_no_pin_type_takes_the_pin_type_of_its_firs
 
     tool_answer(
         &transact(json!([
-            { "operation": "add_node", "stream": stream_asset,
+            { "operation": "add_node", "comp": stream_asset,
               "type": "tatolab.stream:GraphInput" },
-            { "operation": "add_node", "stream": stream_asset,
+            { "operation": "add_node", "comp": stream_asset,
               "type": "tatolab.stream:GraphOutput", "as": "output" },
         ]))
         .await,
@@ -189,7 +189,7 @@ async fn an_interface_node_added_with_no_pin_type_takes_the_pin_type_of_its_firs
     let output_node = the_graph_output_in(&live)["id"].clone();
     tool_answer(
         &transact(json!([
-            { "operation": "connect", "stream": stream_asset,
+            { "operation": "connect", "comp": stream_asset,
               "source": { "node": SOURCE_NODE_UUID, "port": "video" },
               "target": { "node": output_node, "port": "value" } },
         ]))
@@ -227,7 +227,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
         )
     };
     let set_on_t = |input: &str, value: Value| {
-        json!({ "operation": "set_node_input_value", "stream": stream_asset,
+        json!({ "operation": "set_node_input_value", "comp": stream_asset,
                 "node": "t", "input": input, "value": value })
     };
     let the_graph_input_in = |graph: &Value| -> Option<Value> {
@@ -241,7 +241,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
 
     tool_answer(
         &transact(json!([
-            { "operation": "add_node", "stream": stream_asset,
+            { "operation": "add_node", "comp": stream_asset,
               "type": "tatolab.stream:GraphInput", "as": "t" },
             set_on_t("port", json!("tint")),
             set_on_t("pin_type", json!({ "type": "tensor" })),
@@ -272,7 +272,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
 
     tool_answer(
         &transact(json!([
-            { "operation": "rename_node", "stream": stream_asset,
+            { "operation": "rename_node", "comp": stream_asset,
               "node": input_node, "name": "tint control" },
         ]))
         .await,
@@ -287,7 +287,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
 
     tool_answer(
         &transact(json!([
-            { "operation": "set_node_input_value", "stream": stream_asset,
+            { "operation": "set_node_input_value", "comp": stream_asset,
               "node": input_node, "input": "port", "value": "hue" },
         ]))
         .await,
@@ -298,7 +298,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
 
     tool_answer(
         &transact(json!([
-            { "operation": "set_node_input_value", "stream": stream_asset,
+            { "operation": "set_node_input_value", "comp": stream_asset,
               "node": input_node, "input": "port", "value": "shade" },
         ]))
         .await,
@@ -312,7 +312,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
 
     tool_answer(
         &transact(json!([
-            { "operation": "set_studio_fields", "stream": stream_asset,
+            { "operation": "set_studio_fields", "comp": stream_asset,
               "node": input_node, "studio": { "position": [120, 40] } },
         ]))
         .await,
@@ -323,7 +323,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
 
     tool_answer(
         &transact(json!([
-            { "operation": "remove_node", "stream": stream_asset, "node": input_node },
+            { "operation": "remove_node", "comp": stream_asset, "node": input_node },
         ]))
         .await,
     )
@@ -332,7 +332,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
     assert_eq!(the_graph_input_in(&live), None, "{live}");
     tool_answer(
         &transact(json!([
-            { "operation": "add_node", "stream": stream_asset,
+            { "operation": "add_node", "comp": stream_asset,
               "type": StreamToolsTestSink::node_class_import_path().as_str(),
               "name": "tint control" },
         ]))
@@ -368,7 +368,7 @@ async fn each_authors_undo_reverses_only_their_own_edits() {
     };
     let add_a_sink_as = |author: &str, name: &str| {
         json!({
-            "stream": stream_asset, "type": sink_type.as_str(), "name": name,
+            "comp": stream_asset, "type": sink_type.as_str(), "name": name,
             "author": an_agent_named(author),
         })
     };
@@ -381,7 +381,7 @@ async fn each_authors_undo_reverses_only_their_own_edits() {
     call(
         "rename_node",
         json!({
-            "stream": stream_asset, "node": alice_first, "name": "alice-renamed",
+            "comp": stream_asset, "node": alice_first, "name": "alice-renamed",
             "author": an_agent_named("alice"),
         }),
     )
@@ -466,7 +466,7 @@ async fn a_refused_graph_edit_is_read_back_from_the_project_change_feed() {
         &editing_connection,
         "remove_node",
         json!({
-            "stream": stream_asset, "node": absent_node, "author": an_agent_named("alice"),
+            "comp": stream_asset, "node": absent_node, "author": an_agent_named("alice"),
             "idempotency_key": "remove-gesture",
         }),
     )
@@ -476,7 +476,7 @@ async fn a_refused_graph_edit_is_read_back_from_the_project_change_feed() {
         &editing_connection,
         "rename_node",
         json!({
-            "stream": stream_asset, "node": absent_node, "name": "glow", "mode": "live",
+            "comp": stream_asset, "node": absent_node, "name": "glow", "mode": "live",
             "author": an_agent_named("bob"),
         }),
     )
@@ -515,7 +515,7 @@ async fn a_refused_graph_edit_is_read_back_from_the_project_change_feed() {
     assert_eq!(refused_before_it["idempotency_key"], "remove-gesture");
     assert_eq!(
         refused_before_it["operations"],
-        json!([{ "operation": "remove_node", "stream": stream_asset, "node": absent_node }])
+        json!([{ "operation": "remove_node", "comp": stream_asset, "node": absent_node }])
     );
     assert_eq!(
         refused_before_it["refusal"], refused["structuredContent"]["refusal"],
@@ -563,7 +563,7 @@ async fn an_edit_sent_again_under_its_idempotency_key_applies_once() {
         }
     };
     let add_the_sink = json!({
-        "stream": stream_asset, "type": sink_type.as_str(), "name": "sink",
+        "comp": stream_asset, "type": sink_type.as_str(), "name": "sink",
         "author": an_agent_named("alice"), "idempotency_key": "add-sink-gesture",
     });
 

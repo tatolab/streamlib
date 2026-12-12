@@ -18,7 +18,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use streamlib_runtime_client_contract::local_api_wire_contract::ProjectStreamActionQueuedToolResult;
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectActionQueuedToolResult;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::TatolabCommandFailure;
@@ -416,7 +416,7 @@ impl DevSession {
         self.loads_owed = self.loads_owed.saturating_sub(1);
         self.the_runtime_answered_a_load_of_this_session = true;
         match open_or_reload_outcome.and_then(|open_or_reload_result_text| {
-            tool_result_from::<ProjectStreamActionQueuedToolResult>(
+            tool_result_from::<ProjectActionQueuedToolResult>(
                 open_or_reload_tool.tool_name(),
                 &open_or_reload_result_text,
             )

@@ -18,9 +18,9 @@ import {
   type DescribeRuntimeToolResult,
   type DiscoverResult,
   type GraphTransactionToolResult,
-  type ListStreamsToolResult,
+  type ListOpenProjectsToolResult,
   type ProjectChangedNotificationParams,
-  type ProjectStreamActionQueuedToolResult,
+  type ProjectActionQueuedToolResult,
   type SubscribeProjectChangesResult,
 } from "../index.js";
 
@@ -34,20 +34,20 @@ export async function aClientCallingEveryKindOfOperation(
   const discovered: DiscoverResult = client.discovered;
   const subscribed: SubscribeProjectChangesResult = await client.subscribe_project_changes({ projects: [project] });
   const described: DescribeRuntimeToolResult = await client.describe_runtime();
-  const listedStreams: ListStreamsToolResult = await client.list_streams({});
-  const streamAsset: string = listedStreams.streams[0]?.location?.stream_asset ?? "";
-  const opened: ProjectStreamActionQueuedToolResult = await client.open_project({ project_directory: "/projects/arm" });
+  const listedProjects: ListOpenProjectsToolResult = await client.list_open_projects({});
+  const comp: string = listedProjects.projects[0]?.project_id ?? "";
+  const opened: ProjectActionQueuedToolResult = await client.open_project({ project_directory: "/projects/arm" });
   const transacted: GraphTransactionToolResult = await client.transact({
-    operations: [{ operation: "remove_node", stream: streamAsset, node: "a node" }],
+    operations: [{ operation: "remove_node", comp, node: "a node" }],
     mode: "live",
   });
   const added: GraphTransactionToolResult = await client.add_node({
-    stream: streamAsset,
+    comp,
     type: "nodes.grayscale_effect:GrayscaleEffect",
     author: { kind: "person", name: "Dana" },
   });
   const connected: GraphTransactionToolResult = await client.connect({
-    stream: streamAsset,
+    comp,
     source: { node: "a node", port: "video_out" },
     target: { node: "another node", port: "video" },
   });
@@ -63,22 +63,22 @@ export async function aClientCallingEveryKindOfOperation(
   const overAPost = new TatolabRuntimeClient(new ControlPostTransport({ socketPath, clientName: "type check" }));
   const describedOverAPost: DescribeRuntimeToolResult = await overAPost.describe_runtime();
   const overItsOwnTransport = new TatolabRuntimeClient(aTransportOfItsOwn);
-  const listedOverItsOwnTransport: ListStreamsToolResult = await overItsOwnTransport.list_streams();
+  const listedOverItsOwnTransport: ListOpenProjectsToolResult = await overItsOwnTransport.list_open_projects();
 
   const requestMessage = controlRequestMessage("open_project", { project_directory: "/projects/arm" }, 7);
-  const openedFromAnAnswer: ProjectStreamActionQueuedToolResult = controlAnswerResult("open_project", { jsonrpc: "2.0", id: 7, result: {} });
+  const openedFromAnAnswer: ProjectActionQueuedToolResult = controlAnswerResult("open_project", { jsonrpc: "2.0", id: 7, result: {} });
   const heardChange = controlNotificationParams({ jsonrpc: "2.0", method: "project_changed", params: {} });
 
   // @ts-expect-error the client has no method the contract does not declare.
   await client.no_such_method({});
   // @ts-expect-error `add_node` takes the node's `type`.
-  await client.add_node({ stream: streamAsset });
+  await client.add_node({ comp });
   // @ts-expect-error `open_project` takes its `project_directory`.
   await client.open_project();
-  // @ts-expect-error `list_streams` answers no `nodes`.
-  void (await client.list_streams()).nodes;
+  // @ts-expect-error `list_open_projects` answers no `nodes`.
+  void (await client.list_open_projects()).nodes;
   // @ts-expect-error a transact operation is tagged by one of the operations the contract names.
-  await client.transact({ operations: [{ operation: "rename_stream", stream: streamAsset }] });
+  await client.transact({ operations: [{ operation: "rename_comp", comp }] });
   // @ts-expect-error the contract sends no notification by that name.
   client.on_project_opened(() => {});
 

@@ -45,7 +45,7 @@ fn a_runtime_answering_create_project(
 fn create_project_tool_result_text(action: &str, project_directory: &Path) -> String {
     json!({
         "action": action,
-        "stream": "brisk-otter-main-0a1b2c",
+        "project_id": "brisk-otter-main-0a1b2c",
         "project_directory": project_directory,
     })
     .to_string()
@@ -87,7 +87,7 @@ fn help_lists_exactly_the_served_verbs() {
             "dev",
             "rm",
             "cancel",
-            "streams",
+            "projects",
             "clock",
             "graph",
             "call",

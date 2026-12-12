@@ -21,7 +21,7 @@ const COUNTING_NODE_UUID: &str = "6e6e6e6e-6e6e-4e6e-8e6e-6e6e6e6e6e6e";
 fn a_project_whose_main_stream_holds_a_node_counting_its_builds() -> ProjectWithGraphDocuments {
     register_the_node_counting_its_builds_once();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": COUNTING_NODE_UUID, "name": "counting",
               "type": NodeCountingItsBuilds::node_class_import_path().as_str(),
@@ -46,7 +46,7 @@ async fn an_input_set_through_transact_while_playing_restarts_nothing() {
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
-                { "operation": "set_node_input_value", "stream": project.stream_asset_of("main"),
+                { "operation": "set_node_input_value", "comp": project.stream_asset_of("main"),
                   "node": COUNTING_NODE_UUID, "input": THE_COUNTING_NODES_LEVEL, "value": 0.75 },
             ] }),
         )

@@ -28,7 +28,7 @@ async fn a_convert_node_inside_a_placed_stream_is_judged_by_the_format_it_holds(
     register_the_convert_node_test_node_types_once();
     let end_type = ConvertNodeTestEnd::node_class_import_path();
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": MODEL_NODE_UUID, "name": "model", "type": end_type.as_str(),
               "studio": { "position": [200.0, 100.0] } },
@@ -47,7 +47,7 @@ async fn a_convert_node_inside_a_placed_stream_is_judged_by_the_format_it_holds(
     let collapsed = engine
         .the_answer_or_the_refusal_of(
             "collapse_selection_into_subgraph",
-            json!({ "stream": stream_asset,
+            json!({ "comp": stream_asset,
                     "nodes": [MODEL_NODE_UUID, RGBA_WRITER_NODE_UUID, BGRA_WRITER_NODE_UUID],
                     "name": "sub", "author": an_agent_named("alice") }),
         )
@@ -62,7 +62,7 @@ async fn a_convert_node_inside_a_placed_stream_is_judged_by_the_format_it_holds(
         the_uuid_a_held_node_takes_under(&subgraph, held["id"].as_str().unwrap())
     };
     let into_the_bgra_input = |writer: &str| {
-        json!({ "stream": stream_asset, "level": [subgraph],
+        json!({ "comp": stream_asset, "level": [subgraph],
                 "source": { "node": drawn(writer), "port": "image" },
                 "target": { "node": drawn("model"), "port": "bgra_video" } })
     };

@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Map;
 use streamlib_project_repository::{
-    PROJECT_HISTORY_DIRECTORY, ProjectAssetAction, ProjectAssetImportSource, ProjectAssetOperation,
-    ProjectOperation, ProjectRepository, ProjectRepositoryRefusal, ProjectSettingsAction,
-    ProjectTransactionAuthor, ProjectTransactionAuthorKind, ProjectTransactionLineage,
-    StreamGraphOperation, StreamGraphOperationOnAStream, TatolabProjectFile,
+    GraphOperationOnAComp, PROJECT_HISTORY_DIRECTORY, ProjectAssetAction, ProjectAssetImportSource,
+    ProjectAssetOperation, ProjectOperation, ProjectRepository, ProjectRepositoryRefusal,
+    ProjectSettingsAction, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
+    ProjectTransactionLineage, StreamGraphOperation, TatolabProjectFile,
     every_view_a_project_and_its_imports_bring, the_view_type_of,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
@@ -428,16 +428,14 @@ fn an_edit_of_a_stream_placing_its_stage_saves_it_placed_by_the_views_uuid(
             &person(),
             None,
             Vec::new(),
-            vec![ProjectOperation::StreamGraph(
-                StreamGraphOperationOnAStream {
-                    stream,
-                    graph_operation: StreamGraphOperation::RenameNode {
-                        node,
-                        from: "stage".to_owned(),
-                        to: "main stage".to_owned(),
-                    },
+            vec![ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                comp: stream,
+                graph_operation: StreamGraphOperation::RenameNode {
+                    node,
+                    from: "stage".to_owned(),
+                    to: "main stage".to_owned(),
                 },
-            )],
+            })],
             ProjectTransactionLineage::NewEdit,
         )
         .unwrap();

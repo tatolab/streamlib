@@ -167,7 +167,7 @@ def test_a_function_node_takes_and_gives_a_dataclass_as_one_bundle_pin_on_a_runn
     ended_load = tatolabd.stream_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     assert ended_load["state"] == "done", ended_load
     local_api = tatolabd.local_api_client()
-    [listed] = local_api.list_streams()
+    [listed] = local_api.list_open_projects()
     assert listed["failed_because"] is None, listed
 
     read = tatolabd.await_marker(TONE_READ_MARKER, timeout=TONE_READ_TIMEOUT_SECONDS)

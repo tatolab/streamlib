@@ -65,7 +65,7 @@ pub(super) fn a_project_whose_main_stream_holds_a_camera_and_a_model() -> Projec
     register_the_convert_node_test_node_types_once();
     let node_type = ConvertNodeTestEnd::node_class_import_path();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": CAMERA_NODE_UUID, "name": "camera", "type": node_type.as_str(),
               "studio": { "position": [0.0, 0.0] } },
@@ -79,7 +79,7 @@ pub(super) fn a_project_whose_main_stream_holds_a_camera_and_a_model() -> Projec
 /// The link from `camera`'s `output` to `model`'s `input` in `stream`, as `check_link` takes it.
 pub(super) fn camera_into_model(stream: Uuid, output: &str, input: &str) -> Value {
     json!({
-        "stream": stream,
+        "comp": stream,
         "source": { "node": CAMERA_NODE_UUID, "port": output },
         "target": { "node": MODEL_NODE_UUID, "port": input },
     })
@@ -255,10 +255,10 @@ async fn a_convert_node_a_refused_transaction_inserted_is_taken_back_with_its_li
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "operations": [
-                { "operation": "connect", "stream": project.stream_asset_of("main"),
+                { "operation": "connect", "comp": project.stream_asset_of("main"),
                   "source": { "node": CAMERA_NODE_UUID, "port": "video" },
                   "target": { "node": MODEL_NODE_UUID, "port": "tensor" } },
-                { "operation": "connect", "stream": project.stream_asset_of("main"),
+                { "operation": "connect", "comp": project.stream_asset_of("main"),
                   "source": { "node": CAMERA_NODE_UUID, "port": "video" },
                   "target": { "node": MODEL_NODE_UUID, "port": "nv12_video" } },
             ], "author": an_agent_named("alice") }),
@@ -350,7 +350,7 @@ async fn a_convert_node_holds_the_setting_it_picks_for_the_input_and_none_is_pla
         .the_answer_or_the_refusal_of(
             "connect",
             connected_by_alice(&json!({
-                "stream": stream_asset,
+                "comp": stream_asset,
                 "source": { "node": inserted["id"], "port": "image" },
                 "target": { "node": MODEL_NODE_UUID, "port": "rgba_video" },
             })),
@@ -385,9 +385,9 @@ async fn a_tensor_to_texture_holding_no_format_is_judged_by_the_format_it_writes
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "operations": [
-                { "operation": "add_node", "stream": stream_asset, "as": "by_hand",
+                { "operation": "add_node", "comp": stream_asset, "as": "by_hand",
                   "type": "tatolab.stream:TensorToTexture" },
-                { "operation": "connect", "stream": stream_asset,
+                { "operation": "connect", "comp": stream_asset,
                   "source": { "node": "by_hand", "port": "image" },
                   "target": { "node": MODEL_NODE_UUID, "port": "bgra_video" } },
             ], "author": an_agent_named("alice") }),
@@ -421,9 +421,9 @@ async fn a_tensor_to_texture_format_its_wired_link_no_longer_fits_is_taken_keepi
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "operations": [
-                { "operation": "add_node", "stream": stream_asset, "as": "by_hand",
+                { "operation": "add_node", "comp": stream_asset, "as": "by_hand",
                   "type": "tatolab.stream:TensorToTexture" },
-                { "operation": "connect", "stream": stream_asset,
+                { "operation": "connect", "comp": stream_asset,
                   "source": { "node": "by_hand", "port": "image" },
                   "target": { "node": MODEL_NODE_UUID, "port": "rgba_video" } },
             ], "author": an_agent_named("alice") }),
@@ -432,7 +432,7 @@ async fn a_tensor_to_texture_format_its_wired_link_no_longer_fits_is_taken_keepi
         .unwrap_or_else(|refusal| panic!("the node writes rgba8_unorm: {refusal:?}"));
     let by_hand = the_inserted_node_in(&project.the_graph_document_of("main"))["id"].clone();
     let set_the_format = |format: &'static str| {
-        json!({ "stream": stream_asset, "node": by_hand, "input": "format",
+        json!({ "comp": stream_asset, "node": by_hand, "input": "format",
                 "value": format, "mode": "commit", "author": an_agent_named("alice") })
     };
 
@@ -582,10 +582,10 @@ async fn a_link_from_a_node_the_same_transact_adds_is_refused_suggesting_no_call
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "operations": [
-                { "operation": "add_node", "stream": project.stream_asset_of("main"),
+                { "operation": "add_node", "comp": project.stream_asset_of("main"),
                   "type": ConvertNodeTestEnd::node_class_import_path().as_str(),
                   "as": "conversion" },
-                { "operation": "connect", "stream": project.stream_asset_of("main"),
+                { "operation": "connect", "comp": project.stream_asset_of("main"),
                   "source": { "node": "conversion", "port": "gate" },
                   "target": { "node": MODEL_NODE_UUID, "port": "audio" } },
             ], "author": an_agent_named("alice") }),
@@ -629,9 +629,9 @@ async fn a_link_needing_a_convert_node_on_a_stream_taking_its_edits_later_is_ref
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "operations": [
-                { "operation": "collapse_selection_into_subgraph", "stream": stream_asset,
+                { "operation": "collapse_selection_into_subgraph", "comp": stream_asset,
                   "nodes": [SPARE_NODE_UUID], "name": "sub" },
-                { "operation": "connect", "stream": stream_asset,
+                { "operation": "connect", "comp": stream_asset,
                   "source": { "node": CAMERA_NODE_UUID, "port": "tensor_out" },
                   "target": { "node": MODEL_NODE_UUID, "port": "bgra_video" } },
             ], "author": an_agent_named("alice") }),
@@ -658,9 +658,9 @@ async fn a_link_needing_a_convert_node_on_a_stream_taking_its_edits_later_is_ref
 
     let collapsed_then_connected = |output: &str, input: &str| {
         json!({ "operations": [
-            { "operation": "collapse_selection_into_subgraph", "stream": stream_asset,
+            { "operation": "collapse_selection_into_subgraph", "comp": stream_asset,
               "nodes": [SPARE_NODE_UUID], "name": "sub" },
-            { "operation": "connect", "stream": stream_asset,
+            { "operation": "connect", "comp": stream_asset,
               "source": { "node": CAMERA_NODE_UUID, "port": output },
               "target": { "node": MODEL_NODE_UUID, "port": input } },
         ], "author": an_agent_named("alice") })
@@ -710,7 +710,7 @@ async fn a_link_needing_a_convert_node_inside_a_placed_stream_is_refused() {
     let collapsed = engine
         .the_answer_or_the_refusal_of(
             "collapse_selection_into_subgraph",
-            json!({ "stream": stream_asset, "nodes": [CAMERA_NODE_UUID, MODEL_NODE_UUID],
+            json!({ "comp": stream_asset, "nodes": [CAMERA_NODE_UUID, MODEL_NODE_UUID],
                     "name": "sub", "author": an_agent_named("alice") }),
         )
         .await
@@ -730,7 +730,7 @@ async fn a_link_needing_a_convert_node_inside_a_placed_stream_is_refused() {
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "connect",
-            json!({ "stream": stream_asset, "level": [subgraph],
+            json!({ "comp": stream_asset, "level": [subgraph],
                     "source": { "node": camera_drawn, "port": "tensor_out" },
                     "target": { "node": model_drawn, "port": "bgra_video" },
                     "author": an_agent_named("alice") }),
@@ -755,7 +755,7 @@ async fn a_link_needing_a_convert_node_inside_a_placed_stream_is_refused() {
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "connect",
-            json!({ "stream": stream_asset, "level": [subgraph],
+            json!({ "comp": stream_asset, "level": [subgraph],
                     "source": { "node": camera_drawn, "port": "gate" },
                     "target": { "node": model_drawn, "port": "audio" },
                     "author": an_agent_named("alice") }),
@@ -774,18 +774,18 @@ async fn a_link_needing_a_convert_node_inside_a_placed_stream_is_refused() {
     assert_eq!(
         Value::Object(params),
         json!({ "operations": [
-            { "operation": "add_node", "stream": stream_asset, "level": [subgraph],
+            { "operation": "add_node", "comp": stream_asset, "level": [subgraph],
               "type": module_conversion.as_str(), "as": "conversion" },
-            { "operation": "connect", "stream": stream_asset, "level": [subgraph],
+            { "operation": "connect", "comp": stream_asset, "level": [subgraph],
               "source": { "node": camera_drawn, "port": "gate" },
               "target": { "node": "conversion", "port": "gate" } },
-            { "operation": "connect", "stream": stream_asset, "level": [subgraph],
+            { "operation": "connect", "comp": stream_asset, "level": [subgraph],
               "source": { "node": "conversion", "port": "audio" },
               "target": { "node": model_drawn, "port": "audio" } },
         ]})
     );
     let connected_inside = |output: &str, input: &str| {
-        json!({ "stream": stream_asset, "level": [subgraph],
+        json!({ "comp": stream_asset, "level": [subgraph],
                 "source": { "node": camera_drawn, "port": output },
                 "target": { "node": model_drawn, "port": input },
                 "author": an_agent_named("alice") })
@@ -852,7 +852,7 @@ async fn a_convert_node_an_island_would_feed_is_refused_by_check_link_as_connect
     engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let saved_before = project.the_graph_document_of("main");
     let island_into_model = json!({
-        "stream": project.stream_asset_of("main"),
+        "comp": project.stream_asset_of("main"),
         "source": { "node": TENSOR_ISLAND_UUID, "port": "array" },
         "target": { "node": MODEL_NODE_UUID, "port": "bgra_video" },
     });

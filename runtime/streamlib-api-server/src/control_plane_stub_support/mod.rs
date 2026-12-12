@@ -641,23 +641,23 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                     samples: ::std::vec::Vec::new(),
                 }
             }
-            fn describe_stream_action(
+            fn describe_project_action(
                 &self,
                 _action_id: &str,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::StreamAction> {
+            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectLifecycleAction> {
                 Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
-                    "describe_stream_action",
+                    "describe_project_action",
                 ))
             }
-            fn cancel_stream_action(
+            fn cancel_project_action(
                 &self,
                 _action_id: &str,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::StreamAction> {
+            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectLifecycleAction> {
                 Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
-                    "cancel_stream_action",
+                    "cancel_project_action",
                 ))
             }
-            fn stream_actions_under_way(&self) -> Vec<::streamlib::sdk::runtime::StreamAction> {
+            fn stream_actions_under_way(&self) -> Vec<::streamlib::sdk::runtime::ProjectLifecycleAction> {
                 Vec::new()
             }
             fn listen_for_each_stream_action_change(
@@ -720,44 +720,44 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                         $crate::control_plane_stub_support::STUB_PROJECT_DIRECTORY,
                     )
             }
-            fn list_streams(&self) -> Vec<::streamlib::sdk::runtime::StreamListing> {
-                vec![::streamlib::sdk::runtime::StreamListing {
+            fn list_open_projects(&self) -> Vec<::streamlib::sdk::runtime::OpenProjectListing> {
+                vec![::streamlib::sdk::runtime::OpenProjectListing {
                     stream_id: $crate::control_plane_stub_support::STUB_STREAM_ID.to_string(),
                     display_name: $crate::control_plane_stub_support::STUB_STREAM_ID.to_string(),
-                    stream_location: Some(::streamlib::sdk::runtime::StreamLocation {
+                    stream_location: Some(::streamlib::sdk::runtime::ProjectLocation {
                         project_directory: ::std::path::PathBuf::from(
                             $crate::control_plane_stub_support::STUB_PROJECT_DIRECTORY,
                         ),
                         project: $crate::control_plane_stub_support::STUB_PROJECT,
                         stream_asset: $crate::control_plane_stub_support::STUB_STREAM_ASSET,
                     }),
-                    state: ::streamlib::sdk::runtime::StreamListingState::Running,
+                    state: ::streamlib::sdk::runtime::OpenProjectListingState::Running,
                     node_count: None,
                     failed_because: None,
-                    condition: ::streamlib_runtime_client_contract::local_api_wire_contract::StreamConditionOnTheWire::healthy(
-                        ::streamlib_runtime_client_contract::local_api_wire_contract::StreamLoadOnTheWire::Loaded,
+                    condition: ::streamlib_runtime_client_contract::local_api_wire_contract::ProjectConditionOnTheWire::healthy(
+                        ::streamlib_runtime_client_contract::local_api_wire_contract::ProjectLoadOnTheWire::Loaded,
                     ),
                     capture_devices_whose_access_was_never_asked_for: Vec::new(),
                     stream_action_under_way: None,
                     stream_time_held: false,
                 }]
             }
-            fn set_stream_clock_scale(
+            fn set_project_clock_scale(
                 &self,
                 _stream_id: &str,
                 _scale: f64,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::context::StreamClockReading> {
+            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::context::ProjectClockReading> {
                 Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
-                    "set_stream_clock_scale",
+                    "set_project_clock_scale",
                 ))
             }
-            fn set_stream_time_held(
+            fn set_project_time_held(
                 &self,
                 _stream_id: &str,
                 _held: bool,
             ) -> ::streamlib::sdk::error::Result<()> {
                 Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
-                    "set_stream_time_held",
+                    "set_project_time_held",
                 ))
             }
             fn lock_the_python_requirements_of_the_project_in(

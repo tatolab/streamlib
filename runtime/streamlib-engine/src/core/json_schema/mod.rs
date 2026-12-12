@@ -27,11 +27,10 @@ pub use streamlib_runtime_client_contract::local_api_wire_contract::{
     ConfigNodeReferenceEdgeOnTheWire, FunctionNodeLanguageOnTheWire, GraphFragmentOnTheWire,
     GraphLinkComponentsOnTheWire, GraphLinkOnTheWire, GraphLinkPortRefOnTheWire,
     GraphLinkStateOnTheWire, GraphNodeComponentsOnTheWire, GraphNodeKindOnTheWire,
-    GraphNodeOnTheWire, GraphNodePortOnTheWire, GraphNodePortsOnTheWire,
+    GraphNodeOnTheWire, GraphNodePortOnTheWire, GraphNodePortsOnTheWire, GraphOnTheWire,
     InputValueComesFromOnTheWire, InputValueReadOnTheWire, LabeledNodeGroup,
     LinkCarriedThroughTheFunctionNodePoolOnTheWire, MachineWideGraphOnTheWire,
     PinGroupSlotOnTheWire, PinLinkMarksOnTheWire, PortKindOnTheWire, PortStreamFactsOnTheWire,
-    StreamGraphOnTheWire,
 };
 
 // =============================================================================
@@ -41,7 +40,7 @@ pub use streamlib_runtime_client_contract::local_api_wire_contract::{
 /// One stream's graph as `graph` answers it: the control contract's, with each link and the
 /// clock the engine renders, so it loads back as a
 /// [`GraphSnapshot`](crate::core::graph::graph_snapshot::GraphSnapshot).
-pub type GraphResponse = StreamGraphOnTheWire;
+pub type GraphResponse = GraphOnTheWire;
 
 /// Every loaded stream's graph under the machine's name, as `graph` answers it when no stream
 /// is named.
@@ -788,7 +787,7 @@ impl From<&crate::core::CodeExamples> for CodeExamplesOutput {
 }
 
 /// The schema the control contract file states under `name`: how the contract types an answer
-/// the engine builds, such as `StreamGraphOnTheWire` for `graph`.
+/// the engine builds, such as `GraphOnTheWire` for `graph`.
 #[cfg(test)]
 pub(crate) fn the_control_contract_schema_named(name: &str) -> serde_json::Value {
     let contract: serde_json::Value = serde_json::from_str(include_str!(concat!(

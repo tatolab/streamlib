@@ -19,8 +19,8 @@ use streamlib_runtime_client_contract::owner_only_file_written_whole::write_an_o
 use crate::core::graph::is_in_exposed_name_cast_form;
 use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
-use super::stream_condition::StreamFailure;
-use crate::core::runtime::{StreamEnvironment, StreamListingState, StreamLocation};
+use super::stream_condition::ProjectFailure;
+use crate::core::runtime::{OpenProjectListingState, ProjectLocation, StreamEnvironment};
 use crate::core::{Error, Result};
 
 /// The schema version of a stream record this runtime writes and reads.
@@ -46,7 +46,7 @@ const STREAM_RECORD_FILE_EXTENSION: &str = "json";
 /// What a recorded stream's failure is, as its record keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum StreamFailureKind {
+pub enum ProjectFailureKind {
     /// Its project's venv was not made.
     ProjectVenvNotMade,
     /// Its code gave no graph, or its load was refused.
@@ -73,7 +73,7 @@ pub enum StreamFailureKind {
     KeepsCrashingTheRuntime,
 }
 
-impl StreamFailureKind {
+impl ProjectFailureKind {
     /// The diagnostic kind a failure of this kind is answered as.
     pub fn on_the_wire(self) -> DiagnosticKindOnTheWire {
         match self {
@@ -122,7 +122,7 @@ pub struct StreamRecord {
     /// The stream id it was first recorded under, which its file is named after.
     pub stream_id: String,
     /// Its project and stream asset, and where the project sat at its last load.
-    pub location: StreamLocation,
+    pub location: ProjectLocation,
     /// The project's venv interpreter, as it was spelled at the load.
     pub interpreter: PathBuf,
     /// Whether its project is closed, so a restart leaves it unloaded.
@@ -132,9 +132,9 @@ pub struct StreamRecord {
     /// runtime makes again by itself; `None` when it is not failed.
     pub failed_because: Option<String>,
     /// What its failure is, while it is failed; `None` on a failure recorded before the runtime
-    /// typed them, which reads as [`StreamFailureKind::LoadRefused`].
+    /// typed them, which reads as [`ProjectFailureKind::LoadRefused`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    failed_as: Option<StreamFailureKind>,
+    failed_as: Option<ProjectFailureKind>,
     /// How many of the runtime's crashes in a row, the last included, the
     /// stream was implicated in.
     pub runtime_crashes_in_a_row_implicating_it: u32,
@@ -174,7 +174,7 @@ impl StreamRecord {
     /// `stream_environment`, neither closed nor failed, and implicated in no crash.
     pub fn of_a_running_stream(
         stream_id: String,
-        location: StreamLocation,
+        location: ProjectLocation,
         stream_environment: &StreamEnvironment,
     ) -> Self {
         Self {
@@ -192,7 +192,7 @@ impl StreamRecord {
     }
 
     /// Record the stream failed as `kind`, in the runtime's `words`.
-    pub fn fail_as(&mut self, kind: StreamFailureKind, words: String) {
+    pub fn fail_as(&mut self, kind: ProjectFailureKind, words: String) {
         self.failed_because = Some(words);
         self.failed_as = Some(kind);
     }
@@ -201,7 +201,7 @@ impl StreamRecord {
     /// record already failed, whose failure it keeps.
     pub fn record_its_refused_start(
         &mut self,
-        kind: StreamFailureKind,
+        kind: ProjectFailureKind,
         words: String,
         stream_ended: bool,
     ) {
@@ -211,17 +211,17 @@ impl StreamRecord {
     }
 
     /// The stream's failure, of the stream as a whole, while it is failed.
-    pub fn failure(&self) -> Option<StreamFailure> {
+    pub fn failure(&self) -> Option<ProjectFailure> {
         self.failed_because.as_ref().map(|words| {
-            StreamFailure::of_the_stream(
-                self.failed_as.unwrap_or(StreamFailureKind::LoadRefused),
+            ProjectFailure::of_the_stream(
+                self.failed_as.unwrap_or(ProjectFailureKind::LoadRefused),
                 words.clone(),
             )
         })
     }
 
     /// Record the stream failed for `failure`.
-    pub fn record_the_failure(&mut self, failure: StreamFailure) {
+    pub fn record_the_failure(&mut self, failure: ProjectFailure) {
         self.fail_as(failure.kind, failure.words);
     }
 
@@ -254,7 +254,7 @@ impl StreamRecord {
         self.is_failed()
             && self
                 .failed_as
-                .is_some_and(StreamFailureKind::is_a_refused_start_the_runtime_makes_again)
+                .is_some_and(ProjectFailureKind::is_a_refused_start_the_runtime_makes_again)
             && !self.closed
     }
 
@@ -263,7 +263,7 @@ impl StreamRecord {
     pub fn forget_its_refused_start(&mut self) {
         if self
             .failed_as
-            .is_some_and(StreamFailureKind::is_a_refused_start_the_runtime_makes_again)
+            .is_some_and(ProjectFailureKind::is_a_refused_start_the_runtime_makes_again)
         {
             self.failed_because = None;
             self.failed_as = None;
@@ -272,7 +272,7 @@ impl StreamRecord {
 
     /// Whether the stream is failed because its project's `.venv` was not made.
     pub fn is_failed_as_its_venv_was_not_made(&self) -> bool {
-        self.is_failed() && self.failed_as == Some(StreamFailureKind::ProjectVenvNotMade)
+        self.is_failed() && self.failed_as == Some(ProjectFailureKind::ProjectVenvNotMade)
     }
 
     /// Forget the stream's failure when it is failed because its project's `.venv` was not
@@ -302,13 +302,13 @@ impl StreamRecord {
 
     /// The state the stream is listed in while it is not loaded: failed
     /// before closed, and running otherwise.
-    pub fn listing_state(&self) -> StreamListingState {
+    pub fn listing_state(&self) -> OpenProjectListingState {
         if self.is_failed() {
-            StreamListingState::Failed
+            OpenProjectListingState::Failed
         } else if self.closed {
-            StreamListingState::Closed
+            OpenProjectListingState::Closed
         } else {
-            StreamListingState::Running
+            OpenProjectListingState::Running
         }
     }
 

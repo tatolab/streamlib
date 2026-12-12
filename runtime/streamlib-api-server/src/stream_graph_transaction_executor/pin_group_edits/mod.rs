@@ -21,7 +21,7 @@ impl StreamGraphTransactionExecutor<'_> {
         staged: &mut WhatTheTransactionHasStaged<'_>,
     ) -> Result<Vec<OneGraphRequestApplied>, GraphRequestRefusal> {
         let StreamGraphAction::EditPinGroup {
-            stream,
+            comp: stream,
             level,
             node,
             group,
@@ -113,19 +113,19 @@ impl AnEditStep {
         };
         match self {
             Self::Disconnect(link) => StreamGraphAction::Disconnect {
-                stream,
+                comp: stream,
                 level: level.to_vec(),
                 source: end(link.source),
                 target: end(link.target),
             },
             Self::Connect(link) => StreamGraphAction::Connect {
-                stream,
+                comp: stream,
                 level: level.to_vec(),
                 source: end(link.source),
                 target: end(link.target),
             },
             Self::SetInputValue { node, input, value } => StreamGraphAction::SetNodeInputValue {
-                stream,
+                comp: stream,
                 level: level.to_vec(),
                 node: node.to_string(),
                 input,

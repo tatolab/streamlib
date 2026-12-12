@@ -22,7 +22,7 @@ use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::iceoryx2::{InputMailboxes, OutputWriter};
 use streamlib::sdk::nodes::NODE_REGISTRY;
 use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner};
-use streamlib_engine::core::{Result, RuntimeContextLimitedAccess, StreamClockSpec};
+use streamlib_engine::core::{ProjectClockSpec, Result, RuntimeContextLimitedAccess};
 
 /// Stream nanoseconds per step, and the source's interval.
 const STEP_NS: u64 = 50_000_000;
@@ -178,7 +178,7 @@ fn load(
     project_directory: &Path,
     graph_document: serde_json::Value,
 ) -> Result<Arc<LoadedStreamInThisRuntime>> {
-    let stream_name = graph_document["stream"]
+    let stream_name = graph_document["project_id"]
         .as_str()
         .expect("a test's graph document names its stream")
         .to_owned();
@@ -200,9 +200,9 @@ fn wait_for_the_sink_to_take(ticks: usize, budget: Duration) {
     }
 }
 
-fn a_tick_chain_on(clock: StreamClockSpec, stream: &str) -> serde_json::Value {
+fn a_tick_chain_on(clock: ProjectClockSpec, stream: &str) -> serde_json::Value {
     serde_json::json!({
-        "stream": stream,
+        "project_id": stream,
         "clock": serde_json::to_value(clock).expect("a clock spec serializes"),
         "nodes": [
             {"name": "source", "type": SteppedTickSource::node_class_import_path().as_str()},
@@ -241,8 +241,8 @@ fn a_stepped_stream_runs_exactly_its_steps_faster_than_real_time_stamped_on_each
         &runner,
         project_directory.path(),
         serde_json::json!({
-            "stream": "stepped",
-            "clock": serde_json::to_value(StreamClockSpec::Stepped {
+            "project_id": "stepped",
+            "clock": serde_json::to_value(ProjectClockSpec::Stepped {
                 step_ns: STEP_NS,
                 pace: None,
                 stop_after_steps: Some(STEPS_THE_STREAM_RUNS),
@@ -301,8 +301,8 @@ fn a_paced_stepped_stream_takes_its_steps_share_of_real_time() {
         &runner,
         project_directory.path(),
         serde_json::json!({
-            "stream": "paced",
-            "clock": serde_json::to_value(StreamClockSpec::Stepped {
+            "project_id": "paced",
+            "clock": serde_json::to_value(ProjectClockSpec::Stepped {
                 step_ns: STEP_NS,
                 pace: Some(2.0),
                 stop_after_steps: Some(STEPS_THE_STREAM_RUNS),
@@ -349,7 +349,7 @@ fn a_node_that_paces_itself_fails_a_stepped_stream_naming_it() {
         &runner,
         project_directory.path(),
         serde_json::json!({
-            "stream": "stepped-with-a-device",
+            "project_id": "stepped-with-a-device",
             "clock": {"mode": "stepped", "step_ns": STEP_NS},
             "nodes": [
                 {"name": "camera", "type": SelfPacedSource::node_class_import_path().as_str()},
@@ -383,8 +383,8 @@ fn a_continuous_consumer_slower_than_the_steps_takes_what_waited_for_it_at_its_d
         &runner,
         project_directory.path(),
         serde_json::json!({
-            "stream": "slow-consumer",
-            "clock": serde_json::to_value(StreamClockSpec::Stepped {
+            "project_id": "slow-consumer",
+            "clock": serde_json::to_value(ProjectClockSpec::Stepped {
                 step_ns: STEP_NS,
                 pace: None,
                 stop_after_steps: Some(STEPS_THE_STREAM_RUNS),
@@ -429,8 +429,8 @@ fn nodes_paced_by_real_time_load_in_a_stepped_stream_and_never_hold_its_steps() 
         &runner,
         project_directory.path(),
         serde_json::json!({
-            "stream": "stepped-beside-real-time",
-            "clock": serde_json::to_value(StreamClockSpec::Stepped {
+            "project_id": "stepped-beside-real-time",
+            "clock": serde_json::to_value(ProjectClockSpec::Stepped {
                 step_ns: STEP_NS,
                 pace: None,
                 stop_after_steps: Some(STEPS_THE_STREAM_RUNS),
@@ -495,7 +495,7 @@ fn a_stream_scaled_above_real_time_runs_its_steps_at_the_scale_stamped_on_each_s
         &runner,
         project_directory.path(),
         a_tick_chain_on(
-            StreamClockSpec::Scaled {
+            ProjectClockSpec::Scaled {
                 scale: 4.0,
                 step_ns: STEP_NS,
             },
@@ -545,7 +545,7 @@ fn a_live_rescale_across_real_time_moves_a_running_stream_into_its_steps_and_out
         &runner,
         project_directory.path(),
         a_tick_chain_on(
-            StreamClockSpec::Scaled {
+            ProjectClockSpec::Scaled {
                 scale: 0.5,
                 step_ns: STEP_NS,
             },
@@ -557,7 +557,7 @@ fn a_live_rescale_across_real_time_moves_a_running_stream_into_its_steps_and_out
     wait_for_the_sink_to_take(3, Duration::from_secs(30));
 
     let stepping = stream
-        .set_stream_clock_scale(4.0)
+        .set_project_clock_scale(4.0)
         .expect("a running scaled stream rescales above real time");
     assert_eq!((stepping.mode, stepping.step_ns), ("scaled", Some(STEP_NS)));
     let ticks_before_the_steps = TICKS_THE_SINK_TOOK.lock().len();
@@ -566,7 +566,7 @@ fn a_live_rescale_across_real_time_moves_a_running_stream_into_its_steps_and_out
     let sixteen_steps_took = stepping_from.elapsed();
 
     let free = stream
-        .set_stream_clock_scale(0.5)
+        .set_project_clock_scale(0.5)
         .expect("a stream in steps rescales back under real time");
     assert_eq!((free.step_ns, free.step_index), (None, None));
     let ticks_before_running_free = TICKS_THE_SINK_TOOK.lock().len();
@@ -618,7 +618,7 @@ fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
         &runner,
         project_directory.path(),
         serde_json::json!({
-            "stream": "scaled-with-devices",
+            "project_id": "scaled-with-devices",
             "clock": {"mode": "scaled", "scale": 0.5},
             "nodes": [
                 {"name": "camera", "type": SelfPacedSource::node_class_import_path().as_str()},
@@ -633,21 +633,21 @@ fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
         .expect("manual nodes run in a stream under real time");
 
     let refusal = stream
-        .set_stream_clock_scale(2.0)
+        .set_project_clock_scale(2.0)
         .expect_err("a node that paces itself keeps its stream under real time")
         .to_string();
     assert!(
         refusal.contains("`camera`") && !refusal.contains("live-camera"),
         "the refusal names the node that paces itself: {refusal}"
     );
-    assert_eq!(stream.set_stream_clock_scale(0.75).unwrap().scale, 0.75);
+    assert_eq!(stream.set_project_clock_scale(0.75).unwrap().scale, 0.75);
     stream.stop().expect("the stream stops");
 
     let beside_real_time_only = load(
         &runner,
         project_directory.path(),
         serde_json::json!({
-            "stream": "scaled-beside-real-time",
+            "project_id": "scaled-beside-real-time",
             "clock": {"mode": "scaled", "scale": 0.5},
             "nodes": [
                 {"name": "live-camera", "type": RealTimePacedManualSource::node_class_import_path().as_str()},
@@ -661,7 +661,7 @@ fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
         .expect("a manual node paced by real time runs");
     assert_eq!(
         beside_real_time_only
-            .set_stream_clock_scale(2.0)
+            .set_project_clock_scale(2.0)
             .expect("a node paced by real time never holds a step")
             .step_ns,
         Some(16_666_667)
@@ -681,7 +681,7 @@ fn a_node_that_paces_itself_fails_a_stream_scaled_above_real_time_naming_it() {
         &runner,
         project_directory.path(),
         serde_json::json!({
-            "stream": "fast-with-a-device",
+            "project_id": "fast-with-a-device",
             "clock": {"mode": "scaled", "scale": 2.0},
             "nodes": [
                 {"name": "camera", "type": SelfPacedSource::node_class_import_path().as_str()},

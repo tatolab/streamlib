@@ -3,11 +3,11 @@
 
 use serde_json::{Map, json};
 use streamlib_project_repository::{
-    ProjectAssetAction, ProjectAssetImportSource, ProjectOperation, ProjectRepository,
-    ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
-    ProjectTransactionLineage, ProjectTransactionUndoState, StreamGraphDocumentLink,
-    StreamGraphDocumentLinkEnd, StreamGraphDocumentNode, StreamGraphFragmentPlacement,
-    StreamGraphNodeStudioFields, StreamGraphOperation, StreamGraphOperationOnAStream,
+    GraphOperationOnAComp, ProjectAssetAction, ProjectAssetImportSource, ProjectOperation,
+    ProjectRepository, ProjectRepositoryRefusal, ProjectTransactionAuthor,
+    ProjectTransactionAuthorKind, ProjectTransactionLineage, ProjectTransactionUndoState,
+    StreamGraphDocumentLink, StreamGraphDocumentLinkEnd, StreamGraphDocumentNode,
+    StreamGraphFragmentPlacement, StreamGraphNodeStudioFields, StreamGraphOperation,
     fragment_with_each_node_uuid_kept_by_its_name,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
@@ -47,8 +47,8 @@ impl ProjectHoldingOneStream {
     }
 
     fn on_the_stream(&self, graph_operation: StreamGraphOperation) -> ProjectOperation {
-        ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-            stream: self.stream,
+        ProjectOperation::StreamGraph(GraphOperationOnAComp {
+            comp: self.stream,
             graph_operation,
         })
     }

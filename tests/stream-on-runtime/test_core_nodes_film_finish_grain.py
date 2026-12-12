@@ -195,7 +195,7 @@ def test_film_finish_grain_never_repeats_at_60_and_changes_on_films_cadence_at_2
     tatolabd = start_tatolabd_running_stream(TatolabRunOfAProject(working_directory=project_directory))
     ended_load = tatolabd.stream_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     assert ended_load["state"] == "done", ended_load
-    [listed] = tatolabd.local_api_client().list_streams()
+    [listed] = tatolabd.local_api_client().list_open_projects()
     assert listed["failed_because"] is None, listed
 
     read = tatolabd.await_marker(FRAMES_READ_MARKER, timeout=FRAMES_READ_TIMEOUT_SECONDS)

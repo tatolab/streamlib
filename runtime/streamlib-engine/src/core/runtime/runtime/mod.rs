@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use super::streams_loaded_in_this_runtime::loaded_stream::LoadedStreamInThisRuntime;
 use super::streams_loaded_in_this_runtime::stream_actions_of_this_runtime::StreamActionsOfTheEngine;
-use super::{RuntimeShutdownEscalation, StreamEnvironment, StreamLocation};
+use super::{ProjectLocation, RuntimeShutdownEscalation, StreamEnvironment};
 use crate::core::context::{CaptureDeviceAccessPrompting, GpuContext};
 use crate::core::graph::cast_exposed_name_to_url_safe;
 use crate::core::signals::ScopedShutdownSignalOwnership;
@@ -129,7 +129,7 @@ pub struct OptionsForLoadingOneStream {
     /// The id the runtime records the stream under, cast.
     pub stream_id: String,
     /// The project and stream asset the stream is.
-    pub stream_location: StreamLocation,
+    pub stream_location: ProjectLocation,
     /// The label the stream is shown under; the stream id when none is given.
     pub display_name: Option<String>,
     pub stream_environment: Option<StreamEnvironment>,
@@ -146,7 +146,7 @@ pub struct OptionsForLoadingOneStream {
 impl OptionsForLoadingOneStream {
     pub fn at_stream_location(
         stream_id: impl Into<String>,
-        stream_location: StreamLocation,
+        stream_location: ProjectLocation,
     ) -> Self {
         Self {
             stream_id: stream_id.into(),

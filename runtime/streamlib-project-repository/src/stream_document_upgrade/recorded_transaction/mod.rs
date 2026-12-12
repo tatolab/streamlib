@@ -38,6 +38,51 @@ const IMPORT_GRAPH_GENERATOR: &str = "import_graph_generator";
 /// The operation and action that sets one input value.
 const SET_NODE_INPUT_VALUE: &str = "set_node_input_value";
 
+/// Each key an older runtime recorded an operation or action naming its stream under, and the
+/// key that names the same comp now.
+const KEYS_THAT_NAMED_A_STREAM: [(&str, &str); 2] =
+    [("stream", "comp"), ("dependency_stream", "dependency_comp")];
+
+/// Name the comp of `entry`, a recorded operation or action, under the key it is named under
+/// now where an older runtime named it as a stream; whether it did.
+fn each_key_naming_a_stream_naming_its_comp(entry: &mut Map<String, Value>) -> bool {
+    let mut changed = false;
+    for (retired, current) in KEYS_THAT_NAMED_A_STREAM {
+        if !entry.contains_key(current)
+            && let Some(named) = entry.remove(retired)
+        {
+            entry.insert(current.to_owned(), named);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Each operation an older runtime recorded a comp's graph document written, taken out or
+/// renamed under, and the operation it is recorded as now.
+const OPERATIONS_THAT_NAMED_A_STREAM_DOCUMENT: [(&str, &str); 2] = [
+    ("create_stream_document", "create_comp_document"),
+    ("delete_stream_document", "delete_comp_document"),
+];
+
+/// Record `entry`, a recorded operation, under the name it is recorded as now where an older
+/// runtime named a comp's graph document a stream's; whether it did.
+fn an_operation_naming_a_stream_document_naming_its_comp_document(
+    entry: &mut Map<String, Value>,
+) -> bool {
+    let Some(Value::String(operation)) = entry.get_mut(OPERATION_KEY) else {
+        return false;
+    };
+    let Some((_, current)) = OPERATIONS_THAT_NAMED_A_STREAM_DOCUMENT
+        .iter()
+        .find(|(retired, _)| retired == operation)
+    else {
+        return false;
+    };
+    *operation = (*current).to_owned();
+    true
+}
+
 /// The key each recorded operation and action names what it is under.
 const OPERATION_KEY: &str = "operation";
 
@@ -49,6 +94,20 @@ pub(crate) fn upgrade_recorded_transaction_in_place(transaction: &mut Value) -> 
         return false;
     };
     let mut any_changed = false;
+    for key in [
+        "operations",
+        "inverse_operations",
+        "actions",
+        "links_made_unjudged",
+    ] {
+        if let Some(Value::Array(entries)) = transaction.get_mut(key) {
+            for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
+                any_changed |= each_key_naming_a_stream_naming_its_comp(entry);
+                any_changed |=
+                    an_operation_naming_a_stream_document_naming_its_comp_document(entry);
+            }
+        }
+    }
     for key in ["operations", "inverse_operations"] {
         if let Some(Value::Array(operations)) = transaction.get_mut(key) {
             any_changed |= each_operation_in_its_current_forms(operations);

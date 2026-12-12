@@ -213,7 +213,7 @@ pub(in crate::control_operations) const LIST_PROJECT_NODE_UI_ELEMENTS: ControlOp
 
 pub(in crate::control_operations) const OPEN_VIEWER: ControlOperationExample =
     ControlOperationExample {
-        params: || json!({ "stream": STREAM, "node_id": SOURCE_NODE, "port": "video" }),
+        params: || json!({ "project_id": STREAM, "node_id": SOURCE_NODE, "port": "video" }),
         answer: None,
         refusal: None,
     };

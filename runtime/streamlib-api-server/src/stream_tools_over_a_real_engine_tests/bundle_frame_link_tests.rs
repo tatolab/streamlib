@@ -104,7 +104,7 @@ fn the_bundle_frame_link_node_types_registered() {
 fn a_project_whose_main_stream_holds_two_sources_and_a_send() -> ProjectWithGraphDocuments {
     the_bundle_frame_link_node_types_registered();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": FRAMED_SOURCE_UUID, "name": "frames", "type": FRAMED_SOURCE_TYPE },
             { "id": READING_SOURCE_UUID, "name": "readings", "type": READING_SOURCE_TYPE },
@@ -124,7 +124,7 @@ async fn a_bundle_holding_a_texture_into_an_untyped_input_is_refused_by_connect_
     engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = json!(project.stream_asset_of("main"));
     let link = json!({
-        "stream": stream,
+        "comp": stream,
         "source": { "node": FRAMED_SOURCE_UUID, "port": "framed" },
         "target": { "node": SEND_UUID, "port": "content" },
     });
@@ -171,7 +171,7 @@ async fn a_bundle_of_small_members_into_an_untyped_input_connects_as_before() {
         .the_answer_or_the_refusal_of(
             "connect",
             json!({
-                "stream": stream,
+                "comp": stream,
                 "source": { "node": READING_SOURCE_UUID, "port": "reading" },
                 "target": { "node": SEND_UUID, "port": "content" },
                 "author": an_agent_named("alice"),

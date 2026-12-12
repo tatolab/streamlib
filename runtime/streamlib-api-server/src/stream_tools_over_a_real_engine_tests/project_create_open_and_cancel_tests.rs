@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `create_project`, `open_project` and `cancel_stream_action`, and the project actions the runtime
+//! `create_project`, `open_project` and `cancel_project_action`, and the project actions the runtime
 //! refuses or abandons.
 
 use super::*;
@@ -59,7 +59,7 @@ async fn create_project_in_a_directory_writes_the_project_and_runs_its_stream_un
     let (queued, finished) =
         create_project_in(operations_on_the_loaded_streams, project.path()).await;
 
-    let stream_id = queued["stream"]
+    let stream_id = queued["project_id"]
         .as_str()
         .expect("the stream's id")
         .to_string();
@@ -67,16 +67,19 @@ async fn create_project_in_a_directory_writes_the_project_and_runs_its_stream_un
         queued,
         json!({
             "action": finished["action"],
-            "stream": stream_id,
+            "project_id": stream_id,
             "project_directory": project.path(),
         })
     );
     assert_eq!(finished["state"], "done", "{finished}");
-    let [created_stream] = finished["streams"].as_array().unwrap().as_slice() else {
+    let [created_stream] = finished["projects"].as_array().unwrap().as_slice() else {
         panic!("the create took in one stream: {finished}");
     };
     assert_eq!(
-        (&created_stream["stream"], &created_stream["display_name"]),
+        (
+            &created_stream["project_id"],
+            &created_stream["display_name"]
+        ),
         (&json!(stream_id), &json!(folder_name)),
         "{finished}"
     );
@@ -225,8 +228,8 @@ async fn open_project_queues_an_open_followed_by_describe_stream_action() {
             "state": "done",
             "step": null,
             "venv_sync": null,
-            "streams": [{
-                "stream": project.stream_id_of("camera"),
+            "projects": [{
+                "project_id": project.stream_id_of("camera"),
                 "display_name": TEST_PROJECT_NAME,
                 "state": "running",
             }],
@@ -279,7 +282,7 @@ exec sleep 30
     let cancel = tool_answer(
         &tool_call_result(
             Arc::clone(operations_on_the_loaded_streams),
-            "cancel_stream_action",
+            "cancel_project_action",
             json!({ "action": action }),
         )
         .await,
@@ -292,14 +295,14 @@ exec sleep 30
         (
             &finished["state"],
             &finished["step"],
-            &finished["streams"],
+            &finished["projects"],
             &finished["failed_because"]
         ),
         (
             &json!("canceled"),
             &Value::Null,
             &json!([{
-                "stream": project.stream_id_of("camera"),
+                "project_id": project.stream_id_of("camera"),
                 "display_name": TEST_PROJECT_NAME,
                 "state": null,
             }]),
@@ -314,7 +317,7 @@ exec sleep 30
     let again = tool_answer(
         &tool_call_result(
             Arc::clone(operations_on_the_loaded_streams),
-            "cancel_stream_action",
+            "cancel_project_action",
             json!({ "action": action }),
         )
         .await,
@@ -376,17 +379,17 @@ exit 1
     let listed = tool_answer(
         &tool_call_result(
             Arc::clone(operations_on_the_loaded_streams),
-            "list_streams",
+            "list_open_projects",
             json!({}),
         )
         .await,
     )
-    .expect("list_streams answers");
-    let listed_stream_ids: Vec<&str> = listed["streams"]
+    .expect("list_open_projects answers");
+    let listed_stream_ids: Vec<&str> = listed["projects"]
         .as_array()
         .expect("the streams listed")
         .iter()
-        .map(|listed_stream| listed_stream["stream"].as_str().expect("a stream id"))
+        .map(|listed_stream| listed_stream["project_id"].as_str().expect("a stream id"))
         .collect();
     assert_eq!(
         listed_stream_ids,
@@ -448,7 +451,7 @@ exit 1
         &tool_call_result(
             Arc::clone(operations_on_the_loaded_streams),
             "graph",
-            json!({ "stream": main }),
+            json!({ "comp": main }),
         )
         .await,
     )
@@ -465,7 +468,7 @@ exit 1
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "add_node", "stream": project.stream_asset_of("main"),
+                    { "operation": "add_node", "comp": project.stream_asset_of("main"),
                       "type": StreamToolsTestSink::node_class_import_path().as_str(),
                       "name": "monitor" },
                 ],
@@ -486,17 +489,17 @@ exit 1
     let listed = tool_answer(
         &tool_call_result(
             Arc::clone(operations_on_the_loaded_streams),
-            "list_streams",
+            "list_open_projects",
             json!({}),
         )
         .await,
     )
-    .expect("list_streams answers");
-    let listed_main = listed["streams"]
+    .expect("list_open_projects answers");
+    let listed_main = listed["projects"]
         .as_array()
         .expect("the streams listed")
         .iter()
-        .find(|listed_stream| listed_stream["stream"] == main.as_str())
+        .find(|listed_stream| listed_stream["project_id"] == main.as_str())
         .unwrap_or_else(|| panic!("the stream is listed: {listed}"));
     // The held uv exits failing, so the stream is loaded failed for its venv, its graph in the
     // stream table.
@@ -508,7 +511,7 @@ exit 1
         &tool_call_result(
             Arc::clone(operations_on_the_loaded_streams),
             "graph",
-            json!({ "stream": main }),
+            json!({ "comp": main }),
         )
         .await,
     )
@@ -530,7 +533,7 @@ async fn describe_stream_action_and_open_project_refuse_what_the_runtime_cannot_
     let never_queued = tool_answer(
         &tool_call_result(
             Arc::clone(operations_on_the_loaded_streams),
-            "describe_stream_action",
+            "describe_project_action",
             json!({ "action": "Rgone-7" }),
         )
         .await,

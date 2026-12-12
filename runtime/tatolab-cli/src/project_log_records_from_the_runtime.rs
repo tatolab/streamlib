@@ -47,7 +47,7 @@ impl ProjectLogRecordsAsked<'_> {
             self.project_directory.display().to_string().into(),
         );
         for (argument_name, argument_value) in [
-            ("stream", self.stream),
+            ("project_id", self.stream),
             ("action", self.action),
             ("after", after),
         ] {
@@ -146,7 +146,7 @@ mod tests {
             serde_json::Value::Object(one_stream_action.logs_tool_arguments_after(Some("2:41"))),
             json!({
                 "project_directory": "/srv/desk",
-                "stream": "camera-0a1b",
+                "project_id": "camera-0a1b",
                 "action": "a7",
                 "after": "2:41",
             })

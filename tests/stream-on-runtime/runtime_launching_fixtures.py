@@ -246,7 +246,7 @@ def run_stream_on_tatolabd_with_no_vulkan_driver(
                 failed_or_refused_because = failed_action["failed_because"]
             elif not ids_of_the_streams_the_run_took_in:
                 failed_or_refused_because = f"the load took in no stream: {ended_actions}"
-        listed_streams = local_api.list_streams()
+        listed_streams = local_api.list_open_projects()
         assert all(
             listed["state"] == "failed" and listed["stream"] in ids_of_the_streams_the_run_took_in
             for listed in listed_streams
@@ -263,7 +263,7 @@ def run_stream_on_tatolabd_with_no_vulkan_driver(
                 "remove_project", {"project_directory": project_directory_of_a_failed_stream}
             )
             local_api.stream_action_once_ended(removal["action"])
-        listed_streams = local_api.list_streams()
+        listed_streams = local_api.list_open_projects()
         tatolabd_stderr_text = tatolabd.stderr_text_since(tatolabd_stderr_mark)
         start_began = STREAM_START_BEGAN_LOG_LINE_PATTERN.search(tatolabd_stderr_text)
         unload = STREAM_UNLOAD_REMOVED_NODES_LOG_LINE_PATTERN.search(tatolabd_stderr_text)

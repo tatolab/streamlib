@@ -27,7 +27,7 @@ impl Runner {
         Ok(self.queue_the_removal_of_the_project(
             action_id,
             project_directory,
-            StreamActionKind::Remove,
+            ProjectLifecycleActionKind::Remove,
             streams,
         ))
     }
@@ -51,7 +51,7 @@ impl Runner {
         Ok(self.queue_the_removal_of_the_project(
             action_id,
             project_directory,
-            StreamActionKind::Delete,
+            ProjectLifecycleActionKind::Delete,
             streams,
         ))
     }
@@ -121,14 +121,14 @@ impl Runner {
         &self,
         action_id: String,
         project_directory: PathBuf,
-        kind: StreamActionKind,
+        kind: ProjectLifecycleActionKind,
         streams: Vec<StreamOfAStreamAction>,
     ) -> StreamActionQueued {
-        let action = StreamAction {
+        let action = ProjectLifecycleAction {
             action_id: action_id.clone(),
             project_directory: project_directory.clone(),
             kind,
-            state: StreamActionState::Queued,
+            state: ProjectLifecycleActionState::Queued,
             step: None,
             venv_sync: None,
             streams,
@@ -139,7 +139,7 @@ impl Runner {
             .queue_the_stream_action(
                 action,
                 Box::new(move |runner: &Runner| match kind {
-                    StreamActionKind::Delete => runner
+                    ProjectLifecycleActionKind::Delete => runner
                         .delete_the_project_for_its_stream_action(&action_id, &project_directory),
                     _ => runner
                         .remove_the_project_for_its_stream_action(&action_id, &project_directory),
@@ -157,7 +157,7 @@ impl Runner {
         project_directory: &Path,
     ) {
         let progress = self.progress_of_the_stream_action(action_id);
-        progress.is_on(StreamActionStep::Unloading);
+        progress.is_on(ProjectLifecycleActionStep::Unloading);
         let not_forgotten = self.unload_and_forget_every_stream_of_the_project(project_directory);
         progress.finish(if not_forgotten.is_empty() {
             Ok(Vec::new())
@@ -176,7 +176,7 @@ impl Runner {
         project_directory: &Path,
     ) {
         let progress = self.progress_of_the_stream_action(action_id);
-        progress.is_on(StreamActionStep::Unloading);
+        progress.is_on(ProjectLifecycleActionStep::Unloading);
         let not_forgotten = self.unload_and_forget_every_stream_of_the_project(project_directory);
         if !not_forgotten.is_empty() {
             progress.finish(Err(format!(

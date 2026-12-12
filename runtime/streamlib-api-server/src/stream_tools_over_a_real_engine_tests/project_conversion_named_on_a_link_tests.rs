@@ -29,7 +29,7 @@ async fn a_stream_holding_a_sweep_and_a_warmth(
     engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
 ) -> (String, ProjectWithGraphDocuments, String, String) {
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main", "nodes": [], "links": [],
+        "comp": "main", "nodes": [], "links": [],
     }));
     let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let loaded = engine
@@ -69,9 +69,9 @@ async fn a_stream_holding_a_sweep_and_a_warmth(
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "add_node", "stream": stream, "type": SWEEP_AT_TYPE,
+                    { "operation": "add_node", "comp": stream, "type": SWEEP_AT_TYPE,
                       "name": "sweep" },
-                    { "operation": "add_node", "stream": stream, "type": WARMTH_TYPE,
+                    { "operation": "add_node", "comp": stream, "type": WARMTH_TYPE,
                       "name": "warmth" },
                 ],
             }),
@@ -103,7 +103,7 @@ async fn a_link_only_a_projects_conversion_bridges_is_refused_naming_it_with_the
         .the_call_placing_the_conversion_a_refused_link_names(
             &project.stream_asset_of("main").to_string(),
             &json!({
-                "stream": project.stream_asset_of("main"),
+                "comp": project.stream_asset_of("main"),
                 "source": { "node": sweep, "port": "result" },
                 "target": { "node": warmth, "port": "base" },
             }),

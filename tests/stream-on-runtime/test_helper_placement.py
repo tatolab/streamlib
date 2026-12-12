@@ -671,7 +671,7 @@ def test_a_stream_whose_pool_runs_takes_an_edit_and_closes_and_opens_again(
     stream_id = tatolabd.await_the_latest_stream_loaded()
     tatolabd.await_marker("LEVELS_READ")
     local_api = tatolabd.local_api_client()
-    (listed,) = [listed for listed in local_api.list_streams() if listed["stream"] == stream_id]
+    (listed,) = [listed for listed in local_api.list_open_projects() if listed["stream"] == stream_id]
     project_directory = listed["location"]["project_directory"]
     stream_asset = listed["location"]["stream_asset"]
 

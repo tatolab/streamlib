@@ -121,7 +121,7 @@ fn in_the_project(project_directory: &Path, stream_id: &str) -> OptionsForLoadin
 
 /// The stream id a test graph gives the stream it loads: its `stream`, else `main`.
 fn the_stream_id_a_test_graph_gives(graph: &serde_json::Value) -> String {
-    graph["stream"].as_str().unwrap_or("main").to_owned()
+    graph["project_id"].as_str().unwrap_or("main").to_owned()
 }
 
 fn an_empty_stream_loaded_into(

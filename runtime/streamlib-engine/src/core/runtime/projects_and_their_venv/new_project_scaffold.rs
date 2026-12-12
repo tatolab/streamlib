@@ -16,7 +16,7 @@ use streamlib_project_repository::{
 use uuid::Uuid;
 
 use crate::core::graph::graph_snapshot::GraphSnapshot;
-use crate::core::runtime::StreamLocation;
+use crate::core::runtime::ProjectLocation;
 use crate::core::{Error, Result};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
@@ -90,8 +90,8 @@ impl NewProjectScaffold {
     }
 
     /// Where the project it writes runs, as the one unit it opens as.
-    pub(crate) fn stream_location_in(&self, project_directory: &Path) -> StreamLocation {
-        StreamLocation {
+    pub(crate) fn stream_location_in(&self, project_directory: &Path) -> ProjectLocation {
+        ProjectLocation {
             project_directory: project_directory.to_path_buf(),
             project: self.project,
             stream_asset: self.project,

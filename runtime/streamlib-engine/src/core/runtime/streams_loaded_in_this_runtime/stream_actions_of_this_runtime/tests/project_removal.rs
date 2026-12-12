@@ -53,7 +53,7 @@ fn a_remove_project_unloads_and_forgets_every_stream_of_the_project_shown_prepar
         .reload_project(project_open_or_reload_request_of(project.path()))
         .unwrap();
     the_stream_action_once(&runner, &run_ahead_of_it.action_id, |action| {
-        action.step == Some(StreamActionStep::MakingTheVenv)
+        action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
 
     let removal = runner.remove_project(project.path()).unwrap();
@@ -63,17 +63,21 @@ fn a_remove_project_unloads_and_forgets_every_stream_of_the_project_shown_prepar
         [(removal.action_id.clone(), PendingStreamActionKind::Remove)]
     );
     let mic_listed = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listing| listing.stream_id == mic.stream_id)
         .unwrap();
-    assert_eq!(mic_listed.state, StreamListingState::Preparing);
+    assert_eq!(mic_listed.state, OpenProjectListingState::Preparing);
     std::fs::write(&gate, "").unwrap();
     the_stream_action_once_finished(&runner, &run_ahead_of_it.action_id);
     let removed = the_stream_action_once_finished(&runner, &removal.action_id);
 
-    assert_eq!(removed.kind, StreamActionKind::Remove);
-    assert_eq!(removed.state, StreamActionState::Done, "{removed:?}");
+    assert_eq!(removed.kind, ProjectLifecycleActionKind::Remove);
+    assert_eq!(
+        removed.state,
+        ProjectLifecycleActionState::Done,
+        "{removed:?}"
+    );
     assert!(camera.has_ended());
     assert!(the_current_record_in(state_directory.path(), camera.stream_id()).is_none());
     assert!(the_current_record_in(state_directory.path(), &mic.stream_id).is_none());
@@ -108,8 +112,12 @@ fn a_delete_project_forgets_every_stream_of_the_project_and_moves_its_folder_to_
     let deleted = the_stream_action_once_finished(&runner, &deletion.action_id);
     unsafe { std::env::remove_var("XDG_DATA_HOME") };
 
-    assert_eq!(deleted.kind, StreamActionKind::Delete);
-    assert_eq!(deleted.state, StreamActionState::Done, "{deleted:?}");
+    assert_eq!(deleted.kind, ProjectLifecycleActionKind::Delete);
+    assert_eq!(
+        deleted.state,
+        ProjectLifecycleActionState::Done,
+        "{deleted:?}"
+    );
     assert!(camera.has_ended());
     assert!(the_current_record_in(state_directory.path(), camera.stream_id()).is_none());
     assert!(!project.path().exists());

@@ -56,8 +56,8 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_stream_under_th
         queued.stream_id
     );
     let done = the_stream_action_once_finished(&runner, &queued.action_id);
-    assert_eq!(done.state, StreamActionState::Done, "{done:?}");
-    assert_eq!(done.kind, StreamActionKind::Open);
+    assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
+    assert_eq!(done.kind, ProjectLifecycleActionKind::Open);
     assert_eq!(
         done.streams
             .iter()
@@ -117,7 +117,11 @@ fn a_create_over_a_scaffold_file_fails_its_action_with_nothing_written() {
         .expect("a create over a scaffold file is queued, and its action fails");
 
     let failed = the_stream_action_once_finished(&runner, &queued.action_id);
-    assert_eq!(failed.state, StreamActionState::Failed, "{failed:?}");
+    assert_eq!(
+        failed.state,
+        ProjectLifecycleActionState::Failed,
+        "{failed:?}"
+    );
     assert!(
         failed
             .failed_because
@@ -131,7 +135,7 @@ fn a_create_over_a_scaffold_file_fails_its_action_with_nothing_written() {
         std::fs::read_to_string(project.path().join("streams/main.graph.json")).unwrap(),
         "# the user's own\n"
     );
-    assert!(runner.list_streams().is_empty());
+    assert!(runner.list_open_projects().is_empty());
 }
 
 #[test]
@@ -267,7 +271,7 @@ fn a_create_from_a_sample_copies_it_under_a_new_project_and_loads_its_main_strea
         .expect("a create from a sample is queued");
 
     let done = the_stream_action_once_finished(&runner, &queued.action_id);
-    assert_eq!(done.state, StreamActionState::Done, "{done:?}");
+    assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(
         done.streams
             .iter()
@@ -351,14 +355,17 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
 
     assert_eq!(queued.project_directory, project_directory);
     let making_the_venv = the_stream_action_once(&runner, &queued.action_id, |action| {
-        action.step == Some(StreamActionStep::MakingTheVenv)
+        action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
-    assert_eq!(making_the_venv.state, StreamActionState::InProgress);
-    assert_eq!(making_the_venv.kind, StreamActionKind::Open);
-    let mut streams_preparing: Vec<StreamListing> = runner
-        .list_streams()
+    assert_eq!(
+        making_the_venv.state,
+        ProjectLifecycleActionState::InProgress
+    );
+    assert_eq!(making_the_venv.kind, ProjectLifecycleActionKind::Open);
+    let mut streams_preparing: Vec<OpenProjectListing> = runner
+        .list_open_projects()
         .into_iter()
-        .filter(|listing| listing.state == StreamListingState::Preparing)
+        .filter(|listing| listing.state == OpenProjectListingState::Preparing)
         .collect();
     streams_preparing.sort_by(|first, second| first.stream_id.cmp(&second.stream_id));
     let expected_preparing = vec![project.stream_id_of("camera")];
@@ -375,7 +382,7 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
             listing.stream_action_under_way,
             Some(StreamActionWorkingOnAStream {
                 action_id: queued.action_id.clone(),
-                step: Some(StreamActionStep::MakingTheVenv),
+                step: Some(ProjectLifecycleActionStep::MakingTheVenv),
             })
         );
     }
@@ -383,7 +390,7 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
     std::fs::write(&gate, "").unwrap();
     let done = the_stream_action_once_finished(&runner, &queued.action_id);
 
-    assert_eq!(done.state, StreamActionState::Done, "{done:?}");
+    assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(done.step, None);
     assert_eq!(
         done.streams
@@ -392,7 +399,7 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
             .collect::<Vec<_>>(),
         [(
             project.stream_id_of("camera"),
-            Some(StreamListingState::Running)
+            Some(OpenProjectListingState::Running)
         )]
     );
     assert_eq!(
@@ -401,13 +408,13 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
     );
     assert!(
         runner
-            .list_streams()
+            .list_open_projects()
             .iter()
-            .all(|listing| listing.state == StreamListingState::Running
+            .all(|listing| listing.state == OpenProjectListingState::Running
                 && listing.node_count.is_some()
                 && listing.stream_action_under_way.is_none()),
         "{:?}",
-        runner.list_streams()
+        runner.list_open_projects()
     );
     assert_eq!(stub_uv.runs().len(), 1, "{:?}", stub_uv.runs());
     assert!(
@@ -436,8 +443,12 @@ fn a_closed_project_unloads_its_streams_records_them_closed_and_a_fresh_runtime_
         .expect("a close of an open project is queued");
     let closed = the_stream_action_once_finished(&runner, &queued.action_id);
 
-    assert_eq!(closed.state, StreamActionState::Done, "{closed:?}");
-    assert_eq!(closed.kind, StreamActionKind::Close);
+    assert_eq!(
+        closed.state,
+        ProjectLifecycleActionState::Done,
+        "{closed:?}"
+    );
+    assert_eq!(closed.kind, ProjectLifecycleActionKind::Close);
     assert!(runner.ids_of_the_loaded_streams().is_empty());
     let record = the_record_of(state_directory.path(), &camera);
     assert!(record.closed, "{record:?}");
@@ -446,7 +457,10 @@ fn a_closed_project_unloads_its_streams_records_them_closed_and_a_fresh_runtime_
         project.path().join(".venv").exists(),
         "a close erases nothing it synced"
     );
-    assert_eq!(runner.list_streams()[0].state, StreamListingState::Closed);
+    assert_eq!(
+        runner.list_open_projects()[0].state,
+        OpenProjectListingState::Closed
+    );
     let refusal = refusal_of(runner.close_project(project.path()));
     assert!(refusal.contains("is not open"), "{refusal}");
 
@@ -458,8 +472,8 @@ fn a_closed_project_unloads_its_streams_records_them_closed_and_a_fresh_runtime_
     );
     assert!(fresh_runner.ids_of_the_loaded_streams().is_empty());
     assert_eq!(
-        fresh_runner.list_streams()[0].state,
-        StreamListingState::Closed
+        fresh_runner.list_open_projects()[0].state,
+        OpenProjectListingState::Closed
     );
 }
 
@@ -501,7 +515,7 @@ fn a_reload_with_the_node_code_unchanged_keeps_the_loaded_stream_and_reconciles_
             .iter()
             .map(|stream| (stream.stream_id.as_str(), stream.state))
             .collect::<Vec<_>>(),
-        [(camera.as_str(), Some(StreamListingState::Running))],
+        [(camera.as_str(), Some(OpenProjectListingState::Running))],
         "{reloaded:?}"
     );
 }
@@ -586,7 +600,11 @@ fn an_open_project_of_a_folder_that_is_no_project_fails_its_action_saying_why() 
             .expect("an open refuses nothing at the call");
         let failed = the_stream_action_once_finished(&runner, &queued.action_id);
 
-        assert_eq!(failed.state, StreamActionState::Failed, "{failed:?}");
+        assert_eq!(
+            failed.state,
+            ProjectLifecycleActionState::Failed,
+            "{failed:?}"
+        );
         let failed_because = failed.failed_because.unwrap_or_default();
         assert!(failed_because.contains(why), "{failed_because}");
     }
@@ -613,7 +631,7 @@ fn a_queued_open_of_a_project_holding_no_graph_document_runs_it_placing_no_comp(
         .unwrap();
     let done = the_stream_action_once_finished(&runner, &queued.action_id);
 
-    assert_eq!(done.state, StreamActionState::Done, "{done:?}");
+    assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     let project_id = project.stream_id_of("main");
     assert_eq!(
         done.streams
@@ -640,7 +658,7 @@ fn a_stream_whose_project_is_preparing_is_held_from_its_document_alone_and_loads
         .open_project(project_open_or_reload_request_of(project.path()))
         .expect("an open of a project is queued");
     the_stream_action_once(&runner, &queued.action_id, |action| {
-        action.step == Some(StreamActionStep::MakingTheVenv)
+        action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
 
     let streams = runner
@@ -671,7 +689,7 @@ fn a_stream_whose_project_is_preparing_is_held_from_its_document_alone_and_loads
     std::fs::write(&gate, "").unwrap();
     let done = the_stream_action_once_finished(&runner, &queued.action_id);
 
-    assert_eq!(done.state, StreamActionState::Done, "{done:?}");
+    assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(
         runner
             .loaded_stream_of_the_id(&camera)
@@ -695,7 +713,7 @@ fn a_load_waits_for_an_edit_made_through_a_stream_held_from_its_document() {
         .open_project(project_open_or_reload_request_of(project.path()))
         .expect("an open of a project is queued");
     the_stream_action_once(&runner, &queued.action_id, |action| {
-        action.step == Some(StreamActionStep::MakingTheVenv)
+        action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
 
     let streams_being_edited = runner
@@ -703,7 +721,7 @@ fn a_load_waits_for_an_edit_made_through_a_stream_held_from_its_document() {
         .expect("a stream preparing is held from its document alone");
     std::fs::write(&gate, "").unwrap();
     the_stream_action_once(&runner, &queued.action_id, |action| {
-        action.step == Some(StreamActionStep::Starting)
+        action.step == Some(ProjectLifecycleActionStep::Starting)
     });
     let mut edited = the_graph_of_a_stream_named("camera");
     edited["nodes"]
@@ -717,7 +735,7 @@ fn a_load_waits_for_an_edit_made_through_a_stream_held_from_its_document() {
     drop(streams_being_edited);
     let done = the_stream_action_once_finished(&runner, &queued.action_id);
 
-    assert_eq!(done.state, StreamActionState::Done, "{done:?}");
+    assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(
         runner
             .loaded_stream_of_the_id(&camera)
@@ -742,7 +760,7 @@ fn a_graph_document_given_another_documents_node_uuid_while_its_project_prepares
         .open_project(project_open_or_reload_request_of(project.path()))
         .expect("an open of a project is queued");
     the_stream_action_once(&runner, &queued.action_id, |action| {
-        action.step == Some(StreamActionStep::MakingTheVenv)
+        action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
 
     let camera_document: serde_json::Value =
@@ -789,7 +807,10 @@ fn a_stream_of_a_closed_project_is_held_from_its_document_alone() {
     assert_eq!(graph["nodes"].as_array().map(Vec::len), Some(1), "{graph}");
     drop(streams);
     assert!(runner.ids_of_the_loaded_streams().is_empty());
-    assert_eq!(runner.list_streams()[0].state, StreamListingState::Closed);
+    assert_eq!(
+        runner.list_open_projects()[0].state,
+        OpenProjectListingState::Closed
+    );
 }
 
 #[test]
@@ -851,7 +872,10 @@ fn the_node_catalog_of_a_stream_of_a_closed_project_lists_the_native_types_readi
         runner.ids_of_the_loaded_streams().is_empty(),
         "reading the catalog leaves the stream unloaded"
     );
-    assert_eq!(runner.list_streams()[0].state, StreamListingState::Closed);
+    assert_eq!(
+        runner.list_open_projects()[0].state,
+        OpenProjectListingState::Closed
+    );
 }
 
 #[test]
@@ -933,7 +957,7 @@ fn the_graph_of_a_stream_holding_a_graph_input_saving(
     value: serde_json::Value,
 ) -> serde_json::Value {
     serde_json::json!({
-        "stream": "levels",
+        "project_id": "levels",
         "nodes": [{ "id": LEVEL_NODE_UUID, "name": "level", "type": "tatolab.stream:GraphInput",
                     "input_values": { "port": "level", "pin_type": pin_type, "value": value } }],
         "links": [],

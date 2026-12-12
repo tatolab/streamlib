@@ -183,7 +183,7 @@ impl GraphSnapshot {
             graph_the_runtime_runs: GraphSnapshot {
                 asset: self.asset,
                 display_name: self.display_name.clone(),
-                stream: self.stream.clone(),
+                project_id: self.project_id.clone(),
                 clock: self.clock,
                 project_root: self.project_root,
                 comps_that_do_not_read: self.comps_that_do_not_read.clone(),
@@ -290,7 +290,7 @@ fn flatten_one_level(
         let fragment_level = GraphSnapshot {
             asset: None,
             display_name: None,
-            stream: None,
+            project_id: None,
             clock: Default::default(),
             project_root: false,
             comps_that_do_not_read: Vec::new(),

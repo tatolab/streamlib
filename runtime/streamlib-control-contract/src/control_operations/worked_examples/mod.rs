@@ -29,7 +29,7 @@ const PROJECT_DIRECTORY: &str = "/home/ada/Tatolab/night-show";
 const PROJECT: &str = "5b0f3c1e-8d2a-4e6f-9a7b-1c2d3e4f5a6b";
 /// The project's name.
 const PROJECT_NAME: &str = "night-show";
-/// The stream id `list_streams` answers for the project's one stream.
+/// The stream id `list_open_projects` answers for the project's one stream.
 const STREAM: &str = "night-show-main-3fa2b1";
 /// The UUID of that stream's asset.
 const STREAM_ASSET: &str = "9e4d2b7a-3c1f-4a8e-b5d6-7f8091a2b3c4";

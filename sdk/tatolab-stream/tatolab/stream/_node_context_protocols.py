@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, TypedDict
 from ._runtime_lend import runtime_backed_function, runtime_backed_protocol
 
 if TYPE_CHECKING:
-    from .clock import StreamClockReading
+    from .clock import ProjectClockReading
     from ._gpu_protocols import GpuContextFullAccess, GpuContextLimitedAccess
     from .stream_facts import PortStreamFacts
     from ._message import Message
@@ -499,7 +499,7 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
         ...
 
     @property
-    def stream_clock(self) -> StreamClockReading:
+    def stream_clock(self) -> ProjectClockReading:
         """Which clock the node's stream runs on and where it stands."""
         ...
 

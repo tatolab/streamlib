@@ -18,7 +18,7 @@ use crate::sdk::error::{Error, Result};
 use crate::sdk::graph::{InputLinkPortRef, LinkUniqueId, NodeRunId, OutputLinkPortRef};
 use crate::sdk::nodes::{Config, GeneratedNode, NodeSpec};
 use crate::sdk::runtime::{
-    LoadedStreamInThisRuntime, OptionsForLoadingOneStream, Runner, StreamLocation,
+    LoadedStreamInThisRuntime, OptionsForLoadingOneStream, ProjectLocation, Runner,
 };
 
 pub type AppPortEndpoint<'a> = (&'a AddedNode, &'a str);
@@ -50,7 +50,7 @@ pub struct App {
 impl App {
     /// Build an `App` over a fresh [`Runner`] holding one empty stream, the stream of
     /// `stream_location`, under the id [`THE_STREAM_ID_AN_APP_LOADS`].
-    pub fn new_at_stream_location(stream_location: StreamLocation) -> Result<Self> {
+    pub fn new_at_stream_location(stream_location: ProjectLocation) -> Result<Self> {
         let runner = Runner::new()?;
         let stream =
             runner.load_an_empty_stream(OptionsForLoadingOneStream::at_stream_location(

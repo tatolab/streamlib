@@ -5,7 +5,7 @@
 
 The runtime writes the scaffold `tatolab new` writes, loads its graph document
 `streams/main.graph.json` under the folder's name, and records it, so a later
-connection finds it in `list_streams`. A second graph document whose node module
+connection finds it in `list_open_projects`. A second graph document whose node module
 raises is listed failed beside the running one, with its traceback in the
 project's log, and a start of a stream
 whose `.venv` was deleted has the runtime unit's uv make it again. With no
@@ -179,7 +179,7 @@ def test_create_project_through_tatolab_mcp_runs_the_scaffold_under_its_folder_a
         )
     assert_every_first_party_package_came_from_the_runtime_unit(project_directory)
 
-    [listed] = local_api.list_streams()
+    [listed] = local_api.list_open_projects()
     assert listed["stream"] == created["stream"], listed
     assert listed["display_name"] == "bright-lens", listed
     assert listed["state"] == "running", listed
@@ -313,7 +313,7 @@ def test_create_project_with_no_directory_draws_an_adjective_noun_folder_under_t
     local_api = tatolabd.local_api_client()
     local_api.answer_over_mcp(
         lambda client: client.call_tool(
-            *call_operation_tool_call("cancel_stream_action", {"action": created["action"]})
+            *call_operation_tool_call("cancel_project_action", {"action": created["action"]})
         )
     )
     create_once_ended = local_api.stream_action_once_ended(created["action"])

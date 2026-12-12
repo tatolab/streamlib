@@ -51,7 +51,7 @@ fn what_a_node_not_running_waits_on(
     match not_running_because {
         WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument => {
             "its stream is held from its document: it failed, or its project is closed or still \
-             being prepared, and `list_streams` says which and what runs it again"
+             being prepared, and `list_open_projects` says which and what runs it again"
         }
         WhyANodeOfAStreamIsNotRunning::Preparing => {
             "its stream is starting, or has not compiled the node yet"

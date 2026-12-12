@@ -16,7 +16,7 @@ use parking_lot::Mutex;
 
 use crate::core::runtime::projects_and_their_venv::project_venv_sync_progress::ProjectVenvSyncProgress;
 use crate::core::runtime::{
-    Runner, StreamListingState, StreamLocation, is_the_machines_shutdown_requested,
+    OpenProjectListingState, ProjectLocation, Runner, is_the_machines_shutdown_requested,
 };
 use crate::core::{Error, Result};
 
@@ -26,7 +26,7 @@ pub const FINISHED_STREAM_ACTIONS_HELD_PER_PROJECT: usize = 64;
 
 /// What a stream action does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StreamActionKind {
+pub enum ProjectLifecycleActionKind {
     /// Opens a project: reads its graph documents, makes its venv, and loads each stream
     /// running.
     Open,
@@ -47,7 +47,7 @@ pub enum StreamActionKind {
     MakeTheVenvCurrent,
 }
 
-impl StreamActionKind {
+impl ProjectLifecycleActionKind {
     /// The kind as the local API spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -76,7 +76,7 @@ impl StreamActionKind {
 
 /// Where a stream action is in its life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StreamActionState {
+pub enum ProjectLifecycleActionState {
     /// Waiting behind the project's earlier actions.
     Queued,
     /// Running one of its steps.
@@ -85,12 +85,12 @@ pub enum StreamActionState {
     Done,
     /// Ended without taking in the project, for `failed_because`.
     Failed,
-    /// Ended early by `cancel_stream_action`: dropped from its queue, or stopped
+    /// Ended early by `cancel_project_action`: dropped from its queue, or stopped
     /// at the step it was on.
     Canceled,
 }
 
-impl StreamActionState {
+impl ProjectLifecycleActionState {
     /// The state as the local API spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -110,7 +110,7 @@ impl StreamActionState {
 
 /// The step a running stream action is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StreamActionStep {
+pub enum ProjectLifecycleActionStep {
     /// Making the project's `.venv` with the runtime's uv.
     MakingTheVenv,
     /// Reading the project's file and each stream asset's graph document.
@@ -121,7 +121,7 @@ pub enum StreamActionStep {
     Unloading,
 }
 
-impl StreamActionStep {
+impl ProjectLifecycleActionStep {
     /// The step as the local API spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -142,26 +142,26 @@ pub struct StreamOfAStreamAction {
     /// The label the stream is shown under.
     pub display_name: String,
     /// Where the stream's code lives; `None` for a stream no record of this runtime locates.
-    pub stream_location: Option<StreamLocation>,
+    pub stream_location: Option<ProjectLocation>,
     /// `None` until the action took the stream in; then the state it left it in.
-    pub state: Option<StreamListingState>,
+    pub state: Option<OpenProjectListingState>,
 }
 
-/// One stream action of a project, as [`Runner::describe_stream_action`]
+/// One stream action of a project, as [`Runner::describe_project_action`]
 /// answers it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StreamAction {
+pub struct ProjectLifecycleAction {
     /// The action's id, `<runtime_id>-<n>`, never repeated across the
     /// runtime's restarts.
     pub action_id: String,
     /// The project the action works on, symlinks resolved when it exists.
     pub project_directory: PathBuf,
     /// What the action does.
-    pub kind: StreamActionKind,
+    pub kind: ProjectLifecycleActionKind,
     /// Where it is in its life.
-    pub state: StreamActionState,
+    pub state: ProjectLifecycleActionState,
     /// The step it is on while it runs.
-    pub step: Option<StreamActionStep>,
+    pub step: Option<ProjectLifecycleActionStep>,
     /// What its latest `uv sync` of the project's `.venv` has done, kept once the sync ends;
     /// `None` until it syncs.
     pub venv_sync: Option<ProjectVenvSyncProgress>,
@@ -172,7 +172,7 @@ pub struct StreamAction {
 }
 
 /// A stream action queued on its project's queue: its id, which
-/// [`Runner::describe_stream_action`] follows.
+/// [`Runner::describe_project_action`] follows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamActionQueued {
     /// The action's id.
@@ -187,7 +187,7 @@ pub struct StreamActionWorkingOnAStream {
     /// The action's id.
     pub action_id: String,
     /// The step it is on; `None` while it waits in its queue.
-    pub step: Option<StreamActionStep>,
+    pub step: Option<ProjectLifecycleActionStep>,
 }
 
 /// An action's body, run by its project's worker once the actions ahead of it
@@ -212,7 +212,7 @@ struct ProjectStreamActionQueue {
 /// cancel was asked for.
 #[derive(Default)]
 struct StreamActionsHeld {
-    by_action_id: HashMap<String, StreamAction>,
+    by_action_id: HashMap<String, ProjectLifecycleAction>,
     finished_action_ids_of_each_project: HashMap<PathBuf, VecDeque<String>>,
     running_action_ids_whose_cancel_is_asked: HashSet<String>,
 }
@@ -222,10 +222,10 @@ struct StreamActionsHeld {
 pub(crate) enum StreamActionCancelOutcome {
     /// The action was waiting in its queue: it is dropped and finished
     /// canceled, never having run.
-    DroppedFromItsQueue(StreamAction),
+    DroppedFromItsQueue(ProjectLifecycleAction),
     /// The action is running: it stops at its current step, finishing
     /// canceled.
-    AskedOfTheRunningAction(StreamAction),
+    AskedOfTheRunningAction(ProjectLifecycleAction),
 }
 
 /// How many changed action ids a listener may fall behind by before it is told it lagged.
@@ -298,7 +298,7 @@ impl StreamActionQueueOfEachProject {
     /// spawned on `tokio_handle` when none runs.
     pub(crate) fn queue_the_stream_action(
         &self,
-        action: StreamAction,
+        action: ProjectLifecycleAction,
         body: QueuedStreamActionBody,
         tokio_handle: &tokio::runtime::Handle,
     ) -> StreamActionQueued {
@@ -404,7 +404,7 @@ impl StreamActionQueueOfEachProject {
     pub(crate) fn change_the_held_stream_action(
         &self,
         action_id: &str,
-        change: impl FnOnce(&mut StreamAction),
+        change: impl FnOnce(&mut ProjectLifecycleAction),
     ) {
         if self.change_the_held_stream_action_unannounced(action_id, change) {
             self.announce_the_change_of(action_id);
@@ -416,7 +416,7 @@ impl StreamActionQueueOfEachProject {
     fn change_the_held_stream_action_unannounced(
         &self,
         action_id: &str,
-        change: impl FnOnce(&mut StreamAction),
+        change: impl FnOnce(&mut ProjectLifecycleAction),
     ) -> bool {
         let mut held = self.stream_actions_held.lock();
         let StreamActionsHeld {
@@ -452,7 +452,7 @@ impl StreamActionQueueOfEachProject {
     pub(crate) fn cancel_the_stream_action(
         &self,
         action_id: &str,
-        refuse_the_cancel_of_a_running_action: impl FnOnce(&StreamAction) -> Result<()>,
+        refuse_the_cancel_of_a_running_action: impl FnOnce(&ProjectLifecycleAction) -> Result<()>,
     ) -> Result<StreamActionCancelOutcome> {
         let mut queues = self.stream_action_queue_of_each_project.lock();
         let dropped_from_its_queue = queues.values_mut().any(|queue| {
@@ -465,7 +465,7 @@ impl StreamActionQueueOfEachProject {
         if dropped_from_its_queue {
             drop(queues);
             self.change_the_held_stream_action(action_id, |action| {
-                action.state = StreamActionState::Canceled;
+                action.state = ProjectLifecycleActionState::Canceled;
                 action.step = None;
             });
             return self
@@ -486,7 +486,7 @@ impl StreamActionQueueOfEachProject {
             )));
         }
         // Out of its queue, the worker has taken it, whether or not its body has marked it begun.
-        action.state = StreamActionState::InProgress;
+        action.state = ProjectLifecycleActionState::InProgress;
         let action = action.clone();
         refuse_the_cancel_of_a_running_action(&action)?;
         held.running_action_ids_whose_cancel_is_asked
@@ -507,7 +507,7 @@ impl StreamActionQueueOfEachProject {
     /// Record the held action `action_id` failed for `failed_because`.
     fn record_failed(&self, action_id: &str, failed_because: String) {
         self.change_the_held_stream_action(action_id, |action| {
-            action.state = StreamActionState::Failed;
+            action.state = ProjectLifecycleActionState::Failed;
             action.step = None;
             action.failed_because = Some(failed_because);
         });
@@ -515,7 +515,7 @@ impl StreamActionQueueOfEachProject {
 
     /// The held action `action_id`, `None` when the engine never held it or
     /// let it go.
-    pub(crate) fn held_stream_action(&self, action_id: &str) -> Option<StreamAction> {
+    pub(crate) fn held_stream_action(&self, action_id: &str) -> Option<ProjectLifecycleAction> {
         self.stream_actions_held
             .lock()
             .by_action_id
@@ -524,8 +524,8 @@ impl StreamActionQueueOfEachProject {
     }
 
     /// Every queued or running action, the earliest queued first.
-    pub(crate) fn actions_under_way(&self) -> Vec<StreamAction> {
-        let mut under_way: Vec<StreamAction> = self
+    pub(crate) fn actions_under_way(&self) -> Vec<ProjectLifecycleAction> {
+        let mut under_way: Vec<ProjectLifecycleAction> = self
             .stream_actions_held
             .lock()
             .by_action_id
@@ -603,7 +603,7 @@ impl<'runner> StreamActionProgress<'runner> {
     }
 
     /// The action is on `step`.
-    pub(crate) fn is_on(&self, step: StreamActionStep) {
+    pub(crate) fn is_on(&self, step: ProjectLifecycleActionStep) {
         self.queue_of_each_project
             .change_the_held_stream_action(&self.action_id, |action| {
                 action.step = Some(step);
@@ -614,7 +614,7 @@ impl<'runner> StreamActionProgress<'runner> {
     pub(crate) fn has_begun(&self) {
         self.queue_of_each_project
             .change_the_held_stream_action(&self.action_id, |action| {
-                action.state = StreamActionState::InProgress;
+                action.state = ProjectLifecycleActionState::InProgress;
             });
     }
 
@@ -623,7 +623,7 @@ impl<'runner> StreamActionProgress<'runner> {
     /// saw its cancel, with the states of the streams it reached.
     pub(crate) fn finish(
         &self,
-        streams_once_done: std::result::Result<Vec<(String, StreamListingState)>, String>,
+        streams_once_done: std::result::Result<Vec<(String, OpenProjectListingState)>, String>,
     ) {
         let saw_its_cancel = self.saw_its_cancel();
         self.queue_of_each_project
@@ -631,16 +631,16 @@ impl<'runner> StreamActionProgress<'runner> {
                 action.step = None;
                 match (streams_once_done, saw_its_cancel) {
                     (Ok(streams_reached), true) => {
-                        action.state = StreamActionState::Canceled;
+                        action.state = ProjectLifecycleActionState::Canceled;
                         give_each_stream_the_state_it_ended_in(action, streams_reached);
                     }
-                    (Err(_), true) => action.state = StreamActionState::Canceled,
+                    (Err(_), true) => action.state = ProjectLifecycleActionState::Canceled,
                     (Ok(streams_once_done), false) => {
-                        action.state = StreamActionState::Done;
+                        action.state = ProjectLifecycleActionState::Done;
                         give_each_stream_the_state_it_ended_in(action, streams_once_done);
                     }
                     (Err(failed_because), false) => {
-                        action.state = StreamActionState::Failed;
+                        action.state = ProjectLifecycleActionState::Failed;
                         action.failed_because = Some(failed_because);
                     }
                 }
@@ -710,8 +710,8 @@ impl StreamActionVenvSyncReport {
 /// Give each stream of `action` named in `streams_once_ended` the state it
 /// ended in.
 fn give_each_stream_the_state_it_ended_in(
-    action: &mut StreamAction,
-    streams_once_ended: Vec<(String, StreamListingState)>,
+    action: &mut ProjectLifecycleAction,
+    streams_once_ended: Vec<(String, OpenProjectListingState)>,
 ) {
     for (stream_id, state) in streams_once_ended {
         if let Some(stream) = action
@@ -728,12 +728,12 @@ fn give_each_stream_the_state_it_ended_in(
 mod tests {
     use super::*;
 
-    fn an_action_of(project_directory: &str, action_id: &str) -> StreamAction {
-        StreamAction {
+    fn an_action_of(project_directory: &str, action_id: &str) -> ProjectLifecycleAction {
+        ProjectLifecycleAction {
             action_id: action_id.to_string(),
             project_directory: PathBuf::from(project_directory),
-            kind: StreamActionKind::Load,
-            state: StreamActionState::Queued,
+            kind: ProjectLifecycleActionKind::Load,
+            state: ProjectLifecycleActionState::Queued,
             step: None,
             venv_sync: None,
             streams: Vec::new(),
@@ -756,7 +756,7 @@ mod tests {
             queue_of_each_project.change_the_held_stream_action(
                 &format!("R-{action_number}"),
                 |action| {
-                    action.state = StreamActionState::Done;
+                    action.state = ProjectLifecycleActionState::Done;
                 },
             );
         }
@@ -785,7 +785,10 @@ mod tests {
     }
 
     /// `queue_of_each_project` holding `action` waiting in its project's queue.
-    fn hold_waiting(queue_of_each_project: &StreamActionQueueOfEachProject, action: StreamAction) {
+    fn hold_waiting(
+        queue_of_each_project: &StreamActionQueueOfEachProject,
+        action: ProjectLifecycleAction,
+    ) {
         queue_of_each_project
             .stream_action_queue_of_each_project
             .lock()
@@ -816,7 +819,7 @@ mod tests {
         let StreamActionCancelOutcome::DroppedFromItsQueue(dropped) = canceled else {
             panic!("a waiting action is dropped: {canceled:?}");
         };
-        assert_eq!(dropped.state, StreamActionState::Canceled);
+        assert_eq!(dropped.state, ProjectLifecycleActionState::Canceled);
         assert_eq!(
             queue_of_each_project
                 .stream_action_queue_of_each_project
@@ -843,7 +846,7 @@ mod tests {
     fn a_running_action_canceled_finishes_canceled_with_the_streams_it_reached_once_it_sees_it() {
         let queue_of_each_project = StreamActionQueueOfEachProject::default();
         let mut running = an_action_of("/srv/desk", "R-1");
-        running.state = StreamActionState::InProgress;
+        running.state = ProjectLifecycleActionState::InProgress;
         running.streams = ["camera", "preview"]
             .into_iter()
             .map(|stream_id| StreamOfAStreamAction {
@@ -867,8 +870,8 @@ mod tests {
 
         assert!(matches!(
             canceled,
-            StreamActionCancelOutcome::AskedOfTheRunningAction(StreamAction {
-                state: StreamActionState::InProgress,
+            StreamActionCancelOutcome::AskedOfTheRunningAction(ProjectLifecycleAction {
+                state: ProjectLifecycleActionState::InProgress,
                 ..
             })
         ));
@@ -876,17 +879,17 @@ mod tests {
         assert!(progress.is_cancelled());
         progress.finish(Ok(vec![(
             "camera".to_string(),
-            StreamListingState::Running,
+            OpenProjectListingState::Running,
         )]));
         let finished = queue_of_each_project.held_stream_action("R-1").unwrap();
-        assert_eq!(finished.state, StreamActionState::Canceled);
+        assert_eq!(finished.state, ProjectLifecycleActionState::Canceled);
         assert_eq!(
             finished
                 .streams
                 .iter()
                 .map(|stream| stream.state)
                 .collect::<Vec<_>>(),
-            [Some(StreamListingState::Running), None]
+            [Some(OpenProjectListingState::Running), None]
         );
         assert!(
             queue_of_each_project
@@ -913,13 +916,13 @@ mod tests {
         let StreamActionCancelOutcome::AskedOfTheRunningAction(asked) = canceled else {
             panic!("a taken action is running: {canceled:?}");
         };
-        assert_eq!(asked.state, StreamActionState::InProgress);
+        assert_eq!(asked.state, ProjectLifecycleActionState::InProgress);
         assert_eq!(
             queue_of_each_project
                 .held_stream_action("R-1")
                 .unwrap()
                 .state,
-            StreamActionState::InProgress
+            ProjectLifecycleActionState::InProgress
         );
     }
 
@@ -927,7 +930,7 @@ mod tests {
     fn a_running_action_whose_cancel_is_refused_runs_on_unasked() {
         let queue_of_each_project = StreamActionQueueOfEachProject::default();
         let mut running = an_action_of("/srv/desk", "R-1");
-        running.state = StreamActionState::InProgress;
+        running.state = ProjectLifecycleActionState::InProgress;
         queue_of_each_project
             .stream_actions_held
             .lock()

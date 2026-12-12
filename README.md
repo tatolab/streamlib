@@ -316,7 +316,7 @@ A project may hold several graph documents, and a load of the project loads each
 stream; a document that is gone unloads and forgets its stream. `--dir DIR` names another project
 directory than the working one. A stream shows under the `display_name` its graph document
 writes, or the document's name while it writes none; the one `tatolab new` creates writes the
-project folder's name, and the local API's `set_stream_display_name` writes another, recorded on
+project folder's name, and the local API's `set_comp_display_name` writes another, recorded on
 the project's history like any edit. A stream is keyed and addressed
 by its **stream id**, `<project name>-<stream name>-<hash>`, the hash over the project's UUID in
 `tatolab-project.json` and the stream asset's UUID in its document. Once recorded, a stream keeps
@@ -367,20 +367,20 @@ then copies bytes between its own stdin and stdout and the runtime's MCP server,
 them. To reach a runtime on another machine, launch it over ssh instead, with `tatolab` on that
 machine's `PATH`: `claude mcp add tatolab -- ssh <machine> tatolab mcp`. The server belongs to the
 runtime and comes and goes with it. A stream the host runs is recorded by the runtime and outlives
-the host's connection: an agent's next session finds it in `list_streams`.
+the host's connection: an agent's next session finds it in `list_open_projects`.
 
 The tools are `graph`, `logs` and `describe_runtime` — the runtime's version, build id, uptime
 and the folder of its own log — to observe; `add_node`, `connect`, `disconnect` and
 `remove_node` to change a graph; `open_project`, which queues the open of a project, which
 runs it, and `reload_project`, which queues a soft re-read from disk of an open one,
-each answering at once with an action `describe_stream_action` follows and `cancel_stream_action` ends
+each answering at once with an action `describe_project_action` follows and `cancel_project_action` ends
 early, `create_project`, which creates a project as `tatolab new` does and queues its run the
 same way, and `list_assets`, `describe_asset`, `import_asset`, `relocate_asset`, `replace_asset`,
-`set_asset_settings` and `delete_asset` over the project's assets, and `create_stream`, `delete_stream` and
-`set_stream_display_name` over its streams, and `list_project_files`, `read_project_file` and
+`set_asset_settings` and `delete_asset` over the project's assets, and `create_comp`, `delete_comp` and
+`set_comp_display_name` over its streams, and `list_project_files`, `read_project_file` and
 `write_project_file` over its other files, and `create_node_file`, which writes a new node
-file from the runtime's node template; `close_project`, which stops a project's streams and unloads them, `remove_project`, `set_stream_clock_scale` and
-`list_streams` to manage the streams the runtime holds; and `open_viewer` and `close_viewer` to hold a node's output port open for a viewer on this
+file from the runtime's node template; `close_project`, which stops a project's streams and unloads them, `remove_project`, `set_project_clock_scale` and
+`list_open_projects` to manage the streams the runtime holds; and `open_viewer` and `close_viewer` to hold a node's output port open for a viewer on this
 machine, naming the node by the `id` `graph` lists; `set_node_input_value` sets the value of any
 input, and set live on a node of one of the project's Tato Studio views it is a value the view
 publishes on its output of that name. Every tool about one stream names it with `stream`, and

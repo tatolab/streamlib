@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! List, close and remove against an engine recording its streams: each stream listed by its id,
-//! `open_viewer` and `set_stream_clock_scale` refused where they cannot act, a stream's time held
+//! `open_viewer` and `set_project_clock_scale` refused where they cannot act, a stream's time held
 //! and released, the stream tools acting
 //! on graph documents and loaded streams, and the records an earlier runtime wrote or a failed run
 //! leaves.
@@ -45,8 +45,8 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
 
 impl ProjectWithGraphDocuments {
     /// Where this project lives, as the unit it runs as.
-    fn the_location_of_the_project(&self) -> StreamLocation {
-        StreamLocation {
+    fn the_location_of_the_project(&self) -> ProjectLocation {
+        ProjectLocation {
             stream_asset: self.project,
             ..self.location_of(TEST_PROJECT_NAME)
         }
@@ -57,12 +57,11 @@ impl ProjectWithGraphDocuments {
         json!({
             "project_directory": self.path(),
             "project": self.project,
-            "stream_asset": self.project,
         })
     }
 }
 
-/// `list_streams` lists each project the runtime holds by the id it runs under, with its display
+/// `list_open_projects` lists each project the runtime holds by the id it runs under, with its display
 /// name and location, and every tool resolves a project by that id exactly.
 #[tokio::test(flavor = "multi_thread")]
 async fn list_streams_lists_each_stream_by_id_and_every_tool_resolves_that_id_exactly() {
@@ -78,36 +77,36 @@ async fn list_streams_lists_each_stream_by_id_and_every_tool_resolves_that_id_ex
     let listed = tool_answer(
         &tool_call_result(
             engine.operations_on_the_loaded_streams(),
-            "list_streams",
+            "list_open_projects",
             json!({}),
         )
         .await,
     )
-    .expect("list_streams answers");
+    .expect("list_open_projects answers");
 
     let mut expected_streams = vec![
-        json!({ "stream": live, "display_name": TEST_PROJECT_NAME, "location": project.location_on_the_wire(), "state": "running", "condition": { "load": "loaded", "health": "healthy", "diagnostics": [] }, "node_count": 1, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
-        json!({ "stream": parked, "display_name": TEST_PROJECT_NAME, "location": parked_project.location_on_the_wire(), "state": "closed", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
-        json!({ "stream": waiting, "display_name": TEST_PROJECT_NAME, "location": waiting_project.location_on_the_wire(), "state": "running", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
+        json!({ "project_id": live, "display_name": TEST_PROJECT_NAME, "location": project.location_on_the_wire(), "state": "running", "condition": { "load": "loaded", "health": "healthy", "diagnostics": [] }, "node_count": 1, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
+        json!({ "project_id": parked, "display_name": TEST_PROJECT_NAME, "location": parked_project.location_on_the_wire(), "state": "closed", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
+        json!({ "project_id": waiting, "display_name": TEST_PROJECT_NAME, "location": waiting_project.location_on_the_wire(), "state": "running", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
     ];
-    expected_streams.sort_by_key(|listed| listed["stream"].as_str().unwrap().to_string());
-    assert_eq!(listed, json!({ "streams": expected_streams }));
+    expected_streams.sort_by_key(|listed| listed["project_id"].as_str().unwrap().to_string());
+    assert_eq!(listed, json!({ "projects": expected_streams }));
 
     let graph = first_text_block_json(
         &tool_call_result(
             engine.operations_on_the_loaded_streams(),
             "graph",
-            json!({ "stream": live }),
+            json!({ "comp": live }),
         )
         .await,
     );
-    assert_eq!(graph["stream"], live.as_str(), "{graph}");
+    assert_eq!(graph["project_id"], live.as_str(), "{graph}");
     for not_the_id in [TEST_PROJECT_NAME, live.to_uppercase().as_str()] {
         let refusal = tool_answer(
             &tool_call_result(
                 engine.operations_on_the_loaded_streams(),
                 "graph",
-                json!({ "stream": not_the_id }),
+                json!({ "comp": not_the_id }),
             )
             .await,
         )
@@ -132,7 +131,7 @@ async fn open_viewer_is_refused_over_post_and_for_a_node_not_running() {
         .as_str()
         .expect("the comp's source has its UUID")
         .to_owned();
-    let the_ports_viewer = json!({ "stream": live, "node_id": source_id, "port": "video" });
+    let the_ports_viewer = json!({ "project_id": live, "node_id": source_id, "port": "video" });
 
     let over_post = tool_answer(
         &tool_call_result(
@@ -184,7 +183,7 @@ async fn open_viewer_is_refused_over_post_and_for_a_node_not_running() {
     assert!(unknown.contains("no viewer"), "{unknown}");
 }
 
-/// `set_stream_clock_scale` reaches the named stream's clock, refusing a stream
+/// `set_project_clock_scale` reaches the named stream's clock, refusing a stream
 /// whose clock is not running, coded `refused`, and a stream the runtime has not loaded.
 #[tokio::test(flavor = "multi_thread")]
 async fn set_stream_clock_scale_refuses_a_stream_with_no_clock_running() {
@@ -194,8 +193,8 @@ async fn set_stream_clock_scale_refuses_a_stream_with_no_clock_running() {
 
     let not_started_result = tool_call_result(
         engine.operations_on_the_loaded_streams(),
-        "set_stream_clock_scale",
-        json!({ "stream": live, "scale": 0.5 }),
+        "set_project_clock_scale",
+        json!({ "project_id": live, "scale": 0.5 }),
     )
     .await;
     let not_started = tool_answer(&not_started_result)
@@ -213,8 +212,8 @@ async fn set_stream_clock_scale_refuses_a_stream_with_no_clock_running() {
     let not_loaded = tool_answer(
         &tool_call_result(
             engine.operations_on_the_loaded_streams(),
-            "set_stream_clock_scale",
-            json!({ "stream": "nowhere", "scale": 0.5 }),
+            "set_project_clock_scale",
+            json!({ "project_id": "nowhere", "scale": 0.5 }),
         )
         .await,
     )
@@ -225,8 +224,8 @@ async fn set_stream_clock_scale_refuses_a_stream_with_no_clock_running() {
     );
 }
 
-/// `set_stream_time_held` holds a loaded stream's time and releases it, answering whether it is
-/// held, and `list_streams` says so; a stream the runtime has not loaded is refused.
+/// `set_project_time_held` holds a loaded stream's time and releases it, answering whether it is
+/// held, and `list_open_projects` says so; a stream the runtime has not loaded is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn set_stream_time_held_holds_and_releases_a_loaded_streams_time_and_lists_it() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
@@ -236,38 +235,38 @@ async fn set_stream_time_held_holds_and_releases_a_loaded_streams_time_and_lists
         let operations = engine.operations_on_the_loaded_streams();
         async move { tool_answer(&tool_call_result(operations, name, arguments).await) }
     };
-    let time_held_as_listed = |listed: &Value| listed["streams"][0]["time_held"].clone();
+    let time_held_as_listed = |listed: &Value| listed["projects"][0]["time_held"].clone();
 
     assert_eq!(
         call(
-            "set_stream_time_held",
-            json!({ "stream": live, "held": true })
+            "set_project_time_held",
+            json!({ "project_id": live, "held": true })
         )
         .await
         .expect("a loaded stream's time is held"),
-        json!({ "stream": live, "time_held": true })
+        json!({ "project_id": live, "time_held": true })
     );
     assert_eq!(
-        time_held_as_listed(&call("list_streams", json!({})).await.unwrap()),
+        time_held_as_listed(&call("list_open_projects", json!({})).await.unwrap()),
         json!(true)
     );
     assert_eq!(
         call(
-            "set_stream_time_held",
-            json!({ "stream": live, "held": false })
+            "set_project_time_held",
+            json!({ "project_id": live, "held": false })
         )
         .await
         .expect("a held stream's time is released"),
-        json!({ "stream": live, "time_held": false })
+        json!({ "project_id": live, "time_held": false })
     );
     assert_eq!(
-        time_held_as_listed(&call("list_streams", json!({})).await.unwrap()),
+        time_held_as_listed(&call("list_open_projects", json!({})).await.unwrap()),
         json!(false)
     );
 
     let not_loaded = call(
-        "set_stream_time_held",
-        json!({ "stream": "nowhere", "held": true }),
+        "set_project_time_held",
+        json!({ "project_id": "nowhere", "held": true }),
     )
     .await
     .expect_err("a stream that is not loaded is refused");
@@ -325,11 +324,11 @@ async fn close_project_and_remove_project_queue_actions_on_the_streams_the_runti
     assert_eq!(closed["kind"], "close", "{closed}");
     assert_eq!(closed["state"], "done", "{closed}");
     assert!(
-        closed["streams"]
+        closed["projects"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|stream| stream["stream"] == live.as_str() && stream["state"] == "closed"),
+            .any(|stream| stream["project_id"] == live.as_str() && stream["state"] == "closed"),
         "{closed}"
     );
     assert!(engine.engine.ids_of_the_loaded_streams().is_empty());
@@ -367,8 +366,8 @@ async fn close_project_and_remove_project_queue_actions_on_the_streams_the_runti
     );
 }
 
-/// `set_stream_display_name` writes a comp's display name in its graph document, the project
-/// listed as it was; `delete_stream` and `create_stream` take a comp out of, and add one to, a
+/// `set_comp_display_name` writes a comp's display name in its graph document, the project
+/// listed as it was; `delete_comp` and `create_comp` take a comp out of, and add one to, a
 /// running project, which a queued load brings in line with the comps its root places.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_graph_documents() {
@@ -385,13 +384,13 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
         }
     };
     let shown_as = |listed: &Value| -> Vec<(String, String)> {
-        listed["streams"]
+        listed["projects"]
             .as_array()
             .unwrap()
             .iter()
             .map(|listed| {
                 (
-                    listed["stream"].as_str().unwrap().to_owned(),
+                    listed["project_id"].as_str().unwrap().to_owned(),
                     listed["display_name"].as_str().unwrap().to_owned(),
                 )
             })
@@ -401,10 +400,10 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
 
     for (stream_name, display_name) in [("parked", "Hello camera"), ("live", "Desk mic")] {
         let named = call(
-            "set_stream_display_name",
+            "set_comp_display_name",
             json!({
                 "project_directory": project.path(),
-                "stream_asset": project.stream_asset_of(stream_name),
+                "comp": project.stream_asset_of(stream_name),
                 "display_name": display_name,
             }),
         )
@@ -417,15 +416,15 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
         assert_eq!(named["asset"]["kind"], "stream");
     }
     assert_eq!(
-        shown_as(&call("list_streams", json!({})).await.unwrap()),
+        shown_as(&call("list_open_projects", json!({})).await.unwrap()),
         the_project_listed
     );
 
     let deleted = call(
-        "delete_stream",
+        "delete_comp",
         json!({
             "project_directory": project.path(),
-            "stream_asset": project.stream_asset_of("parked"),
+            "comp": project.stream_asset_of("parked"),
         }),
     )
     .await
@@ -438,13 +437,13 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
     )
     .await;
     assert_eq!(
-        shown_as(&call("list_streams", json!({})).await.unwrap()),
+        shown_as(&call("list_open_projects", json!({})).await.unwrap()),
         the_project_listed
     );
     assert_eq!(engine.the_comps_the_running_project_places(&live), ["live"]);
 
     let created = call(
-        "create_stream",
+        "create_comp",
         json!({
             "project_directory": project.path(),
             "path": "streams/preview.graph.json",
@@ -455,7 +454,7 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
     .unwrap();
     assert_eq!(created["asset"]["path"], "streams/preview.graph.json");
     let load_of_the_project = call(
-        "describe_stream_action",
+        "describe_project_action",
         json!({ "action": created["action"] }),
     )
     .await
@@ -475,13 +474,13 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
         ["live", "preview"]
     );
     assert_eq!(
-        shown_as(&call("list_streams", json!({})).await.unwrap()),
+        shown_as(&call("list_open_projects", json!({})).await.unwrap()),
         the_project_listed
     );
 }
 
-/// An undo of `set_stream_display_name` leaves the project listed as it was, and an undo of
-/// `create_stream` takes the comp the creation placed out of the running project.
+/// An undo of `set_comp_display_name` leaves the project listed as it was, and an undo of
+/// `create_comp` takes the comp the creation placed out of the running project.
 #[tokio::test(flavor = "multi_thread")]
 async fn undoing_a_stream_tool_brings_the_loaded_streams_back_in_line() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
@@ -496,14 +495,14 @@ async fn undoing_a_stream_tool_brings_the_loaded_streams_back_in_line() {
         }
     };
     let listed_stream_ids_and_names = || async {
-        let listed = call("list_streams", json!({})).await.unwrap();
-        listed["streams"]
+        let listed = call("list_open_projects", json!({})).await.unwrap();
+        listed["projects"]
             .as_array()
             .unwrap()
             .iter()
             .map(|listed| {
                 (
-                    listed["stream"].as_str().unwrap().to_owned(),
+                    listed["project_id"].as_str().unwrap().to_owned(),
                     listed["display_name"].as_str().unwrap().to_owned(),
                 )
             })
@@ -512,10 +511,10 @@ async fn undoing_a_stream_tool_brings_the_loaded_streams_back_in_line() {
     let undo = || call("undo", json!({ "project_directory": project.path() }));
 
     call(
-        "set_stream_display_name",
+        "set_comp_display_name",
         json!({
             "project_directory": project.path(),
-            "stream_asset": project.stream_asset_of("live"),
+            "comp": project.stream_asset_of("live"),
             "display_name": "Desk mic",
         }),
     )
@@ -528,7 +527,7 @@ async fn undoing_a_stream_tool_brings_the_loaded_streams_back_in_line() {
     );
 
     let created = call(
-        "create_stream",
+        "create_comp",
         json!({
             "project_directory": project.path(),
             "path": "streams/preview.graph.json",
@@ -596,9 +595,9 @@ async fn a_record_an_earlier_runtime_wrote_is_listed_failed_until_it_is_removed(
         }
     };
 
-    let listed = call("list_streams", json!({})).await.unwrap();
-    let earlier = &listed["streams"][0];
-    assert_eq!(earlier["stream"], "main", "{listed}");
+    let listed = call("list_open_projects", json!({})).await.unwrap();
+    let earlier = &listed["projects"][0];
+    assert_eq!(earlier["project_id"], "main", "{listed}");
     assert_eq!(earlier["state"], "failed", "{listed}");
     assert_eq!(earlier["location"], Value::Null, "{listed}");
     let failed_because = earlier["failed_because"].as_str().unwrap();
@@ -620,8 +619,8 @@ async fn a_record_an_earlier_runtime_wrote_is_listed_failed_until_it_is_removed(
     .await;
     assert_eq!(removed["state"], "done", "{removed}");
     assert_eq!(
-        call("list_streams", json!({})).await.unwrap(),
-        json!({ "streams": [] })
+        call("list_open_projects", json!({})).await.unwrap(),
+        json!({ "projects": [] })
     );
 }
 
@@ -664,7 +663,7 @@ async fn a_run_of_a_project_an_earlier_runtime_recorded_replaces_that_record() {
 
     assert_eq!(run["state"], "done", "{run}");
     let ran = the_one_stream_of(&run);
-    assert_eq!(ran["stream"], main_stream_id.as_str(), "{run}");
+    assert_eq!(ran["project_id"], main_stream_id.as_str(), "{run}");
     let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &main_stream_id).await;
     assert_ne!(ran["state"], "failed", "{run} {listing}");
     assert_eq!(listing["failed_because"], Value::Null, "{listing}");
@@ -721,7 +720,7 @@ async fn a_run_needing_a_venv_on_a_runtime_given_no_uv_records_it_failed_saying_
     assert_eq!(project_failed["state"], "failed", "{run}");
     let listing = the_listing_of(
         &engine.operations_on_the_loaded_streams(),
-        project_failed["stream"].as_str().unwrap(),
+        project_failed["project_id"].as_str().unwrap(),
     )
     .await;
     assert!(
@@ -733,7 +732,7 @@ async fn a_run_needing_a_venv_on_a_runtime_given_no_uv_records_it_failed_saying_
     // Held from its document, so its comps stay open to edits, and never started.
     assert_eq!(
         engine.engine.ids_of_the_loaded_streams(),
-        [project_failed["stream"].as_str().unwrap()]
+        [project_failed["project_id"].as_str().unwrap()]
     );
 }
 
@@ -754,9 +753,9 @@ async fn a_run_whose_comp_does_not_load_runs_the_project_naming_the_comp_left_ou
 
     assert_eq!(run["state"], "done", "{run}");
     assert_eq!(
-        run["streams"],
+        run["projects"],
         json!([{
-            "stream": project_id,
+            "project_id": project_id,
             "display_name": TEST_PROJECT_NAME,
             "state": "running",
         }])
@@ -799,17 +798,17 @@ async fn a_run_of_a_folder_that_is_no_project_fails_its_action_saying_why() {
             .is_some_and(|why| why.contains("is not a project: it holds no tatolab-project.json")),
         "{run}"
     );
-    assert_eq!(run["streams"], json!([]), "{run}");
+    assert_eq!(run["projects"], json!([]), "{run}");
     assert_eq!(
         tool_answer(
             &tool_call_result(
                 engine.operations_on_the_loaded_streams(),
-                "list_streams",
+                "list_open_projects",
                 json!({}),
             )
             .await,
         )
         .unwrap(),
-        json!({ "streams": [] })
+        json!({ "projects": [] })
     );
 }

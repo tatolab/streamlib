@@ -100,7 +100,7 @@ pub(super) fn the_request_under_the_current_port_names(
     };
     match request {
         StreamGraphAction::SetNodeInputValue {
-            stream,
+            comp: stream,
             level,
             node,
             input,
@@ -108,14 +108,14 @@ pub(super) fn the_request_under_the_current_port_names(
             value,
         } => StreamGraphAction::SetNodeInputValue {
             input: current_name(&node, input, PortDirection::Input),
-            stream,
+            comp: stream,
             level,
             node,
             member,
             value,
         },
         StreamGraphAction::Connect {
-            stream,
+            comp: stream,
             level,
             source,
             target,
@@ -130,12 +130,12 @@ pub(super) fn the_request_under_the_current_port_names(
             StreamGraphAction::Connect {
                 source,
                 target,
-                stream,
+                comp: stream,
                 level,
             }
         }
         StreamGraphAction::Disconnect {
-            stream,
+            comp: stream,
             level,
             source,
             target,
@@ -150,7 +150,7 @@ pub(super) fn the_request_under_the_current_port_names(
             StreamGraphAction::Disconnect {
                 source,
                 target,
-                stream,
+                comp: stream,
                 level,
             }
         }
@@ -271,12 +271,10 @@ pub(super) fn move_each_former_port_name(
         document
             .apply(&graph_operation)
             .map_err(GraphTransactionRefusal::of_the_whole_transaction)?;
-        moved.push(ProjectOperation::StreamGraph(
-            StreamGraphOperationOnAStream {
-                stream: stream_asset,
-                graph_operation,
-            },
-        ));
+        moved.push(ProjectOperation::StreamGraph(GraphOperationOnAComp {
+            comp: stream_asset,
+            graph_operation,
+        }));
     }
     Ok(anything_moved)
 }

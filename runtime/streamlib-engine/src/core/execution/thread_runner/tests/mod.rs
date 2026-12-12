@@ -50,7 +50,7 @@ fn run_reactive_scheduling_loop_calling_on_process(
     shutdown_wake_fd: Option<OwnedFd>,
     mut on_process: impl FnMut(),
 ) {
-    let stream_clock = StreamClock::starting_now(crate::core::context::StreamClockSpec::Real);
+    let stream_clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Real);
     let step_progress = StepProgressOfOneNode::default();
     let mut host = NodeSchedulingLoopHostOnAnEngineThread {
         node,
@@ -66,7 +66,7 @@ fn run_reactive_scheduling_loop_calling_on_process(
 /// Wait on `stream_clock` for `deadline_ns` the way a continuous loop does,
 /// on an engine thread's host over `shutdown_rx`.
 fn wait_for_stream_time_or_shutdown(
-    stream_clock: &StreamClock,
+    stream_clock: &ProjectClock,
     deadline_ns: i64,
     shutdown_rx: &crossbeam_channel::Receiver<()>,
     stops_waiting_early: impl Fn() -> bool,
@@ -735,7 +735,7 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
     let run_starts_noted_by_the_loop = Arc::clone(&run_starts);
     let loop_thread = std::thread::spawn(move || {
         let node = Arc::new(Mutex::new(a_mock_output_only_node()));
-        let stream_clock = StreamClock::starting_now(crate::core::context::StreamClockSpec::Real);
+        let stream_clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Real);
         let step_progress = StepProgressOfOneNode::default();
         let mut host = NodeSchedulingLoopHostOnAnEngineThread {
             node: &node,
@@ -775,10 +775,10 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
     );
 }
 
-fn a_scaled_stream_clock(scale: f64) -> StreamClock {
-    StreamClock::starting_now(crate::core::context::StreamClockSpec::Scaled {
+fn a_scaled_stream_clock(scale: f64) -> ProjectClock {
+    ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Scaled {
         scale,
-        step_ns: crate::core::context::DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+        step_ns: crate::core::context::DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
     })
 }
 
@@ -862,11 +862,11 @@ fn a_node_that_wrote_a_kept_message_before_any_link() -> (
 fn what_a_reader_connected_while_the_loop_idles_reads(
     node: Arc<Mutex<NodeInstance>>,
     output_writer: &crate::iceoryx2::OutputWriterInner,
-    stream_clock_spec: crate::core::context::StreamClockSpec,
+    stream_clock_spec: crate::core::context::ProjectClockSpec,
     deadline: Duration,
     scheduling_loop: impl FnOnce(
         &mut NodeSchedulingLoopHostOnAnEngineThread<'_, fn(bool)>,
-        &StreamClock,
+        &ProjectClock,
     ) + Send
     + 'static,
 ) -> Option<Vec<u8>> {
@@ -879,7 +879,7 @@ fn what_a_reader_connected_while_the_loop_idles_reads(
         .take_receiver()
         .expect("a fresh shutdown channel holds its receiver");
     let loop_thread = std::thread::spawn(move || {
-        let stream_clock = StreamClock::starting_now(stream_clock_spec);
+        let stream_clock = ProjectClock::starting_now(stream_clock_spec);
         let step_progress = StepProgressOfOneNode::default();
         let mut host = NodeSchedulingLoopHostOnAnEngineThread {
             node: &node,
@@ -921,7 +921,7 @@ fn a_reactive_loop_sends_a_kept_message_to_a_reader_that_connects_while_it_idles
     let received = what_a_reader_connected_while_the_loop_idles_reads(
         node,
         &output_writer,
-        crate::core::context::StreamClockSpec::Real,
+        crate::core::context::ProjectClockSpec::Real,
         Duration::from_secs(5),
         |host, _| run_reactive_scheduling_loop("Preactive-kept-message", host),
     );
@@ -938,7 +938,7 @@ fn a_continuous_loop_waiting_for_its_deadline_sends_a_kept_message() {
     let received = what_a_reader_connected_while_the_loop_idles_reads(
         node,
         &output_writer,
-        crate::core::context::StreamClockSpec::Real,
+        crate::core::context::ProjectClockSpec::Real,
         Duration::from_secs(5),
         |host, _| run_continuous_scheduling_loop_on_real_time(host, 60_000),
     );
@@ -955,7 +955,7 @@ fn a_continuous_loop_behind_the_step_barrier_sends_a_kept_message() {
     let received = what_a_reader_connected_while_the_loop_idles_reads(
         node,
         &output_writer,
-        crate::core::context::StreamClockSpec::Scaled {
+        crate::core::context::ProjectClockSpec::Scaled {
             scale: 4.0,
             step_ns: 1_000_000,
         },

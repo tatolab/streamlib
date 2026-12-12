@@ -63,7 +63,7 @@ fn a_project_of_audio_nodes(
     register_the_audio_nodes_once();
     register_the_stream_tools_test_source_once();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": nodes
             .iter()
             .map(|(name, node_type)| json!({
@@ -114,7 +114,7 @@ fn an_audio_link(
     document: &Value,
     (source, target): (&str, &str),
 ) -> Value {
-    json!({ "operation": operation, "stream": project.stream_asset_of("main"),
+    json!({ "operation": operation, "comp": project.stream_asset_of("main"),
             "source": { "node": the_node_named(document, source)["id"], "port": "audio" },
             "target": { "node": the_node_named(document, target)["id"], "port": "audio" } })
 }
@@ -185,7 +185,7 @@ async fn a_transaction_whose_commit_fails_after_a_removal_puts_the_node_back() {
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "remove_node", "stream": project.stream_asset_of("main"),
+                    { "operation": "remove_node", "comp": project.stream_asset_of("main"),
                       "node": the_node_named(&document_before, "idle")["id"] },
                     an_audio_link("connect", &project, &document_before, ("source", "windowed")),
                 ],

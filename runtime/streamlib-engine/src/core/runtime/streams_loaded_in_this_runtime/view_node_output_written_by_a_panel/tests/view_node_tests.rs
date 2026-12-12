@@ -148,7 +148,7 @@ fn a_write_onto_a_view_node_of_a_held_stream_says_it_is_held_from_its_document()
         .expect_err("a held stream runs no node to publish")
         .to_string();
     assert!(refusal.contains("held from its document"), "{refusal}");
-    assert!(refusal.contains("`list_streams`"), "{refusal}");
+    assert!(refusal.contains("`list_open_projects`"), "{refusal}");
     assert!(!refusal.contains("Resource not found"), "{refusal}");
 }
 

@@ -90,7 +90,7 @@ fn a_project_whose_main_stream_holds_a_level_writer() -> ProjectWithGraphDocumen
         NODE_REGISTRY.register::<StreamToolsTestLevelReader::Node>();
     });
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [{ "id": WRITER_NODE_UUID, "name": "writer",
                     "type": StreamToolsTestLevelWriter::node_class_import_path().as_str() }],
         "links": [],
@@ -112,9 +112,9 @@ async fn a_value_input_of_a_node_added_while_playing_takes_a_link_made_later() {
 
     transact_by_alice(
         &engine,
-        json!([{ "operation": "add_node", "stream": stream, "name": "reader", "as": "reader",
+        json!([{ "operation": "add_node", "comp": stream, "name": "reader", "as": "reader",
                  "type": StreamToolsTestLevelReader::node_class_import_path().as_str() },
-               { "operation": "set_node_input_value", "stream": stream, "node": "reader",
+               { "operation": "set_node_input_value", "comp": stream, "node": "reader",
                  "input": "level", "value": THE_LEVEL_HELD_UNLINKED }]),
     )
     .await
@@ -127,7 +127,7 @@ async fn a_value_input_of_a_node_added_while_playing_takes_a_link_made_later() {
 
     transact_by_alice(
         &engine,
-        json!([{ "operation": "connect", "stream": stream,
+        json!([{ "operation": "connect", "comp": stream,
                  "source": { "node": writer, "port": "level" },
                  "target": { "node": reader, "port": "level" } }]),
     )

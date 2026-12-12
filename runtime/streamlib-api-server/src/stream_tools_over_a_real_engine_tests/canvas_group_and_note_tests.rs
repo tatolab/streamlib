@@ -21,7 +21,7 @@ async fn a_labeled_group_survives_a_reload_and_undo_of_its_removal_restores_its_
 
     let added = call(
         "add_group",
-        json!({ "stream": stream_asset, "title": "sources", "description": "every camera",
+        json!({ "comp": stream_asset, "title": "sources", "description": "every camera",
                 "color": "#3b82f6", "nodes": [SOURCE_NODE_UUID],
                 "author": an_agent_named("alice") }),
     )
@@ -34,7 +34,7 @@ async fn a_labeled_group_survives_a_reload_and_undo_of_its_removal_restores_its_
     assert_eq!(added["added_groups"][0]["title"], "sources", "{added}");
     call(
         "set_group_fields",
-        json!({ "stream": stream_asset, "group": group, "color": "#22c55e",
+        json!({ "comp": stream_asset, "group": group, "color": "#22c55e",
                 "author": an_agent_named("alice") }),
     )
     .await
@@ -64,7 +64,7 @@ async fn a_labeled_group_survives_a_reload_and_undo_of_its_removal_restores_its_
 
     let removed = call(
         "remove_group",
-        json!({ "stream": stream_asset, "group": group, "author": an_agent_named("alice") }),
+        json!({ "comp": stream_asset, "group": group, "author": an_agent_named("alice") }),
     )
     .await
     .expect("the group is taken out");
@@ -116,7 +116,7 @@ async fn a_canvas_note_survives_a_reload_and_a_node_studio_key_outside_the_contr
 
     let added = call(
         "add_note",
-        json!({ "stream": stream_asset, "text": "check the exposure",
+        json!({ "comp": stream_asset, "text": "check the exposure",
                 "position": [40, 300], "size": [240, 120],
                 "author": an_agent_named("alice") }),
     )
@@ -128,7 +128,7 @@ async fn a_canvas_note_survives_a_reload_and_a_node_studio_key_outside_the_contr
         .to_owned();
     call(
         "set_note_fields",
-        json!({ "stream": stream_asset, "note": note, "text": "check the white balance",
+        json!({ "comp": stream_asset, "note": note, "text": "check the white balance",
                 "author": an_agent_named("alice") }),
     )
     .await
@@ -150,7 +150,7 @@ async fn a_canvas_note_survives_a_reload_and_a_node_studio_key_outside_the_contr
 
     call(
         "remove_note",
-        json!({ "stream": stream_asset, "note": note, "author": an_agent_named("alice") }),
+        json!({ "comp": stream_asset, "note": note, "author": an_agent_named("alice") }),
     )
     .await
     .expect("the note is taken out");
@@ -178,7 +178,7 @@ async fn a_canvas_note_survives_a_reload_and_a_node_studio_key_outside_the_contr
 
     let refusal = call(
         "set_studio_fields",
-        json!({ "stream": stream_asset, "node": SOURCE_NODE_UUID,
+        json!({ "comp": stream_asset, "node": SOURCE_NODE_UUID,
                 "studio": { "position": [10, 20], "zoom": 2 } }),
     )
     .await
@@ -186,7 +186,7 @@ async fn a_canvas_note_survives_a_reload_and_a_node_studio_key_outside_the_contr
     assert!(refusal.contains("`studio.zoom`"), "{refusal}");
     call(
         "set_studio_fields",
-        json!({ "stream": stream_asset, "node": SOURCE_NODE_UUID,
+        json!({ "comp": stream_asset, "node": SOURCE_NODE_UUID,
                 "studio": { "position": [10, 20], "metadata": { "zoom": 2 } } }),
     )
     .await

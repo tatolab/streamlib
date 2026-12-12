@@ -109,7 +109,7 @@ pub struct RuntimeLogEvent {
     /// The id of the loaded stream that emitted the record. `None` for a
     /// record no stream emitted.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub stream: Option<String>,
+    pub project_id: Option<String>,
 
     /// The id of the stream action the record belongs to — a running stream's records carry
     /// the action that loaded it. `None` where no stream action is entered: the runtime's own
@@ -184,7 +184,7 @@ mod tests {
             schema_version: SCHEMA_VERSION,
             host_ts: 1_700_000_000_000_000_000,
             runtime_id: "Rabc".into(),
-            stream: Some("main".into()),
+            project_id: Some("main".into()),
             action: Some("Rabc-1".into()),
             source: Source::Rust,
             level: LogLevel::Info,
@@ -203,7 +203,7 @@ mod tests {
         let back: RuntimeLogEvent = serde_json::from_str(&line).unwrap();
         assert_eq!(back.schema_version, SCHEMA_VERSION);
         assert_eq!(back.runtime_id, "Rabc");
-        assert_eq!(back.stream.as_deref(), Some("main"));
+        assert_eq!(back.project_id.as_deref(), Some("main"));
         assert_eq!(back.action.as_deref(), Some("Rabc-1"));
         assert_eq!(back.source, Source::Rust);
         assert_eq!(back.message, "hi");
@@ -259,11 +259,11 @@ mod tests {
     /// Parses one example JSONL line end to end.
     #[test]
     fn docs_example_line_parses() {
-        let line = r#"{"schema_version":3,"host_ts":1700000000000000000,"runtime_id":"Rabc123","stream":"main","action":"Rabc123-4","source":"rust","level":"info","message":"node started","target":"streamlib_media_builtins::camera_source","pipeline_id":"pl-42","node_run_id":"camera-1","rhi_op":null,"intercepted":false,"attrs":{"device":"/dev/video0"}}"#;
+        let line = r#"{"schema_version":3,"host_ts":1700000000000000000,"runtime_id":"Rabc123","project_id":"main","action":"Rabc123-4","source":"rust","level":"info","message":"node started","target":"streamlib_media_builtins::camera_source","pipeline_id":"pl-42","node_run_id":"camera-1","rhi_op":null,"intercepted":false,"attrs":{"device":"/dev/video0"}}"#;
         let ev: RuntimeLogEvent = serde_json::from_str(line).expect("docs example must parse");
         assert_eq!(ev.schema_version, SCHEMA_VERSION);
         assert_eq!(ev.runtime_id, "Rabc123");
-        assert_eq!(ev.stream.as_deref(), Some("main"));
+        assert_eq!(ev.project_id.as_deref(), Some("main"));
         assert_eq!(ev.action.as_deref(), Some("Rabc123-4"));
         assert_eq!(ev.source, Source::Rust);
         assert_eq!(ev.level, LogLevel::Info);
@@ -284,10 +284,12 @@ mod tests {
         let line = r#"{"schema_version":1,"host_ts":1,"runtime_id":"Rabc","source":"rust","level":"info","message":"m","target":"t","intercepted":false}"#;
         let ev: RuntimeLogEvent =
             serde_json::from_str(line).expect("a record without a stream parses");
-        assert_eq!(ev.stream, None);
+        assert_eq!(ev.project_id, None);
         assert_eq!(ev.action, None, "a schema-1 record carries no action");
         assert!(
-            !serde_json::to_string(&ev).unwrap().contains("\"stream\""),
+            !serde_json::to_string(&ev)
+                .unwrap()
+                .contains("\"project_id\""),
             "a record no stream emitted carries no stream key"
         );
     }

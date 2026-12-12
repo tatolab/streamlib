@@ -16,8 +16,8 @@ use streamlib::sdk::pubsub::{
 };
 use streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime;
 use streamlib_control_contract::{
-    InputValueChangedNotificationParams, NodeStateOnTheWire, StreamGraphChangeKindOnTheWire,
-    StreamGraphChangedNotificationParams,
+    GraphChangeKindOnTheWire, GraphChangedNotificationParams, InputValueChangedNotificationParams,
+    NodeStateOnTheWire,
 };
 use streamlib_project_repository::ProjectFilesWatchedWhileHeld;
 use tokio::sync::mpsc;
@@ -87,7 +87,7 @@ pub(crate) struct ProjectLogNextPush {
 /// What a connection follows of a loaded stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WhatAConnectionFollowsOfAStream {
-    /// Its live graph's changes, sent as `stream_graph_changed`.
+    /// Its live graph's changes, sent as `graph_changed`.
     Graph,
     /// Its input values' changes, sent as `input_value_changed`.
     InputValues,
@@ -97,7 +97,7 @@ pub(crate) enum WhatAConnectionFollowsOfAStream {
 #[derive(Debug)]
 pub(crate) enum HeardOfAFollowedStream {
     /// A change of the stream's live graph.
-    GraphChanged(StreamGraphChangedNotificationParams),
+    GraphChanged(GraphChangedNotificationParams),
     /// A change of the value one of its inputs reads.
     InputValueChanged(InputValueChangedNotificationParams),
 }
@@ -130,9 +130,9 @@ impl StreamFollowed {
     /// Whether a change of kind `change` of the stream's live graph is sent: every kind to a
     /// connection following its graph, and `missed` to one following its input values alone too,
     /// so it reads again the values it may have missed.
-    fn is_sent_the_graph_change(&self, change: StreamGraphChangeKindOnTheWire) -> bool {
+    fn is_sent_the_graph_change(&self, change: GraphChangeKindOnTheWire) -> bool {
         self.follows_its_graph
-            || (self.follows_its_input_values && change == StreamGraphChangeKindOnTheWire::Missed)
+            || (self.follows_its_input_values && change == GraphChangeKindOnTheWire::Missed)
     }
 }
 
@@ -303,13 +303,10 @@ impl ControlSubscriptionsOfOneConnection {
 
     /// Whether the connection is sent `change`, a change of the live graph of a stream it
     /// follows.
-    pub(crate) fn is_sent_the_graph_change(
-        &self,
-        change: &StreamGraphChangedNotificationParams,
-    ) -> bool {
+    pub(crate) fn is_sent_the_graph_change(&self, change: &GraphChangedNotificationParams) -> bool {
         self.followed_streams
             .lock()
-            .get(&change.stream)
+            .get(&change.project_id)
             .is_some_and(|followed| followed.is_sent_the_graph_change(change.change))
     }
 
@@ -359,7 +356,7 @@ impl ControlSubscriptionsOfOneConnection {
                 }
                 None => None,
             };
-            if followed.is_sent_the_graph_change(StreamGraphChangeKindOnTheWire::Missed) {
+            if followed.is_sent_the_graph_change(GraphChangeKindOnTheWire::Missed) {
                 streams_whose_load_changed.push(stream_id.clone());
             }
         }
@@ -408,13 +405,13 @@ struct StreamChangesForwardedToOneConnection {
 impl StreamChangesForwardedToOneConnection {
     fn forward(
         &self,
-        change: StreamGraphChangeKindOnTheWire,
+        change: GraphChangeKindOnTheWire,
         node_state: Option<(String, NodeStateOnTheWire)>,
     ) {
         let (node, node_state) = node_state.unzip();
         self.send(HeardOfAFollowedStream::GraphChanged(
-            StreamGraphChangedNotificationParams {
-                stream: self.stream_id.clone(),
+            GraphChangedNotificationParams {
+                project_id: self.stream_id.clone(),
                 change,
                 node,
                 node_state,
@@ -443,7 +440,7 @@ impl EventListener for StreamChangesForwardedToOneConnection {
         };
         match event {
             RuntimeEvent::GraphDidChange => {
-                self.forward(StreamGraphChangeKindOnTheWire::Edited, None);
+                self.forward(GraphChangeKindOnTheWire::Edited, None);
             }
             RuntimeEvent::InputValueDidChange {
                 node,
@@ -457,7 +454,7 @@ impl EventListener for StreamChangesForwardedToOneConnection {
                     .unwrap_or_default();
                 self.send(HeardOfAFollowedStream::InputValueChanged(
                     InputValueChangedNotificationParams {
-                        stream: self.stream_id.clone(),
+                        project_id: self.stream_id.clone(),
                         node: node.to_string(),
                         input: input.clone(),
                         member: member.clone(),
@@ -471,7 +468,7 @@ impl EventListener for StreamChangesForwardedToOneConnection {
                 new_state,
                 ..
             } => self.forward(
-                StreamGraphChangeKindOnTheWire::NodeStateChanged,
+                GraphChangeKindOnTheWire::NodeStateChanged,
                 Some((
                     node_run_id.to_string(),
                     NodeStateOnTheWire::from(*new_state),
@@ -481,7 +478,7 @@ impl EventListener for StreamChangesForwardedToOneConnection {
             | RuntimeEvent::RuntimeStartFailed { .. }
             | RuntimeEvent::RuntimeStopped
             | RuntimeEvent::RuntimeStopFailed { .. } => {
-                self.forward(StreamGraphChangeKindOnTheWire::StartedOrEnded, None);
+                self.forward(GraphChangeKindOnTheWire::StartedOrEnded, None);
             }
             _ => {}
         }
@@ -489,7 +486,7 @@ impl EventListener for StreamChangesForwardedToOneConnection {
     }
 
     fn on_events_lost(&mut self, _lost_event_count: u64) -> StreamlibResult<()> {
-        self.forward(StreamGraphChangeKindOnTheWire::Missed, None);
+        self.forward(GraphChangeKindOnTheWire::Missed, None);
         Ok(())
     }
 }

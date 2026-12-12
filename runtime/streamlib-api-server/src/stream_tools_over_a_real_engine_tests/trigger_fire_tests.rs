@@ -59,7 +59,7 @@ fn a_project_whose_main_stream_holds_an_unlinked_and_a_linked_trigger() -> Proje
     REGISTERED.call_once(|| NODE_REGISTRY.register::<StreamToolsTestTriggerReader::Node>());
     let reader = StreamToolsTestTriggerReader::node_class_import_path();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": BUTTON_NODE_UUID, "name": "button", "type": reader.as_str() },
             { "id": SOURCE_NODE_UUID, "name": "leader", "type": reader.as_str() },
@@ -74,7 +74,7 @@ fn a_project_whose_main_stream_holds_an_unlinked_and_a_linked_trigger() -> Proje
 
 /// A `set_node_input_value` firing `go` of `node` in `stream_asset`: no value, in `mode`.
 fn a_fire_of(stream_asset: Uuid, node: &str, mode: &str) -> Value {
-    json!({ "stream": stream_asset, "node": node, "input": "go", "mode": mode })
+    json!({ "comp": stream_asset, "node": node, "input": "go", "mode": mode })
 }
 
 /// Ten live fires of the unlinked Trigger of a playing stream run its reader ten times, one
@@ -159,9 +159,9 @@ async fn each_live_fire_of_an_unlinked_trigger_runs_its_reader_once_and_the_rest
                 .the_answer_or_the_refusal_of(
                     "transact",
                     json!({ "mode": "live", "operations": [
-                        { "operation": "set_node_input_value", "stream": stream_asset,
+                        { "operation": "set_node_input_value", "comp": stream_asset,
                           "node": BUTTON_NODE_UUID, "input": "go" },
-                        { "operation": "rename_node", "stream": stream_asset,
+                        { "operation": "rename_node", "comp": stream_asset,
                           "node": BUTTON_NODE_UUID, "name": "button renamed" },
                     ] }),
                 )

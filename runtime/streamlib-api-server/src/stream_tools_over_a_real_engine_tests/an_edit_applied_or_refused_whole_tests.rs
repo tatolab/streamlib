@@ -82,9 +82,9 @@ async fn every_kind_of_edit_leaves_a_playing_streams_document_equal_to_its_runni
 
     let added = engine
         .alices_transaction(json!([
-            { "operation": "add_node", "stream": main, "as": "sink", "name": "monitor",
+            { "operation": "add_node", "comp": main, "as": "sink", "name": "monitor",
               "type": sink_type.as_str() },
-            { "operation": "add_node", "stream": main, "as": "gain", "name": "gain",
+            { "operation": "add_node", "comp": main, "as": "gain", "name": "gain",
               "type": gain_type.as_str() },
         ]))
         .await;
@@ -96,42 +96,42 @@ async fn every_kind_of_edit_leaves_a_playing_streams_document_equal_to_its_runni
     for (edit, operations) in [
         (
             "connect",
-            json!([{ "operation": "connect", "stream": main, "source": source,
+            json!([{ "operation": "connect", "comp": main, "source": source,
                      "target": into_the_sink }]),
         ),
         (
             "disconnect",
-            json!([{ "operation": "disconnect", "stream": main, "source": source,
+            json!([{ "operation": "disconnect", "comp": main, "source": source,
                      "target": into_the_sink }]),
         ),
         (
             "connect again",
-            json!([{ "operation": "connect", "stream": main, "source": source,
+            json!([{ "operation": "connect", "comp": main, "source": source,
                      "target": into_the_sink }]),
         ),
         (
             "set_node_input_value",
-            json!([{ "operation": "set_node_input_value", "stream": main, "node": gain,
+            json!([{ "operation": "set_node_input_value", "comp": main, "node": gain,
                      "input": "gain", "value": 2.0 }]),
         ),
         (
             "rename_node",
-            json!([{ "operation": "rename_node", "stream": main, "node": gain,
+            json!([{ "operation": "rename_node", "comp": main, "node": gain,
                      "name": "louder" }]),
         ),
         (
             "set_studio_fields",
-            json!([{ "operation": "set_studio_fields", "stream": main, "node": gain,
+            json!([{ "operation": "set_studio_fields", "comp": main, "node": gain,
                      "studio": { "position": [10.0, 20.0] } }]),
         ),
         (
             "add_group",
-            json!([{ "operation": "add_group", "stream": main, "title": "loud",
+            json!([{ "operation": "add_group", "comp": main, "title": "loud",
                      "nodes": [gain] }]),
         ),
         (
             "add_note",
-            json!([{ "operation": "add_note", "stream": main, "text": "turn it up",
+            json!([{ "operation": "add_note", "comp": main, "text": "turn it up",
                      "position": [0.0, 0.0], "size": [100.0, 40.0] }]),
         ),
     ] {
@@ -141,9 +141,9 @@ async fn every_kind_of_edit_leaves_a_playing_streams_document_equal_to_its_runni
 
     let collapsed = engine
         .alices_transaction(json!([
-            { "operation": "collapse_selection_into_subgraph", "stream": main,
+            { "operation": "collapse_selection_into_subgraph", "comp": main,
               "nodes": [sink], "name": "sub", "as": "sub" },
-            { "operation": "rename_node", "stream": main, "node": "sub", "name": "sub-renamed" },
+            { "operation": "rename_node", "comp": main, "node": "sub", "name": "sub-renamed" },
         ]))
         .await;
     engine.assert_mains_document_equals_its_running_graph_after(
@@ -158,7 +158,7 @@ async fn every_kind_of_edit_leaves_a_playing_streams_document_equal_to_its_runni
 
     engine
         .alices_transaction(json!([
-            { "operation": "rename_node", "stream": main, "level": [subgraph],
+            { "operation": "rename_node", "comp": main, "level": [subgraph],
               "node": the_uuid_a_held_node_takes_under(&subgraph, &sink), "name": "watcher" },
         ]))
         .await;
@@ -183,8 +183,8 @@ async fn every_kind_of_edit_leaves_a_playing_streams_document_equal_to_its_runni
 
     engine
         .alices_transaction(json!([
-            { "operation": "unlock_subgraph", "stream": main, "fragment": subgraph },
-            { "operation": "remove_node", "stream": main, "node": gain },
+            { "operation": "unlock_subgraph", "comp": main, "fragment": subgraph },
+            { "operation": "remove_node", "comp": main, "node": gain },
         ]))
         .await;
     engine.assert_mains_document_equals_its_running_graph_after(
@@ -227,7 +227,7 @@ async fn an_unlock_the_running_graph_refuses_is_refused_whole() {
     let project = a_project_whose_main_stream_holds_one_source();
     let gain_type = input_value_test_node::InputValueTestNode::node_class_import_path();
     project.write_the_graph_document(json!({
-        "stream": "sub",
+        "comp": "sub",
         "nodes": [
             { "id": GAIN_NODE_UUID, "name": "gain", "type": gain_type.as_str() },
             { "id": SETTER_INSIDE_NODE_UUID, "name": "set_x_inside", "type": SET_VARIABLE_NODE_TYPE,
@@ -244,7 +244,7 @@ async fn an_unlock_the_running_graph_refuses_is_refused_whole() {
             json!({ "id": Uuid::new_v4(), "name": "set_x", "type": SET_VARIABLE_NODE_TYPE,
                     "input_values": { "variable": "x", "node_reference": { "node": "source" } } }),
             json!({ "id": placing_node, "name": "sub", "type": STREAM_FRAGMENT_NODE_TYPE,
-                    "input_values": { "stream": { "asset": project.stream_asset_of("sub") } } }),
+                    "input_values": { "comp": { "asset": project.stream_asset_of("sub") } } }),
         ]);
     project.write_the_graph_document(main_placing_sub);
     let stream_id = engine.a_stream_started_from_its_graph_document(&project, "main");
@@ -257,7 +257,7 @@ async fn an_unlock_the_running_graph_refuses_is_refused_whole() {
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
-                { "operation": "unlock_subgraph", "stream": main, "fragment": placing_node },
+                { "operation": "unlock_subgraph", "comp": main, "fragment": placing_node },
             ] }),
         )
         .await
@@ -296,9 +296,9 @@ async fn a_link_carried_onto_a_renamed_port_reaches_a_stream_the_transaction_doe
     let main = project.stream_asset_of("main");
     let added = engine
         .alices_transaction(json!([
-            { "operation": "add_node", "stream": main, "as": "sink", "name": "pass-sink",
+            { "operation": "add_node", "comp": main, "as": "sink", "name": "pass-sink",
               "type": StreamToolsTestSink::node_class_import_path().as_str() },
-            { "operation": "connect", "stream": main,
+            { "operation": "connect", "comp": main,
               "source": { "node": SOURCE_NODE_UUID, "port": "video" },
               "target": { "node": "sink", "port": "video" } },
         ]))
@@ -306,7 +306,7 @@ async fn a_link_carried_onto_a_renamed_port_reaches_a_stream_the_transaction_doe
     let sink = added["added_nodes"][0]["node"].as_str().unwrap().to_owned();
     let collapsed = engine
         .alices_transaction(json!([
-            { "operation": "collapse_selection_into_subgraph", "stream": main,
+            { "operation": "collapse_selection_into_subgraph", "comp": main,
               "nodes": [sink], "name": "sub" },
         ]))
         .await;
@@ -319,12 +319,12 @@ async fn a_link_carried_onto_a_renamed_port_reaches_a_stream_the_transaction_doe
     let zeta_source = Uuid::new_v4().to_string();
     let zeta_placement = Uuid::new_v4().to_string();
     project.write_the_graph_document(json!({
-        "stream": "zeta",
+        "comp": "zeta",
         "nodes": [
             { "id": zeta_source, "name": "source",
               "type": StreamToolsTestSource::node_class_import_path().as_str() },
             { "id": zeta_placement, "name": "sub", "type": STREAM_FRAGMENT_NODE_TYPE,
-              "input_values": { "stream": { "asset": project.the_graph_document_of("sub")["asset"] } } },
+              "input_values": { "comp": { "asset": project.the_graph_document_of("sub")["asset"] } } },
         ],
         "links": [
             { "source": { "node": zeta_source, "port": "video" },
@@ -345,7 +345,7 @@ async fn a_link_carried_onto_a_renamed_port_reaches_a_stream_the_transaction_doe
 
     engine
         .alices_transaction(json!([
-            { "operation": "set_node_input_value", "stream": main, "level": [subgraph],
+            { "operation": "set_node_input_value", "comp": main, "level": [subgraph],
               "node": the_uuid_a_held_node_takes_under(&subgraph, &graph_input),
               "input": "port", "value": "video_in" },
         ]))

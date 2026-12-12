@@ -12,7 +12,7 @@ use streamlib_project_repository::{
     GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION, GRAPH_EDIT_NODE_ARGUMENT_DESCRIPTION,
     GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION, GROUP_ARGUMENT_DESCRIPTION,
     GROUP_COLOR_ARGUMENT_DESCRIPTION, GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION,
-    GROUP_TITLE_ARGUMENT_DESCRIPTION, GraphEditStream,
+    GROUP_TITLE_ARGUMENT_DESCRIPTION, GraphEditComp,
     IMPORT_GRAPH_GENERATOR_GENERATOR_ARGUMENT_DESCRIPTION,
     IMPORT_GRAPH_GENERATOR_NAME_ARGUMENT_DESCRIPTION, NODE_INPUT_ARGUMENT_DESCRIPTION,
     NODE_INPUT_MEMBER_ARGUMENT_DESCRIPTION, NODE_INPUT_VALUE_ARGUMENT_DESCRIPTION,
@@ -37,9 +37,9 @@ use super::{
 pub struct TransactRequest {
     /// The operations, applied in order and whole or not at all.
     #[schemars(
-        description = "The operations, applied in order and whole or not at all, each tagged by its `operation` — `add_node`, `remove_node`, `connect`, `disconnect`, `set_node_input_value`, `rename_node`, `set_studio_fields`, `import_graph_generator`, `add_group`, `set_group_fields`, `remove_group`, `add_note`, `set_note_fields`, `remove_note`, `use_dependency_stream`, `collapse_selection_into_subgraph` or `unlock_subgraph` — with the arguments that operation's own tool takes. Every `stream` they name is a stream of one project."
+        description = "The operations, applied in order and whole or not at all, each tagged by its `operation` — `add_node`, `remove_node`, `connect`, `disconnect`, `set_node_input_value`, `rename_node`, `set_studio_fields`, `import_graph_generator`, `add_group`, `set_group_fields`, `remove_group`, `add_note`, `set_note_fields`, `remove_note`, `use_dependency_comp`, `collapse_selection_into_subgraph` or `unlock_subgraph` — with the arguments that operation's own tool takes. Every `stream` they name is a stream of one project."
     )]
-    pub operations: Vec<StreamGraphAction<GraphEditStream>>,
+    pub operations: Vec<StreamGraphAction<GraphEditComp>>,
     /// Whether the edit is kept.
     #[schemars(description = GRAPH_EDIT_MODE_ARGUMENT_DESCRIPTION)]
     pub mode: Option<GraphEditMode>,
@@ -57,7 +57,7 @@ pub struct TransactRequest {
 pub struct AddNodeRequest {
     /// The stream the node is added to.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
@@ -93,7 +93,7 @@ pub struct AddNodeRequest {
 pub struct OneLinkGraphEditRequest {
     /// The stream the link is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
@@ -125,7 +125,7 @@ pub struct OneLinkGraphEditRequest {
 pub struct CheckLinkRequest {
     /// The stream the link would be in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the link would be inside, by the fragment nodes leading to it; the stream's
     /// own level when omitted.
     #[schemars(
@@ -151,7 +151,7 @@ pub struct CheckLinkRequest {
 pub struct CheckLinkCandidatesRequest {
     /// The stream the links would be in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the links would be inside; the stream's own level when omitted.
     #[schemars(
         description = "The subgraph the links would be inside, by the fragment nodes leading to it; omitted or empty for the stream's own level, the only level checked yet: a non-empty `level` is refused."
@@ -198,7 +198,7 @@ pub enum LinkCandidatesAmong {
 pub struct OneNodeGraphEditRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
@@ -223,7 +223,7 @@ pub struct OneNodeGraphEditRequest {
 pub struct SetNodeInputValueRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
@@ -260,7 +260,7 @@ const SET_NODE_INPUT_VALUE_MODE_ARGUMENT_DESCRIPTION: &str = "`commit`, the defa
 pub struct RenameNodeRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
@@ -290,7 +290,7 @@ pub struct RenameNodeRequest {
 pub struct SetStudioFieldsRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
@@ -318,7 +318,7 @@ pub struct SetStudioFieldsRequest {
 pub struct AddGroupRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
@@ -354,7 +354,7 @@ pub struct AddGroupRequest {
 pub struct SetGroupFieldsRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
@@ -388,7 +388,7 @@ pub struct SetGroupFieldsRequest {
 pub struct AddNoteRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The note's text.
     #[schemars(description = NOTE_TEXT_ARGUMENT_DESCRIPTION)]
     pub text: String,
@@ -415,7 +415,7 @@ pub struct AddNoteRequest {
 pub struct SetNoteFieldsRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The note, by its UUID.
     #[schemars(description = NOTE_ARGUMENT_DESCRIPTION)]
     pub note: String,
@@ -451,7 +451,7 @@ pub struct SetNoteFieldsRequest {
 pub struct RemoveNoteRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The note, by its UUID.
     #[schemars(description = NOTE_ARGUMENT_DESCRIPTION)]
     pub note: String,
@@ -472,7 +472,7 @@ pub struct RemoveNoteRequest {
 pub struct RemoveGroupRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
@@ -497,7 +497,7 @@ pub struct RemoveGroupRequest {
 pub struct CollapseSelectionIntoSubgraphRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
@@ -529,7 +529,7 @@ pub struct CollapseSelectionIntoSubgraphRequest {
 pub struct UnlockSubgraphRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
@@ -556,7 +556,7 @@ pub struct UnlockSubgraphRequest {
 pub struct ImportGraphGeneratorRequest {
     /// The stream the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+    pub comp: GraphEditComp,
     /// The graph generator, by its import path.
     #[schemars(description = IMPORT_GRAPH_GENERATOR_GENERATOR_ARGUMENT_DESCRIPTION)]
     pub generator: String,

@@ -32,7 +32,7 @@ fn the_node_uuids_a_project_holds_take_each_placed_streams_nodes_under_their_pla
         serde_json::json!({ "asset": main.stream_asset, "links": [], "nodes": [{
             "id": placement_of_the_held_stream, "name": "held",
             "type": streamlib_project_repository::STREAM_FRAGMENT_NODE_TYPE,
-            "input_values": { "stream": { "asset": held_stream_asset } } }] })
+            "input_values": { "comp": { "asset": held_stream_asset } } }] })
         .to_string(),
     )
     .expect("the placing stream's document");
@@ -70,12 +70,12 @@ fn a_comp_whose_document_does_not_load_is_left_out_and_the_project_runs_naming_i
             if comp == "camera" && words.contains("`streams/camera.graph.json` does not load")),
         "{left_out:?}"
     );
-    let listed = runner.list_streams();
+    let listed = runner.list_open_projects();
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].state, StreamListingState::Running);
+    assert_eq!(listed[0].state, OpenProjectListingState::Running);
     assert_eq!(
         listed[0].condition.health,
-        streamlib_runtime_client_contract::local_api_wire_contract::StreamHealthOnTheWire::Degraded
+        streamlib_runtime_client_contract::local_api_wire_contract::ProjectHealthOnTheWire::Degraded
     );
     assert!(
         the_record_of(state_directory.path(), &project_id)
@@ -176,7 +176,7 @@ fn a_stream_placed_twice_in_one_stream_and_again_in_another_shares_no_node_uuid(
         serde_json::json!({
             "name": placement_name,
             "type": streamlib_project_repository::STREAM_FRAGMENT_NODE_TYPE,
-            "input_values": { "stream": { "asset": project.stream_asset_of("look") } },
+            "input_values": { "comp": { "asset": project.stream_asset_of("look") } },
         })
     };
     for (stream_name, placement_names) in [
@@ -209,7 +209,7 @@ fn the_graph_of_a_stream_reading_the_image_asset(
     image: Uuid,
 ) -> serde_json::Value {
     serde_json::json!({
-        "stream": stream_name,
+        "project_id": stream_name,
         "nodes": [{
             "name": "overlay",
             "type": crate::core::test_support::MockSourceReadingAnImageAsset::Node::node_class_import_path().as_str(),
@@ -406,7 +406,7 @@ fn a_comp_another_comp_of_the_project_places_runs_only_inside_it() {
         .push(serde_json::json!({
             "name": "look",
             "type": streamlib_project_repository::STREAM_FRAGMENT_NODE_TYPE,
-            "input_values": { "stream": { "asset": project.stream_asset_of("look") } },
+            "input_values": { "comp": { "asset": project.stream_asset_of("look") } },
         }));
     project.write_the_graph_document(main_placing_look);
     let rerun = runner
@@ -545,9 +545,9 @@ fn the_clock_the_project_file_names_is_the_one_clock_the_open_project_runs_on() 
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.hold_the_streams(&["camera", "preview"], &[]);
-    let projects_clock = crate::core::context::StreamClockSpec::Scaled {
+    let projects_clock = crate::core::context::ProjectClockSpec::Scaled {
         scale: 0.5,
-        step_ns: streamlib_runtime_client_contract::local_api_wire_contract::DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+        step_ns: streamlib_runtime_client_contract::local_api_wire_contract::DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
     };
     let project_file = TatolabProjectFile {
         clock: Some(projects_clock),

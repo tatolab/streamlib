@@ -193,7 +193,7 @@ async fn logs_reads_a_projects_records_by_stream_paged_by_its_cursor() {
         }
     };
 
-    let of_paged = read(json!({ "project_directory": project, "stream": "paged" })).await;
+    let of_paged = read(json!({ "project_directory": project, "project_id": "paged" })).await;
     assert_eq!(
         tokens(&of_paged),
         [
@@ -212,7 +212,7 @@ async fn logs_reads_a_projects_records_by_stream_paged_by_its_cursor() {
     loop {
         let page = read(json!({
             "project_directory": project,
-            "stream": "paged",
+            "project_id": "paged",
             "after": cursor,
             "count": 1,
         }))
@@ -229,7 +229,8 @@ async fn logs_reads_a_projects_records_by_stream_paged_by_its_cursor() {
 
     engine.unload_stream("paged").expect("the stream unloads");
     engine.unload_stream("other").expect("the stream unloads");
-    let after_the_unload = read(json!({ "project_directory": project, "stream": "paged" })).await;
+    let after_the_unload =
+        read(json!({ "project_directory": project, "project_id": "paged" })).await;
     assert_eq!(tokens(&after_the_unload), tokens(&of_paged));
 
     let refusal = tool_answer(

@@ -32,7 +32,7 @@ impl Runner {
     /// The stream action `action_id`, refused when the engine never held it or
     /// let it go among its project's older finished actions; its records stay
     /// in the project's log.
-    pub fn describe_stream_action(&self, action_id: &str) -> Result<StreamAction> {
+    pub fn describe_project_action(&self, action_id: &str) -> Result<ProjectLifecycleAction> {
         self.stream_actions
             .stream_action_queue_of_each_project
             .held_stream_action(action_id)
@@ -40,7 +40,7 @@ impl Runner {
     }
 
     /// Every queued or running stream action, the earliest queued first.
-    pub fn stream_actions_under_way(&self) -> Vec<StreamAction> {
+    pub fn stream_actions_under_way(&self) -> Vec<ProjectLifecycleAction> {
         self.stream_actions
             .stream_action_queue_of_each_project
             .actions_under_way()
@@ -61,7 +61,7 @@ impl Runner {
     /// recorded failed, and the streams it had not reached stay as recorded.
     /// Refused for a running close, removal or delete, whose unload cannot be cut
     /// short, and for an action already finished or not held.
-    pub fn cancel_stream_action(&self, action_id: &str) -> Result<StreamAction> {
+    pub fn cancel_project_action(&self, action_id: &str) -> Result<ProjectLifecycleAction> {
         let canceled = self
             .stream_actions
             .stream_action_queue_of_each_project
@@ -102,7 +102,7 @@ impl Runner {
     /// the streams the action names, else the project's listed ones.
     pub(super) fn show_the_streams_actions_under_way_prepare(
         &self,
-        listings: &mut Vec<StreamListing>,
+        listings: &mut Vec<OpenProjectListing>,
     ) {
         let mut streams_an_earlier_action_works_on: Vec<String> = Vec::new();
         for action in self
@@ -118,49 +118,50 @@ impl Runner {
                 step: action.step,
             };
             let state_it_shows = if action.kind.unloads_its_streams() {
-                StreamListingState::Closing
+                OpenProjectListingState::Closing
             } else {
-                StreamListingState::Preparing
+                OpenProjectListingState::Preparing
             };
-            let streams_it_works_on: Vec<(String, String, Option<StreamLocation>)> = if action
-                .streams
-                .is_empty()
-            {
-                let listed_of_the_project: Vec<(String, String, Option<StreamLocation>)> = listings
-                    .iter()
-                    .filter_map(|listing| {
-                        let location = listing.stream_location.as_ref()?;
-                        the_same_directory(&location.project_directory, &action.project_directory)
-                            .then(|| {
-                                (
-                                    listing.stream_id.clone(),
-                                    listing.display_name.clone(),
-                                    Some(location.clone()),
+            let streams_it_works_on: Vec<(String, String, Option<ProjectLocation>)> =
+                if action.streams.is_empty() {
+                    let listed_of_the_project: Vec<(String, String, Option<ProjectLocation>)> =
+                        listings
+                            .iter()
+                            .filter_map(|listing| {
+                                let location = listing.stream_location.as_ref()?;
+                                the_same_directory(
+                                    &location.project_directory,
+                                    &action.project_directory,
                                 )
+                                .then(|| {
+                                    (
+                                        listing.stream_id.clone(),
+                                        listing.display_name.clone(),
+                                        Some(location.clone()),
+                                    )
+                                })
                             })
-                    })
-                    .collect();
-                if listed_of_the_project
-                    .iter()
-                    .any(|(stream_id, _, _)| streams_an_earlier_action_works_on.contains(stream_id))
-                {
-                    continue;
-                }
-                listed_of_the_project
-            } else {
-                action
-                    .streams
-                    .iter()
-                    .filter(|stream| stream.state.is_none())
-                    .map(|stream| {
-                        (
-                            stream.stream_id.clone(),
-                            stream.display_name.clone(),
-                            stream.stream_location.clone(),
-                        )
-                    })
-                    .collect()
-            };
+                            .collect();
+                    if listed_of_the_project.iter().any(|(stream_id, _, _)| {
+                        streams_an_earlier_action_works_on.contains(stream_id)
+                    }) {
+                        continue;
+                    }
+                    listed_of_the_project
+                } else {
+                    action
+                        .streams
+                        .iter()
+                        .filter(|stream| stream.state.is_none())
+                        .map(|stream| {
+                            (
+                                stream.stream_id.clone(),
+                                stream.display_name.clone(),
+                                stream.stream_location.clone(),
+                            )
+                        })
+                        .collect()
+                };
             for (stream_id, display_name, stream_location) in streams_it_works_on {
                 if streams_an_earlier_action_works_on.contains(&stream_id) {
                     continue;
@@ -179,7 +180,7 @@ impl Runner {
                         );
                         listing.stream_action_under_way = Some(working_on_it.clone());
                     }
-                    None => listings.push(StreamListing {
+                    None => listings.push(OpenProjectListing {
                         stream_id,
                         display_name,
                         stream_location,
@@ -188,7 +189,7 @@ impl Runner {
                         failed_because: None,
                         condition: the_condition_while_an_action_works_on_it(
                             action.kind,
-                            StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::NotLoaded),
+                            ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::NotLoaded),
                         ),
                         capture_devices_whose_access_was_never_asked_for: Vec::new(),
                         stream_action_under_way: Some(working_on_it.clone()),

@@ -15,7 +15,7 @@ use super::{
     ChannelDataServiceLoanedSample, ChannelDataServicePublisher, DataChannelPayloadDescriptor,
     DataChannelSampleUserHeader, Iceoryx2Service, MessageGroupBoundary,
 };
-use crate::core::context::{StreamClock, stream_time_now_ns_on};
+use crate::core::context::{ProjectClock, stream_time_now_ns_on};
 use crate::core::descriptors::PortStreamFacts;
 use crate::core::error::{Error, Result};
 use crate::core::output_port_stream_facts::StreamFactsOfOutputPorts;
@@ -58,7 +58,7 @@ pub struct OutputWriterInner {
     declared_output_ports: Mutex<HashSet<String>>,
     bag_counts: Arc<BagCountsByOutputPort>,
     stream_facts_of_output_ports: std::sync::OnceLock<Arc<StreamFactsOfOutputPorts>>,
-    stream_clock: std::sync::OnceLock<Arc<StreamClock>>,
+    stream_clock: std::sync::OnceLock<Arc<ProjectClock>>,
     /// Each output port that keeps its last message, by name, with that message once it wrote
     /// one. Held apart from [`Self::channels`], so a port keeps it while no link reaches it.
     /// Locked after [`Self::channels`] wherever both are held.
@@ -171,7 +171,7 @@ impl OutputWriterInner {
         }
     }
 
-    pub(crate) fn reach_the_stream_clock(&self, stream_clock: Arc<StreamClock>) {
+    pub(crate) fn reach_the_stream_clock(&self, stream_clock: Arc<ProjectClock>) {
         let _ = self.stream_clock.set(stream_clock);
     }
 

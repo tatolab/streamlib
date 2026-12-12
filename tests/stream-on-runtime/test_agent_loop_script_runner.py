@@ -199,7 +199,7 @@ class ContractBackedAgentSession:
             return self.checked_against_the_result_schema(
                 operation, self.answered_on_the_project_files(operation, arguments)
             )
-        if operation == "list_streams":
+        if operation == "list_open_projects":
             return self.checked_against_the_result_schema(operation, {"streams": [{
                 "stream": self.stream_id, "display_name": "main",
                 "location": {"project_directory": self.project_directory,
@@ -509,12 +509,12 @@ def test_build_a_graph_calls_each_listed_tool_by_name_after_describing_it() -> N
     assert called[:2] == ["list_operation_groups", "describe_operations"]
     assert session.tool_calls[1][1] == {
         "operations": [
-            "list_streams", "list_node_types", "transact", "describe_node_types",
+            "list_open_projects", "list_node_types", "transact", "describe_node_types",
             "check_link_candidates", "check_link", "graph", "undo",
         ]
     }
     assert called[2:] == [
-        "list_streams", "list_node_types", "transact", "describe_node_types",
+        "list_open_projects", "list_node_types", "transact", "describe_node_types",
         "check_link_candidates", "transact", "check_link", "check_link",
         "transact", "graph", "check_link", "transact", "graph", "undo", "graph",
         "undo", "undo", "undo", "graph",
@@ -527,7 +527,7 @@ def test_an_operation_that_is_not_a_listed_tool_is_called_through_call_operation
         "script": "add_one_node",
         "task": {"statement": "Add a sink.", "givens": {"sink_node_type": "nodes.frame_sink:FrameSink"}},
         "steps": [
-            {"name": "streams", "tool": "list_streams", "arguments": {}},
+            {"name": "streams", "tool": "list_open_projects", "arguments": {}},
             {"name": "added", "tool": "add_node", "arguments": {
                 "stream": {"$read": {"step": "streams", "pointer": "/streams/0/stream"}},
                 "type": {"$given": "sink_node_type"},

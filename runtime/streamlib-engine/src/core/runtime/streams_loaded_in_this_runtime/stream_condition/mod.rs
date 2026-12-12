@@ -7,31 +7,31 @@
 use std::fmt;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    DiagnosticOnTheWire, DiagnosticPlaceOnTheWire, StreamConditionOnTheWire, StreamHealthOnTheWire,
-    StreamLoadOnTheWire,
+    DiagnosticOnTheWire, DiagnosticPlaceOnTheWire, ProjectConditionOnTheWire,
+    ProjectHealthOnTheWire, ProjectLoadOnTheWire,
 };
 
-use super::machine_state_directory::StreamFailureKind;
-use super::project_stream_action_queue::StreamActionKind;
+use super::machine_state_directory::ProjectFailureKind;
+use super::project_stream_action_queue::ProjectLifecycleActionKind;
 use crate::core::Error;
 
 /// Why a stream cannot run: what its failure is, where it applies, in the runtime's words.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StreamFailure {
+pub struct ProjectFailure {
     /// What the failure is.
-    pub kind: StreamFailureKind,
+    pub kind: ProjectFailureKind,
     /// Where it applies.
     pub place: DiagnosticPlaceOnTheWire,
     /// The runtime's words for it.
     pub words: String,
 }
 
-impl StreamFailure {
+impl ProjectFailure {
     /// A failure of `kind` of the stream as a whole, in `words`.
-    pub fn of_the_stream(kind: StreamFailureKind, words: String) -> Self {
+    pub fn of_the_stream(kind: ProjectFailureKind, words: String) -> Self {
         Self {
             kind,
-            place: DiagnosticPlaceOnTheWire::Stream,
+            place: DiagnosticPlaceOnTheWire::Project,
             words,
         }
     }
@@ -46,7 +46,7 @@ impl StreamFailure {
     }
 }
 
-impl fmt::Display for StreamFailure {
+impl fmt::Display for ProjectFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.words)
     }
@@ -56,14 +56,14 @@ impl fmt::Display for StreamFailure {
 #[derive(Debug)]
 pub struct StreamStartRefusal {
     /// What the failure is.
-    pub kind: StreamFailureKind,
+    pub kind: ProjectFailureKind,
     /// The refusal the start was refused with.
     pub refusal: Error,
 }
 
 impl StreamStartRefusal {
     /// A start refused with `refusal`, a failure of `kind`.
-    pub fn as_a(kind: StreamFailureKind) -> impl FnOnce(Error) -> Self {
+    pub fn as_a(kind: ProjectFailureKind) -> impl FnOnce(Error) -> Self {
         move |refusal| Self { kind, refusal }
     }
 }
@@ -93,16 +93,16 @@ impl From<StreamStartRefusal> for Error {
 /// nodes', holds, else healthy. A failure a node already carries as its own diagnostic is
 /// answered by that node's alone.
 pub(crate) fn the_condition_of_a_stream(
-    load: StreamLoadOnTheWire,
+    load: ProjectLoadOnTheWire,
     failure: Option<DiagnosticOnTheWire>,
     diagnostics_while_loaded: Vec<DiagnosticOnTheWire>,
-) -> StreamConditionOnTheWire {
+) -> ProjectConditionOnTheWire {
     let health = if failure.is_some() {
-        StreamHealthOnTheWire::Failed
+        ProjectHealthOnTheWire::Failed
     } else if diagnostics_while_loaded.is_empty() {
-        StreamHealthOnTheWire::Healthy
+        ProjectHealthOnTheWire::Healthy
     } else {
-        StreamHealthOnTheWire::Degraded
+        ProjectHealthOnTheWire::Degraded
     };
     let failure_a_node_carries = |failure: &DiagnosticOnTheWire| {
         diagnostics_while_loaded
@@ -114,7 +114,7 @@ pub(crate) fn the_condition_of_a_stream(
         .into_iter()
         .chain(diagnostics_while_loaded)
         .collect();
-    StreamConditionOnTheWire {
+    ProjectConditionOnTheWire {
         load,
         health,
         diagnostics,
@@ -125,21 +125,25 @@ pub(crate) fn the_condition_of_a_stream(
 /// or unloading, as the action does. An action that loads or unloads it retries or ends what
 /// failed, so it shows healthy.
 pub(crate) fn the_condition_while_an_action_works_on_it(
-    kind: StreamActionKind,
-    listed: StreamConditionOnTheWire,
-) -> StreamConditionOnTheWire {
+    kind: ProjectLifecycleActionKind,
+    listed: ProjectConditionOnTheWire,
+) -> ProjectConditionOnTheWire {
     match kind {
-        StreamActionKind::Open | StreamActionKind::Load | StreamActionKind::ReloadAtStart => {
-            StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loading)
+        ProjectLifecycleActionKind::Open
+        | ProjectLifecycleActionKind::Load
+        | ProjectLifecycleActionKind::ReloadAtStart => {
+            ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::Loading)
         }
-        StreamActionKind::Close | StreamActionKind::Remove | StreamActionKind::Delete => {
-            StreamConditionOnTheWire::healthy(if listed.load == StreamLoadOnTheWire::Loaded {
-                StreamLoadOnTheWire::Unloading
+        ProjectLifecycleActionKind::Close
+        | ProjectLifecycleActionKind::Remove
+        | ProjectLifecycleActionKind::Delete => {
+            ProjectConditionOnTheWire::healthy(if listed.load == ProjectLoadOnTheWire::Loaded {
+                ProjectLoadOnTheWire::Unloading
             } else {
                 listed.load
             })
         }
-        StreamActionKind::MakeTheVenvCurrent => listed,
+        ProjectLifecycleActionKind::MakeTheVenvCurrent => listed,
     }
 }
 

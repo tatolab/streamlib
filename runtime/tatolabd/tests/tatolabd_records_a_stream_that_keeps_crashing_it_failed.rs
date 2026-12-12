@@ -66,18 +66,18 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
     the_stream_action_once_ended(&machine_root.local_api_socket_path(), &reloads_queued[0]);
     let listed = call_a_tool_over_the_local_api(
         &machine_root.local_api_socket_path(),
-        "list_streams",
+        "list_open_projects",
         serde_json::json!({}),
     )
     .json();
     let after_two_crashes_and_the_start_that_failed_it = the_crashers_record();
     assert_eq!(
-        listed["streams"][0]["stream"],
+        listed["projects"][0]["project_id"],
         crasher_stream_id.as_str(),
         "{listed}"
     );
-    assert_eq!(listed["streams"][0]["state"], "failed", "{listed}");
-    let failed_because = listed["streams"][0]["failed_because"]
+    assert_eq!(listed["projects"][0]["state"], "failed", "{listed}");
+    let failed_because = listed["projects"][0]["failed_because"]
         .as_str()
         .unwrap_or_default()
         .to_owned();
@@ -119,7 +119,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
     assert_eq!(
         (
             &retry_once_ended["state"],
-            &retry_once_ended["streams"][0]["state"]
+            &retry_once_ended["projects"][0]["state"]
         ),
         (&"done".into(), &"failed".into()),
         "{retry_once_ended}"
@@ -178,7 +178,7 @@ fn a_recorded_stream_whose_venv_was_deleted_comes_back_failed_naming_the_venv() 
         the_stream_action_once_ended(&machine_root.local_api_socket_path(), &reloads_queued[0]);
     let listed = call_a_tool_over_the_local_api(
         &machine_root.local_api_socket_path(),
-        "list_streams",
+        "list_open_projects",
         serde_json::json!({}),
     )
     .json();
@@ -187,13 +187,13 @@ fn a_recorded_stream_whose_venv_was_deleted_comes_back_failed_naming_the_venv() 
     assert_eq!(
         (
             &reload_once_ended["state"],
-            &reload_once_ended["streams"][0]["state"]
+            &reload_once_ended["projects"][0]["state"]
         ),
         (&"done".into(), &"failed".into()),
         "{reload_once_ended}"
     );
-    assert_eq!(listed["streams"][0]["state"], "failed", "{listed}");
-    let failed_because = listed["streams"][0]["failed_because"]
+    assert_eq!(listed["projects"][0]["state"], "failed", "{listed}");
+    let failed_because = listed["projects"][0]["failed_because"]
         .as_str()
         .unwrap_or_default();
     assert!(

@@ -5,7 +5,7 @@
 //! `clock` run as a user runs them, against a stub local API at an isolated machine's fixed
 //! socket: the tool each calls, the arguments it sends, the one line or table it prints, and how
 //! a refusal reads. A verb naming one
-//! stream resolves its argument through `list_streams` — by id, by a display name one stream
+//! stream resolves its argument through `list_open_projects` — by id, by a display name one stream
 //! holds, or by the working directory — and the tool sees the id alone.
 
 #![cfg(any(target_os = "linux", feature = "machine-directories-under-a-test-root"))]
@@ -24,15 +24,15 @@ use common::stub_local_api_server::{
 };
 use common::tatolab_binary_run::{standard_error_text, standard_output_text};
 
-/// One stream as `list_streams` lists it, loaded from `project_directory`.
+/// One stream as `list_open_projects` lists it, loaded from `project_directory`.
 fn listed_stream(
     stream_id: &str,
     display_name: &str,
     project_directory: &Path,
 ) -> serde_json::Value {
     json!({
-        "stream": stream_id, "display_name": display_name, "state": "running",
-        "location": {"project_directory": project_directory, "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
+        "project_id": stream_id, "display_name": display_name, "state": "running",
+        "location": {"project_directory": project_directory, "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
         "node_count": 3, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
             "condition": {"load": "loaded", "health": "healthy", "diagnostics": []},
     })
@@ -49,9 +49,9 @@ fn a_runtime_listing_and_answering(
         isolated_machine_directories.serve_stub_local_api(StubLocalApiScript {
             tool_answers_by_name: HashMap::from([
                 (
-                    "list_streams".to_owned(),
+                    "list_open_projects".to_owned(),
                     vec![StubToolAnswer::tool_result(
-                        &json!({ "streams": listed_streams }).to_string(),
+                        &json!({ "projects": listed_streams }).to_string(),
                     )],
                 ),
                 (tool_name.to_owned(), vec![tool_answer]),
@@ -288,7 +288,7 @@ fn cancel_prints_a_queued_actions_cancel_and_a_running_ones_canceling() {
         ),
     ] {
         let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
-            "cancel_stream_action",
+            "cancel_project_action",
             StubToolAnswer::tool_result(cancel_answer),
         );
 
@@ -296,7 +296,7 @@ fn cancel_prints_a_queued_actions_cancel_and_a_running_ones_canceling() {
 
         assert_eq!(printed, printed_line);
         assert_eq!(
-            stub_local_api_server.recorded_arguments_of("cancel_stream_action"),
+            stub_local_api_server.recorded_arguments_of("cancel_project_action"),
             [json!({"action": "R-3"})]
         );
     }
@@ -305,7 +305,7 @@ fn cancel_prints_a_queued_actions_cancel_and_a_running_ones_canceling() {
 #[test]
 fn a_refused_cancel_prints_the_runtimes_refusal_and_exits_one() {
     let (isolated_machine_directories, _stub_local_api_server) = a_runtime_answering(
-        "cancel_stream_action",
+        "cancel_project_action",
         StubToolAnswer::tool_failure(
             "the stream action `R-1` is a running stop, which has begun unloading its streams \
              and cannot be cut short; it ends done",
@@ -317,7 +317,7 @@ fn a_refused_cancel_prints_the_runtimes_refusal_and_exits_one() {
     assert_eq!(refused.status.code(), Some(1));
     assert_eq!(
         standard_error_text(&refused),
-        "error: cancel_stream_action failed: the stream action `R-1` is a running stop, which \
+        "error: cancel_project_action failed: the stream action `R-1` is a running stop, which \
          has begun unloading its streams and cannot be cut short; it ends done\n"
     );
 }
@@ -399,15 +399,15 @@ fn rm_of_a_deleted_project_names_it_as_given() {
 #[test]
 fn streams_prints_the_table_of_what_the_runtime_holds() {
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
-        "list_streams",
+        "list_open_projects",
         StubToolAnswer::tool_result(
-            &json!({"streams": [
-                {"stream": "cam-main-0a1b2c", "display_name": "main", "state": "running",
-                 "location": {"project_directory": "/srv/cam", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
+            &json!({"projects": [
+                {"project_id": "cam-main-0a1b2c", "display_name": "main", "state": "running",
+                 "location": {"project_directory": "/srv/cam", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
                  "node_count": 3, "capture_devices_whose_access_was_never_asked_for": [],
                  "condition": {"load": "loaded", "health": "healthy", "diagnostics": []}},
-                {"stream": "mic-listen-9f8e7d", "display_name": "Desk mic", "state": "closed",
-                 "location": {"project_directory": "/srv/mic", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f"},
+                {"project_id": "mic-listen-9f8e7d", "display_name": "Desk mic", "state": "closed",
+                 "location": {"project_directory": "/srv/mic", "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
                  "node_count": null, "capture_devices_whose_access_was_never_asked_for": [],
                  "condition": {"load": "not_loaded", "health": "healthy", "diagnostics": []}},
             ]})
@@ -415,16 +415,16 @@ fn streams_prints_the_table_of_what_the_runtime_holds() {
         ),
     );
 
-    let printed = printed_by_a_successful(&isolated_machine_directories, &["streams"]);
+    let printed = printed_by_a_successful(&isolated_machine_directories, &["projects"]);
 
     assert_eq!(
         printed,
-        "ID                 NAME      STATE    NODES  PROJECT   ASSET\n\
-         cam-main-0a1b2c    main      running  3      /srv/cam  e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21\n\
-         mic-listen-9f8e7d  Desk mic  closed   -      /srv/mic  0f6d2c1e-7a3b-4c5d-9e8f-1a2b3c4d5e6f\n"
+        "ID                 NAME      STATE    NODES  PROJECT\n\
+         cam-main-0a1b2c    main      running  3      /srv/cam\n\
+         mic-listen-9f8e7d  Desk mic  closed   -      /srv/mic\n"
     );
     assert_eq!(
-        stub_local_api_server.recorded_arguments_of("list_streams"),
+        stub_local_api_server.recorded_arguments_of("list_open_projects"),
         [json!({})]
     );
 }
@@ -432,12 +432,12 @@ fn streams_prints_the_table_of_what_the_runtime_holds() {
 #[test]
 fn streams_says_so_when_the_runtime_holds_none() {
     let (isolated_machine_directories, _stub_local_api_server) = a_runtime_answering(
-        "list_streams",
-        StubToolAnswer::tool_result(r#"{"streams":[]}"#),
+        "list_open_projects",
+        StubToolAnswer::tool_result(r#"{"projects":[]}"#),
     );
 
     assert_eq!(
-        printed_by_a_successful(&isolated_machine_directories, &["streams"]),
+        printed_by_a_successful(&isolated_machine_directories, &["projects"]),
         "No streams in this runtime.\n"
     );
 }
@@ -445,8 +445,8 @@ fn streams_says_so_when_the_runtime_holds_none() {
 #[test]
 fn clock_sends_the_scale_and_says_the_stream_runs_at_it() {
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
-        "set_stream_clock_scale",
-        StubToolAnswer::tool_result(&json!({ "stream": "cam", "scale": 0.25 }).to_string()),
+        "set_project_clock_scale",
+        StubToolAnswer::tool_result(&json!({ "project_id": "cam", "scale": 0.25 }).to_string()),
     );
 
     let printed = printed_by_a_successful(
@@ -456,16 +456,16 @@ fn clock_sends_the_scale_and_says_the_stream_runs_at_it() {
 
     assert_eq!(printed, "cam runs its clock at 0.25× from now on.\n");
     assert_eq!(
-        stub_local_api_server.recorded_arguments_of("set_stream_clock_scale"),
-        [json!({"stream": "cam", "scale": 0.25})]
+        stub_local_api_server.recorded_arguments_of("set_project_clock_scale"),
+        [json!({"project_id": "cam", "scale": 0.25})]
     );
 }
 
 #[test]
 fn a_scale_that_is_not_finite_is_refused_before_any_call() {
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
-        "set_stream_clock_scale",
-        StubToolAnswer::tool_result(&json!({ "stream": "cam", "scale": 0.25 }).to_string()),
+        "set_project_clock_scale",
+        StubToolAnswer::tool_result(&json!({ "project_id": "cam", "scale": 0.25 }).to_string()),
     );
 
     for not_finite_scale in ["inf", "NaN"] {
@@ -481,7 +481,7 @@ fn a_scale_that_is_not_finite_is_refused_before_any_call() {
     }
     assert!(
         stub_local_api_server
-            .recorded_arguments_of("set_stream_clock_scale")
+            .recorded_arguments_of("set_project_clock_scale")
             .is_empty()
     );
 }
@@ -490,7 +490,7 @@ fn a_scale_that_is_not_finite_is_refused_before_any_call() {
 fn a_scale_the_runtime_refused_exits_one_in_its_own_words() {
     let refusal = "the stream `cam` runs on a real clock; only a scaled clock's scale changes";
     let (isolated_machine_directories, _stub_local_api_server) = a_runtime_answering(
-        "set_stream_clock_scale",
+        "set_project_clock_scale",
         StubToolAnswer::tool_failure(refusal),
     );
 
@@ -499,7 +499,7 @@ fn a_scale_the_runtime_refused_exits_one_in_its_own_words() {
     assert_eq!(refused.status.code(), Some(1));
     assert_eq!(
         standard_error_text(&refused),
-        format!("error: set_stream_clock_scale failed: {refusal}\n")
+        format!("error: set_project_clock_scale failed: {refusal}\n")
     );
     assert_eq!(standard_output_text(&refused), "");
 }
@@ -507,8 +507,8 @@ fn a_scale_the_runtime_refused_exits_one_in_its_own_words() {
 #[test]
 fn a_stream_the_runtime_does_not_hold_is_refused_listing_the_streams_before_any_action() {
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
-        "set_stream_clock_scale",
-        StubToolAnswer::tool_result(&json!({ "stream": "cam", "scale": 0.5 }).to_string()),
+        "set_project_clock_scale",
+        StubToolAnswer::tool_result(&json!({ "project_id": "cam", "scale": 0.5 }).to_string()),
     );
 
     let refused = isolated_machine_directories.run_tatolab(&["clock", "nope", "--scale", "0.5"]);
@@ -520,7 +520,7 @@ fn a_stream_the_runtime_does_not_hold_is_refused_listing_the_streams_before_any_
          \"Camera\"\n"
     );
     assert_eq!(
-        stub_local_api_server.recorded_arguments_of("set_stream_clock_scale"),
+        stub_local_api_server.recorded_arguments_of("set_project_clock_scale"),
         Vec::<serde_json::Value>::new()
     );
 }
@@ -535,9 +535,9 @@ fn an_empty_stream_argument_is_refused_and_never_falls_back_to_the_working_direc
             "main",
             &canonical_project_directory,
         )],
-        "set_stream_clock_scale",
+        "set_project_clock_scale",
         StubToolAnswer::tool_result(
-            &json!({ "stream": "hello-main-3f2a9c", "scale": 0.5 }).to_string(),
+            &json!({ "project_id": "hello-main-3f2a9c", "scale": 0.5 }).to_string(),
         ),
     );
 
@@ -554,7 +554,7 @@ fn an_empty_stream_argument_is_refused_and_never_falls_back_to_the_working_direc
         standard_error_text(&refused)
     );
     assert_eq!(
-        stub_local_api_server.recorded_arguments_of("set_stream_clock_scale"),
+        stub_local_api_server.recorded_arguments_of("set_project_clock_scale"),
         Vec::<serde_json::Value>::new()
     );
 }
@@ -566,9 +566,9 @@ fn a_display_name_one_stream_holds_reaches_the_tool_as_that_streams_id() {
             listed_stream("hello-main-3f2a9c", "Hello camera", Path::new("/srv/hello")),
             listed_stream("desk-main-0a1b2c", "Desk", Path::new("/srv/desk")),
         ],
-        "set_stream_clock_scale",
+        "set_project_clock_scale",
         StubToolAnswer::tool_result(
-            &json!({ "stream": "hello-main-3f2a9c", "scale": 0.5 }).to_string(),
+            &json!({ "project_id": "hello-main-3f2a9c", "scale": 0.5 }).to_string(),
         ),
     );
 
@@ -578,8 +578,8 @@ fn a_display_name_one_stream_holds_reaches_the_tool_as_that_streams_id() {
     );
 
     assert_eq!(
-        stub_local_api_server.recorded_arguments_of("set_stream_clock_scale"),
-        [json!({"stream": "hello-main-3f2a9c", "scale": 0.5})]
+        stub_local_api_server.recorded_arguments_of("set_project_clock_scale"),
+        [json!({"project_id": "hello-main-3f2a9c", "scale": 0.5})]
     );
 }
 
@@ -594,9 +594,9 @@ fn a_stream_verb_acts_on_the_stream_loaded_from_the_working_directory_when_none_
             listed_stream("hello-main-3f2a9c", "main", &canonical_project_directory),
             listed_stream("desk-main-0a1b2c", "main", Path::new("/srv/desk")),
         ],
-        "set_stream_clock_scale",
+        "set_project_clock_scale",
         StubToolAnswer::tool_result(
-            &json!({"stream": "hello-main-3f2a9c", "scale": 0.5}).to_string(),
+            &json!({"project_id": "hello-main-3f2a9c", "scale": 0.5}).to_string(),
         ),
     );
 
@@ -613,8 +613,8 @@ fn a_stream_verb_acts_on_the_stream_loaded_from_the_working_directory_when_none_
         standard_error_text(&finished)
     );
     assert_eq!(
-        stub_local_api_server.recorded_arguments_of("set_stream_clock_scale"),
-        [json!({"stream": "hello-main-3f2a9c", "scale": 0.5})]
+        stub_local_api_server.recorded_arguments_of("set_project_clock_scale"),
+        [json!({"project_id": "hello-main-3f2a9c", "scale": 0.5})]
     );
 }
 
@@ -627,9 +627,9 @@ fn a_directory_several_streams_were_loaded_from_is_refused_listing_them_and_noth
             listed_stream("rig-front-0a1b2c", "front", &canonical_project_directory),
             listed_stream("rig-back-9f8e7d", "back", &canonical_project_directory),
         ],
-        "set_stream_clock_scale",
+        "set_project_clock_scale",
         StubToolAnswer::tool_result(
-            &json!({ "stream": "rig-front-0a1b2c", "scale": 0.5 }).to_string(),
+            &json!({ "project_id": "rig-front-0a1b2c", "scale": 0.5 }).to_string(),
         ),
     );
 
@@ -649,7 +649,7 @@ fn a_directory_several_streams_were_loaded_from_is_refused_listing_them_and_noth
         )
     );
     assert_eq!(
-        stub_local_api_server.recorded_arguments_of("set_stream_clock_scale"),
+        stub_local_api_server.recorded_arguments_of("set_project_clock_scale"),
         Vec::<serde_json::Value>::new()
     );
 }
@@ -661,7 +661,7 @@ fn a_display_name_several_streams_hold_is_refused_listing_their_ids() {
             listed_stream("hello-main-3f2a9c", "main", Path::new("/srv/hello")),
             listed_stream("desk-main-0a1b2c", "main", Path::new("/srv/desk")),
         ],
-        "set_stream_clock_scale",
+        "set_project_clock_scale",
         StubToolAnswer::tool_result("{}"),
     );
 
@@ -674,7 +674,7 @@ fn a_display_name_several_streams_hold_is_refused_listing_their_ids() {
          \"main\"\n  desk-main-0a1b2c  \"main\"\n"
     );
     assert_eq!(
-        stub_local_api_server.recorded_arguments_of("set_stream_clock_scale"),
+        stub_local_api_server.recorded_arguments_of("set_project_clock_scale"),
         Vec::<serde_json::Value>::new()
     );
 }

@@ -296,8 +296,8 @@ fn a_write_naming_no_stamp_is_stamped_with_its_streams_time() {
         crate::iceoryx2::TRUSTED_CHANNEL_CHUNK_CEILING_BYTES,
     ));
     let one_second_ago_ns = MediaClock::now().as_nanos() as i64 - 1_000_000_000;
-    let half_speed_since_a_second_ago = Arc::new(StreamClock::starting_at(
-        crate::core::context::StreamClockSpec::Scaled {
+    let half_speed_since_a_second_ago = Arc::new(ProjectClock::starting_at(
+        crate::core::context::ProjectClockSpec::Scaled {
             scale: 0.5,
             step_ns: 1_000,
         },

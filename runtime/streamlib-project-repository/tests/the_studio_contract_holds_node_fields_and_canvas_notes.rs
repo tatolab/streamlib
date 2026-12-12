@@ -3,10 +3,10 @@
 
 use serde_json::{Map, Value, json};
 use streamlib_project_repository::{
-    ProjectOperation, ProjectRepository, ProjectRepositoryRefusal, ProjectTransactionAuthor,
-    ProjectTransactionAuthorKind, ProjectTransactionLineage, STUDIO_CONTRACT_VERSION,
-    StreamGraphDocument, StreamGraphDocumentNote, StreamGraphNodeStudioFields,
-    StreamGraphNoteFields, StreamGraphOperation, StreamGraphOperationOnAStream,
+    GraphOperationOnAComp, ProjectOperation, ProjectRepository, ProjectRepositoryRefusal,
+    ProjectTransactionAuthor, ProjectTransactionAuthorKind, ProjectTransactionLineage,
+    STUDIO_CONTRACT_VERSION, StreamGraphDocument, StreamGraphDocumentNote,
+    StreamGraphNodeStudioFields, StreamGraphNoteFields, StreamGraphOperation,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
@@ -214,12 +214,10 @@ impl ProjectHoldingOneStream {
                 author,
                 None,
                 Vec::new(),
-                vec![ProjectOperation::StreamGraph(
-                    StreamGraphOperationOnAStream {
-                        stream: self.stream,
-                        graph_operation,
-                    },
-                )],
+                vec![ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                    comp: self.stream,
+                    graph_operation,
+                })],
                 ProjectTransactionLineage::NewEdit,
             )
             .map(|_| ())

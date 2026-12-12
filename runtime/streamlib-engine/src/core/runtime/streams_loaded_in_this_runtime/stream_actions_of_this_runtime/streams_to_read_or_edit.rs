@@ -149,7 +149,7 @@ impl Runner {
         stream_id: &str,
     ) -> Result<StreamHeldFromItsDocumentAlone> {
         let listing = self
-            .list_streams()
+            .list_open_projects()
             .into_iter()
             .find(|listing| listing.stream_id == stream_id)
             .ok_or_else(|| self.a_stream_this_runtime_does_not_hold(stream_id))?;
@@ -189,14 +189,14 @@ impl Runner {
 /// Why a stream the runtime lists in `state`, and has not loaded, reads none of its node code
 /// as it is held from its document; `failed_because` is why it failed, when it did.
 fn why_a_stream_not_loaded_reads_none_of_its_node_code(
-    state: StreamListingState,
+    state: OpenProjectListingState,
     failed_because: Option<&str>,
 ) -> String {
     match (state, failed_because) {
-        (StreamListingState::Preparing, _) => {
+        (OpenProjectListingState::Preparing, _) => {
             "its project is being prepared, so none of its node code is read yet".to_owned()
         }
-        (StreamListingState::Closed, _) => {
+        (OpenProjectListingState::Closed, _) => {
             "its project is closed, so none of its node code is read".to_owned()
         }
         (_, Some(failed_because)) => {

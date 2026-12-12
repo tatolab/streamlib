@@ -35,12 +35,12 @@ impl ProjectRepository {
                 | ProjectAssetOperation::ReplaceAssetContent { asset, .. },
             )) => self.asset(*asset),
             Some(ProjectOperation::StreamDocument(
-                ProjectStreamDocumentOperation::CreateStreamDocument { stream, .. }
-                | ProjectStreamDocumentOperation::SetStreamDisplayName { stream, .. },
+                ProjectCompDocumentOperation::CreateCompDocument { comp: stream, .. }
+                | ProjectCompDocumentOperation::SetCompDisplayName { comp: stream, .. },
             )) => self.asset(*stream),
             Some(ProjectOperation::StreamDocument(
-                ProjectStreamDocumentOperation::DeleteStreamDocument {
-                    stream,
+                ProjectCompDocumentOperation::DeleteCompDocument {
+                    comp: stream,
                     path,
                     document,
                 },
@@ -248,7 +248,7 @@ impl ProjectRepository {
                     apply_operation_to_assets(&mut staged_assets, asset_operation);
                 }
                 ProjectOperation::StreamDocument(
-                    ProjectStreamDocumentOperation::DeleteStreamDocument { stream, .. },
+                    ProjectCompDocumentOperation::DeleteCompDocument { comp: stream, .. },
                 ) => {
                     staged_assets.remove(stream);
                 }
@@ -451,8 +451,8 @@ impl ProjectRepository {
                     }
                     apply_operation_to_assets(&mut staged_assets, asset_operation);
                 }
-                ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-                    stream,
+                ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                    comp: stream,
                     graph_operation,
                 }) => {
                     let staged_document = match staged_documents.entry(*stream) {

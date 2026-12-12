@@ -47,7 +47,7 @@ fn a_placed_level(links: serde_json::Value) -> StreamGraphDocument {
             node(CELSIUS_SOURCE_NODE, "celsius-source", CELSIUS_SOURCE),
             node(FAHRENHEIT_SINK_NODE, "fahrenheit-sink", FAHRENHEIT_SINK),
             { "id": FRAGMENT_NODE, "name": "inner", "type": STREAM_FRAGMENT_NODE_TYPE,
-              "input_values": { "stream": { "asset": Uuid::nil() } } },
+              "input_values": { "comp": { "asset": Uuid::nil() } } },
         ],
         "links": links,
     }))

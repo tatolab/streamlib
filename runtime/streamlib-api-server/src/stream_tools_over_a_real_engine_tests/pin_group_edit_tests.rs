@@ -74,7 +74,7 @@ fn a_project_whose_mixer_has_three_linked_slots() -> ProjectWithGraphDocuments {
         }));
     }
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main", "nodes": nodes, "links": links,
+        "comp": "main", "nodes": nodes, "links": links,
     }))
 }
 
@@ -108,7 +108,7 @@ async fn a_disconnect_of_a_middle_element_leaves_it_in_place_unwired() {
         .the_answer_or_the_refusal_of(
             "disconnect",
             json!({
-                "stream": stream,
+                "comp": stream,
                 "source": { "node": SOURCE_UUIDS[1], "port": "value" },
                 "target": { "node": MIXER_UUID, "port": "layers.1.layer" },
                 "author": an_agent_named("alice"),
@@ -163,7 +163,7 @@ async fn a_remove_of_a_middle_element_moves_the_later_link_down_and_one_undo_put
                 "author": an_agent_named("alice"),
                 "operations": [{
                     "operation": "edit_pin_group",
-                    "stream": stream,
+                    "comp": stream,
                     "node": MIXER_UUID,
                     "group": "layers",
                     "edit": { "kind": "remove", "element": 1 },

@@ -10,15 +10,15 @@ from dataclasses import dataclass
 from typing import Any, Union
 
 __all__ = [
-    "DEFAULT_SCALED_STREAM_CLOCK_STEP_NS",
+    "DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS",
     "RealTimeStreamClock",
     "ScaledStreamClock",
     "SteppedStreamClock",
-    "StreamClock",
+    "ProjectClock",
 ]
 
 
-DEFAULT_SCALED_STREAM_CLOCK_STEP_NS = 16_666_667
+DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS = 16_666_667
 """Stream nanoseconds per step a scaled clock takes when none is given: one 60 Hz frame."""
 
 
@@ -60,7 +60,7 @@ class ScaledStreamClock:
     """
 
     scale: float
-    step_ns: int = DEFAULT_SCALED_STREAM_CLOCK_STEP_NS
+    step_ns: int = DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS
 
     def __post_init__(self) -> None:
         _refuse_unless_a_positive_finite_number(self.scale, "a scaled clock's scale")
@@ -102,5 +102,5 @@ class SteppedStreamClock:
         }
 
 
-StreamClock = Union[RealTimeStreamClock, ScaledStreamClock, SteppedStreamClock]
+ProjectClock = Union[RealTimeStreamClock, ScaledStreamClock, SteppedStreamClock]
 """Any clock `stream_builder.run_on_clock` takes."""

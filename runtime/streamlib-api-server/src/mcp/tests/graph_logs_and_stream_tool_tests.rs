@@ -13,7 +13,7 @@ async fn tools_call_graph_naming_a_stream_returns_that_streams_graph() {
     let body = tool_call_result(
         Arc::new(ControlPlaneMcpDispatchStubRuntime::new()),
         "graph",
-        json!({ "stream": STUB_STREAM_ID }),
+        json!({ "comp": STUB_STREAM_ID }),
     )
     .await;
     let graph = first_text_block_json(&body);
@@ -33,13 +33,13 @@ async fn tools_call_graph_without_a_stream_renders_every_loaded_stream_under_the
         first_text_block_json(&body),
         json!({
             "machine": STUB_MACHINE_NAME,
-            "streams": [as_a_graph_call_answers_it(two_linked_nodes_graph())],
+            "projects": [as_a_graph_call_answers_it(two_linked_nodes_graph())],
         })
     );
     let machine_wide: streamlib::sdk::json_schema::MachineWideGraphResponse =
         serde_json::from_value(first_text_block_json(&body))
             .expect("the machine-wide graph parses as the schema the generator writes");
-    assert_eq!(machine_wide.streams.len(), 1);
+    assert_eq!(machine_wide.projects.len(), 1);
 }
 
 #[tokio::test]
@@ -47,7 +47,7 @@ async fn tools_call_graph_naming_a_stream_not_loaded_is_refused_naming_the_loade
     let body = tool_call_result(
         Arc::new(ControlPlaneMcpDispatchStubRuntime::new()),
         "graph",
-        json!({ "stream": "elsewhere" }),
+        json!({ "comp": "elsewhere" }),
     )
     .await;
     assert_eq!(body["isError"], true, "{body}");
@@ -68,7 +68,7 @@ async fn tools_call_logs_answers_a_project_that_wrote_no_record_with_none() {
         "logs",
         json!({
             "project_directory": project_directory.path(),
-            "stream": STUB_STREAM_ID,
+            "project_id": STUB_STREAM_ID,
             "count": 16,
         }),
     )
@@ -89,7 +89,7 @@ async fn tools_call_logs_answers_a_project_that_wrote_no_record_with_none() {
 async fn tools_call_logs_refuses_a_call_naming_no_project_a_relative_one_or_a_malformed_cursor() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     for (arguments, what_the_refusal_must_name) in [
-        (json!({ "stream": STUB_STREAM_ID }), "project_directory"),
+        (json!({ "comp": STUB_STREAM_ID }), "project_directory"),
         (json!({ "project_directory": "relative" }), "relative"),
         (
             json!({ "project_directory": project_directory.path(), "since": 3 }),
@@ -168,8 +168,8 @@ async fn every_stream_tool_refuses_malformed_arguments_before_any_stream_action(
         ("close_project", json!({}), "project_directory"),
         (
             "close_project",
-            json!({ "project_directory": absolute_project_directory, "stream": STUB_STREAM_ID }),
-            "stream",
+            json!({ "project_directory": absolute_project_directory, "comp": STUB_STREAM_ID }),
+            "comp",
         ),
         (
             "close_project",
@@ -188,24 +188,24 @@ async fn every_stream_tool_refuses_malformed_arguments_before_any_stream_action(
             "force",
         ),
         (
-            "create_stream",
+            "create_comp",
             json!({ "project_directory": absolute_project_directory, "path": "streams/a.graph.json" }),
             "display_name",
         ),
         (
-            "set_stream_display_name",
+            "set_comp_display_name",
             json!({ "project_directory": absolute_project_directory, "display_name": "Desk" }),
-            "stream_asset",
+            "comp",
         ),
         (
-            "delete_stream",
-            json!({ "project_directory": absolute_project_directory, "stream_asset": STUB_STREAM_ASSET, "stream": STUB_STREAM_ID }),
-            "stream",
+            "delete_comp",
+            json!({ "project_directory": absolute_project_directory, "comp": STUB_STREAM_ASSET, "project_id": STUB_STREAM_ID }),
+            "project_id",
         ),
         (
-            "list_streams",
-            json!({ "stream": STUB_STREAM_ID }),
-            "stream",
+            "list_open_projects",
+            json!({ "comp": STUB_STREAM_ID }),
+            "comp",
         ),
     ] {
         let body = tool_call_result(
@@ -276,7 +276,7 @@ async fn list_streams_answers_each_streams_id_display_name_location_state_node_c
     for arguments in [json!({}), json!(null)] {
         let (_served, client) =
             connected_mcp_client(Arc::new(ControlPlaneMcpDispatchStubRuntime::new())).await;
-        let mut request = CallToolRequestParams::new("list_streams");
+        let mut request = CallToolRequestParams::new("list_open_projects");
         if let Some(arguments) = arguments.as_object() {
             request = request.with_arguments(arguments.clone());
         }
@@ -285,13 +285,12 @@ async fn list_streams_answers_each_streams_id_display_name_location_state_node_c
         assert_eq!(
             first_text_block_json(&body),
             json!({
-                "streams": [{
-                    "stream": STUB_STREAM_ID,
+                "projects": [{
+                    "project_id": STUB_STREAM_ID,
                     "display_name": STUB_STREAM_ID,
                     "location": {
                         "project_directory": crate::control_plane_stub_support::STUB_PROJECT_DIRECTORY,
                         "project": crate::control_plane_stub_support::STUB_PROJECT,
-                        "stream_asset": STUB_STREAM_ASSET,
                     },
                     "state": "running",
                     "condition": the_stub_streams_condition(),
@@ -330,7 +329,7 @@ async fn tools_call_graph_carries_the_reason_a_helper_refused_a_link_for() {
     let body = tool_call_result(
         Arc::new(runtime),
         "graph",
-        json!({ "stream": STUB_STREAM_ID }),
+        json!({ "comp": STUB_STREAM_ID }),
     )
     .await;
     let text = body["content"][0]["text"].as_str().unwrap();
@@ -347,11 +346,11 @@ async fn tools_call_graph_carries_the_reason_a_helper_refused_a_link_for() {
 #[test]
 fn each_listing_state_reaches_the_wire_under_its_own_name() {
     for (engine_state, wire_spelling) in [
-        (StreamListingState::Running, "running"),
-        (StreamListingState::Failed, "failed"),
-        (StreamListingState::Preparing, "preparing"),
-        (StreamListingState::Closing, "closing"),
-        (StreamListingState::Closed, "closed"),
+        (OpenProjectListingState::Running, "running"),
+        (OpenProjectListingState::Failed, "failed"),
+        (OpenProjectListingState::Preparing, "preparing"),
+        (OpenProjectListingState::Closing, "closing"),
+        (OpenProjectListingState::Closed, "closed"),
     ] {
         assert_eq!(
             serde_json::to_value(listed_stream_state_on_the_wire(engine_state)).unwrap(),

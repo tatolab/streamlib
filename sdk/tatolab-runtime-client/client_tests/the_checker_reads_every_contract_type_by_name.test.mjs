@@ -15,7 +15,7 @@ import {
 const STREAM = "6f1c2a4e-0b7d-4c3e-9a51-2d8e7f60b913";
 
 test("a key the contract does not name is an issue in what is sent and ignored in what is read", () => {
-  const request = { stream: STREAM, type: "nodes.grayscale_effect:GrayscaleEffect", color: "red" };
+  const request = { comp: STREAM, type: "nodes.grayscale_effect:GrayscaleEffect", color: "red" };
   assert.deepEqual(
     controlContractIssues("AddNodeRequest", request, "sent").map((issue) => [issue.code, issue.path]),
     [["unknown_key", ["color"]]],
@@ -47,7 +47,7 @@ test("a required field that is absent, a wrong type and a malformed UUID each na
     [["invalid_type", ["version"]], ["missing", ["up_for_ms"]]],
   );
   assert.deepEqual(
-    controlContractIssues("AddNodeRequest", { stream: "main-0a1b2c", level: ["not-a-uuid"], type: "t" }, "sent").map((issue) => [issue.code, issue.path]),
+    controlContractIssues("AddNodeRequest", { comp: "main-0a1b2c", level: ["not-a-uuid"], type: "t" }, "sent").map((issue) => [issue.code, issue.path]),
     [["invalid_format", ["level", 0]]],
   );
 });
@@ -95,7 +95,7 @@ test("the schema data holds every component ControlContractComponents names, and
 
 const VALID_VALUES_BY_COMPONENT = {
   PinType: { type: "boolean" },
-  AddNodeRequest: { stream: STREAM, type: "nodes.grayscale_effect:GrayscaleEffect" },
+  AddNodeRequest: { comp: STREAM, type: "nodes.grayscale_effect:GrayscaleEffect" },
   DescribeRuntimeToolResult: { version: "0.68.82", build_id: "stand-in", up_for_ms: 3, machine: "rig" },
   ControlOperationRefusalOnTheWire: { action: "open_project", runtime_words: "refused", refusal_code: "refused" },
   ProjectChangeFeedEntryOnTheWire: {
@@ -153,10 +153,10 @@ test("every component the schema data holds is read by its name, and a name it d
 });
 
 test("a number with an exclusive minimum refuses that minimum and takes anything above it", () => {
-  assert.deepEqual(controlContractIssues("StreamClockSpec", { mode: "scaled", scale: 0.5 }, "read"), []);
+  assert.deepEqual(controlContractIssues("ProjectClockSpec", { mode: "scaled", scale: 0.5 }, "read"), []);
   assert.deepEqual(
-    controlContractIssues("StreamClockSpec", { mode: "stepped", step_ns: 1000, pace: 0 }, "read").map((issue) => issue.code),
+    controlContractIssues("ProjectClockSpec", { mode: "stepped", step_ns: 1000, pace: 0 }, "read").map((issue) => issue.code),
     ["too_small"],
   );
-  assert.deepEqual(controlContractIssues("StreamClockSpec", { mode: "stepped", step_ns: 1000, pace: null }, "read"), []);
+  assert.deepEqual(controlContractIssues("ProjectClockSpec", { mode: "stepped", step_ns: 1000, pace: null }, "read"), []);
 });

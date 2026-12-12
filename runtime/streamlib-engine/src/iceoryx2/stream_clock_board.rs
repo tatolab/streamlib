@@ -302,7 +302,7 @@ impl StreamClockBoardPublishListener {
 #[cfg(test)]
 mod tests {
     use crate::core::context::{
-        DEFAULT_SCALED_STREAM_CLOCK_STEP_NS, StreamClock, StreamClockSpec,
+        DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectClock, ProjectClockSpec,
         assert_stream_time_never_steps_back_while, machine_monotonic_now_ns,
         stream_clock_reading_of_a_published_clock, stream_time_ns_on_a_published_clock,
     };
@@ -319,8 +319,8 @@ mod tests {
     fn a_helper_reads_the_scaled_clock_its_engine_published() {
         let service_name = a_board_service_name();
         let started_at = 3_000_000_000;
-        let clock = StreamClock::starting_at(
-            StreamClockSpec::Scaled {
+        let clock = ProjectClock::starting_at(
+            ProjectClockSpec::Scaled {
                 scale: 0.5,
                 step_ns: 1_000,
             },
@@ -355,8 +355,8 @@ mod tests {
     fn a_helper_sees_what_its_engine_publishes_next() {
         let service_name = a_board_service_name();
         let engine_node = Iceoryx2Node::for_this_test_process();
-        let first = StreamClock::starting_at(
-            StreamClockSpec::Scaled {
+        let first = ProjectClock::starting_at(
+            ProjectClockSpec::Scaled {
                 scale: 0.5,
                 step_ns: 1_000,
             },
@@ -384,7 +384,7 @@ mod tests {
     #[test]
     fn a_helper_reads_a_real_time_streams_time_held_and_carried_on_off_its_board() {
         let service_name = a_board_service_name();
-        let clock = StreamClock::starting_at(StreamClockSpec::Real, 1_000);
+        let clock = ProjectClock::starting_at(ProjectClockSpec::Real, 1_000);
         let board = Iceoryx2Node::for_this_test_process()
             .create_stream_clock_board(&service_name, clock.published())
             .expect("the engine creates a real-time stream's clock board");
@@ -411,11 +411,11 @@ mod tests {
     }
 
     fn a_clock_on_a_board_and_a_helper_reading_it(
-        spec: StreamClockSpec,
+        spec: ProjectClockSpec,
         started_at: i64,
-    ) -> (StreamClock, super::StreamClockBoardReader) {
+    ) -> (ProjectClock, super::StreamClockBoardReader) {
         let service_name = a_board_service_name();
-        let clock = StreamClock::starting_at(spec, started_at);
+        let clock = ProjectClock::starting_at(spec, started_at);
         let board = Iceoryx2Node::for_this_test_process()
             .create_stream_clock_board(&service_name, clock.published())
             .expect("the engine creates its stream's clock board");
@@ -427,17 +427,17 @@ mod tests {
 
     fn a_real_time_clock_on_a_board_and_a_helper_reading_it(
         started_at: i64,
-    ) -> (StreamClock, super::StreamClockBoardReader) {
-        a_clock_on_a_board_and_a_helper_reading_it(StreamClockSpec::Real, started_at)
+    ) -> (ProjectClock, super::StreamClockBoardReader) {
+        a_clock_on_a_board_and_a_helper_reading_it(ProjectClockSpec::Real, started_at)
     }
 
     fn a_half_speed_clock_on_a_board_and_a_helper_reading_it(
         started_at: i64,
-    ) -> (StreamClock, super::StreamClockBoardReader) {
+    ) -> (ProjectClock, super::StreamClockBoardReader) {
         a_clock_on_a_board_and_a_helper_reading_it(
-            StreamClockSpec::Scaled {
+            ProjectClockSpec::Scaled {
                 scale: 0.5,
-                step_ns: DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+                step_ns: DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
             },
             started_at,
         )
@@ -582,7 +582,7 @@ mod tests {
 
     #[test]
     fn a_steady_read_waits_out_a_marked_entry_and_goes_round_again_on_a_changed_one() {
-        let first = StreamClock::starting_at(StreamClockSpec::Real, 1_000).published();
+        let first = ProjectClock::starting_at(ProjectClockSpec::Real, 1_000).published();
         let marked = streamlib_ipc_types::StreamClockBoardEntry {
             about_to_be_replaced: 1,
             ..first
@@ -628,8 +628,8 @@ mod tests {
     fn a_helper_listening_for_a_publish_wakes_when_its_engine_publishes() {
         let service_name = a_board_service_name();
         let engine_node = Iceoryx2Node::for_this_test_process();
-        let first = StreamClock::starting_at(
-            StreamClockSpec::Stepped {
+        let first = ProjectClock::starting_at(
+            ProjectClockSpec::Stepped {
                 step_ns: 1_000,
                 pace: None,
                 stop_after_steps: None,

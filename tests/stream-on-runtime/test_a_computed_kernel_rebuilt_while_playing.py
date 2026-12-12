@@ -109,7 +109,7 @@ def test_a_computed_kernel_is_rebuilt_for_each_width_set_while_playing_and_each_
         tatolabd.recent_stderr()
     )
     (listed,) = [
-        listed for listed in local_api.list_streams() if listed["stream"] == stream_id
+        listed for listed in local_api.list_open_projects() if listed["stream"] == stream_id
     ]
     assert listed["state"] == "running", listed
     assert listed["condition"]["health"] == "healthy", listed

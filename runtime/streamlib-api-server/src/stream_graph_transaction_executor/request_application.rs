@@ -50,7 +50,7 @@ impl StreamGraphTransactionExecutor<'_> {
         mode: GraphEditMode,
         author: &ProjectTransactionAuthor,
         idempotency_key: Option<&ProjectActionIdempotencyKey>,
-        stream_locations: &HashMap<String, StreamLocation>,
+        stream_locations: &HashMap<String, ProjectLocation>,
         project_repository_held: Option<&mut ProjectRepository>,
     ) -> Result<GraphTransactionToolResult, GraphTransactionRefusal> {
         let TheRequestsOfATransaction {
@@ -89,7 +89,7 @@ impl StreamGraphTransactionExecutor<'_> {
                                     .inside_its_outermost_placement()
                                     .map(|(_, inside)| inside)
                             })
-                            .map_or_else(|| request.clone(), |inside| inside.map_stream(|_| comp))
+                            .map_or_else(|| request.clone(), |inside| inside.map_comp(|_| comp))
                     }
                     None => request.clone(),
                 };
@@ -546,7 +546,7 @@ impl StreamGraphTransactionExecutor<'_> {
         let label = match &request {
             StreamGraphAction::AddNode { label, .. }
             | StreamGraphAction::ImportGraphGenerator { label, .. }
-            | StreamGraphAction::UseDependencyStream { label, .. }
+            | StreamGraphAction::UseDependencyComp { label, .. }
             | StreamGraphAction::CollapseSelectionIntoSubgraph { label, .. } => label.clone(),
             _ => None,
         };
@@ -890,12 +890,10 @@ impl StreamGraphTransactionExecutor<'_> {
                 &|own| own,
                 what_the_answer_names_of_each_added_node,
             );
-            project_operations.push(ProjectOperation::StreamGraph(
-                StreamGraphOperationOnAStream {
-                    stream: reached.stream,
-                    graph_operation: applied.clone(),
-                },
-            ));
+            project_operations.push(ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                comp: reached.stream,
+                graph_operation: applied.clone(),
+            }));
             return Ok(OneGraphRequestApplied {
                 operation_answered: applied,
                 applied_live: Some(applied_on_the_running_stream),
@@ -962,7 +960,7 @@ impl StreamGraphTransactionExecutor<'_> {
             let Some(why) = why else { continue };
             links_made_unjudged.push((drawn.clone(), why.clone()));
             links_made_unjudged_as_kept.push(ProjectTransactionLinkMadeUnjudged {
-                stream: reached.stream,
+                comp: reached.stream,
                 link: kept.clone(),
                 why,
             });
@@ -984,12 +982,10 @@ impl StreamGraphTransactionExecutor<'_> {
         } else if name_of_the_comp_running_the_level.is_some() {
             comps_taking_their_edits_through_their_staged_document.insert(reached.stream);
         }
-        project_operations.push(ProjectOperation::StreamGraph(
-            StreamGraphOperationOnAStream {
-                stream: reached.stream,
-                graph_operation: edit,
-            },
-        ));
+        project_operations.push(ProjectOperation::StreamGraph(GraphOperationOnAComp {
+            comp: reached.stream,
+            graph_operation: edit,
+        }));
         if let Some(project_repository) = project_repository {
             for (placing_stream, carry) in self.the_links_carried_in_every_stream_placing(
                 &reached,
@@ -1005,12 +1001,10 @@ impl StreamGraphTransactionExecutor<'_> {
                     streams_taking_their_edits_through_their_staged_graph
                         .insert(placing_stream_id.clone());
                 }
-                project_operations.push(ProjectOperation::StreamGraph(
-                    StreamGraphOperationOnAStream {
-                        stream: placing_stream,
-                        graph_operation: carry,
-                    },
-                ));
+                project_operations.push(ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                    comp: placing_stream,
+                    graph_operation: carry,
+                }));
             }
         }
         match streams

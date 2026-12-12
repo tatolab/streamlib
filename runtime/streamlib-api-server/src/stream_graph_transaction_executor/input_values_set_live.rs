@@ -210,7 +210,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 && let Some((from_node, from_output)) = linked_from
             {
                 overridden_by_links.push(GraphTransactionInputOverriddenByALink {
-                    stream: stream_id.clone(),
+                    project_id: stream_id.clone(),
                     node: set.node.to_string(),
                     input: input.clone(),
                     from_node: from_node.to_string(),

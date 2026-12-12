@@ -75,7 +75,7 @@ const PROJECT_LOG_READS_BEFORE_A_ROTATION_IS_ANSWERED_AS_IT_WAS: usize = 3;
 
 /// At most `count` records of the log of the project in `project_directory`
 /// after the cursor `after` — from its oldest held record when `None` — each
-/// written by the stream `stream` and for the stream action `action` when
+/// written under the project id `project_id` and for the project action `action` when
 /// they are given. A cursor whose segment retention deleted resumes at the
 /// oldest held, saying so; a line still being written, or one that is not a
 /// JSON record, is not answered. A page the log rotated under is read again,
@@ -83,12 +83,12 @@ const PROJECT_LOG_READS_BEFORE_A_ROTATION_IS_ANSWERED_AS_IT_WAS: usize = 3;
 /// was given.
 pub fn project_log_records_after(
     project_directory: &Path,
-    stream: Option<&str>,
+    project_id: Option<&str>,
     action: Option<&str>,
     after: Option<&str>,
     count: usize,
 ) -> Result<ProjectLogRecordsPage, ProjectLogRecordsNotRead> {
-    project_log_records_between(project_directory, stream, action, after, None, count)
+    project_log_records_between(project_directory, project_id, action, after, None, count)
 }
 
 /// [`project_log_records_after`], reading no record that starts at or past
@@ -97,7 +97,7 @@ pub fn project_log_records_after(
 /// `after`.
 pub fn project_log_records_between(
     project_directory: &Path,
-    stream: Option<&str>,
+    project_id: Option<&str>,
     action: Option<&str>,
     after: Option<&str>,
     until: Option<&str>,
@@ -120,7 +120,7 @@ pub fn project_log_records_between(
         let page = project_log_records_after_one_listing(
             &active_segment_path,
             &rotated_sequences,
-            stream,
+            project_id,
             action,
             after,
             until,
@@ -247,7 +247,7 @@ struct ProjectLogRecordsPageOfOneListing {
 fn project_log_records_after_one_listing(
     active_segment_path: &Path,
     rotated_sequences: &[u64],
-    stream: Option<&str>,
+    project_id: Option<&str>,
     action: Option<&str>,
     after: Option<&str>,
     until: Option<ProjectLogCursor>,
@@ -376,7 +376,7 @@ fn project_log_records_after_one_listing(
             let Ok(record) = serde_json::from_slice::<serde_json::Value>(&line) else {
                 continue;
             };
-            if !the_record_names(&record, "stream", stream)
+            if !the_record_names(&record, "project_id", project_id)
                 || !the_record_names(&record, "action", action)
             {
                 continue;
@@ -438,7 +438,7 @@ mod tests {
     fn a_record(stream: Option<&str>, action: &str, message: &str) -> String {
         let mut record = serde_json::json!({"action": action, "message": message});
         if let Some(stream) = stream {
-            record["stream"] = serde_json::json!(stream);
+            record["project_id"] = serde_json::json!(stream);
         }
         format!("{record}\n")
     }

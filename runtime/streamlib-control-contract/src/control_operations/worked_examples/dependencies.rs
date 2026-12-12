@@ -43,9 +43,9 @@ pub(in crate::control_operations) const USE_DEPENDENCY_STREAM: ControlOperationE
     ControlOperationExample {
         params: || {
             json!({
-                "stream": STREAM,
+                "comp": STREAM,
                 "project": IMPORTED_PROJECT,
-                "dependency_stream": "c7a2e5f8-1b4d-4e9a-8c3f-6d0b2e5a8c14",
+                "dependency_comp": "c7a2e5f8-1b4d-4e9a-8c3f-6d0b2e5a8c14",
                 "name": "warm_look",
             })
         },

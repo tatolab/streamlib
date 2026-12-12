@@ -235,8 +235,8 @@ fn each_operation_of_the_transaction_renamed(
         );
     for (operation, a_carry_names_ports_as_of) in each_operation {
         let stream = match operation {
-            ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-                stream,
+            ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                comp: stream,
                 graph_operation:
                     StreamGraphOperation::CarryTheLinksOntoThePortsOfAPlacedStream {
                         port_links_taken_out,
@@ -248,10 +248,10 @@ fn each_operation_of_the_transaction_renamed(
                 }
                 continue;
             }
-            ProjectOperation::StreamGraph(on_a_stream) => on_a_stream.stream,
+            ProjectOperation::StreamGraph(on_a_stream) => on_a_stream.comp,
             ProjectOperation::StreamDocument(
-                ProjectStreamDocumentOperation::CreateStreamDocument { stream, .. }
-                | ProjectStreamDocumentOperation::DeleteStreamDocument { stream, .. },
+                ProjectCompDocumentOperation::CreateCompDocument { comp: stream, .. }
+                | ProjectCompDocumentOperation::DeleteCompDocument { comp: stream, .. },
             ) => *stream,
             _ => continue,
         };

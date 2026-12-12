@@ -330,7 +330,7 @@ fn the_loaded_streams_of(
     project: Uuid,
 ) -> Vec<String> {
     operations_on_the_loaded_streams
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .filter(|listing| {
             listing

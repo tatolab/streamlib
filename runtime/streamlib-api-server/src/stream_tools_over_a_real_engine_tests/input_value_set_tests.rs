@@ -23,7 +23,7 @@ pub(super) fn a_project_whose_main_stream_holds_a_mixer() -> ProjectWithGraphDoc
     register_the_input_value_test_node_once();
     register_the_stream_tools_test_sink_once();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": MIXER_NODE_UUID, "name": "mixer",
               "type": InputValueTestNode::node_class_import_path().as_str() },
@@ -131,7 +131,7 @@ fn the_operations_answered(answer: &Value) -> Vec<Value> {
             answered
                 .as_object_mut()
                 .expect("an operation is an object")
-                .remove("stream");
+                .remove("comp");
             answered
         })
         .collect()
@@ -150,7 +150,7 @@ async fn a_committed_input_value_is_saved_applied_recorded_and_undone() {
     let applied = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
+            json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
                     "value": 0.5, "author": an_agent_named("alice") }),
         )
         .await
@@ -172,7 +172,7 @@ async fn a_committed_input_value_is_saved_applied_recorded_and_undone() {
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": "frame_width",
+            json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": "frame_width",
                     "value": 640, "author": an_agent_named("alice") }),
         )
         .await
@@ -219,7 +219,7 @@ async fn a_setting_is_set_by_its_name_with_set_node_input_value() {
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": "frame_width",
+            json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": "frame_width",
                     "value": 640, "author": an_agent_named("alice") }),
         )
         .await
@@ -249,7 +249,7 @@ async fn a_live_input_value_on_a_stream_not_started_reaches_its_node_and_is_not_
     let applied = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
+            json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
                     "value": 0.25, "mode": "live" }),
         )
         .await
@@ -268,7 +268,7 @@ async fn a_live_input_value_on_a_stream_not_started_reaches_its_node_and_is_not_
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": "frame_width",
+            json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": "frame_width",
                     "value": 320, "mode": "live" }),
         )
         .await
@@ -284,7 +284,7 @@ async fn a_live_input_value_on_a_stream_not_started_reaches_its_node_and_is_not_
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
+            json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
                     "mode": "live" }),
         )
         .await
@@ -313,7 +313,7 @@ async fn a_staged_live_transaction_setting_one_input_twice_is_refused_at_the_sec
     let stream_asset = project.stream_asset_of("main");
     let saved_before = project.the_graph_document_of("main");
     let set_gain = |gain: f64| {
-        json!({ "operation": "set_node_input_value", "stream": stream_asset,
+        json!({ "operation": "set_node_input_value", "comp": stream_asset,
                 "node": MIXER_NODE_UUID, "input": "gain", "value": gain })
     };
 
@@ -321,7 +321,7 @@ async fn a_staged_live_transaction_setting_one_input_twice_is_refused_at_the_sec
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "mode": "live", "author": an_agent_named("alice"), "operations": [
-                { "operation": "set_node_input_value", "stream": stream_asset,
+                { "operation": "set_node_input_value", "comp": stream_asset,
                   "node": MIXER_NODE_UUID, "input": "frame_width", "value": 320 },
                 set_gain(0.25),
                 set_gain(0.75),
@@ -365,7 +365,7 @@ async fn a_live_transaction_setting_one_input_twice_inside_a_placed_stream_is_re
     let collapsed = engine
         .the_answer_or_the_refusal_of(
             "collapse_selection_into_subgraph",
-            json!({ "stream": stream_asset, "nodes": [MIXER_NODE_UUID], "name": "sub",
+            json!({ "comp": stream_asset, "nodes": [MIXER_NODE_UUID], "name": "sub",
                     "author": an_agent_named("alice") }),
         )
         .await
@@ -380,7 +380,7 @@ async fn a_live_transaction_setting_one_input_twice_inside_a_placed_stream_is_re
     let main_before = project.the_graph_document_of("main");
     let sub_before = project.the_graph_document_of("sub");
     let set_gain = |gain: f64| {
-        json!({ "operation": "set_node_input_value", "stream": stream_asset,
+        json!({ "operation": "set_node_input_value", "comp": stream_asset,
                 "level": [subgraph], "node": mixer_drawn, "input": "gain", "value": gain })
     };
 
@@ -442,7 +442,7 @@ async fn a_value_the_input_does_not_take_is_refused_with_its_code_and_place() {
         let refusal = engine
             .the_answer_or_the_refusal_of(
                 "set_node_input_value",
-                json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": input,
+                json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": input,
                         "value": value, "author": an_agent_named("alice") }),
             )
             .await
@@ -479,11 +479,11 @@ async fn a_transaction_of_input_values_is_checked_whole_before_any_is_applied() 
     let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let set = |node: &str, input: &str, value: Value| {
-        json!({ "operation": "set_node_input_value", "stream": stream_asset,
+        json!({ "operation": "set_node_input_value", "comp": stream_asset,
                 "node": node, "input": input, "value": value })
     };
     let renaming_a_node_the_stream_does_not_hold = json!({ "operation": "rename_node",
-        "stream": stream_asset, "node": "00000000-0000-4000-8000-000000000000", "name": "nobody" });
+        "comp": stream_asset, "node": "00000000-0000-4000-8000-000000000000", "name": "nobody" });
     let saved_before = project.the_graph_document_of("main");
 
     for (operations, refused_index, refused_params_pointer) in [
@@ -499,7 +499,7 @@ async fn a_transaction_of_input_values_is_checked_whole_before_any_is_applied() 
         (
             json!([
                 renaming_a_node_the_stream_does_not_hold,
-                { "operation": "add_node", "stream": stream_asset, "name": "second",
+                { "operation": "add_node", "comp": stream_asset, "name": "second",
                   "type": InputValueTestNode::node_class_import_path().as_str(), "as": "second" },
                 set("second", "gain", json!("loud")),
             ]),
@@ -552,7 +552,7 @@ async fn a_transaction_of_input_values_is_checked_whole_before_any_is_applied() 
     let collapsed = engine
         .the_answer_or_the_refusal_of(
             "collapse_selection_into_subgraph",
-            json!({ "stream": stream_asset, "nodes": [MIXER_NODE_UUID], "name": "sub",
+            json!({ "comp": stream_asset, "nodes": [MIXER_NODE_UUID], "name": "sub",
                     "author": an_agent_named("alice") }),
         )
         .await
@@ -571,7 +571,7 @@ async fn a_transaction_of_input_values_is_checked_whole_before_any_is_applied() 
             "transact",
             json!({ "operations": [
                 renaming_a_node_the_stream_does_not_hold,
-                { "operation": "set_node_input_value", "stream": stream_asset,
+                { "operation": "set_node_input_value", "comp": stream_asset,
                   "level": [subgraph], "node": mixer_drawn, "input": "gain",
                   "value": "loud" },
             ], "author": an_agent_named("alice") }),
@@ -600,9 +600,9 @@ async fn a_value_set_on_a_linked_input_is_kept_and_named_overridden_by_its_link(
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "operations": [
-                { "operation": "add_node", "stream": stream_asset, "name": "feeder",
+                { "operation": "add_node", "comp": stream_asset, "name": "feeder",
                   "type": InputValueTestNode::node_class_import_path().as_str(), "as": "feeder" },
-                { "operation": "connect", "stream": stream_asset,
+                { "operation": "connect", "comp": stream_asset,
                   "source": { "node": "feeder", "port": "level" },
                   "target": { "node": MIXER_NODE_UUID, "port": "gain" } },
             ], "author": an_agent_named("alice") }),
@@ -614,19 +614,19 @@ async fn a_value_set_on_a_linked_input_is_kept_and_named_overridden_by_its_link(
     let applied = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
+            json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
                     "value": 0.5, "author": an_agent_named("alice"),
                     "idempotency_key": "set-gain-under-its-link" }),
         )
         .await
         .expect("a value under a link is accepted");
-    let overridden = json!([{ "stream": stream_id, "node": MIXER_NODE_UUID, "input": "gain",
+    let overridden = json!([{ "project_id": stream_id, "node": MIXER_NODE_UUID, "input": "gain",
                               "from_node": feeder["id"], "from_output": "level" }]);
     assert_eq!(applied["overridden_by_links"], overridden, "{applied}");
     engine
         .the_answer_or_the_refusal_of(
             "disconnect",
-            json!({ "stream": stream_asset,
+            json!({ "comp": stream_asset,
                     "source": { "node": feeder["id"], "port": "level" },
                     "target": { "node": MIXER_NODE_UUID, "port": "gain" },
                     "author": an_agent_named("alice") }),
@@ -636,7 +636,7 @@ async fn a_value_set_on_a_linked_input_is_kept_and_named_overridden_by_its_link(
     let answered_again = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
+            json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": "gain",
                     "value": 0.5, "author": an_agent_named("alice"),
                     "idempotency_key": "set-gain-under-its-link" }),
         )
@@ -668,7 +668,7 @@ async fn a_value_held_live_alone_is_kept_by_a_refused_transaction() {
         engine
             .the_answer_or_the_refusal_of(
                 "set_node_input_value",
-                json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": input,
+                json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": input,
                         "value": value, "mode": "live" }),
             )
             .await
@@ -680,11 +680,11 @@ async fn a_value_held_live_alone_is_kept_by_a_refused_transaction() {
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "operations": [
-                { "operation": "set_node_input_value", "stream": stream_asset,
+                { "operation": "set_node_input_value", "comp": stream_asset,
                   "node": MIXER_NODE_UUID, "input": "gain", "value": 0.5 },
-                { "operation": "set_node_input_value", "stream": stream_asset,
+                { "operation": "set_node_input_value", "comp": stream_asset,
                   "node": MIXER_NODE_UUID, "input": "frame_width", "value": 1024 },
-                { "operation": "rename_node", "stream": stream_asset,
+                { "operation": "rename_node", "comp": stream_asset,
                   "node": "00000000-0000-4000-8000-000000000000", "name": "nobody" },
             ], "author": an_agent_named("alice") }),
         )
@@ -714,7 +714,7 @@ async fn an_undo_setting_a_value_the_input_does_not_take_points_into_no_params()
     register_the_input_value_test_node_once();
     register_the_stream_tools_test_sink_once();
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": MIXER_NODE_UUID, "name": "mixer",
               "type": InputValueTestNode::node_class_import_path().as_str(),
@@ -727,7 +727,7 @@ async fn an_undo_setting_a_value_the_input_does_not_take_points_into_no_params()
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": project.stream_asset_of("main"), "node": MIXER_NODE_UUID,
+            json!({ "comp": project.stream_asset_of("main"), "node": MIXER_NODE_UUID,
                     "input": "gain", "value": 0.5, "author": an_agent_named("alice") }),
         )
         .await

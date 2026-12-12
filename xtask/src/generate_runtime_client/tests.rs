@@ -26,16 +26,16 @@ fn a_schema_object_becomes_an_interface_with_its_optional_and_nullable_fields() 
     let schema = json!({
         "type": "object",
         "properties": {
-            "stream": { "type": "string", "format": "uuid", "description": "The stream." },
+            "comp": { "type": "string", "format": "uuid", "description": "The comp." },
             "name": { "type": ["string", "null"] },
             "pins": { "type": ["object", "null"], "additionalProperties": true }
         },
-        "required": ["stream"],
+        "required": ["comp"],
         "additionalProperties": false
     });
     assert_eq!(
         object_type_of(&schema, 0),
-        "{\n  /**\n   * The stream.\n   */\n  stream: string;\n  name?: string | null;\n  pins?: { [key: string]: unknown } | null;\n}"
+        "{\n  /**\n   * The comp.\n   */\n  comp: string;\n  name?: string | null;\n  pins?: { [key: string]: unknown } | null;\n}"
     );
 }
 

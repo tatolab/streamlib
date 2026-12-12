@@ -396,10 +396,40 @@ fn the_node_reshaped(node: &mut Value, merged_inputs: &[MergedInput]) -> bool {
     );
     any_changed |=
         interface_pin_type_named_by_its_family::the_family_of_an_interface_node_chosen(node);
+    any_changed |= the_comp_a_fragment_places_named_its_comp(node);
     if let Some(fragment) = node.get_mut("fragment") {
         any_changed |= upgrade_the_document_with(fragment, merged_inputs);
     }
     any_changed
+}
+
+/// The input an older runtime saved the comp a fragment node places under.
+const RETIRED_FRAGMENT_PLACED_STREAM_INPUT: &str = "stream";
+
+/// Have `node`, where it is a fragment node saved naming the comp it places as its stream, name
+/// it as its comp; whether it did.
+fn the_comp_a_fragment_places_named_its_comp(node: &mut Map<String, Value>) -> bool {
+    if node.get("type").and_then(Value::as_str)
+        != Some(crate::stream_graph_document::STREAM_FRAGMENT_NODE_TYPE)
+    {
+        return false;
+    }
+    let Some(Value::Object(input_values)) = node.get_mut(NODE_INPUT_VALUES_KEY) else {
+        return false;
+    };
+    if input_values
+        .contains_key(crate::stream_graph_document::STREAM_FRAGMENT_HELD_STREAM_CONFIG_KEY)
+    {
+        return false;
+    }
+    let Some(placed) = input_values.remove(RETIRED_FRAGMENT_PLACED_STREAM_INPUT) else {
+        return false;
+    };
+    input_values.insert(
+        crate::stream_graph_document::STREAM_FRAGMENT_HELD_STREAM_CONFIG_KEY.to_owned(),
+        placed,
+    );
+    true
 }
 
 fn the_node_type_renamed(node: &mut Map<String, Value>) -> bool {

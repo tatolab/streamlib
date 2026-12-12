@@ -38,7 +38,7 @@ clock a stream runs on.
 A stream names its own clock with `stream_builder.run_on_clock(...)`:
 [`RealTimeStreamClock`] (the default), [`ScaledStreamClock`] or
 [`SteppedStreamClock`]. A node reads that stream's time as `ctx.time` and
-which clock it is as `ctx.stream_clock`, a [`StreamClockReading`].
+which clock it is as `ctx.stream_clock`, a [`ProjectClockReading`].
 """
 
 from __future__ import annotations
@@ -48,20 +48,20 @@ from typing import Literal, Protocol
 
 from ._runtime_lend import runtime_backed_function, runtime_backed_protocol
 from ._stream_clock_spec import (
-    DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+    DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
     RealTimeStreamClock,
     ScaledStreamClock,
     SteppedStreamClock,
-    StreamClock,
+    ProjectClock,
 )
 
 __all__ = [
-    "DEFAULT_SCALED_STREAM_CLOCK_STEP_NS",
+    "DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS",
     "RealTimeStreamClock",
     "ScaledStreamClock",
     "SteppedStreamClock",
-    "StreamClock",
-    "StreamClockReading",
+    "ProjectClock",
+    "ProjectClockReading",
     "MonotonicTimer",
     "monotonic_now_ns",
     "start_monotonic_timer",
@@ -117,7 +117,7 @@ def start_monotonic_timer(interval_ns: int) -> MonotonicTimer:
 
 
 @runtime_backed_protocol
-class StreamClockReading(Protocol):
+class ProjectClockReading(Protocol):
     """Which clock a node's stream runs on and where it stands, as `ctx.stream_clock` reads it."""
 
     @property

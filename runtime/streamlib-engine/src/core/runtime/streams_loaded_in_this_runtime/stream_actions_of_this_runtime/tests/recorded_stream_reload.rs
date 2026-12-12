@@ -263,7 +263,7 @@ fn a_recorded_stream_implicated_in_two_crashes_in_a_row_is_failed_naming_the_las
     assert!(!steady_record.is_failed());
     assert_eq!(
         runner
-            .list_streams()
+            .list_open_projects()
             .into_iter()
             .map(|listing| (
                 listing.stream_id,
@@ -273,8 +273,8 @@ fn a_recorded_stream_implicated_in_two_crashes_in_a_row_is_failed_naming_the_las
             .collect::<Vec<_>>(),
         {
             let mut listed = vec![
-                (crasher, StreamListingState::Failed, true),
-                (steady, StreamListingState::Running, false),
+                (crasher, OpenProjectListingState::Failed, true),
+                (steady, OpenProjectListingState::Running, false),
             ];
             listed.sort_by(|first, second| first.0.cmp(&second.0));
             listed
@@ -367,16 +367,16 @@ fn a_stream_failed_for_crashing_the_runtime_is_held_at_the_start_reading_none_of
     );
     assert!(
         held.why_its_graph_as_held_keeps_this_stream_from_running()
-            .is_some_and(|why| why.kind == StreamFailureKind::NodeTypeNotDescribed
-                && why.place == DiagnosticPlaceOnTheWire::Stream
+            .is_some_and(|why| why.kind == ProjectFailureKind::NodeTypeNotDescribed
+                && why.place == DiagnosticPlaceOnTheWire::Project
                 && why.words.contains("none of its node code read")),
     );
     let listed = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listed| listed.stream_id == crasher)
         .unwrap();
-    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(
         listed.failed_because.as_deref(),
         Some(
@@ -456,11 +456,11 @@ fn a_stream_failed_for_a_reason_other_than_crashes_is_held_from_its_document_at_
     let held = runner.loaded_stream_of_the_id(&refused).unwrap();
     assert!(held.is_held_from_its_document() && held.runtime_context.lock().is_none());
     let listed = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listed| listed.stream_id == refused)
         .unwrap();
-    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(
         listed.failed_because.as_deref(),
         Some("its start was refused")
@@ -577,7 +577,7 @@ fn a_record_of_a_stream_whose_node_asks_for_a_capture_device(
     stream_name: &str,
 ) -> StreamRecord {
     project.write_the_graph_document(serde_json::json!({
-        "stream": stream_name,
+        "project_id": stream_name,
         "nodes": [{
             "name": "camera",
             "type": MockSourceRefusingAnAccessNobodyAskedFor::Node::node_class_import_path().as_str(),
@@ -616,7 +616,7 @@ fn the_reload_at_the_start_never_lets_a_node_ask_the_user_and_its_node_refuses_b
         "{refusal}"
     );
     let listing = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listing| listing.stream_id == camera)
         .expect("the re-loaded stream is listed");
@@ -654,7 +654,7 @@ fn an_open_after_the_reload_lets_the_node_ask_the_user() {
         .wait_until_every_node_is_running(STREAM_ACTION_TEST_DEADLINE)
         .expect("a start someone asked for may ask the user, so the node sets up");
     let listing = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listing| listing.stream_id == camera)
         .expect("the started stream is listed");
@@ -710,7 +710,7 @@ fn the_reload_at_the_start_makes_the_venv_of_a_stream_failed_for_it_and_plays_it
     let camera = project.stream_id_of("camera");
     let mut failed_for_its_venv = a_record_of(&project, "camera");
     failed_for_its_venv.fail_as(
-        StreamFailureKind::ProjectVenvNotMade,
+        ProjectFailureKind::ProjectVenvNotMade,
         "an earlier run's uv could not make the venv".to_string(),
     );
     records_in(state_directory.path())

@@ -5,7 +5,7 @@
 
 use super::LoadedStreamInThisRuntime;
 use crate::core::Result;
-use crate::core::context::StreamClock;
+use crate::core::context::ProjectClock;
 
 impl LoadedStreamInThisRuntime {
     /// Whether this stream's time is held.
@@ -64,7 +64,7 @@ impl LoadedStreamInThisRuntime {
     /// a change of the switch meanwhile reaches it here or there.
     pub(super) fn hold_the_stream_time_of_the_clock_it_starts_on_when_held(
         &self,
-        stream_clock: &StreamClock,
+        stream_clock: &ProjectClock,
     ) {
         let stream_time_held = self.stream_time_held.lock();
         if *stream_time_held {

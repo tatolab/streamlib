@@ -20,10 +20,10 @@ pub const ASSET_ARGUMENT_DESCRIPTION: &str =
     "The asset, by the UUID `import_asset` or `list_assets` answered.";
 
 /// What `stream_asset` says.
-pub const STREAM_ASSET_ARGUMENT_DESCRIPTION: &str = "The stream asset, by the UUID `create_stream` answered as `asset` or `list_streams` reports as its location's `stream_asset`.";
+pub const COMP_ASSET_ARGUMENT_DESCRIPTION: &str = "The stream asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports as its location's `stream_asset`.";
 
 /// What `stream_display_name` says.
-pub const STREAM_DISPLAY_NAME_ARGUMENT_DESCRIPTION: &str =
+pub const COMP_DISPLAY_NAME_ARGUMENT_DESCRIPTION: &str =
     "The name the stream is shown under, written in its graph document; refused when blank.";
 
 /// What an asset is, as a caller names it.
@@ -202,10 +202,10 @@ pub struct ReplaceAssetRequest {
     pub idempotency_key: Option<String>,
 }
 
-/// `create_stream`'s params.
+/// `create_comp`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct CreateStreamRequest {
+pub struct CreateCompRequest {
     /// The project, by absolute path.
     #[schemars(description = ASSET_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
@@ -216,7 +216,7 @@ pub struct CreateStreamRequest {
     )]
     pub path: String,
     /// The name the stream is shown under, written in its graph document.
-    #[schemars(description = STREAM_DISPLAY_NAME_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = COMP_DISPLAY_NAME_ARGUMENT_DESCRIPTION)]
     pub display_name: String,
     /// Who the change is by, as history records it and undo follows it.
     #[schemars(description = AUTHOR_ARGUMENT_DESCRIPTION)]
@@ -226,17 +226,17 @@ pub struct CreateStreamRequest {
     pub idempotency_key: Option<String>,
 }
 
-/// `delete_stream`'s params.
+/// `delete_comp`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct DeleteStreamRequest {
+pub struct DeleteCompRequest {
     /// The project, by absolute path.
     #[schemars(description = ASSET_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
-    /// The stream asset, by the UUID `create_stream` answered as `asset` or `list_streams` reports
+    /// The stream asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports
     /// as its location's `stream_asset`.
-    #[schemars(description = STREAM_ASSET_ARGUMENT_DESCRIPTION)]
-    pub stream_asset: String,
+    #[schemars(description = COMP_ASSET_ARGUMENT_DESCRIPTION)]
+    pub comp: String,
     /// Who the change is by, as history records it and undo follows it.
     #[schemars(description = AUTHOR_ARGUMENT_DESCRIPTION)]
     pub author: Option<ProjectTransactionAuthorArgument>,
@@ -245,19 +245,19 @@ pub struct DeleteStreamRequest {
     pub idempotency_key: Option<String>,
 }
 
-/// `set_stream_display_name`'s params.
+/// `set_comp_display_name`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SetStreamDisplayNameRequest {
+pub struct SetCompDisplayNameRequest {
     /// The project, by absolute path.
     #[schemars(description = ASSET_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
-    /// The stream asset, by the UUID `create_stream` answered as `asset` or `list_streams` reports
+    /// The stream asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports
     /// as its location's `stream_asset`.
-    #[schemars(description = STREAM_ASSET_ARGUMENT_DESCRIPTION)]
-    pub stream_asset: String,
+    #[schemars(description = COMP_ASSET_ARGUMENT_DESCRIPTION)]
+    pub comp: String,
     /// The name the stream is shown under, written in its graph document.
-    #[schemars(description = STREAM_DISPLAY_NAME_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = COMP_DISPLAY_NAME_ARGUMENT_DESCRIPTION)]
     pub display_name: String,
     /// Who the change is by, as history records it and undo follows it.
     #[schemars(description = AUTHOR_ARGUMENT_DESCRIPTION)]

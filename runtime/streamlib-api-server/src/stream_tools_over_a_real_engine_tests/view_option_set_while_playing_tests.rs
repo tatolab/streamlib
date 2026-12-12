@@ -17,7 +17,7 @@ const PREVIEW_NODE_UUID: &str = "9e7e9e7e-9e7e-4e7e-8e7e-9e7e9e7e9e7e";
 /// node of it.
 fn a_project_whose_stream_holds_a_preview() -> ProjectWithGraphDocuments {
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": PREVIEW_NODE_UUID, "name": "preview",
               "type": format!("{TEST_PROJECT_NAME}:preview") },
@@ -58,7 +58,7 @@ async fn a_views_option_set_while_its_stream_plays_reaches_the_running_view_node
     let live = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_id, "node": PREVIEW_NODE_UUID, "input": "safe_areas",
+            json!({ "comp": stream_id, "node": PREVIEW_NODE_UUID, "input": "safe_areas",
                     "value": true, "mode": "live" }),
         )
         .await
@@ -73,7 +73,7 @@ async fn a_views_option_set_while_its_stream_plays_reaches_the_running_view_node
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_id, "node": PREVIEW_NODE_UUID, "input": "guides",
+            json!({ "comp": stream_id, "node": PREVIEW_NODE_UUID, "input": "guides",
                     "value": guides, "mode": "live" }),
         )
         .await
@@ -88,7 +88,7 @@ async fn a_views_option_set_while_its_stream_plays_reaches_the_running_view_node
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
-                { "operation": "set_node_input_value", "stream": project.stream_asset_of("main"),
+                { "operation": "set_node_input_value", "comp": project.stream_asset_of("main"),
                   "node": PREVIEW_NODE_UUID, "input": "fit", "value": "actual_size" },
             ] }),
         )
@@ -125,7 +125,7 @@ async fn a_views_option_set_while_its_stream_plays_reaches_the_running_view_node
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_id, "node": PREVIEW_NODE_UUID, "input": "fit",
+            json!({ "comp": stream_id, "node": PREVIEW_NODE_UUID, "input": "fit",
                     "value": "stretch", "mode": "live" }),
         )
         .await

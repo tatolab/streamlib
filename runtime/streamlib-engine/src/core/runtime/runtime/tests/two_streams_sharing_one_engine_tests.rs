@@ -180,7 +180,7 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
     ] {
         let records: Vec<_> = project_records
             .iter()
-            .filter(|record| record.stream.as_deref() == Some(stream_id))
+            .filter(|record| record.project_id.as_deref() == Some(stream_id))
             .collect();
         for record in &records {
             assert_ne!(
@@ -467,7 +467,7 @@ fn two_streams_of_one_project_log_to_its_one_file_each_record_stamped_with_its_s
     ] {
         let records_of_the_stream: Vec<_> = records
             .iter()
-            .filter(|record| record.stream.as_deref() == Some(stream_id))
+            .filter(|record| record.project_id.as_deref() == Some(stream_id))
             .collect();
         for record in &records_of_the_stream {
             assert!(
@@ -521,7 +521,7 @@ fn a_second_runner_in_one_process_logs_into_the_projects_file_under_its_own_id()
         let runtime_id = runner.runtime_id().to_string();
         assert!(
             records.iter().any(|record| record.runtime_id == runtime_id
-                && record.stream.as_deref() == Some("main")
+                && record.project_id.as_deref() == Some("main")
                 && record.message == "[stop] The stream `main` stopped"),
             "the project's log lacks the stop `{runtime_id}` logged: {records:#?}"
         );

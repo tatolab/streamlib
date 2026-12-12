@@ -18,24 +18,24 @@ mod project_lifecycle_requests;
 mod stream_action_requests;
 
 pub use asset_and_stream_requests::{
-    ASSET_ARGUMENT_DESCRIPTION, CreateStreamRequest, DeleteAssetRequest, DeleteStreamRequest,
-    DescribeAssetRequest, ImportAssetRequest, ListAssetsRequest, ProjectAssetKindArgument,
-    ReadAssetPreviewRequest, RelocateAssetRequest, ReplaceAssetRequest,
-    STREAM_ASSET_ARGUMENT_DESCRIPTION, STREAM_DISPLAY_NAME_ARGUMENT_DESCRIPTION,
-    SetAssetSettingsRequest, SetStreamDisplayNameRequest,
+    ASSET_ARGUMENT_DESCRIPTION, COMP_ASSET_ARGUMENT_DESCRIPTION,
+    COMP_DISPLAY_NAME_ARGUMENT_DESCRIPTION, CreateCompRequest, DeleteAssetRequest,
+    DeleteCompRequest, DescribeAssetRequest, ImportAssetRequest, ListAssetsRequest,
+    ProjectAssetKindArgument, ReadAssetPreviewRequest, RelocateAssetRequest, ReplaceAssetRequest,
+    SetAssetSettingsRequest, SetCompDisplayNameRequest,
 };
 pub use dependency_requests::{
     AddDependencyRequest, IMPORT_SOURCE_ARGUMENT_DESCRIPTION,
     IMPORTING_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION, ListDependenciesRequest,
     RefreshFragmentsRequest, RemoveDependencyRequest, UpdateDependencyRequest,
-    UseDependencyStreamRequest,
+    UseDependencyCompRequest,
 };
 pub use discovery_and_subscription_requests::{
-    DescribeRuntimeRequest, DiscoverRequest, GRAPH_STREAM_ARGUMENT_DESCRIPTION, GraphRequest,
-    ListAudioCaptureDevicesRequest, ListStreamsRequest, ListVideoCaptureDevicesRequest,
-    LogsRequest, SubscribeInputValueChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest, SubscribeStreamActionChangesRequest,
-    SubscribeStreamGraphChangesRequest,
+    DescribeRuntimeRequest, DiscoverRequest, GRAPH_COMP_ARGUMENT_DESCRIPTION, GraphRequest,
+    ListAudioCaptureDevicesRequest, ListOpenProjectsRequest, ListVideoCaptureDevicesRequest,
+    LogsRequest, SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest,
 };
 pub use graph_edit_requests::{
     AddGroupRequest, AddNodeRequest, AddNoteRequest, CheckLinkCandidatesRequest, CheckLinkRequest,
@@ -52,7 +52,7 @@ pub use project_file_and_view_requests::{
     CheckProjectCodeRequest, CloseViewerRequest, CreateNodeFileRequest, CreateNodeUiElementRequest,
     DisplayViewAViewerAsksFor, ListProjectFilesRequest, ListProjectNodeUiElementsRequest,
     ListProjectViewsRequest, OpenViewerRequest, PROJECT_FILE_PATH_ARGUMENT_DESCRIPTION,
-    ReadProjectFileRequest, STREAM_ARGUMENT_DESCRIPTION, WriteProjectFileRequest,
+    PROJECT_ID_ARGUMENT_DESCRIPTION, ReadProjectFileRequest, WriteProjectFileRequest,
 };
 pub use project_lifecycle_requests::{
     CreateProjectRequest, DuplicateProjectRequest, ImportProjectRequest, ListSamplesRequest,
@@ -60,9 +60,9 @@ pub use project_lifecycle_requests::{
     SetProjectDescriptionRequest, SetProjectOcioRequest,
 };
 pub use stream_action_requests::{
-    OneStreamActionRequest, STREAM_ACTION_ARGUMENT_DESCRIPTION,
-    STREAM_ACTION_STREAM_ARGUMENT_DESCRIPTION, SetStreamClockScaleRequest,
-    SetStreamTimeHeldRequest,
+    OneProjectActionRequest, PROJECT_ACTION_ARGUMENT_DESCRIPTION,
+    PROJECT_ACTION_PROJECT_ARGUMENT_DESCRIPTION, SetProjectClockScaleRequest,
+    SetProjectTimeHeldRequest,
 };
 
 /// What a graph edit's `mode` argument says.

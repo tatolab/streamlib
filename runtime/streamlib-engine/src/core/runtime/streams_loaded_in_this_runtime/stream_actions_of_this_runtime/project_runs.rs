@@ -94,7 +94,7 @@ impl Runner {
         progress: Option<&StreamActionProgress<'_>>,
         is_interrupted: &dyn Fn() -> bool,
     ) -> Result<StreamRunOutcome> {
-        let report_the_step = |step: StreamActionStep| {
+        let report_the_step = |step: ProjectLifecycleActionStep| {
             if let Some(progress) = progress {
                 progress.is_on(step);
             }
@@ -112,7 +112,7 @@ impl Runner {
                 project_directory.display()
             )));
         };
-        report_the_step(StreamActionStep::ReadingTheGraphDocuments);
+        report_the_step(ProjectLifecycleActionStep::ReadingTheGraphDocuments);
         let project = ProjectAsALoadReadsIt::read(&project_directory)?;
         let every_stream_asset = every_stream_asset_read_refusing_shared_node_uuids(&project)?;
         let stream_assets: Vec<StreamAssetRead> = every_stream_asset
@@ -163,7 +163,7 @@ impl Runner {
             );
         }
 
-        report_the_step(StreamActionStep::MakingTheVenv);
+        report_the_step(ProjectLifecycleActionStep::MakingTheVenv);
         let stream_environment = StreamEnvironment {
             project_directory: project.project_directory.clone(),
             interpreter: the_projects_venv_interpreter(&project_directory),
@@ -197,7 +197,7 @@ impl Runner {
             }
         }
 
-        report_the_step(StreamActionStep::Starting);
+        report_the_step(ProjectLifecycleActionStep::Starting);
         let node_code_of_the_project =
             ProjectNodeCodeContentHash::of_the_project_at(&project.project_directory);
         let _one_stream_action_at_a_time = self.stream_actions.one_stream_action_at_a_time.lock();
@@ -378,7 +378,7 @@ impl Runner {
         Some(self.queue_the_load_of_the_stream_assets_of_the_project(
             project_directory,
             None,
-            StreamActionKind::Load,
+            ProjectLifecycleActionKind::Load,
             None,
         ))
     }
@@ -507,7 +507,7 @@ impl Runner {
         let (graph, failed_because_its_document_gave_no_graph) = match graph_or_why_none {
             Ok(graph) => (Some(graph), None),
             Err(failed_because) => {
-                stream_record.fail_as(StreamFailureKind::LoadRefused, failed_because.clone());
+                stream_record.fail_as(ProjectFailureKind::LoadRefused, failed_because.clone());
                 (None, Some(failed_because))
             }
         };
@@ -543,8 +543,8 @@ impl Runner {
                 record_a_stream_held_from_its_document_failed(
                     stream_records,
                     &mut stream_record,
-                    StreamFailure::of_the_stream(
-                        StreamFailureKind::ProjectVenvNotMade,
+                    ProjectFailure::of_the_stream(
+                        ProjectFailureKind::ProjectVenvNotMade,
                         why_the_venv_was_not_made.to_string(),
                     ),
                 )?
@@ -565,7 +565,7 @@ impl Runner {
     pub(super) fn the_recorded_stream_a_run_of_its_location_replaces(
         &self,
         stream_id: &str,
-        stream_location: &StreamLocation,
+        stream_location: &ProjectLocation,
     ) -> Result<(Option<StreamRecord>, Option<Arc<LoadedStreamInThisRuntime>>)> {
         let loaded = self.loaded_stream_of_the_id_when_loaded(stream_id);
         let record = self.stream_record_of_the_id(stream_id)?;
@@ -701,7 +701,7 @@ pub(super) const STOP_IT_FIRST_TO_LOAD_THIS_ONE: &str = "stop it first to load t
 /// directory holds nothing: the load writes its own record over it.
 pub(super) fn refuse_an_id_another_location_holds(
     stream_id: &str,
-    stream_location: &StreamLocation,
+    stream_location: &ProjectLocation,
     loaded: Option<&LoadedStreamInThisRuntime>,
     record: Option<&StreamRecordAsRead>,
 ) -> Result<()> {
@@ -712,7 +712,7 @@ pub(super) fn refuse_an_id_another_location_holds(
              copy of a project its own project UUID"
         )))
     };
-    let held_by_another = |held: &StreamLocation| {
+    let held_by_another = |held: &ProjectLocation| {
         !held.is_the_same_stream_as(stream_location)
             || another_copy_of_the_project_holds(held, &stream_location.project_directory)
     };
@@ -781,10 +781,10 @@ impl Drop for TheProjectsLogEnteredForOneLoad {
 /// ` closed`, ` failed`, or nothing for one the runtime re-loads running.
 pub(super) fn the_state_a_refusal_names_a_record_by(record: &StreamRecord) -> &'static str {
     match record.listing_state() {
-        StreamListingState::Failed => " failed",
-        StreamListingState::Closed => " closed",
-        StreamListingState::Running
-        | StreamListingState::Preparing
-        | StreamListingState::Closing => "",
+        OpenProjectListingState::Failed => " failed",
+        OpenProjectListingState::Closed => " closed",
+        OpenProjectListingState::Running
+        | OpenProjectListingState::Preparing
+        | OpenProjectListingState::Closing => "",
     }
 }

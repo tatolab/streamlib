@@ -41,7 +41,7 @@ impl LoadedStreamInThisRuntime {
                 not_running_because: WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument,
                 runtime_words: format!(
                     "the stream `{}` in {} failed and is held from its document, so no node of \
-                     it runs to publish on `{port_name}`; its condition in `list_streams` says \
+                     it runs to publish on `{port_name}`; its condition in `list_open_projects` says \
                      what recovers it",
                     self.stream_id(),
                     self.project_directory().display()

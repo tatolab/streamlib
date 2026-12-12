@@ -63,7 +63,7 @@ impl GraphSnapshot {
         let mut lowered = GraphSnapshot {
             asset: self.asset,
             display_name: self.display_name.clone(),
-            stream: self.stream.clone(),
+            project_id: self.project_id.clone(),
             clock: self.clock,
             project_root: self.project_root,
             comps_that_do_not_read: self.comps_that_do_not_read.clone(),

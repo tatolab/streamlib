@@ -82,7 +82,7 @@ def await_the_reloads_queued_at_the_start(
 ) -> "list[dict[str, Any]]":
     """Wait for `tatolabd` to serve, assert it queued one re-load for each of
     `project_count` projects, and follow each to `done`; return each as
-    `describe_stream_action` ended it."""
+    `describe_project_action` ended it."""
     tatolabd.await_stderr_containing("the runtime is serving: ", timeout=timeout)
     queued = RELOADS_QUEUED_AT_THE_START_LOG_LINE_PATTERN.search(tatolabd.stderr_text)
     assert queued is not None, tatolabd.recent_stderr()
@@ -125,8 +125,8 @@ def stream_id_of_the_pattern_project(project_directory: Path, stream_name: str) 
 
 
 def listed_streams_by_id(local_api: LocalApiClient) -> "dict[str, dict[str, Any]]":
-    """`list_streams`, keyed by stream id."""
-    return {listed["stream"]: listed for listed in local_api.list_streams()}
+    """`list_open_projects`, keyed by stream id."""
+    return {listed["stream"]: listed for listed in local_api.list_open_projects()}
 
 
 def listing_of(
@@ -136,7 +136,7 @@ def listing_of(
     project_directory: Path,
     node_count: "int | None",
 ) -> "dict[str, Any]":
-    """One `list_streams` entry of a pattern stream that is not failed, shown under its
+    """One `list_open_projects` entry of a pattern stream that is not failed, shown under its
     function's name: `running`, its graph loaded of `node_count` nodes, or `closed`, unloaded."""
     running = state == "running"
     return {

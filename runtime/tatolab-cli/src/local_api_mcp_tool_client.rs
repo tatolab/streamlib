@@ -580,7 +580,7 @@ mod tests {
                     .await
                     .unwrap();
                 let second = local_api_mcp_tool_client
-                    .call_tool("logs", json_object(json!({"stream": "s", "after": 0})))
+                    .call_tool("logs", json_object(json!({"project_id": "s", "after": 0})))
                     .await
                     .unwrap();
                 local_api_mcp_tool_client.close().await;
@@ -606,7 +606,7 @@ mod tests {
                 },
                 RecordedToolCall {
                     tool_name: "logs".to_owned(),
-                    tool_arguments: json!({"stream": "s", "after": 0}),
+                    tool_arguments: json!({"project_id": "s", "after": 0}),
                     tool_call_transport: StubToolCallTransport::McpStdioConnection,
                 },
             ]
@@ -621,12 +621,12 @@ mod tests {
             &stub_local_api_server.local_api_socket_path,
             async |local_api_mcp_tool_client| {
                 local_api_mcp_tool_client
-                    .call_tool("list_streams", serde_json::Map::new())
+                    .call_tool("list_open_projects", serde_json::Map::new())
                     .await
                     .unwrap();
                 stub_local_api_server.close_every_mcp_stdio_connection();
                 let mut closed_call_outcome = local_api_mcp_tool_client
-                    .call_tool("list_streams", serde_json::Map::new())
+                    .call_tool("list_open_projects", serde_json::Map::new())
                     .await;
                 // The close lands on the stub's own runtime; a call that raced it is retried.
                 for _ in 0..50 {
@@ -635,7 +635,7 @@ mod tests {
                     }
                     tokio::time::sleep(Duration::from_millis(20)).await;
                     closed_call_outcome = local_api_mcp_tool_client
-                        .call_tool("list_streams", serde_json::Map::new())
+                        .call_tool("list_open_projects", serde_json::Map::new())
                         .await;
                 }
                 closed_call_outcome.unwrap_err()
@@ -689,7 +689,7 @@ mod tests {
         let tool_result_text = call_one_local_api_tool(
             &stub_local_api_server.local_api_socket_path,
             "graph",
-            json_object(json!({"stream": "camera"})),
+            json_object(json!({"comp": "camera"})),
             ONE_SHOT_VERB_TOOL_CALL_TIMEOUT,
         )
         .unwrap();
@@ -699,7 +699,7 @@ mod tests {
             stub_local_api_server.recorded_tool_calls(),
             [RecordedToolCall {
                 tool_name: "graph".to_owned(),
-                tool_arguments: json!({"stream": "camera"}),
+                tool_arguments: json!({"comp": "camera"}),
                 tool_call_transport: StubToolCallTransport::StreamableHttpPost,
             }]
         );
@@ -743,7 +743,7 @@ mod tests {
         let tool_failure = call_one_local_api_tool(
             &stub_local_api_server.local_api_socket_path,
             "graph",
-            json_object(json!({"stream": "nope"})),
+            json_object(json!({"comp": "nope"})),
             ONE_SHOT_VERB_TOOL_CALL_TIMEOUT,
         )
         .unwrap_err();
@@ -807,7 +807,7 @@ mod tests {
         let refusal = serde_json::json!({
             "refusal_code": "refused",
             "action": "graph",
-            "suggested_call": { "operation": "list_streams", "params": {} },
+            "suggested_call": { "operation": "list_open_projects", "params": {} },
             "runtime_words": "no stream named \"nope\" is loaded",
         });
         assert_eq!(

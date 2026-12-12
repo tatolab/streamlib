@@ -101,7 +101,7 @@ fn a_project_whose_source_chooses_for_its_reader(format: PinType) -> ProjectWith
         NODE_REGISTRY.register::<StreamToolsTestWordCounter::Node>();
     });
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": SOURCE_NODE_UUID, "name": "source",
               "type": ASourceWhoseFormatChoosesItsType::Node::node_class_import_path().as_str(),
@@ -127,7 +127,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
                     { "operation": "set_node_input_value",
-                      "stream": project.stream_asset_of("main"),
+                      "comp": project.stream_asset_of("main"),
                       "node": SOURCE_NODE_UUID, "input": "format", "value": format },
                 ] }),
         )
@@ -197,7 +197,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         assert_eq!(self.the_state_of_the_link_of(stream_id), "wired");
     }
 
-    /// The diagnostics of `stream_id`'s condition, as `list_streams` serves them.
+    /// The diagnostics of `stream_id`'s condition, as `list_open_projects` serves them.
     async fn the_diagnostics_of(&self, stream_id: &str) -> Vec<Value> {
         let listing = the_listing_of(&self.operations_on_the_loaded_streams(), stream_id).await;
         assert_eq!(
@@ -285,7 +285,7 @@ async fn a_link_whose_pin_types_differ_is_removed_clearing_the_report() {
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
-                { "operation": "disconnect", "stream": project.stream_asset_of("main"),
+                { "operation": "disconnect", "comp": project.stream_asset_of("main"),
                   "source": { "node": SOURCE_NODE_UUID, "port": "word" },
                   "target": { "node": READER_NODE_UUID, "port": "word" } },
             ] }),

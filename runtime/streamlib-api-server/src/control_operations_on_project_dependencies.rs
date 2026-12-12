@@ -7,12 +7,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use streamlib::sdk::runtime::StreamActionState;
+use streamlib::sdk::runtime::ProjectLifecycleActionState;
 use tokio::sync::broadcast::error::RecvError;
 
 use streamlib_control_contract::{
     AddDependencyRequest, ListDependenciesRequest, RemoveDependencyRequest,
-    UpdateDependencyRequest, UseDependencyStreamRequest,
+    UpdateDependencyRequest, UseDependencyCompRequest,
 };
 use streamlib_project_repository::{
     AppliedProjectTransaction, ModuleArchiveImport, PYPROJECT_FILE_NAME, ProjectActionApplyOutcome,
@@ -398,31 +398,31 @@ impl ControlOperationDispatcher {
         Ok(answered)
     }
 
-    pub(crate) async fn use_dependency_stream(
+    pub(crate) async fn use_dependency_comp(
         &self,
-        UseDependencyStreamRequest {
-            stream,
+        UseDependencyCompRequest {
+            comp: stream,
             project,
-            dependency_stream,
+            dependency_comp: dependency_stream,
             name,
             author,
             idempotency_key,
-        }: UseDependencyStreamRequest,
+        }: UseDependencyCompRequest,
         request_origin: &ControlRequestOrigin,
     ) -> Result<
         streamlib_runtime_client_contract::local_api_wire_contract::GraphTransactionToolResult,
         ControlOperationRefusal,
     > {
-        let operation = StreamGraphAction::UseDependencyStream {
-            stream,
+        let operation = StreamGraphAction::UseDependencyComp {
+            comp: stream,
             level: Vec::new(),
             project,
-            dependency_stream,
+            dependency_comp: dependency_stream,
             name,
             label: None,
         };
         self.apply_a_graph_transaction(
-            "use_dependency_stream",
+            "use_dependency_comp",
             vec![operation],
             Some(GraphEditMode::Commit),
             author,
@@ -499,16 +499,16 @@ impl ControlOperationDispatcher {
                     Err(RecvError::Closed) => return,
                 }
                 let Ok(action) =
-                    operations_on_the_loaded_streams.describe_stream_action(&queued.action_id)
+                    operations_on_the_loaded_streams.describe_project_action(&queued.action_id)
                 else {
                     return;
                 };
                 match action.state {
-                    StreamActionState::Done => {
+                    ProjectLifecycleActionState::Done => {
                         project_repositories.announce_the_venv_made_current(project);
                         return;
                     }
-                    StreamActionState::Failed | StreamActionState::Canceled => {
+                    ProjectLifecycleActionState::Failed | ProjectLifecycleActionState::Canceled => {
                         tracing::warn!(
                             project_directory = %project_directory.display(),
                             failed_because = action.failed_because.as_deref().unwrap_or(""),
@@ -516,7 +516,8 @@ impl ControlOperationDispatcher {
                         );
                         return;
                     }
-                    StreamActionState::Queued | StreamActionState::InProgress => {}
+                    ProjectLifecycleActionState::Queued
+                    | ProjectLifecycleActionState::InProgress => {}
                 }
             }
         });

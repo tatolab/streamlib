@@ -21,7 +21,7 @@ fn the_stream_main_running_a_node_reading_its_settings_at_setup(
 ) -> (ProjectWithGraphDocuments, String) {
     forget_every_setup_run();
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": BLUR_NODE_UUID, "name": "blur",
               "type": the_node_type_reading_its_settings_at_setup().as_str(),
@@ -43,7 +43,7 @@ fn the_kernel_size_last_handed_to_the_blur() -> Option<Value> {
 }
 
 fn set_on_the_blur(stream_asset: Uuid, input: &str, value: Value) -> Value {
-    json!({ "operation": "set_node_input_value", "stream": stream_asset, "node": BLUR_NODE_UUID,
+    json!({ "operation": "set_node_input_value", "comp": stream_asset, "node": BLUR_NODE_UUID,
             "input": input, "value": value })
 }
 
@@ -106,7 +106,7 @@ fn a_retype_refused_after_a_set_answers_and_hands_the_node_back_its_value() {
     streamlib_media_builtins::register_the_conversion_node_types();
     forget_every_setup_run();
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": BLUR_NODE_UUID, "name": "blur",
               "type": the_node_type_reading_its_settings_at_setup().as_str(),
@@ -129,7 +129,7 @@ fn a_retype_refused_after_a_set_answers_and_hands_the_node_back_its_value() {
 
     let refusal = answered_within_a_minute(json!([
         set_on_the_blur(stream_asset, "kernel_size", json!(5)),
-        { "operation": "set_node_input_value", "stream": stream_asset, "node": LEVEL_NODE_UUID,
+        { "operation": "set_node_input_value", "comp": stream_asset, "node": LEVEL_NODE_UUID,
           "input": "pin_type", "value": { "type": "string" } },
     ]))
     .expect("the transaction answers")

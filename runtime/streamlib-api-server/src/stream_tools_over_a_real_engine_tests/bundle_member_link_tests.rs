@@ -93,7 +93,7 @@ fn a_project_whose_main_stream_holds(
         .iter()
         .map(|(id, name, node_type)| json!({ "id": id, "name": name, "type": node_type }))
         .collect();
-    ProjectWithGraphDocuments::holding(json!({ "stream": "main", "nodes": nodes, "links": links }))
+    ProjectWithGraphDocuments::holding(json!({ "comp": "main", "nodes": nodes, "links": links }))
 }
 
 /// A project whose stream `main` holds a `sensor` giving a reading on `reading` and a `meter`
@@ -113,7 +113,7 @@ fn a_project_whose_main_stream_holds_a_sensor_and_a_meter(
 /// The link from member `member` of the sensor's reading into the meter's level, in `stream`.
 fn the_link_from_the_member(stream: &Value, member: &str) -> Value {
     json!({
-        "stream": stream,
+        "comp": stream,
         "source": { "node": SENSOR_UUID, "port": "reading", "member": member },
         "target": { "node": METER_UUID, "port": "level" },
     })
@@ -132,7 +132,7 @@ async fn each_member_of_a_placed_bundle_output_is_a_candidate_checked_as_check_l
         .the_answer_or_the_refusal_of(
             "check_link_candidates",
             json!({
-                "stream": stream,
+                "comp": stream,
                 "from": { "input": { "node": METER_UUID, "port": "level" } },
                 "among": "placed_ports",
                 "include_refused": true,
@@ -240,7 +240,7 @@ async fn each_member_of_a_placed_bundle_input_is_a_candidate_checked_as_check_li
         .the_answer_or_the_refusal_of(
             "check_link_candidates",
             json!({
-                "stream": stream,
+                "comp": stream,
                 "from": { "output": { "node": DIAL_UUID, "port": "level" } },
                 "among": "placed_ports",
                 "include_refused": true,
@@ -278,7 +278,7 @@ async fn each_member_of_a_placed_bundle_input_is_a_candidate_checked_as_check_li
             .the_answer_or_the_refusal_of(
                 "check_link",
                 json!({
-                    "stream": stream,
+                    "comp": stream,
                     "source": { "node": DIAL_UUID, "port": "level" },
                     "target": { "node": PANEL_UUID, "port": "reading", "member": candidate["end"]["member"] },
                 }),

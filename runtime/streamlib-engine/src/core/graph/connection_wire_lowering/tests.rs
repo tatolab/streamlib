@@ -82,7 +82,7 @@ fn rendered(resolution: &GraphSnapshotWithGraphOnlyNodesResolved) -> GraphRespon
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),

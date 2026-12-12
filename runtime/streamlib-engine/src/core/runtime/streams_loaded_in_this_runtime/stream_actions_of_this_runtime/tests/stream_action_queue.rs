@@ -10,11 +10,11 @@ fn an_action_whose_body_panics_is_recorded_failed_and_its_projects_next_action_r
     let runner = a_runner_recording_its_streams_in(None);
     let project = a_temporary_directory_at_owner_only_mode().unwrap();
     let queue_of_each_project = &runner.stream_actions.stream_action_queue_of_each_project;
-    let an_action_of_the_project = |action_id: &str| StreamAction {
+    let an_action_of_the_project = |action_id: &str| ProjectLifecycleAction {
         action_id: action_id.to_string(),
         project_directory: project.path().to_path_buf(),
-        kind: StreamActionKind::Load,
-        state: StreamActionState::Queued,
+        kind: ProjectLifecycleActionKind::Load,
+        state: ProjectLifecycleActionState::Queued,
         step: None,
         venv_sync: None,
         streams: Vec::new(),
@@ -32,17 +32,23 @@ fn an_action_whose_body_panics_is_recorded_failed_and_its_projects_next_action_r
                 .stream_actions
                 .stream_action_queue_of_each_project
                 .change_the_held_stream_action("test-2", |action| {
-                    action.state = StreamActionState::Done
+                    action.state = ProjectLifecycleActionState::Done
                 });
         }),
         &runner.tokio_handle(),
     );
 
     let after_it_finished = the_stream_action_once_finished(&runner, &after_it.action_id);
-    let panicked = runner.describe_stream_action(&panicking.action_id).unwrap();
+    let panicked = runner
+        .describe_project_action(&panicking.action_id)
+        .unwrap();
 
-    assert_eq!(after_it_finished.state, StreamActionState::Done);
-    assert_eq!(panicked.state, StreamActionState::Failed, "{panicked:?}");
+    assert_eq!(after_it_finished.state, ProjectLifecycleActionState::Done);
+    assert_eq!(
+        panicked.state,
+        ProjectLifecycleActionState::Failed,
+        "{panicked:?}"
+    );
     assert_eq!(
         panicked.failed_because.as_deref(),
         Some("the action panicked")
@@ -71,7 +77,7 @@ fn one_projects_actions_run_in_order_while_another_projects_run_beside_them() {
         ))
         .unwrap();
     the_stream_action_once(&runner, &first.action_id, |action| {
-        action.step == Some(StreamActionStep::MakingTheVenv)
+        action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
     let other_project = runner
         .open_project(project_open_or_reload_request_of(beside_it.path()))
@@ -80,37 +86,37 @@ fn one_projects_actions_run_in_order_while_another_projects_run_beside_them() {
 
     assert_eq!(
         other_project_done.state,
-        StreamActionState::Done,
+        ProjectLifecycleActionState::Done,
         "{other_project_done:?}"
     );
     assert_eq!(
         runner
-            .describe_stream_action(&first.action_id)
+            .describe_project_action(&first.action_id)
             .unwrap()
             .state,
-        StreamActionState::InProgress,
+        ProjectLifecycleActionState::InProgress,
         "another project's queue never waits on this one's venv"
     );
     assert_eq!(
         runner
-            .describe_stream_action(&second.action_id)
+            .describe_project_action(&second.action_id)
             .unwrap()
             .state,
-        StreamActionState::Queued,
+        ProjectLifecycleActionState::Queued,
         "a project's second action waits for its first"
     );
     assert_ne!(first.action_id, second.action_id);
     let preparing_while_the_first_makes_the_venv: Vec<_> = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
-        .filter(|listing| listing.state == StreamListingState::Preparing)
+        .filter(|listing| listing.state == OpenProjectListingState::Preparing)
         .map(|listing| listing.stream_action_under_way)
         .collect();
     assert_eq!(
         preparing_while_the_first_makes_the_venv,
         [Some(StreamActionWorkingOnAStream {
             action_id: first.action_id.clone(),
-            step: Some(StreamActionStep::MakingTheVenv),
+            step: Some(ProjectLifecycleActionStep::MakingTheVenv),
         })],
         "the project shows the action running on it, never the one queued behind it"
     );
@@ -120,15 +126,15 @@ fn one_projects_actions_run_in_order_while_another_projects_run_beside_them() {
 
     assert_eq!(
         second_done.state,
-        StreamActionState::Done,
+        ProjectLifecycleActionState::Done,
         "{second_done:?}"
     );
     assert_eq!(
         runner
-            .describe_stream_action(&first.action_id)
+            .describe_project_action(&first.action_id)
             .unwrap()
             .state,
-        StreamActionState::Done
+        ProjectLifecycleActionState::Done
     );
     assert_eq!(
         runner.ids_of_the_loaded_streams(),
@@ -149,7 +155,7 @@ fn an_action_never_held_is_refused_naming_it() {
     let runner = a_runner_recording_its_streams_in(None);
 
     assert!(
-        refusal_of(runner.describe_stream_action("Rgone-7"))
+        refusal_of(runner.describe_project_action("Rgone-7"))
             .contains("the stream action `Rgone-7` is not held")
     );
 }
@@ -172,20 +178,23 @@ fn a_queued_close_canceled_takes_its_mark_off_and_a_load_canceled_in_its_venv_le
         .reload_project(project_open_or_reload_request_of(project.path()))
         .unwrap();
     the_stream_action_once(&runner, &load.action_id, |action| {
-        action.step == Some(StreamActionStep::MakingTheVenv)
+        action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
     let close = runner.close_project(project.path()).unwrap();
 
-    let close_canceled = runner.cancel_stream_action(&close.action_id).unwrap();
-    let load_asked_to_cancel = runner.cancel_stream_action(&load.action_id).unwrap();
+    let close_canceled = runner.cancel_project_action(&close.action_id).unwrap();
+    let load_asked_to_cancel = runner.cancel_project_action(&load.action_id).unwrap();
     let load_canceled = the_stream_action_once_finished(&runner, &load.action_id);
 
-    assert_eq!(close_canceled.state, StreamActionState::Canceled);
+    assert_eq!(close_canceled.state, ProjectLifecycleActionState::Canceled);
     assert!(the_pending_stream_actions_on(state_directory.path(), &camera).is_empty());
-    assert_eq!(load_asked_to_cancel.state, StreamActionState::InProgress);
+    assert_eq!(
+        load_asked_to_cancel.state,
+        ProjectLifecycleActionState::InProgress
+    );
     assert_eq!(
         load_canceled.state,
-        StreamActionState::Canceled,
+        ProjectLifecycleActionState::Canceled,
         "{load_canceled:?}"
     );
     assert_eq!(load_canceled.failed_because, None);
@@ -196,34 +205,40 @@ fn a_queued_close_canceled_takes_its_mark_off_and_a_load_canceled_in_its_venv_le
     );
     assert!(!the_record_of(state_directory.path(), &camera).closed);
     assert!(
-        refusal_of(runner.cancel_stream_action(&load.action_id)).contains("is already canceled")
+        refusal_of(runner.cancel_project_action(&load.action_id)).contains("is already canceled")
     );
-    assert!(refusal_of(runner.cancel_stream_action("R-never")).contains("is not held"));
+    assert!(refusal_of(runner.cancel_project_action("R-never")).contains("is not held"));
     let follow_on = runner.close_project(project.path()).unwrap();
     assert_eq!(
         the_stream_action_once_finished(&runner, &follow_on.action_id).state,
-        StreamActionState::Done
+        ProjectLifecycleActionState::Done
     );
 }
 
 #[test]
 fn a_running_close_or_removal_refuses_its_cancel_and_a_running_load_takes_it() {
-    let running_of = |kind: StreamActionKind| StreamAction {
+    let running_of = |kind: ProjectLifecycleActionKind| ProjectLifecycleAction {
         action_id: "R-1".to_string(),
         project_directory: PathBuf::from("/srv/desk"),
         kind,
-        state: StreamActionState::InProgress,
+        state: ProjectLifecycleActionState::InProgress,
         step: None,
         venv_sync: None,
         streams: Vec::new(),
         failed_because: None,
     };
 
-    for unload in [StreamActionKind::Close, StreamActionKind::Remove] {
+    for unload in [
+        ProjectLifecycleActionKind::Close,
+        ProjectLifecycleActionKind::Remove,
+    ] {
         let refusal = refusal_of(refuse_the_cancel_of_a_running_unload(&running_of(unload)));
         assert!(refusal.contains("cannot be cut short"), "{refusal}");
     }
-    for load in [StreamActionKind::Load, StreamActionKind::ReloadAtStart] {
+    for load in [
+        ProjectLifecycleActionKind::Load,
+        ProjectLifecycleActionKind::ReloadAtStart,
+    ] {
         assert!(refuse_the_cancel_of_a_running_unload(&running_of(load)).is_ok());
     }
 }
@@ -259,15 +274,22 @@ fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its
         "{mic:?}"
     );
     let reload = the_stream_action_once_finished(&runner, &reloads[0].action_id);
-    assert_eq!(reload.kind, StreamActionKind::ReloadAtStart);
-    assert_eq!(reload.state, StreamActionState::Done, "{reload:?}");
+    assert_eq!(reload.kind, ProjectLifecycleActionKind::ReloadAtStart);
+    assert_eq!(
+        reload.state,
+        ProjectLifecycleActionState::Done,
+        "{reload:?}"
+    );
     assert_eq!(
         reload
             .streams
             .iter()
             .map(|stream| (stream.stream_id.clone(), stream.state))
             .collect::<Vec<_>>(),
-        [(running.stream_id.clone(), Some(StreamListingState::Running))]
+        [(
+            running.stream_id.clone(),
+            Some(OpenProjectListingState::Running)
+        )]
     );
     assert!(
         the_record_of(state_directory.path(), &running.stream_id)

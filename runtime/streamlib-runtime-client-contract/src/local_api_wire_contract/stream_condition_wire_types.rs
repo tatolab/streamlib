@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream's condition as `list_streams` and `graph` answer it, each part apart: whether its
+//! A stream's condition as `list_open_projects` and `graph` answer it, each part apart: whether its
 //! graph is loaded and whether it is healthy; and each problem a stream or a node has, as a typed diagnostic naming its kind, where it applies, the runtime's words and the
 //! recovery that applies.
 
@@ -10,22 +10,22 @@ use serde::{Deserialize, Serialize};
 /// A stream's load and health, and every diagnostic that explains its health.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct StreamConditionOnTheWire {
+pub struct ProjectConditionOnTheWire {
     /// Whether its graph is loaded in the runtime.
-    pub load: StreamLoadOnTheWire,
+    pub load: ProjectLoadOnTheWire,
     /// Whether it is healthy.
-    pub health: StreamHealthOnTheWire,
+    pub health: ProjectHealthOnTheWire,
     /// Each problem behind its health: the stream's own, then each of its nodes'. Empty while it
     /// is `healthy`.
     pub diagnostics: Vec<DiagnosticOnTheWire>,
 }
 
-impl StreamConditionOnTheWire {
+impl ProjectConditionOnTheWire {
     /// The condition of a healthy stream with `load`.
-    pub fn healthy(load: StreamLoadOnTheWire) -> Self {
+    pub fn healthy(load: ProjectLoadOnTheWire) -> Self {
         Self {
             load,
-            health: StreamHealthOnTheWire::Healthy,
+            health: ProjectHealthOnTheWire::Healthy,
             diagnostics: Vec::new(),
         }
     }
@@ -37,7 +37,7 @@ impl StreamConditionOnTheWire {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "json-schema", schemars(extend("x-may-grow" = true)))]
 #[serde(rename_all = "snake_case")]
-pub enum StreamLoadOnTheWire {
+pub enum ProjectLoadOnTheWire {
     /// A stream action of its project loads it, or loads it again.
     Loading,
     /// Loaded: its graph is held in the runtime to read and edit, and it runs unless it is
@@ -58,7 +58,7 @@ pub enum StreamLoadOnTheWire {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "json-schema", schemars(extend("x-may-grow" = true)))]
 #[serde(rename_all = "snake_case")]
-pub enum StreamHealthOnTheWire {
+pub enum ProjectHealthOnTheWire {
     /// Nothing is wrong with it.
     Healthy,
     /// A node of it failed, keeps raising or is not ready, or its graph document holds an edit its
@@ -346,8 +346,8 @@ pub enum DiagnosticRecoveryOnTheWire {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "on", rename_all = "snake_case")]
 pub enum DiagnosticPlaceOnTheWire {
-    /// The stream as a whole.
-    Stream,
+    /// The open project as a whole.
+    Project,
     /// One comp of an open project, as a whole.
     Comp {
         /// The comp's name, as its project places it.

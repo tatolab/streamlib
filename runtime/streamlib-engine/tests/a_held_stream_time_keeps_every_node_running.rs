@@ -21,7 +21,7 @@ use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner};
-use streamlib_engine::core::{Result, RuntimeContextLimitedAccess, StreamClockSpec};
+use streamlib_engine::core::{ProjectClockSpec, Result, RuntimeContextLimitedAccess};
 
 /// Each message a sink took, by the sink's name: what it carried and its stamp.
 static MESSAGES_TAKEN: Mutex<Vec<(&'static str, i64, i64)>> = Mutex::new(Vec::new());
@@ -111,11 +111,11 @@ fn register_the_test_nodes() {
 fn load(
     runner: &Runner,
     project_directory: &Path,
-    clock: StreamClockSpec,
+    clock: ProjectClockSpec,
 ) -> Result<Arc<LoadedStreamInThisRuntime>> {
     runner.load_stream_from_graph_snapshot(
         &GraphSnapshot::from_graph_document(serde_json::json!({
-            "stream": "held",
+            "project_id": "held",
             "clock": serde_json::to_value(clock).expect("a clock spec serializes"),
             "nodes": [
                 {"name": "source", "type": HeldTimeTickSource::node_class_import_path().as_str()},
@@ -158,7 +158,7 @@ fn wait_for(sink: &str, already: usize, more: usize) {
 }
 
 fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
-    clock: StreamClockSpec,
+    clock: ProjectClockSpec,
     stream_seconds_per_machine_second: f64,
 ) {
     register_the_test_nodes();
@@ -262,7 +262,7 @@ fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
 #[serial]
 fn a_real_time_streams_nodes_keep_running_while_its_time_is_held() {
     a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
-        StreamClockSpec::Real,
+        ProjectClockSpec::Real,
         1.0,
     );
 }
@@ -271,7 +271,7 @@ fn a_real_time_streams_nodes_keep_running_while_its_time_is_held() {
 #[serial]
 fn a_slow_motion_streams_nodes_keep_running_while_its_time_is_held() {
     a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
-        StreamClockSpec::Scaled {
+        ProjectClockSpec::Scaled {
             scale: 0.5,
             step_ns: 10_000_000,
         },

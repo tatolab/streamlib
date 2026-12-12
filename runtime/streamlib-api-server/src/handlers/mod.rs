@@ -8,7 +8,7 @@ use axum::{Router, routing::get};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use streamlib::sdk::error::{Error, Result};
-use streamlib::sdk::runtime::{OperationsOnTheStreamsLoadedInThisRuntime, StreamListing};
+use streamlib::sdk::runtime::{OpenProjectListing, OperationsOnTheStreamsLoadedInThisRuntime};
 use tokio_util::sync::CancellationToken;
 use tower_http::trace::{DefaultMakeSpan, DefaultOnRequest, DefaultOnResponse, TraceLayer};
 use tracing::Level;
@@ -128,7 +128,7 @@ pub(crate) async fn machine_wide_graph_json(
         .await?;
     Ok(json!({
         "machine": operations_on_the_loaded_streams.this_machines_name().name(),
-        "streams": stream_graphs,
+        "projects": stream_graphs,
     }))
 }
 
@@ -139,7 +139,7 @@ pub(crate) async fn give_the_stream_graphs_their_condition(
 ) -> Result<()> {
     let operations_on_the_loaded_streams = Arc::clone(operations_on_the_loaded_streams);
     let listings =
-        tokio::task::spawn_blocking(move || operations_on_the_loaded_streams.list_streams())
+        tokio::task::spawn_blocking(move || operations_on_the_loaded_streams.list_open_projects())
             .await
             .map_err(|not_finished| {
                 Error::Runtime(format!("the stream listing did not finish: {not_finished}"))
@@ -154,13 +154,13 @@ pub(crate) async fn give_the_stream_graphs_their_condition(
 /// listing no longer holds keeps none.
 pub(crate) fn give_the_stream_graph_its_listed_condition(
     stream_graph: &mut Value,
-    listings: &[StreamListing],
+    listings: &[OpenProjectListing],
 ) {
     let Some(stream_graph) = stream_graph.as_object_mut() else {
         return;
     };
     let Some(listing) = stream_graph
-        .get("stream")
+        .get("project_id")
         .and_then(Value::as_str)
         .and_then(|stream_id| {
             listings

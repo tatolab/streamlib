@@ -14,10 +14,10 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 use streamlib_project_repository::{
-    PROJECT_TRANSACTION_COMMIT_TRAILER, ProjectAction, ProjectHistoryRepository, ProjectOperation,
-    ProjectRepository, ProjectRepositoryRefusal, ProjectTransactionAuthor,
-    ProjectTransactionAuthorKind, ProjectTransactionUndoState, StreamGraphAction,
-    StreamGraphOperation, StreamGraphOperationOnAStream,
+    GraphOperationOnAComp, PROJECT_TRANSACTION_COMMIT_TRAILER, ProjectAction,
+    ProjectHistoryRepository, ProjectOperation, ProjectRepository, ProjectRepositoryRefusal,
+    ProjectTransactionAuthor, ProjectTransactionAuthorKind, ProjectTransactionUndoState,
+    StreamGraphAction, StreamGraphOperation,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
@@ -106,8 +106,8 @@ fn the_input_values_of_the_mixer(project: &ProjectRepository) -> Value {
 }
 
 fn set_of_the_mixer(input: &str, from: Option<Value>, to: Option<Value>) -> ProjectOperation {
-    ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-        stream: stream(),
+    ProjectOperation::StreamGraph(GraphOperationOnAComp {
+        comp: stream(),
         graph_operation: StreamGraphOperation::SetNodeInputValue {
             member: None,
             node: mixer(),
@@ -154,7 +154,7 @@ fn each_sets_one_input_value(operations: &[ProjectOperation]) -> bool {
         && operations.iter().all(|operation| {
             matches!(
                 operation,
-                ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
+                ProjectOperation::StreamGraph(GraphOperationOnAComp {
                     graph_operation: StreamGraphOperation::SetNodeInputValue { .. },
                     ..
                 })
@@ -210,7 +210,7 @@ fn each_recorded_edit_is_listed_as_the_input_value_sets_it_stands_for() {
         vec![ProjectAction::StreamGraph(
             StreamGraphAction::SetNodeInputValue {
                 member: None,
-                stream: stream(),
+                comp: stream(),
                 level: Vec::new(),
                 node: MIXER.to_owned(),
                 input: "gain".to_owned(),
@@ -232,7 +232,7 @@ fn each_recorded_edit_is_listed_as_the_input_value_sets_it_stands_for() {
 fn a_set_of_the_mixer_sent(input: &str, value: Value) -> ProjectAction {
     ProjectAction::StreamGraph(StreamGraphAction::SetNodeInputValue {
         member: None,
-        stream: stream(),
+        comp: stream(),
         level: Vec::new(),
         node: MIXER.to_owned(),
         input: input.to_owned(),
@@ -282,7 +282,7 @@ fn a_project_recorded_in_format_3_lists_each_edit_in_the_current_forms() {
     assert!(
         matches!(
             listed[1].transaction.operations.as_slice(),
-            [ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
+            [ProjectOperation::StreamGraph(GraphOperationOnAComp {
                 graph_operation: StreamGraphOperation::SetNodeConfig { from, to, .. },
                 ..
             })] if *from == json!({}) && *to == json!({})
@@ -429,12 +429,10 @@ fn a_recorded_set_node_config_naming_no_value_undoes_and_redoes() {
     assert!(
         matches!(
             recorded_edit.transaction.operations.as_slice(),
-            [ProjectOperation::StreamGraph(
-                StreamGraphOperationOnAStream {
-                    graph_operation: StreamGraphOperation::SetNodeConfig { .. },
-                    ..
-                }
-            )]
+            [ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                graph_operation: StreamGraphOperation::SetNodeConfig { .. },
+                ..
+            })]
         ),
         "{:?}",
         recorded_edit.transaction.operations
@@ -460,7 +458,7 @@ fn a_recorded_set_node_config_naming_no_value_undoes_and_redoes() {
 fn recorded_stream_of(project: &ProjectRepository) -> Uuid {
     let newest = &project.applied_transactions_newest_first(1).unwrap()[0];
     match &newest.transaction.operations[0] {
-        ProjectOperation::StreamGraph(StreamGraphOperationOnAStream { stream, .. }) => *stream,
+        ProjectOperation::StreamGraph(GraphOperationOnAComp { comp: stream, .. }) => *stream,
         operation => panic!("no graph edit: {operation:?}"),
     }
 }

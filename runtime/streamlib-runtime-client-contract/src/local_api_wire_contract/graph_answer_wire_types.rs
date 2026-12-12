@@ -15,7 +15,7 @@ use streamlib_node_schema::pin_type::{BuiltInPinTypeName, PinAnnotations, Resolv
 use streamlib_node_schema::{ImageStreamFacts, PacketsStreamFacts, PortStreamFacts};
 
 use super::{
-    GraphLinkOnTheWire, GraphNodeComponentsOnTheWire, StreamClockSpec, StreamConditionOnTheWire,
+    GraphLinkOnTheWire, GraphNodeComponentsOnTheWire, ProjectClockSpec, ProjectConditionOnTheWire,
 };
 
 /// `graph`'s answer: the graph of the stream it names, or every loaded stream's graph under the
@@ -25,7 +25,7 @@ use super::{
 #[serde(untagged)]
 pub enum GraphToolResult {
     /// The graph of the stream `stream` named.
-    OneStream(Box<StreamGraphOnTheWire>),
+    OneStream(Box<GraphOnTheWire>),
     /// Every loaded stream's graph, when no `stream` was named.
     EveryStream(MachineWideGraphOnTheWire),
 }
@@ -37,14 +37,14 @@ pub struct MachineWideGraphOnTheWire {
     /// The machine's name, the first part of `<machine>/<stream id>/<node>/<port>`.
     pub machine: String,
     /// Each loaded stream's graph, as a call naming that stream answers it.
-    pub streams: Vec<StreamGraphOnTheWire>,
+    pub projects: Vec<GraphOnTheWire>,
 }
 
 /// One stream's graph: its spec keys, the stream document's own, with the live keys beside
 /// them, so it loads back as a graph document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct StreamGraphOnTheWire {
+pub struct GraphOnTheWire {
     /// The UUID of the stream asset whose graph document this graph was loaded from: a spec key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,
@@ -53,11 +53,11 @@ pub struct StreamGraphOnTheWire {
     pub display_name: Option<String>,
     /// The stream id this graph was loaded under, its stream's address. Absent until a load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stream: Option<String>,
+    pub project_id: Option<String>,
     /// The clock the stream runs on, tagged by its `mode`: a spec key. Absent when it runs on
     /// real time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub clock: Option<StreamClockSpec>,
+    pub clock: Option<ProjectClockSpec>,
     /// Whether this is an open project's graph, whose root places each of its comps: a spec
     /// key. Absent for any other graph.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -94,7 +94,7 @@ pub struct StreamGraphOnTheWire {
     /// with each diagnostic behind its health: a live key, absent where the graph is no
     /// stream's the runtime holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub condition: Option<StreamConditionOnTheWire>,
+    pub condition: Option<ProjectConditionOnTheWire>,
 }
 
 /// A labeled group of one level's nodes, which a node joins by naming its `id` as its

@@ -24,7 +24,7 @@ fn a_project_whose_mixers_read_their_gain_from_each_place() -> ProjectWithGraphD
     register_the_input_value_test_node_once();
     let mixer = InputValueTestNode::node_class_import_path();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": LIVE_MIXER_NODE_UUID, "name": "live_mixer", "type": mixer.as_str(),
               "input_values": { "frame_width": 640 } },
@@ -93,7 +93,7 @@ async fn a_real_runtimes_graph_reads_as_the_contract_types_it_and_names_where_ea
     let set_live = served
         .control_call(
             "set_node_input_value",
-            json!({ "stream": project.stream_asset_of("main"), "node": LIVE_MIXER_NODE_UUID,
+            json!({ "comp": project.stream_asset_of("main"), "node": LIVE_MIXER_NODE_UUID,
                     "input": "gain", "value": 0.25, "mode": "live" }),
         )
         .await;
@@ -111,11 +111,11 @@ async fn a_real_runtimes_graph_reads_as_the_contract_types_it_and_names_where_ea
         "{read}"
     );
     let one_stream = &read["one_stream"];
-    assert_eq!(one_stream["stream"], stream_id.as_str());
+    assert_eq!(one_stream["project_id"], stream_id.as_str());
     assert!(
-        read["every_stream"]["streams"]
+        read["every_stream"]["projects"]
             .as_array()
-            .is_some_and(|streams| streams.iter().any(|graph| graph["stream"] == stream_id)),
+            .is_some_and(|streams| streams.iter().any(|graph| graph["project_id"] == stream_id)),
         "{read}"
     );
     let live_mixer = the_node_named(one_stream, "live_mixer");

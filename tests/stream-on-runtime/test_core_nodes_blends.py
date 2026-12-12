@@ -271,7 +271,7 @@ def test_the_lighting_blends_lay_b_s_light_where_a_is_see_through_and_multiply_k
         timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
     assert ended_load["state"] == "done", ended_load
-    [listed] = tatolabd.local_api_client().list_streams()
+    [listed] = tatolabd.local_api_client().list_open_projects()
     assert listed["failed_because"] is None, listed
 
     read = tatolabd.await_marker(

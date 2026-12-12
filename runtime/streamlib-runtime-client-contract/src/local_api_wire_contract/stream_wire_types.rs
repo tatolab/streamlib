@@ -5,47 +5,45 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use super::StreamConditionOnTheWire;
+use super::ProjectConditionOnTheWire;
 
-/// Where a stream lives, as the local API reports it: its project directory, resolved, its
-/// project's UUID and its stream asset's UUID.
+/// Where an open project lives, as the local API reports it: its directory, resolved, and its
+/// UUID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct StreamLocationOnTheWire {
-    /// The project directory's absolute path, symlinks resolved, as of the stream's last load.
+pub struct ProjectLocationOnTheWire {
+    /// The project directory's absolute path, symlinks resolved, as of the project's last load.
     pub project_directory: PathBuf,
     /// The project's UUID, from its `tatolab-project.json`.
     pub project: uuid::Uuid,
-    /// The stream asset's UUID, from its graph document.
-    pub stream_asset: uuid::Uuid,
 }
 
-/// The `list_streams` tool's result.
+/// The `list_open_projects` tool's result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct ListStreamsToolResult {
+pub struct ListOpenProjectsToolResult {
     /// Every stream the runtime holds.
-    pub streams: Vec<ListStreamsToolResultStream>,
+    pub projects: Vec<ListOpenProjectsToolResultProject>,
 }
 
-/// One stream of a [`ListStreamsToolResult`].
+/// One stream of a [`ListOpenProjectsToolResult`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct ListStreamsToolResultStream {
+pub struct ListOpenProjectsToolResultProject {
     /// The stream's id; every tool naming the stream takes it.
-    pub stream: String,
+    pub project_id: String,
     /// The label the stream is shown under.
     pub display_name: String,
     /// Where the stream's code lives; `null` for a record an earlier runtime wrote.
-    pub location: Option<StreamLocationOnTheWire>,
+    pub location: Option<ProjectLocationOnTheWire>,
     /// Whether it is running, failed or closed, in one word; `condition` answers its load and
     /// health apart.
-    pub state: ListedStreamState,
+    pub state: ListedProjectState,
     /// Whether its graph is loaded and whether it is healthy, apart, with
     /// each diagnostic behind its health. Every runtime of contract revision 9 or later answers
     /// it; absent from an earlier runtime's listing.
     #[serde(default)]
-    pub condition: Option<StreamConditionOnTheWire>,
+    pub condition: Option<ProjectConditionOnTheWire>,
     /// How many nodes its loaded graph holds; `null` when it is not loaded.
     pub node_count: Option<usize>,
     /// Why it is failed; `null` when it is not. `condition.diagnostics` types it.
@@ -54,20 +52,20 @@ pub struct ListStreamsToolResultStream {
     /// for its access — the runtime re-loaded it on its own at its start — once each; a
     /// `close_project` then `open_project` of its project asks. Empty when it is not loaded.
     pub capture_devices_whose_access_was_never_asked_for: Vec<CaptureDeviceOnTheWire>,
-    /// The stream action preparing it, as `describe_stream_action` takes it; `null` unless it
+    /// The stream action preparing it, as `describe_project_action` takes it; `null` unless it
     /// is `preparing`.
     pub action: Option<String>,
     /// The step that action is on; `null` while it waits in its project's queue, and unless the
     /// stream is `preparing`.
-    pub step: Option<StreamActionStepOnTheWire>,
-    /// Whether its time is held while its nodes keep running, as `set_stream_time_held` set it;
+    pub step: Option<ProjectActionStepOnTheWire>,
+    /// Whether its time is held while its nodes keep running, as `set_project_time_held` set it;
     /// kept on its record while it is not loaded. Absent from the listing of a runtime older than
     /// contract 6 revision 2, which reads as not held.
     #[serde(default)]
     pub time_held: bool,
 }
 
-/// A capture device the platform gates behind a privacy prompt, as `list_streams` spells it.
+/// A capture device the platform gates behind a privacy prompt, as `list_open_projects` spells it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
@@ -88,11 +86,11 @@ impl CaptureDeviceOnTheWire {
     }
 }
 
-/// The state of one stream `list_streams` lists.
+/// The state of one stream `list_open_projects` lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
-pub enum ListedStreamState {
+pub enum ListedProjectState {
     /// Its project is open and it runs; or it is recorded open, and runs again at the runtime's
     /// next start.
     Running,
@@ -107,20 +105,20 @@ pub enum ListedStreamState {
     Closing,
 }
 
-impl ListedStreamState {
+impl ListedProjectState {
     /// The state as the wire spells it.
     pub fn wire_spelling(self) -> &'static str {
         match self {
-            ListedStreamState::Running => "running",
-            ListedStreamState::Closed => "closed",
-            ListedStreamState::Failed => "failed",
-            ListedStreamState::Preparing => "preparing",
-            ListedStreamState::Closing => "closing",
+            ListedProjectState::Running => "running",
+            ListedProjectState::Closed => "closed",
+            ListedProjectState::Failed => "failed",
+            ListedProjectState::Preparing => "preparing",
+            ListedProjectState::Closing => "closing",
         }
     }
 }
 
-impl std::fmt::Display for ListedStreamState {
+impl std::fmt::Display for ListedProjectState {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(self.wire_spelling())
     }
@@ -130,8 +128,8 @@ impl std::fmt::Display for ListedStreamState {
 /// queued on the project's queue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct ProjectStreamActionQueuedToolResult {
-    /// The queued action's id, which `describe_stream_action` and `logs` take.
+pub struct ProjectActionQueuedToolResult {
+    /// The queued action's id, which `describe_project_action` and `logs` take.
     pub action: String,
     /// The project whose queue holds it, symlinks resolved.
     pub project_directory: PathBuf,
@@ -141,7 +139,7 @@ pub struct ProjectStreamActionQueuedToolResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum StreamActionKindOnTheWire {
+pub enum ProjectActionKindOnTheWire {
     /// Opens a project, loading each of its streams running.
     Open,
     /// Re-loads graph documents of an open project, each stream running.
@@ -162,7 +160,7 @@ pub enum StreamActionKindOnTheWire {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum StreamActionStateOnTheWire {
+pub enum ProjectActionStateOnTheWire {
     /// Waiting behind its project's earlier actions.
     Queued,
     /// Running one of its steps.
@@ -171,20 +169,20 @@ pub enum StreamActionStateOnTheWire {
     Done,
     /// Ended without taking in the project, for `failed_because`.
     Failed,
-    /// Ended early by `cancel_stream_action`: dropped from its queue, or stopped at the step it
+    /// Ended early by `cancel_project_action`: dropped from its queue, or stopped at the step it
     /// was on.
     Canceled,
 }
 
-impl StreamActionStateOnTheWire {
+impl ProjectActionStateOnTheWire {
     /// The state as the wire spells it.
     pub fn wire_spelling(self) -> &'static str {
         match self {
-            StreamActionStateOnTheWire::Queued => "queued",
-            StreamActionStateOnTheWire::InProgress => "in_progress",
-            StreamActionStateOnTheWire::Done => "done",
-            StreamActionStateOnTheWire::Failed => "failed",
-            StreamActionStateOnTheWire::Canceled => "canceled",
+            ProjectActionStateOnTheWire::Queued => "queued",
+            ProjectActionStateOnTheWire::InProgress => "in_progress",
+            ProjectActionStateOnTheWire::Done => "done",
+            ProjectActionStateOnTheWire::Failed => "failed",
+            ProjectActionStateOnTheWire::Canceled => "canceled",
         }
     }
 }
@@ -193,7 +191,7 @@ impl StreamActionStateOnTheWire {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum StreamActionStepOnTheWire {
+pub enum ProjectActionStepOnTheWire {
     /// Making the project's `.venv` with the runtime's uv.
     MakingTheVenv,
     /// Reading the project's file and each stream asset's graph document.
@@ -204,37 +202,37 @@ pub enum StreamActionStepOnTheWire {
     Unloading,
 }
 
-impl StreamActionStepOnTheWire {
+impl ProjectActionStepOnTheWire {
     /// The step as the wire spells it.
     pub fn wire_spelling(self) -> &'static str {
         match self {
-            StreamActionStepOnTheWire::MakingTheVenv => "making_the_venv",
-            StreamActionStepOnTheWire::ReadingTheGraphDocuments => "reading_the_graph_documents",
-            StreamActionStepOnTheWire::Starting => "starting",
-            StreamActionStepOnTheWire::Unloading => "unloading",
+            ProjectActionStepOnTheWire::MakingTheVenv => "making_the_venv",
+            ProjectActionStepOnTheWire::ReadingTheGraphDocuments => "reading_the_graph_documents",
+            ProjectActionStepOnTheWire::Starting => "starting",
+            ProjectActionStepOnTheWire::Unloading => "unloading",
         }
     }
 }
 
-/// The `describe_stream_action` tool's result.
+/// The `describe_project_action` tool's result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct DescribeStreamActionToolResult {
+pub struct DescribeProjectActionToolResult {
     /// The action's id.
     pub action: String,
     /// The project it works on.
     pub project_directory: PathBuf,
     /// What it does.
-    pub kind: StreamActionKindOnTheWire,
+    pub kind: ProjectActionKindOnTheWire,
     /// Where it is in its life.
-    pub state: StreamActionStateOnTheWire,
+    pub state: ProjectActionStateOnTheWire,
     /// The step it is on while `in_progress`; `null` otherwise.
-    pub step: Option<StreamActionStepOnTheWire>,
+    pub step: Option<ProjectActionStepOnTheWire>,
     /// What its latest `uv sync` of the project's `.venv` has done, from the moment uv starts,
     /// kept once the sync and the action end; `null` for an action that has not synced.
     pub venv_sync: Option<ProjectVenvSyncOnTheWire>,
     /// The streams it works on, once its project's graph documents named them.
-    pub streams: Vec<DescribeStreamActionToolResultStream>,
+    pub projects: Vec<DescribeProjectActionToolResultProject>,
     /// Why it failed; `null` unless it did.
     pub failed_because: Option<String>,
 }
@@ -330,33 +328,33 @@ pub enum ProjectVenvSyncPackageStateOnTheWire {
 /// The resource `streamlib://stream-actions`: every stream action queued or under way.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct StreamActionsUnderWayResourceContents {
-    /// Each action queued or running, the earliest queued first, as `describe_stream_action`
+pub struct ProjectActionsUnderWayResourceContents {
+    /// Each action queued or running, the earliest queued first, as `describe_project_action`
     /// answers it.
-    pub actions: Vec<DescribeStreamActionToolResult>,
+    pub actions: Vec<DescribeProjectActionToolResult>,
 }
 
-/// The `cancel_stream_action` tool's result: the action's state once the cancel was taken.
+/// The `cancel_project_action` tool's result: the action's state once the cancel was taken.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct CancelStreamActionToolResult {
+pub struct CancelProjectActionToolResult {
     /// The action's id.
     pub action: String,
     /// `canceled` for an action dropped from its queue; `in_progress` for a running one, which
     /// ends `canceled` once it stops at the step it is on.
-    pub state: StreamActionStateOnTheWire,
+    pub state: ProjectActionStateOnTheWire,
 }
 
-/// One stream of a [`DescribeStreamActionToolResult`].
+/// One stream of a [`DescribeProjectActionToolResult`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct DescribeStreamActionToolResultStream {
+pub struct DescribeProjectActionToolResultProject {
     /// The stream's id.
-    pub stream: String,
+    pub project_id: String,
     /// The label the stream is shown under.
     pub display_name: String,
     /// `running` or `failed` once the action took it in; `null` before.
-    pub state: Option<ListedStreamState>,
+    pub state: Option<ListedProjectState>,
 }
 
 /// Which messages of an output port a viewer reads off the channel's reserved slot.
@@ -382,7 +380,7 @@ pub struct OpenViewerToolResult {
     /// The viewer's id, which `close_viewer` takes: `<stream>/<node_id>/<port>`.
     pub viewer: String,
     /// The stream's id.
-    pub stream: String,
+    pub project_id: String,
     /// The node's id, as `graph` lists it.
     pub node_id: String,
     /// The node's name: its label, not its identity.
@@ -449,22 +447,22 @@ pub struct CloseViewerToolResult {
     pub viewer: String,
 }
 
-/// The `set_stream_clock_scale` tool's result.
+/// The `set_project_clock_scale` tool's result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct SetStreamClockScaleToolResult {
+pub struct SetProjectClockScaleToolResult {
     /// The stream's id.
-    pub stream: String,
+    pub project_id: String,
     /// Stream seconds per machine second from now on.
     pub scale: f64,
 }
 
-/// The `set_stream_time_held` tool's result.
+/// The `set_project_time_held` tool's result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct SetStreamTimeHeldToolResult {
+pub struct SetProjectTimeHeldToolResult {
     /// The stream's id.
-    pub stream: String,
+    pub project_id: String,
     /// Whether its time is held from now on.
     pub time_held: bool,
 }

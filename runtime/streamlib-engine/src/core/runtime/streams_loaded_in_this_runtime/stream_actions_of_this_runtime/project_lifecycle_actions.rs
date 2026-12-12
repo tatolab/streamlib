@@ -20,13 +20,13 @@ impl Runner {
                 the_same_directory(&action.project_directory, project_directory)
                     && matches!(
                         action.kind,
-                        StreamActionKind::Open
-                            | StreamActionKind::Close
-                            | StreamActionKind::Remove
-                            | StreamActionKind::Delete
+                        ProjectLifecycleActionKind::Open
+                            | ProjectLifecycleActionKind::Close
+                            | ProjectLifecycleActionKind::Remove
+                            | ProjectLifecycleActionKind::Delete
                     )
             })
-            .map(|action| action.kind == StreamActionKind::Open)
+            .map(|action| action.kind == ProjectLifecycleActionKind::Open)
     }
 
     /// Whether the project in `project_directory` is open once the actions queued on it have
@@ -82,7 +82,7 @@ impl Runner {
         Ok(self.queue_the_load_of_the_stream_assets_of_the_project(
             project_directory,
             None,
-            StreamActionKind::Open,
+            ProjectLifecycleActionKind::Open,
             request.from_scratch,
         ))
     }
@@ -109,7 +109,7 @@ impl Runner {
         Ok(self.queue_the_load_of_the_stream_assets_of_the_project(
             project_directory,
             None,
-            StreamActionKind::Load,
+            ProjectLifecycleActionKind::Load,
             request.from_scratch,
         ))
     }
@@ -192,11 +192,11 @@ impl Runner {
             .map(|stream| stream.stream_id.clone())
             .collect();
         let project_directory_closing = project_directory.clone();
-        let action = StreamAction {
+        let action = ProjectLifecycleAction {
             action_id: action_id.clone(),
             project_directory,
-            kind: StreamActionKind::Close,
-            state: StreamActionState::Queued,
+            kind: ProjectLifecycleActionKind::Close,
+            state: ProjectLifecycleActionState::Queued,
             step: None,
             venv_sync: None,
             streams,
@@ -228,7 +228,7 @@ impl Runner {
         stream_ids: &[String],
     ) {
         let progress = self.progress_of_the_stream_action(action_id);
-        progress.is_on(StreamActionStep::Unloading);
+        progress.is_on(ProjectLifecycleActionStep::Unloading);
         let mut states = Vec::with_capacity(stream_ids.len());
         let mut not_closed = Vec::new();
         for stream_id in stream_ids {
@@ -248,7 +248,7 @@ impl Runner {
                 None => Ok(()),
             };
             match recorded {
-                Ok(()) => states.push((stream_id.clone(), StreamListingState::Closed)),
+                Ok(()) => states.push((stream_id.clone(), OpenProjectListingState::Closed)),
                 Err(not_written) => not_closed.push(format!(
                     "the stream `{stream_id}` is unloaded and was not recorded closed, so the \
                      runtime's restart loads it again: {not_written}"
@@ -270,7 +270,7 @@ impl Runner {
 
     /// Queue a load of every stream asset of the project in `project_directory`, absolute and
     /// resolved, on its stream action queue, answering the action's id at once;
-    /// [`Runner::describe_stream_action`] follows it. The load reads each stream asset's graph
+    /// [`Runner::describe_project_action`] follows it. The load reads each stream asset's graph
     /// document, makes the project's `.venv`, unbounded, and loads or fails each stream under
     /// the id its project and stream asset give it: a directory that does not exist or holds no
     /// `tatolab-project.json`, and an id another stream holds, fail the action.
@@ -278,22 +278,22 @@ impl Runner {
         &self,
         project_directory: PathBuf,
         only_the_stream_assets: Option<BTreeSet<Uuid>>,
-        kind: StreamActionKind,
+        kind: ProjectLifecycleActionKind,
         from_scratch: Option<ProjectLoadedFromScratch>,
     ) -> StreamActionQueued {
         let keeps_each_loaded_stream_whose_node_code_is_unchanged =
-            kind == StreamActionKind::Load && from_scratch.is_none();
+            kind == ProjectLifecycleActionKind::Load && from_scratch.is_none();
         let queue_of_each_project = &self.stream_actions.stream_action_queue_of_each_project;
         let action_id = queue_of_each_project.next_action_id(
             self.engine_resources_shared_by_every_stream
                 .runtime_id
                 .as_str(),
         );
-        let action = StreamAction {
+        let action = ProjectLifecycleAction {
             action_id: action_id.clone(),
             project_directory: project_directory.clone(),
             kind,
-            state: StreamActionState::Queued,
+            state: ProjectLifecycleActionState::Queued,
             step: None,
             venv_sync: None,
             streams: Vec::new(),
@@ -375,11 +375,11 @@ impl Runner {
                 .runtime_id
                 .as_str(),
         );
-        let action = StreamAction {
+        let action = ProjectLifecycleAction {
             action_id: action_id.clone(),
             project_directory: project_directory.clone(),
-            kind: StreamActionKind::Open,
-            state: StreamActionState::Queued,
+            kind: ProjectLifecycleActionKind::Open,
+            state: ProjectLifecycleActionState::Queued,
             step: None,
             venv_sync: None,
             streams: vec![StreamOfAStreamAction {
@@ -529,9 +529,9 @@ impl Runner {
                 match run_outcome {
                     Ok(run_outcome) => {
                         action.state = if saw_its_cancel {
-                            StreamActionState::Canceled
+                            ProjectLifecycleActionState::Canceled
                         } else {
-                            StreamActionState::Done
+                            ProjectLifecycleActionState::Done
                         };
                         action.streams = run_outcome
                             .streams
@@ -539,11 +539,11 @@ impl Runner {
                             .map(|stream| StreamOfAStreamAction {
                                 state: Some(match stream.state {
                                     StreamStateAfterItsRun::Running { .. } => {
-                                        StreamListingState::Running
+                                        OpenProjectListingState::Running
                                     }
                                     StreamStateAfterItsRun::HeldFromItsDocument { .. }
                                     | StreamStateAfterItsRun::Failed { .. } => {
-                                        StreamListingState::Failed
+                                        OpenProjectListingState::Failed
                                     }
                                 }),
                                 stream_id: stream.stream_id,
@@ -552,9 +552,11 @@ impl Runner {
                             })
                             .collect();
                     }
-                    Err(_) if saw_its_cancel => action.state = StreamActionState::Canceled,
+                    Err(_) if saw_its_cancel => {
+                        action.state = ProjectLifecycleActionState::Canceled
+                    }
                     Err(failed_because) => {
-                        action.state = StreamActionState::Failed;
+                        action.state = ProjectLifecycleActionState::Failed;
                         action.failed_because = Some(failed_because);
                     }
                 }

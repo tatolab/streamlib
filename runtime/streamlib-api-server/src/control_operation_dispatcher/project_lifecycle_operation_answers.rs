@@ -7,7 +7,7 @@ use streamlib::sdk::runtime::{
 };
 use streamlib_control_contract::{OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ProjectStreamActionQueuedToolResult, RemoveProjectToolResult,
+    ProjectActionQueuedToolResult, RemoveProjectToolResult,
 };
 
 use super::{ControlOperationAnswer, ControlOperationDispatcher, ControlOperationRefusal};
@@ -95,7 +95,7 @@ impl ControlOperationDispatcher {
         )
         .await
         .map(|queued| {
-            ControlOperationAnswer::ProjectStreamActionQueued(ProjectStreamActionQueuedToolResult {
+            ControlOperationAnswer::ProjectStreamActionQueued(ProjectActionQueuedToolResult {
                 action: queued.action_id,
                 project_directory: queued.project_directory,
             })
@@ -115,7 +115,7 @@ impl ControlOperationDispatcher {
         )
         .await
         .map(|queued| {
-            ControlOperationAnswer::ProjectStreamActionQueued(ProjectStreamActionQueuedToolResult {
+            ControlOperationAnswer::ProjectStreamActionQueued(ProjectActionQueuedToolResult {
                 action: queued.action_id,
                 project_directory: queued.project_directory,
             })

@@ -265,7 +265,7 @@ async fn a_view_node_renders_its_manifest_settings_as_inputs_of_its_node() {
     assert_eq!(project.the_graph_document_of("main"), document_before);
 
     let answered = engine
-        .the_answer_or_the_refusal_of("graph", json!({ "stream": stream_id }))
+        .the_answer_or_the_refusal_of("graph", json!({ "comp": stream_id }))
         .await
         .expect("the graph is answered");
     let deck = the_node_named(&answered, "deck");
@@ -299,7 +299,7 @@ async fn a_view_node_renders_its_manifest_settings_as_inputs_of_its_node() {
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": project.stream_asset_of("main"), "node": DECK_NODE_UUID,
+            json!({ "comp": project.stream_asset_of("main"), "node": DECK_NODE_UUID,
                     "input": "bpm", "value": "fast" }),
         )
         .await
@@ -316,7 +316,7 @@ async fn a_view_node_renders_its_manifest_settings_as_inputs_of_its_node() {
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": project.stream_asset_of("main"), "node": DECK_NODE_UUID,
+            json!({ "comp": project.stream_asset_of("main"), "node": DECK_NODE_UUID,
                     "input": "curve", "value": { "ease": "out" } }),
         )
         .await
@@ -340,7 +340,7 @@ fn the_graph_of_a_stream_whose_cue_input_two_nodes_read(default: Value) -> Value
     REGISTERED.call_once(|| NODE_REGISTRY.register::<StreamToolsTestRecordsReader::Node>());
     let reader_type = StreamToolsTestRecordsReader::node_class_import_path();
     json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": CUE_GRAPH_INPUT_NODE_UUID, "name": "cue", "type": "tatolab.stream:GraphInput",
               "input_values": { "port": "cue", "pin_type": { "type": "string" }, "default": default } },
@@ -418,7 +418,7 @@ async fn a_set_naming_no_node_saves_the_value_of_the_graph_input_declaring_the_i
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "input": "cue", "value": "drop",
+            json!({ "comp": stream_asset, "input": "cue", "value": "drop",
                     "author": an_agent_named("alice") }),
         )
         .await
@@ -447,7 +447,7 @@ async fn a_set_naming_no_node_saves_the_value_of_the_graph_input_declaring_the_i
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "input": "fader", "value": 1,
+            json!({ "comp": stream_asset, "input": "fader", "value": 1,
                     "author": an_agent_named("alice") }),
         )
         .await
@@ -469,7 +469,7 @@ async fn a_set_naming_no_node_saves_the_value_of_the_graph_input_declaring_the_i
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "level": [CUE_GRAPH_INPUT_NODE_UUID],
+            json!({ "comp": stream_asset, "level": [CUE_GRAPH_INPUT_NODE_UUID],
                     "input": "cue", "value": "outro",
                     "author": an_agent_named("alice") }),
         )

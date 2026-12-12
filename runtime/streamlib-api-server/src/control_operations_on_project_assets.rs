@@ -17,8 +17,8 @@ use streamlib_asset_media_facts::{
 };
 use streamlib_project_repository::{
     AppliedProjectTransaction, ProjectActionIdempotencyKey, ProjectAsset, ProjectAssetAction,
-    ProjectAssetImportSource, ProjectAssetKind, ProjectAssetOperation, ProjectOperation,
-    ProjectRepositoryRefusal, ProjectStreamDocumentOperation, ProjectTransaction,
+    ProjectAssetImportSource, ProjectAssetKind, ProjectAssetOperation,
+    ProjectCompDocumentOperation, ProjectOperation, ProjectRepositoryRefusal, ProjectTransaction,
     ProjectTransactionAuthor, every_unrecorded_import_folder_in,
     the_runtime_version_the_project_was_last_updated_with,
 };
@@ -38,9 +38,9 @@ use crate::mcp_project_change_feed::{
     project_transactions_resource_uri, the_change_feed_of_the_project,
 };
 use streamlib_control_contract::{
-    CreateStreamRequest, DeleteAssetRequest, DeleteStreamRequest, DescribeAssetRequest,
+    CreateCompRequest, DeleteAssetRequest, DeleteCompRequest, DescribeAssetRequest,
     ImportAssetRequest, ListAssetsRequest, ReadAssetPreviewRequest, RelocateAssetRequest,
-    ReplaceAssetRequest, SetAssetSettingsRequest, SetStreamDisplayNameRequest,
+    ReplaceAssetRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
 };
 
 /// The key a caller sent, refused when blank.
@@ -381,73 +381,69 @@ impl ControlOperationDispatcher {
         .await
     }
 
-    pub(crate) async fn create_stream(
+    pub(crate) async fn create_comp(
         &self,
-        CreateStreamRequest {
+        CreateCompRequest {
             project_directory,
             path,
             display_name,
             author,
             idempotency_key,
-        }: CreateStreamRequest,
+        }: CreateCompRequest,
         request_origin: &ControlRequestOrigin,
     ) -> Result<AssetTransactionToolResult, ControlOperationRefusal> {
         self.one_asset_change_as_a_transaction(
-            "create_stream",
+            "create_comp",
             project_directory,
             the_author_of_a_change(author, request_origin),
             idempotency_key,
-            ProjectAssetAction::CreateStream { path, display_name },
+            ProjectAssetAction::CreateComp { path, display_name },
         )
         .await
     }
 
-    pub(crate) async fn delete_stream(
+    pub(crate) async fn delete_comp(
         &self,
-        DeleteStreamRequest {
+        DeleteCompRequest {
             project_directory,
-            stream_asset,
+            comp: stream_asset,
             author,
             idempotency_key,
-        }: DeleteStreamRequest,
+        }: DeleteCompRequest,
         request_origin: &ControlRequestOrigin,
     ) -> Result<AssetTransactionToolResult, ControlOperationRefusal> {
         self.one_asset_change_as_a_transaction(
-            "delete_stream",
+            "delete_comp",
             project_directory,
             the_author_of_a_change(author, request_origin),
             idempotency_key,
-            ProjectAssetAction::DeleteStream {
-                stream_asset: the_asset_a_call_names(
-                    "delete_stream",
-                    "stream_asset",
-                    &stream_asset,
-                )?,
+            ProjectAssetAction::DeleteComp {
+                stream_asset: the_asset_a_call_names("delete_comp", "comp", &stream_asset)?,
             },
         )
         .await
     }
 
-    pub(crate) async fn set_stream_display_name(
+    pub(crate) async fn set_comp_display_name(
         &self,
-        SetStreamDisplayNameRequest {
+        SetCompDisplayNameRequest {
             project_directory,
-            stream_asset,
+            comp: stream_asset,
             display_name,
             author,
             idempotency_key,
-        }: SetStreamDisplayNameRequest,
+        }: SetCompDisplayNameRequest,
         request_origin: &ControlRequestOrigin,
     ) -> Result<AssetTransactionToolResult, ControlOperationRefusal> {
         self.one_asset_change_as_a_transaction(
-            "set_stream_display_name",
+            "set_comp_display_name",
             project_directory,
             the_author_of_a_change(author, request_origin),
             idempotency_key,
-            ProjectAssetAction::SetStreamDisplayName {
+            ProjectAssetAction::SetCompDisplayName {
                 stream_asset: the_asset_a_call_names(
-                    "set_stream_display_name",
-                    "stream_asset",
+                    "set_comp_display_name",
+                    "comp",
                     &stream_asset,
                 )?,
                 display_name,
@@ -554,7 +550,7 @@ pub(crate) fn bring_the_loaded_streams_in_line_with_the_stream_documents_of(
     for operation in &transaction.operations {
         match operation {
             ProjectOperation::StreamDocument(
-                ProjectStreamDocumentOperation::DeleteStreamDocument { stream, .. },
+                ProjectCompDocumentOperation::DeleteCompDocument { comp: stream, .. },
             ) => {
                 operations_on_the_loaded_streams
                     .forget_the_stream_of_a_deleted_stream_asset(project, *stream)?;
@@ -568,11 +564,14 @@ pub(crate) fn bring_the_loaded_streams_in_line_with_the_stream_documents_of(
                 comp_changed = Some(asset.asset);
             }
             ProjectOperation::StreamDocument(
-                ProjectStreamDocumentOperation::CreateStreamDocument { stream, .. },
+                ProjectCompDocumentOperation::CreateCompDocument { comp: stream, .. },
             ) => comp_changed = Some(*stream),
             ProjectOperation::StreamDocument(
-                ProjectStreamDocumentOperation::SetStreamDisplayName {
-                    stream, path, to, ..
+                ProjectCompDocumentOperation::SetCompDisplayName {
+                    comp: stream,
+                    path,
+                    to,
+                    ..
                 },
             ) => {
                 let display_name = to.as_deref().unwrap_or_else(|| path.stream_name());

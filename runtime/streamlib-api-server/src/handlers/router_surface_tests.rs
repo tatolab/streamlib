@@ -201,7 +201,7 @@ async fn no_route_asks_for_a_credential() {
         (
             "POST",
             control_rest_operation_route_path("graph"),
-            serde_json::json!({ "stream": crate::control_plane_stub_support::STUB_STREAM_ID })
+            serde_json::json!({ "comp": crate::control_plane_stub_support::STUB_STREAM_ID })
                 .to_string(),
         ),
     ];

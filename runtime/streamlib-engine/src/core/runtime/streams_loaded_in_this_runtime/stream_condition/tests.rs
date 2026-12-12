@@ -24,12 +24,12 @@ fn a_diagnostic(
 
 #[test]
 fn a_stream_with_no_failure_and_no_node_diagnostic_is_healthy() {
-    let condition = the_condition_of_a_stream(StreamLoadOnTheWire::Loaded, None, Vec::new());
+    let condition = the_condition_of_a_stream(ProjectLoadOnTheWire::Loaded, None, Vec::new());
     assert_eq!(
         condition,
-        StreamConditionOnTheWire {
-            load: StreamLoadOnTheWire::Loaded,
-            health: StreamHealthOnTheWire::Healthy,
+        ProjectConditionOnTheWire {
+            load: ProjectLoadOnTheWire::Loaded,
+            health: ProjectHealthOnTheWire::Healthy,
             diagnostics: Vec::new(),
         }
     );
@@ -42,24 +42,24 @@ fn a_node_diagnostic_alone_degrades_the_stream_and_is_answered_as_it_is() {
         a_node_place("camera"),
     );
     let condition =
-        the_condition_of_a_stream(StreamLoadOnTheWire::Loaded, None, vec![not_ready.clone()]);
-    assert_eq!(condition.health, StreamHealthOnTheWire::Degraded);
+        the_condition_of_a_stream(ProjectLoadOnTheWire::Loaded, None, vec![not_ready.clone()]);
+    assert_eq!(condition.health, ProjectHealthOnTheWire::Degraded);
     assert_eq!(condition.diagnostics, vec![not_ready]);
 }
 
 #[test]
 fn a_failure_fails_the_stream_its_diagnostic_first_whatever_its_nodes_say() {
-    let failure = StreamFailure::of_the_stream(
-        StreamFailureKind::ProjectVenvNotMade,
+    let failure = ProjectFailure::of_the_stream(
+        ProjectFailureKind::ProjectVenvNotMade,
         "uv refused the pyproject".to_owned(),
     );
     let raising = a_diagnostic(DiagnosticKindOnTheWire::NodeRaising, a_node_place("blur"));
     let condition = the_condition_of_a_stream(
-        StreamLoadOnTheWire::Loaded,
+        ProjectLoadOnTheWire::Loaded,
         Some(failure.diagnostic()),
         vec![raising.clone()],
     );
-    assert_eq!(condition.health, StreamHealthOnTheWire::Failed);
+    assert_eq!(condition.health, ProjectHealthOnTheWire::Failed);
     assert_eq!(condition.diagnostics, vec![failure.diagnostic(), raising]);
     assert_eq!(
         condition.diagnostics[0].recovery,
@@ -70,18 +70,18 @@ fn a_failure_fails_the_stream_its_diagnostic_first_whatever_its_nodes_say() {
 #[test]
 fn a_failure_a_node_already_carries_is_answered_once_by_that_node() {
     let placeholder = a_node_place("old_filter");
-    let failure = StreamFailure {
-        kind: StreamFailureKind::NodeTypeNotDescribed,
+    let failure = ProjectFailure {
+        kind: ProjectFailureKind::NodeTypeNotDescribed,
         place: placeholder.clone(),
         words: "its node `old_filter` is of a type its node code did not describe".to_owned(),
     };
     let of_the_node = a_diagnostic(DiagnosticKindOnTheWire::NodeTypeNotDescribed, placeholder);
     let condition = the_condition_of_a_stream(
-        StreamLoadOnTheWire::Loaded,
+        ProjectLoadOnTheWire::Loaded,
         Some(failure.diagnostic()),
         vec![of_the_node.clone()],
     );
-    assert_eq!(condition.health, StreamHealthOnTheWire::Failed);
+    assert_eq!(condition.health, ProjectHealthOnTheWire::Failed);
     assert_eq!(condition.diagnostics, vec![of_the_node]);
 }
 
@@ -89,51 +89,51 @@ fn a_failure_a_node_already_carries_is_answered_once_by_that_node() {
 fn each_failure_kind_is_answered_as_the_diagnostic_kind_of_its_name() {
     for (kind, on_the_wire) in [
         (
-            StreamFailureKind::ProjectVenvNotMade,
+            ProjectFailureKind::ProjectVenvNotMade,
             DiagnosticKindOnTheWire::ProjectVenvNotMade,
         ),
         (
-            StreamFailureKind::LoadRefused,
+            ProjectFailureKind::LoadRefused,
             DiagnosticKindOnTheWire::LoadRefused,
         ),
         (
-            StreamFailureKind::StreamShuttingDown,
+            ProjectFailureKind::StreamShuttingDown,
             DiagnosticKindOnTheWire::StreamShuttingDown,
         ),
         (
-            StreamFailureKind::GraphEditsHeldOpen,
+            ProjectFailureKind::GraphEditsHeldOpen,
             DiagnosticKindOnTheWire::GraphEditsHeldOpen,
         ),
         (
-            StreamFailureKind::GpuContextNotMade,
+            ProjectFailureKind::GpuContextNotMade,
             DiagnosticKindOnTheWire::GpuContextNotMade,
         ),
         (
-            StreamFailureKind::StreamClockNotRunnable,
+            ProjectFailureKind::StreamClockNotRunnable,
             DiagnosticKindOnTheWire::StreamClockNotRunnable,
         ),
         (
-            StreamFailureKind::StreamClockBoardNotMade,
+            ProjectFailureKind::StreamClockBoardNotMade,
             DiagnosticKindOnTheWire::StreamClockBoardNotMade,
         ),
         (
-            StreamFailureKind::GraphCompileFailed,
+            ProjectFailureKind::GraphCompileFailed,
             DiagnosticKindOnTheWire::GraphCompileFailed,
         ),
         (
-            StreamFailureKind::StepCoordinatorNotStarted,
+            ProjectFailureKind::StepCoordinatorNotStarted,
             DiagnosticKindOnTheWire::StepCoordinatorNotStarted,
         ),
         (
-            StreamFailureKind::NodeTypeNotDescribed,
+            ProjectFailureKind::NodeTypeNotDescribed,
             DiagnosticKindOnTheWire::NodeTypeNotDescribed,
         ),
         (
-            StreamFailureKind::LinkRefused,
+            ProjectFailureKind::LinkRefused,
             DiagnosticKindOnTheWire::LinkRefused,
         ),
         (
-            StreamFailureKind::KeepsCrashingTheRuntime,
+            ProjectFailureKind::KeepsCrashingTheRuntime,
             DiagnosticKindOnTheWire::KeepsCrashingTheRuntime,
         ),
     ] {
@@ -144,48 +144,48 @@ fn each_failure_kind_is_answered_as_the_diagnostic_kind_of_its_name() {
 #[test]
 fn an_action_that_loads_or_unloads_a_stream_shows_its_change_and_clears_its_diagnostics() {
     let failed_and_loaded = the_condition_of_a_stream(
-        StreamLoadOnTheWire::Loaded,
+        ProjectLoadOnTheWire::Loaded,
         Some(
-            StreamFailure::of_the_stream(
-                StreamFailureKind::GpuContextNotMade,
+            ProjectFailure::of_the_stream(
+                ProjectFailureKind::GpuContextNotMade,
                 "refused".to_owned(),
             )
             .diagnostic(),
         ),
         Vec::new(),
     );
-    let running = StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::Loaded);
-    let not_loaded = StreamConditionOnTheWire::healthy(StreamLoadOnTheWire::NotLoaded);
+    let running = ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::Loaded);
+    let not_loaded = ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::NotLoaded);
     for (kind, listed, load) in [
         (
-            StreamActionKind::Load,
+            ProjectLifecycleActionKind::Load,
             &failed_and_loaded,
-            StreamLoadOnTheWire::Loading,
+            ProjectLoadOnTheWire::Loading,
         ),
         (
-            StreamActionKind::Open,
+            ProjectLifecycleActionKind::Open,
             &not_loaded,
-            StreamLoadOnTheWire::Loading,
+            ProjectLoadOnTheWire::Loading,
         ),
         (
-            StreamActionKind::Close,
+            ProjectLifecycleActionKind::Close,
             &running,
-            StreamLoadOnTheWire::Unloading,
+            ProjectLoadOnTheWire::Unloading,
         ),
         (
-            StreamActionKind::Remove,
+            ProjectLifecycleActionKind::Remove,
             &failed_and_loaded,
-            StreamLoadOnTheWire::Unloading,
+            ProjectLoadOnTheWire::Unloading,
         ),
         (
-            StreamActionKind::Delete,
+            ProjectLifecycleActionKind::Delete,
             &not_loaded,
-            StreamLoadOnTheWire::NotLoaded,
+            ProjectLoadOnTheWire::NotLoaded,
         ),
     ] {
         assert_eq!(
             the_condition_while_an_action_works_on_it(kind, listed.clone()),
-            StreamConditionOnTheWire::healthy(load),
+            ProjectConditionOnTheWire::healthy(load),
             "{kind:?} on {listed:?}"
         );
     }
@@ -194,7 +194,7 @@ fn an_action_that_loads_or_unloads_a_stream_shows_its_change_and_clears_its_diag
 #[test]
 fn a_venv_made_current_under_a_stream_keeps_its_condition() {
     let degraded = the_condition_of_a_stream(
-        StreamLoadOnTheWire::Loaded,
+        ProjectLoadOnTheWire::Loaded,
         None,
         vec![a_diagnostic(
             DiagnosticKindOnTheWire::NodeRaising,
@@ -203,7 +203,7 @@ fn a_venv_made_current_under_a_stream_keeps_its_condition() {
     );
     assert_eq!(
         the_condition_while_an_action_works_on_it(
-            StreamActionKind::MakeTheVenvCurrent,
+            ProjectLifecycleActionKind::MakeTheVenvCurrent,
             degraded.clone()
         ),
         degraded

@@ -136,15 +136,14 @@ pub use project_stream_document::{
     the_top_level_stream_documents,
 };
 pub use project_transaction::{
-    AppliedProjectTransaction, PROJECT_TRANSACTION_FORMAT_VERSION, ProjectAction,
-    ProjectActionApplyOutcome, ProjectActionIdempotencyKey, ProjectAssetAction,
-    ProjectAssetContent, ProjectAssetImportSource, ProjectAssetOperation, ProjectFileContent,
-    ProjectFileOperation, ProjectImportFiles, ProjectImportOperation, ProjectOperation,
-    ProjectSettingsAction, ProjectSettingsOperation, ProjectStreamDocumentOperation,
+    AppliedProjectTransaction, GraphOperationOnAComp, PROJECT_TRANSACTION_FORMAT_VERSION,
+    ProjectAction, ProjectActionApplyOutcome, ProjectActionIdempotencyKey, ProjectAssetAction,
+    ProjectAssetContent, ProjectAssetImportSource, ProjectAssetOperation,
+    ProjectCompDocumentOperation, ProjectFileContent, ProjectFileOperation, ProjectImportFiles,
+    ProjectImportOperation, ProjectOperation, ProjectSettingsAction, ProjectSettingsOperation,
     ProjectTransaction, ProjectTransactionAsSentAndAnswered, ProjectTransactionAuthor,
     ProjectTransactionAuthorKind, ProjectTransactionLineage, ProjectTransactionLinkMadeUnjudged,
     ProjectTransactionNodeInsertedOnALink, ProjectTransactionReversal, ProjectTransactionUndoState,
-    StreamGraphOperationOnAStream,
 };
 pub use project_views::{
     PROJECT_VIEWS_DIRECTORY, ProjectBringingAView, ProjectViewFolderRead,
@@ -169,7 +168,7 @@ pub use stream_graph_action::{
     DEPENDENCY_STREAM_NAME_ARGUMENT_DESCRIPTION, GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION,
     GRAPH_EDIT_NODE_ARGUMENT_DESCRIPTION, GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION,
     GROUP_ARGUMENT_DESCRIPTION, GROUP_COLOR_ARGUMENT_DESCRIPTION,
-    GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION, GROUP_TITLE_ARGUMENT_DESCRIPTION, GraphEditStream,
+    GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION, GROUP_TITLE_ARGUMENT_DESCRIPTION, GraphEditComp,
     IMPORT_GRAPH_GENERATOR_GENERATOR_ARGUMENT_DESCRIPTION,
     IMPORT_GRAPH_GENERATOR_NAME_ARGUMENT_DESCRIPTION, NODE_INPUT_ARGUMENT_DESCRIPTION,
     NODE_INPUT_MEMBER_ARGUMENT_DESCRIPTION, NODE_INPUT_VALUE_ARGUMENT_DESCRIPTION,

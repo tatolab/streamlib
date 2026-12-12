@@ -15,8 +15,7 @@ fn a_graph_renders_no_extensions_key_and_its_schema_declares_none() {
     let keys: Vec<&String> = rendered.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["nodes", "links", "machine"]);
 
-    let schema =
-        crate::core::json_schema::the_control_contract_schema_named("StreamGraphOnTheWire");
+    let schema = crate::core::json_schema::the_control_contract_schema_named("GraphOnTheWire");
     let mut declared: Vec<&String> = schema["properties"]
         .as_object()
         .expect("the contract's schema of a stream's graph declares its properties")
@@ -36,9 +35,9 @@ fn a_graph_renders_no_extensions_key_and_its_schema_declares_none() {
             "links",
             "machine",
             "nodes",
+            "project_id",
             "project_root",
             "references",
-            "stream",
             "studio"
         ]
     );
@@ -68,10 +67,10 @@ fn the_machine_is_a_top_level_key_and_no_mesh_key_renders() {
 fn the_machine_wide_graph_is_the_machine_and_its_streams() {
     let machine_wide = MachineWideGraphResponse {
         machine: MACHINE_NAME.to_string(),
-        streams: vec![Graph::new().to_graph_response(MACHINE_NAME.to_string())],
+        projects: vec![Graph::new().to_graph_response(MACHINE_NAME.to_string())],
     };
     let rendered = serde_json::to_value(&machine_wide).unwrap();
     let keys: Vec<&String> = rendered.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["machine", "streams"]);
+    assert_eq!(keys, ["machine", "projects"]);
     assert_eq!(rendered["machine"], MACHINE_NAME);
 }

@@ -136,7 +136,7 @@ def assert_the_stream_still_runs_on_its_first_helpers(
     )
     deadline = time.monotonic() + FIRST_BUILDS_SETTLE_BUDGET_SECONDS
     while True:
-        (listed,) = [listed for listed in local_api.list_streams() if listed["stream"] == stream_id]
+        (listed,) = [listed for listed in local_api.list_open_projects() if listed["stream"] == stream_id]
         assert listed["state"] == "running", listed
         if listed["condition"]["health"] == "healthy" or time.monotonic() >= deadline:
             break

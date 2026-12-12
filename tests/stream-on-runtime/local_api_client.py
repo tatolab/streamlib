@@ -169,24 +169,24 @@ class LocalApiClient:
         try:
             return self.graph(stream)
         except LocalApiRefusedTheCall as refusal:
-            if refusal.error.get("data", {}).get("refusal_code") in ("refused", "stream_not_found"):
+            if refusal.error.get("data", {}).get("refusal_code") in ("refused", "comp_not_found"):
                 return None
             raise
 
-    def list_streams(self) -> "list[dict[str, Any]]":
-        """MCP `list_streams`: each stream the runtime holds, `{stream, display_name, location,
+    def list_open_projects(self) -> "list[dict[str, Any]]":
+        """MCP `list_open_projects`: each stream the runtime holds, `{stream, display_name, location,
         state, condition, node_count, failed_because, capture_devices_whose_access_was_never_asked_for, action,
         step}`, `stream` its id."""
-        return self.call_tool("list_streams")["streams"]
+        return self.call_tool("list_open_projects")["streams"]
 
     def stream_action_once_ended(
         self, action: str, *, timeout: float = STREAM_ACTION_FOLLOW_DEADLINE_SECONDS
     ) -> "dict[str, Any]":
-        """MCP `describe_stream_action` of `action`, once its `state` is `done`, `failed` or
+        """MCP `describe_project_action` of `action`, once its `state` is `done`, `failed` or
         `canceled`."""
         deadline = time.monotonic() + timeout
         while True:
-            described = self.call_tool("describe_stream_action", {"action": action})
+            described = self.call_tool("describe_project_action", {"action": action})
             if described["state"] in ("done", "failed", "canceled"):
                 return described
             assert time.monotonic() < deadline, (
@@ -307,7 +307,7 @@ class LocalApiClient:
     def _computed_values_still_building_in(self, stream: str) -> "list[dict[str, Any]]":
         """Each diagnostic of a computed value building its first value the stream's condition
         carries; a failed build raises naming it."""
-        (listed,) = [listed for listed in self.list_streams() if listed["stream"] == stream]
+        (listed,) = [listed for listed in self.list_open_projects() if listed["stream"] == stream]
         diagnostics = listed["condition"]["diagnostics"]
         failed = [
             diagnostic
@@ -357,13 +357,13 @@ class LocalApiClient:
         kind: str,
         timeout: float = EVERY_NODE_RUNNING_TIMEOUT_SECONDS,
     ) -> "dict[str, Any]":
-        """Poll `list_streams` until the stream's condition carries a diagnostic of `kind` placed
+        """Poll `list_open_projects` until the stream's condition carries a diagnostic of `kind` placed
         on the node named `node_name`, and return it. Past the timeout raises naming the
         diagnostics the stream carried last."""
         deadline = time.monotonic() + timeout
         diagnostics: "list[dict[str, Any]]" = []
         while True:
-            (listed,) = [listed for listed in self.list_streams() if listed["stream"] == stream]
+            (listed,) = [listed for listed in self.list_open_projects() if listed["stream"] == stream]
             diagnostics = listed["condition"]["diagnostics"]
             for diagnostic in diagnostics:
                 place = diagnostic["place"]

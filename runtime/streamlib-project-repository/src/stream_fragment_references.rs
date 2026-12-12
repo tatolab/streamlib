@@ -93,7 +93,7 @@ fn each_stream_of_the_project_the_level_places(level: &Value, placed: &mut BTree
 }
 
 /// `graph_document`, a stream of the project at `project_directory`, with each stream fragment
-/// it holds, `{"stream": {"asset", "from"?}}`, given the graph of the stream it names as its
+/// it holds, `{"comp": {"asset", "from"?}}`, given the graph of the stream it names as its
 /// `fragment`: read from this project, or from the import `from` names, as its document is on
 /// disk now, or as an edit staged it when `stream_documents_an_edit_staged` holds it, and
 /// resolved in turn. Each node and group the fragment places takes the UUID

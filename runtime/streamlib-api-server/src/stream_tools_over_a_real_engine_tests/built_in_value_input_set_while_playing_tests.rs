@@ -23,7 +23,7 @@ fn a_project_holding_each_built_in_with_a_value_input() -> ProjectWithGraphDocum
     streamlib_media_builtins::register_media_builtin_node_types();
     let node = |id: &str, name: &str, node_type: NodeClassImportPath| json!({ "id": id, "name": name, "type": node_type.as_str() });
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             node(TENSOR_TO_AUDIO_UUID, "to_audio", TensorToAudio::node_class_import_path()),
             node(TENSOR_TO_TEXTURE_UUID, "to_texture", TensorToTexture::node_class_import_path()),
@@ -63,7 +63,7 @@ async fn each_value_input_of_a_built_in_set_while_playing_rebuilds_no_node() {
                 "transact",
                 json!({ "author": an_agent_named("alice"), "operations": [
                     { "operation": "set_node_input_value",
-                      "stream": project.stream_asset_of("main"),
+                      "comp": project.stream_asset_of("main"),
                       "node": node, "input": input, "value": value },
                 ] }),
             )

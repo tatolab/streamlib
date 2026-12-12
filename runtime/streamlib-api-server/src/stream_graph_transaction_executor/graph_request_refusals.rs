@@ -93,16 +93,16 @@ impl WhatAGraphOperationNames {
         };
         let operations = vec![
             at_the_level(json!({
-                "operation": "add_node", "stream": stream,
+                "operation": "add_node", "comp": stream,
                 "type": conversion.node_type.as_str(), "as": CONVERSION_LABEL,
             })),
             at_the_level(json!({
-                "operation": "connect", "stream": stream,
+                "operation": "connect", "comp": stream,
                 "source": { "node": link.source.node, "port": link.source.port },
                 "target": { "node": CONVERSION_LABEL, "port": conversion.input_port_name },
             })),
             at_the_level(json!({
-                "operation": "connect", "stream": stream,
+                "operation": "connect", "comp": stream,
                 "source": { "node": CONVERSION_LABEL, "port": conversion.output_port_name },
                 "target": { "node": link.target.node, "port": link.target.port },
             })),
@@ -163,7 +163,7 @@ pub(super) fn what_a_graph_action_names<Stream>(
         }
         StreamGraphAction::AddNode { label, name, .. }
         | StreamGraphAction::ImportGraphGenerator { label, name, .. }
-        | StreamGraphAction::UseDependencyStream { label, name, .. } => WhatAGraphOperationNames {
+        | StreamGraphAction::UseDependencyComp { label, name, .. } => WhatAGraphOperationNames {
             node: label.clone().or_else(|| name.clone()),
             ..WhatAGraphOperationNames::default()
         },

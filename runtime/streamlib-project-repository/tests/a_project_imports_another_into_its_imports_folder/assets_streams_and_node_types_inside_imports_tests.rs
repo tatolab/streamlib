@@ -31,23 +31,21 @@ fn a_transaction_in_an_import_opened_as_its_own_project_commits_on_the_enclosing
             &a_person(),
             None,
             Vec::new(),
-            vec![ProjectOperation::StreamGraph(
-                StreamGraphOperationOnAStream {
-                    stream: imports.arm.stream,
-                    graph_operation: StreamGraphOperation::AddNode {
-                        node: StreamGraphDocumentNode {
-                            id: Uuid::new_v4(),
-                            name: "tint".to_owned(),
-                            node_type: "nodes.arm:Tint".to_owned(),
-                            input_values: Map::new(),
-                            exposed_config_fields: Vec::new(),
-                            studio: Default::default(),
-                            fragment: None,
-                        },
-                        links: Vec::new(),
+            vec![ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                comp: imports.arm.stream,
+                graph_operation: StreamGraphOperation::AddNode {
+                    node: StreamGraphDocumentNode {
+                        id: Uuid::new_v4(),
+                        name: "tint".to_owned(),
+                        node_type: "nodes.arm:Tint".to_owned(),
+                        input_values: Map::new(),
+                        exposed_config_fields: Vec::new(),
+                        studio: Default::default(),
+                        fragment: None,
                     },
+                    links: Vec::new(),
                 },
-            )],
+            })],
             ProjectTransactionLineage::NewEdit,
         )
         .unwrap()
@@ -101,8 +99,8 @@ fn a_created_stream_document_referencing_an_asset_the_project_does_not_hold_is_r
             None,
             Vec::new(),
             vec![ProjectOperation::StreamDocument(
-                ProjectStreamDocumentOperation::CreateStreamDocument {
-                    stream,
+                ProjectCompDocumentOperation::CreateCompDocument {
+                    comp: stream,
                     path: ProjectRelativeAssetPath::parse("streams/made.graph.json").unwrap(),
                     document: json!({ "asset": stream, "links": [], "nodes": [{
                         "id": Uuid::new_v4(), "name": "generated", "type": "generators:Look",
@@ -258,7 +256,7 @@ fn a_node_type_an_imports_own_code_defines_is_led_by_its_folder_at_every_depth()
     arm.add_a_node(
         "claw",
         STREAM_FRAGMENT_NODE_TYPE,
-        json!({ "stream": { "asset": gripper.stream, "from": gripper.project() } }),
+        json!({ "comp": { "asset": gripper.stream, "from": gripper.project() } }),
     );
     let mut cell = ProjectWithOneStream::created_in(root.path(), "cell");
     write_node_code(&cell, "nodes/cell.py");
@@ -275,7 +273,7 @@ fn a_node_type_an_imports_own_code_defines_is_led_by_its_folder_at_every_depth()
     cell.add_a_node(
         "arm",
         STREAM_FRAGMENT_NODE_TYPE,
-        json!({ "stream": { "asset": arm.stream, "from": arm.project() } }),
+        json!({ "comp": { "asset": arm.stream, "from": arm.project() } }),
     );
 
     let resolved = graph_document_as_its_project_reads_it(
@@ -331,7 +329,7 @@ fn a_node_type_an_imports_own_code_defines_is_led_by_its_folder_at_every_depth()
     );
     assert_eq!(
         cell.main_document()["nodes"][1]["input_values"],
-        json!({ "stream": { "asset": arm.stream, "from": arm.project() } }),
+        json!({ "comp": { "asset": arm.stream, "from": arm.project() } }),
         "the stored document keeps its reference; nothing is written back"
     );
 }
@@ -430,7 +428,7 @@ fn a_stream_that_holds_itself_through_another_is_refused_at_load_by_name() {
         cell.directory().join("streams/other.graph.json"),
         json!({ "asset": other, "links": [], "nodes": [{
             "id": Uuid::new_v4(), "name": "back", "type": STREAM_FRAGMENT_NODE_TYPE,
-            "input_values": { "stream": { "asset": cell.stream } } }] })
+            "input_values": { "comp": { "asset": cell.stream } } }] })
         .to_string(),
     )
     .unwrap();
@@ -438,7 +436,7 @@ fn a_stream_that_holds_itself_through_another_is_refused_at_load_by_name() {
     cell.add_a_node(
         "other",
         STREAM_FRAGMENT_NODE_TYPE,
-        json!({ "stream": { "asset": other } }),
+        json!({ "comp": { "asset": other } }),
     );
 
     let refusal = graph_document_as_its_project_reads_it(

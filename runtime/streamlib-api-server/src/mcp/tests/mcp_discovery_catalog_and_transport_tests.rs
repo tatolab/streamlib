@@ -338,15 +338,15 @@ async fn tools_list_is_exactly_what_the_contract_lists_each_tool_as_the_contract
 #[tokio::test]
 async fn a_listed_tool_with_one_result_shape_states_it_and_answers_it_as_structured_content() {
     let tools = listed_tools(Arc::new(ControlPlaneMcpDispatchStubRuntime::new())).await;
-    let list_streams = tools
+    let list_open_projects = tools
         .iter()
-        .find(|tool| tool["name"] == "list_streams")
-        .expect("`list_streams` is listed");
-    assert_eq!(list_streams["outputSchema"]["type"], "object");
+        .find(|tool| tool["name"] == "list_open_projects")
+        .expect("`list_open_projects` is listed");
+    assert_eq!(list_open_projects["outputSchema"]["type"], "object");
 
     let answered = tool_call_result(
         Arc::new(ControlPlaneMcpDispatchStubRuntime::new()),
-        "list_streams",
+        "list_open_projects",
         json!({}),
     )
     .await;
@@ -410,7 +410,7 @@ async fn call_operation_reaches_an_operation_that_has_no_tool_of_its_own() {
     let runtime = Arc::new(ControlPlaneMcpDispatchStubRuntime::new());
     let recorded = runtime.recorded_graph_mutations.clone();
     let add_node_params = json!({
-        "stream": STUB_STREAM_ASSET,
+        "comp": STUB_STREAM_ASSET,
         "type": "effects:Blur",
         "mode": "live",
     });
@@ -522,13 +522,13 @@ async fn params_that_do_not_match_are_refused_naming_where_and_suggesting_their_
     for (tool_name, arguments, refused_action) in [
         (
             "call_operation",
-            json!({ "operation": "list_streams", "params": { "unexpected": true } }),
-            "list_streams",
+            json!({ "operation": "list_open_projects", "params": { "unexpected": true } }),
+            "list_open_projects",
         ),
         (
-            "list_streams",
+            "list_open_projects",
             json!({ "unexpected": true }),
-            "list_streams",
+            "list_open_projects",
         ),
     ] {
         let answered = tool_call_outcome_of_the_tool(
@@ -555,7 +555,7 @@ async fn params_that_do_not_match_are_refused_naming_where_and_suggesting_their_
                 .map(|call| (call.operation, Value::Object(call.params))),
             Some((
                 "describe_operations".to_owned(),
-                json!({ "operations": ["list_streams"] })
+                json!({ "operations": ["list_open_projects"] })
             ))
         );
     }

@@ -236,8 +236,8 @@ enum TatolabVerb {
         /// The stream action's id.
         action: String,
     },
-    /// List the streams the runtime holds: preparing, running, failed, closing or closed, and why each failed.
-    Streams,
+    /// List the open projects the runtime holds: preparing, running, failed, closing or closed, and why each failed.
+    Projects,
     /// Run a stream's scaled clock at another scale, live.
     #[command(
         long_about = "Stream time carries on from where it stands at the new scale — 0.5 runs the \
@@ -451,10 +451,10 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
                 )
             })
         }
-        TatolabVerb::Cancel { action } => stream_actions_on_the_runtime::cancel_stream_action(&action),
-        TatolabVerb::Streams => stream_actions_on_the_runtime::list_streams(),
+        TatolabVerb::Cancel { action } => stream_actions_on_the_runtime::cancel_project_action(&action),
+        TatolabVerb::Projects => stream_actions_on_the_runtime::list_open_projects(),
         TatolabVerb::Clock { stream, scale } => {
-            stream_actions_on_the_runtime::set_stream_clock_scale(stream.as_deref(), scale)
+            stream_actions_on_the_runtime::set_project_clock_scale(stream.as_deref(), scale)
         }
         TatolabVerb::Graph { requested_stream } => {
             runtime_observation_verbs::print_local_api_tool_result_of_the_running_runtime(

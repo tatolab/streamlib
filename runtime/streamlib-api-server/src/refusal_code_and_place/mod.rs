@@ -71,7 +71,7 @@ impl RefusalCodeAndPlace {
     /// The code and place of a project repository's refusal.
     pub(crate) fn of_a_project_repository_refusal(refusal: &ProjectRepositoryRefusal) -> Self {
         use ControlOperationRefusalCode::{
-            FileChangedSinceItWasRead, FileNotFound, Refused, RuntimeFailed, StreamNotFound,
+            CompNotFound, FileChangedSinceItWasRead, FileNotFound, Refused, RuntimeFailed,
         };
         match refusal {
             ProjectRepositoryRefusal::NoSuchProjectFile(path)
@@ -96,7 +96,7 @@ impl RefusalCodeAndPlace {
             | ProjectRepositoryRefusal::StreamDocumentEditedSinceItWasWritten { path } => {
                 Self::of_the_file(Refused, path)
             }
-            ProjectRepositoryRefusal::NoSuchStream(_) => Self::coded(StreamNotFound),
+            ProjectRepositoryRefusal::NoSuchStream(_) => Self::coded(CompNotFound),
             ProjectRepositoryRefusal::ConfigReferencesNoAsset { node, .. } => Self {
                 refused_node: Some(node.to_string()),
                 ..Self::coded(Refused)

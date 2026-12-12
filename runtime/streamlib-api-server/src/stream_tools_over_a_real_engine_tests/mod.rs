@@ -3,7 +3,7 @@
 
 //! The stream tools over a real engine: a stream run over a `/mcp/stdio`
 //! connection outlives the connection and the local API, `logs` pages a
-//! stream's records by sequence number, and `list_streams`,
+//! stream's records by sequence number, and `list_open_projects`,
 //! `close_project`, `remove_project` and the stream asset tools act on
 //! an engine recording its streams in a temporary state
 //! directory, `open_viewer` opens only over `/mcp/stdio`, and graph edits are
@@ -32,10 +32,9 @@ use streamlib::sdk::error::Result;
 use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::nodes::NODE_REGISTRY;
 use streamlib::sdk::runtime::{
-    OperationsOnTheStreamsLoadedInThisRuntime, OptionsForLoadingOneStream,
-    ProjectOpenOrReloadRequest, Runner, RuntimeOperations, StreamActionQueued, StreamEnvironment,
-    StreamListing, StreamLocation, StreamRecord, StreamRecordAsRead,
-    StreamRecordsInTheStateDirectory,
+    OpenProjectListing, OperationsOnTheStreamsLoadedInThisRuntime, OptionsForLoadingOneStream,
+    ProjectLocation, ProjectOpenOrReloadRequest, Runner, RuntimeOperations, StreamActionQueued,
+    StreamEnvironment, StreamRecord, StreamRecordAsRead, StreamRecordsInTheStateDirectory,
 };
 use streamlib_control_contract::PROJECT_LOG_RECORDS_PER_NOTIFICATION;
 use streamlib_project_repository::{GRAPH_OUTPUT_NODE_TYPE, STREAM_FRAGMENT_NODE_TYPE};
@@ -121,7 +120,7 @@ fn register_the_stream_tools_test_source_once() {
 /// The graph of a stream named `stream_name`: one [`StreamToolsTestSource`] named `source`.
 fn the_graph_of_a_stream_named(stream_name: &str) -> Value {
     json!({
-        "stream": stream_name,
+        "comp": stream_name,
         "nodes": [{
             "id": Uuid::new_v5(&Uuid::NAMESPACE_OID, stream_name.as_bytes()),
             "name": "source",
@@ -207,16 +206,33 @@ impl ProjectWithGraphDocuments {
         project
     }
 
-    /// Write `graph` as the graph document of the stream its `stream` names, holding that
-    /// stream's asset UUID.
+    /// Write `graph` as the graph document of the comp its `comp` names, holding that comp's
+    /// asset UUID and not the `comp` key, which only names the document to write; a graph
+    /// naming no `comp`, as one read back from disk, is the document of the comp its `asset` is.
     fn write_the_graph_document(&self, graph: Value) {
-        let stream_name = graph["stream"]
-            .as_str()
-            .expect("the graph names its stream")
-            .to_string();
         let mut document = graph;
+        let stream_name = match document
+            .as_object_mut()
+            .and_then(|document| document.remove("comp"))
+        {
+            Some(comp) => comp.as_str().expect("the graph names its comp").to_owned(),
+            None => self.the_comp_whose_asset_is(&document["asset"]),
+        };
         document["asset"] = json!(self.stream_asset_of(&stream_name));
         self.write_the_graph_document_text(&stream_name, &document.to_string());
+    }
+
+    /// The name of the comp whose graph document on disk holds `asset`.
+    fn the_comp_whose_asset_is(&self, asset: &Value) -> String {
+        std::fs::read_dir(self.path().join("streams"))
+            .expect("the project's comps read")
+            .filter_map(|entry| {
+                let file_name = entry.ok()?.file_name().into_string().ok()?;
+                let comp_name = file_name.strip_suffix(".graph.json")?.to_owned();
+                (&self.the_graph_document_of(&comp_name)["asset"] == asset).then_some(comp_name)
+            })
+            .next()
+            .unwrap_or_else(|| panic!("no comp of the project holds the asset {asset}"))
     }
 
     /// Write the graph document of the stream `stream_name` holding its asset UUID and a
@@ -254,8 +270,8 @@ impl ProjectWithGraphDocuments {
     }
 
     /// Where this project's stream `stream_name` lives.
-    fn location_of(&self, stream_name: &str) -> StreamLocation {
-        StreamLocation {
+    fn location_of(&self, stream_name: &str) -> ProjectLocation {
+        ProjectLocation {
             project_directory: self.path().to_path_buf(),
             project: self.project,
             stream_asset: self.stream_asset_of(stream_name),
@@ -264,7 +280,7 @@ impl ProjectWithGraphDocuments {
 
     /// The id the open project runs under, its comp `stream_name` among those it places.
     fn stream_id_of(&self, _stream_name: &str) -> String {
-        StreamLocation {
+        ProjectLocation {
             stream_asset: self.project,
             ..self.location_of(TEST_PROJECT_NAME)
         }
@@ -357,13 +373,13 @@ async fn tool_call_over_the_connection(
 
 /// The one stream a finished stream action took in.
 fn the_one_stream_of(action: &Value) -> &Value {
-    match action["streams"].as_array().map(Vec::as_slice) {
+    match action["projects"].as_array().map(Vec::as_slice) {
         Some([stream]) => stream,
         _ => panic!("the action took in one stream: {action}"),
     }
 }
 
-/// `describe_stream_action`'s answer for the open of `project_directory` that
+/// `describe_project_action`'s answer for the open of `project_directory` that
 /// `open_project` queued, once it has finished.
 async fn the_run_of_the_project_once_finished(
     operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
@@ -377,7 +393,7 @@ async fn the_run_of_the_project_once_finished(
     .await
 }
 
-/// `describe_stream_action`'s answer for the action the tool `tool_name` queued on
+/// `describe_project_action`'s answer for the action the tool `tool_name` queued on
 /// `project_directory`, once it has finished.
 async fn the_project_action_once_finished(
     tool_name: &str,
@@ -400,7 +416,7 @@ async fn the_project_action_once_finished(
     .await
 }
 
-/// The listing `list_streams` gives of the stream `stream_id`.
+/// The listing `list_open_projects` gives of the stream `stream_id`.
 async fn the_listing_of(
     operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
     stream_id: &str,
@@ -408,22 +424,22 @@ async fn the_listing_of(
     let listed = tool_answer(
         &tool_call_result(
             Arc::clone(operations_on_the_loaded_streams),
-            "list_streams",
+            "list_open_projects",
             json!({}),
         )
         .await,
     )
-    .expect("list_streams answers");
-    listed["streams"]
+    .expect("list_open_projects answers");
+    listed["projects"]
         .as_array()
         .into_iter()
         .flatten()
-        .find(|listing| listing["stream"] == stream_id)
+        .find(|listing| listing["project_id"] == stream_id)
         .unwrap_or_else(|| panic!("`{stream_id}` is listed: {listed}"))
         .clone()
 }
 
-/// `describe_stream_action`'s answer for `action` once its `state` is `done`, `failed` or
+/// `describe_project_action`'s answer for `action` once its `state` is `done`, `failed` or
 /// `canceled`.
 async fn the_stream_action_once_finished(
     operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
@@ -435,7 +451,7 @@ async fn the_stream_action_once_finished(
     .await
 }
 
-/// `describe_stream_action`'s answer for `action` once `reached` holds of it.
+/// `describe_project_action`'s answer for `action` once `reached` holds of it.
 async fn the_stream_action_once(
     operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
     action: &str,
@@ -446,7 +462,7 @@ async fn the_stream_action_once(
         let described = tool_answer(
             &tool_call_result(
                 Arc::clone(operations_on_the_loaded_streams),
-                "describe_stream_action",
+                "describe_project_action",
                 json!({ "action": action }),
             )
             .await,
@@ -560,7 +576,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         stream_name: &str,
         stream_asset: Uuid,
     ) -> String {
-        let project_location = StreamLocation {
+        let project_location = ProjectLocation {
             stream_asset: project.project,
             ..project.location_of(stream_name)
         };
@@ -815,12 +831,12 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         assert_eq!(
             params,
             json!({ "operations": [
-                { "operation": "add_node", "stream": stream_id,
+                { "operation": "add_node", "comp": stream_id,
                   "type": conversion.node_type, "as": "conversion" },
-                { "operation": "connect", "stream": stream_id,
+                { "operation": "connect", "comp": stream_id,
                   "source": link["source"],
                   "target": { "node": "conversion", "port": conversion.input_port } },
-                { "operation": "connect", "stream": stream_id,
+                { "operation": "connect", "comp": stream_id,
                   "source": { "node": "conversion", "port": conversion.output_port },
                   "target": link["target"] },
             ]})
@@ -1003,7 +1019,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         let collapsed = self
             .the_answer_or_the_refusal_of(
                 "collapse_selection_into_subgraph",
-                json!({ "stream": stream_asset, "nodes": [input_value_set_tests::MIXER_NODE_UUID], "name": "sub",
+                json!({ "comp": stream_asset, "nodes": [input_value_set_tests::MIXER_NODE_UUID], "name": "sub",
                         "author": an_agent_named("alice") }),
             )
             .await
@@ -1013,13 +1029,13 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
             .expect("the placing node")
             .to_owned();
         let set_on_volume = |input: &str, value: Value| {
-            json!({ "operation": "set_node_input_value", "stream": stream_asset,
+            json!({ "operation": "set_node_input_value", "comp": stream_asset,
                     "level": [subgraph], "node": "volume", "input": input, "value": value })
         };
         self.the_answer_or_the_refusal_of(
             "transact",
             json!({ "operations": [
-                { "operation": "add_node", "stream": stream_asset, "level": [subgraph],
+                { "operation": "add_node", "comp": stream_asset, "level": [subgraph],
                   "type": streamlib_project_repository::GRAPH_INPUT_NODE_TYPE,
                   "name": "volume", "as": "volume" },
                 set_on_volume("port", json!("volume")),

@@ -95,13 +95,13 @@ fn a_ceiling_refusal_on_a_helpers_egress_names_the_untrusted_session_tier() {
 /// opens a step, and goes quiet again once it took the wake.
 #[test]
 fn a_helper_listening_on_its_stream_clock_wakes_when_a_step_opens() {
-    use streamlib::sdk::context::{StreamClock, StreamClockSpec};
+    use streamlib::sdk::context::{ProjectClock, ProjectClockSpec};
 
     Python::initialize();
     Python::attach(|python| {
         let board_name = format!("wiring{}_steps/stream-clock", std::process::id());
-        let clock = StreamClock::starting_at(
-            StreamClockSpec::Stepped {
+        let clock = ProjectClock::starting_at(
+            ProjectClockSpec::Stepped {
                 step_ns: 1_000_000,
                 pace: None,
                 stop_after_steps: None,

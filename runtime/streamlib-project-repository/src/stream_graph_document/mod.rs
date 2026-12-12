@@ -986,8 +986,8 @@ fn refuse_a_node_of_a_tatolab_type_holding_an_inline_graph(
     Ok(())
 }
 
-/// The input of a stream's fragment node naming the stream it holds.
-pub const STREAM_FRAGMENT_HELD_STREAM_CONFIG_KEY: &str = "stream";
+/// The input of a fragment node naming the comp it places.
+pub const STREAM_FRAGMENT_HELD_STREAM_CONFIG_KEY: &str = "comp";
 
 #[cfg(test)]
 mod tests;

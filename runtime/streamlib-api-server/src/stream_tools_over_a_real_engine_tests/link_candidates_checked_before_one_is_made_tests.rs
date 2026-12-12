@@ -28,7 +28,7 @@ fn the_candidates(
     include_refused: bool,
 ) -> Value {
     json!({
-        "stream": stream,
+        "comp": stream,
         "from": { direction: { "node": from.0, "port": from.1 } },
         "among": among,
         "include_refused": include_refused,
@@ -267,7 +267,7 @@ async fn a_candidates_warning_carries_the_runtimes_words_for_it() {
     const TINT_UUID: &str = "b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2";
     register_the_link_check_node_types_once();
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": RGBA_UUID, "name": "rgba", "type": RGBA_TYPE },
             { "id": TINT_UUID, "name": "tint", "type": TINT_TYPE },
@@ -656,10 +656,14 @@ async fn node_types_candidates_on_a_playing_stream_begin_no_commit_and_leave_it_
         "a judgment began a commit"
     );
     assert_eq!(nodes_in(engine.the_live_graph_of(&stream_id)), nodes_before);
-    let listed = served.control_call("list_streams", json!({})).await;
-    let main = listed["result"]["streams"]
+    let listed = served.control_call("list_open_projects", json!({})).await;
+    let main = listed["result"]["projects"]
         .as_array()
-        .and_then(|streams| streams.iter().find(|listed| listed["stream"] == stream_id))
+        .and_then(|streams| {
+            streams
+                .iter()
+                .find(|listed| listed["project_id"] == stream_id)
+        })
         .unwrap_or_else(|| panic!("the stream is listed: {listed}"));
     assert_eq!(main["state"], "running", "{listed}");
 }
@@ -707,7 +711,7 @@ async fn a_candidate_not_checked_yet_is_listed_with_why_beside_those_checked() {
 }
 
 /// A non-empty `level` and a stream the runtime does not hold refuse the call itself: the first
-/// unchecked, the second with `stream_not_found`.
+/// unchecked, the second with `comp_not_found`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_level_inside_a_placed_stream_or_a_stream_not_held_refuses_the_call() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
@@ -748,7 +752,7 @@ async fn a_level_inside_a_placed_stream_or_a_stream_not_held_refuses_the_call() 
     assert_eq!(not_held.action, "check_link_candidates", "{not_held:?}");
     assert_eq!(
         serde_json::to_value(not_held.refusal_code).unwrap(),
-        json!("stream_not_found"),
+        json!("comp_not_found"),
         "{not_held:?}"
     );
 }

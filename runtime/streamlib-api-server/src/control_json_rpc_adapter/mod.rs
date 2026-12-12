@@ -19,13 +19,12 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime;
 use streamlib_control_contract::{
-    ControlNotification, InputValueChanged, InputValueChangedNotificationParams,
-    JSON_RPC_INVALID_REQUEST_ERROR_CODE, JSON_RPC_PARSE_ERROR_CODE,
-    PROJECT_LOG_RECORDS_PER_NOTIFICATION, ProjectChangeKindOnTheWire, ProjectChanged,
-    ProjectChangedNotificationParams, ProjectLogRecordsWritten,
-    ProjectLogRecordsWrittenNotificationParams, StreamActionChangeKindOnTheWire,
-    StreamActionChanged, StreamActionChangedNotificationParams, StreamGraphChangeKindOnTheWire,
-    StreamGraphChanged, StreamGraphChangedNotificationParams,
+    ControlNotification, GraphChangeKindOnTheWire, GraphChanged, GraphChangedNotificationParams,
+    InputValueChanged, InputValueChangedNotificationParams, JSON_RPC_INVALID_REQUEST_ERROR_CODE,
+    JSON_RPC_PARSE_ERROR_CODE, PROJECT_LOG_RECORDS_PER_NOTIFICATION,
+    ProjectActionChangeKindOnTheWire, ProjectActionChanged, ProjectActionChangedNotificationParams,
+    ProjectChangeKindOnTheWire, ProjectChanged, ProjectChangedNotificationParams,
+    ProjectLogRecordsWritten, ProjectLogRecordsWrittenNotificationParams,
 };
 use streamlib_project_repository::{
     ProjectChangeFeedAnnouncement, ProjectChangeOnTheFeed, ProjectRepositoriesOpenInThisRuntime,
@@ -484,13 +483,13 @@ async fn send_a_notification<Notification: ControlNotification>(
         .map_err(drop)
 }
 
-/// Send each change heard in a followed stream's graph as a `stream_graph_changed`
+/// Send each change heard in a followed stream's graph as a `graph_changed`
 /// notification, each followed stream whose drops, raises or link states changed since the last
 /// sample as one too, each input value change of a stream whose input values the connection
 /// follows as an `input_value_changed`, at most once each
 /// [`ONE_INPUT_VALUE_CHANGE_SENT_AT_MOST_EVERY`] for one input, and one of a stream whose graph
 /// alone it follows as `edited`, at most once each [`A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY`]
-/// for the stream, and each stream action change as a `stream_action_changed` once the connection subscribed to
+/// for the stream, and each stream action change as a `project_action_changed` once the connection subscribed to
 /// them, until the connection ends. Each stream action change also moves each followed stream to
 /// the load it has now, sending `missed` for one whose load changed.
 async fn send_stream_graph_and_action_changes_until_the_connection_ends(
@@ -514,7 +513,7 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
     >::new(ONE_INPUT_VALUE_CHANGE_SENT_AT_MOST_EVERY);
     let mut value_changes_told_as_edited = NotificationsSentAtMostOnceEachInterval::<
         String,
-        StreamGraphChangedNotificationParams,
+        GraphChangedNotificationParams,
     >::new(A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY);
     loop {
         let next_held_change_due_at = [
@@ -534,7 +533,7 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                 )
                 .await
                 .is_err()
-                    || send_each_notification::<StreamGraphChanged>(
+                    || send_each_notification::<GraphChanged>(
                         &outgoing_message_sender,
                         value_changes_told_as_edited.take_the_due(now),
                     )
@@ -553,13 +552,13 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                 for stream in drops_raises_and_link_states_last_sampled
                     .streams_whose_sample_changed(sampled_by_stream)
                 {
-                    let changed = StreamGraphChangedNotificationParams {
-                        stream,
-                        change: StreamGraphChangeKindOnTheWire::DropsRaisesOrLinkStatesChanged,
+                    let changed = GraphChangedNotificationParams {
+                        project_id: stream,
+                        change: GraphChangeKindOnTheWire::DropsRaisesOrLinkStatesChanged,
                         node: None,
                         node_state: None,
                     };
-                    if send_a_notification::<StreamGraphChanged>(&outgoing_message_sender, changed)
+                    if send_a_notification::<GraphChanged>(&outgoing_message_sender, changed)
                         .await
                         .is_err()
                     {
@@ -574,7 +573,7 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                         if !subscriptions.is_sent_the_graph_change(&stream_graph_change) {
                             continue;
                         }
-                        send_a_notification::<StreamGraphChanged>(
+                        send_a_notification::<GraphChanged>(
                             &outgoing_message_sender,
                             stream_graph_change,
                         )
@@ -582,7 +581,7 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                     }
                     Some(HeardOfAFollowedStream::InputValueChanged(input_value_change)) => {
                         let now = std::time::Instant::now();
-                        let stream = input_value_change.stream.clone();
+                        let stream = input_value_change.project_id.clone();
                         if subscriptions.follows(&stream, WhatAConnectionFollowsOfAStream::InputValues) {
                             let key = OneInputOfAStream {
                                 stream,
@@ -596,13 +595,13 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                             )
                             .await
                         } else if subscriptions.follows(&stream, WhatAConnectionFollowsOfAStream::Graph) {
-                            let edited = StreamGraphChangedNotificationParams {
-                                stream: stream.clone(),
-                                change: StreamGraphChangeKindOnTheWire::Edited,
+                            let edited = GraphChangedNotificationParams {
+                                project_id: stream.clone(),
+                                change: GraphChangeKindOnTheWire::Edited,
                                 node: None,
                                 node_state: None,
                             };
-                            send_each_notification::<StreamGraphChanged>(
+                            send_each_notification::<GraphChanged>(
                                 &outgoing_message_sender,
                                 value_changes_told_as_edited.heard(stream, edited, now),
                             )
@@ -618,8 +617,8 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
             }
             stream_action_change = stream_action_changes.recv() => {
                 let stream_action_notification = match stream_action_change {
-                    Ok(action) => StreamActionChangedNotificationParams {
-                        change: StreamActionChangeKindOnTheWire::Changed,
+                    Ok(action) => ProjectActionChangedNotificationParams {
+                        change: ProjectActionChangeKindOnTheWire::Changed,
                         action: Some(action),
                     },
                     Err(RecvError::Lagged(missed_stream_action_change_count)) => {
@@ -627,15 +626,15 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                             missed_stream_action_change_count,
                             "a control WebSocket fell behind the stream actions; it is sent `missed`"
                         );
-                        StreamActionChangedNotificationParams {
-                            change: StreamActionChangeKindOnTheWire::Missed,
+                        ProjectActionChangedNotificationParams {
+                            change: ProjectActionChangeKindOnTheWire::Missed,
                             action: None,
                         }
                     }
                     Err(RecvError::Closed) => return,
                 };
                 if subscriptions.is_subscribed_to_stream_actions()
-                    && send_a_notification::<StreamActionChanged>(
+                    && send_a_notification::<ProjectActionChanged>(
                         &outgoing_message_sender,
                         stream_action_notification,
                     )
@@ -656,13 +655,13 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                     return;
                 };
                 for stream in streams_whose_load_changed {
-                    let missed = StreamGraphChangedNotificationParams {
-                        stream,
-                        change: StreamGraphChangeKindOnTheWire::Missed,
+                    let missed = GraphChangedNotificationParams {
+                        project_id: stream,
+                        change: GraphChangeKindOnTheWire::Missed,
                         node: None,
                         node_state: None,
                     };
-                    if send_a_notification::<StreamGraphChanged>(&outgoing_message_sender, missed)
+                    if send_a_notification::<GraphChanged>(&outgoing_message_sender, missed)
                         .await
                         .is_err()
                     {

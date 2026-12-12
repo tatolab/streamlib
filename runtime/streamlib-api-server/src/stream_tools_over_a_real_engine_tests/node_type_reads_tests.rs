@@ -604,12 +604,12 @@ async fn a_port_the_node_does_not_have_is_refused_suggesting_describe_node_types
     for (tool_name, arguments) in [
         (
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": MIXER_NODE_UUID, "input": "loudness",
+            json!({ "comp": stream_asset, "node": MIXER_NODE_UUID, "input": "loudness",
                     "value": 1, "author": an_agent_named("alice") }),
         ),
         (
             "connect",
-            json!({ "stream": stream_asset, "author": an_agent_named("alice"),
+            json!({ "comp": stream_asset, "author": an_agent_named("alice"),
                     "source": { "node": MIXER_NODE_UUID, "port": "level" },
                     "target": { "node": MIXER_NODE_UUID, "port": "loudness" } }),
         ),

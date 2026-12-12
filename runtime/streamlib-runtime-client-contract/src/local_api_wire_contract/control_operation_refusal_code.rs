@@ -29,8 +29,8 @@ pub enum ControlOperationRefusalCode {
     /// The value sent is not one the input takes: of another type, or outside its range. The
     /// runtime's words say what it takes.
     InputValueNotValid,
-    /// No stream the runtime holds, or no stream asset the project holds, is the one named.
-    StreamNotFound,
+    /// No open project the runtime holds, or no comp the project holds, is the one named.
+    CompNotFound,
     /// The stream holds no node of the UUID or `as` label sent; `refused_node` names it, when the
     /// call named one.
     NodeNotFound,

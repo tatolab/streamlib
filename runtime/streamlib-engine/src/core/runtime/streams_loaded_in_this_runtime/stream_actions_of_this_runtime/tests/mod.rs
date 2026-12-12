@@ -70,7 +70,7 @@ use crate::core::test_support::{
 
 use crate::core::runtime::RuntimeStatus;
 use serial_test::serial;
-use streamlib_runtime_client_contract::local_api_wire_contract::StreamHealthOnTheWire;
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectHealthOnTheWire;
 
 use std::collections::BTreeMap;
 
@@ -102,7 +102,7 @@ fn a_runner_recording_its_streams_in(streams_directory: Option<&Path>) -> Arc<Ru
 /// ports `out1` and `out2`.
 fn the_graph_of_a_stream_named(stream_name: &str) -> serde_json::Value {
     serde_json::json!({
-        "stream": stream_name,
+        "project_id": stream_name,
         "nodes": [{
             "name": "source",
             "type": MockOutputOnlyNode::Node::node_class_import_path().as_str(),
@@ -228,7 +228,7 @@ impl ProjectWithGraphDocuments {
         let (first, second) = std::iter::repeat_with(Uuid::new_v4)
             .find_map(|project| {
                 let _ = stream_name;
-                let stream_id = StreamLocation {
+                let stream_id = ProjectLocation {
                     project_directory: PathBuf::new(),
                     project,
                     stream_asset: project,
@@ -305,8 +305,8 @@ impl ProjectWithGraphDocuments {
     }
 
     /// Where this project runs, the comp `_comp_name` among the comps it runs as one unit.
-    fn location_of(&self, _comp_name: &str) -> StreamLocation {
-        StreamLocation {
+    fn location_of(&self, _comp_name: &str) -> ProjectLocation {
+        ProjectLocation {
             project_directory: self.path().to_path_buf(),
             project: self.project,
             stream_asset: self.project,
@@ -322,16 +322,16 @@ impl ProjectWithGraphDocuments {
         )
     }
 
-    /// Write `graph` as the graph document of the stream its `stream` names, holding that
-    /// stream's asset UUID and, as the runtime writes one, a UUID for each node holding
+    /// Write `graph` as the graph document of the comp its `project_id` names, holding that
+    /// comp's asset UUID and, as the runtime writes one, a UUID for each node holding
     /// none, the same one for a node of one name in every write.
     fn write_the_graph_document(&self, graph: serde_json::Value) {
-        let stream_name = graph
-            .get("stream")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("main")
-            .to_string();
         let mut document = graph;
+        let stream_name = document
+            .as_object_mut()
+            .and_then(|document| document.remove("project_id"))
+            .and_then(|comp| comp.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "main".to_owned());
         let stream_asset = self.stream_asset_of(&stream_name);
         if let Some(nodes) = document["nodes"].as_array_mut() {
             for node in nodes {
@@ -427,7 +427,7 @@ fn the_comps_lifted_out_of(mut render: serde_json::Value) -> serde_json::Value {
 /// its name and the words its project's condition gives for it.
 fn the_comps_the_project_leaves_out(runner: &Runner, project_id: &str) -> Vec<(String, String)> {
     runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .filter(|listed| listed.stream_id == project_id)
         .flat_map(|listed| listed.condition.diagnostics)
@@ -715,12 +715,12 @@ const STREAM_ACTION_TEST_DEADLINE: Duration = Duration::from_secs(30);
 fn the_stream_action_once(
     runner: &Runner,
     action_id: &str,
-    reached: impl Fn(&StreamAction) -> bool,
-) -> StreamAction {
+    reached: impl Fn(&ProjectLifecycleAction) -> bool,
+) -> ProjectLifecycleAction {
     let deadline = Instant::now() + STREAM_ACTION_TEST_DEADLINE;
     loop {
         let action = runner
-            .describe_stream_action(action_id)
+            .describe_project_action(action_id)
             .expect("the action is held");
         if reached(&action) {
             return action;
@@ -734,7 +734,7 @@ fn the_stream_action_once(
 }
 
 /// The stream action `action_id` once it has finished.
-fn the_stream_action_once_finished(runner: &Runner, action_id: &str) -> StreamAction {
+fn the_stream_action_once_finished(runner: &Runner, action_id: &str) -> ProjectLifecycleAction {
     the_stream_action_once(runner, action_id, |action| action.state.is_finished())
 }
 
@@ -746,7 +746,10 @@ fn project_open_or_reload_request_of(project_directory: &Path) -> ProjectOpenOrR
 }
 
 /// `project`, opened on `runner`, which loads it running, and its open's action once done.
-fn a_project_opened_on(runner: &Runner, project: &ProjectWithGraphDocuments) -> StreamAction {
+fn a_project_opened_on(
+    runner: &Runner,
+    project: &ProjectWithGraphDocuments,
+) -> ProjectLifecycleAction {
     let (stub_uv, gate) = a_uv_making_the_venv_once_released(project);
     stub_uv.handed_to(runner);
     std::fs::write(&gate, "").unwrap();
@@ -754,17 +757,28 @@ fn a_project_opened_on(runner: &Runner, project: &ProjectWithGraphDocuments) -> 
         .open_project(project_open_or_reload_request_of(project.path()))
         .expect("an open of a project is queued");
     let opened = the_stream_action_once_finished(runner, &queued.action_id);
-    assert_eq!(opened.state, StreamActionState::Done, "{opened:?}");
+    assert_eq!(
+        opened.state,
+        ProjectLifecycleActionState::Done,
+        "{opened:?}"
+    );
     opened
 }
 
 /// Reload the open `project` on `runner` and answer the action once it is done.
-fn the_project_reloaded(runner: &Runner, project: &ProjectWithGraphDocuments) -> StreamAction {
+fn the_project_reloaded(
+    runner: &Runner,
+    project: &ProjectWithGraphDocuments,
+) -> ProjectLifecycleAction {
     let queued = runner
         .reload_project(project_open_or_reload_request_of(project.path()))
         .expect("a reload of an open project is queued");
     let reloaded = the_stream_action_once_finished(runner, &queued.action_id);
-    assert_eq!(reloaded.state, StreamActionState::Done, "{reloaded:?}");
+    assert_eq!(
+        reloaded.state,
+        ProjectLifecycleActionState::Done,
+        "{reloaded:?}"
+    );
     reloaded
 }
 

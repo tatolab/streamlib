@@ -187,12 +187,12 @@ mod against_an_isolated_machine {
                 first_written_by_a_run: false,
             }),
             tool_answers_by_name: std::collections::HashMap::from([(
-                "list_streams".to_owned(),
+                "list_open_projects".to_owned(),
                 vec![StubToolAnswer::tool_result(
-                    &json!({"streams": [{
-                        "stream": DESK_CAMERA_STREAM_ID, "display_name": "camera", "state": "running",
+                    &json!({"projects": [{
+                        "project_id": DESK_CAMERA_STREAM_ID, "display_name": "camera", "state": "running",
                         "location": {"project_directory": project_directory,
-                                     "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10", "stream_asset": "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"},
+                                     "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
                         "node_count": 3, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
             "condition": {"load": "loaded", "health": "healthy", "diagnostics": []},
                     }]})
@@ -241,7 +241,7 @@ mod against_an_isolated_machine {
             ]
         );
         assert_eq!(
-            stub_local_api_server.recorded_arguments_of("list_streams"),
+            stub_local_api_server.recorded_arguments_of("list_open_projects"),
             Vec::<serde_json::Value>::new(),
             "every record of the project names no stream to resolve"
         );
@@ -274,7 +274,7 @@ mod against_an_isolated_machine {
             stub_local_api_server.recorded_arguments_of("logs")[0],
             json!({
                 "project_directory": canonical_project_directory,
-                "stream": DESK_CAMERA_STREAM_ID,
+                "project_id": DESK_CAMERA_STREAM_ID,
                 "action": "a7",
             }),
             "the display name resolves to the id, which is all the tool sees"
@@ -302,7 +302,7 @@ mod against_an_isolated_machine {
             format!("{}\n", rendered_line("before the rm", " INFO"))
         );
         assert_eq!(
-            stub_local_api_server.recorded_arguments_of("logs")[0]["stream"],
+            stub_local_api_server.recorded_arguments_of("logs")[0]["project_id"],
             "desk-gone-9a8b"
         );
     }

@@ -21,7 +21,7 @@ async fn main_placing_sub(
     let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     // Written once the project runs, so `sub` runs only where `main` places it.
     project.write_the_graph_document(json!({
-        "stream": "sub",
+        "comp": "sub",
         "nodes": [
             { "id": GAIN_NODE_UUID, "name": "gain",
               "type": input_value_test_node::InputValueTestNode::node_class_import_path().as_str(),
@@ -34,10 +34,10 @@ async fn main_placing_sub(
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
-                { "operation": "add_node", "stream": main, "type": STREAM_FRAGMENT_NODE_TYPE,
+                { "operation": "add_node", "comp": main, "type": STREAM_FRAGMENT_NODE_TYPE,
                   "name": "sub", "as": "sub" },
-                { "operation": "set_node_input_value", "stream": main, "node": "sub",
-                  "input": "stream", "value": { "asset": project.stream_asset_of("sub") } },
+                { "operation": "set_node_input_value", "comp": main, "node": "sub",
+                  "input": "comp", "value": { "asset": project.stream_asset_of("sub") } },
             ] }),
         )
         .await
@@ -108,10 +108,10 @@ async fn an_edit_a_placement_refuses_is_refused_whole_and_leaves_every_stream_as
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
-                { "operation": "add_node", "stream": main, "level": [placing_node],
+                { "operation": "add_node", "comp": main, "level": [placing_node],
                   "type": STREAM_FRAGMENT_NODE_TYPE, "name": "main-again", "as": "again" },
-                { "operation": "set_node_input_value", "stream": main, "level": [placing_node],
-                  "node": "again", "input": "stream", "value": { "asset": main } },
+                { "operation": "set_node_input_value", "comp": main, "level": [placing_node],
+                  "node": "again", "input": "comp", "value": { "asset": main } },
             ] }),
         )
         .await
@@ -150,7 +150,7 @@ async fn an_edit_no_placement_reaches_commits_while_a_placement_is_out_of_step()
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let (project, _, _) = main_placing_sub(&engine).await;
     project.write_the_graph_document(json!({
-        "stream": "other",
+        "comp": "other",
         "nodes": [
             { "id": OTHER_GAIN_NODE_UUID, "name": "gain",
               "type": input_value_test_node::InputValueTestNode::node_class_import_path().as_str(),
@@ -163,7 +163,7 @@ async fn an_edit_no_placement_reaches_commits_while_a_placement_is_out_of_step()
         .operations_on_the_loaded_streams()
         .bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places(project.path());
     project.write_the_graph_document(json!({
-        "stream": "sub",
+        "comp": "sub",
         "nodes": [
             { "id": GAIN_NODE_UUID, "name": "gain",
               "type": "placement_refusal::NoStreamResolvesIt", "input_values": {} },
@@ -175,7 +175,7 @@ async fn an_edit_no_placement_reaches_commits_while_a_placement_is_out_of_step()
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
-                { "operation": "set_node_input_value", "stream": project.stream_asset_of("other"),
+                { "operation": "set_node_input_value", "comp": project.stream_asset_of("other"),
                   "node": OTHER_GAIN_NODE_UUID, "input": "gain", "value": 2.0 },
             ] }),
         )

@@ -270,9 +270,9 @@ mod tests {
     fn a_stream_clock_spec_with_a_scale_step_pace_or_step_count_of_zero_is_no_clock_the_contract_takes()
      {
         let document = control_contract_document();
-        let schema = &document["components"]["schemas"]["StreamClockSpec"];
+        let schema = &document["components"]["schemas"]["ProjectClockSpec"];
         let validator = jsonschema::validator_for(schema)
-            .unwrap_or_else(|refusal| panic!("`StreamClockSpec` is a schema: {refusal}"));
+            .unwrap_or_else(|refusal| panic!("`ProjectClockSpec` is a schema: {refusal}"));
         for taken in [
             json!({"mode": "real"}),
             json!({"mode": "scaled", "scale": 0.5}),

@@ -133,7 +133,7 @@ export interface ControlOperationRefusalOnTheWire {
  * What kind of refusal a refused call is. The set grows: a code a client does not know reads
  * as `refused`.
  */
-export type ControlOperationRefusalCode = "params_do_not_match_schema" | "operation_not_found" | "node_not_running" | "runtime_failed" | "port_not_found" | "input_takes_no_value" | "input_value_not_valid" | "stream_not_found" | "node_not_found" | "node_type_not_found" | "node_name_taken" | "link_already_exists" | "link_pin_types_do_not_connect" | "link_needs_a_module_conversion" | "input_takes_no_wire" | "link_streams_into_a_value_only_input" | "file_not_found" | "file_changed_since_it_was_read" | "check_ran_out_of_time" | "extension_sdk_not_found" | "shader_node_fused_group_not_built" | "refused";
+export type ControlOperationRefusalCode = "params_do_not_match_schema" | "operation_not_found" | "node_not_running" | "runtime_failed" | "port_not_found" | "input_takes_no_value" | "input_value_not_valid" | "comp_not_found" | "node_not_found" | "node_type_not_found" | "node_name_taken" | "link_already_exists" | "link_pin_types_do_not_connect" | "link_needs_a_module_conversion" | "input_takes_no_wire" | "link_streams_into_a_value_only_input" | "file_not_found" | "file_changed_since_it_was_read" | "check_ran_out_of_time" | "extension_sdk_not_found" | "shader_node_fused_group_not_built" | "refused";
 
 /**
  * The link a refused operation names, each end as the caller named it.
@@ -307,25 +307,25 @@ export interface SubscribeProjectChangesResult {
 }
 
 /**
- * `subscribe_stream_graph_changes`' params.
+ * `subscribe_graph_changes`' params.
  */
-export interface SubscribeStreamGraphChangesRequest {
+export interface SubscribeGraphChangesRequest {
   /**
    * The loaded streams, by stream id, whose graph changes the connection is sent; refused when
    * empty or when one is not loaded.
    */
-  streams: Array<string>;
+  projects: Array<string>;
 }
 
 /**
- * What `subscribe_stream_graph_changes` answers: the streams the connection is now sent graph
+ * What `subscribe_graph_changes` answers: the streams the connection is now sent graph
  * changes of.
  */
-export interface SubscribeStreamGraphChangesResult {
+export interface SubscribeGraphChangesResult {
   /**
    * Every stream the connection is subscribed to, by stream id, this call's among them.
    */
-  streams: Array<string>;
+  projects: Array<string>;
 }
 
 /**
@@ -336,7 +336,7 @@ export interface SubscribeInputValueChangesRequest {
    * The loaded streams, by stream id, whose input value changes the connection is sent;
    * refused when empty or when one is not loaded.
    */
-  streams: Array<string>;
+  projects: Array<string>;
 }
 
 /**
@@ -348,19 +348,19 @@ export interface SubscribeInputValueChangesResult {
    * Every stream the connection is subscribed to the input value changes of, by stream id,
    * this call's among them.
    */
-  streams: Array<string>;
+  projects: Array<string>;
 }
 
 /**
- * `subscribe_stream_action_changes`' params, which name nothing.
+ * `subscribe_project_action_changes`' params, which name nothing.
  */
-export type SubscribeStreamActionChangesRequest = Record<string, never>;
+export type SubscribeProjectActionChangesRequest = Record<string, never>;
 
 /**
- * What `subscribe_stream_action_changes` answers: the actions under way when the subscription
+ * What `subscribe_project_action_changes` answers: the actions under way when the subscription
  * began, which the client describes once to follow from.
  */
-export interface SubscribeStreamActionChangesResult {
+export interface SubscribeProjectActionChangesResult {
   /**
    * The id of each stream action queued or running as the subscription began.
    */
@@ -533,28 +533,28 @@ export interface VideoCaptureDeviceOnTheWire {
 }
 
 /**
- * `list_streams`'s params: none.
+ * `list_open_projects`'s params: none.
  */
-export type ListStreamsRequest = Record<string, never>;
+export type ListOpenProjectsRequest = Record<string, never>;
 
 /**
- * The `list_streams` tool's result.
+ * The `list_open_projects` tool's result.
  */
-export interface ListStreamsToolResult {
+export interface ListOpenProjectsToolResult {
   /**
    * Every stream the runtime holds.
    */
-  streams: Array<ListStreamsToolResultStream>;
+  projects: Array<ListOpenProjectsToolResultProject>;
 }
 
 /**
- * One stream of a [`ListStreamsToolResult`].
+ * One stream of a [`ListOpenProjectsToolResult`].
  */
-export interface ListStreamsToolResultStream {
+export interface ListOpenProjectsToolResultProject {
   /**
    * The stream's id; every tool naming the stream takes it.
    */
-  stream: string;
+  project_id: string;
   /**
    * The label the stream is shown under.
    */
@@ -562,18 +562,18 @@ export interface ListStreamsToolResultStream {
   /**
    * Where the stream's code lives; `null` for a record an earlier runtime wrote.
    */
-  location?: StreamLocationOnTheWire | null;
+  location?: ProjectLocationOnTheWire | null;
   /**
    * Whether it is running, failed or closed, in one word; `condition` answers its load and
    * health apart.
    */
-  state: ListedStreamState;
+  state: ListedProjectState;
   /**
    * Whether its graph is loaded and whether it is healthy, apart, with
    * each diagnostic behind its health. Every runtime of contract revision 9 or later answers
    * it; absent from an earlier runtime's listing.
    */
-  condition?: StreamConditionOnTheWire | null;
+  condition?: ProjectConditionOnTheWire | null;
   /**
    * How many nodes its loaded graph holds; `null` when it is not loaded.
    */
@@ -589,7 +589,7 @@ export interface ListStreamsToolResultStream {
    */
   capture_devices_whose_access_was_never_asked_for: Array<CaptureDeviceOnTheWire>;
   /**
-   * The stream action preparing it, as `describe_stream_action` takes it; `null` unless it
+   * The stream action preparing it, as `describe_project_action` takes it; `null` unless it
    * is `preparing`.
    */
   action?: string | null;
@@ -597,9 +597,9 @@ export interface ListStreamsToolResultStream {
    * The step that action is on; `null` while it waits in its project's queue, and unless the
    * stream is `preparing`.
    */
-  step?: StreamActionStepOnTheWire | null;
+  step?: ProjectActionStepOnTheWire | null;
   /**
-   * Whether its time is held while its nodes keep running, as `set_stream_time_held` set it;
+   * Whether its time is held while its nodes keep running, as `set_project_time_held` set it;
    * kept on its record while it is not loaded. Absent from the listing of a runtime older than
    * contract 6 revision 2, which reads as not held.
    */
@@ -607,41 +607,37 @@ export interface ListStreamsToolResultStream {
 }
 
 /**
- * Where a stream lives, as the local API reports it: its project directory, resolved, its
- * project's UUID and its stream asset's UUID.
+ * Where an open project lives, as the local API reports it: its directory, resolved, and its
+ * UUID.
  */
-export interface StreamLocationOnTheWire {
+export interface ProjectLocationOnTheWire {
   /**
-   * The project directory's absolute path, symlinks resolved, as of the stream's last load.
+   * The project directory's absolute path, symlinks resolved, as of the project's last load.
    */
   project_directory: string;
   /**
    * The project's UUID, from its `tatolab-project.json`.
    */
   project: string;
-  /**
-   * The stream asset's UUID, from its graph document.
-   */
-  stream_asset: string;
 }
 
 /**
- * The state of one stream `list_streams` lists.
+ * The state of one stream `list_open_projects` lists.
  */
-export type ListedStreamState = "running" | "closed" | "failed" | "preparing" | "closing";
+export type ListedProjectState = "running" | "closed" | "failed" | "preparing" | "closing";
 
 /**
  * A stream's load and health, and every diagnostic that explains its health.
  */
-export interface StreamConditionOnTheWire {
+export interface ProjectConditionOnTheWire {
   /**
    * Whether its graph is loaded in the runtime.
    */
-  load: StreamLoadOnTheWire;
+  load: ProjectLoadOnTheWire;
   /**
    * Whether it is healthy.
    */
-  health: StreamHealthOnTheWire;
+  health: ProjectHealthOnTheWire;
   /**
    * Each problem behind its health: the stream's own, then each of its nodes'. Empty while it
    * is `healthy`.
@@ -653,13 +649,13 @@ export interface StreamConditionOnTheWire {
  * Whether a stream's graph is loaded in the runtime. The set grows: a value a client does not
  * know reads as `not_loaded`.
  */
-export type StreamLoadOnTheWire = "loading" | "loaded" | "unloading" | "not_loaded";
+export type ProjectLoadOnTheWire = "loading" | "loaded" | "unloading" | "not_loaded";
 
 /**
  * Whether a stream is healthy. The set grows: a value a client does not know reads as
  * `failed`.
  */
-export type StreamHealthOnTheWire = "healthy" | "degraded" | "failed";
+export type ProjectHealthOnTheWire = "healthy" | "degraded" | "failed";
 
 /**
  * One problem a stream or a node has.
@@ -693,7 +689,7 @@ export type DiagnosticKindOnTheWire = "project_venv_not_made" | "load_refused" |
  * Where a problem applies.
  */
 export type DiagnosticPlaceOnTheWire = {
-  on: "stream";
+  on: "project";
 } | {
   /**
    * The comp's name, as its project places it.
@@ -748,36 +744,36 @@ export type DiagnosticPlaceOnTheWire = {
 export type DiagnosticRecoveryOnTheWire = "fix_the_code" | "fix_the_dependencies" | "fix_the_link" | "remove_the_stream" | "wait_for_the_node" | "change_an_input_the_build_read" | "change_an_input" | "wait_while_the_runtime_retries" | "close_and_open_the_project" | "wait_for_the_start" | "retry_the_load";
 
 /**
- * A capture device the platform gates behind a privacy prompt, as `list_streams` spells it.
+ * A capture device the platform gates behind a privacy prompt, as `list_open_projects` spells it.
  */
 export type CaptureDeviceOnTheWire = "camera" | "microphone";
 
 /**
  * The step a running stream action is on.
  */
-export type StreamActionStepOnTheWire = "making_the_venv" | "reading_the_graph_documents" | "starting" | "unloading";
+export type ProjectActionStepOnTheWire = "making_the_venv" | "reading_the_graph_documents" | "starting" | "unloading";
 
 /**
  * `graph`'s params.
  */
 export interface GraphRequest {
   /**
-   * The loaded stream whose graph to export, by the stream id `list_streams` reports. Omit it for every loaded stream's graph under the machine's name.
+   * The loaded stream whose graph to export, by the stream id `list_open_projects` reports. Omit it for every loaded stream's graph under the machine's name.
    */
-  stream?: string | null;
+  comp?: string | null;
 }
 
 /**
  * `graph`'s answer: the graph of the stream it names, or every loaded stream's graph under the
  * machine's name when it names none.
  */
-export type GraphToolResult = StreamGraphOnTheWire | MachineWideGraphOnTheWire;
+export type GraphToolResult = GraphOnTheWire | MachineWideGraphOnTheWire;
 
 /**
  * One stream's graph: its spec keys, the stream document's own, with the live keys beside
  * them, so it loads back as a graph document.
  */
-export interface StreamGraphOnTheWire {
+export interface GraphOnTheWire {
   /**
    * The UUID of the stream asset whose graph document this graph was loaded from: a spec key.
    */
@@ -789,12 +785,12 @@ export interface StreamGraphOnTheWire {
   /**
    * The stream id this graph was loaded under, its stream's address. Absent until a load.
    */
-  stream?: string | null;
+  project_id?: string | null;
   /**
    * The clock the stream runs on, tagged by its `mode`: a spec key. Absent when it runs on
    * real time.
    */
-  clock?: StreamClockSpec | null;
+  clock?: ProjectClockSpec | null;
   /**
    * Whether this is an open project's graph, whose root places each of its comps: a spec
    * key. Absent for any other graph.
@@ -844,13 +840,13 @@ export interface StreamGraphOnTheWire {
    * with each diagnostic behind its health: a live key, absent where the graph is no
    * stream's the runtime holds.
    */
-  condition?: StreamConditionOnTheWire | null;
+  condition?: ProjectConditionOnTheWire | null;
 }
 
 /**
  * The clock a stream's spec names: the graph document's `clock` key, tagged by its `mode`.
  */
-export type StreamClockSpec = {
+export type ProjectClockSpec = {
   mode: "real";
 } | ({
   /**
@@ -1750,7 +1746,7 @@ export interface MachineWideGraphOnTheWire {
   /**
    * Each loaded stream's graph, as a call naming that stream answers it.
    */
-  streams: Array<StreamGraphOnTheWire>;
+  projects: Array<GraphOnTheWire>;
 }
 
 /**
@@ -1758,7 +1754,7 @@ export interface MachineWideGraphOnTheWire {
  */
 export interface TransactRequest {
   /**
-   * The operations, applied in order and whole or not at all, each tagged by its `operation` — `add_node`, `remove_node`, `connect`, `disconnect`, `set_node_input_value`, `rename_node`, `set_studio_fields`, `import_graph_generator`, `add_group`, `set_group_fields`, `remove_group`, `add_note`, `set_note_fields`, `remove_note`, `use_dependency_stream`, `collapse_selection_into_subgraph` or `unlock_subgraph` — with the arguments that operation's own tool takes. Every `stream` they name is a stream of one project.
+   * The operations, applied in order and whole or not at all, each tagged by its `operation` — `add_node`, `remove_node`, `connect`, `disconnect`, `set_node_input_value`, `rename_node`, `set_studio_fields`, `import_graph_generator`, `add_group`, `set_group_fields`, `remove_group`, `add_note`, `set_note_fields`, `remove_note`, `use_dependency_comp`, `collapse_selection_into_subgraph` or `unlock_subgraph` — with the arguments that operation's own tool takes. Every `stream` they name is a stream of one project.
    */
   operations: Array<StreamGraphAction>;
   /**
@@ -1776,15 +1772,15 @@ export interface TransactRequest {
 }
 
 /**
- * One action on a stream's graph, as every caller sends it and history records it.
+ * One action on a comp's graph, as every caller sends it and history records it.
  */
 export type StreamGraphAction = ({
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -1806,11 +1802,11 @@ export type StreamGraphAction = ({
   operation: "add_node";
 }) | {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -1820,11 +1816,11 @@ export type StreamGraphAction = ({
   operation: "remove_node";
 } | {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -1838,11 +1834,11 @@ export type StreamGraphAction = ({
   operation: "connect";
 } | {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -1856,11 +1852,11 @@ export type StreamGraphAction = ({
   operation: "disconnect";
 } | {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -1874,11 +1870,11 @@ export type StreamGraphAction = ({
   operation: "rename_node";
 } | {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -1892,15 +1888,15 @@ export type StreamGraphAction = ({
   operation: "set_studio_fields";
 } | ({
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
-   * The graph generator by its import path, `<module>:<function>`, a `@graph_generator` function the stream's own interpreter imports from its project, e.g. `generators.looks:soft_look`.
+   * The graph generator by its import path, `<module>:<function>`, a `@graph_generator` function the comp's own interpreter imports from its project, e.g. `generators.looks:soft_look`.
    */
   generator: string;
   /**
@@ -1914,11 +1910,11 @@ export type StreamGraphAction = ({
   operation: "import_graph_generator";
 }) | ({
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -1940,11 +1936,11 @@ export type StreamGraphAction = ({
   operation: "add_group";
 }) | ({
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -1966,11 +1962,11 @@ export type StreamGraphAction = ({
   operation: "set_group_fields";
 }) | ({
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -1978,25 +1974,25 @@ export type StreamGraphAction = ({
    */
   project: string;
   /**
-   * The imported project's stream, by its stream asset's UUID, the `asset` its graph document under `imports/<folder>/` holds.
+   * The imported project's comp, by its comp asset's UUID, the `asset` its graph document under `imports/<folder>/` holds.
    */
-  dependency_stream: string;
+  dependency_comp: string;
   /**
-   * The fragment node's name, cast to lowercase URL-safe; the stream's own name when omitted. Any node of that name already in the graph refuses the placement.
+   * The fragment node's name, cast to lowercase URL-safe; the comp's own name when omitted. Any node of that name already in the graph refuses the placement.
    */
   name?: string | null;
   /**
    * A label later operations of the same transaction name the fragment node by, before its UUID is known.
    */
   as?: string | null;
-  operation: "use_dependency_stream";
+  operation: "use_dependency_comp";
 }) | ({
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -2004,7 +2000,7 @@ export type StreamGraphAction = ({
    */
   nodes: Array<string>;
   /**
-   * The subgraph node's name, lowercase URL-safe, and the new stream's, `streams/<name>.graph.json`; refused when a node outside the selection or a stream of the project has it.
+   * The subgraph node's name, lowercase URL-safe, and the new comp's, `streams/<name>.graph.json`; refused when a node outside the selection or a comp of the project has it.
    */
   name: string;
   /**
@@ -2014,25 +2010,25 @@ export type StreamGraphAction = ({
   operation: "collapse_selection_into_subgraph";
 }) | {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
-   * The subgraph node, by its UUID: one holding a graph generator's output, or one placing a stream, whose nodes come back as a copy under new UUIDs.
+   * The subgraph node, by its UUID: one holding a graph generator's output, or one placing a comp, whose nodes come back as a copy under new UUIDs.
    */
   fragment: string;
   operation: "unlock_subgraph";
 } | {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -2050,11 +2046,11 @@ export type StreamGraphAction = ({
   operation: "add_note";
 } | ({
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -2076,11 +2072,11 @@ export type StreamGraphAction = ({
   operation: "set_note_fields";
 }) | {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -2090,11 +2086,11 @@ export type StreamGraphAction = ({
   operation: "remove_note";
 } | {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -2104,11 +2100,11 @@ export type StreamGraphAction = ({
   operation: "remove_group";
 } | ({
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -2130,15 +2126,15 @@ export type StreamGraphAction = ({
   operation: "set_node_input_value";
 }) | {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * Leave out, or `[]`: only a node of the stream's own level runs, so only it edits its contents.
+   * Leave out, or `[]`: only a node of the comp's own level runs, so only it edits its contents.
    */
   level?: Array<string>;
   /**
-   * The running node, by the UUID `graph` lists as its `id`; a node of the stream's own level.
+   * The running node, by the UUID `graph` lists as its `id`; a node of the comp's own level.
    */
   node: string;
   /**
@@ -2148,11 +2144,11 @@ export type StreamGraphAction = ({
   operation: "edit_node_contents";
 } | {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
@@ -2285,7 +2281,7 @@ export interface GraphTransactionAddedNode {
   /**
    * The stream it was added to, by stream id.
    */
-  stream: string;
+  project_id: string;
   /**
    * The UUID the runtime made for it.
    */
@@ -2321,7 +2317,7 @@ export interface GraphTransactionConnectedLink {
   /**
    * The stream it was made in, by stream id.
    */
-  stream: string;
+  project_id: string;
   /**
    * The output port it carries from.
    */
@@ -2364,7 +2360,7 @@ export interface GraphTransactionAddedGroup {
   /**
    * The stream it was made in, by stream id.
    */
-  stream: string;
+  project_id: string;
   /**
    * The UUID the runtime made for it.
    */
@@ -2382,7 +2378,7 @@ export interface GraphTransactionAddedNote {
   /**
    * The stream it was placed in, by stream id.
    */
-  stream: string;
+  project_id: string;
   /**
    * The UUID the runtime made for it.
    */
@@ -2397,7 +2393,7 @@ export interface GraphTransactionInputOverriddenByALink {
   /**
    * The stream the node is in, by stream id.
    */
-  stream: string;
+  project_id: string;
   /**
    * The node's UUID.
    */
@@ -2425,7 +2421,7 @@ export interface GraphTransactionSavedValueRetyped {
   /**
    * The stream the `GraphInput` is in, by stream id.
    */
-  stream: string;
+  project_id: string;
   /**
    * The `GraphInput`'s UUID.
    */
@@ -2459,11 +2455,11 @@ export interface GraphTransactionSavedValueRetyped {
  */
 export interface AddNodeRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string> | null;
   /**
@@ -2497,11 +2493,11 @@ export interface AddNodeRequest {
  */
 export interface OneLinkGraphEditRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string> | null;
   /**
@@ -2531,9 +2527,9 @@ export interface OneLinkGraphEditRequest {
  */
 export interface CheckLinkRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
    * The subgraph the link would be inside, by the fragment nodes leading to it; omitted or empty for the stream's own level.
    */
@@ -2616,9 +2612,9 @@ export interface ConvertNodeToInsertOnTheWire {
  */
 export interface CheckLinkCandidatesRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
    * The subgraph the links would be inside, by the fragment nodes leading to it; omitted or empty for the stream's own level, the only level checked yet: a non-empty `level` is refused.
    */
@@ -2739,11 +2735,11 @@ export interface LinkCandidateNotChecked {
  */
 export interface ImportGraphGeneratorRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The graph generator by its import path, `<module>:<function>`, a `@graph_generator` function the stream's own interpreter imports from its project, e.g. `generators.looks:soft_look`.
+   * The graph generator by its import path, `<module>:<function>`, a `@graph_generator` function the comp's own interpreter imports from its project, e.g. `generators.looks:soft_look`.
    */
   generator: string;
   /**
@@ -2769,11 +2765,11 @@ export interface ImportGraphGeneratorRequest {
  */
 export interface OneNodeGraphEditRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string> | null;
   /**
@@ -2799,11 +2795,11 @@ export interface OneNodeGraphEditRequest {
  */
 export interface SetNodeInputValueRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string> | null;
   /**
@@ -2841,11 +2837,11 @@ export interface SetNodeInputValueRequest {
  */
 export interface RenameNodeRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string> | null;
   /**
@@ -2875,11 +2871,11 @@ export interface RenameNodeRequest {
  */
 export interface SetStudioFieldsRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string> | null;
   /**
@@ -2909,11 +2905,11 @@ export interface SetStudioFieldsRequest {
  */
 export interface AddGroupRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string> | null;
   /**
@@ -2951,11 +2947,11 @@ export interface AddGroupRequest {
  */
 export interface SetGroupFieldsRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string> | null;
   /**
@@ -2993,11 +2989,11 @@ export interface SetGroupFieldsRequest {
  */
 export interface CollapseSelectionIntoSubgraphRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string> | null;
   /**
@@ -3027,11 +3023,11 @@ export interface CollapseSelectionIntoSubgraphRequest {
  */
 export interface UnlockSubgraphRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string> | null;
   /**
@@ -3057,9 +3053,9 @@ export interface UnlockSubgraphRequest {
  */
 export interface AddNoteRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
    * What the note says, for the next person who reads the graph.
    */
@@ -3091,9 +3087,9 @@ export interface AddNoteRequest {
  */
 export interface SetNoteFieldsRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
    * The canvas note, by the UUID `graph` lists under `notes` and `add_note` answers.
    */
@@ -3129,9 +3125,9 @@ export interface SetNoteFieldsRequest {
  */
 export interface RemoveNoteRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
    * The canvas note, by the UUID `graph` lists under `notes` and `add_note` answers.
    */
@@ -3155,11 +3151,11 @@ export interface RemoveNoteRequest {
  */
 export interface RemoveGroupRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
-   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string> | null;
   /**
@@ -3202,9 +3198,9 @@ export interface OpenOrReloadProjectRequest {
  * The result of `open_project`, `reload_project` and `close_project`: the stream action each
  * queued on the project's queue.
  */
-export interface ProjectStreamActionQueuedToolResult {
+export interface ProjectActionQueuedToolResult {
   /**
-   * The queued action's id, which `describe_stream_action` and `logs` take.
+   * The queued action's id, which `describe_project_action` and `logs` take.
    */
   action: string;
   /**
@@ -3228,7 +3224,7 @@ export interface OneProjectByItsDirectoryRequest {
  */
 export interface RemoveProjectToolResult {
   /**
-   * The queued removal, as `describe_stream_action` takes it.
+   * The queued removal, as `describe_project_action` takes it.
    */
   action: string;
   /**
@@ -3240,7 +3236,7 @@ export interface RemoveProjectToolResult {
 /**
  * The params of an operation on one stream action, named by its id.
  */
-export interface OneStreamActionRequest {
+export interface OneProjectActionRequest {
   /**
    * The stream action, by the action id a tool that queues one answered.
    */
@@ -3248,9 +3244,9 @@ export interface OneStreamActionRequest {
 }
 
 /**
- * The `describe_stream_action` tool's result.
+ * The `describe_project_action` tool's result.
  */
-export interface DescribeStreamActionToolResult {
+export interface DescribeProjectActionToolResult {
   /**
    * The action's id.
    */
@@ -3262,15 +3258,15 @@ export interface DescribeStreamActionToolResult {
   /**
    * What it does.
    */
-  kind: StreamActionKindOnTheWire;
+  kind: ProjectActionKindOnTheWire;
   /**
    * Where it is in its life.
    */
-  state: StreamActionStateOnTheWire;
+  state: ProjectActionStateOnTheWire;
   /**
    * The step it is on while `in_progress`; `null` otherwise.
    */
-  step?: StreamActionStepOnTheWire | null;
+  step?: ProjectActionStepOnTheWire | null;
   /**
    * What its latest `uv sync` of the project's `.venv` has done, from the moment uv starts,
    * kept once the sync and the action end; `null` for an action that has not synced.
@@ -3279,7 +3275,7 @@ export interface DescribeStreamActionToolResult {
   /**
    * The streams it works on, once its project's graph documents named them.
    */
-  streams: Array<DescribeStreamActionToolResultStream>;
+  projects: Array<DescribeProjectActionToolResultProject>;
   /**
    * Why it failed; `null` unless it did.
    */
@@ -3289,12 +3285,12 @@ export interface DescribeStreamActionToolResult {
 /**
  * What a stream action does.
  */
-export type StreamActionKindOnTheWire = "open" | "load" | "close" | "remove" | "delete" | "reload_at_start" | "make_venv_current";
+export type ProjectActionKindOnTheWire = "open" | "load" | "close" | "remove" | "delete" | "reload_at_start" | "make_venv_current";
 
 /**
  * Where a stream action is in its life.
  */
-export type StreamActionStateOnTheWire = "queued" | "in_progress" | "done" | "failed" | "canceled";
+export type ProjectActionStateOnTheWire = "queued" | "in_progress" | "done" | "failed" | "canceled";
 
 /**
  * What one `uv sync` of a project's `.venv` has done so far, read from uv's own lines: uv
@@ -3377,13 +3373,13 @@ export type ProjectVenvSyncPackageKindOnTheWire = "distribution" | "python_inter
 export type ProjectVenvSyncPackageStateOnTheWire = "downloading" | "downloaded" | "building" | "built" | "installed" | "uninstalled";
 
 /**
- * One stream of a [`DescribeStreamActionToolResult`].
+ * One stream of a [`DescribeProjectActionToolResult`].
  */
-export interface DescribeStreamActionToolResultStream {
+export interface DescribeProjectActionToolResultProject {
   /**
    * The stream's id.
    */
-  stream: string;
+  project_id: string;
   /**
    * The label the stream is shown under.
    */
@@ -3391,13 +3387,13 @@ export interface DescribeStreamActionToolResultStream {
   /**
    * `running` or `failed` once the action took it in; `null` before.
    */
-  state?: ListedStreamState | null;
+  state?: ListedProjectState | null;
 }
 
 /**
- * The `cancel_stream_action` tool's result: the action's state once the cancel was taken.
+ * The `cancel_project_action` tool's result: the action's state once the cancel was taken.
  */
-export interface CancelStreamActionToolResult {
+export interface CancelProjectActionToolResult {
   /**
    * The action's id.
    */
@@ -3406,7 +3402,7 @@ export interface CancelStreamActionToolResult {
    * `canceled` for an action dropped from its queue; `in_progress` for a running one, which
    * ends `canceled` once it stops at the step it is on.
    */
-  state: StreamActionStateOnTheWire;
+  state: ProjectActionStateOnTheWire;
 }
 
 /**
@@ -3664,7 +3660,7 @@ export interface DuplicateProjectToolResult {
  */
 export interface DeleteProjectToolResult {
   /**
-   * The queued deletion, as `describe_stream_action` takes it.
+   * The queued deletion, as `describe_project_action` takes it.
    */
   action: string;
   /**
@@ -4336,9 +4332,9 @@ export interface ReplaceAssetRequest {
 }
 
 /**
- * `create_stream`'s params.
+ * `create_comp`'s params.
  */
-export interface CreateStreamRequest {
+export interface CreateCompRequest {
   /**
    * The project, by absolute path: a folder holding `tatolab-project.json`.
    */
@@ -4362,17 +4358,17 @@ export interface CreateStreamRequest {
 }
 
 /**
- * `delete_stream`'s params.
+ * `delete_comp`'s params.
  */
-export interface DeleteStreamRequest {
+export interface DeleteCompRequest {
   /**
    * The project, by absolute path: a folder holding `tatolab-project.json`.
    */
   project_directory: string;
   /**
-   * The stream asset, by the UUID `create_stream` answered as `asset` or `list_streams` reports as its location's `stream_asset`.
+   * The stream asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports as its location's `stream_asset`.
    */
-  stream_asset: string;
+  comp: string;
   /**
    * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
@@ -4384,17 +4380,17 @@ export interface DeleteStreamRequest {
 }
 
 /**
- * `set_stream_display_name`'s params.
+ * `set_comp_display_name`'s params.
  */
-export interface SetStreamDisplayNameRequest {
+export interface SetCompDisplayNameRequest {
   /**
    * The project, by absolute path: a folder holding `tatolab-project.json`.
    */
   project_directory: string;
   /**
-   * The stream asset, by the UUID `create_stream` answered as `asset` or `list_streams` reports as its location's `stream_asset`.
+   * The stream asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports as its location's `stream_asset`.
    */
-  stream_asset: string;
+  comp: string;
   /**
    * The name the stream is shown under, written in its graph document; refused when blank.
    */
@@ -4605,23 +4601,23 @@ export interface RemoveDependencyRequest {
 }
 
 /**
- * `use_dependency_stream`'s params.
+ * `use_dependency_comp`'s params.
  */
-export interface UseDependencyStreamRequest {
+export interface UseDependencyCompRequest {
   /**
-   * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
+   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
-  stream: string;
+  comp: string;
   /**
    * The imported project, by the UUID `add_dependency` answers and `tatolab-project.json` lists under `dependencies`.
    */
   project: string;
   /**
-   * The imported project's stream, by its stream asset's UUID, the `asset` its graph document under `imports/<folder>/` holds.
+   * The imported project's comp, by its comp asset's UUID, the `asset` its graph document under `imports/<folder>/` holds.
    */
-  dependency_stream: string;
+  dependency_comp: string;
   /**
-   * The fragment node's name, cast to lowercase URL-safe; the stream's own name when omitted. Any node of that name already in the graph refuses the placement.
+   * The fragment node's name, cast to lowercase URL-safe; the comp's own name when omitted. Any node of that name already in the graph refuses the placement.
    */
   name?: string | null;
   /**
@@ -6086,11 +6082,11 @@ export interface LogsRequest {
    */
   project_directory: string;
   /**
-   * Only the records of this stream, by its stream id. Omit it for every record of the project, its loads' among them.
+   * Only the records of one run of the project, by the project id it ran under. Omit it for every record of the project, its loads' among them.
    */
-  stream?: string | null;
+  project_id?: string | null;
   /**
-   * Only the records of this stream action, by its action id.
+   * Only the records of this project action, by its action id.
    */
   action?: string | null;
   /**
@@ -6137,9 +6133,9 @@ export interface LogsToolResult {
  */
 export interface OpenViewerRequest {
   /**
-   * The loaded stream this call is about, by the stream id `list_streams` and `graph` report. A stream not loaded is refused naming the loaded ones.
+   * The loaded stream this call is about, by the stream id `list_open_projects` and `graph` report. A stream not loaded is refused naming the loaded ones.
    */
-  stream: string;
+  project_id: string;
   /**
    * The node's id, as `graph` lists it under `id`; its name is a label, not its identity.
    */
@@ -6185,7 +6181,7 @@ export interface OpenViewerToolResult {
   /**
    * The stream's id.
    */
-  stream: string;
+  project_id: string;
   /**
    * The node's id, as `graph` lists it.
    */
@@ -6281,13 +6277,13 @@ export interface CloseViewerToolResult {
 }
 
 /**
- * `set_stream_clock_scale`'s params.
+ * `set_project_clock_scale`'s params.
  */
-export interface SetStreamClockScaleRequest {
+export interface SetProjectClockScaleRequest {
   /**
-   * The stream, by the stream id `list_streams` reports: loaded, or recorded and not loaded.
+   * The stream, by the stream id `list_open_projects` reports: loaded, or recorded and not loaded.
    */
-  stream: string;
+  project_id: string;
   /**
    * Stream seconds per machine second from now on: 0.5 runs the stream at half speed, 1 at real time. A finite number greater than zero, at most 1.
    */
@@ -6295,13 +6291,13 @@ export interface SetStreamClockScaleRequest {
 }
 
 /**
- * The `set_stream_clock_scale` tool's result.
+ * The `set_project_clock_scale` tool's result.
  */
-export interface SetStreamClockScaleToolResult {
+export interface SetProjectClockScaleToolResult {
   /**
    * The stream's id.
    */
-  stream: string;
+  project_id: string;
   /**
    * Stream seconds per machine second from now on.
    */
@@ -6309,13 +6305,13 @@ export interface SetStreamClockScaleToolResult {
 }
 
 /**
- * `set_stream_time_held`'s params.
+ * `set_project_time_held`'s params.
  */
-export interface SetStreamTimeHeldRequest {
+export interface SetProjectTimeHeldRequest {
   /**
-   * The stream, by the stream id `list_streams` reports; it is loaded.
+   * The stream, by the stream id `list_open_projects` reports; it is loaded.
    */
-  stream: string;
+  project_id: string;
   /**
    * True holds the stream's time where it stands while every node keeps running; false carries it on from where it was held.
    */
@@ -6323,13 +6319,13 @@ export interface SetStreamTimeHeldRequest {
 }
 
 /**
- * The `set_stream_time_held` tool's result.
+ * The `set_project_time_held` tool's result.
  */
-export interface SetStreamTimeHeldToolResult {
+export interface SetProjectTimeHeldToolResult {
   /**
    * The stream's id.
    */
-  stream: string;
+  project_id: string;
   /**
    * Whether its time is held from now on.
    */
@@ -6355,13 +6351,13 @@ export interface CreateProjectRequest {
  */
 export interface CreateProjectToolResult {
   /**
-   * The queued action's id, which `describe_stream_action` and `logs` take.
+   * The queued action's id, which `describe_project_action` and `logs` take.
    */
   action: string;
   /**
    * The id the new project's `streams/main.graph.json` loads as.
    */
-  stream: string;
+  project_id: string;
   /**
    * The project's directory, symlinks resolved.
    */
@@ -6549,17 +6545,17 @@ export type NodeTypeOfOneProjectSource = {
 });
 
 /**
- * `stream_graph_changed`'s params.
+ * `graph_changed`'s params.
  */
-export interface StreamGraphChangedNotificationParams {
+export interface GraphChangedNotificationParams {
   /**
    * The stream, by stream id.
    */
-  stream: string;
+  project_id: string;
   /**
    * What changed; `missed` when the client reads the graph again.
    */
-  change: StreamGraphChangeKindOnTheWire;
+  change: GraphChangeKindOnTheWire;
   /**
    * The node whose state changed, by its graph `id`, when `change` is `node_state_changed`.
    */
@@ -6573,7 +6569,7 @@ export interface StreamGraphChangedNotificationParams {
 /**
  * What changed in a loaded stream's live graph.
  */
-export type StreamGraphChangeKindOnTheWire = "edited" | "node_state_changed" | "started_or_ended" | "drops_raises_or_link_states_changed" | "missed";
+export type GraphChangeKindOnTheWire = "edited" | "node_state_changed" | "started_or_ended" | "drops_raises_or_link_states_changed" | "missed";
 
 /**
  * `input_value_changed`'s params.
@@ -6582,7 +6578,7 @@ export interface InputValueChangedNotificationParams {
   /**
    * The stream, by stream id.
    */
-  stream: string;
+  project_id: string;
   /**
    * The node, by its graph `id`.
    */
@@ -6610,14 +6606,14 @@ export interface InputValueChangedNotificationParams {
 }
 
 /**
- * `stream_action_changed`'s params.
+ * `project_action_changed`'s params.
  */
-export interface StreamActionChangedNotificationParams {
+export interface ProjectActionChangedNotificationParams {
   /**
-   * What happened; `missed` when the client calls `describe_stream_action` for each action it
+   * What happened; `missed` when the client calls `describe_project_action` for each action it
    * follows.
    */
-  change: StreamActionChangeKindOnTheWire;
+  change: ProjectActionChangeKindOnTheWire;
   /**
    * The action that changed, by id, when `change` is `changed`.
    */
@@ -6627,7 +6623,7 @@ export interface StreamActionChangedNotificationParams {
 /**
  * What happened to the stream actions a connection follows.
  */
-export type StreamActionChangeKindOnTheWire = "changed" | "missed";
+export type ProjectActionChangeKindOnTheWire = "changed" | "missed";
 
 /**
  * `project_log_records_written`'s params.
@@ -6849,12 +6845,12 @@ export interface ControlContractComponents {
   DiscoverResult: DiscoverResult;
   SubscribeProjectChangesRequest: SubscribeProjectChangesRequest;
   SubscribeProjectChangesResult: SubscribeProjectChangesResult;
-  SubscribeStreamGraphChangesRequest: SubscribeStreamGraphChangesRequest;
-  SubscribeStreamGraphChangesResult: SubscribeStreamGraphChangesResult;
+  SubscribeGraphChangesRequest: SubscribeGraphChangesRequest;
+  SubscribeGraphChangesResult: SubscribeGraphChangesResult;
   SubscribeInputValueChangesRequest: SubscribeInputValueChangesRequest;
   SubscribeInputValueChangesResult: SubscribeInputValueChangesResult;
-  SubscribeStreamActionChangesRequest: SubscribeStreamActionChangesRequest;
-  SubscribeStreamActionChangesResult: SubscribeStreamActionChangesResult;
+  SubscribeProjectActionChangesRequest: SubscribeProjectActionChangesRequest;
+  SubscribeProjectActionChangesResult: SubscribeProjectActionChangesResult;
   SubscribeProjectLogRecordsRequest: SubscribeProjectLogRecordsRequest;
   SubscribeProjectLogRecordsResult: SubscribeProjectLogRecordsResult;
   DescribeRuntimeRequest: DescribeRuntimeRequest;
@@ -6867,24 +6863,24 @@ export interface ControlContractComponents {
   ListVideoCaptureDevicesRequest: ListVideoCaptureDevicesRequest;
   ListVideoCaptureDevicesToolResult: ListVideoCaptureDevicesToolResult;
   VideoCaptureDeviceOnTheWire: VideoCaptureDeviceOnTheWire;
-  ListStreamsRequest: ListStreamsRequest;
-  ListStreamsToolResult: ListStreamsToolResult;
-  ListStreamsToolResultStream: ListStreamsToolResultStream;
-  StreamLocationOnTheWire: StreamLocationOnTheWire;
-  ListedStreamState: ListedStreamState;
-  StreamConditionOnTheWire: StreamConditionOnTheWire;
-  StreamLoadOnTheWire: StreamLoadOnTheWire;
-  StreamHealthOnTheWire: StreamHealthOnTheWire;
+  ListOpenProjectsRequest: ListOpenProjectsRequest;
+  ListOpenProjectsToolResult: ListOpenProjectsToolResult;
+  ListOpenProjectsToolResultProject: ListOpenProjectsToolResultProject;
+  ProjectLocationOnTheWire: ProjectLocationOnTheWire;
+  ListedProjectState: ListedProjectState;
+  ProjectConditionOnTheWire: ProjectConditionOnTheWire;
+  ProjectLoadOnTheWire: ProjectLoadOnTheWire;
+  ProjectHealthOnTheWire: ProjectHealthOnTheWire;
   DiagnosticOnTheWire: DiagnosticOnTheWire;
   DiagnosticKindOnTheWire: DiagnosticKindOnTheWire;
   DiagnosticPlaceOnTheWire: DiagnosticPlaceOnTheWire;
   DiagnosticRecoveryOnTheWire: DiagnosticRecoveryOnTheWire;
   CaptureDeviceOnTheWire: CaptureDeviceOnTheWire;
-  StreamActionStepOnTheWire: StreamActionStepOnTheWire;
+  ProjectActionStepOnTheWire: ProjectActionStepOnTheWire;
   GraphRequest: GraphRequest;
   GraphToolResult: GraphToolResult;
-  StreamGraphOnTheWire: StreamGraphOnTheWire;
-  StreamClockSpec: StreamClockSpec;
+  GraphOnTheWire: GraphOnTheWire;
+  ProjectClockSpec: ProjectClockSpec;
   CompThatDoesNotRead: CompThatDoesNotRead;
   GraphNodeOnTheWire: GraphNodeOnTheWire;
   GraphNodeKindOnTheWire: GraphNodeKindOnTheWire;
@@ -6983,20 +6979,20 @@ export interface ControlContractComponents {
   RemoveNoteRequest: RemoveNoteRequest;
   RemoveGroupRequest: RemoveGroupRequest;
   OpenOrReloadProjectRequest: OpenOrReloadProjectRequest;
-  ProjectStreamActionQueuedToolResult: ProjectStreamActionQueuedToolResult;
+  ProjectActionQueuedToolResult: ProjectActionQueuedToolResult;
   OneProjectByItsDirectoryRequest: OneProjectByItsDirectoryRequest;
   RemoveProjectToolResult: RemoveProjectToolResult;
-  OneStreamActionRequest: OneStreamActionRequest;
-  DescribeStreamActionToolResult: DescribeStreamActionToolResult;
-  StreamActionKindOnTheWire: StreamActionKindOnTheWire;
-  StreamActionStateOnTheWire: StreamActionStateOnTheWire;
+  OneProjectActionRequest: OneProjectActionRequest;
+  DescribeProjectActionToolResult: DescribeProjectActionToolResult;
+  ProjectActionKindOnTheWire: ProjectActionKindOnTheWire;
+  ProjectActionStateOnTheWire: ProjectActionStateOnTheWire;
   ProjectVenvSyncOnTheWire: ProjectVenvSyncOnTheWire;
   ProjectVenvSyncPhaseOnTheWire: ProjectVenvSyncPhaseOnTheWire;
   ProjectVenvSyncPackageOnTheWire: ProjectVenvSyncPackageOnTheWire;
   ProjectVenvSyncPackageKindOnTheWire: ProjectVenvSyncPackageKindOnTheWire;
   ProjectVenvSyncPackageStateOnTheWire: ProjectVenvSyncPackageStateOnTheWire;
-  DescribeStreamActionToolResultStream: DescribeStreamActionToolResultStream;
-  CancelStreamActionToolResult: CancelStreamActionToolResult;
+  DescribeProjectActionToolResultProject: DescribeProjectActionToolResultProject;
+  CancelProjectActionToolResult: CancelProjectActionToolResult;
   RenameProjectRequest: RenameProjectRequest;
   ProjectSettingsTransactionToolResult: ProjectSettingsTransactionToolResult;
   SetProjectDescriptionRequest: SetProjectDescriptionRequest;
@@ -7036,9 +7032,9 @@ export interface ControlContractComponents {
   DeleteAssetRequest: DeleteAssetRequest;
   SetAssetSettingsRequest: SetAssetSettingsRequest;
   ReplaceAssetRequest: ReplaceAssetRequest;
-  CreateStreamRequest: CreateStreamRequest;
-  DeleteStreamRequest: DeleteStreamRequest;
-  SetStreamDisplayNameRequest: SetStreamDisplayNameRequest;
+  CreateCompRequest: CreateCompRequest;
+  DeleteCompRequest: DeleteCompRequest;
+  SetCompDisplayNameRequest: SetCompDisplayNameRequest;
   AddDependencyRequest: AddDependencyRequest;
   DependencyTransactionToolResult: DependencyTransactionToolResult;
   ProjectDependencyOnTheWire: ProjectDependencyOnTheWire;
@@ -7048,7 +7044,7 @@ export interface ControlContractComponents {
   ListDependenciesToolResult: ListDependenciesToolResult;
   ListedProjectDependencyOnTheWire: ListedProjectDependencyOnTheWire;
   RemoveDependencyRequest: RemoveDependencyRequest;
-  UseDependencyStreamRequest: UseDependencyStreamRequest;
+  UseDependencyCompRequest: UseDependencyCompRequest;
   ListProjectFilesRequest: ListProjectFilesRequest;
   ListProjectFilesToolResult: ListProjectFilesToolResult;
   ProjectFileOnTheWire: ProjectFileOnTheWire;
@@ -7125,10 +7121,10 @@ export interface ControlContractComponents {
   DisplayViewOfAViewer: DisplayViewOfAViewer;
   CloseViewerRequest: CloseViewerRequest;
   CloseViewerToolResult: CloseViewerToolResult;
-  SetStreamClockScaleRequest: SetStreamClockScaleRequest;
-  SetStreamClockScaleToolResult: SetStreamClockScaleToolResult;
-  SetStreamTimeHeldRequest: SetStreamTimeHeldRequest;
-  SetStreamTimeHeldToolResult: SetStreamTimeHeldToolResult;
+  SetProjectClockScaleRequest: SetProjectClockScaleRequest;
+  SetProjectClockScaleToolResult: SetProjectClockScaleToolResult;
+  SetProjectTimeHeldRequest: SetProjectTimeHeldRequest;
+  SetProjectTimeHeldToolResult: SetProjectTimeHeldToolResult;
   CreateProjectRequest: CreateProjectRequest;
   CreateProjectToolResult: CreateProjectToolResult;
   ListSamplesRequest: ListSamplesRequest;
@@ -7139,11 +7135,11 @@ export interface ControlContractComponents {
   ProjectChangedNotificationParams: ProjectChangedNotificationParams;
   ProjectChangeKindOnTheWire: ProjectChangeKindOnTheWire;
   NodeTypeOfOneProjectSource: NodeTypeOfOneProjectSource;
-  StreamGraphChangedNotificationParams: StreamGraphChangedNotificationParams;
-  StreamGraphChangeKindOnTheWire: StreamGraphChangeKindOnTheWire;
+  GraphChangedNotificationParams: GraphChangedNotificationParams;
+  GraphChangeKindOnTheWire: GraphChangeKindOnTheWire;
   InputValueChangedNotificationParams: InputValueChangedNotificationParams;
-  StreamActionChangedNotificationParams: StreamActionChangedNotificationParams;
-  StreamActionChangeKindOnTheWire: StreamActionChangeKindOnTheWire;
+  ProjectActionChangedNotificationParams: ProjectActionChangedNotificationParams;
+  ProjectActionChangeKindOnTheWire: ProjectActionChangeKindOnTheWire;
   ProjectLogRecordsWrittenNotificationParams: ProjectLogRecordsWrittenNotificationParams;
   ListOperationGroupsRequest: ListOperationGroupsRequest;
   ListOperationGroupsResult: ListOperationGroupsResult;
@@ -7202,20 +7198,20 @@ export interface ControlOperations {
     result: SubscribeProjectChangesResult;
   };
   /**
-   * Send this connection a `stream_graph_changed` notification for each change in the named loaded streams' live graphs.
+   * Send this connection a `graph_changed` notification for each change in the named loaded streams' live graphs.
    *
-   * Subscribe the connection to the live graphs of `streams`, by stream id, each loaded: from then on, each edit of one's graph is sent as a `stream_graph_changed` notification with `change` `edited`, each change of a node's state with `node_state_changed`, its `node` by graph `id` and its `node_state`, and each start of the stream, refusal of its start, or end of it with `started_or_ended`, until the connection closes. A connection that falls behind, and a stream loaded again or unloaded, is sent `missed`, and the client reads the stream's `graph` again; the subscription follows the stream id across a reload. Served only on a connection that stays open; refused for an empty `streams` or a stream not loaded. Answers every stream the connection is subscribed to.
+   * Subscribe the connection to the live graphs of `streams`, by stream id, each loaded: from then on, each edit of one's graph is sent as a `graph_changed` notification with `change` `edited`, each change of a node's state with `node_state_changed`, its `node` by graph `id` and its `node_state`, and each start of the stream, refusal of its start, or end of it with `started_or_ended`, until the connection closes. A connection that falls behind, and a stream loaded again or unloaded, is sent `missed`, and the client reads the stream's `graph` again; the subscription follows the stream id across a reload. Served only on a connection that stays open; refused for an empty `streams` or a stream not loaded. Answers every stream the connection is subscribed to.
    *
-   * Since contract version 2, experimental.
+   * Since contract version 7, experimental.
    */
-  subscribe_stream_graph_changes: {
-    params: SubscribeStreamGraphChangesRequest;
-    result: SubscribeStreamGraphChangesResult;
+  subscribe_graph_changes: {
+    params: SubscribeGraphChangesRequest;
+    result: SubscribeGraphChangesResult;
   };
   /**
    * Send this connection an `input_value_changed` notification for each change of the value an input of the named loaded streams reads.
    *
-   * Subscribe the connection to the input values of `streams`, by stream id, each loaded: from then on, each change of the value an input reads while unlinked, set live or saved, is sent as an `input_value_changed` notification naming its `node` and `input`, with the `value` and `value_comes_from` `graph` renders for that input, until the connection closes; the caller of a set is sent it too. A bundle input's change is sent for each member it changes, naming the `member`, with the `value` and `value_comes_from` of that member's row of `member_values`. Changes are sent at most once each 33 ms for one input, or one member of a bundle input, the newest kept, and the last value is always sent. A connection that follows a stream's graph and has not subscribed here is sent `stream_graph_changed` `edited` for a value change instead, at most once each 500 ms for each stream; one that subscribed is sent no `edited` for a value set live, and `stream_graph_changed` `missed` when it may have missed changes, so it reads `graph` again. Served only on a connection that stays open; refused for an empty `streams` or a stream not loaded. Answers every stream the connection is subscribed to.
+   * Subscribe the connection to the input values of `streams`, by stream id, each loaded: from then on, each change of the value an input reads while unlinked, set live or saved, is sent as an `input_value_changed` notification naming its `node` and `input`, with the `value` and `value_comes_from` `graph` renders for that input, until the connection closes; the caller of a set is sent it too. A bundle input's change is sent for each member it changes, naming the `member`, with the `value` and `value_comes_from` of that member's row of `member_values`. Changes are sent at most once each 33 ms for one input, or one member of a bundle input, the newest kept, and the last value is always sent. A connection that follows a stream's graph and has not subscribed here is sent `graph_changed` `edited` for a value change instead, at most once each 500 ms for each stream; one that subscribed is sent no `edited` for a value set live, and `graph_changed` `missed` when it may have missed changes, so it reads `graph` again. Served only on a connection that stays open; refused for an empty `streams` or a stream not loaded. Answers every stream the connection is subscribed to.
    *
    * Since contract version 3, stable.
    */
@@ -7224,15 +7220,15 @@ export interface ControlOperations {
     result: SubscribeInputValueChangesResult;
   };
   /**
-   * Send this connection a `stream_action_changed` notification each time a stream action changes.
+   * Send this connection a `project_action_changed` notification each time a stream action changes.
    *
-   * Subscribe the connection to every stream action: from then on, each time one is queued, moves on or ends, its id is sent as a `stream_action_changed` notification with `change` `changed`, and `describe_stream_action` describes it, until the connection closes. A connection that falls behind is sent `missed`, and the client describes each action it follows again. Served only on a connection that stays open. Answers `actions_under_way`, the id of each action queued or running as the subscription began.
+   * Subscribe the connection to every stream action: from then on, each time one is queued, moves on or ends, its id is sent as a `project_action_changed` notification with `change` `changed`, and `describe_project_action` describes it, until the connection closes. A connection that falls behind is sent `missed`, and the client describes each action it follows again. Served only on a connection that stays open. Answers `actions_under_way`, the id of each action queued or running as the subscription began.
    *
-   * Since contract version 2, experimental.
+   * Since contract version 7, experimental.
    */
-  subscribe_stream_action_changes: {
-    params: SubscribeStreamActionChangesRequest;
-    result: SubscribeStreamActionChangesResult;
+  subscribe_project_action_changes: {
+    params: SubscribeProjectActionChangesRequest;
+    result: SubscribeProjectActionChangesResult;
   };
   /**
    * Send this connection each new record of the named projects' logs as `project_log_records_written` notifications.
@@ -7283,16 +7279,16 @@ export interface ControlOperations {
    *
    * List every stream the runtime holds: its stream id as `stream`, its `display_name`, its `location` — its project directory, its project's UUID as `project` and its stream asset's UUID as `stream_asset`, `null` for a record an earlier runtime wrote — and its state: `running` (its project open and the stream running, or recorded open and run again at the runtime's next start), `closed` (its project closed by `close_project`, not loaded, until `open_project`), `preparing` (an action that loads it — an `open_project` or `reload_project` — is queued or under way on it, named by `action`, on its `step`: `reading_the_graph_documents`, `making_the_venv` or `starting`, `null` while it waits), `closing` (a `close_project`, `remove_project` or `delete_project` of its project is queued or under way on it, named by `action`, on the step `unloading`, `null` while it waits), or `failed` (its code, its venv or its load failed, and held from its document when that reads, its graph there to read and edit and nothing running, until a `reload_project` retries it; its start was refused, and held loaded with its graph to read and edit while the runtime starts it again by itself, after doubling waits and on each edit, at its next start too, until a start lands or a `close_project` ends the tries; implicated in the runtime's last two crashes in a row, and held at a start from its document with none of its node code read until a `reload_project` of its project tries it; or recorded by an earlier runtime, never loaded, with `failed_because` saying to run it again and `remove_project` forgetting it), with the node count of its loaded graph (`null` when it is not loaded), `failed_because`, why a failed stream failed (`null` otherwise), and `capture_devices_whose_access_was_never_asked_for`, each of `camera` and `microphone` that a node of the loaded stream refused because nobody has asked the user for its access, as when the runtime re-loaded the stream on its own at its start (empty otherwise): a `close_project` then `open_project` of its project asks. Its `condition` answers its load and health apart, whatever `state` says: `load` (`not_loaded`, `loading`, `loaded` — its graph held to read and edit, running unless it failed — or `unloading`), `health` (`healthy`, `degraded` while a node of it fails, raises or is not ready, or `failed` until a recovery is made), and `diagnostics`, each problem behind its health: its `kind`, its `place` (`{"on": "stream"}`, a node by `node_id` and `node_name`, or a link by `from_node`, `from_port`, `to_node` and `to_port`), the runtime's `words` and the `recovery` that applies: `retry_the_load` (a `reload_project` of its project), `fix_the_code`, `fix_the_dependencies`, `fix_the_link`, `remove_the_stream` (a `remove_project` of the project directory its record names), `wait_for_the_node`, `change_an_input_the_build_read` (set or wire a new value on an input a failed build of a node's computed value read), `change_an_input` (set or wire a new value on an input of the failed node, change a link of it or fix its code, and the runtime makes that node anew in place while the rest of the stream runs), `wait_while_the_runtime_retries` (nothing: the runtime tries again by itself, waiting twice as long after each failure, making the failed node anew in place or building again the computed value of it a device refused), `close_and_open_the_project` (a `close_project` then `open_project` of its project, which asks for a capture device's access) or `wait_for_the_start` (nothing: the runtime starts the stream again by itself, and an edit that removes what the words name starts it at once). A kind or value this client does not know reads as the set's fallback: `other` for a kind, `not_loaded`, `failed` and `retry_the_load` for the rest.
    *
-   * Since contract version 1, stable.
+   * Since contract version 7, stable.
    */
-  list_streams: {
-    params: ListStreamsRequest;
-    result: ListStreamsToolResult;
+  list_open_projects: {
+    params: ListOpenProjectsRequest;
+    result: ListOpenProjectsToolResult;
   };
   /**
    * Export a loaded stream's graph, or every loaded stream's, with each node's and link's state.
    *
-   * Export a loaded stream's current graph as JSON: the stream it was loaded as, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<stream id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each stream graph carries its `condition`, as `list_streams` answers it. Without `stream`, `{machine, streams}` holds every loaded stream's graph.
+   * Export a loaded stream's current graph as JSON: the stream it was loaded as, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<stream id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each stream graph carries its `condition`, as `list_open_projects` answers it. Without `stream`, `{machine, streams}` holds every loaded stream's graph.
    *
    * Since contract version 1, experimental.
    */
@@ -7510,13 +7506,13 @@ export interface ControlOperations {
   /**
    * Queue the open of a project: its streams are loaded running.
    *
-   * Open the project in `project_directory`: queue its open on its own stream action queue and answer at once with the action's id as `action`. The open reads its `tatolab-project.json` and each stream asset's graph document, makes the project's `.venv` with the uv the runtime carries when its `.venv/bin/python` does not run — however long uv takes — then loads each stream under its stream id, `<project>-<stream>-<hash>`, the hash over the project's UUID and the stream asset's UUID, and starts it, asking the user for a camera or microphone a node of it claims, recording each stream running or failed: a graph document that does not load, or a load that is refused, with its reason, and a `.venv` uv cannot make — uv's own words — failing every stream of the project; a stream whose start is refused is held loaded and started again by itself, as any refused start is. An open project runs: nothing else starts it, and nothing stops it short of `close_project`. Once it is done, `graph`, every graph edit and the node catalog answer for each stream. The project stays open across the runtime's restarts until `close_project`, and is loaded running at the runtime's next start. It opens a project that was never opened, one `close_project` closed, and one whose every stream failed, retrying them. Given `from_scratch`, it first brings the project to this runtime from nothing: before the open is queued, its modules become imports, as one transaction by the runtime: each `tatolab-*` module its `pyproject.toml` requires from an index, `tatolab-stream` aside, is imported from that module's archive on get.tatolab.com, which takes the requirement out, and each import of such an archive moves to its module's archive, each the newest release up to this runtime's version whose archive fetches, a module with no such archive, or an import edited since its copy, left as it is; then each other import the project records is copied again from where it was copied from, as `update_dependency` copies it and by the runtime as its author, one edited since its copy or whose source is gone left as it is; with `remove_unrecorded_import_folders`, each folder under `imports/` the project file records no import in is moved to this machine's Trash; its first-party packages are locked at this runtime's version, whatever an earlier move or its undo left; its `.venv` is removed and made again; and once that is done the project is recorded updated with this runtime's version, which `list_assets` answers as `project_runtime_version_last_updated_with`. A step of it that fails fails every stream of the project in its own words and leaves that record as it was; a record that cannot be written is only warned of in the runtime's log. One project's actions run one at a time, in the order they were queued; different projects' run side by side. Follow the action with `describe_stream_action`, its streams with `list_streams` — `preparing`, with the action and its `step`, until it ends — and its records with `logs` given `action`. A directory that does not exist or holds no `tatolab-project.json` fails the action, never the call. Refused, with nothing queued: a `project_directory` that is not absolute, and a project open once its queued actions run, which `reload_project` refreshes, and `remove_unrecorded_import_folders` without `from_scratch`.
+   * Open the project in `project_directory`: queue its open on its own stream action queue and answer at once with the action's id as `action`. The open reads its `tatolab-project.json` and each stream asset's graph document, makes the project's `.venv` with the uv the runtime carries when its `.venv/bin/python` does not run — however long uv takes — then loads each stream under its stream id, `<project>-<stream>-<hash>`, the hash over the project's UUID and the stream asset's UUID, and starts it, asking the user for a camera or microphone a node of it claims, recording each stream running or failed: a graph document that does not load, or a load that is refused, with its reason, and a `.venv` uv cannot make — uv's own words — failing every stream of the project; a stream whose start is refused is held loaded and started again by itself, as any refused start is. An open project runs: nothing else starts it, and nothing stops it short of `close_project`. Once it is done, `graph`, every graph edit and the node catalog answer for each stream. The project stays open across the runtime's restarts until `close_project`, and is loaded running at the runtime's next start. It opens a project that was never opened, one `close_project` closed, and one whose every stream failed, retrying them. Given `from_scratch`, it first brings the project to this runtime from nothing: before the open is queued, its modules become imports, as one transaction by the runtime: each `tatolab-*` module its `pyproject.toml` requires from an index, `tatolab-stream` aside, is imported from that module's archive on get.tatolab.com, which takes the requirement out, and each import of such an archive moves to its module's archive, each the newest release up to this runtime's version whose archive fetches, a module with no such archive, or an import edited since its copy, left as it is; then each other import the project records is copied again from where it was copied from, as `update_dependency` copies it and by the runtime as its author, one edited since its copy or whose source is gone left as it is; with `remove_unrecorded_import_folders`, each folder under `imports/` the project file records no import in is moved to this machine's Trash; its first-party packages are locked at this runtime's version, whatever an earlier move or its undo left; its `.venv` is removed and made again; and once that is done the project is recorded updated with this runtime's version, which `list_assets` answers as `project_runtime_version_last_updated_with`. A step of it that fails fails every stream of the project in its own words and leaves that record as it was; a record that cannot be written is only warned of in the runtime's log. One project's actions run one at a time, in the order they were queued; different projects' run side by side. Follow the action with `describe_project_action`, its streams with `list_open_projects` — `preparing`, with the action and its `step`, until it ends — and its records with `logs` given `action`. A directory that does not exist or holds no `tatolab-project.json` fails the action, never the call. Refused, with nothing queued: a `project_directory` that is not absolute, and a project open once its queued actions run, which `reload_project` refreshes, and `remove_unrecorded_import_folders` without `from_scratch`.
    *
    * Since contract version 1, stable.
    */
   open_project: {
     params: OpenOrReloadProjectRequest;
-    result: ProjectStreamActionQueuedToolResult;
+    result: ProjectActionQueuedToolResult;
   };
   /**
    * Queue a soft reload of an open project from disk.
@@ -7527,23 +7523,23 @@ export interface ControlOperations {
    */
   reload_project: {
     params: OpenOrReloadProjectRequest;
-    result: ProjectStreamActionQueuedToolResult;
+    result: ProjectActionQueuedToolResult;
   };
   /**
    * Queue the close of an open project: its streams are unloaded and stay closed until it is opened.
    *
-   * Close the open project in `project_directory`: queue the close on its stream action queue and answer at once with the action's id as `action`. Once the project's earlier actions have run, it ends every stream of the project — every node, device claim and clock torn down — unloads each, forgets its function-node state, and records each closed, so the runtime leaves the project unloaded across its restarts until `open_project` opens it again. It deletes nothing: the project's files, its `.venv` and what uv synced into it stay. Closing is how a project stops: told to stop a project, close it, and `open_project` runs it again from scratch. Its streams are `closing` in `list_streams` until it ends, then `closed`; follow it with `describe_stream_action`. Each recorded stream carries the close on its record until it has run, so a runtime crash finishes it at the next start. Refused, with nothing queued: a `project_directory` that is not absolute, and a project that is not open once its queued actions run.
+   * Close the open project in `project_directory`: queue the close on its stream action queue and answer at once with the action's id as `action`. Once the project's earlier actions have run, it ends every stream of the project — every node, device claim and clock torn down — unloads each, forgets its function-node state, and records each closed, so the runtime leaves the project unloaded across its restarts until `open_project` opens it again. It deletes nothing: the project's files, its `.venv` and what uv synced into it stay. Closing is how a project stops: told to stop a project, close it, and `open_project` runs it again from scratch. Its streams are `closing` in `list_open_projects` until it ends, then `closed`; follow it with `describe_project_action`. Each recorded stream carries the close on its record until it has run, so a runtime crash finishes it at the next start. Refused, with nothing queued: a `project_directory` that is not absolute, and a project that is not open once its queued actions run.
    *
    * Since contract version 1, stable.
    */
   close_project: {
     params: OneProjectByItsDirectoryRequest;
-    result: ProjectStreamActionQueuedToolResult;
+    result: ProjectActionQueuedToolResult;
   };
   /**
    * Queue the removal of a project from the runtime: its streams are unloaded and their records forgotten.
    *
-   * Queue the removal of the whole project in `project_directory` on its stream action queue and answer at once with the action's id as `action`: once the project's earlier actions have run, it unloads every loaded stream of the project and forgets every record of it, so the runtime no longer re-loads any of them, and deletes no file. `delete_asset` on a stream asset unloads and forgets that one stream. The project's streams are `closing` in `list_streams` until it ends; follow it with `describe_stream_action`. Refused, with nothing queued: a `project_directory` that is not absolute, and a project the runtime holds no stream of.
+   * Queue the removal of the whole project in `project_directory` on its stream action queue and answer at once with the action's id as `action`: once the project's earlier actions have run, it unloads every loaded stream of the project and forgets every record of it, so the runtime no longer re-loads any of them, and deletes no file. `delete_asset` on a stream asset unloads and forgets that one stream. The project's streams are `closing` in `list_open_projects` until it ends; follow it with `describe_project_action`. Refused, with nothing queued: a `project_directory` that is not absolute, and a project the runtime holds no stream of.
    *
    * Since contract version 1, stable.
    */
@@ -7554,24 +7550,24 @@ export interface ControlOperations {
   /**
    * Describe one stream action by its id: its state, its step and each stream it reached.
    *
-   * Describe the stream action `action`: its project, `kind` (`open`, `load`, `close`, `remove`, `delete`, `reload_at_start` or `make_venv_current`), `state` — `queued` behind the project's earlier actions, `in_progress` on its `step` (`reading_the_graph_documents`, `making_the_venv`, `starting`, `unloading`), `done`, `failed` with `failed_because`, or `canceled` by `cancel_stream_action` — its `venv_sync`, what its latest uv sync of the project's `.venv` has done, read from uv's own lines from the moment uv starts and kept once it ends, `null` for an action that has not synced: its `phase` (`resolving`, `downloading`, `building`, `installing`, `installed`), `packages_resolved`, `packages_prepared` and `packages_installed` as uv counts them, `downloads_started` and `downloads_done` of the downloads uv names — only those over about a MiB — and under `packages` each package uv named, first named first, by `name`, `version` once uv names it, `kind` (`distribution` or `python_interpreter`), `state` (`downloading`, `downloaded`, `building`, `built`, `installed`, `uninstalled`) and `download_size_bytes` as uv states it; uv names no byte of a download as it arrives — and `streams`, each stream its project's graph documents named by `stream` id and `display_name`, with its `state` `running`, `failed` or `closed` once the action took it in. Followed live as the resource `streamlib://stream-action/<action>`, which a `subscriptions/listen` naming it is sent `notifications/resources/updated` for each time the action changes. The runtime holds every queued and running action and the last 64 finished ones of each project; an older one is refused, its records still in the project's `logs`.
+   * Describe the stream action `action`: its project, `kind` (`open`, `load`, `close`, `remove`, `delete`, `reload_at_start` or `make_venv_current`), `state` — `queued` behind the project's earlier actions, `in_progress` on its `step` (`reading_the_graph_documents`, `making_the_venv`, `starting`, `unloading`), `done`, `failed` with `failed_because`, or `canceled` by `cancel_project_action` — its `venv_sync`, what its latest uv sync of the project's `.venv` has done, read from uv's own lines from the moment uv starts and kept once it ends, `null` for an action that has not synced: its `phase` (`resolving`, `downloading`, `building`, `installing`, `installed`), `packages_resolved`, `packages_prepared` and `packages_installed` as uv counts them, `downloads_started` and `downloads_done` of the downloads uv names — only those over about a MiB — and under `packages` each package uv named, first named first, by `name`, `version` once uv names it, `kind` (`distribution` or `python_interpreter`), `state` (`downloading`, `downloaded`, `building`, `built`, `installed`, `uninstalled`) and `download_size_bytes` as uv states it; uv names no byte of a download as it arrives — and `streams`, each stream its project's graph documents named by `stream` id and `display_name`, with its `state` `running`, `failed` or `closed` once the action took it in. Followed live as the resource `streamlib://stream-action/<action>`, which a `subscriptions/listen` naming it is sent `notifications/resources/updated` for each time the action changes. The runtime holds every queued and running action and the last 64 finished ones of each project; an older one is refused, its records still in the project's `logs`.
    *
-   * Since contract version 1, stable.
+   * Since contract version 7, stable.
    */
-  describe_stream_action: {
-    params: OneStreamActionRequest;
-    result: DescribeStreamActionToolResult;
+  describe_project_action: {
+    params: OneProjectActionRequest;
+    result: DescribeProjectActionToolResult;
   };
   /**
    * Cancel one stream action that is still queued or under way.
    *
    * Cancel the stream action `action`, the only way an action ends early; nothing replaces or edits a queued one. A queued action is dropped from its project's queue, its pending mark taken off each stream's record so the record stays as it was, and answers `canceled`. A running `open`, `load`, `reload_at_start` or `make_venv_current` answers `in_progress` and stops at the step it is on — a running uv sync is killed and a half-made `.venv` removed — then ends `canceled`: a stream it was loading is recorded failed, and the streams it had not reached stay as recorded. Refused for a running `close`, `remove` or `delete`, whose unload has begun and cannot be cut short, which ends `done`; for an action already finished; and for one the runtime does not hold.
    *
-   * Since contract version 1, stable.
+   * Since contract version 7, stable.
    */
-  cancel_stream_action: {
-    params: OneStreamActionRequest;
-    result: CancelStreamActionToolResult;
+  cancel_project_action: {
+    params: OneProjectActionRequest;
+    result: CancelProjectActionToolResult;
   };
   /**
    * Rename a project, as one transaction on its history.
@@ -7642,7 +7638,7 @@ export interface ControlOperations {
   /**
    * Queue the deletion of a whole project.
    *
-   * Delete the whole project in `project_directory`: queue its deletion on its stream action queue and answer at once with the action's id as `action` beside the `project_directory`. Once the project's earlier actions have run, it unloads every loaded stream of the project and forgets every record of it, as `remove_project` does, then moves the project's folder to this machine's Trash, from which its owner can put it back. Its streams are `closing` in `list_streams` until it ends; follow it with `describe_stream_action`, which answers `failed` with why when the folder could not be moved. Refused, with nothing queued: a `project_directory` that is not absolute, and a folder holding no `tatolab-project.json`.
+   * Delete the whole project in `project_directory`: queue its deletion on its stream action queue and answer at once with the action's id as `action` beside the `project_directory`. Once the project's earlier actions have run, it unloads every loaded stream of the project and forgets every record of it, as `remove_project` does, then moves the project's folder to this machine's Trash, from which its owner can put it back. Its streams are `closing` in `list_open_projects` until it ends; follow it with `describe_project_action`, which answers `failed` with why when the folder could not be moved. Refused, with nothing queued: a `project_directory` that is not absolute, and a folder holding no `tatolab-project.json`.
    *
    * Since contract version 1, stable.
    */
@@ -7752,12 +7748,12 @@ export interface ControlOperations {
   /**
    * Create a stream in a project, as one transaction.
    *
-   * Create a stream in the project as one transaction: a new stream asset, its graph document written at `path` holding no nodes, its UUID, which the runtime makes, and its `display_name`. While the project runs, the new stream is loaded on the project's queue and the answer carries that load's `action`, which `describe_stream_action` follows. Answers the stream asset as `asset`, with the `transaction` and `commit`; an undo takes the document out and unloads the stream. Refused for a path another file holds or outside the project, and a blank `display_name`.
+   * Create a stream in the project as one transaction: a new stream asset, its graph document written at `path` holding no nodes, its UUID, which the runtime makes, and its `display_name`. While the project runs, the new stream is loaded on the project's queue and the answer carries that load's `action`, which `describe_project_action` follows. Answers the stream asset as `asset`, with the `transaction` and `commit`; an undo takes the document out and unloads the stream. Refused for a path another file holds or outside the project, and a blank `display_name`.
    *
-   * Since contract version 1, stable.
+   * Since contract version 7, stable.
    */
-  create_stream: {
-    params: CreateStreamRequest;
+  create_comp: {
+    params: CreateCompRequest;
     result: AssetTransactionToolResult;
   };
   /**
@@ -7765,10 +7761,10 @@ export interface ControlOperations {
    *
    * Delete a stream from the project as one transaction: its graph document leaves the project, recorded in the transaction so an undo writes it back and loads the stream again while the project runs, and its stream is unloaded and forgotten. Answers the stream asset as it was, with the `transaction` and `commit`. Refused for a UUID the project holds no stream asset under.
    *
-   * Since contract version 1, stable.
+   * Since contract version 7, stable.
    */
-  delete_stream: {
-    params: DeleteStreamRequest;
+  delete_comp: {
+    params: DeleteCompRequest;
     result: AssetTransactionToolResult;
   };
   /**
@@ -7776,16 +7772,16 @@ export interface ControlOperations {
    *
    * Show a stream under another display name as one transaction, written in its graph document so every machine the project is on shows it and an undo writes the earlier one. A loaded stream is shown under it at once and keeps its stream id. Answers the stream asset as it now is, with the `transaction` and `commit`. Refused for a blank `display_name`.
    *
-   * Since contract version 1, stable.
+   * Since contract version 7, stable.
    */
-  set_stream_display_name: {
-    params: SetStreamDisplayNameRequest;
+  set_comp_display_name: {
+    params: SetCompDisplayNameRequest;
     result: AssetTransactionToolResult;
   };
   /**
    * Import another project into a project, as one transaction.
    *
-   * Import another project, as one transaction by `author`: the project `source` holds, a folder or a `.zip` of one on this machine, or a module archive by its `https://` URL, which the runtime fetches once and keeps, is copied whole into `imports/<folder>/` and recorded in `tatolab-project.json` under `dependencies` with the `version` its copy carries, the SHA-256 over its files. Only an `https://` source reaches the network. The copy is this project's own from then on: its assets are referenced as `{"asset": "<uuid>", "from": "<project uuid>"}` and read from its folder, its streams are placed with `use_dependency_stream`, and to edit it, open `imports/<folder>/` as a project of its own. Answers the `dependency`. Once it applies, a project with a `pyproject.toml` has its `.venv` made current on its stream action queue, a `make_venv_current` action that touches no stream, and its change feed carries `venv_made_current` once that is done, so the node types its imports install list. Refused, nothing copied, for a module archive that could not be fetched, a source holding no `tatolab-project.json` or no project UUID in it, naming what is missing, for this project itself, a project already imported, or a folder already held.
+   * Import another project, as one transaction by `author`: the project `source` holds, a folder or a `.zip` of one on this machine, or a module archive by its `https://` URL, which the runtime fetches once and keeps, is copied whole into `imports/<folder>/` and recorded in `tatolab-project.json` under `dependencies` with the `version` its copy carries, the SHA-256 over its files. Only an `https://` source reaches the network. The copy is this project's own from then on: its assets are referenced as `{"asset": "<uuid>", "from": "<project uuid>"}` and read from its folder, its streams are placed with `use_dependency_comp`, and to edit it, open `imports/<folder>/` as a project of its own. Answers the `dependency`. Once it applies, a project with a `pyproject.toml` has its `.venv` made current on its stream action queue, a `make_venv_current` action that touches no stream, and its change feed carries `venv_made_current` once that is done, so the node types its imports install list. Refused, nothing copied, for a module archive that could not be fetched, a source holding no `tatolab-project.json` or no project UUID in it, naming what is missing, for this project itself, a project already imported, or a folder already held.
    *
    * Since contract version 1, stable.
    */
@@ -7831,10 +7827,10 @@ export interface ControlOperations {
    *
    * Place a stream of an imported project in a loaded stream's graph, as one committed transaction: a fragment node of type `tatolab.project:StreamFragment` whose input `stream`, `{"asset", "from"}`, references the stream. The graph document stores the reference alone; each load, and each change to the stream or its import, places the stream's nodes and links as its graph document under `imports/<folder>/` is on disk, each node under the UUID UUIDv5(fragment node's UUID, its own). Its Graph Input and Output nodes are the fragment's ports. Answers as `transact` does. Refused for a name a node of the graph already holds, and for a stream that holds the stream it is placed in, naming each stream of the cycle.
    *
-   * Since contract version 1, stable.
+   * Since contract version 7, stable.
    */
-  use_dependency_stream: {
-    params: UseDependencyStreamRequest;
+  use_dependency_comp: {
+    params: UseDependencyCompRequest;
     result: GraphTransactionToolResult;
   };
   /**
@@ -8018,11 +8014,11 @@ export interface ControlOperations {
    *
    * Run a started stream's scaled clock at `scale` from now on: its stream time carries on from where it stands, never jumping or running backwards, and every node's `ctx.time`, write stamps and continuous pace follow the new scale. While the stream's time is held, a node's continuous pace follows the new scale at once, and `ctx.time` and write stamps stand where the hold landed and follow the new scale from the release. Above 1 the clock runs in steps of its `step_ns`, paced at the scale, behind the step barrier every node runs on; back at or under 1 it runs free again. Refused for a stream on the real or a stepped clock, and for a scale above 1 while the stream holds a node that paces itself (execution = manual) and is not paced by real time. Live only: the stream's next load runs the clock its graph document names.
    *
-   * Since contract version 1, stable.
+   * Since contract version 7, stable.
    */
-  set_stream_clock_scale: {
-    params: SetStreamClockScaleRequest;
-    result: SetStreamClockScaleToolResult;
+  set_project_clock_scale: {
+    params: SetProjectClockScaleRequest;
+    result: SetProjectClockScaleToolResult;
   };
   /**
    * Hold a loaded stream's time while every node keeps running, or release it.
@@ -8031,14 +8027,14 @@ export interface ControlOperations {
    *
    * Since contract version 6, stable.
    */
-  set_stream_time_held: {
-    params: SetStreamTimeHeldRequest;
-    result: SetStreamTimeHeldToolResult;
+  set_project_time_held: {
+    params: SetProjectTimeHeldRequest;
+    result: SetProjectTimeHeldToolResult;
   };
   /**
    * Queue the creation of a project from the starter or a sample.
    *
-   * Create a project — the one `tatolab new` creates: the starter, its `tatolab-project.json`, one stream asset `streams/main.graph.json` holding the test pattern's one source, `pyproject.toml`, `.python-version` and `.gitignore`, or, given a `sample` that `list_samples` lists, a copy of that sample project under a new project UUID — committed as the first commit of the project's history, in `project_directory`, or with none in a folder `<adjective>-<noun>` drawn under `~/streams`, and queue its open, answering at once with the action's id as `action`, the stream id its `main` runs under as `stream`, and the resolved `project_directory`. The action writes the project's files, then opens it as `open_project` does — reads its graph documents, makes its `.venv`, however long uv takes, and starts its stream — the project named after its folder and its `main` stream shown under the folder's name. A directory already holding a file the create writes fails the action with nothing written. Follow it with `describe_stream_action` and `logs`; the project is recorded and re-loaded whenever the runtime starts, so a later session finds it in `list_streams`. Refused only for a `sample` the runtime unit does not carry, naming the ones it does, a relative `project_directory`, one that cannot be created, or, with none, a `HOME` that is unset or not absolute or a draw that finds no free folder.
+   * Create a project — the one `tatolab new` creates: the starter, its `tatolab-project.json`, one stream asset `streams/main.graph.json` holding the test pattern's one source, `pyproject.toml`, `.python-version` and `.gitignore`, or, given a `sample` that `list_samples` lists, a copy of that sample project under a new project UUID — committed as the first commit of the project's history, in `project_directory`, or with none in a folder `<adjective>-<noun>` drawn under `~/streams`, and queue its open, answering at once with the action's id as `action`, the stream id its `main` runs under as `stream`, and the resolved `project_directory`. The action writes the project's files, then opens it as `open_project` does — reads its graph documents, makes its `.venv`, however long uv takes, and starts its stream — the project named after its folder and its `main` stream shown under the folder's name. A directory already holding a file the create writes fails the action with nothing written. Follow it with `describe_project_action` and `logs`; the project is recorded and re-loaded whenever the runtime starts, so a later session finds it in `list_open_projects`. Refused only for a `sample` the runtime unit does not carry, naming the ones it does, a relative `project_directory`, one that cannot be created, or, with none, a `HOME` that is unset or not absolute or a draw that finds no free folder.
    *
    * Since contract version 1, stable.
    */
@@ -8103,9 +8099,9 @@ export interface ControlNotifications {
   /**
    * A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a start or end of the stream, new drops, raises or link states, or `missed`.
    *
-   * Since contract version 2, experimental.
+   * Since contract version 7, experimental.
    */
-  stream_graph_changed: StreamGraphChangedNotificationParams;
+  graph_changed: GraphChangedNotificationParams;
   /**
    * The value an input of a stream the connection subscribed to reads changed, set live or saved, with the `value` and `value_comes_from` `graph` renders for it; sent at most once each 33 ms for one input, ending on the last value.
    *
@@ -8113,11 +8109,11 @@ export interface ControlNotifications {
    */
   input_value_changed: InputValueChangedNotificationParams;
   /**
-   * A stream action changed, which `describe_stream_action` describes, or `missed`.
+   * A stream action changed, which `describe_project_action` describes, or `missed`.
    *
-   * Since contract version 2, experimental.
+   * Since contract version 7, experimental.
    */
-  stream_action_changed: StreamActionChangedNotificationParams;
+  project_action_changed: ProjectActionChangedNotificationParams;
   /**
    * The new records of a project's log the connection subscribed to, with the cursors they follow and end at.
    *
@@ -8133,10 +8129,10 @@ export type ControlOperationMethodName = keyof ControlOperations;
 export type ControlNotificationMethodName = keyof ControlNotifications;
 
 /** The contract version this package was generated from. */
-export declare const CONTROL_CONTRACT_VERSION: 6;
+export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 19;
+export declare const CONTROL_CONTRACT_REVISION: 0;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

@@ -189,7 +189,7 @@ def test_a_class_node_sends_a_texture_with_its_region_as_one_bundle_on_a_running
     ended_load = tatolabd.stream_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     assert ended_load["state"] == "done", ended_load
     local_api = tatolabd.local_api_client()
-    [listed] = local_api.list_streams()
+    [listed] = local_api.list_open_projects()
     assert listed["failed_because"] is None, listed
 
     written = tatolabd.await_marker(WRITTEN_MARKER, timeout=FRAMED_READ_TIMEOUT_SECONDS)

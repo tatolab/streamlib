@@ -30,7 +30,7 @@ pub(crate) fn graph_tool_arguments(
 ) -> serde_json::Map<String, serde_json::Value> {
     let mut graph_arguments = serde_json::Map::new();
     if let Some(requested_stream) = requested_stream.filter(|stream| !stream.is_empty()) {
-        graph_arguments.insert("stream".to_owned(), requested_stream.into());
+        graph_arguments.insert("comp".to_owned(), requested_stream.into());
     }
     graph_arguments
 }
@@ -45,7 +45,7 @@ mod tests {
     fn graph_names_a_stream_only_when_one_was_asked_for() {
         assert_eq!(
             serde_json::Value::Object(graph_tool_arguments(Some("camera"))),
-            json!({"stream": "camera"})
+            json!({"comp": "camera"})
         );
         for no_stream_requested in [None, Some("")] {
             assert_eq!(

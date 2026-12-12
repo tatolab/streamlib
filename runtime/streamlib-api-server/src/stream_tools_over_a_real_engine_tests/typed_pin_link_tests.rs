@@ -15,7 +15,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperation
 /// The `connect` arguments linking the mixer's output `output` into its input `input`.
 fn a_link_from_the_mixer_into_itself(stream_asset: Uuid, output: &str, input: &str) -> Value {
     json!({
-        "stream": stream_asset, "author": an_agent_named("alice"),
+        "comp": stream_asset, "author": an_agent_named("alice"),
         "source": { "node": MIXER_NODE_UUID, "port": output },
         "target": { "node": MIXER_NODE_UUID, "port": input },
     })
@@ -80,7 +80,7 @@ async fn a_link_into_a_setting_is_refused_as_taking_no_wire() {
         .the_answer_or_the_refusal_of(
             "connect",
             json!({
-                "stream": stream_asset, "author": an_agent_named("alice"),
+                "comp": stream_asset, "author": an_agent_named("alice"),
                 "source": { "node": MIXER_NODE_UUID, "port": "level" },
                 "target": { "node": VOLUME_GRAPH_INPUT_NODE_UUID, "port": "value" },
             }),
@@ -169,7 +169,7 @@ async fn a_link_into_a_setting_of_a_node_type_of_the_graph_itself_is_refused_as_
             .the_answer_or_the_refusal_of(
                 "connect",
                 json!({
-                    "stream": stream_asset, "author": an_agent_named("alice"),
+                    "comp": stream_asset, "author": an_agent_named("alice"),
                     "source": { "node": MIXER_NODE_UUID, "port": "level" },
                     "target": { "node": node, "port": setting },
                 }),
@@ -219,7 +219,7 @@ async fn a_link_inside_a_placed_stream_is_judged_by_its_pin_types() {
         .await;
     let link_inside = |source: (&str, &str), target: (&str, &str)| {
         json!({
-            "stream": stream_asset, "level": [inside.subgraph], "author": an_agent_named("alice"),
+            "comp": stream_asset, "level": [inside.subgraph], "author": an_agent_named("alice"),
             "source": { "node": source.0, "port": source.1 },
             "target": { "node": target.0, "port": target.1 },
         })
@@ -291,7 +291,7 @@ async fn a_link_inside_a_placed_stream_saved_unjudged_says_why() {
     let added = engine
         .the_answer_or_the_refusal_of(
             "add_node",
-            json!({ "stream": stream_asset, "level": [inside.subgraph],
+            json!({ "comp": stream_asset, "level": [inside.subgraph],
                     "type": "tatolab.stream:GraphOutput", "name": "level-out",
                     "author": an_agent_named("alice") }),
         )
@@ -303,7 +303,7 @@ async fn a_link_inside_a_placed_stream_saved_unjudged_says_why() {
         .to_owned();
 
     let connect = json!({
-        "stream": stream_asset, "level": [inside.subgraph],
+        "comp": stream_asset, "level": [inside.subgraph],
         "author": an_agent_named("alice"), "idempotency_key": "level-out",
         "source": { "node": inside.mixer, "port": "level" },
         "target": { "node": output, "port": "value" },

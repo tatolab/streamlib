@@ -40,7 +40,7 @@ fn a_node(id: &str, name: &str) -> Value {
 
 fn a_placement_of(id: &str, name: &str, stream: &str) -> Value {
     json!({ "id": id, "name": name, "type": STREAM_FRAGMENT_NODE_TYPE,
-            "input_values": { "stream": { "asset": stream } } })
+            "input_values": { "comp": { "asset": stream } } })
 }
 
 /// `source -> look -> sink` and `source -> look-again -> preview`, both placing `look`.
@@ -500,7 +500,7 @@ fn a_path_through_an_import_a_generators_output_or_a_plain_node_is_refused() {
                     "type": "looks.nodes:blur" }
               ], "links": [] } },
             { "id": imported, "name": "camera-rig", "type": STREAM_FRAGMENT_NODE_TYPE,
-              "input_values": { "stream": { "asset": "00000000-0000-4000-8000-000000000500",
+              "input_values": { "comp": { "asset": "00000000-0000-4000-8000-000000000500",
                                       "from": "00000000-0000-4000-8000-000000000501" } } },
             a_node(SINK, "sink"),
         ],

@@ -14,9 +14,9 @@ use crate::control_operation::{
     ControlOperationStability,
 };
 use crate::control_operation_requests::{
-    CreateStreamRequest, DeleteAssetRequest, DeleteStreamRequest, DescribeAssetRequest,
+    CreateCompRequest, DeleteAssetRequest, DeleteCompRequest, DescribeAssetRequest,
     ImportAssetRequest, ListAssetsRequest, ReadAssetPreviewRequest, RelocateAssetRequest,
-    ReplaceAssetRequest, SetAssetSettingsRequest, SetStreamDisplayNameRequest,
+    ReplaceAssetRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
 };
 
 /// `list_assets`: list a project's assets, ordered by path.
@@ -173,16 +173,16 @@ impl ControlOperation for ReplaceAsset {
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::REPLACE_ASSET);
 }
 
-/// `create_stream`: create a stream in a project, as one transaction.
-pub struct CreateStream;
+/// `create_comp`: create a stream in a project, as one transaction.
+pub struct CreateComp;
 
-impl ControlOperation for CreateStream {
-    type Request = CreateStreamRequest;
+impl ControlOperation for CreateComp {
+    type Request = CreateCompRequest;
     type Result = AssetTransactionToolResult;
-    const METHOD_NAME: &'static str = "create_stream";
+    const METHOD_NAME: &'static str = "create_comp";
     const ONE_LINE_DOC: &'static str = "Create a stream in a project, as one transaction.";
-    const AGENT_USAGE_NOTE: &'static str = "Create a stream in the project as one transaction: a new stream asset, its graph document written at `path` holding no nodes, its UUID, which the runtime makes, and its `display_name`. While the project runs, the new stream is loaded on the project's queue and the answer carries that load's `action`, which `describe_stream_action` follows. Answers the stream asset as `asset`, with the `transaction` and `commit`; an undo takes the document out and unloads the stream. Refused for a path another file holds or outside the project, and a blank `display_name`.";
-    const SINCE_CONTRACT_VERSION: u32 = 1;
+    const AGENT_USAGE_NOTE: &'static str = "Create a stream in the project as one transaction: a new stream asset, its graph document written at `path` holding no nodes, its UUID, which the runtime makes, and its `display_name`. While the project runs, the new stream is loaded on the project's queue and the answer carries that load's `action`, which `describe_project_action` follows. Answers the stream asset as `asset`, with the `transaction` and `commit`; an undo takes the document out and unloads the stream. Refused for a path another file holds or outside the project, and a blank `display_name`.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Asset;
     const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
@@ -192,16 +192,16 @@ impl ControlOperation for CreateStream {
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::CREATE_STREAM);
 }
 
-/// `delete_stream`: delete a stream from a project, as one transaction.
-pub struct DeleteStream;
+/// `delete_comp`: delete a stream from a project, as one transaction.
+pub struct DeleteComp;
 
-impl ControlOperation for DeleteStream {
-    type Request = DeleteStreamRequest;
+impl ControlOperation for DeleteComp {
+    type Request = DeleteCompRequest;
     type Result = AssetTransactionToolResult;
-    const METHOD_NAME: &'static str = "delete_stream";
+    const METHOD_NAME: &'static str = "delete_comp";
     const ONE_LINE_DOC: &'static str = "Delete a stream from a project, as one transaction.";
     const AGENT_USAGE_NOTE: &'static str = "Delete a stream from the project as one transaction: its graph document leaves the project, recorded in the transaction so an undo writes it back and loads the stream again while the project runs, and its stream is unloaded and forgotten. Answers the stream asset as it was, with the `transaction` and `commit`. Refused for a UUID the project holds no stream asset under.";
-    const SINCE_CONTRACT_VERSION: u32 = 1;
+    const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Asset;
     const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
@@ -211,16 +211,16 @@ impl ControlOperation for DeleteStream {
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::DELETE_STREAM);
 }
 
-/// `set_stream_display_name`: set the name a stream is shown under, as one transaction.
-pub struct SetStreamDisplayName;
+/// `set_comp_display_name`: set the name a stream is shown under, as one transaction.
+pub struct SetCompDisplayName;
 
-impl ControlOperation for SetStreamDisplayName {
-    type Request = SetStreamDisplayNameRequest;
+impl ControlOperation for SetCompDisplayName {
+    type Request = SetCompDisplayNameRequest;
     type Result = AssetTransactionToolResult;
-    const METHOD_NAME: &'static str = "set_stream_display_name";
+    const METHOD_NAME: &'static str = "set_comp_display_name";
     const ONE_LINE_DOC: &'static str = "Set the name a stream is shown under, as one transaction.";
     const AGENT_USAGE_NOTE: &'static str = "Show a stream under another display name as one transaction, written in its graph document so every machine the project is on shows it and an undo writes the earlier one. A loaded stream is shown under it at once and keeps its stream id. Answers the stream asset as it now is, with the `transaction` and `commit`. Refused for a blank `display_name`.";
-    const SINCE_CONTRACT_VERSION: u32 = 1;
+    const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Asset;
     const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;

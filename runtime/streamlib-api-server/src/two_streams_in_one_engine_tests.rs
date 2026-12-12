@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
 use streamlib::sdk::runtime::{
     LoadedStreamInThisRuntime, OperationsOnTheStreamsLoadedInThisRuntime,
-    OptionsForLoadingOneStream, Runner, StreamLocation,
+    OptionsForLoadingOneStream, ProjectLocation, Runner,
 };
 #[cfg(feature = "machine-directories-under-a-test-root")]
 use streamlib_runtime_client_contract::local_api_wire_contract::control_rest_operation_route_path;
@@ -60,7 +60,7 @@ impl AnEngineLoadingTwoStreams {
             let stream = engine
                 .load_an_empty_stream(OptionsForLoadingOneStream::at_stream_location(
                     stream_id.to_owned(),
-                    StreamLocation {
+                    ProjectLocation {
                         project_directory: project_directories[project].path().to_path_buf(),
                         project: Uuid::new_v4(),
                         stream_asset,
@@ -121,11 +121,11 @@ async fn the_local_api_serves_each_of_two_streams_by_name() {
             &tool_call_result(
                 loaded.operations_on_the_loaded_streams(),
                 "graph",
-                json!({ "stream": stream_id }),
+                json!({ "comp": stream_id }),
             )
             .await,
         );
-        assert_eq!(graph["stream"], stream_id, "{graph}");
+        assert_eq!(graph["project_id"], stream_id, "{graph}");
         assert_eq!(
             node_names_in(&graph),
             [own_node],
@@ -150,7 +150,7 @@ async fn a_mutation_lands_only_in_the_stream_it_names() {
             loaded.operations_on_the_loaded_streams(),
             "add_node",
             json!({
-                "stream": SECOND_STREAM_ASSET,
+                "comp": SECOND_STREAM_ASSET,
                 "type": TwoStreamsTestIdleNode::node_class_import_path().as_str(),
                 "name": "added-to-second",
                 "mode": "live",
@@ -179,7 +179,7 @@ async fn a_stream_not_loaded_is_refused_naming_the_loaded_ones() {
                 loaded.operations_on_the_loaded_streams(),
                 "remove_node",
                 json!({
-                    "stream": stream_not_loaded,
+                    "comp": stream_not_loaded,
                     "node": "00000000-0000-4000-8000-000000000000",
                     "mode": "live",
                 }),
@@ -219,11 +219,13 @@ async fn graph_without_a_stream_renders_both_and_a_one_stream_tool_naming_none_i
         .await,
     );
     assert_eq!(machine_wide["machine"], loaded.engine.machine_name().name());
-    let streams = machine_wide["streams"].as_array().expect("a streams array");
+    let streams = machine_wide["projects"]
+        .as_array()
+        .expect("a streams array");
     assert_eq!(
         streams
             .iter()
-            .map(|graph| graph["stream"].as_str().unwrap_or_default())
+            .map(|graph| graph["project_id"].as_str().unwrap_or_default())
             .collect::<Vec<_>>(),
         ["first", "second"],
         "{machine_wide}"
@@ -243,7 +245,7 @@ async fn graph_without_a_stream_renders_both_and_a_one_stream_tool_naming_none_i
         )
         .await,
     );
-    assert!(unnamed.contains("stream"), "{unnamed}");
+    assert!(unnamed.contains("comp"), "{unnamed}");
     assert!(
         node_names_in(&loaded.first.to_json().unwrap()).contains(&"idle-in-first".to_string()),
         "a call naming no stream reaches none, even with one loaded"
@@ -286,11 +288,11 @@ async fn the_graph_resource_renders_every_stream() {
     )
     .await;
     assert_eq!(
-        graph["streams"]
+        graph["projects"]
             .as_array()
             .expect("a streams array")
             .iter()
-            .map(|stream_graph| stream_graph["stream"].clone())
+            .map(|stream_graph| stream_graph["project_id"].clone())
             .collect::<Vec<_>>(),
         [json!("first"), json!("second")],
         "{graph}"
@@ -341,7 +343,7 @@ async fn the_engines_local_api_is_served_at_the_fixed_socket_path_under_the_test
     let (status_line, body) = http_post_over_the_local_api_socket(
         &local_api_socket_path,
         &graph_route,
-        r#"{"stream": "second"}"#,
+        r#"{"comp": "second"}"#,
     )
     .await;
     assert!(status_line.contains(" 200 "), "{status_line}");
@@ -362,7 +364,7 @@ async fn the_engines_local_api_is_served_at_the_fixed_socket_path_under_the_test
         loaded.engine.describe_this_runtime().machine,
         "the graph route names the machine `describe_runtime` does"
     );
-    for params_naming_no_loaded_stream in [r#"{"stream": "third"}"#, r#"{"stream": ""}"#] {
+    for params_naming_no_loaded_stream in [r#"{"comp": "third"}"#, r#"{"comp": ""}"#] {
         let (status_line, body) = http_post_over_the_local_api_socket(
             &local_api_socket_path,
             &graph_route,

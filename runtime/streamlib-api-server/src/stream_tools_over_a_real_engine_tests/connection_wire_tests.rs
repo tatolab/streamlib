@@ -59,7 +59,7 @@ fn the_connection_wire_node_types_registered() {
 fn a_project_whose_track_is_wired_to_its_relay() -> ProjectWithGraphDocuments {
     the_connection_wire_node_types_registered();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": RELAY_UUID, "name": "cloudflare", "type": RELAY_TYPE },
             { "id": TRACK_UUID, "name": "camera-track", "type": TRACK_TYPE },
@@ -104,7 +104,7 @@ async fn a_connection_wire_runs_as_its_reference_and_a_live_disconnect_and_conne
     );
 
     let the_wire = json!({
-        "stream": stream,
+        "comp": stream,
         "source": { "node": RELAY_UUID, "port": "connection" },
         "target": { "node": TRACK_UUID, "port": "relay" },
         "author": an_agent_named("alice"),

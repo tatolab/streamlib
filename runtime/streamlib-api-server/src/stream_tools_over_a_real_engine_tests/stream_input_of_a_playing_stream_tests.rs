@@ -51,7 +51,7 @@ fn a_project_whose_cue_input_a_recorder_reads(lifetime: &str) -> ProjectWithGrap
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED.call_once(|| NODE_REGISTRY.register::<StreamToolsTestRecordsRecorder::Node>());
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": CUE_NODE_UUID, "name": "cue", "type": "tatolab.stream:GraphInput",
               "input_values": { "port": "cue", "pin_type": { "type": "string" }, "default": "intro",
@@ -106,7 +106,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         .await;
         assert_eq!(opened["state"], "done", "open_project: {opened}");
         assert!(
-            opened["streams"]
+            opened["projects"]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -124,7 +124,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     ) -> std::result::Result<Value, Box<ControlOperationRefusalOnTheWire>> {
         self.the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": project.stream_asset_of("main"), "input": "cue", "value": value,
+            json!({ "comp": project.stream_asset_of("main"), "input": "cue", "value": value,
                     "mode": "live" }),
         )
         .await
@@ -174,7 +174,7 @@ async fn a_live_transaction_setting_an_input_under_its_name_and_a_former_one_is_
     engine.playing(&project).await;
     let stream_asset = project.stream_asset_of("main");
     let set_cue = |input: &str, record: Value| {
-        json!({ "operation": "set_node_input_value", "stream": stream_asset,
+        json!({ "operation": "set_node_input_value", "comp": stream_asset,
                 "node": CUE_NODE_UUID, "input": input, "value": record })
     };
 
@@ -182,7 +182,7 @@ async fn a_live_transaction_setting_an_input_under_its_name_and_a_former_one_is_
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "mode": "live", "author": an_agent_named("alice"), "operations": [
-                { "operation": "set_studio_fields", "stream": stream_asset,
+                { "operation": "set_studio_fields", "comp": stream_asset,
                   "node": RECORDER_NODE_UUID, "studio": {} },
                 set_cue("value", json!("drop")),
                 set_cue("default", json!("outro")),

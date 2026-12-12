@@ -40,7 +40,7 @@ mod against_an_isolated_machine {
         let isolated_machine_directories = IsolatedMachineDirectories::new();
         let stub_local_api_server = isolated_machine_directories.serve_stub_local_api(
             StubLocalApiScript::answering_every_tool_call_with(StubToolAnswer::tool_result(
-                r#"{"machine":"desk","streams":[]}"#,
+                r#"{"machine":"desk","projects":[]}"#,
             )),
         );
 
@@ -53,7 +53,7 @@ mod against_an_isolated_machine {
         );
         assert_eq!(
             standard_output_text(&graphed),
-            "{\"machine\":\"desk\",\"streams\":[]}\n"
+            "{\"machine\":\"desk\",\"projects\":[]}\n"
         );
         assert_eq!(standard_error_text(&graphed), "");
         assert_eq!(
@@ -81,7 +81,7 @@ mod against_an_isolated_machine {
         );
         assert_eq!(
             stub_local_api_server.recorded_arguments_of("graph"),
-            [json!({"stream": "camera"})]
+            [json!({"comp": "camera"})]
         );
     }
 
@@ -151,7 +151,7 @@ mod against_an_isolated_machine {
             "call",
             "graph",
             "--params",
-            r#"{"stream":7}"#,
+            r#"{"comp":7}"#,
         ]);
 
         assert_eq!(

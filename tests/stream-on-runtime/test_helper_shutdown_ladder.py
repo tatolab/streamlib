@@ -395,7 +395,7 @@ def test_a_ctrl_c_while_a_slow_describe_loads_ends_tatolabd_before_anything_star
     def record_every_stream_listed_until_tatolabd_stops_answering() -> None:
         while tatolabd.process.poll() is None:
             try:
-                streams_ever_listed.extend(local_api.list_streams())
+                streams_ever_listed.extend(local_api.list_open_projects())
             except Exception:
                 # The local API stops answering as tatolabd shuts down.
                 return

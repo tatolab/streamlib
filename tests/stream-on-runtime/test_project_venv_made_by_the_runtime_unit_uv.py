@@ -129,7 +129,7 @@ def test_a_project_with_no_venv_gets_one_from_the_runtime_unit_uv_on_an_open_and
     assert load_once_ended["state"] == "done", load_once_ended
     [failed_stream] = load_once_ended["streams"]
     assert failed_stream["state"] == "failed", load_once_ended
-    [listed_failed] = local_api.list_streams()
+    [listed_failed] = local_api.list_open_projects()
     assert RAISED_ON_PURPOSE in listed_failed["failed_because"], listed_failed
     assert_uv_made_a_venv_whose_interpreter_runs(project_directory)
     assert not (tmp_path / "another-venv").exists(), "uv made the venv VIRTUAL_ENV names"
@@ -142,7 +142,7 @@ def test_a_project_with_no_venv_gets_one_from_the_runtime_unit_uv_on_an_open_and
     assert [stream["state"] for stream in start_once_ended["streams"]] == ["failed"], (
         start_once_ended
     )
-    [listed] = local_api.list_streams()
+    [listed] = local_api.list_open_projects()
     assert RAISED_ON_PURPOSE in listed["failed_because"], listed
     assert_uv_made_a_venv_whose_interpreter_runs(project_directory)
 
@@ -161,7 +161,7 @@ def test_an_open_project_answers_at_once_and_its_action_makes_the_venv_loads_and
 
     queued = local_api.call_tool("open_project", {"project_directory": str(project_directory)})
     action = queued["action"]
-    listed_while_it_runs = local_api.call_tool("list_streams", {})
+    listed_while_it_runs = local_api.call_tool("list_open_projects", {})
 
     assert queued["project_directory"] == str(project_directory.resolve()), queued
     [preparing] = listed_while_it_runs["streams"]
@@ -174,7 +174,7 @@ def test_an_open_project_answers_at_once_and_its_action_makes_the_venv_loads_and
     [failed_stream] = described["streams"]
     assert failed_stream["state"] == "failed", described
     assert_uv_made_a_venv_whose_interpreter_runs(project_directory)
-    [listed] = local_api.call_tool("list_streams", {})["streams"]
+    [listed] = local_api.call_tool("list_open_projects", {})["streams"]
     assert listed["state"] == "failed" and RAISED_ON_PURPOSE in listed["failed_because"], listed
     assert listed["action"] is None and listed["step"] is None, listed
     assert listed["stream"] == stream_id_of_the_stream_in(project_directory, "main"), listed
@@ -272,9 +272,9 @@ def a_project_whose_sync_waits_on(index: PackageIndexThatNeverAnswers, project_d
 def the_step_once_uv_asked_the_index(
     local_api: LocalApiClient, action: str, index: PackageIndexThatNeverAnswers
 ) -> "dict[str, object]":
-    """`describe_stream_action` of `action` once uv's sync has asked `index`."""
+    """`describe_project_action` of `action` once uv's sync has asked `index`."""
     assert index.asked.wait(UV_ASKS_THE_INDEX_WITHIN_SECONDS), "uv never asked the package index"
-    return local_api.call_tool("describe_stream_action", {"action": action})
+    return local_api.call_tool("describe_project_action", {"action": action})
 
 
 def test_tatolab_cancel_during_a_sync_kills_uv_and_the_load_ends_canceled_with_no_venv(
@@ -317,7 +317,7 @@ def test_tatolab_cancel_during_a_sync_kills_uv_and_the_load_ends_canceled_with_n
     ), ended
     assert time.monotonic() - canceled_at < A_CANCELED_SYNC_ENDS_WITHIN_SECONDS
     assert not (project_directory / ".venv").exists(), "the half-made venv was left"
-    assert local_api.list_streams() == [], "a canceled load recorded a stream"
+    assert local_api.list_open_projects() == [], "a canceled load recorded a stream"
     again = run_tatolab_observation_verb("cancel", action)
     assert again.returncode == 1, again.stdout
     assert "is already canceled" in again.stderr, again.stderr

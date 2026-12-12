@@ -27,7 +27,8 @@ use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig
 use rmcp::transport::{StreamableHttpClientTransport, UnixSocketHttpClient};
 use streamlib::sdk::error::Result;
 use streamlib::sdk::runtime::{
-    BoxFuture, OperationsOnTheStreamsLoadedInThisRuntime, RuntimeOperations, StreamListingState,
+    BoxFuture, OpenProjectListingState, OperationsOnTheStreamsLoadedInThisRuntime,
+    RuntimeOperations,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::DescribeRuntimeToolResult;
 
@@ -322,7 +323,7 @@ fn the_stub_streams_condition() -> Value {
 /// graph export takes, so the tools and resources render what a real node answers.
 fn two_linked_nodes_graph() -> Value {
     json!({
-        "stream": crate::control_plane_stub_support::STUB_STREAM_ID,
+        "project_id": crate::control_plane_stub_support::STUB_STREAM_ID,
         "nodes": [
             {
                 "id": "PatternSourceId",

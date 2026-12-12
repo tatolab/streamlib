@@ -204,9 +204,9 @@ pub mod engine_internal {
     pub use streamlib_engine::permissions;
     pub use streamlib_engine::{
         Error, GpuContext, GraphSnapshot, InputPortMarker, MediaClock, NODE_REGISTRY,
-        NativeTextureHandle, NodeSpec, OutputPortMarker, PooledTextureHandle, Result, Runner,
-        RuntimeContext, RuntimeContextFullAccess, RuntimeContextLimitedAccess, StreamClock,
-        StreamClockSpec, Texture, TextureDescriptor, TextureFormat, TexturePool,
+        NativeTextureHandle, NodeSpec, OutputPortMarker, PooledTextureHandle, ProjectClock,
+        ProjectClockSpec, Result, Runner, RuntimeContext, RuntimeContextFullAccess,
+        RuntimeContextLimitedAccess, Texture, TextureDescriptor, TextureFormat, TexturePool,
         TexturePoolDescriptor, TextureUsages, core, crossbeam_channel, iceoryx2, input, logging,
         node, output, platform, schemars, sdk, serde_json,
     };

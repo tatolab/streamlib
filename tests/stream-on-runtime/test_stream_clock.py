@@ -147,7 +147,7 @@ def test_a_continuous_node_fires_on_stream_time_and_follows_a_live_rescale(
         "CONTINUOUS_TICKS_AT_SCALE_0", timeout=REPORT_TIMEOUT_SECONDS
     )
     rescaled = tatolabd.local_api_client().call_tool(
-        "set_stream_clock_scale", {"stream": stream_id, "scale": LIVE_RESCALED_SCALE}
+        "set_project_clock_scale", {"stream": stream_id, "scale": LIVE_RESCALED_SCALE}
     )
     at_the_live_scale = tatolabd.await_marker(
         "CONTINUOUS_TICKS_AT_SCALE_1", timeout=REPORT_TIMEOUT_SECONDS
@@ -170,7 +170,7 @@ def test_a_real_time_streams_clock_is_not_rescaled(
     stream_id = tatolabd.await_the_latest_stream_loaded()
 
     refusal = tatolabd.local_api_client().call_tool_refusal(
-        "set_stream_clock_scale", {"stream": stream_id, "scale": 0.5}
+        "set_project_clock_scale", {"stream": stream_id, "scale": 0.5}
     )
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -245,11 +245,11 @@ def test_a_live_rescale_across_real_time_moves_a_helpers_continuous_node_into_st
         "CONTINUOUS_TICKS_AT_SCALE_0", timeout=REPORT_TIMEOUT_SECONDS
     )
     into_steps = tatolabd.local_api_client().call_tool(
-        "set_stream_clock_scale", {"stream": stream_id, "scale": FAST_FORWARD_SCALE}
+        "set_project_clock_scale", {"stream": stream_id, "scale": FAST_FORWARD_SCALE}
     )
     in_steps = tatolabd.await_marker("CONTINUOUS_TICKS_AT_SCALE_1", timeout=REPORT_TIMEOUT_SECONDS)
     out_of_steps = tatolabd.local_api_client().call_tool(
-        "set_stream_clock_scale", {"stream": stream_id, "scale": SLOW_MOTION_SCALE}
+        "set_project_clock_scale", {"stream": stream_id, "scale": SLOW_MOTION_SCALE}
     )
     below_again = tatolabd.await_marker(
         "CONTINUOUS_TICKS_AT_SCALE_2", timeout=REPORT_TIMEOUT_SECONDS

@@ -101,7 +101,7 @@ pub(in crate::control_operations) const CREATE_STREAM: ControlOperationExample =
 
 pub(in crate::control_operations) const DELETE_STREAM: ControlOperationExample =
     ControlOperationExample {
-        params: || json!({ "project_directory": PROJECT_DIRECTORY, "stream_asset": STREAM_ASSET }),
+        params: || json!({ "project_directory": PROJECT_DIRECTORY, "comp": STREAM_ASSET }),
         answer: None,
         refusal: None,
     };
@@ -111,7 +111,7 @@ pub(in crate::control_operations) const SET_STREAM_DISPLAY_NAME: ControlOperatio
         params: || {
             json!({
                 "project_directory": PROJECT_DIRECTORY,
-                "stream_asset": STREAM_ASSET,
+                "comp": STREAM_ASSET,
                 "display_name": "Main show",
             })
         },

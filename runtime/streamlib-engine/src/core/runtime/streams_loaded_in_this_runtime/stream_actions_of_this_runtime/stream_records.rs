@@ -101,7 +101,7 @@ impl Runner {
     pub(super) fn why_the_record_of_a_loaded_stream_holds_it_failed(
         &self,
         stream: &LoadedStreamInThisRuntime,
-    ) -> Option<StreamFailure> {
+    ) -> Option<ProjectFailure> {
         if stream.holding() != LoadedStreamHolding::RecordedByTheRuntime {
             return None;
         }
@@ -117,11 +117,11 @@ impl Runner {
     fn why_a_loaded_stream_cannot_run(
         &self,
         stream: &LoadedStreamInThisRuntime,
-    ) -> Option<StreamFailure> {
+    ) -> Option<ProjectFailure> {
         let recorded_failure = self.why_the_record_of_a_loaded_stream_holds_it_failed(stream);
         if let Some(venv_not_made) = recorded_failure
             .as_ref()
-            .filter(|failure| failure.kind == StreamFailureKind::ProjectVenvNotMade)
+            .filter(|failure| failure.kind == ProjectFailureKind::ProjectVenvNotMade)
         {
             return Some(venv_not_made.clone());
         }
@@ -133,23 +133,23 @@ impl Runner {
     /// Every stream the runtime holds, by id: each loaded stream, then each
     /// record not loaded — one an earlier runtime wrote listed failed. A record
     /// that cannot be read is logged and left out.
-    pub fn list_streams(&self) -> Vec<StreamListing> {
-        let mut listings: Vec<StreamListing> = self
+    pub fn list_open_projects(&self) -> Vec<OpenProjectListing> {
+        let mut listings: Vec<OpenProjectListing> = self
             .every_loaded_stream()
             .iter()
             .map(|stream| {
                 let why_it_cannot_run = self.why_a_loaded_stream_cannot_run(stream);
                 let state = if why_it_cannot_run.is_some() {
-                    StreamListingState::Failed
+                    OpenProjectListingState::Failed
                 } else {
-                    StreamListingState::Running
+                    OpenProjectListingState::Running
                 };
                 let condition = the_condition_of_a_stream(
-                    StreamLoadOnTheWire::Loaded,
-                    why_it_cannot_run.as_ref().map(StreamFailure::diagnostic),
+                    ProjectLoadOnTheWire::Loaded,
+                    why_it_cannot_run.as_ref().map(ProjectFailure::diagnostic),
                     stream.diagnostics_of_its_nodes(),
                 );
-                StreamListing {
+                OpenProjectListing {
                     stream_id: stream.stream_id().to_string(),
                     display_name: stream.display_name(),
                     stream_location: Some(stream.stream_location().clone()),
@@ -167,7 +167,7 @@ impl Runner {
         if let Some(stream_records) = self.stream_records() {
             for read in stream_records.read_every() {
                 let listing = match read {
-                    Ok(StreamRecordAsRead::Current(record)) => StreamListing {
+                    Ok(StreamRecordAsRead::Current(record)) => OpenProjectListing {
                         state: record.listing_state(),
                         stream_time_held: record.stream_time_held,
                         condition: the_condition_of_a_stream_recorded_not_loaded(&record),
@@ -182,26 +182,28 @@ impl Runner {
                         capture_devices_whose_access_was_never_asked_for: Vec::new(),
                         stream_action_under_way: None,
                     },
-                    Ok(StreamRecordAsRead::RecordedByAnEarlierRuntime(earlier)) => StreamListing {
-                        state: StreamListingState::Failed,
-                        condition: the_condition_of_a_stream(
-                            StreamLoadOnTheWire::NotLoaded,
-                            Some(DiagnosticOnTheWire::of(
-                                DiagnosticKindOnTheWire::RecordedByAnEarlierRuntime,
-                                DiagnosticPlaceOnTheWire::Stream,
-                                earlier.failed_because(),
-                            )),
-                            Vec::new(),
-                        ),
-                        failed_because: Some(earlier.failed_because()),
-                        display_name: earlier.stream_id.clone(),
-                        stream_id: earlier.stream_id,
-                        stream_location: None,
-                        node_count: None,
-                        capture_devices_whose_access_was_never_asked_for: Vec::new(),
-                        stream_action_under_way: None,
-                        stream_time_held: false,
-                    },
+                    Ok(StreamRecordAsRead::RecordedByAnEarlierRuntime(earlier)) => {
+                        OpenProjectListing {
+                            state: OpenProjectListingState::Failed,
+                            condition: the_condition_of_a_stream(
+                                ProjectLoadOnTheWire::NotLoaded,
+                                Some(DiagnosticOnTheWire::of(
+                                    DiagnosticKindOnTheWire::RecordedByAnEarlierRuntime,
+                                    DiagnosticPlaceOnTheWire::Project,
+                                    earlier.failed_because(),
+                                )),
+                                Vec::new(),
+                            ),
+                            failed_because: Some(earlier.failed_because()),
+                            display_name: earlier.stream_id.clone(),
+                            stream_id: earlier.stream_id,
+                            stream_location: None,
+                            node_count: None,
+                            capture_devices_whose_access_was_never_asked_for: Vec::new(),
+                            stream_action_under_way: None,
+                            stream_time_held: false,
+                        }
+                    }
                     Err(unreadable) => {
                         tracing::warn!("{unreadable}; it is left out of the stream listing");
                         continue;
@@ -291,13 +293,13 @@ impl Runner {
                     .filter_map(|read| read.ok())
                     .map(|read| match read {
                         StreamRecordAsRead::Current(record) => match record.listing_state() {
-                            StreamListingState::Running => record.stream_id,
+                            OpenProjectListingState::Running => record.stream_id,
                             state => format!("{} ({state})", record.stream_id),
                         },
                         StreamRecordAsRead::RecordedByAnEarlierRuntime(earlier) => format!(
                             "{} ({}, recorded by an earlier runtime)",
                             earlier.stream_id,
-                            StreamListingState::Failed
+                            OpenProjectListingState::Failed
                         ),
                     })
                     .collect()
@@ -311,7 +313,7 @@ impl Runner {
     pub(super) fn the_record_of_the_stream_at(
         &self,
         stream_records: &StreamRecordsInTheStateDirectory,
-        stream_location: &StreamLocation,
+        stream_location: &ProjectLocation,
     ) -> Option<StreamRecord> {
         stream_records
             .read_every()
@@ -345,10 +347,10 @@ impl Runner {
 /// The condition of the stream `record` records, not loaded: its failure as its record says.
 fn the_condition_of_a_stream_recorded_not_loaded(
     record: &StreamRecord,
-) -> StreamConditionOnTheWire {
+) -> ProjectConditionOnTheWire {
     the_condition_of_a_stream(
-        StreamLoadOnTheWire::NotLoaded,
-        record.failure().as_ref().map(StreamFailure::diagnostic),
+        ProjectLoadOnTheWire::NotLoaded,
+        record.failure().as_ref().map(ProjectFailure::diagnostic),
         Vec::new(),
     )
 }

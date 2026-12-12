@@ -10,8 +10,8 @@ fn a_contract_at_version_one() -> Value {
         "info": { "x-contract-version": 1, "x-contract-revision": 0 },
         "methods": [
             {
-                "name": "list_streams",
-                "params": [{ "name": "params", "schema": { "$ref": "#/components/schemas/ListStreamsRequest" } }],
+                "name": "list_open_projects",
+                "params": [{ "name": "params", "schema": { "$ref": "#/components/schemas/ListOpenProjectsRequest" } }],
                 "result": { "name": "list_streams_result", "schema": { "$ref": "#/components/schemas/ListStreamsResult" } },
                 "errors": [
                     { "code": 1, "message": "refused", "data": { "$ref": "#/components/schemas/Refusal" } },
@@ -49,7 +49,7 @@ fn a_contract_at_version_one() -> Value {
             },
         ],
         "components": { "schemas": {
-            "ListStreamsRequest": {
+            "ListOpenProjectsRequest": {
                 "type": "object",
                 "properties": {
                     "state": { "enum": ["running", "stopped"] },
@@ -70,21 +70,21 @@ fn a_contract_at_version_one() -> Value {
             ] },
             "ListStreamsResult": {
                 "type": "object",
-                "properties": { "streams": { "type": "array", "items": { "$ref": "#/components/schemas/ListedStream" } } },
-                "required": ["streams"],
+                "properties": { "projects": { "type": "array", "items": { "$ref": "#/components/schemas/ListedProject" } } },
+                "required": ["projects"],
             },
-            "ListedStream": {
+            "ListedProject": {
                 "type": "object",
                 "properties": {
-                    "stream": { "type": "string" },
+                    "project_id": { "type": "string" },
                     "display_name": { "type": ["string", "null"] },
-                    "state": { "$ref": "#/components/schemas/ListedStreamState" },
+                    "state": { "$ref": "#/components/schemas/ListedProjectState" },
                     "origin": { "$ref": "#/components/schemas/StreamOrigin" },
                     "frame_rate": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
                 },
-                "required": ["stream"],
+                "required": ["project_id"],
             },
-            "ListedStreamState": { "oneOf": [
+            "ListedProjectState": { "oneOf": [
                 { "type": "string", "const": "running" },
                 { "type": "string", "const": "stopped" },
             ] },
@@ -106,7 +106,7 @@ fn a_contract_at_version_one() -> Value {
             },
             "RefusalCode": {
                 "oneOf": [
-                    { "type": "string", "const": "stream_not_found" },
+                    { "type": "string", "const": "comp_not_found" },
                     { "type": "string", "const": "refused" },
                 ],
                 "x-may-grow": true,
@@ -153,7 +153,7 @@ fn the_refusal_names(earlier: &Value, later: &Value, what_the_refusal_names: &st
 fn a_removed_result_field_without_a_version_bump_is_refused_naming_the_field() {
     let earlier = a_contract_at_version_one();
     let later = an_addition_to(&earlier, |later| {
-        the_schemas_of(later)["ListedStream"]["properties"]
+        the_schemas_of(later)["ListedProject"]["properties"]
             .as_object_mut()
             .unwrap()
             .remove("display_name");
@@ -166,7 +166,7 @@ fn a_removed_result_field_without_a_version_bump_is_refused_naming_the_field() {
         "{refusal}"
     );
     assert!(
-        refusal.contains("`list_streams` result.streams.items"),
+        refusal.contains("`list_open_projects` result.projects.items"),
         "{refusal}"
     );
 }
@@ -175,7 +175,7 @@ fn a_removed_result_field_without_a_version_bump_is_refused_naming_the_field() {
 fn a_removed_field_with_a_version_bump_passes() {
     let earlier = a_contract_at_version_one();
     let mut later = earlier.clone();
-    the_schemas_of(&mut later)["ListedStream"]["properties"]
+    the_schemas_of(&mut later)["ListedProject"]["properties"]
         .as_object_mut()
         .unwrap()
         .remove("display_name");
@@ -198,9 +198,9 @@ fn an_added_operation_and_an_added_optional_field_pass_with_the_revision_raised(
             "x-since": 1,
             "x-stability": "stable",
         }));
-        the_schemas_of(later)["ListedStream"]["properties"]["node_count"] =
+        the_schemas_of(later)["ListedProject"]["properties"]["node_count"] =
             json!({ "type": "integer" });
-        the_schemas_of(later)["ListStreamsRequest"]["properties"]["project"] =
+        the_schemas_of(later)["ListOpenProjectsRequest"]["properties"]["project"] =
             json!({ "type": "string" });
     });
 
@@ -232,7 +232,7 @@ fn each_kind_of_break_is_named() {
             (|later: &mut Value| {
                 later["methods"].as_array_mut().unwrap().remove(0);
             }) as fn(&mut Value),
-            "`list_streams` was removed from `methods`",
+            "`list_open_projects` was removed from `methods`",
         ),
         (
             |later: &mut Value| {
@@ -242,29 +242,29 @@ fn each_kind_of_break_is_named() {
         ),
         (
             |later: &mut Value| {
-                the_schemas_of(later)["ListStreamsRequest"]["required"] = json!(["state"]);
+                the_schemas_of(later)["ListOpenProjectsRequest"]["required"] = json!(["state"]);
             },
-            "`list_streams` params now requires the field \"state\"",
+            "`list_open_projects` params now requires the field \"state\"",
         ),
         (
             |later: &mut Value| {
-                the_schemas_of(later)["ListStreamsRequest"]["properties"]["state"]["enum"] =
+                the_schemas_of(later)["ListOpenProjectsRequest"]["properties"]["state"]["enum"] =
                     json!(["running"]);
             },
-            "`list_streams` params.state no longer takes the value \"stopped\"",
+            "`list_open_projects` params.state no longer takes the value \"stopped\"",
         ),
         (
             |later: &mut Value| {
-                the_schemas_of(later)["ListedStream"]["required"] = json!([]);
+                the_schemas_of(later)["ListedProject"]["required"] = json!([]);
             },
-            "no longer always carries the field \"stream\"",
+            "no longer always carries the field \"project_id\"",
         ),
         (
             |later: &mut Value| {
-                the_schemas_of(later)["ListedStream"]["properties"]["stream"]["type"] =
+                the_schemas_of(later)["ListedProject"]["properties"]["project_id"]["type"] =
                     json!(["string", "null"]);
             },
-            "result.streams.items.stream may now be the type \"null\"",
+            "result.projects.items.project_id may now be the type \"null\"",
         ),
         (
             |later: &mut Value| {
@@ -273,7 +273,7 @@ fn each_kind_of_break_is_named() {
                     .unwrap()
                     .remove(1);
             },
-            "`list_streams` no longer answers the error code 3",
+            "`list_open_projects` no longer answers the error code 3",
         ),
     ] {
         let later = an_addition_to(&earlier, break_the_contract);
@@ -295,7 +295,7 @@ fn a_refusal_code_removed_from_an_answer_is_refused_though_its_set_may_grow() {
     the_refusal_names(
         &earlier,
         &later,
-        "`list_streams` error 1 data.refusal_code.oneOf can no longer be the value \"stream_not_found\"",
+        "`list_open_projects` error 1 data.refusal_code.oneOf can no longer be the value \"comp_not_found\"",
     );
 }
 
@@ -303,7 +303,7 @@ fn a_refusal_code_removed_from_an_answer_is_refused_though_its_set_may_grow() {
 fn a_value_removed_from_a_closed_set_in_an_answer_is_refused() {
     let earlier = a_contract_at_version_one();
     let later = an_addition_to(&earlier, |later| {
-        the_schemas_of(later)["ListedStreamState"]["oneOf"]
+        the_schemas_of(later)["ListedProjectState"]["oneOf"]
             .as_array_mut()
             .unwrap()
             .remove(1);
@@ -312,7 +312,7 @@ fn a_value_removed_from_a_closed_set_in_an_answer_is_refused() {
     the_refusal_names(
         &earlier,
         &later,
-        "result.streams.items.state.oneOf can no longer be the value \"stopped\"",
+        "result.projects.items.state.oneOf can no longer be the value \"stopped\"",
     );
 }
 
@@ -336,7 +336,7 @@ fn a_value_added_to_a_set_marked_to_grow_passes() {
 fn a_value_added_to_a_closed_set_in_an_answer_is_refused() {
     let earlier = a_contract_at_version_one();
     let later = an_addition_to(&earlier, |later| {
-        the_schemas_of(later)["ListedStreamState"]["oneOf"]
+        the_schemas_of(later)["ListedProjectState"]["oneOf"]
             .as_array_mut()
             .unwrap()
             .push(json!({ "type": "string", "const": "warming" }));
@@ -345,7 +345,7 @@ fn a_value_added_to_a_closed_set_in_an_answer_is_refused() {
     the_refusal_names(
         &earlier,
         &later,
-        "result.streams.items.state.oneOf may now be the value \"warming\", and the set is not \
+        "result.projects.items.state.oneOf may now be the value \"warming\", and the set is not \
          marked `x-may-grow`",
     );
 }
@@ -359,7 +359,7 @@ fn a_keyword_beside_a_ref_is_compared_at_each_use_of_the_component() {
             .map(|state| json!({ "type": "string", "const": state }))
             .collect();
         the_schemas_of(&mut contract)["ListStreamsResult"]["properties"]["first"] = json!({
-            "$ref": "#/components/schemas/ListedStream",
+            "$ref": "#/components/schemas/ListedProject",
             "properties": { "state": { "oneOf": states } },
         });
         contract
@@ -415,7 +415,7 @@ fn an_alternative_added_to_a_closed_union_in_an_answer_is_refused_by_its_tag_alo
 fn an_untagged_alternative_inserted_first_in_an_answer_is_refused_naming_it_alone() {
     let earlier = a_contract_at_version_one();
     let later = an_addition_to(&earlier, |later| {
-        the_schemas_of(later)["ListedStream"]["properties"]["frame_rate"]["anyOf"]
+        the_schemas_of(later)["ListedProject"]["properties"]["frame_rate"]["anyOf"]
             .as_array_mut()
             .unwrap()
             .insert(0, json!({ "type": "string" }));
@@ -441,7 +441,7 @@ fn an_untagged_alternative_inserted_first_in_an_answer_is_refused_naming_it_alon
 fn an_untagged_alternative_removed_first_from_an_answer_passes() {
     let earlier = a_contract_at_version_one();
     let later = an_addition_to(&earlier, |later| {
-        the_schemas_of(later)["ListedStream"]["properties"]["frame_rate"]["anyOf"]
+        the_schemas_of(later)["ListedProject"]["properties"]["frame_rate"]["anyOf"]
             .as_array_mut()
             .unwrap()
             .remove(0);
@@ -456,11 +456,11 @@ fn an_untagged_alternative_removed_first_from_an_answer_passes() {
 #[test]
 fn an_untagged_alternative_inserted_first_in_what_a_client_sends_passes() {
     let earlier = an_addition_to(&a_contract_at_version_one(), |earlier| {
-        the_schemas_of(earlier)["ListStreamsRequest"]["properties"]["limit"] =
+        the_schemas_of(earlier)["ListOpenProjectsRequest"]["properties"]["limit"] =
             json!({ "anyOf": [{ "type": "string" }] });
     });
     let later = an_addition_to(&earlier, |later| {
-        the_schemas_of(later)["ListStreamsRequest"]["properties"]["limit"]["anyOf"]
+        the_schemas_of(later)["ListOpenProjectsRequest"]["properties"]["limit"]["anyOf"]
             .as_array_mut()
             .unwrap()
             .insert(0, json!({ "type": "integer" }));
@@ -475,11 +475,11 @@ fn an_untagged_alternative_inserted_first_in_what_a_client_sends_passes() {
 #[test]
 fn an_untagged_alternative_removed_first_from_what_a_client_sends_is_refused() {
     let earlier = an_addition_to(&a_contract_at_version_one(), |earlier| {
-        the_schemas_of(earlier)["ListStreamsRequest"]["properties"]["limit"] =
+        the_schemas_of(earlier)["ListOpenProjectsRequest"]["properties"]["limit"] =
             json!({ "anyOf": [{ "type": "integer" }, { "type": "string" }] });
     });
     let later = an_addition_to(&earlier, |later| {
-        the_schemas_of(later)["ListStreamsRequest"]["properties"]["limit"]["anyOf"]
+        the_schemas_of(later)["ListOpenProjectsRequest"]["properties"]["limit"]["anyOf"]
             .as_array_mut()
             .unwrap()
             .remove(0);
@@ -509,11 +509,11 @@ fn an_untagged_alternative_whose_type_only_it_states_is_compared_with_its_counte
         "required": ["numerator", "denominator"],
     });
     let earlier = an_addition_to(&a_contract_at_version_one(), |earlier| {
-        the_schemas_of(earlier)["ListedStream"]["properties"]["frame_rate"]["anyOf"] =
+        the_schemas_of(earlier)["ListedProject"]["properties"]["frame_rate"]["anyOf"] =
             json!([rate, { "type": "null" }]);
     });
     let later = an_addition_to(&earlier, |later| {
-        let rates = the_schemas_of(later)["ListedStream"]["properties"]["frame_rate"]["anyOf"]
+        let rates = the_schemas_of(later)["ListedProject"]["properties"]["frame_rate"]["anyOf"]
             .as_array_mut()
             .unwrap();
         rates[0]["required"] = json!(["numerator"]);
@@ -609,7 +609,7 @@ fn a_stable_operation_marked_experimental_is_refused() {
     the_refusal_names(
         &earlier,
         &later,
-        "`list_streams` in `methods` was stable and is now `experimental`",
+        "`list_open_projects` in `methods` was stable and is now `experimental`",
     );
 }
 
@@ -729,7 +729,7 @@ fn a_stable_pin_type_row_that_gains_a_flow_and_an_annotation_passes() {
 fn a_changed_contract_that_raises_neither_counter_is_refused() {
     let earlier = a_contract_at_version_one();
     let mut later = earlier.clone();
-    the_schemas_of(&mut later)["ListedStream"]["properties"]["node_count"] =
+    the_schemas_of(&mut later)["ListedProject"]["properties"]["node_count"] =
         json!({ "type": "integer" });
 
     the_refusal_names(
@@ -776,7 +776,7 @@ fn a_removal_due_at_the_contract_version_is_refused_and_one_due_later_passes() {
     let earlier = a_contract_at_version_one();
     let marked_for = |version: u64| {
         an_addition_to(&earlier, |later| {
-            the_schemas_of(later)["ListedStream"]["properties"]["display_name"]["x-removed-in"] =
+            the_schemas_of(later)["ListedProject"]["properties"]["display_name"]["x-removed-in"] =
                 json!(version);
         })
     };
@@ -788,7 +788,7 @@ fn a_removal_due_at_the_contract_version_is_refused_and_one_due_later_passes() {
     the_refusal_names(
         &earlier,
         &marked_for(1),
-        "#/components/schemas/ListedStream/properties/display_name states `x-removed-in` 1",
+        "#/components/schemas/ListedProject/properties/display_name states `x-removed-in` 1",
     );
 }
 
@@ -813,7 +813,7 @@ fn the_committed_contract_file_breaks_no_client_of_itself() {
 fn a_set_marked_to_grow_in_the_same_change_that_grows_it_is_refused() {
     let earlier = a_contract_at_version_one();
     let later = an_addition_to(&earlier, |later| {
-        let state = &mut the_schemas_of(later)["ListedStreamState"];
+        let state = &mut the_schemas_of(later)["ListedProjectState"];
         state["x-may-grow"] = json!(true);
         state["oneOf"]
             .as_array_mut()

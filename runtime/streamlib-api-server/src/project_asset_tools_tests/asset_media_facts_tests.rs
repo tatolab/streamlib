@@ -158,7 +158,7 @@ async fn a_stream_asset_carries_no_media_facts_and_has_no_preview() {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     served
         .answered(
-            "create_stream",
+            "create_comp",
             json!({ "path": "streams/main.graph.json", "display_name": "Main" }),
         )
         .await;

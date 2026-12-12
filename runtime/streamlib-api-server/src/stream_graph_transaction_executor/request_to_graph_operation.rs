@@ -385,9 +385,9 @@ pub(super) fn graph_operation_for_the_request(
                 to,
             })
         }
-        StreamGraphAction::UseDependencyStream {
+        StreamGraphAction::UseDependencyComp {
             project,
-            dependency_stream,
+            dependency_comp: dependency_stream,
             name,
             label,
             ..
@@ -535,8 +535,8 @@ pub(super) fn graph_operation_for_the_request(
                     collapsed.placed_stream_document.clone(),
                 )?,
                 creation: ProjectOperation::StreamDocument(
-                    ProjectStreamDocumentOperation::CreateStreamDocument {
-                        stream: placed_stream,
+                    ProjectCompDocumentOperation::CreateCompDocument {
+                        comp: placed_stream,
                         path,
                         document: collapsed.placed_stream_document,
                     },

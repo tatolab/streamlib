@@ -54,11 +54,11 @@ fn a_replace_whose_node_code_does_not_describe_a_type_holds_the_stream_failed_fr
         Some(failed_because)
     );
     let listed = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listed| listed.stream_id == camera)
         .unwrap();
-    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert!(
         listed
             .failed_because
@@ -166,7 +166,7 @@ fn the_graph_of_a_source_linked_into_a_sink(
         }));
     }
     serde_json::json!({
-        "stream": stream_name,
+        "project_id": stream_name,
         "nodes": [{
             "id": "7d3f1c1e-0a8b-4f3e-9a51-6c2b8f0e4a11",
             "name": "source",
@@ -202,7 +202,7 @@ fn a_stream_whose_graph_holds_a_link_its_validation_refuses_runs_with_that_link_
             .iter()
             .map(|stream| (stream.stream_id.as_str(), stream.state))
             .collect::<Vec<_>>(),
-        [(camera.as_str(), Some(StreamListingState::Running))],
+        [(camera.as_str(), Some(OpenProjectListingState::Running))],
         "{opened:?}"
     );
     let running = runner.loaded_stream_of_the_id(&camera).unwrap();
@@ -223,13 +223,13 @@ fn a_stream_whose_graph_holds_a_link_its_validation_refuses_runs_with_that_link_
         "{rendered}"
     );
     let listed = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listed| listed.stream_id == camera)
         .unwrap();
-    assert_eq!(listed.state, StreamListingState::Running, "{listed:?}");
+    assert_eq!(listed.state, OpenProjectListingState::Running, "{listed:?}");
     assert_eq!(listed.failed_because, None);
-    assert_eq!(listed.condition.load, StreamLoadOnTheWire::Loaded);
+    assert_eq!(listed.condition.load, ProjectLoadOnTheWire::Loaded);
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
 }
 
@@ -336,11 +336,11 @@ fn a_function_node_input_no_value_reaches_waits_on_its_node_and_the_stream_runs(
 
     assert_eq!(
         runner
-            .list_streams()
+            .list_open_projects()
             .into_iter()
             .map(|listed| (listed.stream_id, listed.state))
             .collect::<Vec<_>>(),
-        [(camera.clone(), StreamListingState::Running)]
+        [(camera.clone(), OpenProjectListingState::Running)]
     );
     let rendered = the_comps_lifted_out_of(held.to_json().unwrap());
     let remap = rendered["nodes"]
@@ -482,11 +482,11 @@ fn a_stream_whose_load_is_refused_is_held_from_its_document_reading_none_of_its_
         Some(failed_because)
     );
     let listed = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listed| listed.stream_id == camera)
         .unwrap();
-    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(listed.node_count, Some(1), "{listed:?}");
 }
 
@@ -584,11 +584,11 @@ fn a_recorded_stream_whose_document_feeds_an_island_into_the_app_process_opens_r
     };
     the_island_link_is_shown_failed(&the_comps_lifted_out_of(running.to_json().unwrap()));
     let listed = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listed| listed.stream_id == camera)
         .unwrap();
-    assert_eq!(listed.state, StreamListingState::Running, "{listed:?}");
+    assert_eq!(listed.state, OpenProjectListingState::Running, "{listed:?}");
     assert_eq!(listed.failed_because, None);
     assert_eq!(
         opened
@@ -596,7 +596,7 @@ fn a_recorded_stream_whose_document_feeds_an_island_into_the_app_process_opens_r
             .iter()
             .map(|stream| (stream.stream_id.as_str(), stream.state))
             .collect::<Vec<_>>(),
-        [(camera.as_str(), Some(StreamListingState::Running))],
+        [(camera.as_str(), Some(OpenProjectListingState::Running))],
         "{opened:?}"
     );
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
@@ -807,11 +807,11 @@ fn a_saved_graph_placing_a_built_in_this_runtime_lacks_opens_holding_it_in_error
             "{removed}"
         );
         let listed = runner
-            .list_streams()
+            .list_open_projects()
             .into_iter()
             .find(|listed| listed.stream_id == camera)
             .unwrap();
-        assert_eq!(listed.state, StreamListingState::Failed);
+        assert_eq!(listed.state, OpenProjectListingState::Failed);
         assert!(
             listed
                 .failed_because

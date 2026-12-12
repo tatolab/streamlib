@@ -23,8 +23,8 @@ impl ProjectWithGraphDocuments {
                 None,
                 Vec::new(),
                 vec![streamlib_project_repository::ProjectOperation::StreamGraph(
-                    streamlib_project_repository::StreamGraphOperationOnAStream {
-                        stream: self.stream_asset_of("main"),
+                    streamlib_project_repository::GraphOperationOnAComp {
+                        comp: self.stream_asset_of("main"),
                         graph_operation:
                             streamlib_project_repository::StreamGraphOperation::AddNode {
                                 node: streamlib_project_repository::StreamGraphDocumentNode {
@@ -93,20 +93,20 @@ async fn an_imported_stream_placed_as_a_fragment_follows_its_folder_through_an_u
     let first_version = added["dependency"]["version"].clone();
 
     let used = call(
-        "use_dependency_stream",
-        json!({ "stream": stream_asset, "project": arm.project, "dependency_stream": arm_stream,
+        "use_dependency_comp",
+        json!({ "comp": stream_asset, "project": arm.project, "dependency_comp": arm_stream,
                 "name": "arm", "author": an_agent_named("alice") }),
     )
     .await
     .expect("the arm's stream is placed");
     let fragment = used["added_nodes"][0]["node"]
         .as_str()
-        .expect("use_dependency_stream answers the fragment node's UUID")
+        .expect("use_dependency_comp answers the fragment node's UUID")
         .to_owned();
     let stored = the_node_named(&cell.the_graph_document_of("main"), "arm");
     assert_eq!(
         stored["input_values"],
-        json!({ "stream": { "asset": arm_stream, "from": arm.project } }),
+        json!({ "comp": { "asset": arm_stream, "from": arm.project } }),
         "{stored}"
     );
     assert!(stored.get("fragment").is_none(), "{stored}");
@@ -121,8 +121,8 @@ async fn an_imported_stream_placed_as_a_fragment_follows_its_folder_through_an_u
         "{live}"
     );
     let placed_again = call(
-        "use_dependency_stream",
-        json!({ "stream": stream_asset, "project": arm.project, "dependency_stream": arm_stream,
+        "use_dependency_comp",
+        json!({ "comp": stream_asset, "project": arm.project, "dependency_comp": arm_stream,
                 "name": "arm", "author": an_agent_named("alice") }),
     )
     .await
@@ -226,7 +226,7 @@ async fn an_imported_stream_placed_as_a_fragment_follows_its_folder_through_an_u
 
     call(
         "remove_node",
-        json!({ "stream": stream_asset, "node": fragment, "author": an_agent_named("alice") }),
+        json!({ "comp": stream_asset, "node": fragment, "author": an_agent_named("alice") }),
     )
     .await
     .expect("the fragment is taken out");
@@ -263,12 +263,12 @@ fn the_graph_of_a_stream_holding_fragments_of(
                 "name": held_stream_name,
                 "type": STREAM_FRAGMENT_NODE_TYPE,
                 "input_values": {
-                    "stream": { "asset": project.stream_asset_of(held_stream_name) }
+                    "comp": { "asset": project.stream_asset_of(held_stream_name) }
                 },
             })
         })
         .collect();
-    json!({ "stream": stream_name, "nodes": fragment_nodes, "links": [] })
+    json!({ "comp": stream_name, "nodes": fragment_nodes, "links": [] })
 }
 
 /// `left` holds `main` and `top` holds `left`, so the open project places `top` alone at its top
@@ -304,7 +304,7 @@ async fn an_edit_to_a_stream_reaches_each_loaded_stream_holding_it_at_any_depth(
         &tool_call_result(
             engine.operations_on_the_loaded_streams(),
             "add_node",
-            json!({ "stream": main_asset, "type": sink_type.as_str(), "name": "wrist",
+            json!({ "comp": main_asset, "type": sink_type.as_str(), "name": "wrist",
                     "author": an_agent_named("alice") }),
         )
         .await,
@@ -349,10 +349,10 @@ async fn a_stream_fragment_that_would_close_a_cycle_is_refused_naming_each_strea
             engine.operations_on_the_loaded_streams(),
             "transact",
             json!({ "operations": [
-                { "operation": "add_node", "stream": main_asset, "type": STREAM_FRAGMENT_NODE_TYPE,
+                { "operation": "add_node", "comp": main_asset, "type": STREAM_FRAGMENT_NODE_TYPE,
                   "name": "left", "as": "left" },
-                { "operation": "set_node_input_value", "stream": main_asset, "node": "left",
-                  "input": "stream", "value": { "asset": cell.stream_asset_of("left") } },
+                { "operation": "set_node_input_value", "comp": main_asset, "node": "left",
+                  "input": "comp", "value": { "asset": cell.stream_asset_of("left") } },
             ], "author": an_agent_named("alice") }),
         )
         .await,
@@ -394,10 +394,10 @@ async fn a_stream_an_edit_places_runs_only_where_it_is_placed_until_the_edit_is_
             Arc::clone(operations_on_the_loaded_streams),
             "transact",
             json!({ "operations": [
-                { "operation": "add_node", "stream": project.stream_asset_of("main"),
+                { "operation": "add_node", "comp": project.stream_asset_of("main"),
                   "type": STREAM_FRAGMENT_NODE_TYPE, "name": "look", "as": "look" },
-                { "operation": "set_node_input_value", "stream": project.stream_asset_of("main"),
-                  "node": "look", "input": "stream",
+                { "operation": "set_node_input_value", "comp": project.stream_asset_of("main"),
+                  "node": "look", "input": "comp",
                   "value": { "asset": project.stream_asset_of("look") } },
             ], "author": an_agent_named("alice") }),
         )

@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 fn a_record_of(folder: &str, stream_name: &str) -> StreamRecord {
     let project_directory = PathBuf::from(format!("/home/someone/{folder}"));
     let project = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, folder.as_bytes());
-    let location = StreamLocation {
+    let location = ProjectLocation {
         project_directory: project_directory.clone(),
         project,
         stream_asset: uuid::Uuid::new_v5(&project, stream_name.as_bytes()),
@@ -76,7 +76,7 @@ fn a_record_of_schema_8_or_earlier_is_read_as_an_earlier_runtimes() {
                 },
                 "display_name": "main",
                 "interpreter": "/home/someone/hello/.venv/bin/python",
-                "graph": {"stream": "main", "nodes": [], "links": []},
+                "graph": {"comp": "main", "nodes": [], "links": []},
                 "stopped": false,
                 "failed_because": null,
                 "runtime_crashes_in_a_row_implicating_it": 0,
@@ -127,7 +127,7 @@ fn a_failed_record_reads_back_whole() {
 
     records.write(&record).unwrap();
 
-    assert_eq!(record.listing_state(), StreamListingState::Failed);
+    assert_eq!(record.listing_state(), OpenProjectListingState::Failed);
     assert_eq!(
         records.read(&record.stream_id).unwrap(),
         Some(current(record))
@@ -139,18 +139,18 @@ fn a_failure_reads_back_with_its_kind_and_one_recorded_before_kinds_reads_as_a_r
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     for kind in [
-        StreamFailureKind::ProjectVenvNotMade,
-        StreamFailureKind::LoadRefused,
-        StreamFailureKind::StreamShuttingDown,
-        StreamFailureKind::GraphEditsHeldOpen,
-        StreamFailureKind::GpuContextNotMade,
-        StreamFailureKind::StreamClockNotRunnable,
-        StreamFailureKind::StreamClockBoardNotMade,
-        StreamFailureKind::GraphCompileFailed,
-        StreamFailureKind::StepCoordinatorNotStarted,
-        StreamFailureKind::NodeTypeNotDescribed,
-        StreamFailureKind::LinkRefused,
-        StreamFailureKind::KeepsCrashingTheRuntime,
+        ProjectFailureKind::ProjectVenvNotMade,
+        ProjectFailureKind::LoadRefused,
+        ProjectFailureKind::StreamShuttingDown,
+        ProjectFailureKind::GraphEditsHeldOpen,
+        ProjectFailureKind::GpuContextNotMade,
+        ProjectFailureKind::StreamClockNotRunnable,
+        ProjectFailureKind::StreamClockBoardNotMade,
+        ProjectFailureKind::GraphCompileFailed,
+        ProjectFailureKind::StepCoordinatorNotStarted,
+        ProjectFailureKind::NodeTypeNotDescribed,
+        ProjectFailureKind::LinkRefused,
+        ProjectFailureKind::KeepsCrashingTheRuntime,
     ] {
         let mut record = a_record_of("camera-app", "preview");
         record.fail_as(kind, format!("{kind:?}"));
@@ -162,7 +162,7 @@ fn a_failure_reads_back_with_its_kind_and_one_recorded_before_kinds_reads_as_a_r
         };
         assert_eq!(
             read.failure(),
-            Some(StreamFailure::of_the_stream(kind, format!("{kind:?}")))
+            Some(ProjectFailure::of_the_stream(kind, format!("{kind:?}")))
         );
     }
 
@@ -173,8 +173,8 @@ fn a_failure_reads_back_with_its_kind_and_one_recorded_before_kinds_reads_as_a_r
     let read: StreamRecord = serde_json::from_value(written_before_kinds).unwrap();
     assert_eq!(
         read.failure(),
-        Some(StreamFailure::of_the_stream(
-            StreamFailureKind::LoadRefused,
+        Some(ProjectFailure::of_the_stream(
+            ProjectFailureKind::LoadRefused,
             "it crashed the runtime".to_owned()
         ))
     );
@@ -183,13 +183,13 @@ fn a_failure_reads_back_with_its_kind_and_one_recorded_before_kinds_reads_as_a_r
 #[test]
 fn a_record_lists_running_until_it_fails_or_its_project_closes() {
     let mut record = a_record_of("camera-app", "preview");
-    assert_eq!(record.listing_state(), StreamListingState::Running);
-    record.fail_as(StreamFailureKind::GpuContextNotMade, "refused".to_owned());
-    assert_eq!(record.listing_state(), StreamListingState::Failed);
+    assert_eq!(record.listing_state(), OpenProjectListingState::Running);
+    record.fail_as(ProjectFailureKind::GpuContextNotMade, "refused".to_owned());
+    assert_eq!(record.listing_state(), OpenProjectListingState::Failed);
     record.mark_running_resetting_its_crash_count();
-    assert_eq!(record.listing_state(), StreamListingState::Running);
+    assert_eq!(record.listing_state(), OpenProjectListingState::Running);
     record.mark_closed();
-    assert_eq!(record.listing_state(), StreamListingState::Closed);
+    assert_eq!(record.listing_state(), OpenProjectListingState::Closed);
 }
 
 /// A record whose start was refused starts again by itself while its project is open; one whose
@@ -201,12 +201,12 @@ fn a_record_lists_running_until_it_fails_or_its_project_closes() {
 #[test]
 fn a_record_whose_start_was_refused_starts_again_by_itself_until_its_project_closes() {
     for kind in [
-        StreamFailureKind::GraphEditsHeldOpen,
-        StreamFailureKind::GpuContextNotMade,
-        StreamFailureKind::StreamClockNotRunnable,
-        StreamFailureKind::StreamClockBoardNotMade,
-        StreamFailureKind::GraphCompileFailed,
-        StreamFailureKind::StepCoordinatorNotStarted,
+        ProjectFailureKind::GraphEditsHeldOpen,
+        ProjectFailureKind::GpuContextNotMade,
+        ProjectFailureKind::StreamClockNotRunnable,
+        ProjectFailureKind::StreamClockBoardNotMade,
+        ProjectFailureKind::GraphCompileFailed,
+        ProjectFailureKind::StepCoordinatorNotStarted,
     ] {
         let mut record = a_record_of("camera-app", "preview");
         record.fail_as(kind, "refused".to_owned());
@@ -215,12 +215,12 @@ fn a_record_whose_start_was_refused_starts_again_by_itself_until_its_project_clo
         assert_eq!(record.failure(), None, "{kind:?}");
     }
     for kind in [
-        StreamFailureKind::ProjectVenvNotMade,
-        StreamFailureKind::LoadRefused,
-        StreamFailureKind::StreamShuttingDown,
-        StreamFailureKind::NodeTypeNotDescribed,
-        StreamFailureKind::LinkRefused,
-        StreamFailureKind::KeepsCrashingTheRuntime,
+        ProjectFailureKind::ProjectVenvNotMade,
+        ProjectFailureKind::LoadRefused,
+        ProjectFailureKind::StreamShuttingDown,
+        ProjectFailureKind::NodeTypeNotDescribed,
+        ProjectFailureKind::LinkRefused,
+        ProjectFailureKind::KeepsCrashingTheRuntime,
     ] {
         let mut record = a_record_of("camera-app", "preview");
         record.fail_as(kind, "failed".to_owned());
@@ -231,7 +231,7 @@ fn a_record_whose_start_was_refused_starts_again_by_itself_until_its_project_clo
 
     let refused = || {
         let mut record = a_record_of("camera-app", "preview");
-        record.fail_as(StreamFailureKind::GpuContextNotMade, "refused".to_owned());
+        record.fail_as(ProjectFailureKind::GpuContextNotMade, "refused".to_owned());
         record
     };
     let mut closed = refused();
@@ -489,7 +489,7 @@ fn a_record_an_earlier_runtime_wrote_paused_or_stopped_reads_back_running() {
     );
 
     assert_eq!(read_back, record);
-    assert_eq!(read_back.listing_state(), StreamListingState::Running);
+    assert_eq!(read_back.listing_state(), OpenProjectListingState::Running);
 }
 
 /// A record whose start an earlier runtime refused under the one kind it gave every refused
@@ -542,7 +542,7 @@ fn a_schema_2_record_is_read_as_an_earlier_runtimes_keyed_by_its_file_name() {
             "project_directory": "/home/someone/hello",
             "interpreter": "/home/someone/hello/.venv/bin/python",
             "stream_function": null,
-            "graph": {"stream": "main", "nodes": [], "links": []},
+            "graph": {"comp": "main", "nodes": [], "links": []},
             "stopped": false,
             "failed_because": null,
             "runtime_crashes_in_a_row_implicating_it": 0,

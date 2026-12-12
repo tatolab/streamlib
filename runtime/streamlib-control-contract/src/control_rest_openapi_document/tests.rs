@@ -105,7 +105,7 @@ fn each_control_error_code_answers_its_own_status() {
 #[test]
 fn a_refusal_answers_the_status_its_refusal_code_gives_whatever_its_code() {
     for (code, refusal_code, status) in [
-        (CONTROL_OPERATION_FAILED_ERROR_CODE, "stream_not_found", 404),
+        (CONTROL_OPERATION_FAILED_ERROR_CODE, "comp_not_found", 404),
         (CONTROL_OPERATION_FAILED_ERROR_CODE, "node_not_found", 404),
         (CONTROL_OPERATION_REFUSED_ERROR_CODE, "node_not_found", 404),
         (CONTROL_OPERATION_FAILED_ERROR_CODE, "node_name_taken", 409),

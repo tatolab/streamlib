@@ -121,11 +121,11 @@ fn a_type_its_describe_refuses_holds_only_its_own_node_and_the_rest_is_described
     assert_ne!(state_of("cell"), "Error", "{render}");
     assert_ne!(state_of("clock"), "Error", "{render}");
     let listed = runner
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .find(|listed| listed.stream_id == camera)
         .unwrap();
-    assert_eq!(listed.state, StreamListingState::Failed);
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
     let failed_because = listed.failed_because.as_deref().unwrap_or_default();
     assert!(
         failed_because.contains(&format!("`{}`", refused_type.as_str())),

@@ -259,7 +259,7 @@ async fn two_identical_retypes_in_one_transaction_run_a_modules_conversion_once(
 
     assert_eq!(
         retyped["saved_values_retyped"],
-        json!([{ "stream": stream_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
+        json!([{ "project_id": stream_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
                  "value": "10%", "cast_by": "nodes.format:LevelAsPercent" }]),
         "{retyped}"
     );

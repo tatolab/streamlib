@@ -17,18 +17,18 @@ use crate::core::{Error, Result};
 use crate::iceoryx2::StreamClockBoard;
 
 pub use streamlib_runtime_client_contract::local_api_wire_contract::{
-    DEFAULT_SCALED_STREAM_CLOCK_STEP_NS, StreamClockSpec,
+    DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectClockSpec,
 };
 
 /// Refuse `spec` when it names a value no clock can run on, or a mode this runtime does not run
 /// yet, naming `stream_id`.
 pub fn refuse_a_stream_clock_this_runtime_cannot_run(
-    spec: &StreamClockSpec,
+    spec: &ProjectClockSpec,
     stream_id: &str,
 ) -> Result<()> {
     match *spec {
-        StreamClockSpec::Real => Ok(()),
-        StreamClockSpec::Scaled { scale, step_ns } => {
+        ProjectClockSpec::Real => Ok(()),
+        ProjectClockSpec::Scaled { scale, step_ns } => {
             if !(scale.is_finite() && scale > 0.0) {
                 return Err(Error::GraphError(format!(
                     "the stream `{stream_id}` names a scaled clock with scale {scale}; a \
@@ -43,7 +43,7 @@ pub fn refuse_a_stream_clock_this_runtime_cannot_run(
             }
             Ok(())
         }
-        StreamClockSpec::Stepped {
+        ProjectClockSpec::Stepped {
             step_ns,
             pace,
             stop_after_steps,
@@ -75,7 +75,7 @@ pub fn refuse_a_stream_clock_this_runtime_cannot_run(
 
 /// Which clock a stream runs on and where it stands, as a node reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StreamClockReading {
+pub struct ProjectClockReading {
     /// `real`, `scaled` or `stepped`.
     pub mode: &'static str,
     /// Stream seconds per machine second; 1.0 when real.
@@ -202,8 +202,8 @@ pub fn machine_time_ns_a_published_clock_reaches(
 /// [`MediaClock::now`] itself. Stream time, which nodes read and stamp with, is
 /// the pace time until it is held, and stands where it was held while every node
 /// keeps running on the pace.
-pub struct StreamClock {
-    spec: RwLock<StreamClockSpec>,
+pub struct ProjectClock {
+    spec: RwLock<ProjectClockSpec>,
     published: RwLock<StreamClockBoardEntry>,
     board_read_by_helpers: Option<StreamClockBoard>,
     /// Mirrors [`a_published_clock_runs_behind_the_step_barrier`] on
@@ -234,9 +234,9 @@ impl StepBarrierPosition {
     }
 }
 
-impl std::fmt::Debug for StreamClock {
+impl std::fmt::Debug for ProjectClock {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("StreamClock")
+        f.debug_struct("ProjectClock")
             .field("spec", &*self.spec.read())
             .field("published", &*self.published.read())
             .field(
@@ -250,24 +250,24 @@ impl std::fmt::Debug for StreamClock {
     }
 }
 
-impl StreamClock {
+impl ProjectClock {
     /// The clock `spec` names, started now: stream time begins at the machine's
     /// monotonic now.
-    pub fn starting_now(spec: StreamClockSpec) -> Self {
+    pub fn starting_now(spec: ProjectClockSpec) -> Self {
         Self::starting_at(spec, machine_monotonic_now_ns())
     }
 
     /// The clock `spec` names, started at machine monotonic `machine_now_ns`.
-    pub fn starting_at(spec: StreamClockSpec, machine_now_ns: i64) -> Self {
+    pub fn starting_at(spec: ProjectClockSpec, machine_now_ns: i64) -> Self {
         let published = match spec {
-            StreamClockSpec::Real => StreamClockBoardEntry {
+            ProjectClockSpec::Real => StreamClockBoardEntry {
                 mode: STREAM_CLOCK_BOARD_MODE_REAL,
                 scale_f64_bits: 1.0f64.to_bits(),
                 base_ns: machine_now_ns,
                 anchor_ns: machine_now_ns,
                 ..StreamClockBoardEntry::default()
             },
-            StreamClockSpec::Scaled { scale, step_ns } => StreamClockBoardEntry {
+            ProjectClockSpec::Scaled { scale, step_ns } => StreamClockBoardEntry {
                 mode: STREAM_CLOCK_BOARD_MODE_SCALED,
                 step_ns,
                 base_ns: machine_now_ns,
@@ -275,7 +275,7 @@ impl StreamClock {
                 scale_f64_bits: scale.to_bits(),
                 ..StreamClockBoardEntry::default()
             },
-            StreamClockSpec::Stepped { step_ns, pace, .. } => StreamClockBoardEntry {
+            ProjectClockSpec::Stepped { step_ns, pace, .. } => StreamClockBoardEntry {
                 mode: STREAM_CLOCK_BOARD_MODE_STEPPED,
                 step_ns,
                 base_ns: machine_now_ns,
@@ -317,7 +317,7 @@ impl StreamClock {
     }
 
     /// The spec this clock runs.
-    pub fn spec(&self) -> StreamClockSpec {
+    pub fn spec(&self) -> ProjectClockSpec {
         *self.spec.read()
     }
 
@@ -331,7 +331,7 @@ impl StreamClock {
     ///
     /// Refuses a real or stepped clock and a scale this runtime does not run,
     /// naming `stream_id`.
-    pub fn rescale(&self, stream_id: &str, scale: f64) -> Result<StreamClockReading> {
+    pub fn rescale(&self, stream_id: &str, scale: f64) -> Result<ProjectClockReading> {
         self.rescale_when(stream_id, scale, machine_monotonic_now_ns, || None)
     }
 
@@ -341,7 +341,7 @@ impl StreamClock {
         stream_id: &str,
         scale: f64,
         machine_now_ns: i64,
-    ) -> Result<StreamClockReading> {
+    ) -> Result<ProjectClockReading> {
         self.rescale_when(stream_id, scale, || machine_now_ns, || None)
     }
 
@@ -353,7 +353,7 @@ impl StreamClock {
         stream_id: &str,
         scale: f64,
         a_node_that_paces_its_own_callbacks: impl FnOnce() -> Option<String>,
-    ) -> Result<StreamClockReading> {
+    ) -> Result<ProjectClockReading> {
         self.rescale_when(
             stream_id,
             scale,
@@ -371,16 +371,16 @@ impl StreamClock {
         scale: f64,
         machine_now_ns: impl FnOnce() -> i64,
         a_node_that_paces_its_own_callbacks: impl FnOnce() -> Option<String>,
-    ) -> Result<StreamClockReading> {
+    ) -> Result<ProjectClockReading> {
         let mut spec = self.spec.write();
-        let StreamClockSpec::Scaled { step_ns, .. } = *spec else {
+        let ProjectClockSpec::Scaled { step_ns, .. } = *spec else {
             return Err(Error::GraphError(format!(
                 "the stream `{stream_id}` runs on a {} clock; only a scaled clock's scale \
                  changes",
                 spec.mode_name()
             )));
         };
-        let rescaled_spec = StreamClockSpec::Scaled { scale, step_ns };
+        let rescaled_spec = ProjectClockSpec::Scaled { scale, step_ns };
         refuse_a_stream_clock_this_runtime_cannot_run(&rescaled_spec, stream_id)?;
         if scale > 1.0
             && let Some(node_that_paces_its_own_callbacks) = a_node_that_paces_its_own_callbacks()
@@ -492,7 +492,7 @@ impl StreamClock {
     }
 
     /// Which clock this is and where it stands.
-    pub fn reading(&self) -> StreamClockReading {
+    pub fn reading(&self) -> ProjectClockReading {
         stream_clock_reading_of_a_published_clock(&self.published.read())
     }
 
@@ -788,11 +788,11 @@ impl StreamClock {
 /// Which clock `published` is and where it stands.
 pub fn stream_clock_reading_of_a_published_clock(
     published: &StreamClockBoardEntry,
-) -> StreamClockReading {
+) -> ProjectClockReading {
     match published.mode {
         STREAM_CLOCK_BOARD_MODE_SCALED => {
             let steps = a_published_clock_runs_behind_the_step_barrier(published);
-            StreamClockReading {
+            ProjectClockReading {
                 mode: "scaled",
                 scale: f64::from_bits(published.scale_f64_bits),
                 step_ns: steps.then_some(published.step_ns),
@@ -800,13 +800,13 @@ pub fn stream_clock_reading_of_a_published_clock(
                     .then_some(published.step_index),
             }
         }
-        STREAM_CLOCK_BOARD_MODE_STEPPED => StreamClockReading {
+        STREAM_CLOCK_BOARD_MODE_STEPPED => ProjectClockReading {
             mode: "stepped",
             scale: 1.0,
             step_ns: Some(published.step_ns),
             step_index: (published.a_step_is_open != 0).then_some(published.step_index),
         },
-        _ => StreamClockReading {
+        _ => ProjectClockReading {
             mode: "real",
             scale: 1.0,
             step_ns: None,
@@ -864,8 +864,8 @@ pub(crate) fn assert_stream_time_never_steps_back_while(
 
 /// Stream time now on `stream_clock`, in nanoseconds; media time where no stream clock is
 /// reached yet.
-pub(crate) fn stream_time_now_ns_on(stream_clock: Option<&StreamClock>) -> i64 {
-    stream_clock.map_or_else(machine_monotonic_now_ns, StreamClock::now_ns)
+pub(crate) fn stream_time_now_ns_on(stream_clock: Option<&ProjectClock>) -> i64 {
+    stream_clock.map_or_else(machine_monotonic_now_ns, ProjectClock::now_ns)
 }
 
 #[cfg(test)]

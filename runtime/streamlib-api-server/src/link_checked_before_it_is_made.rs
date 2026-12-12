@@ -17,12 +17,12 @@ use streamlib::sdk::graph::cast_exposed_name_to_url_safe;
 use streamlib::sdk::runtime::{ANodeTypesPort, RuntimeOperations, WhatALiveConnectMakesOfALink};
 use streamlib_control_contract::{CheckLink, CheckLinkRequest, Connect, ControlOperation};
 use streamlib_project_repository::{
-    GraphEditStream, ProjectRepositoriesOpenInThisRuntime, StreamGraphActionLinkEnd,
+    GraphEditComp, ProjectRepositoriesOpenInThisRuntime, StreamGraphActionLinkEnd,
     StreamGraphDocument, StreamGraphDocumentLinkEnd,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ControlOperationRefusalCode, GraphNodePortOnTheWire, GraphNodePortsOnTheWire,
-    GraphTransactionNodeInsertedBecause, LinkCheckResult, StreamGraphOnTheWire,
+    ControlOperationRefusalCode, GraphNodePortOnTheWire, GraphNodePortsOnTheWire, GraphOnTheWire,
+    GraphTransactionNodeInsertedBecause, LinkCheckResult,
 };
 use uuid::Uuid;
 
@@ -88,14 +88,14 @@ pub(crate) struct TheRunningGraphLinksAreCheckedOn {
     rendered_graph: Value,
     /// The stream's whole graph, rendered.
     rendered_graph_of_the_stream: Value,
-    rendered: StreamGraphOnTheWire,
+    rendered: GraphOnTheWire,
 }
 
 /// Why links are not checked on a running graph: the stream named is not held, or the call
 /// itself is refused.
 pub(crate) enum NoRunningGraphToCheckLinksOn {
     /// The runtime holds no stream of the name, refused as `connect` refuses it.
-    StreamNotFound(GraphRequestRefusal),
+    CompNotFound(GraphRequestRefusal),
     /// The call itself is refused.
     Refused(ControlOperationRefusal),
 }
@@ -107,7 +107,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn the_running_graph_links_are_checked_on(
         &self,
         method_name: &str,
-        stream: &GraphEditStream,
+        stream: &GraphEditComp,
         level: Option<&[Uuid]>,
     ) -> Result<TheRunningGraphLinksAreCheckedOn, NoRunningGraphToCheckLinksOn> {
         let of_an_engine_error = |refusal: streamlib::sdk::error::Error| {
@@ -121,13 +121,13 @@ impl ControlOperationDispatcher {
                 LinkNotCheckedYet::InsideAPlacedStream.refusing(method_name),
             ));
         }
-        let listings = self.operations_on_the_loaded_streams.list_streams();
+        let listings = self.operations_on_the_loaded_streams.list_open_projects();
         let streams_the_runtime_holds = StreamsTheRuntimeHolds::listed_in(&listings);
         let (stream_asset, stream_id, comp) = streams_the_runtime_holds
             .the_stream_or_the_comp_named(stream)
             .map_err(|runtime_words| {
-                NoRunningGraphToCheckLinksOn::StreamNotFound(GraphRequestRefusal::coded(
-                    RefusalCodeAndPlace::coded(ControlOperationRefusalCode::StreamNotFound),
+                NoRunningGraphToCheckLinksOn::CompNotFound(GraphRequestRefusal::coded(
+                    RefusalCodeAndPlace::coded(ControlOperationRefusalCode::CompNotFound),
                     runtime_words,
                 ))
             })?;
@@ -156,7 +156,7 @@ impl ControlOperationDispatcher {
                 .as_str()
                 .map(str::to_owned)
         });
-        let rendered = StreamGraphOnTheWire::deserialize(&rendered_graph).map_err(|refusal| {
+        let rendered = GraphOnTheWire::deserialize(&rendered_graph).map_err(|refusal| {
             NoRunningGraphToCheckLinksOn::Refused(ControlOperationRefusal::runtime_failed(format!(
                 "{method_name} failed: the stream's graph did not read as `graph` renders \
                      one: {refusal}"
@@ -189,7 +189,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn check_link(
         &self,
         CheckLinkRequest {
-            stream,
+            comp: stream,
             level,
             source,
             target,
@@ -200,7 +200,7 @@ impl ControlOperationDispatcher {
             .await
         {
             Ok(running_graph) => running_graph,
-            Err(NoRunningGraphToCheckLinksOn::StreamNotFound(refusal)) => {
+            Err(NoRunningGraphToCheckLinksOn::CompNotFound(refusal)) => {
                 return Ok(LinkCheckResult::of_a_link_connect_refuses(
                     GraphTransactionRefusal::of_a_connect(None, &source, &target, refusal)
                         .into_the_refusal_on_the_wire(Connect::METHOD_NAME),
@@ -238,7 +238,7 @@ impl TheRunningGraphLinksAreCheckedOn {
     }
 
     /// The running graph, rendered as `graph` renders it, read once.
-    pub(crate) fn rendered(&self) -> &StreamGraphOnTheWire {
+    pub(crate) fn rendered(&self) -> &GraphOnTheWire {
         &self.rendered
     }
 

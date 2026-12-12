@@ -298,7 +298,7 @@ def test_a_layer_added_to_a_playing_compositor_shows_and_removed_drops_with_no_r
     without_blue = await_a_composite_after(tatolabd, reports_before_the_unwire, two_layers)
     graph = local_api.graph(stream=stream_id)
     stderr_text = tatolabd.stderr_text
-    (listed,) = [listed for listed in local_api.list_streams() if listed["stream"] == stream_id]
+    (listed,) = [listed for listed in local_api.list_open_projects() if listed["stream"] == stream_id]
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     assert without_blue is not None, f"blue was never dropped from the composite:\n{stderr_text}"

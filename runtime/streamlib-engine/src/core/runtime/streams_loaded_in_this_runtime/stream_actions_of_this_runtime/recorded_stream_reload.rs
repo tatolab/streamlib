@@ -110,11 +110,11 @@ impl Runner {
                     .iter()
                     .map(|stream| stream.stream_id.clone())
                     .collect();
-                let action = StreamAction {
+                let action = ProjectLifecycleAction {
                     action_id: action_id.clone(),
                     project_directory,
-                    kind: StreamActionKind::ReloadAtStart,
-                    state: StreamActionState::Queued,
+                    kind: ProjectLifecycleActionKind::ReloadAtStart,
+                    state: ProjectLifecycleActionState::Queued,
                     step: None,
                     venv_sync: None,
                     streams,
@@ -145,7 +145,7 @@ impl Runner {
         stream_ids: &[String],
     ) {
         let progress = self.progress_of_the_stream_action(action_id);
-        progress.is_on(StreamActionStep::Starting);
+        progress.is_on(ProjectLifecycleActionStep::Starting);
         let Some(stream_records) = self.stream_records() else {
             progress.finish(Ok(Vec::new()));
             return;
@@ -161,19 +161,19 @@ impl Runner {
             .iter()
             .filter_map(|reload| match reload {
                 StreamReloadAtTheStart::Reloaded { stream_id } => {
-                    Some((stream_id.clone(), StreamListingState::Running))
+                    Some((stream_id.clone(), OpenProjectListingState::Running))
                 }
                 StreamReloadAtTheStart::HeldFromItsDocument { stream_id } => {
-                    Some((stream_id.clone(), StreamListingState::Failed))
+                    Some((stream_id.clone(), OpenProjectListingState::Failed))
                 }
                 StreamReloadAtTheStart::NotReloaded { stream_id, .. } => self
                     .current_stream_record_of_the_id(stream_id)
                     .ok()
                     .flatten()
                     .is_some_and(|record| record.is_failed())
-                    .then(|| (stream_id.clone(), StreamListingState::Failed)),
+                    .then(|| (stream_id.clone(), OpenProjectListingState::Failed)),
                 StreamReloadAtTheStart::SkippedAsFailed { stream_id, .. } => {
-                    Some((stream_id.clone(), StreamListingState::Failed))
+                    Some((stream_id.clone(), OpenProjectListingState::Failed))
                 }
                 StreamReloadAtTheStart::RecordUnreadable(_) => None,
             })
@@ -362,7 +362,10 @@ impl Runner {
                     let why_it_cannot_run = why_its_venv_was_not_made
                         .clone()
                         .map(|why| {
-                            StreamFailure::of_the_stream(StreamFailureKind::ProjectVenvNotMade, why)
+                            ProjectFailure::of_the_stream(
+                                ProjectFailureKind::ProjectVenvNotMade,
+                                why,
+                            )
                         })
                         .or_else(|| stream.why_its_graph_as_held_keeps_this_stream_from_running());
                     if let Some(why_it_cannot_run) = why_it_cannot_run
@@ -434,7 +437,7 @@ impl Runner {
                         format!("it did not re-load at the runtime's start: {reload_refusal}");
                     match stream_records.change_the_record(&stream_id, |recorded| {
                         if !recorded.is_failed() {
-                            recorded.fail_as(StreamFailureKind::LoadRefused, failed_because);
+                            recorded.fail_as(ProjectFailureKind::LoadRefused, failed_because);
                         }
                     }) {
                         Ok(_) => tracing::error!(
@@ -520,7 +523,7 @@ impl Runner {
                     let crashes_in_a_row = record.runtime_crashes_in_a_row_implicating_it;
                     if crashes_in_a_row >= RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_STREAM {
                         record.fail_as(
-                            StreamFailureKind::KeepsCrashingTheRuntime,
+                            ProjectFailureKind::KeepsCrashingTheRuntime,
                             format!(
                                 "it was implicated in the runtime's last {crashes_in_a_row} \
                                  crashes in a row, the last: {cause}"
@@ -592,7 +595,7 @@ impl Runner {
                 return record_a_refused_load_failed(
                     stream_records,
                     stream_record,
-                    StreamFailureKind::LoadRefused,
+                    ProjectFailureKind::LoadRefused,
                     load_refusal,
                 );
             }
@@ -610,7 +613,7 @@ impl Runner {
             return record_a_refused_load_failed(
                 stream_records,
                 stream_record,
-                StreamFailureKind::LoadRefused,
+                ProjectFailureKind::LoadRefused,
                 load_refusal,
             );
         }
@@ -843,7 +846,7 @@ pub(super) fn the_graph_the_recorded_stream_holds(
 /// why there is none: the project is gone from where it was, or no document holds the stream
 /// asset, or the document holds no graph.
 pub(super) fn the_graph_the_document_of_the_stream_at_holds(
-    location: &StreamLocation,
+    location: &ProjectLocation,
 ) -> std::result::Result<GraphSnapshot, String> {
     let (project_file, stream_document) = the_graph_document_of_the_stream_at(location)?;
     let project_directory = &location.project_directory;
@@ -863,7 +866,7 @@ pub(super) fn the_graph_the_document_of_the_stream_at_holds(
 pub(super) fn record_a_refused_load_failed(
     stream_records: &StreamRecordsInTheStateDirectory,
     stream_record: &mut StreamRecord,
-    kind: StreamFailureKind,
+    kind: ProjectFailureKind,
     refusal: Error,
 ) -> Result<StreamStateAfterItsRun> {
     if is_the_machines_shutdown_requested() {
@@ -872,7 +875,7 @@ pub(super) fn record_a_refused_load_failed(
     record_a_stream_held_from_its_document_failed(
         stream_records,
         stream_record,
-        StreamFailure::of_the_stream(kind, refusal.to_string()),
+        ProjectFailure::of_the_stream(kind, refusal.to_string()),
     )
 }
 

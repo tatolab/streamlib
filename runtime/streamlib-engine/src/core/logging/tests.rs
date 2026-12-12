@@ -53,7 +53,7 @@ fn a_streams_jsonl_file_is_created_as_its_route_opens() {
     assert!(
         events.iter().any(|e| e.message == "hi"
             && e.runtime_id == "Rtest1"
-            && e.stream.as_deref() == Some(STREAM_NAME_OF_A_TEST_STREAM_LOG)
+            && e.project_id.as_deref() == Some(STREAM_NAME_OF_A_TEST_STREAM_LOG)
             && e.source == Source::Rust
             && e.pipeline_id.as_deref() == Some("p1")
             && e.node_run_id.as_deref() == Some("pr1")

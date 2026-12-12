@@ -24,7 +24,7 @@ fn a_project_whose_main_stream_holds_the_stub_device_as_a_computed_value()
 -> ProjectWithGraphDocuments {
     register_the_node_holding_the_stub_device_once();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": DEVICE_HOLDING_NODE_UUID, "name": "camera",
               "type": NodeHoldingTheStubDevice::node_class_import_path().as_str(),
@@ -66,7 +66,7 @@ async fn a_device_opened_again_by_an_input_set_while_playing_closes_the_one_it_r
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
-                { "operation": "set_node_input_value", "stream": project.stream_asset_of("main"),
+                { "operation": "set_node_input_value", "comp": project.stream_asset_of("main"),
                   "node": DEVICE_HOLDING_NODE_UUID, "input": THE_DEVICE_HOLDING_NODES_WIDTH,
                   "value": 1280 },
             ] }),

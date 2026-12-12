@@ -100,7 +100,7 @@ pub(super) fn the_value_set_a_contents_edit_comes_to(
         GraphTransactionRefusal::of_the_operation(request_index, names.clone(), refusal)
     };
     let StreamGraphAction::EditNodeContents {
-        stream,
+        comp: stream,
         level,
         node,
         edit,
@@ -139,7 +139,7 @@ pub(super) fn the_value_set_a_contents_edit_comes_to(
         ));
     };
     Ok(StreamGraphAction::SetNodeInputValue {
-        stream,
+        comp: stream,
         level,
         node,
         input,

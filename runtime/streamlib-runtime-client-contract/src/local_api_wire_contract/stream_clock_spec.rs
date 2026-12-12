@@ -7,17 +7,17 @@ use serde::{Deserialize, Serialize};
 
 /// Stream nanoseconds per step a scaled clock takes when its spec names none: one frame at
 /// 60 Hz.
-pub const DEFAULT_SCALED_STREAM_CLOCK_STEP_NS: u64 = 16_666_667;
+pub const DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS: u64 = 16_666_667;
 
 fn default_scaled_stream_clock_step_ns() -> u64 {
-    DEFAULT_SCALED_STREAM_CLOCK_STEP_NS
+    DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS
 }
 
 /// The clock a stream's spec names: the graph document's `clock` key, tagged by its `mode`.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
-pub enum StreamClockSpec {
+pub enum ProjectClockSpec {
     /// The machine's monotonic clock.
     #[default]
     Real,
@@ -49,7 +49,7 @@ pub enum StreamClockSpec {
     },
 }
 
-impl StreamClockSpec {
+impl ProjectClockSpec {
     /// Whether this is the machine's own clock.
     pub fn is_real(&self) -> bool {
         matches!(self, Self::Real)

@@ -12,26 +12,26 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use streamlib::sdk::descriptors::{ConvertNodeToInsert, PinLinkOutcome};
 use streamlib::sdk::runtime::{
-    OperationsOnTheStreamsLoadedInThisRuntime, PortOfANodeOfAType, RuntimeOperations,
-    StreamLocation, WhatALiveConnectMakesOfALink,
+    OperationsOnTheStreamsLoadedInThisRuntime, PortOfANodeOfAType, ProjectLocation,
+    RuntimeOperations, WhatALiveConnectMakesOfALink,
 };
 use streamlib_control_contract::GraphEditMode;
 use streamlib_project_repository::{
     AppliedProjectTransaction, GET_VARIABLE_NODE_TYPE, GET_VARIABLE_SET_VARIABLE_CONFIG_KEY,
-    GRAPH_DOCUMENT_FILE_SUFFIX, GRAPH_VARIABLE_NAME_CONFIG_KEY, GraphEditStream,
-    NODE_INPUT_VALUES_KEY, PREVIOUS_VALUE_NODE_INPUT_PORT, PREVIOUS_VALUE_NODE_OUTPUT_PORT,
-    PREVIOUS_VALUE_NODE_TYPE, ProjectAction, ProjectActionIdempotencyKey, ProjectAssetKind,
-    ProjectOperation, ProjectRelativeAssetPath, ProjectRepositoriesOpenInThisRuntime,
-    ProjectRepository, ProjectRepositoryRefusal, ProjectStreamDocumentOperation,
-    ProjectTransactionAsSentAndAnswered, ProjectTransactionAuthor, ProjectTransactionLineage,
-    ProjectTransactionLinkMadeUnjudged, ProjectTransactionNodeInsertedOnALink,
-    ProjectTransactionReversal, STREAM_FRAGMENT_HELD_STREAM_CONFIG_KEY, STREAM_FRAGMENT_NODE_TYPE,
-    StreamGraphAction, StreamGraphActionLinkEnd, StreamGraphDocument, StreamGraphDocumentGroup,
+    GRAPH_DOCUMENT_FILE_SUFFIX, GRAPH_VARIABLE_NAME_CONFIG_KEY, GraphEditComp,
+    GraphOperationOnAComp, NODE_INPUT_VALUES_KEY, PREVIOUS_VALUE_NODE_INPUT_PORT,
+    PREVIOUS_VALUE_NODE_OUTPUT_PORT, PREVIOUS_VALUE_NODE_TYPE, ProjectAction,
+    ProjectActionIdempotencyKey, ProjectAssetKind, ProjectCompDocumentOperation, ProjectOperation,
+    ProjectRelativeAssetPath, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
+    ProjectRepositoryRefusal, ProjectTransactionAsSentAndAnswered, ProjectTransactionAuthor,
+    ProjectTransactionLineage, ProjectTransactionLinkMadeUnjudged,
+    ProjectTransactionNodeInsertedOnALink, ProjectTransactionReversal,
+    STREAM_FRAGMENT_HELD_STREAM_CONFIG_KEY, STREAM_FRAGMENT_NODE_TYPE, StreamGraphAction,
+    StreamGraphActionLinkEnd, StreamGraphDocument, StreamGraphDocumentGroup,
     StreamGraphDocumentLink, StreamGraphDocumentLinkEnd, StreamGraphDocumentNode,
     StreamGraphDocumentNote, StreamGraphFragmentPlacement, StreamGraphGroupFields,
     StreamGraphLevelOfAPlacedStream, StreamGraphNodeStudioFields, StreamGraphNoteFields,
-    StreamGraphOperation, StreamGraphOperationOnAStream,
-    asset_references_made_references_into_the_import,
+    StreamGraphOperation, asset_references_made_references_into_the_import,
     config_holding_the_default_name_of_a_graph_port_or_variable,
     fragment_with_each_node_uuid_kept_by_its_name, graph_document_holds_a_stream_fragment,
     input_values_after_the_set, is_a_node_type_of_the_graph_itself,
@@ -311,8 +311,8 @@ struct PlacedStreamACollapseSaves {
 
 /// The location of each stream of `listings` that has one, by its stream id.
 fn the_location_of_each_listed_stream(
-    listings: Vec<streamlib::sdk::runtime::StreamListing>,
-) -> HashMap<String, StreamLocation> {
+    listings: Vec<streamlib::sdk::runtime::OpenProjectListing>,
+) -> HashMap<String, ProjectLocation> {
     listings
         .into_iter()
         .filter_map(|listing| Some((listing.stream_id, listing.stream_location?)))
@@ -481,7 +481,7 @@ impl StreamGraphTransactionExecutor<'_> {
     /// the project's history already holds, it applies nothing and answers that transaction.
     pub(crate) fn apply(
         &self,
-        requests: Vec<StreamGraphAction<GraphEditStream>>,
+        requests: Vec<StreamGraphAction<GraphEditComp>>,
         mode: GraphEditMode,
         author: &ProjectTransactionAuthor,
         idempotency_key: Option<&ProjectActionIdempotencyKey>,
@@ -491,7 +491,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 "a transaction holds at least one operation".to_owned(),
             ));
         }
-        let listings = self.operations_on_the_loaded_streams.list_streams();
+        let listings = self.operations_on_the_loaded_streams.list_open_projects();
         let mut comp_each_request_names: Vec<Option<CompAnOperationNames>> = Vec::new();
         let (requests, stream_id_of_each_request): (Vec<StreamGraphAction>, Vec<String>) =
             the_stream_each_operation_names(requests, &listings)?
@@ -546,7 +546,7 @@ impl StreamGraphTransactionExecutor<'_> {
         &self,
         idempotency_key: Option<&ProjectActionIdempotencyKey>,
         stream_id_of_each_request: &[String],
-        stream_locations: &HashMap<String, StreamLocation>,
+        stream_locations: &HashMap<String, ProjectLocation>,
     ) -> Result<Option<GraphTransactionToolResult>, GraphTransactionRefusal> {
         if idempotency_key.is_none() {
             return Ok(None);
@@ -574,7 +574,7 @@ impl StreamGraphTransactionExecutor<'_> {
         requests: Vec<StreamGraphAction>,
         stream_id_of_each_request: &[String],
         comp_each_request_names: &[Option<CompAnOperationNames>],
-        stream_locations: &HashMap<String, StreamLocation>,
+        stream_locations: &HashMap<String, ProjectLocation>,
         mode: GraphEditMode,
         author: &ProjectTransactionAuthor,
         idempotency_key: Option<&ProjectActionIdempotencyKey>,
@@ -691,7 +691,7 @@ impl StreamGraphTransactionExecutor<'_> {
         edited_project_directory: &std::path::Path,
     ) -> Vec<LoadedStreamHoldingAStreamFragment> {
         self.operations_on_the_loaded_streams
-            .list_streams()
+            .list_open_projects()
             .into_iter()
             .filter(|listing| listing.node_count.is_some())
             .filter_map(|listing| {
@@ -737,8 +737,10 @@ impl StreamGraphTransactionExecutor<'_> {
     }
 
     /// The location of each listed stream by its stream id.
-    fn the_location_of_each_loaded_stream(&self) -> HashMap<String, StreamLocation> {
-        the_location_of_each_listed_stream(self.operations_on_the_loaded_streams.list_streams())
+    fn the_location_of_each_loaded_stream(&self) -> HashMap<String, ProjectLocation> {
+        the_location_of_each_listed_stream(
+            self.operations_on_the_loaded_streams.list_open_projects(),
+        )
     }
 
     /// The stream id of each of the project `project`'s loaded streams, by its stream asset.
@@ -747,7 +749,7 @@ impl StreamGraphTransactionExecutor<'_> {
         project: Uuid,
     ) -> HashMap<Uuid, String> {
         self.operations_on_the_loaded_streams
-            .list_streams()
+            .list_open_projects()
             .into_iter()
             .filter(|listing| listing.node_count.is_some())
             .filter_map(|listing| {
@@ -761,9 +763,9 @@ impl StreamGraphTransactionExecutor<'_> {
     /// The running operations of the loaded stream `named` names, by its id or its asset, or of
     /// the open project running the comp it names by its asset.
     pub(super) fn the_operations_running(&self, named: &str) -> Option<Arc<dyn RuntimeOperations>> {
-        let listings = self.operations_on_the_loaded_streams.list_streams();
+        let listings = self.operations_on_the_loaded_streams.list_open_projects();
         let (_, stream_id, _) = StreamsTheRuntimeHolds::listed_in(&listings)
-            .the_stream_or_the_comp_named(&GraphEditStream::parse(named.to_owned()))
+            .the_stream_or_the_comp_named(&GraphEditComp::parse(named.to_owned()))
             .ok()?;
         self.operations_on_the_loaded_streams
             .runtime_operations_of_the_stream_a_call_names(&stream_id)
@@ -800,10 +802,10 @@ impl StreamGraphTransactionExecutor<'_> {
     fn the_one_project_the_streams_belong_to(
         &self,
         stream_ids: &[String],
-        stream_locations: &HashMap<String, StreamLocation>,
+        stream_locations: &HashMap<String, ProjectLocation>,
     ) -> Result<streamlib_project_repository::ProjectRepositoryOneWriterAtATime, GraphRequestRefusal>
     {
-        let mut project: Option<&StreamLocation> = None;
+        let mut project: Option<&ProjectLocation> = None;
         for stream_id in stream_ids {
             let stream_location = match stream_locations.get(stream_id) {
                 None => {
@@ -982,7 +984,7 @@ fn the_fragment_an_imported_stream_places(
 /// A loaded stream whose live graph holds a stream fragment, beside that live graph.
 pub(super) struct LoadedStreamHoldingAStreamFragment {
     pub(super) stream_id: String,
-    pub(super) stream_location: StreamLocation,
+    pub(super) stream_location: ProjectLocation,
     pub(super) stream_operations: Arc<dyn RuntimeOperations>,
     pub(super) live_graph: Value,
 }

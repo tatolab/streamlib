@@ -60,7 +60,7 @@ pub(crate) fn the_refresh_of_each_fragment_a_changed_module_defines(
     // Every comp of an open project runs in it, so each comp's fragments are refreshed once
     // the project runs.
     let the_project_runs = operations_on_the_loaded_streams
-        .list_streams()
+        .list_open_projects()
         .into_iter()
         .any(|listing| {
             listing.node_count.is_some()
@@ -94,7 +94,7 @@ pub(crate) fn the_refresh_of_each_fragment_a_changed_module_defines(
                 continue;
             }
             refreshes.push(StreamGraphAction::ImportGraphGenerator {
-                stream: comp.asset,
+                comp: comp.asset,
                 level: Vec::new(),
                 generator: fragment_node.node_type,
                 name: Some(fragment_node.name),

@@ -13,26 +13,26 @@ use crate::control_operation_refusals::{ParamsThatDoNotMatchTheirSchema, the_par
 use crate::control_operation_requests::{
     AddDependencyRequest, AddGroupRequest, AddNodeRequest, AddNoteRequest,
     CheckLinkCandidatesRequest, CheckLinkRequest, CheckProjectCodeRequest, CloseViewerRequest,
-    CollapseSelectionIntoSubgraphRequest, CreateNodeFileRequest, CreateNodeUiElementRequest,
-    CreateProjectRequest, CreateStreamRequest, DeleteAssetRequest, DeleteStreamRequest,
+    CollapseSelectionIntoSubgraphRequest, CreateCompRequest, CreateNodeFileRequest,
+    CreateNodeUiElementRequest, CreateProjectRequest, DeleteAssetRequest, DeleteCompRequest,
     DescribeAssetRequest, DescribeNodeTypesRequest, DescribeRuntimeRequest, DiscoverRequest,
     DuplicateProjectRequest, GraphRequest, ImportAssetRequest, ImportGraphGeneratorRequest,
     ImportProjectRequest, ListAssetsRequest, ListAudioCaptureDevicesRequest,
-    ListDependenciesRequest, ListNodeTypesRequest, ListPinTypesRequest, ListProjectFilesRequest,
-    ListProjectNodeUiElementsRequest, ListProjectViewsRequest, ListSamplesRequest,
-    ListStreamsRequest, ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest,
-    OneNodeGraphEditRequest, OneProjectByItsDirectoryRequest, OneStreamActionRequest,
+    ListDependenciesRequest, ListNodeTypesRequest, ListOpenProjectsRequest, ListPinTypesRequest,
+    ListProjectFilesRequest, ListProjectNodeUiElementsRequest, ListProjectViewsRequest,
+    ListSamplesRequest, ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest,
+    OneNodeGraphEditRequest, OneProjectActionRequest, OneProjectByItsDirectoryRequest,
     OpenOrReloadProjectRequest, OpenViewerRequest, ReadAssetPreviewRequest, ReadProjectFileRequest,
     RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest,
     RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
-    SetAssetSettingsRequest, SetGroupFieldsRequest, SetNodeInputValueRequest,
-    SetNodeTypeGroupRequest, SetNoteFieldsRequest, SetProjectCoverRequest,
-    SetProjectDescriptionRequest, SetProjectOcioRequest, SetStreamClockScaleRequest,
-    SetStreamDisplayNameRequest, SetStreamTimeHeldRequest, SetStudioFieldsRequest,
-    SubscribeInputValueChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest, SubscribeStreamActionChangesRequest,
-    SubscribeStreamGraphChangesRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
-    UpdateDependencyRequest, UseDependencyStreamRequest, WriteProjectFileRequest,
+    SetAssetSettingsRequest, SetCompDisplayNameRequest, SetGroupFieldsRequest,
+    SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
+    SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
+    SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
+    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
+    UpdateDependencyRequest, UseDependencyCompRequest, WriteProjectFileRequest,
 };
 
 mod assets_and_streams;
@@ -46,18 +46,18 @@ mod stream_actions;
 mod worked_examples;
 
 pub use assets_and_streams::{
-    CreateStream, DeleteAsset, DeleteStream, DescribeAsset, ImportAsset, ListAssets,
-    ReadAssetPreview, RelocateAsset, ReplaceAsset, SetAssetSettings, SetStreamDisplayName,
+    CreateComp, DeleteAsset, DeleteComp, DescribeAsset, ImportAsset, ListAssets, ReadAssetPreview,
+    RelocateAsset, ReplaceAsset, SetAssetSettings, SetCompDisplayName,
 };
 pub use dependencies::{
     AddDependency, ListDependencies, RefreshFragments, RemoveDependency, UpdateDependency,
-    UseDependencyStream,
+    UseDependencyComp,
 };
 pub use discovery_and_subscriptions::{
-    DescribeRuntime, Discover, Graph, ListAudioCaptureDevices, ListStreams,
-    ListVideoCaptureDevices, Logs, ReadProjectChanges, SubscribeInputValueChanges,
-    SubscribeProjectChanges, SubscribeProjectLogRecords, SubscribeStreamActionChanges,
-    SubscribeStreamGraphChanges,
+    DescribeRuntime, Discover, Graph, ListAudioCaptureDevices, ListOpenProjects,
+    ListVideoCaptureDevices, Logs, ReadProjectChanges, SubscribeGraphChanges,
+    SubscribeInputValueChanges, SubscribeProjectActionChanges, SubscribeProjectChanges,
+    SubscribeProjectLogRecords,
 };
 pub use graph_edits::{
     AddGroup, AddNode, AddNote, CheckLink, CheckLinkCandidates, CollapseSelectionIntoSubgraph,
@@ -76,15 +76,15 @@ pub use project_lifecycle::{
     SetProjectDescription, SetProjectOcio,
 };
 pub use stream_actions::{
-    CancelStreamAction, DescribeStreamAction, SetStreamClockScale, SetStreamTimeHeld,
+    CancelProjectAction, DescribeProjectAction, SetProjectClockScale, SetProjectTimeHeld,
 };
 
 /// The contract's version: bumped only by a breaking change to an operation a release served.
-pub const CONTROL_CONTRACT_VERSION: u32 = 6;
+pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 19;
+pub const CONTROL_CONTRACT_REVISION: u32 = 0;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -101,14 +101,14 @@ const EVERY_SURFACE_BUT_THE_AGENT_SURFACE: &[ControlOperationExposure] = &[
 pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<Discover>(),
     ControlOperationDeclaration::of::<SubscribeProjectChanges>(),
-    ControlOperationDeclaration::of::<SubscribeStreamGraphChanges>(),
+    ControlOperationDeclaration::of::<SubscribeGraphChanges>(),
     ControlOperationDeclaration::of::<SubscribeInputValueChanges>(),
-    ControlOperationDeclaration::of::<SubscribeStreamActionChanges>(),
+    ControlOperationDeclaration::of::<SubscribeProjectActionChanges>(),
     ControlOperationDeclaration::of::<SubscribeProjectLogRecords>(),
     ControlOperationDeclaration::of::<DescribeRuntime>(),
     ControlOperationDeclaration::of::<ListAudioCaptureDevices>(),
     ControlOperationDeclaration::of::<ListVideoCaptureDevices>(),
-    ControlOperationDeclaration::of::<ListStreams>(),
+    ControlOperationDeclaration::of::<ListOpenProjects>(),
     ControlOperationDeclaration::of::<Graph>(),
     ControlOperationDeclaration::of::<Transact>(),
     ControlOperationDeclaration::of::<AddNode>(),
@@ -133,8 +133,8 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<ReloadProject>(),
     ControlOperationDeclaration::of::<CloseProject>(),
     ControlOperationDeclaration::of::<RemoveProject>(),
-    ControlOperationDeclaration::of::<DescribeStreamAction>(),
-    ControlOperationDeclaration::of::<CancelStreamAction>(),
+    ControlOperationDeclaration::of::<DescribeProjectAction>(),
+    ControlOperationDeclaration::of::<CancelProjectAction>(),
     ControlOperationDeclaration::of::<RenameProject>(),
     ControlOperationDeclaration::of::<SetProjectDescription>(),
     ControlOperationDeclaration::of::<SetProjectCover>(),
@@ -151,14 +151,14 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<DeleteAsset>(),
     ControlOperationDeclaration::of::<SetAssetSettings>(),
     ControlOperationDeclaration::of::<ReplaceAsset>(),
-    ControlOperationDeclaration::of::<CreateStream>(),
-    ControlOperationDeclaration::of::<DeleteStream>(),
-    ControlOperationDeclaration::of::<SetStreamDisplayName>(),
+    ControlOperationDeclaration::of::<CreateComp>(),
+    ControlOperationDeclaration::of::<DeleteComp>(),
+    ControlOperationDeclaration::of::<SetCompDisplayName>(),
     ControlOperationDeclaration::of::<AddDependency>(),
     ControlOperationDeclaration::of::<UpdateDependency>(),
     ControlOperationDeclaration::of::<ListDependencies>(),
     ControlOperationDeclaration::of::<RemoveDependency>(),
-    ControlOperationDeclaration::of::<UseDependencyStream>(),
+    ControlOperationDeclaration::of::<UseDependencyComp>(),
     ControlOperationDeclaration::of::<ListProjectFiles>(),
     ControlOperationDeclaration::of::<ReadProjectFile>(),
     ControlOperationDeclaration::of::<CreateNodeFile>(),
@@ -175,8 +175,8 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<Logs>(),
     ControlOperationDeclaration::of::<OpenViewer>(),
     ControlOperationDeclaration::of::<CloseViewer>(),
-    ControlOperationDeclaration::of::<SetStreamClockScale>(),
-    ControlOperationDeclaration::of::<SetStreamTimeHeld>(),
+    ControlOperationDeclaration::of::<SetProjectClockScale>(),
+    ControlOperationDeclaration::of::<SetProjectTimeHeld>(),
     ControlOperationDeclaration::of::<CreateProject>(),
     ControlOperationDeclaration::of::<ListSamples>(),
     ControlOperationDeclaration::of::<RefreshFragments>(),
@@ -192,12 +192,12 @@ pub enum ControlOperationCall {
     Discover(DiscoverRequest),
     /// A `subscribe_project_changes` call.
     SubscribeProjectChanges(SubscribeProjectChangesRequest),
-    /// A `subscribe_stream_graph_changes` call.
-    SubscribeStreamGraphChanges(SubscribeStreamGraphChangesRequest),
+    /// A `subscribe_graph_changes` call.
+    SubscribeGraphChanges(SubscribeGraphChangesRequest),
     /// A `subscribe_input_value_changes` call.
     SubscribeInputValueChanges(SubscribeInputValueChangesRequest),
-    /// A `subscribe_stream_action_changes` call.
-    SubscribeStreamActionChanges(SubscribeStreamActionChangesRequest),
+    /// A `subscribe_project_action_changes` call.
+    SubscribeProjectActionChanges(SubscribeProjectActionChangesRequest),
     /// A `subscribe_project_log_records` call.
     SubscribeProjectLogRecords(SubscribeProjectLogRecordsRequest),
     /// A `describe_runtime` call.
@@ -206,8 +206,8 @@ pub enum ControlOperationCall {
     ListAudioCaptureDevices(ListAudioCaptureDevicesRequest),
     /// A `list_video_capture_devices` call.
     ListVideoCaptureDevices(ListVideoCaptureDevicesRequest),
-    /// A `list_streams` call.
-    ListStreams(ListStreamsRequest),
+    /// A `list_open_projects` call.
+    ListOpenProjects(ListOpenProjectsRequest),
     /// A `graph` call.
     Graph(GraphRequest),
     /// A `transact` call.
@@ -256,10 +256,10 @@ pub enum ControlOperationCall {
     CloseProject(OneProjectByItsDirectoryRequest),
     /// A `remove_project` call.
     RemoveProject(OneProjectByItsDirectoryRequest),
-    /// A `describe_stream_action` call.
-    DescribeStreamAction(OneStreamActionRequest),
-    /// A `cancel_stream_action` call.
-    CancelStreamAction(OneStreamActionRequest),
+    /// A `describe_project_action` call.
+    DescribeProjectAction(OneProjectActionRequest),
+    /// A `cancel_project_action` call.
+    CancelProjectAction(OneProjectActionRequest),
     /// A `rename_project` call.
     RenameProject(RenameProjectRequest),
     /// A `set_project_description` call.
@@ -292,12 +292,12 @@ pub enum ControlOperationCall {
     SetAssetSettings(SetAssetSettingsRequest),
     /// A `replace_asset` call.
     ReplaceAsset(ReplaceAssetRequest),
-    /// A `create_stream` call.
-    CreateStream(CreateStreamRequest),
-    /// A `delete_stream` call.
-    DeleteStream(DeleteStreamRequest),
-    /// A `set_stream_display_name` call.
-    SetStreamDisplayName(SetStreamDisplayNameRequest),
+    /// A `create_comp` call.
+    CreateComp(CreateCompRequest),
+    /// A `delete_comp` call.
+    DeleteComp(DeleteCompRequest),
+    /// A `set_comp_display_name` call.
+    SetCompDisplayName(SetCompDisplayNameRequest),
     /// A `add_dependency` call.
     AddDependency(AddDependencyRequest),
     /// A `update_dependency` call.
@@ -306,8 +306,8 @@ pub enum ControlOperationCall {
     ListDependencies(ListDependenciesRequest),
     /// A `remove_dependency` call.
     RemoveDependency(RemoveDependencyRequest),
-    /// A `use_dependency_stream` call.
-    UseDependencyStream(UseDependencyStreamRequest),
+    /// A `use_dependency_comp` call.
+    UseDependencyComp(UseDependencyCompRequest),
     /// A `list_project_files` call.
     ListProjectFiles(ListProjectFilesRequest),
     /// A `read_project_file` call.
@@ -340,10 +340,10 @@ pub enum ControlOperationCall {
     OpenViewer(OpenViewerRequest),
     /// A `close_viewer` call.
     CloseViewer(CloseViewerRequest),
-    /// A `set_stream_clock_scale` call.
-    SetStreamClockScale(SetStreamClockScaleRequest),
-    /// A `set_stream_time_held` call.
-    SetStreamTimeHeld(SetStreamTimeHeldRequest),
+    /// A `set_project_clock_scale` call.
+    SetProjectClockScale(SetProjectClockScaleRequest),
+    /// A `set_project_time_held` call.
+    SetProjectTimeHeld(SetProjectTimeHeldRequest),
     /// A `create_project` call.
     CreateProject(CreateProjectRequest),
     /// A `list_samples` call.
@@ -409,17 +409,16 @@ impl ControlOperationCall {
             SubscribeProjectChanges::METHOD_NAME => {
                 the_request_of::<SubscribeProjectChanges>(params).map(Self::SubscribeProjectChanges)
             }
-            SubscribeStreamGraphChanges::METHOD_NAME => {
-                the_request_of::<SubscribeStreamGraphChanges>(params)
-                    .map(Self::SubscribeStreamGraphChanges)
+            SubscribeGraphChanges::METHOD_NAME => {
+                the_request_of::<SubscribeGraphChanges>(params).map(Self::SubscribeGraphChanges)
             }
             SubscribeInputValueChanges::METHOD_NAME => {
                 the_request_of::<SubscribeInputValueChanges>(params)
                     .map(Self::SubscribeInputValueChanges)
             }
-            SubscribeStreamActionChanges::METHOD_NAME => {
-                the_request_of::<SubscribeStreamActionChanges>(params)
-                    .map(Self::SubscribeStreamActionChanges)
+            SubscribeProjectActionChanges::METHOD_NAME => {
+                the_request_of::<SubscribeProjectActionChanges>(params)
+                    .map(Self::SubscribeProjectActionChanges)
             }
             SubscribeProjectLogRecords::METHOD_NAME => {
                 the_request_of::<SubscribeProjectLogRecords>(params)
@@ -434,8 +433,8 @@ impl ControlOperationCall {
             ListVideoCaptureDevices::METHOD_NAME => {
                 the_request_of::<ListVideoCaptureDevices>(params).map(Self::ListVideoCaptureDevices)
             }
-            ListStreams::METHOD_NAME => {
-                the_request_of::<ListStreams>(params).map(Self::ListStreams)
+            ListOpenProjects::METHOD_NAME => {
+                the_request_of::<ListOpenProjects>(params).map(Self::ListOpenProjects)
             }
             Graph::METHOD_NAME => the_request_of::<Graph>(params).map(Self::Graph),
             Transact::METHOD_NAME => the_request_of::<Transact>(params).map(Self::Transact),
@@ -488,11 +487,11 @@ impl ControlOperationCall {
             RemoveProject::METHOD_NAME => {
                 the_request_of::<RemoveProject>(params).map(Self::RemoveProject)
             }
-            DescribeStreamAction::METHOD_NAME => {
-                the_request_of::<DescribeStreamAction>(params).map(Self::DescribeStreamAction)
+            DescribeProjectAction::METHOD_NAME => {
+                the_request_of::<DescribeProjectAction>(params).map(Self::DescribeProjectAction)
             }
-            CancelStreamAction::METHOD_NAME => {
-                the_request_of::<CancelStreamAction>(params).map(Self::CancelStreamAction)
+            CancelProjectAction::METHOD_NAME => {
+                the_request_of::<CancelProjectAction>(params).map(Self::CancelProjectAction)
             }
             RenameProject::METHOD_NAME => {
                 the_request_of::<RenameProject>(params).map(Self::RenameProject)
@@ -540,14 +539,10 @@ impl ControlOperationCall {
             ReplaceAsset::METHOD_NAME => {
                 the_request_of::<ReplaceAsset>(params).map(Self::ReplaceAsset)
             }
-            CreateStream::METHOD_NAME => {
-                the_request_of::<CreateStream>(params).map(Self::CreateStream)
-            }
-            DeleteStream::METHOD_NAME => {
-                the_request_of::<DeleteStream>(params).map(Self::DeleteStream)
-            }
-            SetStreamDisplayName::METHOD_NAME => {
-                the_request_of::<SetStreamDisplayName>(params).map(Self::SetStreamDisplayName)
+            CreateComp::METHOD_NAME => the_request_of::<CreateComp>(params).map(Self::CreateComp),
+            DeleteComp::METHOD_NAME => the_request_of::<DeleteComp>(params).map(Self::DeleteComp),
+            SetCompDisplayName::METHOD_NAME => {
+                the_request_of::<SetCompDisplayName>(params).map(Self::SetCompDisplayName)
             }
             AddDependency::METHOD_NAME => {
                 the_request_of::<AddDependency>(params).map(Self::AddDependency)
@@ -561,8 +556,8 @@ impl ControlOperationCall {
             RemoveDependency::METHOD_NAME => {
                 the_request_of::<RemoveDependency>(params).map(Self::RemoveDependency)
             }
-            UseDependencyStream::METHOD_NAME => {
-                the_request_of::<UseDependencyStream>(params).map(Self::UseDependencyStream)
+            UseDependencyComp::METHOD_NAME => {
+                the_request_of::<UseDependencyComp>(params).map(Self::UseDependencyComp)
             }
             ListProjectFiles::METHOD_NAME => {
                 the_request_of::<ListProjectFiles>(params).map(Self::ListProjectFiles)
@@ -609,11 +604,11 @@ impl ControlOperationCall {
             CloseViewer::METHOD_NAME => {
                 the_request_of::<CloseViewer>(params).map(Self::CloseViewer)
             }
-            SetStreamClockScale::METHOD_NAME => {
-                the_request_of::<SetStreamClockScale>(params).map(Self::SetStreamClockScale)
+            SetProjectClockScale::METHOD_NAME => {
+                the_request_of::<SetProjectClockScale>(params).map(Self::SetProjectClockScale)
             }
-            SetStreamTimeHeld::METHOD_NAME => {
-                the_request_of::<SetStreamTimeHeld>(params).map(Self::SetStreamTimeHeld)
+            SetProjectTimeHeld::METHOD_NAME => {
+                the_request_of::<SetProjectTimeHeld>(params).map(Self::SetProjectTimeHeld)
             }
             CreateProject::METHOD_NAME => {
                 the_request_of::<CreateProject>(params).map(Self::CreateProject)
@@ -638,13 +633,13 @@ impl ControlOperationCall {
             Self::Discover(_) => Discover::METHOD_NAME,
             Self::SubscribeProjectChanges(_) => SubscribeProjectChanges::METHOD_NAME,
             Self::SubscribeProjectLogRecords(_) => SubscribeProjectLogRecords::METHOD_NAME,
-            Self::SubscribeStreamGraphChanges(_) => SubscribeStreamGraphChanges::METHOD_NAME,
+            Self::SubscribeGraphChanges(_) => SubscribeGraphChanges::METHOD_NAME,
             Self::SubscribeInputValueChanges(_) => SubscribeInputValueChanges::METHOD_NAME,
-            Self::SubscribeStreamActionChanges(_) => SubscribeStreamActionChanges::METHOD_NAME,
+            Self::SubscribeProjectActionChanges(_) => SubscribeProjectActionChanges::METHOD_NAME,
             Self::DescribeRuntime(_) => DescribeRuntime::METHOD_NAME,
             Self::ListAudioCaptureDevices(_) => ListAudioCaptureDevices::METHOD_NAME,
             Self::ListVideoCaptureDevices(_) => ListVideoCaptureDevices::METHOD_NAME,
-            Self::ListStreams(_) => ListStreams::METHOD_NAME,
+            Self::ListOpenProjects(_) => ListOpenProjects::METHOD_NAME,
             Self::Graph(_) => Graph::METHOD_NAME,
             Self::Transact(_) => Transact::METHOD_NAME,
             Self::AddNode(_) => AddNode::METHOD_NAME,
@@ -669,8 +664,8 @@ impl ControlOperationCall {
             Self::ReloadProject(_) => ReloadProject::METHOD_NAME,
             Self::CloseProject(_) => CloseProject::METHOD_NAME,
             Self::RemoveProject(_) => RemoveProject::METHOD_NAME,
-            Self::DescribeStreamAction(_) => DescribeStreamAction::METHOD_NAME,
-            Self::CancelStreamAction(_) => CancelStreamAction::METHOD_NAME,
+            Self::DescribeProjectAction(_) => DescribeProjectAction::METHOD_NAME,
+            Self::CancelProjectAction(_) => CancelProjectAction::METHOD_NAME,
             Self::RenameProject(_) => RenameProject::METHOD_NAME,
             Self::SetProjectDescription(_) => SetProjectDescription::METHOD_NAME,
             Self::SetProjectCover(_) => SetProjectCover::METHOD_NAME,
@@ -687,14 +682,14 @@ impl ControlOperationCall {
             Self::DeleteAsset(_) => DeleteAsset::METHOD_NAME,
             Self::SetAssetSettings(_) => SetAssetSettings::METHOD_NAME,
             Self::ReplaceAsset(_) => ReplaceAsset::METHOD_NAME,
-            Self::CreateStream(_) => CreateStream::METHOD_NAME,
-            Self::DeleteStream(_) => DeleteStream::METHOD_NAME,
-            Self::SetStreamDisplayName(_) => SetStreamDisplayName::METHOD_NAME,
+            Self::CreateComp(_) => CreateComp::METHOD_NAME,
+            Self::DeleteComp(_) => DeleteComp::METHOD_NAME,
+            Self::SetCompDisplayName(_) => SetCompDisplayName::METHOD_NAME,
             Self::AddDependency(_) => AddDependency::METHOD_NAME,
             Self::UpdateDependency(_) => UpdateDependency::METHOD_NAME,
             Self::ListDependencies(_) => ListDependencies::METHOD_NAME,
             Self::RemoveDependency(_) => RemoveDependency::METHOD_NAME,
-            Self::UseDependencyStream(_) => UseDependencyStream::METHOD_NAME,
+            Self::UseDependencyComp(_) => UseDependencyComp::METHOD_NAME,
             Self::ListProjectFiles(_) => ListProjectFiles::METHOD_NAME,
             Self::ReadProjectFile(_) => ReadProjectFile::METHOD_NAME,
             Self::CreateNodeFile(_) => CreateNodeFile::METHOD_NAME,
@@ -711,8 +706,8 @@ impl ControlOperationCall {
             Self::Logs(_) => Logs::METHOD_NAME,
             Self::OpenViewer(_) => OpenViewer::METHOD_NAME,
             Self::CloseViewer(_) => CloseViewer::METHOD_NAME,
-            Self::SetStreamClockScale(_) => SetStreamClockScale::METHOD_NAME,
-            Self::SetStreamTimeHeld(_) => SetStreamTimeHeld::METHOD_NAME,
+            Self::SetProjectClockScale(_) => SetProjectClockScale::METHOD_NAME,
+            Self::SetProjectTimeHeld(_) => SetProjectTimeHeld::METHOD_NAME,
             Self::CreateProject(_) => CreateProject::METHOD_NAME,
             Self::ListSamples(_) => ListSamples::METHOD_NAME,
             Self::RefreshFragments(_) => RefreshFragments::METHOD_NAME,

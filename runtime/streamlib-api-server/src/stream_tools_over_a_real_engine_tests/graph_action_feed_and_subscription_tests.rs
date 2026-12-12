@@ -19,9 +19,9 @@ async fn a_graph_action_sent_over_mcp_is_the_action_its_commit_records() {
     let stream_asset = project.stream_asset_of("main");
     let sink_type = StreamToolsTestSink::node_class_import_path();
     let transacted_actions = json!([
-        { "operation": "add_node", "stream": stream_asset, "type": sink_type.as_str(),
+        { "operation": "add_node", "comp": stream_asset, "type": sink_type.as_str(),
           "name": "monitor", "as": "monitor" },
-        { "operation": "connect", "stream": stream_asset,
+        { "operation": "connect", "comp": stream_asset,
           "source": { "node": SOURCE_NODE_UUID, "port": "video" },
           "target": { "node": "monitor", "port": "video" } },
     ]);
@@ -37,7 +37,7 @@ async fn a_graph_action_sent_over_mcp_is_the_action_its_commit_records() {
         .await,
     )
     .expect("the transaction applies");
-    let rename = json!({ "stream": stream_asset, "node": SOURCE_NODE_UUID, "name": "camera" });
+    let rename = json!({ "comp": stream_asset, "node": SOURCE_NODE_UUID, "name": "camera" });
     let mut rename_sent = rename.clone();
     rename_sent["author"] = an_agent_named("alice");
     tool_answer(
@@ -96,7 +96,7 @@ async fn a_control_stream_subscriber_is_sent_a_transact_another_client_made_and_
                 "transact",
                 json!({
                     "author": an_agent_named("alice"),
-                    "operations": [{ "operation": "rename_node", "stream": stream_asset,
+                    "operations": [{ "operation": "rename_node", "comp": stream_asset,
                                      "node": SOURCE_NODE_UUID, "name": "camera" }],
                 }),
             )
@@ -118,12 +118,12 @@ async fn a_control_stream_subscriber_is_sent_a_transact_another_client_made_and_
 
     let graph_over_mcp = tool_answer(
         &served
-            .mcp_tool_result("graph", json!({ "stream": stream_id }))
+            .mcp_tool_result("graph", json!({ "comp": stream_id }))
             .await,
     )
     .expect("the graph exports");
     let graph_over_control = served
-        .control_call("graph", json!({ "stream": stream_id }))
+        .control_call("graph", json!({ "comp": stream_id }))
         .await;
     assert_eq!(
         graph_over_control["result"]["nodes"],
@@ -223,7 +223,7 @@ async fn read_project_changes_over_control_answers_the_change_feed_its_resource_
                 "transact",
                 json!({
                     "author": an_agent_named("alice"),
-                    "operations": [{ "operation": "rename_node", "stream": stream_asset,
+                    "operations": [{ "operation": "rename_node", "comp": stream_asset,
                                      "node": SOURCE_NODE_UUID, "name": "camera" }],
                 }),
             )
@@ -265,15 +265,14 @@ async fn read_project_changes_over_control_answers_the_change_feed_its_resource_
     assert_eq!(*change_feed, change_feed_over_mcp);
 }
 
-/// The params of the next `stream_graph_changed` that is neither a sample of drops, raises and
+/// The params of the next `graph_changed` that is neither a sample of drops, raises and
 /// link states, which a subscriber is sent on each stream's first sample, nor a node of the
 /// running stream changing its state.
 async fn the_next_stream_graph_edit(
     subscriber: &mut crate::control_json_rpc_adapter::tests::ControlWebSocketMessages,
 ) -> Value {
     loop {
-        let stream_graph_change =
-            the_next_notification_under(subscriber, "stream_graph_changed").await;
+        let stream_graph_change = the_next_notification_under(subscriber, "graph_changed").await;
         if !matches!(
             stream_graph_change["change"].as_str(),
             Some("drops_raises_or_link_states_changed" | "node_state_changed")
@@ -298,7 +297,7 @@ async fn a_stream_graph_subscriber_is_sent_each_edit_and_follows_its_stream_to_i
     let opened =
         the_run_of_the_project_once_finished(&operations_on_the_loaded_streams, project.path())
             .await;
-    assert_eq!(opened["streams"][0]["state"], "running", "{opened}");
+    assert_eq!(opened["projects"][0]["state"], "running", "{opened}");
     let stream_id = project.stream_id_of("main");
     let stream_asset = project.stream_asset_of("main");
     let sink_type = StreamToolsTestSink::node_class_import_path();
@@ -310,17 +309,17 @@ async fn a_stream_graph_subscriber_is_sent_each_edit_and_follows_its_stream_to_i
     let mut subscriber = served.control_websocket().await;
     subscriber
         .send(
-            json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_stream_graph_changes",
-                      "params": { "streams": [stream_id] } }),
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_graph_changes",
+                      "params": { "projects": [stream_id] } }),
         )
         .await;
     assert_eq!(
-        the_next_answer_but_its_notifications(&mut subscriber).await["result"]["streams"],
+        the_next_answer_but_its_notifications(&mut subscriber).await["result"]["projects"],
         json!([stream_id])
     );
     subscriber
         .send(
-            json!({ "jsonrpc": "2.0", "id": 2, "method": "subscribe_stream_action_changes",
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "subscribe_project_action_changes",
                       "params": {} }),
         )
         .await;
@@ -332,13 +331,13 @@ async fn a_stream_graph_subscriber_is_sent_each_edit_and_follows_its_stream_to_i
     let added = served
         .control_call(
             "add_node",
-            json!({ "stream": stream_asset, "type": sink_type.as_str(), "name": "monitor" }),
+            json!({ "comp": stream_asset, "type": sink_type.as_str(), "name": "monitor" }),
         )
         .await;
     assert!(added.get("result").is_some(), "{added}");
     assert_eq!(
         the_next_stream_graph_edit(&mut subscriber).await,
-        json!({ "stream": stream_id, "change": "edited", "node": null, "node_state": null })
+        json!({ "project_id": stream_id, "change": "edited", "node": null, "node_state": null })
     );
 
     for (project_action, how_the_stream_graph_is_left) in [
@@ -360,7 +359,7 @@ async fn a_stream_graph_subscriber_is_sent_each_edit_and_follows_its_stream_to_i
         assert_eq!(finished["state"], "done", "{project_action}: {finished}");
         loop {
             let stream_action_change =
-                the_next_notification_under(&mut subscriber, "stream_action_changed").await;
+                the_next_notification_under(&mut subscriber, "project_action_changed").await;
             assert_eq!(
                 stream_action_change["change"], "changed",
                 "{stream_action_change}"
@@ -371,10 +370,10 @@ async fn a_stream_graph_subscriber_is_sent_each_edit_and_follows_its_stream_to_i
         }
         loop {
             let stream_graph_change =
-                the_next_notification_under(&mut subscriber, "stream_graph_changed").await;
+                the_next_notification_under(&mut subscriber, "graph_changed").await;
             if stream_graph_change["change"] == "missed" {
                 assert_eq!(
-                    stream_graph_change["stream"], stream_id,
+                    stream_graph_change["project_id"], stream_id,
                     "the stream's graph {how_the_stream_graph_is_left}"
                 );
                 break;
@@ -385,7 +384,7 @@ async fn a_stream_graph_subscriber_is_sent_each_edit_and_follows_its_stream_to_i
     let added_on_the_new_load = served
         .control_call(
             "add_node",
-            json!({ "stream": stream_asset, "type": sink_type.as_str(), "name": "second-monitor" }),
+            json!({ "comp": stream_asset, "type": sink_type.as_str(), "name": "second-monitor" }),
         )
         .await;
     assert!(
@@ -394,9 +393,9 @@ async fn a_stream_graph_subscriber_is_sent_each_edit_and_follows_its_stream_to_i
     );
     loop {
         let stream_graph_change =
-            the_next_notification_under(&mut subscriber, "stream_graph_changed").await;
+            the_next_notification_under(&mut subscriber, "graph_changed").await;
         if stream_graph_change["change"] == "edited" {
-            assert_eq!(stream_graph_change["stream"], stream_id);
+            assert_eq!(stream_graph_change["project_id"], stream_id);
             break;
         }
     }
@@ -460,13 +459,13 @@ async fn a_graph_read_after_a_sampled_change_carries(
 ) -> bool {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(
-        json!({ "stream": stream_name, "nodes": nodes, "links": [] }),
+        json!({ "comp": stream_name, "nodes": nodes, "links": [] }),
     );
     let operations_on_the_loaded_streams = engine.operations_on_the_loaded_streams();
     let opened =
         the_run_of_the_project_once_finished(&operations_on_the_loaded_streams, project.path())
             .await;
-    assert_eq!(opened["streams"][0]["state"], "running", "{opened}");
+    assert_eq!(opened["projects"][0]["state"], "running", "{opened}");
     let stream_id = project.stream_id_of(stream_name);
     let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
         Arc::clone(&operations_on_the_loaded_streams),
@@ -475,8 +474,8 @@ async fn a_graph_read_after_a_sampled_change_carries(
     let mut subscriber = served.control_websocket().await;
     subscriber
         .send(
-            json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_stream_graph_changes",
-                      "params": { "streams": [stream_id] } }),
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_graph_changes",
+                      "params": { "projects": [stream_id] } }),
         )
         .await;
     // The stream's first sample can be sent before the subscription's answer, so a notification
@@ -489,14 +488,14 @@ async fn a_graph_read_after_a_sampled_change_carries(
         }
         sent_before_the_answer.push_back(message);
     };
-    assert_eq!(answer["result"]["streams"], json!([stream_id]), "{answer}");
+    assert_eq!(answer["result"]["projects"], json!([stream_id]), "{answer}");
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let message = match sent_before_the_answer.pop_front() {
                 Some(message) => message,
                 None => subscriber.next_message().await,
             };
-            if message["method"] != "stream_graph_changed" {
+            if message["method"] != "graph_changed" {
                 continue;
             }
             let stream_graph_change = &message["params"];
@@ -504,11 +503,11 @@ async fn a_graph_read_after_a_sampled_change_carries(
                 continue;
             }
             assert_eq!(
-                stream_graph_change["stream"], stream_id,
+                stream_graph_change["project_id"], stream_id,
                 "{stream_graph_change}"
             );
             let graph = served
-                .control_call("graph", json!({ "stream": stream_id }))
+                .control_call("graph", json!({ "comp": stream_id }))
                 .await;
             if carries(&graph) {
                 return;
@@ -595,8 +594,8 @@ async fn a_stream_graph_subscriber_is_sent_contents_a_node_comes_to_hold() {
     );
 }
 
-/// `subscribe_stream_graph_changes` is refused on a one-shot `POST /control`, for no stream, and
-/// for a stream not loaded, and `subscribe_stream_action_changes` on a one-shot `POST /control`.
+/// `subscribe_graph_changes` is refused on a one-shot `POST /control`, for no stream, and
+/// for a stream not loaded, and `subscribe_project_action_changes` on a one-shot `POST /control`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stream_subscription_is_refused_off_the_websocket_and_for_a_stream_not_loaded() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
@@ -609,10 +608,10 @@ async fn a_stream_subscription_is_refused_off_the_websocket_and_for_a_stream_not
 
     for (method, params) in [
         (
-            "subscribe_stream_graph_changes",
-            json!({ "streams": [stream_id] }),
+            "subscribe_graph_changes",
+            json!({ "projects": [stream_id] }),
         ),
-        ("subscribe_stream_action_changes", json!({})),
+        ("subscribe_project_action_changes", json!({})),
     ] {
         let refused = served.control_call(method, params).await;
         let refusal = refused["error"]["message"].as_str().unwrap_or_default();
@@ -626,8 +625,8 @@ async fn a_stream_subscription_is_refused_off_the_websocket_and_for_a_stream_not
     ] {
         subscriber
             .send(
-                json!({ "jsonrpc": "2.0", "id": id, "method": "subscribe_stream_graph_changes",
-                          "params": { "streams": streams } }),
+                json!({ "jsonrpc": "2.0", "id": id, "method": "subscribe_graph_changes",
+                          "params": { "projects": streams } }),
             )
             .await;
         let refused = subscriber.next_message().await;

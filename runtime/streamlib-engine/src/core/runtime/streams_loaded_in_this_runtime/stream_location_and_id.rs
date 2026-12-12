@@ -26,7 +26,7 @@ const STREAM_ID_PART_SEPARATOR: char = '-';
 /// and the directory the project sat in at its last load.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct StreamLocation {
+pub struct ProjectLocation {
     /// The project directory's absolute path, symlinks resolved, as of the stream's last load.
     pub project_directory: PathBuf,
     /// The project's UUID, from its `tatolab-project.json`.
@@ -35,10 +35,10 @@ pub struct StreamLocation {
     pub stream_asset: Uuid,
 }
 
-impl StreamLocation {
+impl ProjectLocation {
     /// Whether `other` locates the same stream: the same project and stream asset, wherever
     /// the project sits.
-    pub fn is_the_same_stream_as(&self, other: &StreamLocation) -> bool {
+    pub fn is_the_same_stream_as(&self, other: &ProjectLocation) -> bool {
         self.project == other.project && self.stream_asset == other.stream_asset
     }
 
@@ -84,7 +84,7 @@ impl StreamLocation {
     }
 }
 
-impl std::fmt::Display for StreamLocation {
+impl std::fmt::Display for ProjectLocation {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
@@ -138,8 +138,8 @@ mod tests {
     use super::*;
     use crate::core::graph::is_in_exposed_name_cast_form;
 
-    fn location() -> StreamLocation {
-        StreamLocation {
+    fn location() -> ProjectLocation {
+        ProjectLocation {
             project_directory: PathBuf::from("/home/someone/hello"),
             project: Uuid::new_v4(),
             stream_asset: Uuid::new_v4(),
@@ -171,11 +171,11 @@ mod tests {
     #[test]
     fn a_moved_project_keeps_the_hash_and_another_stream_asset_does_not() {
         let at_home = location();
-        let moved = StreamLocation {
+        let moved = ProjectLocation {
             project_directory: PathBuf::from("/srv/elsewhere"),
             ..at_home.clone()
         };
-        let another_stream = StreamLocation {
+        let another_stream = ProjectLocation {
             stream_asset: Uuid::new_v4(),
             ..at_home.clone()
         };

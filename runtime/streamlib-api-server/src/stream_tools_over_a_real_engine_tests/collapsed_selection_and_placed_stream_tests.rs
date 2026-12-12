@@ -47,10 +47,10 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
             .the_answer_of_the_tool(
                 "transact",
                 json!({ "operations": [
-                    { "operation": "add_node", "stream": stream_asset, "as": "sink",
+                    { "operation": "add_node", "comp": stream_asset, "as": "sink",
                       "name": "pass-sink",
                       "type": StreamToolsTestSink::node_class_import_path().as_str() },
-                    { "operation": "connect", "stream": stream_asset,
+                    { "operation": "connect", "comp": stream_asset,
                       "source": { "node": SOURCE_NODE_UUID, "port": "video" },
                       "target": { "node": "sink", "port": "video" } },
                 ], "author": an_agent_named("alice") }),
@@ -70,7 +70,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         let collapsed = self
             .the_answer_of_the_tool(
                 "collapse_selection_into_subgraph",
-                json!({ "stream": project.stream_asset_of("main"), "nodes": [node],
+                json!({ "comp": project.stream_asset_of("main"), "nodes": [node],
                         "name": "sub", "author": an_agent_named("alice") }),
             )
             .await
@@ -90,7 +90,7 @@ fn the_stream_asset_placed_by(document: &Value, placing_node: &str) -> String {
         .into_iter()
         .flatten()
         .find(|node| node["id"] == placing_node)
-        .and_then(|node| node["input_values"]["stream"]["asset"].as_str())
+        .and_then(|node| node["input_values"]["comp"]["asset"].as_str())
         .unwrap_or_else(|| panic!("node {placing_node} places no stream: {document}"))
         .to_owned()
 }
@@ -176,7 +176,7 @@ async fn a_collapsed_selection_is_saved_as_a_stream_running_where_it_is_placed_a
     let refused = engine
         .the_answer_of_the_tool(
             "collapse_selection_into_subgraph",
-            json!({ "stream": stream_asset, "nodes": [SOURCE_NODE_UUID], "name": "main",
+            json!({ "comp": stream_asset, "nodes": [SOURCE_NODE_UUID], "name": "main",
                     "author": an_agent_named("alice") }),
         )
         .await
@@ -186,7 +186,7 @@ async fn a_collapsed_selection_is_saved_as_a_stream_running_where_it_is_placed_a
     engine
         .the_answer_of_the_tool(
             "unlock_subgraph",
-            json!({ "stream": stream_asset, "fragment": subgraph,
+            json!({ "comp": stream_asset, "fragment": subgraph,
                     "author": an_agent_named("alice") }),
         )
         .await
@@ -273,10 +273,10 @@ async fn the_undo_of_a_collapse_is_refused_while_another_stream_places_its_subgr
         .the_answer_of_the_tool(
             "transact",
             json!({ "operations": [
-                { "operation": "add_node", "stream": project.stream_asset_of("other"),
+                { "operation": "add_node", "comp": project.stream_asset_of("other"),
                   "type": STREAM_FRAGMENT_NODE_TYPE, "name": "sub", "as": "sub" },
-                { "operation": "set_node_input_value", "stream": project.stream_asset_of("other"),
-                  "node": "sub", "input": "stream", "value": { "asset": sub_asset } },
+                { "operation": "set_node_input_value", "comp": project.stream_asset_of("other"),
+                  "node": "sub", "input": "comp", "value": { "asset": sub_asset } },
             ], "author": an_agent_named("bob") }),
         )
         .await
@@ -325,11 +325,11 @@ async fn an_edit_inside_a_stream_placed_twice_reaches_both_placements_and_undoes
         .the_answer_of_the_tool(
             "transact",
             json!({ "operations": [
-                { "operation": "add_node", "stream": stream_asset, "as": "again",
+                { "operation": "add_node", "comp": stream_asset, "as": "again",
                   "type": STREAM_FRAGMENT_NODE_TYPE, "name": "sub-again" },
-                { "operation": "set_node_input_value", "stream": stream_asset,
-                  "node": "again", "input": "stream", "value": { "asset": sub_asset } },
-                { "operation": "connect", "stream": stream_asset,
+                { "operation": "set_node_input_value", "comp": stream_asset,
+                  "node": "again", "input": "comp", "value": { "asset": sub_asset } },
+                { "operation": "connect", "comp": stream_asset,
                   "source": { "node": SOURCE_NODE_UUID, "port": "video" },
                   "target": { "node": "again", "port": "pass-sink-video" } },
             ], "author": an_agent_named("alice") }),
@@ -343,9 +343,9 @@ async fn an_edit_inside_a_stream_placed_twice_reaches_both_placements_and_undoes
         .the_answer_of_the_tool(
             "transact",
             json!({ "operations": [
-                { "operation": "add_node", "stream": stream_asset, "level": [subgraph],
+                { "operation": "add_node", "comp": stream_asset, "level": [subgraph],
                   "as": "second", "type": sink_type },
-                { "operation": "connect", "stream": stream_asset, "level": [subgraph],
+                { "operation": "connect", "comp": stream_asset, "level": [subgraph],
                   "source": { "node": graph_input_drawn, "port": "value" },
                   "target": { "node": "second", "port": "video" } },
             ], "author": an_agent_named("alice") }),
@@ -363,7 +363,7 @@ async fn an_edit_inside_a_stream_placed_twice_reaches_both_placements_and_undoes
     engine
         .the_answer_of_the_tool(
             "rename_node",
-            json!({ "stream": stream_asset, "level": [subgraph], "node": second_drawn,
+            json!({ "comp": stream_asset, "level": [subgraph], "node": second_drawn,
                     "name": "second-sink", "author": an_agent_named("alice") }),
         )
         .await
@@ -405,7 +405,7 @@ async fn an_edit_inside_a_stream_placed_twice_reaches_both_placements_and_undoes
     engine
         .the_answer_of_the_tool(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "level": [subgraph], "node": graph_input_drawn,
+            json!({ "comp": stream_asset, "level": [subgraph], "node": graph_input_drawn,
                     "input": "port", "value": "video_in", "author": an_agent_named("alice") }),
         )
         .await
@@ -464,9 +464,9 @@ async fn a_collapse_and_a_rename_of_its_subgraph_in_one_transaction_reach_the_ru
         .the_answer_of_the_tool(
             "transact",
             json!({ "operations": [
-                { "operation": "collapse_selection_into_subgraph", "stream": stream_asset,
+                { "operation": "collapse_selection_into_subgraph", "comp": stream_asset,
                   "nodes": [sink], "name": "sub", "as": "subgraph" },
-                { "operation": "rename_node", "stream": stream_asset, "node": "subgraph",
+                { "operation": "rename_node", "comp": stream_asset, "node": "subgraph",
                   "name": "look" },
             ], "author": an_agent_named("alice") }),
         )
@@ -515,7 +515,7 @@ async fn an_add_inside_a_placed_stream_of_a_type_nothing_resolves_is_refused() {
     let refused = engine
         .the_answer_of_the_tool(
             "add_node",
-            json!({ "stream": project.stream_asset_of("main"), "level": [subgraph],
+            json!({ "comp": project.stream_asset_of("main"), "level": [subgraph],
                     "type": unresolved_type, "name": "missing",
                     "author": an_agent_named("alice") }),
         )
@@ -530,7 +530,7 @@ async fn an_add_inside_a_placed_stream_of_a_type_nothing_resolves_is_refused() {
     engine
         .the_answer_of_the_tool(
             "add_node",
-            json!({ "stream": project.stream_asset_of("main"), "level": [subgraph],
+            json!({ "comp": project.stream_asset_of("main"), "level": [subgraph],
                     "type": GRAPH_OUTPUT_NODE_TYPE, "name": "out",
                     "author": an_agent_named("alice") }),
         )
@@ -560,11 +560,11 @@ async fn a_port_renamed_inside_a_placed_stream_is_carried_in_a_stream_the_same_t
         .the_answer_of_the_tool(
             "transact",
             json!({ "operations": [
-                { "operation": "add_node", "stream": stream_asset, "as": "again",
+                { "operation": "add_node", "comp": stream_asset, "as": "again",
                   "type": STREAM_FRAGMENT_NODE_TYPE, "name": "sub-again" },
-                { "operation": "set_node_input_value", "stream": stream_asset,
-                  "node": "again", "input": "stream", "value": { "asset": sub_asset } },
-                { "operation": "connect", "stream": stream_asset,
+                { "operation": "set_node_input_value", "comp": stream_asset,
+                  "node": "again", "input": "comp", "value": { "asset": sub_asset } },
+                { "operation": "connect", "comp": stream_asset,
                   "source": { "node": SOURCE_NODE_UUID, "port": "video" },
                   "target": { "node": "again", "port": "pass-sink-video" } },
             ], "author": an_agent_named("alice") }),
@@ -581,9 +581,9 @@ async fn a_port_renamed_inside_a_placed_stream_is_carried_in_a_stream_the_same_t
         .the_answer_of_the_tool(
             "transact",
             json!({ "operations": [
-                { "operation": "collapse_selection_into_subgraph", "stream": stream_asset,
+                { "operation": "collapse_selection_into_subgraph", "comp": stream_asset,
                   "nodes": [subgraph], "name": "wrapper" },
-                { "operation": "set_node_input_value", "stream": stream_asset,
+                { "operation": "set_node_input_value", "comp": stream_asset,
                   "level": [sub_again],
                   "node": the_uuid_a_held_node_takes_under(
                       &sub_again, graph_input["id"].as_str().unwrap()),
@@ -622,13 +622,13 @@ async fn a_port_renamed_inside_a_placed_stream_is_carried_in_a_stream_the_same_t
 async fn an_unlocked_placement_of_an_imports_stream_keeps_each_stream_it_places_in_the_import() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let arm = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [{ "id": Uuid::new_v4(), "name": "grain", "type": STREAM_FRAGMENT_NODE_TYPE }],
         "links": [],
     }));
     let grain_asset = arm.stream_asset_of("grain");
     let mut arm_main = arm.the_graph_document_of("main");
-    arm_main["nodes"][0]["input_values"] = json!({ "stream": { "asset": grain_asset } });
+    arm_main["nodes"][0]["input_values"] = json!({ "comp": { "asset": grain_asset } });
     arm.write_the_graph_document_text("main", &arm_main.to_string());
     let mut grain = the_graph_of_a_stream_named("grain");
     grain["nodes"][0]["id"] = json!(Uuid::new_v4());
@@ -646,9 +646,9 @@ async fn an_unlocked_placement_of_an_imports_stream_keeps_each_stream_it_places_
         .expect("the arm is imported");
     let used = engine
         .the_answer_of_the_tool(
-            "use_dependency_stream",
-            json!({ "stream": stream_asset, "project": arm.project,
-                    "dependency_stream": arm.stream_asset_of("main").to_string(), "name": "arm",
+            "use_dependency_comp",
+            json!({ "comp": stream_asset, "project": arm.project,
+                    "dependency_comp": arm.stream_asset_of("main").to_string(), "name": "arm",
                     "author": an_agent_named("alice") }),
         )
         .await
@@ -658,7 +658,7 @@ async fn an_unlocked_placement_of_an_imports_stream_keeps_each_stream_it_places_
     engine
         .the_answer_of_the_tool(
             "unlock_subgraph",
-            json!({ "stream": stream_asset, "fragment": fragment,
+            json!({ "comp": stream_asset, "fragment": fragment,
                     "author": an_agent_named("alice") }),
         )
         .await
@@ -668,7 +668,7 @@ async fn an_unlocked_placement_of_an_imports_stream_keeps_each_stream_it_places_
     assert_eq!(sorted_node_names_in(&unlocked), ["grain", "source"]);
     assert_eq!(
         the_node_named(&unlocked, "grain")["input_values"],
-        json!({ "stream": { "asset": grain_asset, "from": arm.project } })
+        json!({ "comp": { "asset": grain_asset, "from": arm.project } })
     );
     assert_eq!(
         the_node_names_a_fragment_places(&the_node_named(
@@ -691,7 +691,7 @@ async fn a_collapse_naming_a_node_the_stream_does_not_hold_is_refused_naming_tha
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "collapse_selection_into_subgraph",
-            json!({ "stream": project.stream_asset_of("main"),
+            json!({ "comp": project.stream_asset_of("main"),
                     "nodes": [SOURCE_NODE_UUID, "absent"], "name": "sub",
                     "author": an_agent_named("alice") }),
         )

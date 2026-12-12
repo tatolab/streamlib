@@ -64,13 +64,12 @@ pub(in crate::control_operations) const LIST_STREAMS: ControlOperationExample =
         params: || json!({}),
         answer: Some(|| {
             json!({
-                "streams": [{
-                    "stream": STREAM,
+                "projects": [{
+                    "project_id": STREAM,
                     "display_name": "Main",
                     "location": {
                         "project_directory": PROJECT_DIRECTORY,
                         "project": PROJECT,
-                        "stream_asset": STREAM_ASSET,
                     },
                     "state": "running",
                     "node_count": 2,
@@ -81,24 +80,24 @@ pub(in crate::control_operations) const LIST_STREAMS: ControlOperationExample =
         refusal: Some(|| {
             json!({
                 "refusal_code": "params_do_not_match_schema",
-                "action": "list_streams",
-                "refused_params_pointer": "/stream",
+                "action": "list_open_projects",
+                "refused_params_pointer": "/comp",
                 "suggested_call": {
                     "operation": "describe_operations",
-                    "params": { "operations": ["list_streams"] },
+                    "params": { "operations": ["list_open_projects"] },
                 },
-                "runtime_words": "list_streams failed: the params do not match its params schema at `/stream`: unknown field `stream`, it takes no params",
+                "runtime_words": "list_open_projects failed: the params do not match its params schema at `/comp`: unknown field `comp`, it takes no params",
             })
         }),
     };
 
 pub(in crate::control_operations) const GRAPH: ControlOperationExample = ControlOperationExample {
-    params: || json!({ "stream": STREAM }),
+    params: || json!({ "comp": STREAM }),
     answer: Some(|| {
         json!({
             "asset": STREAM_ASSET,
             "display_name": "Main",
-            "stream": STREAM,
+            "project_id": STREAM,
             "machine": "ada-workstation",
             "nodes": [
                 {
@@ -157,9 +156,9 @@ pub(in crate::control_operations) const GRAPH: ControlOperationExample = Control
     }),
     refusal: Some(|| {
         json!({
-            "refusal_code": "stream_not_found",
+            "refusal_code": "comp_not_found",
             "action": "graph",
-            "suggested_call": { "operation": "list_streams", "params": {} },
+            "suggested_call": { "operation": "list_open_projects", "params": {} },
             "runtime_words": format!("graph failed: the runtime holds no stream named `night-show-preview`; it holds `{STREAM}`"),
         })
     }),
@@ -169,7 +168,7 @@ pub(in crate::control_operations) const LOGS: ControlOperationExample = ControlO
     params: || {
         json!({
             "project_directory": PROJECT_DIRECTORY,
-            "stream": STREAM,
+            "project_id": STREAM,
             "action": STREAM_ACTION,
             "count": 50,
         })

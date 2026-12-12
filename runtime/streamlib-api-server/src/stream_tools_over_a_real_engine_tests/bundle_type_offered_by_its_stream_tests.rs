@@ -83,7 +83,7 @@ async fn a_stream_holding_a_make_and_a_break_bundle(
     engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
 ) -> (String, ProjectWithGraphDocuments, String, String) {
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main", "nodes": [], "links": [],
+        "comp": "main", "nodes": [], "links": [],
     }));
     let (stream_id, make, break_) = a_make_and_a_break_bundle_placed_in(engine, &project).await;
     (stream_id, project, make, break_)
@@ -103,9 +103,9 @@ async fn a_make_and_a_break_bundle_placed_in(
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "add_node", "stream": project.stream_asset_of("main"),
+                    { "operation": "add_node", "comp": project.stream_asset_of("main"),
                       "type": MakeBundle::node_class_import_path().as_str(), "name": "make" },
-                    { "operation": "add_node", "stream": project.stream_asset_of("main"),
+                    { "operation": "add_node", "comp": project.stream_asset_of("main"),
                       "type": BreakBundle::node_class_import_path().as_str(), "name": "break" },
                 ],
             }),
@@ -128,7 +128,7 @@ async fn the_bundle_type_served_on(
     node_name: &str,
 ) -> Value {
     let graph = engine
-        .the_answer_or_the_refusal_of("graph", json!({ "stream": stream_id }))
+        .the_answer_or_the_refusal_of("graph", json!({ "comp": stream_id }))
         .await
         .unwrap_or_else(|refusal| panic!("graph answers: {refusal:?}"));
     let node = the_node_named(&graph, node_name);
@@ -187,7 +187,7 @@ async fn a_placed_make_or_break_bundle_offers_exactly_the_bundles_its_stream_dec
 async fn a_bundle_only_a_class_a_view_shadows_declares_is_not_offered() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main", "nodes": [], "links": [],
+        "comp": "main", "nodes": [], "links": [],
     }));
     let a_gauge = a_bundle_named("Gauge", &["needle"]);
     let folder = project.path().join("views/synth");
@@ -255,7 +255,7 @@ async fn a_bundle_its_stream_does_not_declare_is_refused_and_one_it_declares_is_
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": make, "input": "bundle_type",
+            json!({ "comp": stream_asset, "node": make, "input": "bundle_type",
                     "value": a_bundle_named("Elsewhere", &["level"]),
                     "author": an_agent_named("alice") }),
         )
@@ -278,7 +278,7 @@ async fn a_bundle_its_stream_does_not_declare_is_refused_and_one_it_declares_is_
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": stream_asset, "node": make, "input": "bundle_type",
+            json!({ "comp": stream_asset, "node": make, "input": "bundle_type",
                     "value": a_tone(), "author": an_agent_named("alice") }),
         )
         .await
@@ -312,7 +312,7 @@ async fn a_bundle_saved_unnamed_is_put_back_by_an_undo_of_a_set_over_it() {
         members
     });
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": MAKE_NODE_UUID, "name": "make",
               "type": MakeBundle::node_class_import_path().as_str(),
@@ -329,7 +329,7 @@ async fn a_bundle_saved_unnamed_is_put_back_by_an_undo_of_a_set_over_it() {
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": project.stream_asset_of("main"), "node": MAKE_NODE_UUID,
+            json!({ "comp": project.stream_asset_of("main"), "node": MAKE_NODE_UUID,
                     "input": "bundle_type", "value": a_tone(),
                     "author": an_agent_named("alice") }),
         )
@@ -392,7 +392,7 @@ fn a_described_class_of_the_projects_own_code(
 async fn a_make_bundle_placed_alone_offers_the_bundles_its_projects_own_code_declares() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main", "nodes": [], "links": [],
+        "comp": "main", "nodes": [], "links": [],
     }));
     let described = json!({
         "described_node_types": [
@@ -427,7 +427,7 @@ async fn a_make_bundle_placed_alone_offers_the_bundles_its_projects_own_code_dec
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "add_node", "stream": project.stream_asset_of("main"),
+                    { "operation": "add_node", "comp": project.stream_asset_of("main"),
                       "type": MakeBundle::node_class_import_path().as_str(), "name": "make" },
                 ],
             }),

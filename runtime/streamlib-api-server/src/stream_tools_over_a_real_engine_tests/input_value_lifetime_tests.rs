@@ -31,7 +31,7 @@ const DIMMER_NODE_UUID: &str = "7c7c7c7c-7c7c-4c7c-8c7c-7c7c7c7c7c7c";
 fn a_project_whose_main_stream_holds_a_dimmer() -> ProjectWithGraphDocuments {
     register_the_input_lifetime_test_node_once();
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": DIMMER_NODE_UUID, "name": "dimmer",
               "type": InputLifetimeTestNode::node_class_import_path().as_str(),
@@ -51,7 +51,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     ) -> std::result::Result<Value, Box<ControlOperationRefusalOnTheWire>> {
         self.the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "stream": project.stream_asset_of("main"), "node": DIMMER_NODE_UUID,
+            json!({ "comp": project.stream_asset_of("main"), "node": DIMMER_NODE_UUID,
                     "input": input, "value": value, "mode": "live" }),
         )
         .await
@@ -165,7 +165,7 @@ async fn the_dimmer_reads_no_live_gain_after_its_removal_is_undone_and_the_proje
         engine
             .the_answer_or_the_refusal_of(
                 "remove_node",
-                json!({ "stream": project.stream_asset_of("main"), "node": DIMMER_NODE_UUID,
+                json!({ "comp": project.stream_asset_of("main"), "node": DIMMER_NODE_UUID,
                         "author": an_agent_named("alice") }),
             )
             .await
@@ -211,7 +211,7 @@ async fn a_kept_value_that_no_longer_fits_its_input_is_forgotten_as_the_stream_l
     super::input_value_set_tests::register_the_input_value_test_node_once();
     let mixer = super::input_value_set_tests::MIXER_NODE_UUID;
     let project = ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": DIMMER_NODE_UUID, "name": "dimmer",
               "type": InputLifetimeTestNode::node_class_import_path().as_str(),

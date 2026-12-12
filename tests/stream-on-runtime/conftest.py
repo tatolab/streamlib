@@ -272,7 +272,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
     standard error — its open, or a load when the project is already open, then a load per
     settled save — and follows the project's log on standard output; a Ctrl-C to it ends the
     following and leaves the streams loaded. The open is the load a test follows: what it did is
-    its action's, read with `describe_stream_action`, and its streams' listing."""
+    its action's, read with `describe_project_action`, and its streams' listing."""
 
     def __init__(
         self,
@@ -344,7 +344,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
     def action_once_ended(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS, occurrence: int = 1
     ) -> "dict[str, Any]":
-        """`describe_stream_action` of the `occurrence`-th load this verb queued, once it ended
+        """`describe_project_action` of the `occurrence`-th load this verb queued, once it ended
         `done` or `failed`."""
         action = self.queued_action(timeout=timeout, occurrence=occurrence)
         if action not in self._ended_actions:
@@ -369,7 +369,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
         )
         [loaded_stream] = ended_action["streams"]
         stream_id = loaded_stream["stream"]
-        listed_streams = self._local_api().list_streams()
+        listed_streams = self._local_api().list_open_projects()
         listed_stream = next(
             (listed for listed in listed_streams if listed["stream"] == stream_id), None
         )
@@ -392,7 +392,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
     def actions_once_ended(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS, occurrence: int = 1
     ) -> "list[dict[str, Any]]":
-        """`describe_stream_action` of the `occurrence`-th load — or, for `open`, of its
+        """`describe_project_action` of the `occurrence`-th load — or, for `open`, of its
         open — once each ended."""
         if self.verb == "dev":
             return [self.action_once_ended(timeout=timeout, occurrence=occurrence)]
@@ -417,7 +417,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
         if not failed_stream_ids:
             return None
         listed_failed_because = {
-            listed["stream"]: listed["failed_because"] for listed in self._local_api().list_streams()
+            listed["stream"]: listed["failed_because"] for listed in self._local_api().list_open_projects()
         }
         return failed_stream_ids[0], listed_failed_because.get(failed_stream_ids[0]) or ""
 

@@ -28,7 +28,7 @@ fn a_project_whose_main_stream_holds_a_float_input(linked: bool) -> ProjectWithG
         json!([])
     };
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [
             { "id": WARMTH_BASE_NODE_UUID, "name": "warmth_base",
               "type": "tatolab.stream:GraphInput",
@@ -43,7 +43,7 @@ fn a_project_whose_main_stream_holds_a_float_input(linked: bool) -> ProjectWithG
 
 /// The `set_node_input_value` operation setting `input` of `warmth_base` in `stream` to `value`.
 pub(super) fn set_on_warmth_base(stream: Uuid, input: &str, value: Value) -> Value {
-    json!({ "operation": "set_node_input_value", "stream": stream,
+    json!({ "operation": "set_node_input_value", "comp": stream,
             "node": WARMTH_BASE_NODE_UUID, "input": input, "value": value })
 }
 
@@ -178,7 +178,7 @@ pub(super) fn a_project_whose_main_stream_holds_an_input_saving(
         config.extend(annotations.clone());
     }
     ProjectWithGraphDocuments::holding(json!({
-        "stream": "main",
+        "comp": "main",
         "nodes": [{ "id": WARMTH_BASE_NODE_UUID, "name": "warmth_base",
                     "type": "tatolab.stream:GraphInput", "input_values": config }],
         "links": [],
@@ -247,7 +247,7 @@ async fn a_float_input_choosing_an_integer_casts_its_saved_value_and_one_undo_pu
     .expect("the retype casts the saved value");
     assert_eq!(
         retyped["saved_values_retyped"],
-        json!([{ "stream": stream_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
+        json!([{ "project_id": stream_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
                  "value": 0, "cast_by": "tatolab.stream:FloatToInteger" }]),
         "{retyped}"
     );
@@ -551,7 +551,7 @@ async fn a_retype_only_a_function_node_conversion_reaches_saves_what_its_body_gi
     .expect("the retype casts the saved value");
     assert_eq!(
         retyped["saved_values_retyped"],
-        json!([{ "stream": stream_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
+        json!([{ "project_id": stream_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
                  "value": "10%", "cast_by": "nodes.format:LevelAsPercent" }]),
         "{retyped}"
     );

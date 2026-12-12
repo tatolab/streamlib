@@ -9,7 +9,7 @@ use crate::core::descriptors::{PinDeclaration, PinType};
 #[test]
 fn a_graph_document_parses_with_its_live_keys_ignored() {
     let graph_document = serde_json::json!({
-        "stream": "main",
+        "project_id": "main",
         "nodes": [
             {"id": "abc", "name": "camera", "type": A_CAMERA_CLASS, "input_values": {"fps": 30},
              "config_checksum": 7, "ports": {"inputs": [], "outputs": []}, "components": {}},
@@ -26,7 +26,7 @@ fn a_graph_document_parses_with_its_live_keys_ignored() {
 
     let graph = GraphSnapshot::from_graph_document(graph_document).unwrap();
 
-    assert_eq!(graph.stream.as_deref(), Some("main"));
+    assert_eq!(graph.project_id.as_deref(), Some("main"));
     assert_eq!(graph.nodes[0].name, "camera");
     assert_eq!(graph.nodes[0].node_type.as_str(), A_CAMERA_CLASS);
     assert_eq!(
@@ -48,8 +48,8 @@ fn a_graph_serializes_exactly_the_spec_keys() {
     let graph = GraphSnapshot {
         asset: None,
         display_name: None,
-        stream: None,
-        clock: StreamClockSpec::Real,
+        project_id: None,
+        clock: ProjectClockSpec::Real,
         project_root: false,
         comps_that_do_not_read: Vec::new(),
         nodes: vec![GraphSnapshotNode {
@@ -389,7 +389,7 @@ fn a_key_this_runtime_does_not_read_is_refused_naming_it_and_where_it_sits() {
             serde_json::json!({"nodes": [], "linkz": []}),
             [
                 "the graph carries the key `linkz`",
-                "`asset`, `display_name`, `stream`, `clock`, `project_root`, `comps_that_do_not_read`, `nodes`, `links`, `groups` and `studio`",
+                "`asset`, `display_name`, `project_id`, `clock`, `project_root`, `comps_that_do_not_read`, `nodes`, `links`, `groups` and `studio`",
             ],
         ),
         (
@@ -447,7 +447,7 @@ fn a_key_this_runtime_does_not_read_is_refused_from_a_json_string_too() {
 #[test]
 fn every_key_graph_renders_is_one_a_load_reads_or_skips() {
     let render_schema =
-        crate::core::json_schema::the_control_contract_schema_named("StreamGraphOnTheWire");
+        crate::core::json_schema::the_control_contract_schema_named("GraphOnTheWire");
     let node_schema =
         crate::core::json_schema::the_control_contract_schema_named("GraphNodeOnTheWire");
     let link_schema =
