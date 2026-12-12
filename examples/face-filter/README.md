@@ -5,7 +5,7 @@ head and the lenses tint rose when you smile. The parts of the glasses your
 head would hide, such as the far arm when you turn, stay hidden. Nothing leaves
 the GPU.
 
-## The stream
+## The comp
 
 `comps/main.comp.json` wires eight nodes:
 
@@ -56,7 +56,7 @@ On its first load the runtime makes the project's `.venv`. It installs
 Tatolab's package index, the modules of the runtime's own release. The core
 nodes come from the `core-nodes` import. `tatolab dev` follows the project's
 log and loads the project again whenever you save an edit. Ctrl-C ends it and
-leaves the stream running, and `tatolab close` stops the stream.
+leaves the project running, and `tatolab close` stops the project.
 
 It needs a camera and a GPU, on Linux or macOS. Face landmarks downloads its
 model the first time it runs.
@@ -78,8 +78,8 @@ model the first time it runs.
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -90,7 +90,7 @@ The nodes are `camera`, `face_landmarks`, `smile`, `lens_tint`, `scene`,
 
 Each knob is an input of its node, stored in `comps/main.comp.json`. Change it in Tato
 Studio's inspector, which records the edit in the project's history and applies it to the
-running stream.
+running project.
 
 | Knob | Node | Effect |
 | --- | --- | --- |

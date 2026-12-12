@@ -34,7 +34,7 @@ so the engine resamples each voice to 48 kHz, averages the stereo one down to
 mono, and frames all three into exactly-512-sample blocks **before** a frame
 runs. What the mixer reads with `self.root_voice_from_upstream.read()` is
 three windows of identical shape, and mixing them is one `+`. There is no
-resampler, no ring buffer and no format negotiation in this stream, because none
+resampler, no ring buffer and no format negotiation in this project, because none
 of that is a node's job.
 
 Further things it teaches:
@@ -90,7 +90,7 @@ itself is not on pip.
 
 `tatolab dev` follows the project's log and loads the project again on every
 saved edit; `tatolab open` queues the open and returns, and `tatolab reload` re-reads a project that already runs. Ctrl-C ends `tatolab dev`
-and leaves the stream running; `tatolab close` stops it.
+and leaves the project running; `tatolab close` stops it.
 
 **No audio hardware?** It still runs. Where no audio backend exists,
 `SpeakerSink` discards what it receives — so the graph, the contract and the
@@ -101,8 +101,8 @@ mixing are all exercised in a headless container, silently.
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -132,7 +132,7 @@ lockstep.
 
 Each knob is an input of its node, stored in `comps/main.comp.json`. Change it in Tato
 Studio's inspector, which records the edit in the project's history and applies it to the
-running stream. A pitch, a peak or the mixer's gain is read as the stream plays, and so are a
+running project. A pitch, a peak or the mixer's gain is read as the project plays, and so are a
 voice's rate, channel count and block size: a new rate starts the voice on a new run.
 
 | Knob | Node | Effect |

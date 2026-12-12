@@ -29,19 +29,19 @@ pub struct SubscribeProjectChangesResult {
     pub projects: Vec<Uuid>,
 }
 
-/// What `subscribe_graph_changes` answers: the streams the connection is now sent graph
+/// What `subscribe_graph_changes` answers: the open projects the connection is now sent graph
 /// changes of.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SubscribeGraphChangesResult {
-    /// Every stream the connection is subscribed to, by stream id, this call's among them.
+    /// Every open project the connection is subscribed to, by project id, this call's among them.
     pub projects: Vec<String>,
 }
 
-/// What `subscribe_input_value_changes` answers: the streams the connection is now sent input
+/// What `subscribe_input_value_changes` answers: the open projects the connection is now sent input
 /// value changes of.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SubscribeInputValueChangesResult {
-    /// Every stream the connection is subscribed to the input value changes of, by stream id,
+    /// Every open project the connection is subscribed to the input value changes of, by project id,
     /// this call's among them.
     pub projects: Vec<String>,
 }

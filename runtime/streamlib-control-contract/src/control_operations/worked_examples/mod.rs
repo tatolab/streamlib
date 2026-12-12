@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The worked example of each operation the discovery tools list, set in one project: a stream
+//! The worked example of each operation the discovery tools list, set in one project: a comp
 //! of a test pattern source, a clamp and an alpha-over compositor, a `Tremolo` function node an
 //! agent writes, and a `knob` control for Float inputs.
 

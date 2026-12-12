@@ -1,6 +1,6 @@
 # tatolab-speaker
 
-The speaker node for Tatolab streams.
+The speaker node for Tatolab projects.
 
 ```python
 from tatolab.speaker import SpeakerSink

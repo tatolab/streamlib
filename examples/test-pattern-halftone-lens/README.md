@@ -1,12 +1,12 @@
 # test-pattern-halftone-lens
 
 The test pattern → a Slang compute kernel → a CPU meter, seen in Tato Studio's viewer. Pixels
-stay on the GPU and logic runs on the CPU: the two halves every stream that does real work has.
+stay on the GPU and logic runs on the CPU: the two halves every project that does real work has.
 It needs no camera and no display.
 
-## The stream
+## The comp
 
-`comps/main.comp.json` is the stream: three nodes and the two links between them.
+`comps/main.comp.json` is the comp: three nodes and the two links between them.
 
 - `TestPatternSource` comes from the **`tatolab-testpattern` module**, a dependency in
   `pyproject.toml`.
@@ -40,7 +40,7 @@ open `halftonelenseffect`'s `video_to_downstream` in Tato Studio's viewer, and w
 ## Editing it
 
 The shader is `HALFTONE_LENS_SLANG` in `nodes/halftone_lens_effect.py`. Save it while
-`tatolab dev` runs and the stream loads again with the new text compiled. `HalftoneLensDials`
+`tatolab dev` runs and the project loads again with the new text compiled. `HalftoneLensDials`
 and `HALFTONE_LENS_DIALS = struct.Struct("<fff")` are a layout contract: the push-constant
 block's two floats and one float, in that order, so change the two together.
 

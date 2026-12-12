@@ -12,7 +12,7 @@ of all at the periphery, which on a drone is where the obstacle you have not
 hit yet lives. So the frame is rectified on the GPU first, and the model never
 sees the lens at all.
 
-That is the motivation, and this stream demonstrates the *pipeline* rather than
+That is the motivation, and this project demonstrates the *pipeline* rather than
 measuring the benefit — on any single scene the detection count moves in both
 directions, and a claim about detection quality needs a dataset and a metric,
 not a webcam. What it does show is that the correction is real: against a static
@@ -26,8 +26,8 @@ real thing.
 
 ## The model this example teaches
 
-**A Tatolab stream is a graph asset in a project.** `comps/main.comp.json`
-holds the stream's nodes, their fields and the links between them; `tatolab dev`
+**A Tatolab comp is a graph asset in a project.** `comps/main.comp.json`
+holds the comp's nodes, their fields and the links between them; `tatolab dev`
 loads it into this machine's runtime, `tatolabd`. `CameraSource` comes from the
 `tatolab-camera` module. `SyntheticFisheyeLens` and
 `UndistortingObjectDetector` are this project's own nodes, in `nodes/`, and each
@@ -99,7 +99,7 @@ Python node with its own interpreter, like this one — and a dispatch binds it
 exactly as it binds a texture from this node's own ring. Nothing is copied and
 nothing crosses the host to make that work.
 
-That is the interesting half of the contrast with the stream's first hop.
+That is the interesting half of the contrast with the pipeline's first hop.
 There, `SyntheticFisheyeLens` reads `CameraSource` and *cannot* bind what it
 gets: a camera publishes a **buffer-backed** frame, and a pixel buffer cannot
 bind as a sampled texture, so each frame is landed in a texture the lens owns
@@ -130,7 +130,7 @@ published frames nobody claimed stay resolvable behind the newest one.
 | the lens's output | 3 | two consumers can read every frame from it — the rectifier and a viewer |
 | the rectifier's output | 2 | the standard depth — one consumer, a viewer |
 
-The runtime opens no windows: any port of the running stream is seen in Tato
+The runtime opens no windows: any port of the running project is seen in Tato
 Studio's viewer.
 
 ### One lens model, two shaders
@@ -162,7 +162,7 @@ mean anything over.
 The warp is a pull. Each output pixel goes looking for the input pixel that
 lands on it, and under a barrel that reach is inward — which is what pushes
 the picture outward. The consequence is that the whole distorted frame is
-sampled out of an inner disc, and at the stream's default `k1 = -0.25` that disc
+sampled out of an inner disc, and at the comp's default `k1 = -0.25` that disc
 has radius `0.75`. Source content outside it was never carried across, so no
 inverse recovers it: there is nothing there to recover.
 `largest_recoverable_normalized_radius` sweeps the polynomial when the detector
@@ -184,7 +184,7 @@ with a stretched mirrored copy of content from elsewhere in the frame. Without
 the rectangle test the engine's sampler clamps to the edge instead, painting a
 smeared band along the top and bottom that reads as motion blur and is not.
 The second one is the one to watch for: it is confined to the periphery, which
-is the part of the frame nobody checks and the part this whole stream is about.
+is the part of the frame nobody checks and the part this whole project is about.
 
 Inside the disc, the rectifier solves `r_d · (1 + k1·r_d² + k2·r_d⁴) = r_u` for
 `r_d` by Newton iteration from `r_u` itself, four steps. That is the true
@@ -205,7 +205,7 @@ is the whole reason the four Newton steps are there.
 
 In a real deployment `k1` and `k2` come out of a checkerboard calibration and
 are a property of the hardware. A synthetic lens is the one case where the
-rectifier can be handed the exact numbers, which is what makes this stream a
+rectifier can be handed the exact numbers, which is what makes this project a
 demonstration of the pipeline rather than of the calibration.
 
 ## Run it
@@ -223,7 +223,7 @@ so the build needs a Rust toolchain. The runtime is not on pip.
 
 `tatolab dev` follows the project's log and loads the project again on every
 saved edit; `tatolab open` queues the open and returns, and `tatolab reload` re-reads a project that already runs. Ctrl-C ends `tatolab dev`
-and leaves the stream running; `tatolab close` stops it.
+and leaves the project running; `tatolab close` stops it.
 
 Then watch two ports in Tato Studio's viewer: `syntheticfisheyelens`'s
 `fisheye_frame_to_downstream` is the barrelled camera frame, and
@@ -240,7 +240,7 @@ detector resolves a relative weights path against the project directory, the
 parent of `nodes/`, because its child interpreter's working directory is not
 necessarily this one.
 
-This stream needs real hardware and says so rather than pretending: the kernels
+This project needs real hardware and says so rather than pretending: the kernels
 run on the engine's own GPU, and the detector runs on whichever accelerator
 `torch.accelerator` reports — CUDA on Linux, MPS on Apple Silicon. A torch
 build that sees no usable accelerator stops the detector as it loads and says
@@ -269,7 +269,7 @@ Any path outside `.venv` in that list is the one being mixed in.
 ## Editing it
 
 Both shaders are strings in their node's module, compiled by the runtime when
-the node sets up, on the machine that runs the stream. There is no `slangc` to
+the node sets up, on the machine that runs the project. There is no `slangc` to
 install, no `.spv` to build and no build step between editing a shader and
 seeing it — saving the file while `tatolab dev` runs is the edit loop. A reload
 costs a couple of seconds here rather than the sub-second restart the lighter
@@ -302,8 +302,8 @@ alone does not:
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -314,7 +314,7 @@ The nodes are `camerasource`, `syntheticfisheyelens` and
 
 Each knob is an input of its node, stored in `comps/main.comp.json`. Change it in Tato
 Studio's inspector, which records the edit in the project's history and applies it to the
-running stream. The lens's coefficients and the confidence threshold are read on every frame; a change to the
+running project. The lens's coefficients and the confidence threshold are read on every frame; a change to the
 detector's coefficients or weights builds again only what reads them, while frames go on with
 what was built.
 
@@ -322,7 +322,7 @@ what was built.
 | --- | --- | --- |
 | `device_id` | `camerasource` | Capture device — a V4L2 path (`/dev/video2`) on Linux, an AVFoundation unique ID on macOS. Absent picks the first device found. |
 | `max_width` / `max_height` | `camerasource` | The camera's resolution cap; the negotiated format is clamped to fit. 1280×720. |
-| `radial_distortion_k1` / `_k2` | `syntheticfisheyelens`, `undistortingobjectdetector` | The lens the stream simulates and the lens the rectifier assumes; negative `k1` is barrel. Keep the two nodes equal. |
+| `radial_distortion_k1` / `_k2` | `syntheticfisheyelens`, `undistortingobjectdetector` | The lens the comp simulates and the lens the rectifier assumes; negative `k1` is barrel. Keep the two nodes equal. |
 | `detection_confidence_threshold` | `undistortingobjectdetector` | How sure the model must be before a box is drawn. |
 | `detection_model_weights` | `undistortingobjectdetector` | Any ultralytics detection checkpoint; `yolov8n.pt` by default, resolved against the project directory. |
 
@@ -335,7 +335,7 @@ source as already preprocessed, so it neither letterboxes nor rescales it. What
 its postprocessing then does with that batch is its own business, and it does
 copy it back to make the `orig_imgs` its result objects carry.
 
-This stream does not use that copy — the boxes are drawn into the engine's own
+This project does not use that copy — the boxes are drawn into the engine's own
 texture, on the GPU — but it pays for it, once a frame. Reaching under
 `predict()` to the raw forward pass and `non_max_suppression` avoids it and
 keeps everything on the device; that is what a real perception stack does, and

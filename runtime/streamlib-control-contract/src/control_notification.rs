@@ -145,18 +145,18 @@ impl ControlNotification for ProjectChanged {
 #[serde(rename_all = "snake_case")]
 pub enum GraphChangeKindOnTheWire {
     /// A node or a link was added, removed or changed; or an input's value changed, told
-    /// at most once each 500 ms for each stream to a connection not subscribed to the stream's
+    /// at most once each 500 ms for each project to a connection not subscribed to the project's
     /// input value changes.
     Edited,
     /// One node's state changed, named by `node` and `node_state`.
     NodeStateChanged,
-    /// The stream started, its start was refused, or it ended.
+    /// The project started, its start was refused, or it ended.
     StartedOrEnded,
     /// A node's dropped or refused bag counts, the raise its `process()` keeps, why it is not
     /// ready, what it holds, or a link's state changed; sent at most once every 500 ms per
-    /// stream, and the client reads the graph again.
+    /// project, and the client reads the graph again.
     DropsRaisesOrLinkStatesChanged,
-    /// The connection missed changes, or the stream was loaded again or unloaded, and the client
+    /// The connection missed changes, or the project was loaded again or unloaded, and the client
     /// reads the graph again.
     Missed,
 }
@@ -164,7 +164,7 @@ pub enum GraphChangeKindOnTheWire {
 /// `graph_changed`'s params.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct GraphChangedNotificationParams {
-    /// The stream, by stream id.
+    /// The open project, by project id.
     pub project_id: String,
     /// What changed; `missed` when the client reads the graph again.
     pub change: GraphChangeKindOnTheWire,
@@ -174,13 +174,13 @@ pub struct GraphChangedNotificationParams {
     pub node_state: Option<NodeStateOnTheWire>,
 }
 
-/// `graph_changed`: one change in the live graph of a stream the connection subscribed to.
+/// `graph_changed`: one change in the live graph of an open project the connection subscribed to.
 pub struct GraphChanged;
 
 impl ControlNotification for GraphChanged {
     type Params = GraphChangedNotificationParams;
     const METHOD_NAME: &'static str = "graph_changed";
-    const ONE_LINE_DOC: &'static str = "A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a start or end of the stream, new drops, raises or link states, or `missed`.";
+    const ONE_LINE_DOC: &'static str = "A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new drops, raises or link states, or `missed`.";
     const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_graph_changes";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
@@ -193,7 +193,7 @@ impl ControlNotification for GraphChanged {
 /// `input_value_changed`'s params.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct InputValueChangedNotificationParams {
-    /// The stream, by stream id.
+    /// The open project, by project id.
     pub project_id: String,
     /// The node, by its graph `id`.
     pub node: String,
@@ -212,14 +212,14 @@ pub struct InputValueChangedNotificationParams {
     pub value_comes_from: Option<InputValueComesFromOnTheWire>,
 }
 
-/// `input_value_changed`: the value an input of a stream the connection subscribed to reads
+/// `input_value_changed`: the value an input of an open project the connection subscribed to reads
 /// changed.
 pub struct InputValueChanged;
 
 impl ControlNotification for InputValueChanged {
     type Params = InputValueChangedNotificationParams;
     const METHOD_NAME: &'static str = "input_value_changed";
-    const ONE_LINE_DOC: &'static str = "The value an input of a stream the connection subscribed to reads changed, set live or saved, with the `value` and `value_comes_from` `graph` renders for it; sent at most once each 33 ms for one input, ending on the last value.";
+    const ONE_LINE_DOC: &'static str = "The value an input of an open project the connection subscribed to reads changed, set live or saved, with the `value` and `value_comes_from` `graph` renders for it; sent at most once each 33 ms for one input, ending on the last value.";
     const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_input_value_changes";
     const SINCE_CONTRACT_VERSION: u32 = 3;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;

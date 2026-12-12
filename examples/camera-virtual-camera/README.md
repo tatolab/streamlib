@@ -1,9 +1,9 @@
 # camera-virtual-camera
 
-One capture device in, **two cameras out**. While this stream runs, Chrome, OBS,
+One capture device in, **two cameras out**. While this project runs, Chrome, OBS,
 Zoom and `v4l2-ctl` all see two extra cameras on the machine — "Tatolab Camera"
 showing the capture device untouched, and "Tatolab Camera Inverted" showing the
-same picture after a Python node has inverted its colors. Stop the stream and
+same picture after a Python node has inverted its colors. Stop the project and
 both are gone.
 
 ## The model this example teaches
@@ -13,10 +13,10 @@ module, takes video
 on an input port and has no output port, because its output is a camera other
 applications open. Each instance is one camera that exists exactly as long as
 its node runs — created at `setup()`, removed at `teardown()` — so from every
-other application's point of view a stream starting is a USB camera being
+other application's point of view a project starting is a USB camera being
 plugged in, and Ctrl-C is it being pulled back out.
 
-**As many as the stream adds.** Two cameras is two sink nodes in
+**As many as the comp adds.** Two cameras is two sink nodes in
 `comps/main.comp.json` and one more link; there is no registry, no device number to reserve, and no limit in
 the module:
 
@@ -43,8 +43,8 @@ names stand in for them here.
 
 The camera's one output port feeds two consumers. That is an ordinary fan-out —
 the passthrough sink and the effect each get every frame — and it is why this
-stream is two cameras rather than the same camera twice. Two names are at work:
-`name=` is the node's name in the stream's graph, the one `graph`, `connect` and
+project is two cameras rather than the same camera twice. Two names are at work:
+`name=` is the node's name in the comp's graph, the one `graph`, `connect` and
 MCP take; the config's `name` is the camera's name in every picker.
 
 **One backend per instance, chosen for you.** A virtual camera has to be a device
@@ -77,7 +77,7 @@ frame, and a slot a consumer still holds is skipped, never rewritten.
 The two sinks' per-frame paths never enter a Python interpreter — they are
 native built-ins, and the RGBA→YUYV conversion on the loopback backend is one GPU
 pass straight into the device's buffers. The effect runs in its own child
-interpreter, which is where the per-frame Python cost in this stream begins and
+interpreter, which is where the per-frame Python cost in this project begins and
 ends: each frame goes out to the host and back, so at 1080p the inverted camera
 writes fewer frames than the passthrough one. A node in its own interpreter
 can never slow another, so the passthrough camera keeps the capture's rate
@@ -112,16 +112,16 @@ float4 effect(float4 source, int2 at) {
 A look that does not compile never gets as far as a frame: its kernel's build
 fails with the compiler's own diagnostic, naming the line of the look, in
 `tatolab logs`, and the effect goes on with the last look that compiled, or
-runs no frame until one does; the rest of the stream keeps going.
+runs no frame until one does; the rest of the project keeps going.
 
 The ports are the inverting effect's, so a look takes its place without
-touching anything else. **Into the running stream, over MCP**, that is one
-remove and one add. Every tool names the stream, `main`; `ShaderEffect` is
+touching anything else. **Into the running project, over MCP**, that is one
+remove and one add. Every edit names the comp, `main`, by the asset UUID `list_comps` answers for it; `ShaderEffect` is
 importable as `nodes.shader_effect:ShaderEffect` from this project, which is
 the `type` `add_node` takes:
 
-1. `remove_node` with `{"stream": "main", "name": "invertingeffect"}`;
-2. `add_node` with `{"stream": "main", "type": "nodes.shader_effect:ShaderEffect",
+1. `remove_node` with `{"comp": "<main's asset>", "name": "invertingeffect"}`;
+2. `add_node` with `{"comp": "<main's asset>", "type": "nodes.shader_effect:ShaderEffect",
    "config": {"effect_slang": "…"}}`, which answers the node's name —
    `shadereffect`;
 3. `connect` `camerasource`'s `video` to `shadereffect`'s
@@ -139,11 +139,11 @@ camera publishes buffer-backed frames, and a kernel samples textures.
 
 ## Run it
 
-This stream runs on Linux and macOS. On macOS each named `VirtualCameraSink` is
+This project runs on Linux and macOS. On macOS each named `VirtualCameraSink` is
 a camera of its own that the Tato Studio app's camera extension adds, so
 applications list both `Tatolab Camera` and `Tatolab Camera Inverted`, as on
 Linux. A sink with no name feeds Tato Studio Camera, the extension's first
-camera. A camera stays listed for 30 seconds after its stream stops.
+camera. A camera stays listed for 30 seconds after its project stops.
 
 With this machine's runtime running (`tatolabd`, which Tato Studio starts):
 
@@ -160,7 +160,7 @@ runtime itself is not on pip.
 
 `tatolab dev` follows the project's log and loads the project again on every
 saved edit; `tatolab open` queues the open and returns, and `tatolab reload` re-reads a project that already runs. Ctrl-C ends `tatolab dev`
-and leaves the stream running; `tatolab close` stops it.
+and leaves the project running; `tatolab close` stops it.
 
 That is enough for a camera. If the application you want to open it in
 enumerates `/dev/video*` — OBS, `ffmpeg`, `v4l2-ctl`, Chrome as it ships today —
@@ -185,8 +185,8 @@ this verb.
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -197,7 +197,7 @@ and `inverted-virtual-camera`.
 
 Each knob is a node's config in `comps/main.comp.json`. Change it in Tato
 Studio's inspector or with the runtime's `set_node_input_value` MCP tool, which
-records the edit in the project's history and applies it to the running stream.
+records the edit in the project's history and applies it to the running project.
 
 | Knob | Node | Effect |
 | --- | --- | --- |

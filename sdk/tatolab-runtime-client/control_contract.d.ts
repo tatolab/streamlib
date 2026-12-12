@@ -318,12 +318,12 @@ export interface SubscribeGraphChangesRequest {
 }
 
 /**
- * What `subscribe_graph_changes` answers: the streams the connection is now sent graph
+ * What `subscribe_graph_changes` answers: the open projects the connection is now sent graph
  * changes of.
  */
 export interface SubscribeGraphChangesResult {
   /**
-   * Every stream the connection is subscribed to, by stream id, this call's among them.
+   * Every open project the connection is subscribed to, by project id, this call's among them.
    */
   projects: Array<string>;
 }
@@ -340,12 +340,12 @@ export interface SubscribeInputValueChangesRequest {
 }
 
 /**
- * What `subscribe_input_value_changes` answers: the streams the connection is now sent input
+ * What `subscribe_input_value_changes` answers: the open projects the connection is now sent input
  * value changes of.
  */
 export interface SubscribeInputValueChangesResult {
   /**
-   * Every stream the connection is subscribed to the input value changes of, by stream id,
+   * Every open project the connection is subscribed to the input value changes of, by project id,
    * this call's among them.
    */
   projects: Array<string>;
@@ -6608,7 +6608,7 @@ export type NodeTypeOfOneProjectSource = {
  */
 export interface GraphChangedNotificationParams {
   /**
-   * The stream, by stream id.
+   * The open project, by project id.
    */
   project_id: string;
   /**
@@ -6635,7 +6635,7 @@ export type GraphChangeKindOnTheWire = "edited" | "node_state_changed" | "starte
  */
 export interface InputValueChangedNotificationParams {
   /**
-   * The stream, by stream id.
+   * The open project, by project id.
    */
   project_id: string;
   /**
@@ -8170,13 +8170,13 @@ export interface ControlNotifications {
    */
   project_changed: ProjectChangedNotificationParams;
   /**
-   * A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a start or end of the stream, new drops, raises or link states, or `missed`.
+   * A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new drops, raises or link states, or `missed`.
    *
    * Since contract version 7, experimental.
    */
   graph_changed: GraphChangedNotificationParams;
   /**
-   * The value an input of a stream the connection subscribed to reads changed, set live or saved, with the `value` and `value_comes_from` `graph` renders for it; sent at most once each 33 ms for one input, ending on the last value.
+   * The value an input of an open project the connection subscribed to reads changed, set live or saved, with the `value` and `value_comes_from` `graph` renders for it; sent at most once each 33 ms for one input, ending on the last value.
    *
    * Since contract version 3, stable.
    */

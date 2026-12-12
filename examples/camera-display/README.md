@@ -1,14 +1,14 @@
 # camera-display
 
 The camera, seen in Tato Studio's viewer. The minimal, canonical Tatolab camera
-stream.
+project.
 
 ## The model this example teaches
 
-**A Tatolab stream is a graph asset in a project.** The project is this folder:
+**A Tatolab comp is a graph asset in a project.** The project is this folder:
 `tatolab-project.json` names it, `pyproject.toml` holds its Python
-dependencies, and `comps/main.comp.json` is its one stream, `main`. The
-graph document is the stream's source of truth — nodes by UUID, their config,
+dependencies, and `comps/main.comp.json` is its one comp, `main`. The
+graph document is the comp's source of truth — nodes by UUID, their config,
 and the links between their ports — and the runtime is its one writer:
 
 ```json
@@ -21,15 +21,15 @@ and the links between their ports — and the runtime is its one writer:
 ```
 
 - `tatolab dev` queues a load of the project: the runtime reads every graph
-  document under `streams/` and loads each as its own stream.
+  document under `comps/` and loads the project with each placed in it.
 - `CameraSource` comes from the **`tatolab-camera` module**, a dependency in
   `pyproject.toml`. It runs in its own child process, and its per-frame path is
   the module's Rust, never Python. Its settings are the fields of
   `CameraSource` in `tatolab.camera`.
-- **The runtime opens no windows.** Any port of a running stream is seen in
-  Tato Studio's viewer; a stream that sends its picture off the machine adds
+- **The runtime opens no windows.** Any port of a running project is seen in
+  Tato Studio's viewer; a project that sends its picture off the machine adds
   gateway nodes.
-- This stream declares no node of its own. One that did would live in its own
+- This project declares no node of its own. One that did would live in its own
   module under `nodes/`, because every Python node runs in its own child
   interpreter that imports the class by name. `tatolab new` scaffolds that
   shape; see `examples/camera-python-effects` for nodes in anger.
@@ -55,8 +55,8 @@ Then watch `camerasource`'s `video` in Tato Studio's viewer.
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -69,7 +69,7 @@ stay in engine-owned GPU memory that the surface id names.
 
 Each knob is a node's config in `comps/main.comp.json`. Change it in Tato
 Studio's inspector or with the runtime's `set_node_input_value` MCP tool, which
-records the edit in the project's history and applies it to the running stream.
+records the edit in the project's history and applies it to the running project.
 
 | Knob | Node | Effect |
 | --- | --- | --- |

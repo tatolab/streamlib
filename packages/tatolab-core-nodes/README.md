@@ -1,7 +1,7 @@
 # tatolab-core-nodes
 
 The nodes every Tato Studio project is meant to start with, as a project you open in Tato
-Studio: add its nodes to a graph, play its streams, and use its views.
+Studio: add its nodes to a graph, play its comps, and use its views.
 
 The runtime carries it and links it into every project as the import `imports/core-nodes`.
 
@@ -37,7 +37,7 @@ Every Color, Filters, Transform and Composite node but Color Grade, and every ge
 `@node.shader`: Slang the runtime compiles and runs on the GPU, each setting a number input a
 number node can drive.
 
-`streams/` holds two streams:
+`comps/` holds two comps:
 
 - `main`: drifting noise folded into a kaleidoscope that cycles through colors, with a tone,
   into the Audio Video Preview.
@@ -58,7 +58,7 @@ strict TypeScript on the view SDK alone, as an example for a view of your own.
 - **A shader is not told the picture's size.** Circles, rotations and blur radii assume a 16:9
   frame and stretch on any other shape.
 - **A shader is handed its frame's time, not a clock.** `image.time` on any `ImageInput` is the
-  seconds of stream time from the node's first frame to this one, new on every frame, as Film
+  seconds of project time from the node's first frame to this one, new on every frame, as Film
   Finish's grain reads it. For steady motion, multiply `image.time` by a number input of your
   own; wire a Timer, Ramp or Speed into an input for a clock you reset or hold.
 
@@ -78,7 +78,7 @@ VIRTUAL_ENV="$PWD/.venv" uv pip install pytest numpy pillow -e ../../sdk/tatolab
 .venv/bin/python -m pytest tests -v
 ```
 
-The suite checks each node's group, description and Slang signature, and each stream against
-the nodes and ports the project brings. It compiles no Slang and runs no stream: that takes a
-runtime, and `tests/project-on-runtime/test_core_nodes_project.py` does it, starting each stream
+The suite checks each node's group, description and Slang signature, and each comp against
+the nodes and ports the project brings. It compiles no Slang and runs no project: that takes a
+runtime, and `tests/project-on-runtime/test_core_nodes_project.py` does it, starting each comp
 here and one of each shader node on `tatolabd`.

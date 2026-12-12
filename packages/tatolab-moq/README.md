@@ -1,15 +1,15 @@
 # tatolab-moq
 
-MoQ gateway nodes for [Tatolab](https://tatolab.com) streams, as an extension wheel: the MoQ
-client in Rust inside, four ordinary `@node` classes as the binding. Nothing leaves a stream
+MoQ gateway nodes for [Tatolab](https://tatolab.com) projects, as an extension wheel: the MoQ
+client in Rust inside, four ordinary `@node` classes as the binding. Nothing leaves a project
 unless its author adds one of these nodes.
 
-> **New to Tatolab? Install the Tatolab app first.** This package adds four nodes to a stream
+> **New to Tatolab? Install the Tatolab app first.** This package adds four nodes to a Tatolab
 > project; the Tatolab runtime, which comes with the app, is what runs them. See
 > [Install Tatolab](https://tatolab.com/docs/install) and the
 > [Quickstart](https://tatolab.com/docs/quickstart).
 
-In a stream project:
+In a Tatolab project:
 
 ```bash
 uv add tatolab-moq

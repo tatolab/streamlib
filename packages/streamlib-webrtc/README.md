@@ -1,21 +1,21 @@
 # tatolab-webrtc
 
-WHIP publish and WHEP play for [Tatolab](https://tatolab.com) streams, as an extension wheel:
+WHIP publish and WHEP play for [Tatolab](https://tatolab.com) projects, as an extension wheel:
 Rust inside, two ordinary `@node` classes as the binding.
 
-> **New to Tatolab? Install the Tatolab app first.** This package adds two nodes to a stream
+> **New to Tatolab? Install the Tatolab app first.** This package adds two nodes to a Tatolab
 > project; the Tatolab runtime, which comes with the app, is what runs them. See
 > [Install Tatolab](https://tatolab.com/docs/install) and the
 > [Quickstart](https://tatolab.com/docs/quickstart).
 
-In a stream project:
+In a Tatolab project:
 
 ```bash
 uv add tatolab-webrtc
 ```
 
 It installs from PyPI with the `tatolab-sdk` package it depends on. Once it is installed, the
-node catalog lists both nodes under the stream's `installed` section, before a graph names one.
+node catalog lists both nodes under the project's `installed` section, before a graph names one.
 
 ```python
 from tatolab.webrtc import WhepPlayer, WhipPublisher

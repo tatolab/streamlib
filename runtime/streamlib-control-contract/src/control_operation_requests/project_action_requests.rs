@@ -30,7 +30,7 @@ pub struct SetProjectClockScaleRequest {
     /// The project, by the project id `list_open_projects` reports.
     #[schemars(description = PROJECT_ACTION_PROJECT_ARGUMENT_DESCRIPTION)]
     pub project_id: String,
-    /// Stream seconds per machine second from now on.
+    /// Project seconds per machine second from now on.
     #[schemars(
         description = "Project seconds per machine second from now on: 0.5 runs the project at half speed, 1 at real time. A finite number greater than zero, at most 1."
     )]

@@ -33,7 +33,7 @@ Four things fall out of that pair, and they are the whole lesson:
 
 - **The Slang is a string, and there is no toolchain.** The runtime carries the
   Slang compiler, so `source=` is compiled at construction on the machine that
-  runs the stream. There is no `slangc` to install, no `.spv` to build and no
+  runs the project. There is no `slangc` to install, no `.spv` to build and no
   build step between editing the shader and running it again. Re-creating an
   identical kernel costs no compilation.
 - **Bindings are passed at dispatch, by name, and never persist.** The names
@@ -96,9 +96,9 @@ raises: this node drops its own frame and never waits on a consumer.
 `GrayscaleCompute` runs in its own child interpreter with its own GIL, like
 every Python node. `CameraSource` comes from the `tatolab-camera` module, and its per-frame path is
 the module's Rust, never Python. The input
-pin is `InputPin[Annotated[Texture, StreamDelivery("newest")]]`, the profile for a stream where a stale frame has no
+pin is `InputPin[Annotated[Texture, StreamDelivery("newest")]]`, the profile for a feed where a stale frame has no
 value once a fresher one exists. The runtime opens no windows: any port of the running
-stream is seen in Tato Studio's viewer.
+project is seen in Tato Studio's viewer.
 
 ## Run it
 
@@ -115,13 +115,13 @@ so the build needs a Rust toolchain. The runtime itself is not on pip.
 
 `tatolab dev` follows the project's log and loads the project again on every
 saved edit; `tatolab open` queues the open and returns, and `tatolab reload` re-reads a project that already runs. Ctrl-C ends `tatolab dev`
-and leaves the stream running; `tatolab close` stops it.
+and leaves the project running; `tatolab close` stops it.
 
 Then watch `grayscalecompute`'s `grayscale_frame_to_downstream` in Tato Studio's
 viewer — your camera, in black and white.
 
-This stream needs a GPU, and says so rather than pretending: the kernel runs on
-the runtime's own device, so a machine without one fails while the stream is
+This project needs a GPU, and says so rather than pretending: the kernel runs on
+the runtime's own device, so a machine without one fails while the project is
 starting. It runs on Linux and on macOS alike. There is no fallback — a null GPU
 would have no pixels to hand back.
 
@@ -129,7 +129,7 @@ would have no pixels to hand back.
 
 The shader is `GRAYSCALE_COMPUTE_SLANG` in `nodes/grayscale_compute.py`. Change
 the luma weights, or the whole effect, and save while `tatolab dev` runs — the
-stream loads again and the runtime compiles the new text.
+project loads again and the runtime compiles the new text.
 
 `WORKGROUP_TILE_SIZE` is safe to change on its own: it reaches the shader as a
 `static const` the Python writes into it, so the tile size and the group count cannot disagree. Everything
@@ -149,8 +149,8 @@ Two edits worth making on purpose, because each fails in an instructive way:
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -160,7 +160,7 @@ The nodes are `camerasource` and `grayscalecompute`.
 
 Each knob is a node's config in `comps/main.comp.json`. Change it in Tato
 Studio's inspector or with the runtime's `set_node_input_value` MCP tool, which
-records the edit in the project's history and applies it to the running stream.
+records the edit in the project's history and applies it to the running project.
 
 | Knob | Node | Effect |
 | --- | --- | --- |

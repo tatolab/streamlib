@@ -64,11 +64,11 @@ pub struct ControlOperationExample {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ControlOperationEffect {
-    /// It changes nothing a project or a stream holds.
+    /// It changes nothing a project holds.
     ReadsOnly,
-    /// It adds to or changes what a project or a stream holds.
+    /// It adds to or changes what a project holds.
     Changes,
-    /// It can take away or overwrite what a project or a stream holds.
+    /// It can take away or overwrite what a project holds.
     Destroys,
 }
 

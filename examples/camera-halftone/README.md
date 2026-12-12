@@ -33,9 +33,9 @@ neighbors have not read yet — so the effect needs a texture to read and a
 different texture to write, which is exactly the two-binding shape the kernel
 declares.
 
-## The stream
+## The comp
 
-`comps/main.comp.json` is the stream: two nodes and the link between them.
+`comps/main.comp.json` is the comp: two nodes and the link between them.
 
 ```json
 {
@@ -53,8 +53,7 @@ The file itself names each node and each link end by the node's UUID; the
 names stand in for them here.
 
 - `tatolab dev` queues a load of this project: this machine's runtime,
-  `tatolabd`, reads every graph document under `streams/` and loads each as its
-  own stream.
+  `tatolabd`, reads every graph document under `comps/` and loads the project with each placed in it.
 - `CameraSource` comes from the **`tatolab-camera` module**, a dependency in
   `pyproject.toml`. It runs in its own child process, and its per-frame path is
   the module's Rust, never Python.
@@ -64,8 +63,8 @@ names stand in for them here.
   are the annotated fields on its class, each with a `NumberRange`, so each shows
   as a slider in Tato Studio and is read again on every frame.
 - The input pin is `InputPin[Annotated[Texture, StreamDelivery("newest")]]`, the profile for a
-  stream where a stale frame has no value once a fresher one exists.
-- **The runtime opens no windows.** Any port of the running stream, the
+  feed where a stale frame has no value once a fresher one exists.
+- **The runtime opens no windows.** Any port of the running project, the
   kernel's output among them, is seen in Tato Studio's viewer.
 
 ## A kernel is an object
@@ -94,7 +93,7 @@ self.halftone_kernel.dispatch(
 ```
 
 - **The Slang is a string, and there is no toolchain.** The runtime compiles
-  `source=` when the node sets up, on the machine that runs the stream. There
+  `source=` when the node sets up, on the machine that runs the project. There
   is no `slangc` to install, no `.spv` to build and no build step between
   editing the shader and saving.
 - **Bindings are passed at dispatch, by name, and never persist.** The names
@@ -201,19 +200,19 @@ so the build needs a Rust toolchain. The runtime itself is not on pip.
 
 `tatolab dev` follows the project's log and loads the project again on every
 saved edit; `tatolab open` queues the open and returns, and `tatolab reload` re-reads a project that already runs. Ctrl-C ends `tatolab dev`
-and leaves the stream running; `tatolab close` stops it.
+and leaves the project running; `tatolab close` stops it.
 
 Then watch `halftonecompute`'s `halftone_frame_to_downstream` in Tato Studio's
 viewer — your camera, printed as dots.
 
-This stream needs real hardware: the kernel runs on the engine's own Vulkan
-device, so a machine without one fails while the stream is starting. It runs on
+This project needs real hardware: the kernel runs on the engine's own Vulkan
+device, so a machine without one fails while the project is starting. It runs on
 Linux and on macOS alike.
 
 ## Editing it
 
 The shader is `HALFTONE_COMPUTE_SLANG` in `nodes/halftone_compute.py`. Save it
-while `tatolab dev` runs and the stream loads again with the new text compiled.
+while `tatolab dev` runs and the project loads again with the new text compiled.
 
 Four edits worth making, in rising order of how much they teach:
 
@@ -249,8 +248,8 @@ itself:
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -260,7 +259,7 @@ The nodes are `camerasource` and `halftonecompute`.
 
 Each knob is a node's config in `comps/main.comp.json`. Change it in Tato
 Studio's inspector or with the runtime's `set_node_input_value` MCP tool, which
-records the edit in the project's history and applies it to the running stream.
+records the edit in the project's history and applies it to the running project.
 
 | Knob | Node | Effect |
 | --- | --- | --- |

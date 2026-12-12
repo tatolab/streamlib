@@ -51,12 +51,12 @@ is one session: to publish two cameras, add two publishers.
 
 **The session opens on the first message, not in `setup()`.** A round trip to
 the endpoint inside `setup()` would spend the child interpreter's sixty-second
-start-up budget, and an endpoint outage there would take the whole stream down.
-So the stream starts whether or not the endpoint is reachable, and a failure to
+start-up budget, and an endpoint outage there would take the whole project down.
+So the project starts whether or not the endpoint is reachable, and a failure to
 connect is reported against the first message.
 
 **The publisher runs in its own child interpreter**, like every Python node.
-The encoded messages cross to it from the runtime, which is why this stream
+The encoded messages cross to it from the runtime, which is why this project
 sits on the *encoded* side of the codec blocks: an access unit at any sane
 bitrate is kilobytes, and no raw frame or GPU surface ever crosses.
 
@@ -75,7 +75,7 @@ so the build needs a Rust toolchain.
 
 `tatolab dev` follows the project's log and loads the project again on every
 saved edit; `tatolab open` queues the open and returns, and `tatolab reload` re-reads a project that already runs. Ctrl-C ends `tatolab dev`
-and leaves the stream running; `tatolab close` stops it.
+and leaves the project running; `tatolab close` stops it.
 
 ## The URL is a credential
 
@@ -100,7 +100,7 @@ tatolabd
 ```
 
 or hand it to the service manager and restart the service, which unloads every
-stream the runtime holds:
+project the runtime holds:
 
 ```bash
 read -rs STREAMLIB_WHIP_URL
@@ -127,8 +127,8 @@ Nothing here decodes, so no decoder is needed. Playing the stream back is
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -137,7 +137,7 @@ and `whippublisher`. No node's config holds the WHIP URL, so `tatolab graph`
 never prints it.
 
 The publisher logs `opening a session on the first bag`, then `the relay
-accepted the session`, then `bags_published=` every 300 messages. A stream with
+accepted the session`, then `bags_published=` every 300 messages. A project with
 none of these and no error line means nothing reached the publisher — look
 upstream, at the encoders.
 
@@ -149,7 +149,7 @@ To watch what is being published on this machine too, open `camerasource`'s
 The credential is in `tatolabd`'s environment. Every other knob is a node's
 config in `comps/main.comp.json`; change it in Tato Studio's inspector or with
 the runtime's `set_node_input_value` MCP tool, which records the edit in the project's
-history and applies it to the running stream.
+history and applies it to the running project.
 
 | Knob | Where | Effect |
 | --- | --- | --- |

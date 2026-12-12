@@ -14,7 +14,7 @@ CameraSource ─┬─ CameraFrameToTexture ─ CyberpunkGlitch ─ CrtFilmGrain
 
 ## The model this example teaches
 
-**A stream with many nodes is still one graph asset.** `comps/main.comp.json`
+**A comp with many nodes is still one graph asset.** `comps/main.comp.json`
 holds the seven nodes, their input values and their links; the nodes, the code they
 share and their shaders live in an ordinary installable package,
 `src/camera_python_effects/`.
@@ -28,12 +28,12 @@ share and their shaders live in an ordinary installable package,
   allows never slows the effect chain down.
 - A node is named by its class's import path —
   `camera_python_effects.nodes.crt_film_grain:CrtFilmGrain` — and the child
-  imports it by that name from the stream's venv. That is why the nodes are a
+  imports it by that name from the project's venv. That is why the nodes are a
   package: the runtime installs it, editable, into the project's `.venv`, and the shared
   modules (`avatar_rig`, `gpu_surface_conventions`, the shaders) come along
   under one import root. The `tatolab new` scaffold's `nodes/` directory is the
   same idea for a project small enough to need no package.
-- **The runtime opens no windows.** Any port of the running stream, the
+- **The runtime opens no windows.** Any port of the running project, the
   composited picture among them, is seen in Tato Studio's viewer.
 
 ## Run it
@@ -60,7 +60,7 @@ the runtime compiles them when each node's body builds its kernel.
 
 `tatolab dev` follows the project's log and loads the project again on every
 saved edit; `tatolab open` queues the open and returns, and `tatolab reload` re-reads a project that already runs. Ctrl-C ends `tatolab dev`
-and leaves the stream running; `tatolab close` stops it.
+and leaves the project running; `tatolab close` stops it.
 
 ## The pieces
 
@@ -79,7 +79,7 @@ any `.py` file (or restart `tatolab dev`) to load it.
 
 Each node's value inputs are `Input[...]` parameters of its function with
 ordinary Python defaults, and each shows as a row in Tato Studio — dragging `crtfilmgrain`'s
-`barrel_curve` slider to `0.0` flattens the tube while the stream plays.
+`barrel_curve` slider to `0.0` flattens the tube while the project plays.
 `CrtFilmGrain` takes every CRT parameter that way; `CyberpunkAvatar` takes
 `scene_width`, `scene_height`, `detection_confidence` and `pose_model_path` (a
 local `.task` file, which skips the download). The detector's inputs are read by the
@@ -158,8 +158,8 @@ running, and the composite keeps publishing.
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -171,7 +171,7 @@ The nodes are `camerasource`, `cameraframetotexture`, `cyberpunkglitch`,
 
 Each knob is a node's setting in `comps/main.comp.json`. Change it in its row
 in Tato Studio, which records the edit in the project's history and applies it
-to the running stream.
+to the running project.
 
 | Knob | Node | Effect |
 | --- | --- | --- |

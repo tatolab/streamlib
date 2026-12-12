@@ -24,7 +24,7 @@ PipeWire, ALSA or CoreAudio without carrying an audio path of its own:
 - start and stop delivering blocks to a callback on the backend's device thread;
 - read whether the device still serves the stream, and close it.
 
-The stream opens under the stream's capture-prompting policy, so only a stream
+The stream opens under the project's capture-prompting policy, so only a project
 that holds the node can put the platform's access prompt in front of the user,
 and only when its load allows.
 
@@ -137,7 +137,7 @@ routes the module's own `tracing` records into the node's log.
 With the `function-node` feature, `#[function_node]` writes a function node in
 Rust, for code outside Numba's subset that still needs native speed. Its grammar
 is a Python `@node` function's: each plain parameter is an input pin, a `Time` parameter
-takes the reader's stream time, a `State<Record>` one the state its last call
+takes the reader's project time, a `State<Record>` one the state its last call
 returned, and a parameter named `config` the node's config record. A value is an
 `f64`, `i64` or `bool`; a record is a struct of them deriving
 `FunctionNodeRecord`, whose `Default` is its first state or its config's defaults.

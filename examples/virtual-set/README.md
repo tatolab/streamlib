@@ -5,7 +5,7 @@ you out of your room, Estimate depth gives you relief, and a camera card in the
 scene sits you behind the anchor desk, in front of the screen, lit by the
 set's lights and casting a shadow. Nothing leaves the GPU.
 
-## The stream
+## The comp
 
 `comps/main.comp.json` wires eight nodes:
 
@@ -78,8 +78,8 @@ On its first load the runtime makes the project's `.venv`. It installs
 `tatolab-sdk`, `tatolab-camera`, `tatolab-ai` and `tatolab-scene` from
 Tatolab's package index, the modules of the runtime's own release.
 `tatolab dev` follows the project's log and loads the project again whenever
-you save an edit. Ctrl-C ends it and leaves the stream running, and
-`tatolab close` stops the stream.
+you save an edit. Ctrl-C ends it and leaves the project running, and
+`tatolab close` stops the project.
 
 It needs a camera and a GPU, on Linux or macOS. Both models download the first
 time they run. A still camera works best: the background Segment body parts
@@ -107,8 +107,8 @@ remembers is what lets it take back a wall it mistook for you.
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -119,7 +119,7 @@ The nodes are `camera`, `segment_body_parts`, `estimate_depth`, `scene`,
 
 Each knob is an input of its node, stored in `comps/main.comp.json`. Change it in Tato
 Studio's inspector, which records the edit in the project's history and applies it to the
-running stream.
+running project.
 
 | Knob | Node | Effect |
 | --- | --- | --- |

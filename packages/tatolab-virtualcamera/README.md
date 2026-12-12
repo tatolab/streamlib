@@ -1,6 +1,6 @@
 # tatolab-virtualcamera
 
-A virtual camera for Tatolab streams, built the way a third party builds a node:
+A virtual camera for Tatolab projects, built the way a third party builds a node:
 an extension wheel that depends on `tatolab-sdk` and on no engine crate, its
 native half reaching the engine's PipeWire camera backend through the module host
 table. Linux only.
@@ -11,7 +11,7 @@ table. Linux only.
   and pulled out.
   - Config: `name`, the camera's name in every picker, at most 31 bytes;
     absent, `StreamLib Camera` plus four characters stable across runs of the
-    same stream and node. `backend`: `v4l2loopback`, a `/dev/video*` camera every
+    same project and node. `backend`: `v4l2loopback`, a `/dev/video*` camera every
     application sees; `pipewire`, a PipeWire camera portal-based applications
     select, with no kernel module and no grant; `auto` (the default), the
     loopback camera where it is permitted and PipeWire otherwise.

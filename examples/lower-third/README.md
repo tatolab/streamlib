@@ -1,7 +1,7 @@
 # lower-third
 
 A live lower third and a Rive station bug over the camera, at 1080p60, where a
-data message swaps the template without restarting the stream.
+data message swaps the template without restarting the project.
 
 ```
 CameraSource ──────────────────────────────────────────────▶ layer_0 ─┐
@@ -19,7 +19,7 @@ RiveSource (station_bug.riv) ─────────────────
 - `templates/station_bug.riv` plays its state machine in `tatolab-rive`.
 - `AlphaOverCompositor` stacks the three. The runtime opens no windows; its
   `video` is seen in Tato Studio's viewer.
-- `comps/main.comp.json` is the stream. `BrowserSource`'s `url` and
+- `comps/main.comp.json` is the comp. `BrowserSource`'s `url` and
   `RiveSource`'s `riv_path` name `templates/` relative to the project, the
   directory every node's process runs in.
 

@@ -1,6 +1,6 @@
 # tatolab-rive
 
-A Rive animation as a stream source, built the way a third party builds one: a
+A Rive animation as a video source, built the way a third party builds one: a
 standalone maturin wheel that depends on `tatolab-sdk`, `pyo3`,
 `tatolab-module-sdk` and the consumer RHI, and on no engine crate.
 
@@ -19,16 +19,16 @@ as rive-runtime's build compiles its Metal shaders on a Mac. Set
 
 ## Run it
 
-`streams/rive-lower-third` is a camera with the lower third composited over it
+`examples/rive-lower-third` is a camera with the lower third composited over it
 by `tatolab-compositor`'s `AlphaOverCompositor`, seen in a viewer. With this
 machine's runtime running and a camera attached, put a lower third at
-`streams/rive-lower-third/lower_third.riv` (or set `rivesource`'s `riv_path`,
+`examples/rive-lower-third/lower_third.riv` (or set `rivesource`'s `riv_path`,
 relative to the project or absolute), and set `lowerthirdtitleticker`'s
 `property_path` and `entrance_trigger_paths` in its graph document to match its
 view model and state machine, then:
 
 ```bash
-cd streams/rive-lower-third
+cd examples/rive-lower-third
 tatolab dev
 ```
 

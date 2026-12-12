@@ -1,14 +1,14 @@
 # tatolab-opus
 
-Opus encode and decode for [Tatolab](https://tatolab.com) streams, as an extension wheel:
+Opus encode and decode for [Tatolab](https://tatolab.com) projects, as an extension wheel:
 libopus and the codec state in Rust inside, two ordinary `@node` classes as the binding.
 
-> **New to Tatolab? Install the Tatolab app first.** This package adds two nodes to a stream
+> **New to Tatolab? Install the Tatolab app first.** This package adds two nodes to a Tatolab
 > project; the Tatolab runtime, which comes with the app, is what runs them. See
 > [Install Tatolab](https://tatolab.com/docs/install) and the
 > [Quickstart](https://tatolab.com/docs/quickstart).
 
-In a stream project:
+In a Tatolab project:
 
 ```bash
 uv add tatolab-opus

@@ -1,12 +1,12 @@
 # tatolab-testpattern
 
-The sample stream's test pattern, built the way a third party builds a node: an
+The sample project's test pattern, built the way a third party builds a node: an
 ordinary Python package that depends on `tatolab-sdk` and on no engine crate.
 Its GPU work is one compute kernel built through `create_compute_kernel`, the
 surface every node is handed.
 
 - `TestPatternSource` publishes SMPTE-style color bars with a bouncing potato
-  and the sample stream's caption panel on `video`, about 30 frames a second, as
+  and the sample project's caption panel on `video`, about 30 frames a second, as
   RGBA `VideoFrame`s tagged BT.709 primaries, the sRGB transfer and full range.
   - Config: `width` and `height` of each frame, 1280x720 by default, each side 1
     to 16384 pixels.

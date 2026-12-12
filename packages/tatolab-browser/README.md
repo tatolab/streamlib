@@ -1,13 +1,13 @@
 # tatolab-browser
 
-A web page as a stream source, built the way a third party builds a node: a
+A web page as a video source, built the way a third party builds a node: a
 standalone maturin wheel that depends on `tatolab-sdk`, `pyo3` and
 `tatolab-module-sdk`, and on no engine crate.
 
 - `BrowserSource` renders `url` offscreen with Chromium, through CEF, as a tab
   in the machine's browser host: one CEF the runtime starts at the first
-  `BrowserSource`'s lease and stops 30 s after the last, shared by every stream
-  on the machine, each stream with a CEF profile (cookies, storage) of its own.
+  `BrowserSource`'s lease and stops 30 s after the last, shared by every project
+  on the machine, each project with a CEF profile (cookies, storage) of its own.
   The node's helper runs no CEF. Its body lends its ports to this wheel's
   Rust, and each tab it opens leases the host through the module host table (1.7),
   opens the tab over the versioned tab protocol (`tab-protocol/`), and writes
@@ -23,7 +23,7 @@ standalone maturin wheel that depends on `tatolab-sdk`, `pyo3` and
 - A page's renderer that crashes is reloaded by the host. When the host
   itself ends, the runtime starts it again under its restart backoff and each
   open page opens again in the new host. The node fails, shown in error in
-  the graph while the rest of the stream runs on, when the renderer crashes
+  the graph while the rest of the project runs on, when the renderer crashes
   more than 5 times in a minute, when the runtime gives up on the host, or
   when a running host refuses to open the page again for a minute.
 - `BrowserSourceOutputProbe` logs a source's frame rate, its audio's
@@ -64,7 +64,7 @@ uvx maturin@1.9.6 build --release   # in packages/tatolab-browser
 With this machine's runtime running:
 
 ```bash
-cd streams/browser-source
+cd examples/browser-source
 tatolab dev
 ```
 

@@ -7025,7 +7025,7 @@
     },
     {
       "name": "graph_changed",
-      "summary": "A change in the live graph of a stream the connection subscribed to: an edit, a node's new state, a start or end of the stream, new drops, raises or link states, or `missed`.",
+      "summary": "A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new drops, raises or link states, or `missed`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7046,7 +7046,7 @@
     },
     {
       "name": "input_value_changed",
-      "summary": "The value an input of a stream the connection subscribed to reads changed, set live or saved, with the `value` and `value_comes_from` `graph` renders for it; sent at most once each 33 ms for one input, ending on the last value.",
+      "summary": "The value an input of an open project the connection subscribed to reads changed, set live or saved, with the `value` and `value_comes_from` `graph` renders for it; sent at most once each 33 ms for one input, ending on the last value.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8125,13 +8125,13 @@
             "items": {
               "type": "string"
             },
-            "description": "Every stream the connection is subscribed to, by stream id, this call's among them."
+            "description": "Every open project the connection is subscribed to, by project id, this call's among them."
           }
         },
         "required": [
           "projects"
         ],
-        "description": "What `subscribe_graph_changes` answers: the streams the connection is now sent graph\nchanges of."
+        "description": "What `subscribe_graph_changes` answers: the open projects the connection is now sent graph\nchanges of."
       },
       "SubscribeInputValueChangesRequest": {
         "type": "object",
@@ -8158,13 +8158,13 @@
             "items": {
               "type": "string"
             },
-            "description": "Every stream the connection is subscribed to the input value changes of, by stream id,\nthis call's among them."
+            "description": "Every open project the connection is subscribed to the input value changes of, by project id,\nthis call's among them."
           }
         },
         "required": [
           "projects"
         ],
-        "description": "What `subscribe_input_value_changes` answers: the streams the connection is now sent input\nvalue changes of."
+        "description": "What `subscribe_input_value_changes` answers: the open projects the connection is now sent input\nvalue changes of."
       },
       "SubscribeProjectActionChangesRequest": {
         "type": "object",
@@ -20993,7 +20993,7 @@
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The stream, by stream id."
+            "description": "The open project, by project id."
           },
           "change": {
             "$ref": "#/components/schemas/GraphChangeKindOnTheWire",
@@ -21029,7 +21029,7 @@
           {
             "type": "string",
             "const": "edited",
-            "description": "A node or a link was added, removed or changed; or an input's value changed, told\nat most once each 500 ms for each stream to a connection not subscribed to the stream's\ninput value changes."
+            "description": "A node or a link was added, removed or changed; or an input's value changed, told\nat most once each 500 ms for each project to a connection not subscribed to the project's\ninput value changes."
           },
           {
             "type": "string",
@@ -21039,17 +21039,17 @@
           {
             "type": "string",
             "const": "started_or_ended",
-            "description": "The stream started, its start was refused, or it ended."
+            "description": "The project started, its start was refused, or it ended."
           },
           {
             "type": "string",
             "const": "drops_raises_or_link_states_changed",
-            "description": "A node's dropped or refused bag counts, the raise its `process()` keeps, why it is not\nready, what it holds, or a link's state changed; sent at most once every 500 ms per\nstream, and the client reads the graph again."
+            "description": "A node's dropped or refused bag counts, the raise its `process()` keeps, why it is not\nready, what it holds, or a link's state changed; sent at most once every 500 ms per\nproject, and the client reads the graph again."
           },
           {
             "type": "string",
             "const": "missed",
-            "description": "The connection missed changes, or the stream was loaded again or unloaded, and the client\nreads the graph again."
+            "description": "The connection missed changes, or the project was loaded again or unloaded, and the client\nreads the graph again."
           }
         ],
         "description": "What changed in a comp of an open project's live graph."
@@ -21059,7 +21059,7 @@
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The stream, by stream id."
+            "description": "The open project, by project id."
           },
           "node": {
             "type": "string",
@@ -21410,17 +21410,17 @@
           {
             "type": "string",
             "const": "reads_only",
-            "description": "It changes nothing a project or a stream holds."
+            "description": "It changes nothing a project holds."
           },
           {
             "type": "string",
             "const": "changes",
-            "description": "It adds to or changes what a project or a stream holds."
+            "description": "It adds to or changes what a project holds."
           },
           {
             "type": "string",
             "const": "destroys",
-            "description": "It can take away or overwrite what a project or a stream holds."
+            "description": "It can take away or overwrite what a project holds."
           }
         ],
         "description": "What an operation does to what the runtime holds."
