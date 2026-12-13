@@ -68,6 +68,8 @@ mod mip_chain_draw_fill_and_sampler_tests;
 mod texture_array_draw_tests;
 mod uniform_buffer_draw_tests;
 mod volume_texture_tests;
+#[cfg(target_os = "linux")]
+mod what_a_batch_reads_is_let_go_once_its_submission_completes_tests;
 mod wire_pipeline_state_to_rhi_tests;
 
 /// Graphics is an always-present capability now, so there is no bridge

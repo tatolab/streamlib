@@ -212,6 +212,25 @@ pub(crate) struct GpuQueueSubmissionsSnapshot {
 }
 
 impl GpuQueueSubmissionsSnapshot {
+    /// The snapshot naming the Vulkan queue submissions
+    /// `vulkan_queue_submissions` names.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn of_vulkan_queue_submissions(
+        vulkan_queue_submissions: crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot,
+    ) -> Self {
+        Self {
+            vulkan_queue_submissions,
+        }
+    }
+
+    /// The Vulkan queue submissions this snapshot names.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn vulkan_queue_submissions(
+        &self,
+    ) -> &crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot {
+        &self.vulkan_queue_submissions
+    }
+
     /// The later of the two snapshots on every queue.
     pub(crate) fn covering_both(&self, other: &Self) -> Self {
         Self {

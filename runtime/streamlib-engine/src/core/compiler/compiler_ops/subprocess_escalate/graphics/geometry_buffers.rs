@@ -13,12 +13,15 @@
 //! the end of a vertex buffer is refused by name rather than read out of
 //! bounds on the GPU. The check reads a host copy of each index buffer, which
 //! the refill writes too, and skips a range it already passed, so a draw
-//! never reads geometry back from GPU memory. A draw holds the helper's
-//! geometry buffers from that check until its fence, and a refill holds them
-//! for its copy, so no refill lands while a draw reads the buffer.
+//! never reads geometry back from GPU memory. A batch of draws holds the
+//! helper's geometry buffers from that check through its submit, and notes its
+//! submission as one reading them. A refill waits for every such submission to
+//! complete with the buffers let go, then holds them for its copy, so no refill
+//! lands while a draw reads the buffer.
 
 use super::super::handle_lifecycle::{
-    EscalateHandleRegistry, IndexBytesKeptOnTheHost, IndexRangeChecked, RegisteredHandle,
+    EscalateHandleRegistry, GeometryBuffersReadOrWritten, IndexBytesKeptOnTheHost,
+    IndexRangeChecked, RegisteredHandle,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -36,6 +39,8 @@ use crate::core::rhi::{
     VertexInputRate, VertexInputState,
 };
 use crate::vulkan::rhi::VulkanBufferLike as _;
+use std::sync::MutexGuard;
+use std::time::Instant;
 
 /// Create one geometry buffer, every byte zero, counted against the node's
 /// one-offs of its size and usage, and answer the surface id it is registered
@@ -96,19 +101,22 @@ fn create_geometry_buffer(
     if usages.contains(BufferUsages::INDEX) {
         registry
             .hold_the_geometry_buffers()
+            .index_bytes_kept_on_the_host()
             .keep_a_zeroed_copy(&handle_id, byte_size as usize);
     }
     Ok(handle_id)
 }
 
 /// Copy the bytes the helper wrote into a pixel buffer it holds into a
-/// geometry buffer it holds.
+/// geometry buffer it holds, once every submission of the helper's draws that
+/// read its geometry buffers has completed.
 pub(in super::super) fn handle_refill_geometry_buffer(
+    sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     rid: String,
     req: EscalateRequestRefillGeometryBuffer,
 ) -> EscalateResponse {
-    match refill_geometry_buffer(registry, &req) {
+    match refill_geometry_buffer(sandbox, registry, &req) {
         Ok(()) => EscalateResponse::Ok(EscalateResponseOk {
             request_id: rid,
             handle_id: req.surface_id,
@@ -122,6 +130,7 @@ pub(in super::super) fn handle_refill_geometry_buffer(
 }
 
 fn refill_geometry_buffer(
+    sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     req: &EscalateRequestRefillGeometryBuffer,
 ) -> Result<()> {
@@ -153,7 +162,9 @@ fn refill_geometry_buffer(
             destination.byte_size()
         )));
     }
-    let mut index_bytes_kept_on_the_host = registry.hold_the_geometry_buffers();
+    let mut geometry_buffers =
+        hold_the_geometry_buffers_once_no_submission_reading_them_runs(sandbox, registry)?;
+    let index_bytes_kept_on_the_host = geometry_buffers.index_bytes_kept_on_the_host();
     let host_copy = index_bytes_kept_on_the_host
         .host_copy_range_to_refill_forgetting_the_last_check(
             &req.surface_id,
@@ -176,6 +187,53 @@ fn refill_geometry_buffer(
         _ => destination.copy_in_from_buffer_on_the_gpu(byte_offset, &staging, 0, byte_count)?,
     }
     Ok(())
+}
+
+/// The helper's geometry buffers, held once every submission that read them
+/// has completed. The first submission found running is waited for with the
+/// buffers let go, so the helper's draws go on meanwhile; one submitted during
+/// that wait is waited for with the buffers held, so draws arriving after it
+/// cannot keep the refill from its turn. Both waits together are bounded, past
+/// which the refill is refused by name.
+fn hold_the_geometry_buffers_once_no_submission_reading_them_runs<'registry>(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &'registry EscalateHandleRegistry,
+) -> Result<MutexGuard<'registry, GeometryBuffersReadOrWritten>> {
+    const WHAT_WAITED: &str =
+        "a refill of a geometry buffer, for the draws reading the helper's geometry buffers";
+    let host_gpu_context = sandbox.host_inner();
+    let waiting_since = Instant::now();
+    let mut waited_with_the_buffers_let_go = false;
+    loop {
+        let mut geometry_buffers = registry.hold_the_geometry_buffers();
+        let Some(reading_them) = geometry_buffers.latest_submissions_reading_them() else {
+            return Ok(geometry_buffers);
+        };
+        if !host_gpu_context
+            .device()
+            .every_queue_submission_in_snapshot_has_completed(&reading_them)?
+        {
+            if !waited_with_the_buffers_let_go {
+                drop(geometry_buffers);
+                #[cfg(test)]
+                registry.count_a_refill_waiting_for_a_submission_reading_the_geometry();
+                host_gpu_context.wait_for_a_batchs_submission_before(
+                    &reading_them,
+                    WHAT_WAITED,
+                    waiting_since,
+                )?;
+                waited_with_the_buffers_let_go = true;
+                continue;
+            }
+            host_gpu_context.wait_for_a_batchs_submission_before(
+                &reading_them,
+                WHAT_WAITED,
+                waiting_since,
+            )?;
+        }
+        geometry_buffers.note_every_submission_reading_them_completed();
+        return Ok(geometry_buffers);
+    }
 }
 
 /// The first `byte_count` bytes of `staging`'s host mapping, read once.
@@ -266,8 +324,8 @@ pub(super) struct GeometryBoundForOneDraw<'draw> {
 
 /// Resolve the draw's vertex and index buffers and check that every vertex
 /// and instance the draw reads lies inside them, before anything binds. The
-/// caller holds the helper's geometry buffers from here until the draw's
-/// fence.
+/// caller holds the helper's geometry buffers from here through the draw's
+/// submit.
 pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
     registry: &EscalateHandleRegistry,
     index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,

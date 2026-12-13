@@ -16,8 +16,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
-
+use crate::core::context::held_until_queue_submissions_complete::{
+    HeldUntilItsQueueSubmissionsComplete, HeldUntilQueueSubmissionsComplete,
+};
 use crate::core::rhi::{GpuDevice, GpuQueueSubmissionsSnapshot};
 use crate::core::runtime::LoadedProjectTag;
 
@@ -242,13 +243,14 @@ struct SharedPoolEntryAwaitingDestruction<Entry> {
     queue_submissions_made_once_nothing_else_referenced_it: Option<GpuQueueSubmissionsSnapshot>,
 }
 
-impl<Entry: SharedPoolEntryTakenOutOfItsPool> SharedPoolEntryAwaitingDestruction<Entry> {
-    /// The GPU work that must complete before the entry is destroyed; `None`
-    /// while something besides it references its memory. Taken out of its
-    /// pool, the entry gains no new holder, so every submission naming it was
-    /// made before its last other holder let go, and the snapshot taken once
-    /// none is left covers them all.
-    fn queue_submissions_naming_it(
+impl<Entry: SharedPoolEntryTakenOutOfItsPool + Send> HeldUntilItsQueueSubmissionsComplete
+    for SharedPoolEntryAwaitingDestruction<Entry>
+{
+    /// `None` while something besides the taken-out entry references its
+    /// memory. Taken out of its pool, the entry gains no new holder, so every
+    /// submission naming it was made before its last other holder let go, and
+    /// the snapshot taken once none is left covers them all.
+    fn queue_submissions_to_complete(
         &mut self,
         device: &GpuDevice,
     ) -> Option<GpuQueueSubmissionsSnapshot> {
@@ -268,49 +270,38 @@ impl<Entry: SharedPoolEntryTakenOutOfItsPool> SharedPoolEntryAwaitingDestruction
         }
         self.queue_submissions_made_once_nothing_else_referenced_it
     }
-}
 
-/// The GPU work naming every entry of `entries_awaiting_destruction` nothing
-/// else references, as one snapshot.
-fn queue_submissions_naming_every_unreferenced_entry<Entry: SharedPoolEntryTakenOutOfItsPool>(
-    entries_awaiting_destruction: &mut [SharedPoolEntryAwaitingDestruction<Entry>],
-    device: &GpuDevice,
-) -> GpuQueueSubmissionsSnapshot {
-    entries_awaiting_destruction
-        .iter_mut()
-        .filter_map(|awaiting| awaiting.queue_submissions_naming_it(device))
-        .fold(
-            GpuQueueSubmissionsSnapshot::default(),
-            |covering_the_others, queue_submissions| {
-                covering_the_others.covering_both(&queue_submissions)
-            },
-        )
+    fn note_it_is_let_go(&self) {
+        self.entry.note_its_destruction();
+    }
 }
 
 /// The entries one shared pool has taken out, each destroyed once nothing
 /// else references its memory and the GPU work naming it has completed.
-pub(crate) struct SharedPoolEntriesAwaitingDestruction<Entry: SharedPoolEntryTakenOutOfItsPool> {
-    entries_awaiting_destruction: Mutex<Vec<SharedPoolEntryAwaitingDestruction<Entry>>>,
-    /// Names the pool in a log line.
-    pool_label: &'static str,
-    device: Arc<GpuDevice>,
+pub(crate) struct SharedPoolEntriesAwaitingDestruction<
+    Entry: SharedPoolEntryTakenOutOfItsPool + Send,
+> {
+    entries_awaiting_destruction:
+        HeldUntilQueueSubmissionsComplete<SharedPoolEntryAwaitingDestruction<Entry>>,
 }
 
-impl<Entry: SharedPoolEntryTakenOutOfItsPool> SharedPoolEntriesAwaitingDestruction<Entry> {
+impl<Entry: SharedPoolEntryTakenOutOfItsPool + Send> SharedPoolEntriesAwaitingDestruction<Entry> {
     /// No entry awaiting destruction, for the pool `pool_label` names on
     /// `device`.
     pub(crate) fn new(pool_label: &'static str, device: Arc<GpuDevice>) -> Self {
         Self {
-            entries_awaiting_destruction: Mutex::new(Vec::new()),
-            pool_label,
-            device,
+            entries_awaiting_destruction: HeldUntilQueueSubmissionsComplete::new(
+                pool_label,
+                LONGEST_A_DROPPED_POOL_WAITS_FOR_THE_GPU_WORK_OF_ITS_ENTRIES_AWAITING_DESTRUCTION,
+                device,
+            ),
         }
     }
 
     /// How many entries await destruction.
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn count(&self) -> usize {
-        self.entries_awaiting_destruction.lock().len()
+        self.entries_awaiting_destruction.count()
     }
 
     /// Hold `entries_taken_out` until each may be destroyed, then destroy at
@@ -321,7 +312,7 @@ impl<Entry: SharedPoolEntryTakenOutOfItsPool> SharedPoolEntriesAwaitingDestructi
         entries_taken_out: impl IntoIterator<Item = Entry>,
     ) {
         self.park(entries_taken_out);
-        destroy(self.take_back_the_ones_ready_to_destroy(1));
+        self.entries_awaiting_destruction.let_go_of_the_completed(1);
     }
 
     /// Hold `entries_taken_out` until each may be destroyed, then destroy
@@ -332,7 +323,8 @@ impl<Entry: SharedPoolEntryTakenOutOfItsPool> SharedPoolEntriesAwaitingDestructi
         entries_taken_out: impl IntoIterator<Item = Entry>,
     ) -> usize {
         self.park(entries_taken_out);
-        destroy(self.take_back_the_ones_ready_to_destroy(usize::MAX))
+        self.entries_awaiting_destruction
+            .let_go_of_the_completed(usize::MAX)
     }
 
     /// Hold `entries_taken_out` until each may be destroyed, block at most
@@ -345,135 +337,23 @@ impl<Entry: SharedPoolEntryTakenOutOfItsPool> SharedPoolEntriesAwaitingDestructi
         longest_wait: Duration,
     ) -> usize {
         self.park(entries_taken_out);
-        let queue_submissions_naming_them = queue_submissions_naming_every_unreferenced_entry(
-            &mut self.entries_awaiting_destruction.lock(),
-            &self.device,
-        );
-        match self.device.wait_for_every_queue_submission_in_snapshot(
-            &queue_submissions_naming_them,
-            longest_wait,
-        ) {
-            Ok(true) => {}
-            outlasted_or_unreadable => tracing::warn!(
-                "the GPU work naming the {} entries awaiting destruction did not complete within \
-                 {longest_wait:?} ({outlasted_or_unreadable:?}); they are destroyed once it has",
-                self.pool_label
-            ),
-        }
-        self.park_and_destroy_every_one_ready([])
+        self.entries_awaiting_destruction
+            .wait_at_most_for_every_one(longest_wait);
+        self.entries_awaiting_destruction
+            .let_go_of_the_completed(usize::MAX)
     }
 
     fn park(&self, entries_taken_out: impl IntoIterator<Item = Entry>) {
         self.entries_awaiting_destruction
-            .lock()
-            .extend(entries_taken_out.into_iter().map(|entry| {
-                SharedPoolEntryAwaitingDestruction {
-                    entry,
-                    queue_submissions_made_once_nothing_else_referenced_it: None,
-                }
-            }));
-    }
-
-    /// Take back at most `most` entries that may be destroyed now, without
-    /// blocking; the caller drops them outside this lock.
-    fn take_back_the_ones_ready_to_destroy(&self, most: usize) -> Vec<Entry> {
-        let mut entries_awaiting_destruction = self.entries_awaiting_destruction.lock();
-        let mut indices_ready_to_destroy = Vec::new();
-        for (index, awaiting) in entries_awaiting_destruction.iter_mut().enumerate() {
-            if indices_ready_to_destroy.len() == most {
-                break;
-            }
-            if awaiting
-                .queue_submissions_naming_it(&self.device)
-                .is_some_and(|queue_submissions| {
-                    every_queue_submission_in_snapshot_has_completed(
-                        &self.device,
-                        &queue_submissions,
-                        self.pool_label,
-                    )
-                })
-            {
-                indices_ready_to_destroy.push(index);
-            }
-        }
-        indices_ready_to_destroy
-            .into_iter()
-            .rev()
-            .map(|index| entries_awaiting_destruction.swap_remove(index).entry)
-            .collect()
-    }
-}
-
-impl<Entry: SharedPoolEntryTakenOutOfItsPool> Drop for SharedPoolEntriesAwaitingDestruction<Entry> {
-    // Nothing destroys these entries later, so an entry whose GPU work the
-    // bounded wait did not see complete is leaked rather than destroyed under
-    // the GPU. One something else still references goes with that holder.
-    fn drop(&mut self) {
-        let mut entries_awaiting_destruction =
-            std::mem::take(self.entries_awaiting_destruction.get_mut());
-        if entries_awaiting_destruction.is_empty() {
-            return;
-        }
-        let queue_submissions_naming_them = queue_submissions_naming_every_unreferenced_entry(
-            &mut entries_awaiting_destruction,
-            &self.device,
-        );
-        let their_gpu_work_completed = matches!(
-            self.device.wait_for_every_queue_submission_in_snapshot(
-                &queue_submissions_naming_them,
-                LONGEST_A_DROPPED_POOL_WAITS_FOR_THE_GPU_WORK_OF_ITS_ENTRIES_AWAITING_DESTRUCTION,
-            ),
-            Ok(true)
-        );
-        let mut leaked_entry_count = 0;
-        for awaiting in entries_awaiting_destruction {
-            let is_destroyed_by_this_drop = awaiting
-                .queue_submissions_made_once_nothing_else_referenced_it
-                .is_some();
-            if is_destroyed_by_this_drop && !their_gpu_work_completed {
-                std::mem::forget(awaiting.entry);
-                leaked_entry_count += 1;
-            } else if is_destroyed_by_this_drop {
-                awaiting.entry.note_its_destruction();
-            }
-        }
-        if leaked_entry_count > 0 {
-            tracing::warn!(
-                "the {} was dropped with {leaked_entry_count} entries whose GPU work did not \
-                 complete within {:?}; they are leaked rather than destroyed under the GPU",
-                self.pool_label,
-                LONGEST_A_DROPPED_POOL_WAITS_FOR_THE_GPU_WORK_OF_ITS_ENTRIES_AWAITING_DESTRUCTION
+            .hold(
+                entries_taken_out
+                    .into_iter()
+                    .map(|entry| SharedPoolEntryAwaitingDestruction {
+                        entry,
+                        queue_submissions_made_once_nothing_else_referenced_it: None,
+                    }),
             );
-        }
     }
-}
-
-/// Destroy `entries`, answering how many.
-fn destroy<Entry: SharedPoolEntryTakenOutOfItsPool>(entries: Vec<Entry>) -> usize {
-    let destroyed_entry_count = entries.len();
-    for entry in entries {
-        entry.note_its_destruction();
-        drop(entry);
-    }
-    destroyed_entry_count
-}
-
-/// Whether every submission `snapshot` names has completed; an unreadable
-/// answer is logged and counts as not yet, so nothing is destroyed on it.
-fn every_queue_submission_in_snapshot_has_completed(
-    device: &GpuDevice,
-    snapshot: &GpuQueueSubmissionsSnapshot,
-    pool_label: &str,
-) -> bool {
-    device
-        .every_queue_submission_in_snapshot_has_completed(snapshot)
-        .unwrap_or_else(|unreadable| {
-            tracing::warn!(
-                "the GPU's queue completion could not be read, so no {pool_label} entry is \
-                 destroyed: {unreadable}"
-            );
-            false
-        })
 }
 
 #[cfg(test)]

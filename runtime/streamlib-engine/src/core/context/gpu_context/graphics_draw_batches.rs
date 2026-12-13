@@ -18,7 +18,7 @@ use crate::vulkan::rhi::MOST_GPU_TIMESTAMP_MARKS;
 pub struct BatchedGraphicsKernelDraw {
     /// The kernel to bind and draw. A kernel appears in one batch at most once
     /// per slot of its descriptor ring — see
-    /// [`GpuContext::draw_graphics_kernel_batch`].
+    /// [`GpuContext::submit_graphics_kernel_batch_with_copies`].
     pub kernel: Arc<crate::vulkan::rhi::VulkanGraphicsKernel>,
     /// Which draw of its kernel in the batch this is, below the kernel's ring
     /// and distinct for each; the batch picks the slot it records through.
@@ -155,6 +155,11 @@ impl BatchedGraphicsKernelDrawTarget {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 impl BatchedGraphicsKernelDraw {
+    /// Whether this draw pulls vertices or indices from a geometry buffer.
+    pub(crate) fn reads_geometry_buffers(&self) -> bool {
+        !self.vertex_buffers.is_empty() || self.index_buffer.is_some()
+    }
+
     /// Every texture registration this draw names, bound or rendered into,
     /// each of which learns the layout its image ends the recording in.
     fn texture_registrations(&self) -> impl Iterator<Item = &TextureRegistration> {
@@ -198,67 +203,12 @@ pub struct GraphicsBatchTimes {
 }
 
 impl GpuContext {
-    /// Record every draw in `batch` into one command buffer, submit once, and
-    /// return when that submission has retired.
-    ///
-    /// The graphics twin of [`Self::dispatch_compute_kernel_batch`], for the
-    /// same cost: N passes drawn on their own cost N submissions and N waits,
-    /// and a lit frame has four or more. Batched, the frame costs one of each,
-    /// and the caller still leaves this call with every pass's pixels written.
-    ///
-    /// Each draw's bound textures are barriered into the layout their
-    /// descriptors require, and each attachment enters its pass behind a
-    /// barrier on every prior stage and write, so a draw reads what an earlier
-    /// draw in the batch rendered, and a kept attachment carries an earlier
-    /// draw's pixels under this draw's. Layouts are tracked by image as the
-    /// recording proceeds, so two draws over one image must hold that one
-    /// image: a caller resolving a surface imported from another process
-    /// resolves it once per batch, since each import is a fresh image.
-    ///
-    /// A graphics kernel stages each draw's bindings on itself, in a slot of
-    /// its descriptor-set ring, and the kernel cache hands one kernel to every
-    /// helper registering the same shaders. So a batch stages, records and
-    /// submits under one lock, let go before it waits on its work, and draws
-    /// each draw through a slot of its kernel no running submission draws
-    /// through and no earlier draw of the batch took, waiting with the lock let
-    /// go only when its kernel has none: a slot and what is staged on it are
-    /// rewritten by the next draw through it. Each draw names a distinct
-    /// `frame_index` below its kernel's ring, which bounds how many times a
-    /// batch draws one kernel; a batch drawing one kernel twice under one
-    /// `frame_index`, or past its ring, is refused by name.
-    ///
-    /// Returns how long the CPU took up to the submission, how long it then
-    /// waited on the GPU, and how long the GPU spent on each draw, as
-    /// [`GraphicsBatchTimes`] says.
+    /// Refuse a draw of `batch` numbered past its kernel's ring, or under the
+    /// number an earlier draw of the same kernel took.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn draw_graphics_kernel_batch(
-        &self,
+    pub(super) fn refuse_a_kernel_drawn_twice_through_one_slot(
         batch: &[BatchedGraphicsKernelDraw],
-    ) -> Result<GraphicsBatchTimes> {
-        self.draw_graphics_kernel_batch_with_copies(&[], batch, &[])
-    }
-
-    /// [`Self::draw_graphics_kernel_batch`], with `copies_before` recorded in
-    /// the same recording ahead of every draw and `copies_after` after every
-    /// draw, each in order: one submission and one wait for the copies and the
-    /// draws alike. A draw reads what a copy before it wrote, and a copy after
-    /// the draws reads what they left; a copy's time is no draw's, so it adds
-    /// no GPU time of its own.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn draw_graphics_kernel_batch_with_copies(
-        &self,
-        copies_before: &[ResolvedSurfaceCopy<'_>],
-        batch: &[BatchedGraphicsKernelDraw],
-        copies_after: &[ResolvedSurfaceCopy<'_>],
-    ) -> Result<GraphicsBatchTimes> {
-        if copies_before.is_empty() && batch.is_empty() && copies_after.is_empty() {
-            return Ok(GraphicsBatchTimes {
-                cpu_time_until_the_submit: std::time::Duration::ZERO,
-                gpu_wait: std::time::Duration::ZERO,
-                gpu_time_of_each_draw: Some(Vec::new()),
-                gpu_execution: Some(std::time::Duration::ZERO),
-            });
-        }
+    ) -> Result<()> {
         for (index, draw) in batch.iter().enumerate() {
             let descriptor_sets = draw.kernel.descriptor_sets_in_flight();
             if draw.frame_index >= descriptor_sets {
@@ -281,60 +231,7 @@ impl GpuContext {
                 )));
             }
         }
-
-        let started = std::time::Instant::now();
-        let idle_recorder = self.idle_graphics_draw_recorders.lock().pop();
-        let mut recorder = match idle_recorder {
-            Some(recorder) => recorder,
-            None => {
-                let mut recorder = self.create_command_recorder("batched_graphics_draw")?;
-                recorder.time_each_recording_on_the_gpu()?;
-                recorder
-            }
-        };
-        let drawn = self
-            .record_and_submit_graphics_kernel_batch(
-                &mut recorder,
-                copies_before,
-                batch,
-                copies_after,
-            )
-            .and_then(|submitted| {
-                recorder.wait_for_completion_on_the_queue_completion_timeline()?;
-                Ok(submitted)
-            });
-        // Up to the submit is the CPU's own cost of the batch. The wait is the
-        // GPU's own execution plus whatever is not: the submit, the queue ahead
-        // of it and waking this thread. The GPU's part is read from the recording's own
-        // timestamps, so the three are reported apart. An idle GPU clocks
-        // down, so a short batch's execution stretches with the clock and not
-        // with what it draws; a wait close to its execution is that, not a
-        // stall.
-        let times = drawn.map(|submitted| GraphicsBatchTimes {
-            cpu_time_until_the_submit: submitted.submitting.duration_since(started),
-            gpu_wait: submitted.submitting.elapsed(),
-            gpu_time_of_each_draw: recorder
-                .gpu_times_between_the_latest_submissions_marks()
-                .map(|mut times| {
-                    if submitted.copies_before_are_timed_apart && !times.is_empty() {
-                        times.remove(0);
-                    }
-                    times
-                })
-                .filter(|times| times.len() == batch.len()),
-            gpu_execution: recorder.gpu_time_of_the_latest_submission(),
-        });
-        self.idle_graphics_draw_recorders.lock().push(recorder);
-        let times = times?;
-        tracing::debug!(
-            rhi_op = "draw_graphics_kernel_batch",
-            draws = batch.len(),
-            before_the_wait_ms = times.cpu_time_until_the_submit.as_secs_f64() * 1000.0,
-            waited_ms = times.gpu_wait.as_secs_f64() * 1000.0,
-            gpu_execution_ms = times.gpu_execution.map(|gpu| gpu.as_secs_f64() * 1000.0),
-            "GpuContext::draw_graphics_kernel_batch — one submission, one wait"
-        );
-        Ok(times)
+        Ok(())
     }
 
     /// Begin `recorder`, then record `copies_before`, `batch` and
@@ -343,7 +240,7 @@ impl GpuContext {
     /// set the batch draws through is free; the lock is let go before the
     /// caller waits on the submission.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn record_and_submit_graphics_kernel_batch(
+    pub(super) fn record_and_submit_graphics_kernel_batch(
         &self,
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         copies_before: &[ResolvedSurfaceCopy<'_>],
@@ -359,10 +256,11 @@ impl GpuContext {
             images_written: HashSet::new(),
             copied_layouts: Vec::with_capacity(copies_before.len() + copies_after.len()),
         };
-        // Begun outside the shared lock, since retiring the recorder's previous
-        // submission may wait on its fence: a recorder goes back to the pool
-        // once its submission has retired, unless its wait failed. From here on
-        // every early return closes the recording, or the next begin() refuses.
+        // Begun outside the shared lock. A pooled recorder's submission has
+        // completed, so the fence begin() retires is already signaled: one
+        // whose wait failed is held until its submission completes, never
+        // pooled. From here on every early return closes the recording, or the
+        // next begin() refuses.
         recorder.begin()?;
         let (mut latest_submissions, slots) = self
             .lock_once_the_batchs_descriptor_sets_are_free(
@@ -800,9 +698,9 @@ impl GpuContext {
 /// When a batch of graphics draws was handed to the queue, and whether its
 /// copies before the draws hold a GPU timing of their own.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-struct GraphicsBatchSubmitted {
-    submitting: std::time::Instant,
-    copies_before_are_timed_apart: bool,
+pub(super) struct GraphicsBatchSubmitted {
+    pub(super) submitting: std::time::Instant,
+    pub(super) copies_before_are_timed_apart: bool,
 }
 
 /// What a draw batch's recording has done so far that its copies read: the

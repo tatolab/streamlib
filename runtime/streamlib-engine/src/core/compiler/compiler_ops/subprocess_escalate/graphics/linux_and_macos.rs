@@ -27,6 +27,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
 };
+use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::core::context::{
     BatchedGraphicsKernelDraw, BatchedGraphicsKernelDrawBinding,
@@ -366,21 +367,29 @@ struct GraphicsBatchDrawn {
     times: crate::core::context::GraphicsBatchTimes,
 }
 
+/// Everything a batch of graphics draws reads on the GPU, held until its
+/// submission completes.
+#[allow(
+    dead_code,
+    reason = "held only so its textures and buffers outlive the GPU's reads of them"
+)]
+struct WhatAGraphicsBatchReads {
+    draws: Vec<BatchedGraphicsKernelDraw>,
+    copied_surfaces: Vec<ResolvedSurfaceBacking>,
+    bound_surfaces: Vec<(String, TextureRegistration)>,
+    textures_resolved: TexturesResolvedOnce,
+}
+
 /// Resolve every draw of the batch, draw them as one recording, and publish
-/// the layout each surface they name landed in — on success only, so a refused
-/// batch leaves the published layouts as they arrived.
+/// the layout each surface they name landed in once it is submitted, so a
+/// refused batch leaves the published layouts as they arrived.
 ///
-/// The helper's geometry buffers are held from the first draw's check until
-/// the batch's wait, so no refill lands while a draw reads one. They are taken
-/// before the context's lock over batches of graphics draws, which a batch
-/// holds only through its submit, and nothing takes that lock before a
-/// geometry hold, so the order cannot deadlock.
-///
-/// The batch's copies are resolved before anything is recorded, so a refused
-/// copy refuses the batch whole, and are held until the wait returns, which
-/// keeps both sides of each alive while the GPU runs it. Every texture a copy
-/// or a draw names resolves through one `TexturesResolvedOnce`, so a surface
-/// both name is one image the recording tracks.
+/// The helper's geometry buffers are held from the first draw's check through
+/// the submit, and the submission is noted as one reading them, which a refill
+/// waits for. They are taken before the context's lock over batches of graphics
+/// draws, and nothing takes that lock before a geometry hold, so the order
+/// cannot deadlock. What the batch reads is handed to it once submitted, and
+/// held until its submission completes; the wait holds none of it.
 fn draw_the_graphics_batch(
     host_gpu_context: &crate::core::context::GpuContext,
     registry: &EscalateHandleRegistry,
@@ -389,7 +398,7 @@ fn draw_the_graphics_batch(
     use crate::core::error::Error;
 
     let resolution_started = std::time::Instant::now();
-    let mut geometry_held_with_index_bytes_kept_on_the_host = registry.hold_the_geometry_buffers();
+    let mut geometry_buffers = registry.hold_the_geometry_buffers();
     let mut batch = Vec::with_capacity(req.draws.len());
     let mut bound_surfaces: Vec<(String, TextureRegistration)> = Vec::new();
     let mut textures_resolved = TexturesResolvedOnce::default();
@@ -416,7 +425,7 @@ fn draw_the_graphics_batch(
         let resolved = resolve_one_graphics_draw(
             host_gpu_context,
             registry,
-            &mut geometry_held_with_index_bytes_kept_on_the_host,
+            geometry_buffers.index_bytes_kept_on_the_host(),
             draw,
             &mut textures_resolved,
             &mut bound_surfaces,
@@ -425,12 +434,19 @@ fn draw_the_graphics_batch(
         batch.push(resolved);
     }
     let binding_resolution = resolution_started.elapsed();
-    let times = host_gpu_context.draw_graphics_kernel_batch_with_copies(
+    let in_flight = host_gpu_context.submit_graphics_kernel_batch_with_copies(
         &copies_before,
         &batch,
         &copies_after,
     )?;
-    drop(geometry_held_with_index_bytes_kept_on_the_host);
+    if let Some(submission) = in_flight.submission()
+        && batch
+            .iter()
+            .any(BatchedGraphicsKernelDraw::reads_geometry_buffers)
+    {
+        geometry_buffers.read_by(submission);
+    }
+    drop(geometry_buffers);
     bound_surfaces.extend(
         copies_before
             .iter()
@@ -438,12 +454,24 @@ fn draw_the_graphics_batch(
             .filter_map(ResolvedSurfaceCopy::destination_texture)
             .map(|(surface_id, registration)| (surface_id.to_owned(), registration.clone())),
     );
-    drop((copies_before, copies_after));
+    let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(
+        host_gpu_context.surface_store(),
+        &bound_surfaces,
+    );
+    let copied_surfaces: Vec<_> = copies_before
+        .into_iter()
+        .chain(copies_after)
+        .flat_map(ResolvedSurfaceCopy::into_backings)
+        .collect();
+    in_flight.hold_until_its_submission_completes(Box::new(WhatAGraphicsBatchReads {
+        draws: batch,
+        copied_surfaces,
+        bound_surfaces,
+        textures_resolved,
+    }));
+    let times = host_gpu_context.wait_for_the_graphics_batch(in_flight)?;
     Ok(GraphicsBatchDrawn {
-        texture_layouts_after_the_run: publish_bound_surface_layouts_to_surface_share(
-            host_gpu_context.surface_store(),
-            &bound_surfaces,
-        ),
+        texture_layouts_after_the_run,
         binding_resolution,
         times,
     })

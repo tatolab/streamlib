@@ -4,12 +4,21 @@
 //! Which submission last recorded through each descriptor set a batch of compute dispatches or
 //! graphics draws records through, so a batch records through a set only once the GPU is done
 //! with it: a set, and what is staged on it, is rewritten for the next recording through it.
+//! Every wait a batch makes on a submission is bounded, here.
 
 use std::collections::HashMap;
 
 use super::GpuContext;
-use crate::core::Result;
+use crate::core::rhi::GpuQueueSubmissionsSnapshot;
+use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot;
+
+/// The longest any wait on a batch's submission lasts: a batch's wait for a
+/// free descriptor set, a graphics batch's own wait, a geometry refill waiting
+/// for the draws reading it, and holds let go of with a context. A submission
+/// running longer is taken for a hung GPU, and the wait is refused by name.
+pub(crate) const LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION: std::time::Duration =
+    std::time::Duration::from_secs(60);
 
 /// The latest queue submission that recorded through each descriptor set of each kernel a
 /// batch records through, keyed by the kernel's handle and the set's index.
@@ -68,9 +77,40 @@ impl GpuContext {
         Ok(looked_over)
     }
 
+    /// Block until every queue submission `submission` names has completed,
+    /// counted as a stall, or until [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`]
+    /// after `waiting_since`, when the caller began waiting: a wait that
+    /// reaches it is refused naming `what_waited`.
+    pub(crate) fn wait_for_a_batchs_submission_before(
+        &self,
+        submission: &GpuQueueSubmissionsSnapshot,
+        what_waited: &str,
+        waiting_since: std::time::Instant,
+    ) -> Result<()> {
+        let left = (waiting_since + LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION)
+            .saturating_duration_since(std::time::Instant::now());
+        let completed = !left.is_zero()
+            && self
+                .device
+                .inner
+                .wait_for_queue_submissions_blocking_counted_at_most(
+                    submission.vulkan_queue_submissions(),
+                    left,
+                    format_args!("{what_waited}"),
+                )?;
+        if completed {
+            return Ok(());
+        }
+        Err(Error::GpuError(format!(
+            "{what_waited} waited {LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION:?} for GPU work it \
+             depends on, which had not completed by then; the GPU is taken for hung"
+        )))
+    }
+
     /// Lock `latest_submissions` once `pick` finds the sets a batch records through free,
     /// handing back what it picked. When `pick` names a running submission instead, wait for
-    /// it with the lock let go, counted as `waiting_for`, and pick again.
+    /// it with the lock let go, counted as `waiting_for`, and pick again; every wait together
+    /// lasts at most [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`].
     pub(super) fn lock_once_the_batchs_descriptor_sets_are_free<'lock, Picked>(
         &self,
         latest_submissions: &'lock parking_lot::Mutex<LatestSubmissionPerBatchDescriptorSet>,
@@ -80,18 +120,18 @@ impl GpuContext {
         )
             -> Result<std::result::Result<Picked, HostVulkanQueueSubmissionsSnapshot>>,
     ) -> Result<(LockedLatestSubmissions<'lock>, Picked)> {
+        let waiting_since = std::time::Instant::now();
         loop {
             let locked = latest_submissions.lock();
             match pick(&locked)? {
                 Ok(picked) => return Ok((locked, picked)),
                 Err(running) => {
                     drop(locked);
-                    self.device
-                        .inner
-                        .wait_for_queue_submissions_blocking_counted(
-                            &running,
-                            format_args!("{waiting_for}"),
-                        )?;
+                    self.wait_for_a_batchs_submission_before(
+                        &GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(running),
+                        waiting_for,
+                        waiting_since,
+                    )?;
                 }
             }
         }

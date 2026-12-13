@@ -292,9 +292,9 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::CreateGeometryBuffer(req) => Some(
             graphics::handle_create_geometry_buffer(sandbox, registry, rid, req),
         ),
-        EscalateRequest::RefillGeometryBuffer(req) => {
-            Some(graphics::handle_refill_geometry_buffer(registry, rid, req))
-        }
+        EscalateRequest::RefillGeometryBuffer(req) => Some(
+            graphics::handle_refill_geometry_buffer(sandbox, registry, rid, req),
+        ),
         EscalateRequest::RegisterAccelerationStructureBlas(req) => Some(
             ray_tracing::handle_register_acceleration_structure_blas(sandbox, registry, rid, req),
         ),

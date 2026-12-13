@@ -640,7 +640,7 @@ impl GpuContext {
     }
 
     /// Look up a graphics kernel a prior `create_or_reuse_graphics_kernel`
-    /// returned. Drawing it goes through [`Self::draw_graphics_kernel_batch`],
+    /// returned. Drawing it goes through [`Self::submit_graphics_kernel_batch_with_copies`],
     /// which stages its bindings under the lock over batches of draws; the cache shares one
     /// kernel across helpers, so staging on it anywhere else would race every
     /// batch that draws it, and the lookup stays inside the crate.

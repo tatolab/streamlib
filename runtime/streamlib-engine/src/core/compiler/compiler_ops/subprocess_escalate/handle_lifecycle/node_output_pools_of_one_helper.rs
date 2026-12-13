@@ -308,6 +308,12 @@ impl NodeOutputPoolsOfOneHelper {
         }
     }
 
+    /// Whether a descriptor change retired slots something still holds.
+    #[cfg(test)]
+    pub(crate) fn has_retiring_slots(&self) -> bool {
+        !self.retiring_slots.is_empty()
+    }
+
     fn refuse_after_the_helpers_teardown(&self, pool_key: &str) -> Result<()> {
         if self.drained_at_the_helpers_teardown {
             return Err(Error::Runtime(format!(

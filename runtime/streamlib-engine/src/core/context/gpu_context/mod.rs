@@ -55,6 +55,8 @@ mod full_access;
 mod full_access_dma_buf_and_opaque_fd_acquisition;
 #[cfg(target_os = "macos")]
 mod full_access_iosurface_acquisition;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod graphics_batches_in_flight;
 mod graphics_draw_batches;
 #[cfg(target_os = "macos")]
 mod iosurface_acquisition;
@@ -328,6 +330,10 @@ pub struct GpuContext {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     latest_submission_per_graphics_descriptor_set:
         Arc<parking_lot::Mutex<batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet>>,
+    /// What each batch of graphics draws reads, held until its submission
+    /// has completed.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    graphics_batch_holds: Arc<graphics_batches_in_flight::GraphicsBatchHolds>,
     /// The timeline value the next batch of graphics draws waits on before the GPU runs it, set
     /// by a test that holds the GPU back to see who reads a batch's pictures before it has drawn
     /// them.
@@ -379,6 +385,10 @@ impl GpuContext {
         let lease_aware_pool_minted_frame_generations =
             Arc::new(LeaseAwarePoolMintedFrameGenerations::default());
         let buffer_texture_cache = Arc::new(Mutex::new(HashMap::new()));
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let graphics_batch_holds = Arc::new(graphics_batches_in_flight::graphics_batch_holds(
+            Arc::clone(&device),
+        ));
         Self {
             pixel_buffer_pool_manager: Arc::new(PixelBufferPoolManager::new(
                 Arc::clone(&device),
@@ -432,6 +442,8 @@ impl GpuContext {
             latest_submission_per_graphics_descriptor_set: Arc::new(parking_lot::Mutex::new(
                 HashMap::new(),
             )),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            graphics_batch_holds,
             #[cfg(all(test, target_os = "linux"))]
             graphics_batch_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]

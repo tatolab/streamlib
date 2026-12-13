@@ -22,7 +22,7 @@ use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 const SIDE: u32 = 64;
 
 /// Longest a batch the test expects at the queue may take to reach it.
-const A_BATCH_REACHES_THE_QUEUE_WITHIN: Duration = Duration::from_secs(30);
+pub(super) const A_BATCH_REACHES_THE_QUEUE_WITHIN: Duration = Duration::from_secs(30);
 
 /// A fragment stage filling every pixel with `red`/255 in red.
 fn solid_red_fragment_slang(red: u8) -> String {
@@ -75,13 +75,22 @@ fn drawing_into(
 /// failing with `why_it_should_have` after [`A_BATCH_REACHES_THE_QUEUE_WITHIN`].
 /// Counted on the context, not the device, which every test in a process
 /// shares.
-fn wait_for_the_batch_count_to_reach(
+pub(super) fn wait_for_the_batch_count_to_reach(
     sandbox: &GpuContextLimitedAccess,
     batch_count: usize,
     why_it_should_have: &str,
 ) {
+    wait_until(
+        || sandbox.host_inner().graphics_batches_submitted() >= batch_count,
+        why_it_should_have,
+    );
+}
+
+/// Wait until `holds`, failing with `why_it_should_have` after
+/// [`A_BATCH_REACHES_THE_QUEUE_WITHIN`].
+pub(super) fn wait_until(holds: impl Fn() -> bool, why_it_should_have: &str) {
     let gave_up_at = Instant::now() + A_BATCH_REACHES_THE_QUEUE_WITHIN;
-    while sandbox.host_inner().graphics_batches_submitted() < batch_count {
+    while !holds() {
         assert!(Instant::now() < gave_up_at, "{why_it_should_have}");
         std::thread::yield_now();
     }
@@ -144,18 +153,15 @@ fn the_second_batch_while_the_first_is_held_back(
         );
         let second_helper = scope.spawn(&second);
         if the_second_batch == TheSecondBatch::WaitsForTheFirst {
-            let gave_up_at = Instant::now() + A_BATCH_REACHES_THE_QUEUE_WITHIN;
-            while sandbox
-                .host_inner()
-                .graphics_batches_waiting_for_a_free_slot()
-                == waits_for_a_slot_before
-            {
-                assert!(
-                    Instant::now() < gave_up_at,
-                    "the second helper's batch never went to wait for a free slot"
-                );
-                std::thread::yield_now();
-            }
+            wait_until(
+                || {
+                    sandbox
+                        .host_inner()
+                        .graphics_batches_waiting_for_a_free_slot()
+                        != waits_for_a_slot_before
+                },
+                "the second helper's batch never went to wait for a free slot",
+            );
             assert_eq!(
                 sandbox.host_inner().graphics_batches_submitted(),
                 batches_before + 1,

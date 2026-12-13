@@ -5,6 +5,7 @@ pub(crate) mod capture_and_playback_devices;
 mod clocks;
 pub(crate) mod escalate_gate;
 mod gpu_context;
+pub(crate) mod held_until_queue_submissions_complete;
 pub(crate) mod isolation;
 mod runtime_context;
 mod store_scoped_to_this_node;

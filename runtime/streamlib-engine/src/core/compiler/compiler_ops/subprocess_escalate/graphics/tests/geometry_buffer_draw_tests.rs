@@ -10,7 +10,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 
 /// Reads one `float2` position per vertex out of vertex binding 0.
-const POSITION_ATTRIBUTE_VERTEX_SLANG: &str = "\
+pub(super) const POSITION_ATTRIBUTE_VERTEX_SLANG: &str = "\
 struct VertexInput {
     [[vk::location(0)]] float2 position : POSITION;
 };
@@ -34,7 +34,13 @@ pub(super) const LEFT_HALF_QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 const TARGET_SIDE: u32 = 64;
 
 pub(super) fn corner_bytes() -> Vec<u8> {
-    LEFT_HALF_QUAD_CORNERS
+    bytes_of_the_corners(&LEFT_HALF_QUAD_CORNERS)
+}
+
+/// `corners` as a vertex buffer holds them: each coordinate a little-endian
+/// `f32`.
+pub(super) fn bytes_of_the_corners(corners: &[[f32; 2]]) -> Vec<u8> {
+    corners
         .iter()
         .flatten()
         .flat_map(|coordinate| coordinate.to_le_bytes())
