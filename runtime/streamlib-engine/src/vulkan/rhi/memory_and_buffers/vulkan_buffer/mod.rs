@@ -254,6 +254,24 @@ impl HostVulkanBuffer {
         }
     }
 
+    /// Whether another process may import this buffer's memory: an OPAQUE_FD
+    /// export on Linux, an IOSurface on macOS.
+    pub(crate) fn may_cross_a_process(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            matches!(
+                self.memory_origin,
+                HostVulkanBufferMemoryOrigin::VmaAllocationExportableAsOpaqueFd
+            )
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.backing_iosurface.is_some()
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        false
+    }
+
     /// Free a VMA-allocated buffer: `vmaDestroyBuffer` frees the buffer and
     /// its allocation together.
     fn destroy_vma_allocated_buffer(&mut self) {

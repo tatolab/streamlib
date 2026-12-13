@@ -16,8 +16,8 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use streamlib_consumer_rhi::{
-    ConsumerVulkanBuffer, ConsumerVulkanTexture, H273ColorVui, OwnedVulkanVideoCodecDevice,
-    PixelFormat, TextureFormat, VulkanLayout,
+    ConsumerVulkanBuffer, ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore, H273ColorVui,
+    OwnedVulkanVideoCodecDevice, PixelFormat, TextureFormat, VulkanLayout,
 };
 use streamlib_surface_client::{
     CheckedOutPixelBuffer, CheckedOutPixelBufferMemory, CheckedOutSurface, CheckedOutTexture,
@@ -32,7 +32,12 @@ use streamlib_vulkan_video::{
 
 use crate::VideoCodecNodeIdentity;
 use crate::encoded_video_publication::EncodedVideoAccessUnit;
-use crate::image_frame_on_the_video_port::ImageFrameReadByTheEncoder;
+use crate::image_frame_on_the_video_port::{
+    ImageFrameReadByTheEncoder, ImageFrameStatedByItsMessage,
+};
+use crate::texture_imported_onto_the_encode_device::{
+    TextureImportedOntoTheEncodeDevice, TexturesImportedOntoTheEncodeDevice,
+};
 use crate::video_codec_host_protocol::H273ColorVuiAsItCrosses;
 use crate::video_codec_retry_gate::{
     VIDEO_CODEC_RETRY_INTERVAL, VideoCodecRefusal, VideoCodecRetryGate,
@@ -53,17 +58,29 @@ pub struct VideoFrameToEncode {
     pub timestamp_ns: i64,
     #[serde(with = "H273ColorVuiAsItCrosses")]
     pub color_vui: H273ColorVui,
+    /// The value the frame's write signals on its surface's `produce_done`
+    /// timeline once the GPU has done it, which the encoder waits for on its
+    /// own device before it reads; 0 for a frame whose write was done before
+    /// it was sent.
+    #[serde(default)]
+    pub produce_done_value: u64,
 }
 
 impl VideoFrameToEncode {
     /// The frame an encoder node read off its `video` port.
     pub fn of_the_frame_read(frame: &ImageFrameReadByTheEncoder) -> Self {
+        Self::of_the_frame_stated(frame.surface_id(), &frame.stated)
+    }
+
+    /// The frame over `surface_id` whose message states `stated`.
+    pub fn of_the_frame_stated(surface_id: &str, stated: &ImageFrameStatedByItsMessage) -> Self {
         Self {
-            surface_id: frame.surface_id().to_owned(),
-            width: frame.width,
-            height: frame.height,
-            timestamp_ns: frame.timestamp_ns,
-            color_vui: frame.color_vui,
+            surface_id: surface_id.to_owned(),
+            width: stated.width,
+            height: stated.height,
+            timestamp_ns: stated.timestamp_ns,
+            color_vui: stated.color_vui,
+            produce_done_value: stated.produce_done_value,
         }
     }
 
@@ -155,7 +172,7 @@ pub struct VideoEncodeOnADevice {
     device: Arc<OwnedVulkanVideoCodecDevice>,
     surface_share_connection: UnixStream,
     imported_pixel_buffers: HashMap<String, ConsumerVulkanBuffer>,
-    imported_textures: HashMap<String, ConsumerVulkanTexture>,
+    imported_textures: TexturesImportedOntoTheEncodeDevice,
     minted_session: Option<VideoEncodeSessionMintedFromAFrame>,
     session_mint_gate: VideoCodecRetryGate,
     next_frame_must_be_a_sync_point: bool,
@@ -187,7 +204,7 @@ impl VideoEncodeOnADevice {
             device,
             surface_share_connection,
             imported_pixel_buffers: HashMap::new(),
-            imported_textures: HashMap::new(),
+            imported_textures: TexturesImportedOntoTheEncodeDevice::default(),
             minted_session: None,
             session_mint_gate: VideoCodecRetryGate::default(),
             next_frame_must_be_a_sync_point: false,
@@ -346,8 +363,7 @@ impl VideoEncodeOnADevice {
         }
         let texture = self
             .imported_textures
-            .get(pool_slot_key_of_surface_id(surface_id))
-            .ok_or_else(|| format!("{node_type_name}: surface {surface_id:?} was not imported"))?;
+            .texture_once_its_write_is_done(node_type_name, frame)?;
         texture
             .acquire_from_foreign_layout(published_layout)
             .map_err(|refusal| {
@@ -405,13 +421,11 @@ impl VideoEncodeOnADevice {
         format: TextureFormat,
     ) -> Result<(), String> {
         let node_type_name = self.node.node_type_name;
-        if self
-            .imported_textures
-            .contains_key(pool_slot_key_of_surface_id(surface_id))
-        {
+        if self.imported_textures.holds(surface_id) {
             return Ok(());
         }
         let consumer_vulkan_device = self.device.consumer_vulkan_device();
+        let produce_done_timeline_fd = checked_out.produce_done_timeline_fd;
         let (memory_fd, imported) = match checked_out.memory {
             CheckedOutTextureMemory::DmaBuf {
                 memory_fd,
@@ -460,11 +474,30 @@ impl VideoEncodeOnADevice {
                  {import_failure}"
             )
         })?;
-        if self.imported_textures.len() >= MOST_SURFACE_IMPORTS_KEPT {
-            self.imported_textures.clear();
+        let produce_done = produce_done_timeline_fd
+            .map(|produce_done_fd| {
+                ConsumerVulkanTimelineSemaphore::from_imported_owned_fd(
+                    consumer_vulkan_device,
+                    produce_done_fd,
+                )
+                .map_err(|import_failure| {
+                    format!(
+                        "{node_type_name}: texture {surface_id:?}'s produce_done timeline did not \
+                         import onto the encode device: {import_failure}"
+                    )
+                })
+            })
+            .transpose()?;
+        if self.imported_textures.count() >= MOST_SURFACE_IMPORTS_KEPT {
+            self.imported_textures.let_go_of_every_one();
         }
-        self.imported_textures
-            .insert(pool_slot_key_of_surface_id(surface_id).to_owned(), imported);
+        self.imported_textures.keep(
+            surface_id,
+            TextureImportedOntoTheEncodeDevice {
+                texture: imported,
+                produce_done,
+            },
+        );
         Ok(())
     }
 

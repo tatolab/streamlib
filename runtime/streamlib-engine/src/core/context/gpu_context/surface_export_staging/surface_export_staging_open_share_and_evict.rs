@@ -225,7 +225,10 @@ impl GpuContext {
     /// tiled modifier, and otherwise the slot's display staging; a CPU read
     /// answers the slot's host-visible staging. A staging is refilled from
     /// this frame on the GPU unless it already holds it, and every copy
-    /// retires on the host before this answers.
+    /// retires on the host before this answers. A display reads the pool slot
+    /// itself with nothing to wait on, so that answer waits, at most
+    /// [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`](super::super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION),
+    /// for every write of the slot submitted so far to complete.
     ///
     /// `layout_the_producer_left_the_frame_in` is the layout the frame's
     /// message states, read in place of the registration's when present.
@@ -246,6 +249,7 @@ impl GpuContext {
                         .vulkan_inner()
                         .is_a_dma_buf_image_with_a_tiled_drm_format_modifier()
                 {
+                    self.wait_for_every_write_submitted_to_the_surface(frame_id)?;
                     return Ok(crate::core::rhi::pool_slot_key_of_surface_id(frame_id).to_string());
                 }
                 SurfaceExportStagingResidency::DisplayImportable

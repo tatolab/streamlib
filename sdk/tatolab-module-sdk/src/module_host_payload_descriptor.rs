@@ -19,6 +19,9 @@ use crate::module_host_table_abi::{
 };
 
 const IMAGE_FRAME_GPU_POOL_SLOT_FRAME_BYTES: usize = 40;
+/// Where, inside an Image frame's GPU pool slot, the value its write signals
+/// on the slot's `produce_done` timeline sits, as a little-endian `u64`.
+pub const IMAGE_FRAME_GPU_POOL_SLOT_TIMELINE_VALUE_OFFSET: usize = 28;
 const IMAGE_FRAME_WIDTH_OFFSET: usize = 40;
 const IMAGE_FRAME_HEIGHT_OFFSET: usize = 44;
 const IMAGE_FRAME_TEXTURE_FORMAT_OFFSET: usize = 48;
@@ -171,6 +174,12 @@ fn u16_at(body: &[u8; MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES], offset: 
     u16::from_le_bytes([body[offset], body[offset + 1]])
 }
 
+fn u64_at(body: &[u8; MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES], offset: usize) -> u64 {
+    let mut bytes = [0u8; 8];
+    bytes.copy_from_slice(&body[offset..offset + 8]);
+    u64::from_le_bytes(bytes)
+}
+
 fn u32_at(body: &[u8; MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES], offset: usize) -> u32 {
     u32::from_le_bytes([
         body[offset],
@@ -266,6 +275,24 @@ impl ModuleHostImageFrame {
             self.texture_format,
             self.color_space,
         )
+    }
+
+    /// The value the write of the Image frame `payload_descriptor` states
+    /// signals on its pool slot's `produce_done` timeline once the GPU has
+    /// done it, as the frame's GPU pool slot names it: what a reader importing
+    /// the slot onto a device of its own waits for before it reads. 0 for a
+    /// frame whose write names none, which was done before it was sent.
+    pub fn completion_value_of_the_payload_descriptor(
+        payload_descriptor: &ModuleHostTablePayloadDescriptor,
+    ) -> Result<u64, ModuleHostPayloadDescriptorRefusal> {
+        refuse_unless_the_kind_is(
+            payload_descriptor,
+            MODULE_HOST_TABLE_PAYLOAD_KIND_IMAGE_FRAME,
+        )?;
+        Ok(u64_at(
+            &payload_descriptor.body,
+            IMAGE_FRAME_GPU_POOL_SLOT_TIMELINE_VALUE_OFFSET,
+        ))
     }
 
     /// The descriptor of this frame in the slot `gpu_pool_slot_frame` names,
@@ -502,6 +529,36 @@ mod tests {
             ModuleHostImageFrame::of_the_payload_descriptor(&written).unwrap(),
             frame
         );
+    }
+
+    #[test]
+    fn an_image_frame_names_the_completion_value_its_slot_carries() {
+        let mut slot_body = [0u8; MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES];
+        slot_body[IMAGE_FRAME_GPU_POOL_SLOT_TIMELINE_VALUE_OFFSET
+            ..IMAGE_FRAME_GPU_POOL_SLOT_TIMELINE_VALUE_OFFSET + 8]
+            .copy_from_slice(&41u64.to_le_bytes());
+        let slot = ModuleHostTablePayloadDescriptor {
+            kind: MODULE_HOST_TABLE_PAYLOAD_KIND_GPU_POOL_SLOT_FRAME,
+            body: slot_body,
+        };
+        let frame = ModuleHostImageFrame {
+            width: 64,
+            height: 36,
+            texture_format: 3,
+            color: ModuleHostImageFrameH273Color {
+                primaries: 1,
+                transfer: 13,
+                matrix: 1,
+                range: 1,
+            },
+            color_space: 0,
+        };
+        let written = frame.payload_descriptor_in_the_slot(&slot).unwrap();
+        assert_eq!(
+            ModuleHostImageFrame::completion_value_of_the_payload_descriptor(&written),
+            Ok(41)
+        );
+        assert!(ModuleHostImageFrame::completion_value_of_the_payload_descriptor(&slot).is_err());
     }
 
     /// Fail-without-fix: leave the id out of the pack or the parse, and the name is lost.

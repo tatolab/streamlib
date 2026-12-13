@@ -22,6 +22,8 @@ pub mod encoded_video_group_entry_gate;
 pub mod encoded_video_publication;
 pub mod image_frame_on_the_video_port;
 #[cfg(target_os = "linux")]
+pub mod texture_imported_onto_the_encode_device;
+#[cfg(target_os = "linux")]
 pub mod video_codec_host;
 #[cfg(target_os = "linux")]
 pub mod video_codec_host_protocol;

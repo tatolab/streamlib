@@ -5,6 +5,8 @@ use super::*;
 use std::collections::HashSet;
 
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionSignaled;
 use crate::core::context::texture_pools_and_rings::texture_registration::TextureLayoutSettledByThisCopy;
 use crate::vulkan::rhi::MOST_GPU_TIMESTAMP_MARKS;
 
@@ -286,10 +288,21 @@ impl GpuContext {
             copied_layouts,
             ..
         } = recorded;
+        // Taken under the lock every batch submits under, so each surface's
+        // values rise in the queue's submission order.
+        let writes = super::graphics_batches_in_flight::SurfacesAGraphicsBatchWrites::of_the_batch(
+            copies_before,
+            batch,
+            copies_after,
+        )
+        .inspect_err(|_| recorder.abort_recording())?;
         // One boundary before the submit: the GPU may start on the recording
         // before the submit returns, so all of its execution falls after it.
         let submitting = std::time::Instant::now();
-        self.submit_the_graphics_batch(recorder)?;
+        self.submit_the_graphics_batch(recorder, &writes.completions_signaled)?;
+        for signaled in &writes.completions_signaled {
+            signaled.note_it_was_submitted();
+        }
         let this_submission = recorder.latest_submission();
         for (draw, slot) in batch.iter().zip(&slots) {
             latest_submissions.insert(
@@ -320,6 +333,7 @@ impl GpuContext {
         Ok(GraphicsBatchSubmitted {
             submitting,
             copies_before_are_timed_apart,
+            writes,
         })
     }
 
@@ -405,32 +419,45 @@ impl GpuContext {
         recorded.record(recorder, copies_after, "after this batch's draws")
     }
 
-    /// Submit a recorded batch of graphics draws, held back behind the timeline
-    /// a test set where it set one.
+    /// Submit a recorded batch of graphics draws, signaling each of
+    /// `completions_signaled` once it has completed, and held back behind the
+    /// timeline a test set where it set one.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn submit_the_graphics_batch(
         &self,
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        completions_signaled: &[SurfaceCompletionSignaled],
     ) -> Result<()> {
+        let signals: Vec<_> = completions_signaled
+            .iter()
+            .map(|signaled| {
+                (
+                    signaled.completion_timeline.timeline().as_ref(),
+                    signaled.value,
+                )
+            })
+            .collect();
         #[cfg(all(test, target_os = "linux"))]
-        {
-            let held_back = self.graphics_batch_held_back_until.lock().take();
-            let submitted = match held_back {
-                Some(held_back) => recorder
-                    .host_inner_mut()
-                    .submit_waiting_and_signaling_timeline(
-                        Some((&held_back.timeline, held_back.value)),
-                        None,
-                    ),
-                None => recorder.submit(),
-            };
-            if submitted.is_ok() {
-                self.graphics_batches_submitted
-                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            }
-            submitted
-        }
+        let held_back = self.graphics_batch_held_back_until.lock().take();
+        #[cfg(all(test, target_os = "linux"))]
+        let wait = held_back
+            .as_ref()
+            .map(|held_back| (held_back.timeline.as_ref(), held_back.value));
         #[cfg(not(all(test, target_os = "linux")))]
-        recorder.submit()
+        let wait: Option<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)> = None;
+        let submitted = if wait.is_none() && signals.is_empty() {
+            recorder.submit()
+        } else {
+            recorder
+                .host_inner_mut()
+                .submit_waiting_and_signaling_timelines(wait, &signals)
+        };
+        #[cfg(all(test, target_os = "linux"))]
+        if submitted.is_ok() {
+            self.graphics_batches_submitted
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        submitted
     }
 
     /// How many batches of graphics draws this context has submitted.
@@ -701,6 +728,8 @@ impl GpuContext {
 pub(super) struct GraphicsBatchSubmitted {
     pub(super) submitting: std::time::Instant,
     pub(super) copies_before_are_timed_apart: bool,
+    /// The surfaces the batch writes, and the completion each signals.
+    pub(super) writes: super::graphics_batches_in_flight::SurfacesAGraphicsBatchWrites,
 }
 
 /// What a draw batch's recording has done so far that its copies read: the

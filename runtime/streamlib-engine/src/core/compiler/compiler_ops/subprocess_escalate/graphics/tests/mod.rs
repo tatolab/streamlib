@@ -52,6 +52,10 @@ use crate::core::rhi::{
 
 mod a_batch_s_reply_splits_its_time_tests;
 #[cfg(target_os = "linux")]
+mod a_checkout_is_answered_once_its_surface_is_written_tests;
+#[cfg(target_os = "linux")]
+mod a_picture_handed_off_at_its_submit_tests;
+#[cfg(target_os = "linux")]
 mod a_picture_read_before_the_gpu_draws_it_tests;
 mod binding_planner_tests;
 #[cfg(target_os = "linux")]
@@ -71,6 +75,32 @@ mod volume_texture_tests;
 #[cfg(target_os = "linux")]
 mod what_a_batch_reads_is_let_go_once_its_submission_completes_tests;
 mod wire_pipeline_state_to_rhi_tests;
+
+/// A fragment stage drawing `frame_number` over the whole picture, in red, as
+/// unorm8.
+pub(super) fn frame_number_fragment_slang(frame_number: u8) -> String {
+    format!(
+        "float4 main(float4 position : SV_Position) : SV_Target {{\n    \
+         return float4({frame_number}.0 / 255.0, 0.0, 0.0, 1.0);\n}}\n"
+    )
+}
+
+/// The value a batch's reply names for `surface_id`'s completion timeline,
+/// `None` when it names none.
+pub(super) fn completion_value_the_reply_names(
+    response: &EscalateResponse,
+    surface_id: &str,
+) -> Option<u64> {
+    let EscalateResponse::Ok(ok) = response else {
+        panic!("the batch was refused: {response:?}");
+    };
+    ok.texture_layouts_after_the_run
+        .iter()
+        .flatten()
+        .find(|layout| layout.surface_id == surface_id)
+        .and_then(|layout| layout.timeline_value.as_deref())
+        .map(|value| value.parse().expect("a decimal completion value"))
+}
 
 /// Graphics is an always-present capability now, so there is no bridge
 /// to install — only a device to have or not have.

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::fd::{AsRawFd as _, IntoRawFd as _, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use pyo3::exceptions::PyRuntimeError;
@@ -666,26 +666,20 @@ impl HelperProcessGpuExchangeClient {
     }
 
     /// Import a checked-out staging's copy timeline into this child's
-    /// device. The import adopts the fd on success and leaves it with the
-    /// caller on failure, so it is handed over only here.
+    /// device.
     fn import_the_staging_copy_timeline(
         &self,
         copy_done_fd: OwnedFd,
         staging_share_id: &str,
     ) -> PyResult<ConsumerVulkanTimelineSemaphore> {
         let vulkan_device = self.consumer_vulkan_device()?;
-        let imported_timeline = ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(
-            &vulkan_device,
-            copy_done_fd.as_raw_fd(),
-        )
-        .map_err(|import_failure| {
-            crate::python_node_context::gpu_operation_error(format!(
-                "this helper could not import the copy timeline of {staging_share_id:?}: \
-                 {import_failure}"
-            ))
-        })?;
-        let _adopted_by_vulkan = copy_done_fd.into_raw_fd();
-        Ok(imported_timeline)
+        ConsumerVulkanTimelineSemaphore::from_imported_owned_fd(&vulkan_device, copy_done_fd)
+            .map_err(|import_failure| {
+                crate::python_node_context::gpu_operation_error(format!(
+                    "this helper could not import the copy timeline of {staging_share_id:?}: \
+                     {import_failure}"
+                ))
+            })
     }
 }
 

@@ -73,7 +73,7 @@ impl RhiCommandRecorderInner {
     /// Submit with the given semaphore waits and signals. Mirrors
     /// [`Self::submit_inner`]'s recorder-state and fence bookkeeping so the
     /// next [`Self::begin`] waits correctly.
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(any(target_os = "linux", target_os = "macos", test))]
     pub(crate) fn submit_with_semaphores(
         &mut self,
         waits: &[vk::SemaphoreSubmitInfo],
@@ -169,26 +169,32 @@ impl RhiCommandRecorderInner {
         wait: Option<(&HostVulkanTimelineSemaphore, u64)>,
         signal: Option<(&HostVulkanTimelineSemaphore, u64)>,
     ) -> Result<()> {
-        let waits: Vec<vk::SemaphoreSubmitInfo> = wait
-            .into_iter()
-            .map(|(timeline, value)| {
-                vk::SemaphoreSubmitInfo::builder()
-                    .semaphore(timeline.semaphore())
-                    .value(value)
-                    .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                    .build()
-            })
-            .collect();
-        let signals: Vec<vk::SemaphoreSubmitInfo> = signal
-            .into_iter()
-            .map(|(timeline, value)| {
-                vk::SemaphoreSubmitInfo::builder()
-                    .semaphore(timeline.semaphore())
-                    .value(value)
-                    .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                    .build()
-            })
-            .collect();
+        self.submit_waiting_and_signaling_timelines(wait, signal.as_slice())
+    }
+
+    /// End recording and submit in one queue submission, optionally
+    /// GPU-waiting `wait` (`(timeline, wait_value)`) before the recorded work
+    /// runs, and signaling each `(timeline, signal_value)` of `signals` once
+    /// it has completed. Each signal value MUST be strictly greater than its
+    /// timeline's current counter and every value already submitted to it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tracing::instrument(level = "trace", skip(self, wait, signals), fields(label = %self.label, signals = signals.len()))]
+    pub(crate) fn submit_waiting_and_signaling_timelines(
+        &mut self,
+        wait: Option<(&HostVulkanTimelineSemaphore, u64)>,
+        signals: &[(&HostVulkanTimelineSemaphore, u64)],
+    ) -> Result<()> {
+        let semaphore_submit_info = |(timeline, value): (&HostVulkanTimelineSemaphore, u64)| {
+            vk::SemaphoreSubmitInfo::builder()
+                .semaphore(timeline.semaphore())
+                .value(value)
+                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                .build()
+        };
+        let waits: Vec<vk::SemaphoreSubmitInfo> =
+            wait.into_iter().map(semaphore_submit_info).collect();
+        let signals: Vec<vk::SemaphoreSubmitInfo> =
+            signals.iter().copied().map(semaphore_submit_info).collect();
         self.submit_with_semaphores(&waits, &signals)
     }
 

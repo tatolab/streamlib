@@ -72,13 +72,21 @@ impl EscalateResponseGpuPoolSlotFrame {
     }
 }
 
-/// The `VkImageLayout` a run left one bound texture in, as its raw value: what
-/// a producer stamps on the frame descriptor of a pooled texture it publishes.
+/// The `VkImageLayout` a run left one bound texture in, as its raw value, and
+/// the value the run signals on the texture's `produce_done` timeline once its
+/// writes of it are done: what a producer stamps on the frame descriptor of a
+/// pooled texture it publishes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateResponseTextureLayoutAfterTheRun {
     pub(crate) surface_id: String,
     pub(crate) image_layout: i32,
+    /// Decimal-string-encoded u64, the convention `timeline_value` on the
+    /// response follows. Absent for a texture the run does not write, or one
+    /// with no `produce_done` timeline; a reader on another device then reads
+    /// once the run's reply has arrived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) timeline_value: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

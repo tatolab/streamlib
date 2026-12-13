@@ -18,8 +18,7 @@ impl GpuContext {
         let registration = TextureRegistration::new(texture, VulkanLayout::UNDEFINED);
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let registration = TextureRegistration::new(texture);
-        let mut cache = self.texture_cache.lock();
-        cache.insert(pool_slot_key_of_surface_id(id).to_string(), registration);
+        self.cache_the_registration(id, registration);
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -30,11 +29,41 @@ impl GpuContext {
         initial_layout: VulkanLayout,
     ) {
         let registration = TextureRegistration::new(texture, initial_layout);
-        let mut cache = self.texture_cache.lock();
-        // Keyed by the slot so a producer re-registering per published
-        // frame replaces one entry instead of growing one per frame; the
-        // published id's generation is checked at resolve time instead.
-        cache.insert(pool_slot_key_of_surface_id(id).to_string(), registration);
+        self.cache_the_registration(id, registration);
+    }
+
+    /// Register a texture another process imports together with its
+    /// `produce_done` timeline, where it crosses with one, which every batch
+    /// writing the texture then signals as part of its submission, so a reader
+    /// there waits on the GPU rather than on this process. Its layout starts
+    /// `UNDEFINED`.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn register_texture_with_completion_timeline(
+        &self,
+        id: &str,
+        texture: Texture,
+        produce_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
+    ) -> Result<()> {
+        use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
+        let registration = TextureRegistration::with_completion_timeline(
+            texture,
+            VulkanLayout::UNDEFINED,
+            produce_done
+                .map(|produce_done| SurfaceCompletionTimeline::over(produce_done).map(Arc::new))
+                .transpose()?,
+        );
+        self.cache_the_registration(id, registration);
+        Ok(())
+    }
+
+    /// Hold `registration` in the same-process texture cache, keyed by the
+    /// pool slot `id` names, so a producer re-registering per published frame
+    /// replaces one entry instead of growing one per frame; the published
+    /// id's generation is checked at resolve time instead.
+    fn cache_the_registration(&self, id: &str, registration: TextureRegistration) {
+        self.texture_cache
+            .lock()
+            .insert(pool_slot_key_of_surface_id(id).to_string(), registration);
     }
 
     /// Remove a `surface_id` from the same-process texture cache.
@@ -157,6 +186,30 @@ impl GpuContext {
             .lock()
             .get(pool_slot_key_of_surface_id(surface_id))
             .cloned()
+    }
+
+    /// Block, at most
+    /// [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`](super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION),
+    /// until every write of the texture registered under `surface_id`
+    /// submitted so far has completed, for a reader handed the texture with
+    /// no value of its own to wait for; refused by name past it. A surface
+    /// with no completion timeline, or none registered here, waits on
+    /// nothing.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn wait_for_every_write_submitted_to_the_surface(
+        &self,
+        surface_id: &str,
+    ) -> Result<()> {
+        let Some(registration) = self.producer_registered_texture_for_surface_id(surface_id) else {
+            return Ok(());
+        };
+        match registration.completion_timeline() {
+            Some(completion_timeline) => completion_timeline
+                .wait_for_every_submitted_write_at_most(
+                    super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION,
+                ),
+            None => Ok(()),
+        }
     }
 
     /// The pooled allocation this process holds for `surface_id`, if any

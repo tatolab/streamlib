@@ -50,19 +50,15 @@ fn import_timeline_edge_for_texture_check_out(
     let Some(edge_fd) = edge_fd else {
         return Ok(None);
     };
-    let raw_edge_fd = edge_fd.into_raw_fd();
-    match ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(vulkan_device, raw_edge_fd) {
-        Ok(imported_edge) => Ok(Some(imported_edge)),
-        Err(import_failure) => {
-            // SAFETY: Vulkan takes fd ownership only on success.
-            unsafe { libc::close(raw_edge_fd) };
-            Err(PyRuntimeError::new_err(format!(
+    ConsumerVulkanTimelineSemaphore::from_imported_owned_fd(vulkan_device, edge_fd)
+        .map(Some)
+        .map_err(|import_failure| {
+            PyRuntimeError::new_err(format!(
                 "texture {surface_id:?}'s {edge_name} timeline would not import \
                  ({import_failure}); a consumer outside the timeline pair is an \
                  unsynchronized reader"
-            )))
-        }
-    }
+            ))
+        })
 }
 
 /// The layout the producer left a texture in, as a checkout reports it.
@@ -212,14 +208,9 @@ pub(crate) struct HelperTexturePoolSlotImport {
     /// native import must pass to its own allocator.
     allocation_byte_size: u64,
     /// The producer's edge of the single-writer-per-edge pair, when the
-    /// registration carried one. Nothing signals it — the escalate dispatch
-    /// retires its GPU work before any consumer can learn the id — so there
-    /// is no wire value to wait on; the import holds the edge so a producer
-    /// that starts signaling finds its consumers already on the pair.
-    #[expect(
-        dead_code,
-        reason = "no wire value exists to wait on yet; held for the pair's producer side"
-    )]
+    /// registration carried one: a batch of graphics draws writing the
+    /// texture signals it, and the frame's descriptor names the value, which
+    /// a frame read waits for before it reads.
     produce_done_timeline: Option<ConsumerVulkanTimelineSemaphore>,
     /// This side's edge, signaled once at each frame's release.
     consume_done_timeline: Option<ConsumerVulkanTimelineSemaphore>,
@@ -542,14 +533,28 @@ impl HelperProcessGpuExchangeClient {
     }
 
     /// One frame over a texture pool slot's import, starting from the layout
-    /// its producer left it in.
+    /// its producer left it in, once the slot's `produce_done` timeline has
+    /// reached `produce_done_value`, as
+    /// [`streamlib_consumer_rhi::wait_for_the_producers_write`] waits: the GPU
+    /// has finished the write the frame's descriptor names. A frame reached
+    /// through a checkout rather than its descriptor passes 0: the engine's
+    /// answer to the checkout waited for every write of the surface
+    /// submitted before it.
     pub(super) fn texture_checked_out_over_a_pool_slot_import(
         self: &Arc<Self>,
         surface_id: &str,
         current_image_layout: VulkanLayout,
+        produce_done_value: u64,
         texture_pool_slot_import: Arc<HelperTexturePoolSlotImport>,
         held_against_producer_reuse: HelperSurfaceHeldAgainstProducerReuse,
     ) -> PyResult<HelperCheckedOutTextureSurface> {
+        streamlib_consumer_rhi::wait_for_the_producers_write(
+            texture_pool_slot_import.produce_done_timeline.as_ref(),
+            produce_done_value,
+        )
+        .map_err(|unwaited| {
+            PyRuntimeError::new_err(format!("texture {surface_id:?}: {unwaited}"))
+        })?;
         // The consumer-side acquire barrier per the layout protocol: start
         // this side's layout tracking from the layout the producer
         // published. A no-op while the published layout is UNDEFINED, which
@@ -584,3 +589,8 @@ impl HelperProcessGpuExchangeClient {
 /// anywhere.
 #[cfg(test)]
 mod texture_check_out_registration_metadata_tests;
+
+/// A frame read through its pool claim table waits on this process's device
+/// for the GPU to finish the write its descriptor names.
+#[cfg(test)]
+mod a_frame_read_waits_for_its_write_tests;

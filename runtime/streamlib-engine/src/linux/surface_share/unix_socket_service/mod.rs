@@ -120,15 +120,16 @@ impl UnixSocketSurfaceService {
         Ok(())
     }
 
-    /// Serve viewers' asks for viewed frames from `source`.
-    pub fn serve_viewed_frames_from(&self, source: Arc<dyn super::ViewedFrameSource>) {
-        self.state.serve_viewed_frames_from(source);
+    /// Hold checkouts back and serve viewers' asks for viewed frames through
+    /// `source`, the engine's GPU.
+    pub fn reach_the_engine_gpu(&self, engine_gpu: Arc<dyn super::EngineGpuOfTheSurfaces>) {
+        self.state.reach_the_engine_gpu(engine_gpu);
     }
 
     pub fn stop(&mut self) {
         // Before the join: a connection thread outlives the listener and
         // holds the state, so a source left in it would outlive the engine.
-        self.state.stop_serving_viewed_frames();
+        self.state.stop_reaching_the_engine_gpu();
         self.shutdown_flag
             .store(true, std::sync::atomic::Ordering::Relaxed);
 

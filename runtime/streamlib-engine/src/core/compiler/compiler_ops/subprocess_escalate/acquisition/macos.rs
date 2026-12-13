@@ -46,7 +46,15 @@ pub(super) fn allocate_registered_texture_for_helper(
     let texture = full.host_inner().acquire_texture(&desc)?;
     let (handle_id, timeline_pair) = assign_texture_handle_id(full, &texture)?;
     texture.note_a_surface_share_id_naming_its_pool_slot(&handle_id);
-    full.register_texture(&handle_id, texture.texture_clone());
+    // A texture crossing with a timeline pair is registered with its
+    // `produce_done`, so every batch writing the texture signals it.
+    full.register_texture_with_completion_timeline(
+        &handle_id,
+        texture.texture_clone(),
+        timeline_pair
+            .as_ref()
+            .map(|timeline_pair| Arc::clone(timeline_pair.produce_done())),
+    )?;
     Ok((
         handle_id,
         RegisteredHandle::Texture {

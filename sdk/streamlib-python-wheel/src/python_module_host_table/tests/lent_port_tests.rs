@@ -621,6 +621,17 @@ fn the_module_sdks_descriptors_lay_out_as_the_engines() {
         (module_image_frame.kind, module_image_frame.body),
         (engine_image_frame.kind, engine_image_frame.body)
     );
+    assert_eq!(
+        ModuleHostImageFrame::completion_value_of_the_payload_descriptor(
+            &ModuleHostTablePayloadDescriptor {
+                kind: engine_image_frame.kind,
+                body: engine_image_frame.body,
+            }
+        ),
+        Ok(slot.timeline_value),
+        "the module SDK reads an Image frame's completion value where the engine's GPU pool \
+         slot descriptor carries it"
+    );
 
     let engine_packets_unit =
         DataChannelPayloadDescriptor::packets_unit(&PacketsUnitDescriptorBody {

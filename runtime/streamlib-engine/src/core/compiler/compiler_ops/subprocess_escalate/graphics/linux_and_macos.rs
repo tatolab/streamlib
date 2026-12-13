@@ -382,7 +382,9 @@ struct WhatAGraphicsBatchReads {
 
 /// Resolve every draw of the batch, draw them as one recording, and publish
 /// the layout each surface they name landed in once it is submitted, so a
-/// refused batch leaves the published layouts as they arrived.
+/// refused batch leaves the published layouts as they arrived. The reply names,
+/// for each surface the batch writes with a `produce_done` timeline, the value
+/// its submission signals there, which a reader on another device waits for.
 ///
 /// The helper's geometry buffers are held from the first draw's check through
 /// the submit, and the submission is noted as one reading them, which a refill
@@ -457,6 +459,7 @@ fn draw_the_graphics_batch(
     let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(
         host_gpu_context.surface_store(),
         &bound_surfaces,
+        |registration| in_flight.completion_value_signaled_for(registration),
     );
     let copied_surfaces: Vec<_> = copies_before
         .into_iter()
@@ -469,7 +472,7 @@ fn draw_the_graphics_batch(
         bound_surfaces,
         textures_resolved,
     }));
-    let times = host_gpu_context.wait_for_the_graphics_batch(in_flight)?;
+    let times = host_gpu_context.hand_off_the_graphics_batch(in_flight)?;
     Ok(GraphicsBatchDrawn {
         texture_layouts_after_the_run,
         binding_resolution,

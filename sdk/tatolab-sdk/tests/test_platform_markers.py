@@ -47,6 +47,7 @@ RIG_ONLY_CAPABILITY_CLOSED_LIST_REASONS = {
     "CUDA",
     "a camera",
     "an audio device",
+    "timeline semaphore export",
 }
 
 CLOSED_LIST_REASONS_BY_REASONED_MARKER_NAME = {

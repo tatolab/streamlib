@@ -205,13 +205,24 @@ struct Inner {
     surfaces: RwLock<HashMap<String, SurfaceMetadata>>,
     surface_counter: AtomicU64,
     check_out_leases: Arc<SurfaceCheckOutLeaseRegistry>,
-    /// What copies a frame for a viewer to read, once the engine's GPU
-    /// context exists; `None` before then and after the service stops.
-    viewed_frame_source: RwLock<Option<Arc<dyn ViewedFrameSource>>>,
+    /// The engine's GPU context, once it exists: what holds a checkout back
+    /// until its surface is written and copies a frame for a viewer to read;
+    /// `None` before then and after the service stops.
+    engine_gpu: RwLock<Option<Arc<dyn EngineGpuOfTheSurfaces>>>,
 }
 
-/// What answers a viewer's ask for a frame in memory it reads the frame by.
-pub trait ViewedFrameSource: Send + Sync {
+/// The engine's GPU as the surface-share service reaches it: it holds every
+/// checkout back until the surface handed out is written, and answers a
+/// viewer's ask for a frame in memory it reads the frame by.
+pub trait EngineGpuOfTheSurfaces: Send + Sync {
+    /// Block, bounded, until every write of `surface_id` submitted so far has
+    /// completed: a checkout names no value its reader could wait for, so it
+    /// is answered only once the surface it hands out is written.
+    fn wait_for_every_write_submitted_to_the_surface(
+        &self,
+        surface_id: &str,
+    ) -> crate::core::error::Result<()>;
+
     /// The surface-share id of memory holding the frame `frame_id` names the
     /// way `read_by` reads it, which the service then hands the viewer.
     fn surface_share_id_a_viewer_reads_the_frame_through(
@@ -222,7 +233,16 @@ pub trait ViewedFrameSource: Send + Sync {
     ) -> crate::core::error::Result<String>;
 }
 
-impl ViewedFrameSource for crate::core::context::GpuContext {
+impl EngineGpuOfTheSurfaces for crate::core::context::GpuContext {
+    fn wait_for_every_write_submitted_to_the_surface(
+        &self,
+        surface_id: &str,
+    ) -> crate::core::error::Result<()> {
+        crate::core::context::GpuContext::wait_for_every_write_submitted_to_the_surface(
+            self, surface_id,
+        )
+    }
+
     fn surface_share_id_a_viewer_reads_the_frame_through(
         &self,
         frame_id: &str,
@@ -534,19 +554,20 @@ impl SurfaceShareState {
         &self.inner.check_out_leases
     }
 
-    /// Serve viewers' asks for viewed frames from `source`.
-    pub fn serve_viewed_frames_from(&self, source: Arc<dyn ViewedFrameSource>) {
-        *self.inner.viewed_frame_source.write() = Some(source);
+    /// Hold checkouts back and serve viewers' asks for viewed frames through
+    /// `engine_gpu`.
+    pub fn reach_the_engine_gpu(&self, engine_gpu: Arc<dyn EngineGpuOfTheSurfaces>) {
+        *self.inner.engine_gpu.write() = Some(engine_gpu);
     }
 
-    /// Stop serving viewed frames, letting go of their source.
-    pub fn stop_serving_viewed_frames(&self) {
-        *self.inner.viewed_frame_source.write() = None;
+    /// Stop reaching the engine's GPU, letting go of it.
+    pub fn stop_reaching_the_engine_gpu(&self) {
+        *self.inner.engine_gpu.write() = None;
     }
 
-    /// What serves viewed frames now, if anything does.
-    pub fn viewed_frame_source(&self) -> Option<Arc<dyn ViewedFrameSource>> {
-        self.inner.viewed_frame_source.read().clone()
+    /// The engine's GPU the service reaches now, if it reaches one.
+    pub fn engine_gpu(&self) -> Option<Arc<dyn EngineGpuOfTheSurfaces>> {
+        self.inner.engine_gpu.read().clone()
     }
 
     /// Surface ids registered by `runtime_id`. Used by the EPOLLHUP watchdog

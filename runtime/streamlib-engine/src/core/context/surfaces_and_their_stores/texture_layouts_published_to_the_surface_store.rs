@@ -20,15 +20,16 @@ pub(crate) fn publish_the_layouts_a_dispatch_left_its_bound_textures_in(
 }
 
 /// Publish each of `bound_textures`' layouts to `surface_store`, a surface several entries name
-/// once, in the layout of its last entry, and answer each surface with that layout.
+/// once, in the layout of its last entry, and answer each surface with that layout and that
+/// entry's registration.
 ///
 /// Best-effort: an id the service does not hold is an in-process-only surface, not an error, and
 /// a publish failure costs the reader its content-preserving acquire, never the dispatch.
 pub(crate) fn publish_the_layouts_these_textures_rest_in(
     surface_store: Option<SurfaceStore>,
     bound_textures: &[(String, TextureRegistration)],
-) -> Vec<(String, VulkanLayout)> {
-    let mut layouts_published: Vec<(String, VulkanLayout)> =
+) -> Vec<(String, VulkanLayout, &TextureRegistration)> {
+    let mut layouts_published: Vec<(String, VulkanLayout, &TextureRegistration)> =
         Vec::with_capacity(bound_textures.len());
     let mut surfaces_published: std::collections::HashSet<&str> =
         std::collections::HashSet::with_capacity(bound_textures.len());
@@ -51,7 +52,7 @@ pub(crate) fn publish_the_layouts_these_textures_rest_in(
                 "the layout a dispatch left a texture in was not published"
             );
         }
-        layouts_published.push((surface_id.clone(), image_layout));
+        layouts_published.push((surface_id.clone(), image_layout, registration));
     }
     layouts_published
 }

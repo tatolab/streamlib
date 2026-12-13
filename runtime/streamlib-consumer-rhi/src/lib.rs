@@ -96,6 +96,7 @@ mod vulkan_instance_api_version;
 mod vulkan_layout;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod vulkan_loader_library;
+mod waiting_for_a_producers_write;
 
 pub use error::{ConsumerRhiError, Result};
 pub use formats::{TextureFormat, TextureUsages};
@@ -106,6 +107,9 @@ pub use runtime_vulkan_device_named_at_spawn::{
     name_the_runtime_vulkan_device_to_a_spawned_process, runtime_vulkan_device_uuid_named_at_spawn,
     vulkan_device_uuid_from_hex,
 };
+pub use waiting_for_a_producers_write::LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use waiting_for_a_producers_write::wait_for_the_producers_write;
 
 /// This crate's package version, captured at compile time. Folded into
 /// the engine's build fingerprint so a host and plugin that disagree on

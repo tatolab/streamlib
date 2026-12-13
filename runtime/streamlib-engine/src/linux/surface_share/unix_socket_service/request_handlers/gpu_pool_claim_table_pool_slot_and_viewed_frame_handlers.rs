@@ -151,7 +151,7 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_import_viewed
             Vec::new(),
         );
     };
-    let Some(viewed_frame_source) = state.viewed_frame_source() else {
+    let Some(engine_gpu) = state.engine_gpu() else {
         return (
             serde_json::json!({"error": "the engine has no GPU context yet, so no frame can be \
                                 copied for a viewer; one exists once a stream has started"}),
@@ -164,7 +164,7 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_import_viewed
         .and_then(|raw_layout| i32::try_from(raw_layout).ok())
         .filter(|raw_layout| *raw_layout != 0)
         .map(streamlib_consumer_rhi::VulkanLayout);
-    let import_id = match viewed_frame_source.surface_share_id_a_viewer_reads_the_frame_through(
+    let import_id = match engine_gpu.surface_share_id_a_viewer_reads_the_frame_through(
         frame_id,
         read_by,
         layout_the_producer_left_the_frame_in,

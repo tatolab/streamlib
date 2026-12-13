@@ -153,7 +153,7 @@ impl VideoToolboxVideoEncoder {
         let outcome = self.publication.publish(
             encoded_video,
             &access_units,
-            frame.timestamp_ns,
+            frame.stated.timestamp_ns,
             session.compression_session.coded_extent(),
         );
         if outcome.next_frame_must_be_a_sync_point {
@@ -192,13 +192,13 @@ impl VideoToolboxVideoEncoder {
     ) -> Result<(), String> {
         let node_type_name = self.node.node_type_name;
         if let Some(stale_session) = self.minted_session.take_if(|minted| {
-            (minted.minted_width, minted.minted_height) != (frame.width, frame.height)
+            (minted.minted_width, minted.minted_height) != (frame.stated.width, frame.stated.height)
         }) {
             tracing::info!(
                 minted_width = stale_session.minted_width,
                 minted_height = stale_session.minted_height,
-                frame_width = frame.width,
-                frame_height = frame.height,
+                frame_width = frame.stated.width,
+                frame_height = frame.stated.height,
                 "{node_type_name}: upstream extent changed — re-minting the compression session"
             );
         }
@@ -223,10 +223,12 @@ impl VideoToolboxVideoEncoder {
     ) -> Result<CompressionSessionMintedFromAFrame, String> {
         let node_type_name = self.node.node_type_name;
         let encoded_color_vui: H273ColorVui =
-            color_vui_every_engine_encoder_writes(Some(frame.color_vui));
-        let shape =
-            self.settings
-                .session_shape_for_frame(node_type_name, frame.width, frame.height);
+            color_vui_every_engine_encoder_writes(Some(frame.stated.color_vui));
+        let shape = self.settings.session_shape_for_frame(
+            node_type_name,
+            frame.stated.width,
+            frame.stated.height,
+        );
         let mint_started = Instant::now();
         let compression_session =
             VideoToolboxCompressionSession::open(&VideoToolboxCompressionSessionRequest {

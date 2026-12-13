@@ -286,6 +286,29 @@ impl GpuPoolClaimTablesOfThisImporter {
         }
     }
 
+    /// Record the value the run that wrote the frame `published_frame_id`
+    /// names signals on its slot's `produce_done` timeline once that write is
+    /// done, which a reader on another device waits for before it reads.
+    pub fn note_the_timeline_value_a_run_signals(
+        &self,
+        published_frame_id: &str,
+        timeline_value: u64,
+    ) {
+        let Some((pool_slot_key, generation)) =
+            split_pool_slot_and_frame_generation(published_frame_id)
+        else {
+            return;
+        };
+        if let Some(frame) = self
+            .newest_frame_by_pool_slot_key
+            .lock()
+            .get_mut(pool_slot_key)
+            .filter(|frame| frame.generation == generation)
+        {
+            frame.timeline_value = timeline_value;
+        }
+    }
+
     /// The claim this importer still holds on `published_frame_id`, if any.
     pub fn live_claim_of(
         &self,
@@ -670,6 +693,22 @@ mod tests {
             Some(1)
         );
         assert!(tables.descriptor_of_the_frame_named("slot-a#1").is_none());
+    }
+
+    #[test]
+    fn a_run_stamps_the_timeline_value_it_signals_on_the_acquired_frame_it_wrote() {
+        let tables = GpuPoolClaimTablesOfThisImporter::default();
+        tables.note_an_acquired_pooled_frame("slot-a#2", the_frame([1u8; 16], 0, 2));
+
+        tables.note_the_timeline_value_a_run_signals("slot-a#2", 11);
+        tables.note_the_timeline_value_a_run_signals("slot-a#1", 4);
+
+        assert_eq!(
+            tables
+                .descriptor_of_the_frame_named("slot-a#2")
+                .map(|frame| frame.timeline_value),
+            Some(11)
+        );
     }
 
     #[test]

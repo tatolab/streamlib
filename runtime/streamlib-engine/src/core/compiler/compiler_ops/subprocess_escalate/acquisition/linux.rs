@@ -88,8 +88,14 @@ pub(super) fn allocate_registered_texture_for_helper(
     // The parent answers its own binding resolutions from the texture cache —
     // without this entry it would re-import its own allocation through the
     // surface-share socket, a path that cannot rebuild every flavor and
-    // re-interprets the ones it can.
-    full.register_texture(&handle_id, texture.texture_clone());
+    // re-interprets the ones it can. A texture crossing with a `produce_done`
+    // timeline is registered with it, so every batch writing the texture
+    // signals it.
+    full.register_texture_with_completion_timeline(
+        &handle_id,
+        texture.texture_clone(),
+        produce_done.clone(),
+    )?;
     Ok((
         handle_id,
         RegisteredHandle::Texture {
