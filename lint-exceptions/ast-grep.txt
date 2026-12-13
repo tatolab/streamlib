@@ -55,7 +55,6 @@
 1 no-inline-test-module runtime/streamlib-api-server/src/loopback_http_listener.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/mcp_project_change_feed.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/mcp_stdio_upgrade.rs
-1 no-inline-test-module runtime/streamlib-api-server/src/mcp_project_action_resources.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/new_node_file_template.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/project_node_types_followed_for_changes.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/comp_graph_drops_raises_and_link_states.rs
@@ -267,7 +266,6 @@
 1 no-inline-test-module runtime/streamlib-project-repository/src/project_files_changed_outside_the_runtime_watch.rs
 1 no-inline-test-module runtime/streamlib-project-repository/src/project_history_repository.rs
 1 no-inline-test-module runtime/streamlib-project-repository/src/project_repositories_open_in_this_runtime.rs
-1 no-inline-test-module runtime/streamlib-project-repository/src/project_comp_document.rs
 1 no-inline-test-module runtime/streamlib-project-repository/src/sample_project.rs
 1 no-inline-test-module runtime/streamlib-project-repository/src/comp_graph_default_port_and_variable_names.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/directory_at_an_explicit_mode.rs
@@ -335,7 +333,6 @@
 1 no-inline-test-module runtime/tatolab-cli/src/runtime_logs_verb.rs
 1 no-inline-test-module runtime/tatolab-cli/src/runtime_observation_verbs.rs
 1 no-inline-test-module runtime/tatolab-cli/src/project_actions_on_the_runtime.rs
-1 no-inline-test-module runtime/tatolab-cli/src/project_argument_resolution_through_the_listing.rs
 1 no-inline-test-module runtime/tatolab-cli/src/verb_output_table.rs
 1 no-inline-test-module runtime/tatolab-cli/src/verb_standard_output.rs
 1 no-inline-test-module runtime/tatolab-read-track/src/main.rs
