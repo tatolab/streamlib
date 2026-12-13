@@ -381,9 +381,9 @@ fn a_draw_every_frame_never_enters_the_escalate_gate() {
     drop(held);
 }
 
-/// The context's draw recorder keeps a second batch off a cached kernel whose
-/// bindings another holder is staging: the draw waits until that holder lets
-/// go, then runs.
+/// The context's lock over batches of graphics draws keeps a second batch off a
+/// cached kernel whose bindings another holder is staging: the draw waits until
+/// that holder lets go, then runs.
 #[test]
 fn a_draw_waits_while_another_holder_stages_bindings_on_its_kernel() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
