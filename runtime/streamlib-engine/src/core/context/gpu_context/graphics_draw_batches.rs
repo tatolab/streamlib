@@ -217,11 +217,12 @@ impl GpuContext {
     /// A graphics kernel stages each draw's bindings on itself, in the slot of
     /// its descriptor-set ring the draw's `frame_index` names, and the kernel
     /// cache hands one kernel to every helper registering the same shaders.
-    /// So every batch holds the context's draw recorder from its first staged
-    /// binding through its wait, and one kernel may appear in a batch once per
-    /// slot: two draws through one slot would give the first the second's
-    /// bindings before either had run, and a slot past the kernel's ring has no
-    /// descriptor set. Both are refused by name.
+    /// So a batch stages, records and submits under one lock, let go before
+    /// it waits on its work, and draws through a slot only once the slot's last
+    /// submission has run, waiting for it with the lock let go. One kernel may
+    /// appear in a batch once per slot: two draws through one slot would give
+    /// the first the second's bindings before either had run, and a slot past
+    /// the kernel's ring has no descriptor set. Both are refused by name.
     ///
     /// Returns how long the CPU took up to the submission, how long it then
     /// waited on the GPU, and how long the GPU spent on each draw, as
@@ -280,44 +281,118 @@ impl GpuContext {
         }
 
         let started = std::time::Instant::now();
-        let mut recorder_slot = self.graphics_draw_recorder.lock();
-        let recorder = match recorder_slot.as_mut() {
+        let idle_recorder = self.idle_graphics_draw_recorders.lock().pop();
+        let mut recorder = match idle_recorder {
             Some(recorder) => recorder,
             None => {
                 let mut recorder = self.create_command_recorder("batched_graphics_draw")?;
                 recorder.time_each_recording_on_the_gpu()?;
-                recorder_slot.insert(recorder)
+                recorder
             }
         };
-        recorder.begin()?;
+        let drawn = self
+            .record_and_submit_graphics_kernel_batch(
+                &mut recorder,
+                copies_before,
+                batch,
+                copies_after,
+            )
+            .and_then(|submitted| {
+                recorder.wait_for_completion_on_the_queue_completion_timeline()?;
+                Ok(submitted)
+            });
+        // Up to the submit is the CPU's own cost of the batch. The wait is the
+        // GPU's own execution plus whatever is not: the submit, the queue ahead
+        // of it and waking this thread. The GPU's part is read from the recording's own
+        // timestamps, so the three are reported apart. An idle GPU clocks
+        // down, so a short batch's execution stretches with the clock and not
+        // with what it draws; a wait close to its execution is that, not a
+        // stall.
+        let times = drawn.map(|submitted| GraphicsBatchTimes {
+            cpu_time_until_the_submit: submitted.submitting.duration_since(started),
+            gpu_wait: submitted.submitting.elapsed(),
+            gpu_time_of_each_draw: recorder
+                .gpu_times_between_the_latest_submissions_marks()
+                .map(|mut times| {
+                    if submitted.copies_before_are_timed_apart && !times.is_empty() {
+                        times.remove(0);
+                    }
+                    times
+                })
+                .filter(|times| times.len() == batch.len()),
+            gpu_execution: recorder.gpu_time_of_the_latest_submission(),
+        });
+        self.idle_graphics_draw_recorders.lock().push(recorder);
+        let times = times?;
+        tracing::debug!(
+            rhi_op = "draw_graphics_kernel_batch",
+            draws = batch.len(),
+            before_the_wait_ms = times.cpu_time_until_the_submit.as_secs_f64() * 1000.0,
+            waited_ms = times.gpu_wait.as_secs_f64() * 1000.0,
+            gpu_execution_ms = times.gpu_execution.map(|gpu| gpu.as_secs_f64() * 1000.0),
+            "GpuContext::draw_graphics_kernel_batch — one submission, one wait"
+        );
+        Ok(times)
+    }
+
+    /// Begin `recorder`, then record `copies_before`, `batch` and
+    /// `copies_after` into it and submit it while holding
+    /// `latest_submission_per_graphics_descriptor_set`, once every descriptor
+    /// set the batch draws through is free; the lock is let go before the
+    /// caller waits on the submission.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn record_and_submit_graphics_kernel_batch(
+        &self,
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        copies_before: &[ResolvedSurfaceCopy<'_>],
+        batch: &[BatchedGraphicsKernelDraw],
+        copies_after: &[ResolvedSurfaceCopy<'_>],
+    ) -> Result<GraphicsBatchSubmitted> {
+        let descriptor_sets: Vec<(usize, usize)> = batch
+            .iter()
+            .map(|draw| (draw.kernel.handle as usize, draw.frame_index as usize))
+            .collect();
+        // The copies before the draws end the interval that opens the recording, so the first
+        // draw's GPU time is its own; a batch with every mark taken by its draws goes untimed.
+        let copies_before_are_timed_apart =
+            !copies_before.is_empty() && batch.len() < MOST_GPU_TIMESTAMP_MARKS as usize;
         let mut recorded = CopiesRecordedInABatch {
             layout_each_image_landed_in: HashMap::new(),
             images_written: HashSet::new(),
             copied_layouts: Vec::with_capacity(copies_before.len() + copies_after.len()),
         };
-        recorded.record(recorder, copies_before, "before this batch's draws")?;
-        // The copies before the draws end the interval that opens the recording, so the first
-        // draw's GPU time is its own; a batch with every mark taken by its draws goes untimed.
-        let copies_before_are_timed_apart =
-            !copies_before.is_empty() && batch.len() < MOST_GPU_TIMESTAMP_MARKS as usize;
-        if copies_before_are_timed_apart {
-            recorder.record_a_gpu_timestamp_mark();
-        }
-        Self::record_graphics_kernel_batch(
-            recorder,
-            batch,
-            &mut recorded.layout_each_image_landed_in,
-        )
-        .inspect_err(|_| recorder.abort_recording())?;
-        recorded
-            .images_written
-            .extend(batch.iter().flat_map(|draw| {
-                draw.color_targets
-                    .iter()
-                    .chain(&draw.depth_target)
-                    .filter_map(|target| target.registration.texture().vulkan_inner().image())
-            }));
-        recorded.record(recorder, copies_after, "after this batch's draws")?;
+        // Begun outside the shared lock, since retiring the recorder's previous
+        // submission may wait on its fence: a recorder goes back to the pool
+        // once its submission has retired, unless its wait failed. From here on
+        // every early return closes the recording, or the next begin() refuses.
+        recorder.begin()?;
+        let (mut latest_submissions, ()) = self
+            .lock_once_the_batchs_descriptor_sets_are_free(
+                &self.latest_submission_per_graphics_descriptor_set,
+                "a graphics batch waiting for a descriptor set still in use",
+                |latest_submissions| {
+                    for descriptor_set in &descriptor_sets {
+                        if let Some(running) =
+                            self.running_submission_through(latest_submissions, *descriptor_set)?
+                        {
+                            return Ok(Err(running));
+                        }
+                    }
+                    Ok(Ok(()))
+                },
+            )
+            .and_then(|locked| {
+                Self::record_copies_and_draws(
+                    recorder,
+                    &mut recorded,
+                    copies_before,
+                    batch,
+                    copies_after,
+                    copies_before_are_timed_apart,
+                )?;
+                Ok(locked)
+            })
+            .inspect_err(|_| recorder.abort_recording())?;
         let CopiesRecordedInABatch {
             layout_each_image_landed_in,
             copied_layouts,
@@ -327,6 +402,10 @@ impl GpuContext {
         // before the submit returns, so all of its execution falls after it.
         let submitting = std::time::Instant::now();
         self.submit_the_graphics_batch(recorder)?;
+        let this_submission = recorder.latest_submission();
+        for descriptor_set in descriptor_sets {
+            latest_submissions.insert(descriptor_set, this_submission);
+        }
         for settled in &copied_layouts {
             settled.registration.update_layout(settled.settled_layout);
         }
@@ -347,38 +426,42 @@ impl GpuContext {
                 registration.update_layout(*layout_landed_in);
             }
         }
-        recorder.wait_for_completion_on_the_queue_completion_timeline()?;
+        Ok(GraphicsBatchSubmitted {
+            submitting,
+            copies_before_are_timed_apart,
+        })
+    }
 
-        // Up to the submit is the CPU's own cost of the batch. The wait is the
-        // GPU's own execution plus whatever is not: the submit, the queue ahead
-        // of it and waking this thread. The GPU's part is read from the recording's own
-        // timestamps, so the three are reported apart. An idle GPU clocks
-        // down, so a short batch's execution stretches with the clock and not
-        // with what it draws; a wait close to its execution is that, not a
-        // stall.
-        let times = GraphicsBatchTimes {
-            cpu_time_until_the_submit: submitting.duration_since(started),
-            gpu_wait: submitting.elapsed(),
-            gpu_time_of_each_draw: recorder
-                .gpu_times_between_the_latest_submissions_marks()
-                .map(|mut times| {
-                    if copies_before_are_timed_apart && !times.is_empty() {
-                        times.remove(0);
-                    }
-                    times
-                })
-                .filter(|times| times.len() == batch.len()),
-            gpu_execution: recorder.gpu_time_of_the_latest_submission(),
-        };
-        tracing::debug!(
-            rhi_op = "draw_graphics_kernel_batch",
-            draws = batch.len(),
-            before_the_wait_ms = times.cpu_time_until_the_submit.as_secs_f64() * 1000.0,
-            waited_ms = times.gpu_wait.as_secs_f64() * 1000.0,
-            gpu_execution_ms = times.gpu_execution.map(|gpu| gpu.as_secs_f64() * 1000.0),
-            "GpuContext::draw_graphics_kernel_batch — one submission, one wait"
-        );
-        Ok(times)
+    /// Record `copies_before`, then `batch`'s draws, then `copies_after`
+    /// into `recorder`, keeping in `recorded` what the copies read: the layout
+    /// each image is left in and the images written so far.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn record_copies_and_draws(
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        recorded: &mut CopiesRecordedInABatch,
+        copies_before: &[ResolvedSurfaceCopy<'_>],
+        batch: &[BatchedGraphicsKernelDraw],
+        copies_after: &[ResolvedSurfaceCopy<'_>],
+        copies_before_are_timed_apart: bool,
+    ) -> Result<()> {
+        recorded.record(recorder, copies_before, "before this batch's draws")?;
+        if copies_before_are_timed_apart {
+            recorder.record_a_gpu_timestamp_mark();
+        }
+        Self::record_graphics_kernel_batch(
+            recorder,
+            batch,
+            &mut recorded.layout_each_image_landed_in,
+        )?;
+        recorded
+            .images_written
+            .extend(batch.iter().flat_map(|draw| {
+                draw.color_targets
+                    .iter()
+                    .chain(&draw.depth_target)
+                    .filter_map(|target| target.registration.texture().vulkan_inner().image())
+            }));
+        recorded.record(recorder, copies_after, "after this batch's draws")
     }
 
     /// Submit a recorded batch of graphics draws, held back behind the timeline
@@ -388,15 +471,32 @@ impl GpuContext {
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
     ) -> Result<()> {
         #[cfg(all(test, target_os = "linux"))]
-        if let Some(held_back) = self.graphics_batch_held_back_until.lock().take() {
-            return recorder
-                .host_inner_mut()
-                .submit_waiting_and_signaling_timeline(
-                    Some((&held_back.timeline, held_back.value)),
-                    None,
-                );
+        {
+            let held_back = self.graphics_batch_held_back_until.lock().take();
+            let submitted = match held_back {
+                Some(held_back) => recorder
+                    .host_inner_mut()
+                    .submit_waiting_and_signaling_timeline(
+                        Some((&held_back.timeline, held_back.value)),
+                        None,
+                    ),
+                None => recorder.submit(),
+            };
+            if submitted.is_ok() {
+                self.graphics_batches_submitted
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            submitted
         }
+        #[cfg(not(all(test, target_os = "linux")))]
         recorder.submit()
+    }
+
+    /// How many batches of graphics draws this context has submitted.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn graphics_batches_submitted(&self) -> usize {
+        self.graphics_batches_submitted
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Hold the next batch of graphics draws back on the GPU until `timeline`
@@ -412,19 +512,22 @@ impl GpuContext {
             Some(super::BatchHeldBackUntil { timeline, value });
     }
 
-    /// The draw recorder, held: no batch stages a binding or records while the
-    /// caller keeps it.
+    /// The lock every batch of graphics draws stages, records and submits
+    /// under, held: no batch stages a binding or records while the caller
+    /// keeps it.
     #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     pub(crate) fn hold_every_graphics_draw(
         &self,
-    ) -> parking_lot::MutexGuard<'_, Option<crate::vulkan::rhi::RhiCommandRecorder>> {
-        self.graphics_draw_recorder.lock()
+    ) -> parking_lot::MutexGuard<
+        '_,
+        super::batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet,
+    > {
+        self.latest_submission_per_graphics_descriptor_set.lock()
     }
 
-    /// The recording half of [`Self::draw_graphics_kernel_batch`], split out
-    /// so every failure funnels through one `abort_recording`. Returns the
-    /// layout each texture's image ends the recording in. A refusal in a batch
-    /// of several names the draw it came from.
+    /// Record `batch`'s draws, keeping in `layout_during_recording` the layout
+    /// each texture's image is left in. A refusal in a batch of several names
+    /// the draw it came from.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn record_graphics_kernel_batch(
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
@@ -642,6 +745,14 @@ impl GpuContext {
     }
 }
 
+/// When a batch of graphics draws was handed to the queue, and whether its
+/// copies before the draws hold a GPU timing of their own.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+struct GraphicsBatchSubmitted {
+    submitting: std::time::Instant,
+    copies_before_are_timed_apart: bool,
+}
+
 /// What a draw batch's recording has done so far that its copies read: the
 /// layout it left each image in, the images it wrote, and the layout each copy
 /// settled its destination in.
@@ -656,8 +767,8 @@ struct CopiesRecordedInABatch {
 impl CopiesRecordedInABatch {
     /// Record `copies` into the recording, each texture found where the
     /// recording has left its image so far, each source refused unless
-    /// written before the batch or by what the batch recorded ahead of it.
-    /// Aborts the recording on a refusal, which names the copy and `where_`.
+    /// written before the batch or by what the batch recorded ahead of it. A
+    /// refusal names the copy and `where_`.
     fn record(
         &mut self,
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
@@ -682,7 +793,6 @@ impl CopiesRecordedInABatch {
                             .is_some_and(|image| written.contains(&image))
                     },
                 )
-                .inspect_err(|_| recorder.abort_recording())
                 .map_err(|refusal| {
                     Error::GpuError(format!("copy {copy_index} {where_}: {refusal}"))
                 })?;

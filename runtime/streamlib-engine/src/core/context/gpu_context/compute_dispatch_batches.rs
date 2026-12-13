@@ -146,13 +146,6 @@ pub(super) fn binding_location_in_this_recording(
     }
 }
 
-/// The latest queue submission that recorded through each batch descriptor
-/// set of each compute kernel, keyed by the kernel's handle and the set's
-/// index.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) type LatestSubmissionPerBatchDescriptorSet =
-    HashMap<(usize, usize), crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot>;
-
 impl GpuContext {
     /// Record every dispatch in `batch` into one command buffer, submit once,
     /// and return when that submission has retired.
@@ -235,33 +228,23 @@ impl GpuContext {
         &self,
         kernel_keys: &[usize],
     ) -> Result<(
-        parking_lot::MutexGuard<'_, LatestSubmissionPerBatchDescriptorSet>,
+        super::batch_descriptor_sets::LockedLatestSubmissions<'_>,
         Vec<(usize, usize)>,
     )> {
-        'retry: loop {
-            let latest_submissions = self
-                .latest_submission_per_compute_kernel_batch_descriptor_set
-                .lock();
-            let mut picked = Vec::with_capacity(kernel_keys.len());
-            for &kernel_key in kernel_keys {
-                match self.free_batch_descriptor_set(&latest_submissions, kernel_key)? {
-                    Ok(set) => picked.push((kernel_key, set)),
-                    Err(running) => {
-                        drop(latest_submissions);
-                        self.device
-                            .inner
-                            .wait_for_queue_submissions_blocking_counted(
-                                &running,
-                                format_args!(
-                                    "a compute dispatch waiting for a free batch descriptor set"
-                                ),
-                            )?;
-                        continue 'retry;
+        self.lock_once_the_batchs_descriptor_sets_are_free(
+            &self.latest_submission_per_compute_kernel_batch_descriptor_set,
+            "a compute dispatch waiting for a free batch descriptor set",
+            |latest_submissions| {
+                let mut picked = Vec::with_capacity(kernel_keys.len());
+                for &kernel_key in kernel_keys {
+                    match self.free_batch_descriptor_set(latest_submissions, kernel_key)? {
+                        Ok(set) => picked.push((kernel_key, set)),
+                        Err(running) => return Ok(Err(running)),
                     }
                 }
-            }
-            return Ok((latest_submissions, picked));
-        }
+                Ok(Ok(picked))
+            },
+        )
     }
 
     /// The first batch descriptor set of `kernel_key` no running submission
@@ -269,23 +252,16 @@ impl GpuContext {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn free_batch_descriptor_set(
         &self,
-        latest_submissions: &LatestSubmissionPerBatchDescriptorSet,
+        latest_submissions: &super::batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet,
         kernel_key: usize,
     ) -> Result<std::result::Result<usize, crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot>>
     {
         const _: () = assert!(crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS > 0);
         let mut a_running_submission = None;
         for set in 0..crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS {
-            match latest_submissions.get(&(kernel_key, set)) {
-                Some(running)
-                    if !self
-                        .device
-                        .inner
-                        .every_queue_submission_in_snapshot_has_completed(running)? =>
-                {
-                    a_running_submission = Some(*running);
-                }
-                _ => return Ok(Ok(set)),
+            match self.running_submission_through(latest_submissions, (kernel_key, set))? {
+                Some(running) => a_running_submission = Some(running),
+                None => return Ok(Ok(set)),
             }
         }
         Ok(Err(

@@ -54,6 +54,8 @@ mod a_batch_s_reply_splits_its_time_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_read_before_the_gpu_draws_it_tests;
 mod binding_planner_tests;
+#[cfg(target_os = "linux")]
+mod concurrent_helper_draw_batch_tests;
 mod depth_tested_draw_tests;
 mod depth_tested_mesh_draw_tests;
 mod geometry_buffer_draw_tests;

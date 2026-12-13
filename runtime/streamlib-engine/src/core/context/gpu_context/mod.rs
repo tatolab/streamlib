@@ -44,6 +44,8 @@ use super::texture_pools_and_rings::texture_pool::{
     PooledTextureHandle, TexturePool, TexturePoolDescriptor,
 };
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod batch_descriptor_sets;
 mod compute_dispatch_batches;
 mod counters_and_diagnostics;
 #[cfg(target_os = "linux")]
@@ -279,7 +281,7 @@ pub struct GpuContext {
     /// retired, since Vulkan disallows rewriting a set still in use.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     latest_submission_per_compute_kernel_batch_descriptor_set:
-        Arc<parking_lot::Mutex<compute_dispatch_batches::LatestSubmissionPerBatchDescriptorSet>>,
+        Arc<parking_lot::Mutex<batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet>>,
     /// The recorder every surface-to-surface copy reuses, built on first use;
     /// its lock is what serializes two copies.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -302,20 +304,38 @@ pub struct GpuContext {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     ray_tracing_kernel_cache:
         Arc<Mutex<HashMap<String, Arc<crate::vulkan::rhi::VulkanRayTracingKernel>>>>,
-    /// The recorder every batch of graphics draws records into, built on
-    /// first use so a frame creates no command pool or fence.
+    /// Recorders built for batches of graphics draws and not in use by one.
     ///
-    /// Its lock is also what keeps two batches apart: a graphics kernel stages
-    /// its bindings on itself, and the cache hands one kernel to every helper
-    /// registering the same shaders, so a batch holds it from its first staged
-    /// binding through its wait.
+    /// A batch takes one for itself and returns it once it has waited on its
+    /// submission, so a batch never begins its recording behind another
+    /// batch's fence, and the pool grows to as many batches as ever wait
+    /// together.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    graphics_draw_recorder: Arc<parking_lot::Mutex<Option<crate::vulkan::rhi::RhiCommandRecorder>>>,
+    idle_graphics_draw_recorders:
+        Arc<parking_lot::Mutex<Vec<crate::vulkan::rhi::RhiCommandRecorder>>>,
+    /// The latest queue submission that drew through each descriptor set of
+    /// each graphics kernel, keyed by the kernel and the set's index.
+    ///
+    /// Its lock is what keeps two batches' staging apart: a graphics kernel
+    /// stages its bindings on itself, and the cache hands one kernel to every
+    /// helper registering the same shaders. A batch holds it from its first
+    /// staged binding through publishing the layouts its draws land in, so
+    /// submissions keep the order of their recordings, and releases it before
+    /// it waits on its work. A batch draws through a set only once the
+    /// submission named here has retired, since a set and the bindings staged
+    /// on it are rewritten for the next draw through it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    latest_submission_per_graphics_descriptor_set:
+        Arc<parking_lot::Mutex<batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet>>,
     /// The timeline value the next batch of graphics draws waits on before the GPU runs it, set
     /// by a test that holds the GPU back to see who reads a batch's pictures before it has drawn
     /// them.
     #[cfg(all(test, target_os = "linux"))]
     graphics_batch_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
+    /// The batches of graphics draws this context has submitted, for a test that watches its
+    /// own batches reach the queue of a device other tests in its process share.
+    #[cfg(all(test, target_os = "linux"))]
+    graphics_batches_submitted: Arc<std::sync::atomic::AtomicUsize>,
     /// The timeline value every later batch of compute dispatches waits on before the GPU runs
     /// it, set by a test that holds the GPU back to see what reaches the queue meanwhile.
     #[cfg(all(test, target_os = "linux"))]
@@ -325,8 +345,7 @@ pub struct GpuContext {
     #[cfg(all(test, target_os = "linux"))]
     compute_batches_submitted: Arc<std::sync::atomic::AtomicUsize>,
     /// The recorder every escalate trace's input transition reuses, built on
-    /// first use; its lock keeps two traces apart, as `graphics_draw_recorder`
-    /// keeps two batches of draws.
+    /// first use; its lock keeps two traces apart.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     ray_tracing_trace_input_transition_recorder:
         Arc<parking_lot::Mutex<Option<crate::vulkan::rhi::RhiCommandRecorder>>>,
@@ -403,9 +422,15 @@ impl GpuContext {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             ray_tracing_kernel_cache: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            graphics_draw_recorder: Arc::new(parking_lot::Mutex::new(None)),
+            idle_graphics_draw_recorders: Arc::new(parking_lot::Mutex::new(Vec::new())),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            latest_submission_per_graphics_descriptor_set: Arc::new(parking_lot::Mutex::new(
+                HashMap::new(),
+            )),
             #[cfg(all(test, target_os = "linux"))]
             graphics_batch_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
+            #[cfg(all(test, target_os = "linux"))]
+            graphics_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]
             compute_batches_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]

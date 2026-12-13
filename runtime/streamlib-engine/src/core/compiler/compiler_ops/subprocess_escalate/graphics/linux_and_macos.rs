@@ -372,10 +372,9 @@ struct GraphicsBatchDrawn {
 ///
 /// The helper's geometry buffers are held from the first draw's check until
 /// the batch's wait, so no refill lands while a draw reads one. They are taken
-/// before the context's draw recorder, so a refill of this helper's geometry
-/// can also wait out another helper's batch ahead of this one; a refill is a
-/// change of geometry, not per-frame work, and nothing takes the recorder
-/// before a geometry hold, so the order cannot deadlock.
+/// before the context's lock over batches of graphics draws, which a batch
+/// holds only through its submit, and nothing takes that lock before a
+/// geometry hold, so the order cannot deadlock.
 ///
 /// The batch's copies are resolved before anything is recorded, so a refused
 /// copy refuses the batch whole, and are held until the wait returns, which
@@ -484,7 +483,7 @@ fn resolve_the_batchs_copies<'a>(
 /// surface two draws name is one image the recording can track.
 ///
 /// Nothing is staged on the kernel here: that happens as the batch records,
-/// under the context's draw recorder.
+/// under the context's lock over batches of graphics draws.
 fn resolve_one_graphics_draw(
     host_gpu_context: &crate::core::context::GpuContext,
     registry: &EscalateHandleRegistry,
