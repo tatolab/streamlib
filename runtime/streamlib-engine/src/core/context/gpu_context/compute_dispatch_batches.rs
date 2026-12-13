@@ -256,17 +256,19 @@ impl GpuContext {
         kernel_key: usize,
     ) -> Result<std::result::Result<usize, crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot>>
     {
+        use super::batch_descriptor_sets::DescriptorSetsLookedOver;
         const _: () = assert!(crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS > 0);
-        let mut a_running_submission = None;
-        for set in 0..crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS {
-            match self.running_submission_through(latest_submissions, (kernel_key, set))? {
-                Some(running) => a_running_submission = Some(running),
-                None => return Ok(Ok(set)),
-            }
+        match self.first_free_descriptor_set(
+            latest_submissions,
+            kernel_key,
+            0..crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS,
+        )? {
+            DescriptorSetsLookedOver::Free(set) => Ok(Ok(set)),
+            DescriptorSetsLookedOver::EveryOneRunning(running) => Ok(Err(running)),
+            DescriptorSetsLookedOver::NoneLookedAt => Err(Error::GpuError(
+                "a compute kernel holds no batch descriptor sets to dispatch through".into(),
+            )),
         }
-        Ok(Err(
-            a_running_submission.expect("every set was looked at and found running")
-        ))
     }
 
     /// Begin `recorder`, then record `batch` into it and submit it while

@@ -3,7 +3,7 @@
 
 //! Two helpers' batches of graphics draws at once: the second reaches the queue
 //! while the first's work is held back on the GPU behind a host timeline the
-//! test lets go, unless both draw one kernel through one descriptor set.
+//! test lets go, unless the first holds every slot of a kernel both draw.
 //!
 //! Holding the first batch's work back rather than timing it means a second
 //! batch slow to reach the queue on a loaded machine reads as the slow batch it
@@ -16,16 +16,13 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestRunGraphicsDrawUniformBuffer;
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 64;
 
 /// Longest a batch the test expects at the queue may take to reach it.
 const A_BATCH_REACHES_THE_QUEUE_WITHIN: Duration = Duration::from_secs(30);
-
-/// How long a batch that must wait stays away from the queue before the test
-/// lets the held work go.
-const A_WAITING_BATCH_IS_WATCHED_FOR: Duration = Duration::from_millis(500);
 
 /// A fragment stage filling every pixel with `red`/255 in red.
 fn solid_red_fragment_slang(red: u8) -> String {
@@ -58,7 +55,7 @@ fn registered_color_targets<const COUNT: usize>(
         .expect("the color targets")
 }
 
-/// One `SIDE`² draw of `kernel_id` through descriptor set `frame_index` into
+/// One `SIDE`² draw of `kernel_id`, numbered draw `frame_index` of it in its batch, into
 /// `surface_id`, as a helper sends it.
 fn drawing_into(
     sandbox: &GpuContextLimitedAccess,
@@ -113,8 +110,9 @@ fn red_of_every_pixel(
 }
 
 /// Draw the first helper's batch held back on the GPU, then the second's, which
-/// must do as `the_second_batch` says; one that waits is watched for
-/// [`A_WAITING_BATCH_IS_WATCHED_FOR`] before the first's work is let go.
+/// must do as `the_second_batch` says: one that waits is checked off the queue
+/// once the engine reports it went to wait for a free slot, then the first's
+/// work is let go.
 fn the_second_batch_while_the_first_is_held_back(
     sandbox: &GpuContextLimitedAccess,
     first: impl Fn() -> EscalateResponse + Sync,
@@ -128,6 +126,9 @@ fn the_second_batch_while_the_first_is_held_back(
         .host_inner()
         .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
     let batches_before = sandbox.host_inner().graphics_batches_submitted();
+    let waits_for_a_slot_before = sandbox
+        .host_inner()
+        .graphics_batches_waiting_for_a_free_slot();
     std::thread::scope(|scope| {
         // Dropped before the scope joins the helpers' threads, a panic included.
         let mut gpu = GpuLetGoOnDrop {
@@ -143,16 +144,24 @@ fn the_second_batch_while_the_first_is_held_back(
         );
         let second_helper = scope.spawn(&second);
         if the_second_batch == TheSecondBatch::WaitsForTheFirst {
-            let watched_since = Instant::now();
-            while watched_since.elapsed() < A_WAITING_BATCH_IS_WATCHED_FOR {
-                assert_eq!(
-                    sandbox.host_inner().graphics_batches_submitted(),
-                    batches_before + 1,
-                    "the second helper's batch reached the queue drawing through the descriptor \
-                     set the first's held work still uses"
+            let gave_up_at = Instant::now() + A_BATCH_REACHES_THE_QUEUE_WITHIN;
+            while sandbox
+                .host_inner()
+                .graphics_batches_waiting_for_a_free_slot()
+                == waits_for_a_slot_before
+            {
+                assert!(
+                    Instant::now() < gave_up_at,
+                    "the second helper's batch never went to wait for a free slot"
                 );
                 std::thread::yield_now();
             }
+            assert_eq!(
+                sandbox.host_inner().graphics_batches_submitted(),
+                batches_before + 1,
+                "the second helper's batch reached the queue drawing through a slot the first's \
+                 held work still uses"
+            );
             gpu.let_go();
             wait_for_the_batch_count_to_reach(
                 sandbox,
@@ -242,115 +251,182 @@ fn a_second_helpers_batch_is_submitted_while_the_firsts_is_still_on_the_gpu() {
     }
 }
 
-/// Two helpers drawing one cached kernel through two of its descriptor sets:
-/// the second's batch is submitted while the first's is held back on the GPU.
+/// A fragment stage filling every pixel with the color its `shade` uniform
+/// buffer holds, so a draw's color is what was staged on its slot.
+const SHADE_FROM_A_UNIFORM_FRAGMENT_SLANG: &str = "\
+cbuffer shade
+{
+    float4 color;
+};
+float4 main(float4 position : SV_Position) : SV_Target {
+    return color;
+}
+";
+
+/// One `SIDE`² draw of the uniform-shaded kernel `kernel_id` as draw
+/// `frame_index` of its batch into `surface_id`, its `shade` holding `red`/255
+/// in red.
+fn shaded_draw(kernel_id: &str, frame_index: u32, surface_id: &str, red: u8) -> DrawRequest {
+    let mut run = make_run_req(surface_id, kernel_id, surface_id);
+    run.wire_draw.frame_index = frame_index;
+    run.wire_draw.extent_width = SIDE;
+    run.wire_draw.extent_height = SIDE;
+    let color: Vec<u8> = [f32::from(red) / 255.0, 0.0, 0.0, 1.0]
+        .iter()
+        .flat_map(|component| component.to_le_bytes())
+        .collect();
+    run.wire_draw.uniform_buffers = vec![EscalateRequestRunGraphicsDrawUniformBuffer {
+        name: "shade".to_string(),
+        bytes_hex: hex_of(&color),
+    }];
+    run
+}
+
+/// `draws` as one batch of `helper`'s, answered.
+fn drawing_the_batch(
+    sandbox: &GpuContextLimitedAccess,
+    helper: &EscalateHandleRegistry,
+    draws: Vec<DrawRequest>,
+) -> EscalateResponse {
+    handle_escalate_op(
+        sandbox,
+        helper,
+        &WhatAHelperPlacedNodeReaches::default(),
+        batch_of("shaded-batch", draws),
+    )
+    .expect("must produce a response")
+}
+
+/// The uniform-shaded kernel registered by `helper`; registered by two
+/// helpers, it is the one cached kernel, its ring two slots deep.
+fn the_shaded_kernel(sandbox: &GpuContextLimitedAccess, helper: &EscalateHandleRegistry) -> String {
+    register_graphics_kernel_or_panic(
+        sandbox,
+        helper,
+        register_from_slang("shade-from-a-uniform", SHADE_FROM_A_UNIFORM_FRAGMENT_SLANG),
+    )
+    .handle_id
+}
+
+/// Two helpers drawing one cached kernel as the first draw of their batches:
+/// the second's batch reaches the queue while the first's work, which reads
+/// the bindings and uniform buffer staged on its slot, is held back on the
+/// GPU, and once that work runs each target holds its own helper's shade. A
+/// second batch restaging the first's slot would give the first's draw its
+/// shade.
 #[test]
-fn two_helpers_drawing_one_kernel_through_two_sets_are_in_flight_at_once() {
+fn two_helpers_drawing_one_kernel_as_their_first_draw_are_in_flight_at_once() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("one kernel through two sets in flight: no GPU — skipping");
+        println!("one kernel, one frame index, in flight: no GPU — skipping");
         return;
     };
     let (first_helper, second_helper) =
         (EscalateHandleRegistry::new(), EscalateHandleRegistry::new());
-    let registering_the_kernel = |helper: &EscalateHandleRegistry| {
-        register_graphics_kernel_or_panic(
+    let (first_kernel, second_kernel) = (
+        the_shaded_kernel(&sandbox, &first_helper),
+        the_shaded_kernel(&sandbox, &second_helper),
+    );
+    let targets = registered_color_targets(&sandbox, ["shaded-first", "shaded-second"]);
+    for (helper, kernel_id, surface_id) in [
+        (&first_helper, &first_kernel, "shaded-first"),
+        (&second_helper, &second_kernel, "shaded-second"),
+    ] {
+        let warm_up = drawing_the_batch(
             &sandbox,
             helper,
-            register_from_slang("one-kernel-two-sets", &solid_red_fragment_slang(90)),
-        )
-        .handle_id
-    };
-    let (first_kernel, second_kernel) = (
-        registering_the_kernel(&first_helper),
-        registering_the_kernel(&second_helper),
-    );
-    let targets = registered_color_targets(&sandbox, ["two-sets-first", "two-sets-second"]);
-    for (helper, kernel_id, frame_index, surface_id) in [
-        (&first_helper, &first_kernel, 0, "two-sets-first"),
-        (&second_helper, &second_kernel, 1, "two-sets-second"),
-    ] {
-        let warm_up = drawing_into(&sandbox, helper, kernel_id, frame_index, surface_id);
+            vec![shaded_draw(kernel_id, 0, surface_id, 0)],
+        );
         assert!(matches!(warm_up, EscalateResponse::Ok(_)), "{warm_up:?}");
     }
 
     the_second_batch_while_the_first_is_held_back(
         &sandbox,
-        || drawing_into(&sandbox, &first_helper, &first_kernel, 0, "two-sets-first"),
         || {
-            drawing_into(
+            drawing_the_batch(
+                &sandbox,
+                &first_helper,
+                vec![shaded_draw(&first_kernel, 0, "shaded-first", 60)],
+            )
+        },
+        || {
+            drawing_the_batch(
                 &sandbox,
                 &second_helper,
-                &second_kernel,
-                1,
-                "two-sets-second",
+                vec![shaded_draw(&second_kernel, 0, "shaded-second", 220)],
             )
         },
         TheSecondBatch::ReachesTheQueueMeanwhile,
     );
-    for target in &targets {
+    for (target, red) in targets.iter().zip([60, 220]) {
         assert!(
             red_of_every_pixel(&sandbox, target)
                 .iter()
-                .all(|&drawn| drawn == 90),
-            "a target does not hold the red its helper drew"
+                .all(|&drawn| drawn == red),
+            "a target does not hold the shade its own helper drew"
         );
     }
 }
 
-/// Two helpers drawing one cached kernel through one descriptor set: the
-/// second's batch stays away from the queue while the first's work, which
-/// reads the bindings staged on that set, is held back on the GPU, and each
-/// target still holds what its own batch drew. A second batch restaging the set
-/// would give the first's draw its bindings.
+/// A first helper's batch drawing one cached kernel through every slot of its
+/// ring, held back on the GPU: a second helper's batch drawing that kernel
+/// finds no free slot and stays away from the queue until the first's work
+/// runs, and each target still holds its own helper's shade.
 #[test]
-fn a_second_helpers_batch_through_a_descriptor_set_in_use_waits_for_it() {
+fn a_batch_whose_kernel_has_every_slot_in_use_waits_for_one() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("one descriptor set in use: no GPU — skipping");
+        println!("every slot in use: no GPU — skipping");
         return;
     };
     let (first_helper, second_helper) =
         (EscalateHandleRegistry::new(), EscalateHandleRegistry::new());
-    let registering_the_kernel = |helper: &EscalateHandleRegistry| {
-        register_graphics_kernel_or_panic(
+    let (first_kernel, second_kernel) = (
+        the_shaded_kernel(&sandbox, &first_helper),
+        the_shaded_kernel(&sandbox, &second_helper),
+    );
+    let targets = registered_color_targets(
+        &sandbox,
+        ["every-slot-first", "every-slot-again", "every-slot-second"],
+    );
+    for (helper, kernel_id, surface_id) in [
+        (&first_helper, &first_kernel, "every-slot-first"),
+        (&first_helper, &first_kernel, "every-slot-again"),
+        (&second_helper, &second_kernel, "every-slot-second"),
+    ] {
+        let warm_up = drawing_the_batch(
             &sandbox,
             helper,
-            register_from_slang("one-set-in-use", &solid_red_fragment_slang(150)),
-        )
-        .handle_id
-    };
-    let (first_kernel, second_kernel) = (
-        registering_the_kernel(&first_helper),
-        registering_the_kernel(&second_helper),
-    );
-    let targets = registered_color_targets(&sandbox, ["one-set-first", "one-set-second"]);
-    for (helper, kernel_id, surface_id) in [
-        (&first_helper, &first_kernel, "one-set-first"),
-        (&second_helper, &second_kernel, "one-set-second"),
-    ] {
-        let warm_up = drawing_into(&sandbox, helper, kernel_id, 0, surface_id);
+            vec![shaded_draw(kernel_id, 0, surface_id, 0)],
+        );
         assert!(matches!(warm_up, EscalateResponse::Ok(_)), "{warm_up:?}");
     }
 
     the_second_batch_while_the_first_is_held_back(
         &sandbox,
-        || drawing_into(&sandbox, &first_helper, &first_kernel, 0, "one-set-first"),
         || {
-            drawing_into(
+            drawing_the_batch(
+                &sandbox,
+                &first_helper,
+                vec![
+                    shaded_draw(&first_kernel, 0, "every-slot-first", 30),
+                    shaded_draw(&first_kernel, 1, "every-slot-again", 100),
+                ],
+            )
+        },
+        || {
+            drawing_the_batch(
                 &sandbox,
                 &second_helper,
-                &second_kernel,
-                0,
-                "one-set-second",
+                vec![shaded_draw(&second_kernel, 0, "every-slot-second", 180)],
             )
         },
         TheSecondBatch::WaitsForTheFirst,
     );
-    for target in &targets {
+    for (target, red) in targets.iter().zip([30, 100, 180]) {
         assert!(
             red_of_every_pixel(&sandbox, target)
                 .iter()
-                .all(|&drawn| drawn == 150),
-            "a target does not hold the red its helper drew"
+                .all(|&drawn| drawn == red),
+            "a target does not hold the shade its own helper drew"
         );
     }
 }
