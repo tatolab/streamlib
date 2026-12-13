@@ -313,8 +313,13 @@ impl VulkanTextureReadback {
         // handle is recoverable.
         let result = self.record_and_submit(image, source_layout, counter);
         match result {
-            Ok(()) => self.state.lock().source_of_the_pending_copy = Some(host_texture),
-            Err(_) => self.retire_the_pending_copy(),
+            Ok(()) => {
+                let mut state = self.state.lock();
+                if state.pending == Some(counter) {
+                    state.source_of_the_pending_copy = Some(host_texture);
+                }
+            }
+            Err(_) => self.retire_the_pending_copy(counter),
         }
         result.map(|_| ReadbackTicket {
             handle_id: self.handle_id,
@@ -354,7 +359,7 @@ impl VulkanTextureReadback {
         if current < ticket.counter {
             return Ok(None);
         }
-        self.retire_the_pending_copy();
+        self.retire_the_pending_copy(ticket.counter);
         Ok(Some(self.mapped_slice()))
     }
 
@@ -402,15 +407,19 @@ impl VulkanTextureReadback {
                 timeout_ns,
             });
         }
-        self.retire_the_pending_copy();
+        self.retire_the_pending_copy(ticket.counter);
         Ok(self.mapped_slice())
     }
 
-    /// Mark the copy in flight as run, letting go of the texture it read.
-    fn retire_the_pending_copy(&self) {
+    /// Mark the copy `counter` names as run, letting go of the texture it read. A reader
+    /// holding a ticket from an earlier copy leaves a newer copy in flight pending, so a
+    /// drop still waits for it.
+    fn retire_the_pending_copy(&self, counter: u64) {
         let mut state = self.state.lock();
-        state.pending = None;
-        state.source_of_the_pending_copy = None;
+        if state.pending == Some(counter) {
+            state.pending = None;
+            state.source_of_the_pending_copy = None;
+        }
     }
 
     /// Borrow the staging buffer through a closure — the closure runs
