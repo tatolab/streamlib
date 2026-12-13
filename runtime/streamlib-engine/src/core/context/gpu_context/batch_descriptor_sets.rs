@@ -21,6 +21,16 @@ pub(super) type LatestSubmissionPerBatchDescriptorSet =
 pub(super) type LockedLatestSubmissions<'lock> =
     parking_lot::MutexGuard<'lock, LatestSubmissionPerBatchDescriptorSet>;
 
+/// What looking over some of a kernel's descriptor sets found.
+pub(super) enum DescriptorSetsLookedOver {
+    /// The first set looked at that no running submission records through.
+    Free(usize),
+    /// Every set looked at is in use: the running submission of the last one.
+    EveryOneRunning(HostVulkanQueueSubmissionsSnapshot),
+    /// No set was looked at.
+    NoneLookedAt,
+}
+
 impl GpuContext {
     /// The submission that last recorded through `descriptor_set`, while it still runs.
     pub(super) fn running_submission_through(
@@ -39,6 +49,23 @@ impl GpuContext {
             }
             _ => Ok(None),
         }
+    }
+
+    /// The first of `kernel_key`'s `descriptor_sets` no running submission records through.
+    pub(super) fn first_free_descriptor_set(
+        &self,
+        latest_submissions: &LatestSubmissionPerBatchDescriptorSet,
+        kernel_key: usize,
+        descriptor_sets: impl IntoIterator<Item = usize>,
+    ) -> Result<DescriptorSetsLookedOver> {
+        let mut looked_over = DescriptorSetsLookedOver::NoneLookedAt;
+        for set in descriptor_sets {
+            match self.running_submission_through(latest_submissions, (kernel_key, set))? {
+                Some(running) => looked_over = DescriptorSetsLookedOver::EveryOneRunning(running),
+                None => return Ok(DescriptorSetsLookedOver::Free(set)),
+            }
+        }
+        Ok(looked_over)
     }
 
     /// Lock `latest_submissions` once `pick` finds the sets a batch records through free,

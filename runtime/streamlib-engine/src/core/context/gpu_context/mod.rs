@@ -321,9 +321,10 @@ pub struct GpuContext {
     /// helper registering the same shaders. A batch holds it from its first
     /// staged binding through publishing the layouts its draws land in, so
     /// submissions keep the order of their recordings, and releases it before
-    /// it waits on its work. A batch draws through a set only once the
-    /// submission named here has retired, since a set and the bindings staged
-    /// on it are rewritten for the next draw through it.
+    /// it waits on its work. A batch draws through a set whose submission
+    /// named here has retired, picking another of the kernel's sets when one
+    /// still runs, since a set and the bindings staged on it are rewritten for
+    /// the next draw through it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     latest_submission_per_graphics_descriptor_set:
         Arc<parking_lot::Mutex<batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet>>,
@@ -336,6 +337,10 @@ pub struct GpuContext {
     /// own batches reach the queue of a device other tests in its process share.
     #[cfg(all(test, target_os = "linux"))]
     graphics_batches_submitted: Arc<std::sync::atomic::AtomicUsize>,
+    /// The times a batch of graphics draws of this context found a kernel it draws with no free
+    /// slot and went to wait for one, for a test that holds a kernel's every slot.
+    #[cfg(all(test, target_os = "linux"))]
+    graphics_batches_waiting_for_a_free_slot: Arc<std::sync::atomic::AtomicUsize>,
     /// The timeline value every later batch of compute dispatches waits on before the GPU runs
     /// it, set by a test that holds the GPU back to see what reaches the queue meanwhile.
     #[cfg(all(test, target_os = "linux"))]
@@ -431,6 +436,10 @@ impl GpuContext {
             graphics_batch_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             graphics_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(all(test, target_os = "linux"))]
+            graphics_batches_waiting_for_a_free_slot: Arc::new(
+                std::sync::atomic::AtomicUsize::new(0),
+            ),
             #[cfg(all(test, target_os = "linux"))]
             compute_batches_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]

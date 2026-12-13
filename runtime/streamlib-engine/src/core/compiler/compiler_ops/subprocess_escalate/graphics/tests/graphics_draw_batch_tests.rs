@@ -347,9 +347,9 @@ fn one_kernel_drawn_twice_in_a_batch_through_two_sets_draws_each_with_its_own_bi
     drop((source, target, intermediate));
 }
 
-/// A draw through a descriptor set past the kernel's ring is refused by name.
+/// A draw numbered past the slots of its kernel's ring is refused by name.
 #[test]
-fn a_draw_through_a_set_past_the_kernels_ring_is_refused() {
+fn a_draw_numbered_past_the_kernels_ring_is_refused() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a_draw_through_a_set_past_the_kernels_ring: no GPU — skipping");
         return;
@@ -373,10 +373,10 @@ fn a_draw_through_a_set_past_the_kernels_ring_is_refused() {
     .expect("must produce a response");
     let message = match response {
         EscalateResponse::Err(err) => err.message,
-        other => panic!("a set past the ring must be refused: {other:?}"),
+        other => panic!("a draw numbered past the ring must be refused: {other:?}"),
     };
     assert!(
-        message.contains("descriptor set 2, and the kernel holds 2"),
+        message.contains("numbered draw 2 of its kernel, and the kernel holds 2 slots"),
         "{message}"
     );
     drop(held);

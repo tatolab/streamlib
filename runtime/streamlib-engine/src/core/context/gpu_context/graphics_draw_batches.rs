@@ -20,7 +20,8 @@ pub struct BatchedGraphicsKernelDraw {
     /// per slot of its descriptor ring — see
     /// [`GpuContext::draw_graphics_kernel_batch`].
     pub kernel: Arc<crate::vulkan::rhi::VulkanGraphicsKernel>,
-    /// The slot of the kernel's descriptor ring this draw records through.
+    /// Which draw of its kernel in the batch this is, below the kernel's ring
+    /// and distinct for each; the batch picks the slot it records through.
     pub frame_index: u32,
     /// Every surface-bound binding the kernel declares. Bindings do not
     /// persist on a kernel, so this is complete for each draw.
@@ -214,15 +215,17 @@ impl GpuContext {
     /// image: a caller resolving a surface imported from another process
     /// resolves it once per batch, since each import is a fresh image.
     ///
-    /// A graphics kernel stages each draw's bindings on itself, in the slot of
-    /// its descriptor-set ring the draw's `frame_index` names, and the kernel
-    /// cache hands one kernel to every helper registering the same shaders.
-    /// So a batch stages, records and submits under one lock, let go before
-    /// it waits on its work, and draws through a slot only once the slot's last
-    /// submission has run, waiting for it with the lock let go. One kernel may
-    /// appear in a batch once per slot: two draws through one slot would give
-    /// the first the second's bindings before either had run, and a slot past
-    /// the kernel's ring has no descriptor set. Both are refused by name.
+    /// A graphics kernel stages each draw's bindings on itself, in a slot of
+    /// its descriptor-set ring, and the kernel cache hands one kernel to every
+    /// helper registering the same shaders. So a batch stages, records and
+    /// submits under one lock, let go before it waits on its work, and draws
+    /// each draw through a slot of its kernel no running submission draws
+    /// through and no earlier draw of the batch took, waiting with the lock let
+    /// go only when its kernel has none: a slot and what is staged on it are
+    /// rewritten by the next draw through it. Each draw names a distinct
+    /// `frame_index` below its kernel's ring, which bounds how many times a
+    /// batch draws one kernel; a batch drawing one kernel twice under one
+    /// `frame_index`, or past its ring, is refused by name.
     ///
     /// Returns how long the CPU took up to the submission, how long it then
     /// waited on the GPU, and how long the GPU spent on each draw, as
@@ -260,8 +263,8 @@ impl GpuContext {
             let descriptor_sets = draw.kernel.descriptor_sets_in_flight();
             if draw.frame_index >= descriptor_sets {
                 return Err(Error::GpuError(format!(
-                    "draw {index} of this batch draws its kernel through descriptor set {}, and \
-                     the kernel holds {descriptor_sets}; a kernel is drawn at most \
+                    "draw {index} of this batch is numbered draw {} of its kernel, and the \
+                     kernel holds {descriptor_sets} slots; a kernel is drawn at most \
                      {descriptor_sets} times in one batch",
                     draw.frame_index
                 )));
@@ -272,9 +275,8 @@ impl GpuContext {
             }) {
                 return Err(Error::GpuError(format!(
                     "draw {index} of this batch draws the kernel draw {earlier} already draws, \
-                     through the same descriptor set {}; two draws through one set would give \
-                     draw {earlier} this draw's bindings. Give each draw of one kernel its own \
-                     frame_index",
+                     numbered draw {} of it as draw {earlier} is. Number each draw of one kernel \
+                     in a batch apart through its frame_index",
                     draw.frame_index
                 )));
             }
@@ -348,10 +350,6 @@ impl GpuContext {
         batch: &[BatchedGraphicsKernelDraw],
         copies_after: &[ResolvedSurfaceCopy<'_>],
     ) -> Result<GraphicsBatchSubmitted> {
-        let descriptor_sets: Vec<(usize, usize)> = batch
-            .iter()
-            .map(|draw| (draw.kernel.handle as usize, draw.frame_index as usize))
-            .collect();
         // The copies before the draws end the interval that opens the recording, so the first
         // draw's GPU time is its own; a batch with every mark taken by its draws goes untimed.
         let copies_before_are_timed_apart =
@@ -366,31 +364,23 @@ impl GpuContext {
         // once its submission has retired, unless its wait failed. From here on
         // every early return closes the recording, or the next begin() refuses.
         recorder.begin()?;
-        let (mut latest_submissions, ()) = self
+        let (mut latest_submissions, slots) = self
             .lock_once_the_batchs_descriptor_sets_are_free(
                 &self.latest_submission_per_graphics_descriptor_set,
-                "a graphics batch waiting for a descriptor set still in use",
-                |latest_submissions| {
-                    for descriptor_set in &descriptor_sets {
-                        if let Some(running) =
-                            self.running_submission_through(latest_submissions, *descriptor_set)?
-                        {
-                            return Ok(Err(running));
-                        }
-                    }
-                    Ok(Ok(()))
-                },
+                "a graphics batch waiting for a free slot of a kernel it draws",
+                |latest_submissions| self.free_slot_for_each_draw(latest_submissions, batch),
             )
-            .and_then(|locked| {
+            .and_then(|(locked, slots)| {
                 Self::record_copies_and_draws(
                     recorder,
                     &mut recorded,
                     copies_before,
                     batch,
+                    &slots,
                     copies_after,
                     copies_before_are_timed_apart,
                 )?;
-                Ok(locked)
+                Ok((locked, slots))
             })
             .inspect_err(|_| recorder.abort_recording())?;
         let CopiesRecordedInABatch {
@@ -403,8 +393,11 @@ impl GpuContext {
         let submitting = std::time::Instant::now();
         self.submit_the_graphics_batch(recorder)?;
         let this_submission = recorder.latest_submission();
-        for descriptor_set in descriptor_sets {
-            latest_submissions.insert(descriptor_set, this_submission);
+        for (draw, slot) in batch.iter().zip(&slots) {
+            latest_submissions.insert(
+                (draw.kernel.handle as usize, *slot as usize),
+                this_submission,
+            );
         }
         for settled in &copied_layouts {
             settled.registration.update_layout(settled.settled_layout);
@@ -432,8 +425,56 @@ impl GpuContext {
         })
     }
 
-    /// Record `copies_before`, then `batch`'s draws, then `copies_after`
-    /// into `recorder`, keeping in `recorded` what the copies read: the layout
+    /// A slot of each draw's kernel's ring for each draw of `batch`, in its
+    /// order: one no running submission draws through and no earlier draw of
+    /// the batch took. When a draw finds none, the running submission of a
+    /// slot it looked at, to wait for.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn free_slot_for_each_draw(
+        &self,
+        latest_submissions: &super::batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet,
+        batch: &[BatchedGraphicsKernelDraw],
+    ) -> Result<std::result::Result<Vec<u32>, crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot>>
+    {
+        use super::batch_descriptor_sets::DescriptorSetsLookedOver;
+        let mut slots: Vec<u32> = Vec::with_capacity(batch.len());
+        for (draw_index, draw) in batch.iter().enumerate() {
+            let kernel_key = draw.kernel.handle as usize;
+            let slots_of_the_kernel = draw.kernel.descriptor_sets_in_flight();
+            let not_taken_by_an_earlier_draw = (0..slots_of_the_kernel).filter(|&slot| {
+                !batch[..draw_index]
+                    .iter()
+                    .zip(&slots)
+                    .any(|(earlier, &earlier_slot)| {
+                        earlier.kernel.handle as usize == kernel_key && earlier_slot == slot
+                    })
+            });
+            match self.first_free_descriptor_set(
+                latest_submissions,
+                kernel_key,
+                not_taken_by_an_earlier_draw.map(|slot| slot as usize),
+            )? {
+                DescriptorSetsLookedOver::Free(slot) => slots.push(slot as u32),
+                DescriptorSetsLookedOver::EveryOneRunning(running) => {
+                    #[cfg(all(test, target_os = "linux"))]
+                    self.graphics_batches_waiting_for_a_free_slot
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    return Ok(Err(running));
+                }
+                DescriptorSetsLookedOver::NoneLookedAt => {
+                    return Err(Error::GpuError(format!(
+                        "draw {draw_index} of this batch finds every slot of its kernel taken by \
+                         earlier draws of the batch; a kernel is drawn at most \
+                         {slots_of_the_kernel} times in one batch"
+                    )));
+                }
+            }
+        }
+        Ok(Ok(slots))
+    }
+
+    /// Record `copies_before`, then `batch`'s draws through `slots`, then
+    /// `copies_after` into `recorder`, keeping in `recorded` what the copies read: the layout
     /// each image is left in and the images written so far.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn record_copies_and_draws(
@@ -441,6 +482,7 @@ impl GpuContext {
         recorded: &mut CopiesRecordedInABatch,
         copies_before: &[ResolvedSurfaceCopy<'_>],
         batch: &[BatchedGraphicsKernelDraw],
+        slots: &[u32],
         copies_after: &[ResolvedSurfaceCopy<'_>],
         copies_before_are_timed_apart: bool,
     ) -> Result<()> {
@@ -451,6 +493,7 @@ impl GpuContext {
         Self::record_graphics_kernel_batch(
             recorder,
             batch,
+            slots,
             &mut recorded.layout_each_image_landed_in,
         )?;
         recorded
@@ -499,6 +542,14 @@ impl GpuContext {
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// How many times a batch of graphics draws of this context went to wait
+    /// for a free slot of a kernel it draws.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn graphics_batches_waiting_for_a_free_slot(&self) -> usize {
+        self.graphics_batches_waiting_for_a_free_slot
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Hold the next batch of graphics draws back on the GPU until `timeline`
     /// reaches `value`: it is submitted as any batch is, and runs once the
     /// test signals the timeline.
@@ -525,20 +576,23 @@ impl GpuContext {
         self.latest_submission_per_graphics_descriptor_set.lock()
     }
 
-    /// Record `batch`'s draws, keeping in `layout_during_recording` the layout
+    /// Record `batch`'s draws, each through the slot of its kernel's ring at
+    /// its index in `slots`, keeping in `layout_during_recording` the layout
     /// each texture's image is left in. A refusal in a batch of several names
     /// the draw it came from.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn record_graphics_kernel_batch(
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         batch: &[BatchedGraphicsKernelDraw],
+        slots: &[u32],
         layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
     ) -> Result<()> {
-        for (draw_index, draw) in batch.iter().enumerate() {
+        for (draw_index, (draw, slot)) in batch.iter().zip(slots).enumerate() {
             let an_earlier_draw_recorded = draw_index > 0;
             Self::record_one_graphics_draw(
                 recorder,
                 draw,
+                *slot,
                 an_earlier_draw_recorded,
                 layout_during_recording,
             )
@@ -562,6 +616,7 @@ impl GpuContext {
     fn record_one_graphics_draw(
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         draw: &BatchedGraphicsKernelDraw,
+        slot: u32,
         an_earlier_draw_recorded: bool,
         layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
     ) -> Result<()> {
@@ -636,20 +691,21 @@ impl GpuContext {
         // Whatever an earlier draw that failed before it drew left staged on
         // this slot is dropped, so an array element it set is not read by this
         // draw in place of element 0.
-        kernel.discard_what_is_staged(draw.frame_index)?;
+        kernel.discard_what_is_staged(slot)?;
         for binding in &draw.bindings {
             match &binding.surface_bound_resource {
                 SurfaceBoundKernelBindingResource::SampledTexture(registration) => kernel
                     .set_sampled_texture_element(
-                        draw.frame_index,
+                        slot,
                         binding.binding,
                         binding.element,
                         registration.texture(),
                     )?,
-                SurfaceBoundKernelBindingResource::StorageImage(registration) => kernel
-                    .set_storage_image(draw.frame_index, binding.binding, registration.texture())?,
+                SurfaceBoundKernelBindingResource::StorageImage(registration) => {
+                    kernel.set_storage_image(slot, binding.binding, registration.texture())?
+                }
                 SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
-                    kernel.set_storage_buffer(draw.frame_index, binding.binding, buffer)?
+                    kernel.set_storage_buffer(slot, binding.binding, buffer)?
                 }
             }
         }
@@ -677,7 +733,7 @@ impl GpuContext {
         }
         for vertex_buffer in &draw.vertex_buffers {
             kernel.set_vertex_buffer(
-                draw.frame_index,
+                slot,
                 vertex_buffer.binding,
                 &vertex_buffer.buffer,
                 vertex_buffer.offset,
@@ -685,7 +741,7 @@ impl GpuContext {
         }
         if let Some(index_buffer) = &draw.index_buffer {
             kernel.set_index_buffer(
-                draw.frame_index,
+                slot,
                 &index_buffer.buffer,
                 index_buffer.offset,
                 index_buffer.index_type,
@@ -696,14 +752,10 @@ impl GpuContext {
         // size mismatch rather than the draw running against whatever the
         // kernel's staged buffer last held.
         if kernel.push_constant_size() > 0 || !draw.push_constants.is_empty() {
-            kernel.set_push_constants(draw.frame_index, &draw.push_constants)?;
+            kernel.set_push_constants(slot, &draw.push_constants)?;
         }
         for uniform_buffer in &draw.uniform_buffers {
-            kernel.set_uniform_bytes(
-                draw.frame_index,
-                uniform_buffer.binding,
-                &uniform_buffer.bytes,
-            )?;
+            kernel.set_uniform_bytes(slot, uniform_buffer.binding, &uniform_buffer.bytes)?;
         }
 
         let color_targets: Vec<OffscreenColorTarget<'_>> = draw
@@ -725,7 +777,7 @@ impl GpuContext {
             });
         recorder.record_offscreen_graphics_pass(
             kernel,
-            draw.frame_index,
+            slot,
             &color_targets,
             depth_target,
             draw.extent,

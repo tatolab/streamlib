@@ -51,6 +51,8 @@ use parent_and_surface_share_round_trips::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use vk_image_creation_recipe_wire_parse::vk_image_creation_recipe_of_check_out;
 
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(crate) use gpu_kernels::DESCRIPTOR_SETS_OF_ONE_GRAPHICS_KERNEL;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_kernels::{
     DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH, HelperProcessGraphicsDraw,

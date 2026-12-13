@@ -571,8 +571,8 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernel {
     /// return an `err` response. Empty array means no bindings.
     pub(crate) bindings: Vec<EscalateRequestRegisterGraphicsKernelBinding>,
 
-    /// Depth of the descriptor-set ring. Render-loop callers pass `frame_index
-    /// ∈ [0, descriptor_sets_in_flight)` per draw. Must be ≥ 1.
+    /// Depth of the descriptor-set ring: one slot for each draw of the kernel
+    /// in each batch that may be on the GPU at once. Must be ≥ 1.
     pub(crate) descriptor_sets_in_flight: u32,
 
     /// Entry-point name for the fragment stage. Empty string is normalized to
@@ -872,10 +872,10 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// Render-area width in pixels.
     pub(crate) extent_width: u32,
 
-    /// Slot in the kernel's descriptor-set ring. Must satisfy `frame_index
-    /// < descriptor_sets_in_flight` declared at register time. Render-loop
-    /// callers cycle this through `MAX_FRAMES_IN_FLIGHT` so concurrent frames
-    /// don't scribble each other's bindings.
+    /// Which draw of its kernel in the batch this is: distinct for each draw
+    /// of one kernel in a batch, and below `descriptor_sets_in_flight` declared
+    /// at register time. The engine picks the slot of the ring the draw
+    /// records through, one no running submission still reads.
     pub(crate) frame_index: u32,
 
     /// One per entry of `color_target_uuids`, in its order: `true` draws over
