@@ -55,38 +55,51 @@ const RIGHT_HALF_QUAD_CORNERS: [[f32; 2]; 4] = [[0.0, -1.0], [1.0, -1.0], [1.0, 
 /// A `side`² render-target image the helper holds as a one-off, as an
 /// `acquire_image` gives one, registered where a draw resolves it; answered
 /// with its id. Released, nothing but a draw still reading it keeps it.
+/// `None`, with the skip line printed, where this device has no DMA-BUF
+/// render target (the software device CI's lane runs on).
 fn image_the_helper_holds(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     side: u32,
-) -> String {
-    registry
-        .acquire_a_one_off_for_the_helper_counted_under_its_shape(
-            sandbox,
-            OneOffAcquisitionShape::RenderTargetImage {
-                width: side,
-                height: side,
-                format: TextureFormat::Rgba8Unorm,
-            },
-            |full| {
-                let texture = full.host_inner().acquire_render_target_dma_buf_image(
-                    side,
-                    side,
-                    TextureFormat::Rgba8Unorm,
-                )?;
-                let handle_id = uuid::Uuid::new_v4().to_string();
-                full.register_texture(&handle_id, texture.clone());
-                Ok((
-                    handle_id,
-                    RegisteredHandle::Image {
-                        texture,
-                        produce_done: None,
-                        consume_done: None,
-                    },
-                ))
-            },
-        )
-        .expect("an image the helper holds")
+) -> Option<String> {
+    use crate::core::test_support::rig_only_capability_skip::{
+        RigOnlyCapability, skip_because_this_machine_lacks_naming_the_refusal,
+    };
+    let held = registry.acquire_a_one_off_for_the_helper_counted_under_its_shape(
+        sandbox,
+        OneOffAcquisitionShape::RenderTargetImage {
+            width: side,
+            height: side,
+            format: TextureFormat::Rgba8Unorm,
+        },
+        |full| {
+            let texture = full.host_inner().acquire_render_target_dma_buf_image(
+                side,
+                side,
+                TextureFormat::Rgba8Unorm,
+            )?;
+            let handle_id = uuid::Uuid::new_v4().to_string();
+            full.register_texture(&handle_id, texture.clone());
+            Ok((
+                handle_id,
+                RegisteredHandle::Image {
+                    texture,
+                    produce_done: None,
+                    consume_done: None,
+                },
+            ))
+        },
+    );
+    match held {
+        Ok(surface_id) => Some(surface_id),
+        Err(unavailable) => {
+            skip_because_this_machine_lacks_naming_the_refusal(
+                RigOnlyCapability::DmaBufModifiers,
+                format!("no DMA-BUF render target on this device: {unavailable:?}"),
+            );
+            None
+        }
+    }
 }
 
 /// The texture of the image `surface_id` the helper holds.
@@ -243,8 +256,12 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
         &index_bytes(&LEFT_HALF_QUAD_INDICES),
         vec![EscalateGeometryBufferUsage::Index],
     );
-    let sampled = image_the_helper_holds(&sandbox, &registry, SIDE);
-    let drawn_by_the_next_batch = image_the_helper_holds(&sandbox, &registry, SIDE);
+    let Some(sampled) = image_the_helper_holds(&sandbox, &registry, SIDE) else {
+        return;
+    };
+    let Some(drawn_by_the_next_batch) = image_the_helper_holds(&sandbox, &registry, SIDE) else {
+        return;
+    };
     let pool_key = format!("held-batch-pool-{}", uuid::Uuid::new_v4().simple());
     let drawn = next_node_output_frame(&sandbox, &registry, &pool_key, SIDE)
         .expect("the node output pool's frame");
