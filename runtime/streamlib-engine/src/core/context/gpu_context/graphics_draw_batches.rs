@@ -409,7 +409,7 @@ impl GpuContext {
         value: u64,
     ) {
         *self.graphics_batch_held_back_until.lock() =
-            Some(GraphicsBatchHeldBackUntil { timeline, value });
+            Some(super::BatchHeldBackUntil { timeline, value });
     }
 
     /// The draw recorder, held: no batch stages a binding or records while the
@@ -697,12 +697,4 @@ impl CopiesRecordedInABatch {
         }
         Ok(())
     }
-}
-
-/// The timeline, and the value on it, the next batch of graphics draws waits
-/// on before the GPU runs it.
-#[cfg(all(test, target_os = "linux"))]
-pub(super) struct GraphicsBatchHeldBackUntil {
-    timeline: Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
-    value: u64,
 }

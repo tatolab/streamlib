@@ -69,7 +69,6 @@ pub struct VulkanTextureReadback {
     state: Mutex<State>,
 }
 
-#[derive(Debug)]
 struct State {
     /// Counter value the next submit will signal at. Monotonic, never
     /// decreases.
@@ -77,6 +76,9 @@ struct State {
     /// `Some(counter)` if a submit is in flight at that counter; `None`
     /// when idle.
     pending: Option<u64>,
+    /// The texture the submit in flight copies from, held until it has run
+    /// so no caller frees an image the copy still reads.
+    source_of_the_pending_copy: Option<Arc<crate::vulkan::rhi::HostVulkanTexture>>,
 }
 
 impl VulkanTextureReadback {
@@ -230,6 +232,7 @@ impl VulkanTextureReadback {
             state: Mutex::new(State {
                 next_counter: 0,
                 pending: None,
+                source_of_the_pending_copy: None,
             }),
         })
     }
@@ -309,8 +312,9 @@ impl VulkanTextureReadback {
         // From this point on, any failure must clear `pending` so the
         // handle is recoverable.
         let result = self.record_and_submit(image, source_layout, counter);
-        if result.is_err() {
-            self.state.lock().pending = None;
+        match result {
+            Ok(()) => self.state.lock().source_of_the_pending_copy = Some(host_texture),
+            Err(_) => self.retire_the_pending_copy(),
         }
         result.map(|_| ReadbackTicket {
             handle_id: self.handle_id,
@@ -350,7 +354,7 @@ impl VulkanTextureReadback {
         if current < ticket.counter {
             return Ok(None);
         }
-        self.state.lock().pending = None;
+        self.retire_the_pending_copy();
         Ok(Some(self.mapped_slice()))
     }
 
@@ -398,8 +402,15 @@ impl VulkanTextureReadback {
                 timeout_ns,
             });
         }
-        self.state.lock().pending = None;
+        self.retire_the_pending_copy();
         Ok(self.mapped_slice())
+    }
+
+    /// Mark the copy in flight as run, letting go of the texture it read.
+    fn retire_the_pending_copy(&self) {
+        let mut state = self.state.lock();
+        state.pending = None;
+        state.source_of_the_pending_copy = None;
     }
 
     /// Borrow the staging buffer through a closure — the closure runs
@@ -643,34 +654,63 @@ fn vk_layout_for(layout: TextureSourceLayout) -> vk::ImageLayout {
     }
 }
 
-impl Drop for VulkanTextureReadback {
-    fn drop(&mut self) {
-        unsafe {
-            // Wait only for THIS handle's pending submission rather
-            // than calling `device_wait_idle()` — the doc explicitly
-            // recommends holding N handles for parallel readback, so a
-            // device-wide stall on every handle drop would serialize
-            // unrelated work. Timeline starts at 0; if `next_counter`
-            // is still 0, no submit has ever happened and the wait
-            // returns immediately. If a submit is in flight, waiting
-            // on the value that submit signals at is sufficient.
-            let target = self.state.lock().next_counter;
-            if target > 0 {
-                let semaphores = [self.timeline];
-                let values = [target];
-                let info = vk::SemaphoreWaitInfo::builder()
-                    .flags(vk::SemaphoreWaitFlags::empty())
-                    .semaphores(&semaphores)
-                    .values(&values)
-                    .build();
-                let _ = self.device.wait_semaphores(&info, u64::MAX);
+/// Longest a dropped readback waits for its copy still in flight before it leaves the copy's
+/// resources to the GPU.
+const A_DROPPED_READBACK_WAITS_FOR_ITS_COPY_AT_MOST_NS: u64 = 5_000_000_000;
+
+/// What a dropped readback did with what it holds.
+#[derive(Debug, PartialEq, Eq)]
+enum DroppedReadback {
+    /// Nothing was in flight, or the copy ran: every resource was freed.
+    Released,
+    /// The copy in flight did not run in time: its semaphore, command pool, staging buffer and
+    /// source texture were left allocated, since the GPU may still use them.
+    LeftAllocated,
+}
+
+impl VulkanTextureReadback {
+    /// Free what this readback holds once its copy in flight has run, waiting up to
+    /// `wait_at_most_ns` for it; past that, leave it all allocated.
+    fn release_once_its_copy_has_run(&mut self, wait_at_most_ns: u64) -> DroppedReadback {
+        let state = self.state.get_mut();
+        if let Some(pending) = state.pending {
+            let semaphores = [self.timeline];
+            let values = [pending];
+            let info = vk::SemaphoreWaitInfo::builder()
+                .flags(vk::SemaphoreWaitFlags::empty())
+                .semaphores(&semaphores)
+                .values(&values)
+                .build();
+            let waited = unsafe { self.device.wait_semaphores(&info, wait_at_most_ns) };
+            if !matches!(waited, Ok(vk::SuccessCode::SUCCESS)) {
+                std::mem::forget(state.source_of_the_pending_copy.take());
+                tracing::warn!(
+                    readback = %self.label,
+                    outcome = ?waited,
+                    "a dropped texture readback's copy did not run within {wait_at_most_ns} ns; \
+                     its semaphore, command pool, staging buffer and source texture are left \
+                     allocated"
+                );
+                return DroppedReadback::LeftAllocated;
             }
+        }
+        unsafe {
             self.device.destroy_semaphore(self.timeline, None);
             self.device.destroy_command_pool(self.command_pool, None);
             self.vulkan_device
                 .allocator()
                 .destroy_buffer(self.staging_buffer, self.staging_allocation);
         }
+        DroppedReadback::Released
+    }
+}
+
+impl Drop for VulkanTextureReadback {
+    fn drop(&mut self) {
+        // Waits only for this handle's own copy rather than the whole device: a caller may hold
+        // many handles reading back in parallel, and a device-wide wait on every drop would
+        // serialize unrelated work.
+        self.release_once_its_copy_has_run(A_DROPPED_READBACK_WAITS_FOR_ITS_COPY_AT_MOST_NS);
     }
 }
 

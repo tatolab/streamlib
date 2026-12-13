@@ -32,7 +32,21 @@ fn many_probes_of_the_daemon_at_once_each_stop_their_thread_loop() {
             return;
         }
     };
-    if let Err(refusal) = entry_points.daemon_answers() {
+    let gave_up_at = Instant::now() + EVERY_PROBE_ENDS_WITHIN;
+    let (first_probe_tx, first_probe_rx) = mpsc::channel();
+    let first_probing = Arc::clone(entry_points);
+    std::thread::spawn(move || {
+        let _ = first_probe_tx.send(first_probing.daemon_answers());
+    });
+    let first_probe = first_probe_rx
+        .recv_timeout(gave_up_at.saturating_duration_since(Instant::now()))
+        .unwrap_or_else(|_| {
+            panic!(
+                "the first probe did not end within {EVERY_PROBE_ENDS_WITHIN:?}; a thread loop's \
+                 stop never returned"
+            )
+        });
+    if let Err(refusal) = first_probe {
         skip_because_this_machine_lacks_naming_the_refusal(RigOnlyCapability::AudioDevice, refusal);
         return;
     }
@@ -48,7 +62,6 @@ fn many_probes_of_the_daemon_at_once_each_stop_their_thread_loop() {
             let _ = finished_tx.send(());
         });
     }
-    let gave_up_at = Instant::now() + EVERY_PROBE_ENDS_WITHIN;
     for finished in 0..THREADS_PROBING_AT_ONCE {
         finished_rx
             .recv_timeout(gave_up_at.saturating_duration_since(Instant::now()))
