@@ -37,6 +37,7 @@ pub(in super::super) fn handle_create_geometry_buffer(
 }
 
 pub(in super::super) fn handle_refill_geometry_buffer(
+    _sandbox: &GpuContextLimitedAccess,
     _registry: &EscalateHandleRegistry,
     request_id: String,
     _request: EscalateRequestRefillGeometryBuffer,

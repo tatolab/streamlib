@@ -4,6 +4,7 @@
 //! What the parent holds on a helper process's behalf, and the release every
 //! acquire owes — by explicit `release_handle` or at bridge teardown.
 
+mod geometry_buffers_read_or_written;
 mod index_bytes_kept_on_the_host;
 mod node_output_pool_slots_kept_until_unheld;
 mod node_output_pools_of_one_helper;
@@ -11,6 +12,7 @@ mod one_off_acquisition_count_reservation;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use geometry_buffers_read_or_written::GeometryBuffersReadOrWritten;
 pub(crate) use index_bytes_kept_on_the_host::{IndexBytesKeptOnTheHost, IndexRangeChecked};
 pub(crate) use node_output_pools_of_one_helper::{
     NodeOutputFrameHandOff, NodeOutputFramePublished, NodeOutputFreshSlotHandOff,
@@ -194,12 +196,12 @@ pub(crate) struct EscalateHandleRegistry {
     /// every helper's registrations, so this is how a torn-down helper's are
     /// let go of.
     compute_kernel_registrations_held_for_the_helper: Mutex<HashMap<String, usize>>,
-    /// Held by a draw from the check of its geometry until its fence, and by
-    /// a refill for its copy: a helper answers escalate requests on more than
-    /// one worker, and a refill landing between a draw's index check and the
-    /// GPU's read would let the GPU read past a vertex buffer. It guards the
-    /// host copy of each index buffer the check reads.
-    geometry_buffers_read_or_written: Mutex<IndexBytesKeptOnTheHost>,
+    /// Held by a batch of draws from its geometry check through its submit, and by a refill.
+    geometry_buffers_read_or_written: Mutex<GeometryBuffersReadOrWritten>,
+    /// The times a refill went to wait for a submission reading this helper's
+    /// geometry buffers, for a test that holds such a submission back.
+    #[cfg(test)]
+    refills_waiting_for_a_submission_reading_the_geometry: std::sync::atomic::AtomicUsize,
 }
 
 impl EscalateHandleRegistry {
@@ -207,10 +209,35 @@ impl EscalateHandleRegistry {
     /// refill of theirs until the guard drops, with the host copies of their
     /// index buffers. Recovers from poisoning: a copy is written whole by one
     /// refill's copy, which cannot panic part way.
-    pub(crate) fn hold_the_geometry_buffers(&self) -> MutexGuard<'_, IndexBytesKeptOnTheHost> {
+    pub(crate) fn hold_the_geometry_buffers(&self) -> MutexGuard<'_, GeometryBuffersReadOrWritten> {
         self.geometry_buffers_read_or_written
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether a draw or a refill holds this helper's geometry buffers now.
+    #[cfg(test)]
+    pub(crate) fn geometry_buffers_are_held(&self) -> bool {
+        matches!(
+            self.geometry_buffers_read_or_written.try_lock(),
+            Err(std::sync::TryLockError::WouldBlock)
+        )
+    }
+
+    /// Count a refill going to wait for a submission reading this helper's
+    /// geometry buffers.
+    #[cfg(test)]
+    pub(crate) fn count_a_refill_waiting_for_a_submission_reading_the_geometry(&self) {
+        self.refills_waiting_for_a_submission_reading_the_geometry
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// How many times a refill went to wait for a submission reading this
+    /// helper's geometry buffers.
+    #[cfg(test)]
+    pub(crate) fn refills_waiting_for_a_submission_reading_the_geometry(&self) -> usize {
+        self.refills_waiting_for_a_submission_reading_the_geometry
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     #[cfg(test)]
@@ -378,7 +405,9 @@ impl EscalateHandleRegistry {
             .as_ref()
             .is_some_and(RegisteredHandle::is_index_buffer)
         {
-            self.hold_the_geometry_buffers().forget(handle_id);
+            self.hold_the_geometry_buffers()
+                .index_bytes_kept_on_the_host()
+                .forget(handle_id);
         }
         removed
     }
@@ -391,12 +420,14 @@ impl EscalateHandleRegistry {
             .locked_one_off_acquisitions_held_for_the_helper()
             .release_every_held_acquisition();
         if drained.iter().any(|(_, handle)| handle.is_index_buffer()) {
-            let mut index_bytes_kept_on_the_host = self.hold_the_geometry_buffers();
+            let mut geometry_buffers = self.hold_the_geometry_buffers();
             for (handle_id, _) in drained
                 .iter()
                 .filter(|(_, handle)| handle.is_index_buffer())
             {
-                index_bytes_kept_on_the_host.forget(handle_id);
+                geometry_buffers
+                    .index_bytes_kept_on_the_host()
+                    .forget(handle_id);
             }
         }
         drained
@@ -629,6 +660,12 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
             .iter()
             .map(|(kernel_id, registrations)| (kernel_id.as_str(), *registrations)),
     );
+    // What the helper's batches of graphics draws read is let go of as soon as
+    // their submissions complete, so its slots are not kept for some later batch.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    sandbox
+        .host_inner()
+        .let_go_of_graphics_batch_holds_whose_submission_completed();
 }
 
 /// Release a node output pool slot no producer will publish into again,

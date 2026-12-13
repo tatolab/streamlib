@@ -393,6 +393,12 @@ impl ResolvedSurfaceCopy<'_> {
         }
     }
 
+    /// The source's backing and the destination's, owned, for a caller that
+    /// holds both until the recording that copies them has completed.
+    pub(crate) fn into_backings(self) -> [ResolvedSurfaceBacking; 2] {
+        [self.source.backing, self.destination.backing]
+    }
+
     /// Take each texture side's registration from `registration_of`, which a
     /// draw batch resolves each surface through once, so a surface a copy and
     /// a draw both name is one image whose layout the recording tracks.
