@@ -143,6 +143,14 @@ pub(crate) enum StorageBufferAllocationFlavor {
 const NO_SURFACE_STORE_IS_CONNECTED_TO_THIS_GPU_CONTEXT: &str = "no surface store is connected to this GPU context: a project's view of the engine's GPU \
      context holds one from the project's start until its stop, so start the project first";
 
+/// The timeline, and the value on it, that a batch a test holds back waits on before the GPU
+/// runs it.
+#[cfg(all(test, target_os = "linux"))]
+pub(super) struct BatchHeldBackUntil {
+    pub(super) timeline: Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
+    pub(super) value: u64,
+}
+
 #[derive(Clone)]
 pub struct GpuContext {
     device: Arc<GpuDevice>,
@@ -307,8 +315,15 @@ pub struct GpuContext {
     /// by a test that holds the GPU back to see who reads a batch's pictures before it has drawn
     /// them.
     #[cfg(all(test, target_os = "linux"))]
-    graphics_batch_held_back_until:
-        Arc<parking_lot::Mutex<Option<graphics_draw_batches::GraphicsBatchHeldBackUntil>>>,
+    graphics_batch_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
+    /// The timeline value every later batch of compute dispatches waits on before the GPU runs
+    /// it, set by a test that holds the GPU back to see what reaches the queue meanwhile.
+    #[cfg(all(test, target_os = "linux"))]
+    compute_batches_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
+    /// The batches of compute dispatches this context has submitted, for a test that watches
+    /// its own dispatches reach the queue of a device other tests in its process share.
+    #[cfg(all(test, target_os = "linux"))]
+    compute_batches_submitted: Arc<std::sync::atomic::AtomicUsize>,
     /// The recorder every escalate trace's input transition reuses, built on
     /// first use; its lock keeps two traces apart, as `graphics_draw_recorder`
     /// keeps two batches of draws.
@@ -391,6 +406,10 @@ impl GpuContext {
             graphics_draw_recorder: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             graphics_batch_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
+            #[cfg(all(test, target_os = "linux"))]
+            compute_batches_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
+            #[cfg(all(test, target_os = "linux"))]
+            compute_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             ray_tracing_trace_input_transition_recorder: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(any(target_os = "linux", target_os = "macos"))]

@@ -317,7 +317,7 @@ impl GpuContext {
                 Ok((latest_submissions, picked_sets, landed_in))
             })
             .inspect_err(|_| recorder.abort_recording())?;
-        recorder.submit()?;
+        self.submit_the_compute_batch(recorder)?;
         let this_submission = recorder.latest_submission();
         for kernel_key_and_set in picked_sets {
             latest_submissions.insert(kernel_key_and_set, this_submission);
@@ -347,6 +347,56 @@ impl GpuContext {
             }
         }
         Ok(())
+    }
+
+    /// Submit a recorded batch of compute dispatches, held back behind the
+    /// timeline a test set where it set one.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn submit_the_compute_batch(
+        &self,
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+    ) -> Result<()> {
+        #[cfg(all(test, target_os = "linux"))]
+        {
+            let held_back = self
+                .compute_batches_held_back_until
+                .lock()
+                .as_ref()
+                .map(|held_back| (std::sync::Arc::clone(&held_back.timeline), held_back.value));
+            let submitted = match held_back {
+                Some((timeline, value)) => recorder
+                    .host_inner_mut()
+                    .submit_waiting_and_signaling_timeline(Some((&timeline, value)), None),
+                None => recorder.submit(),
+            };
+            if submitted.is_ok() {
+                self.compute_batches_submitted
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            submitted
+        }
+        #[cfg(not(all(test, target_os = "linux")))]
+        recorder.submit()
+    }
+
+    /// How many batches of compute dispatches this context has submitted.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn compute_batches_submitted(&self) -> usize {
+        self.compute_batches_submitted
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Hold every later batch of compute dispatches back on the GPU until
+    /// `timeline` reaches `value`: each is submitted as any batch is, and runs
+    /// once the test signals the timeline.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn hold_every_compute_batch_back_until(
+        &self,
+        timeline: std::sync::Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
+        value: u64,
+    ) {
+        *self.compute_batches_held_back_until.lock() =
+            Some(super::BatchHeldBackUntil { timeline, value });
     }
 
     /// The recording half of [`Self::dispatch_compute_kernel_batch`], split out

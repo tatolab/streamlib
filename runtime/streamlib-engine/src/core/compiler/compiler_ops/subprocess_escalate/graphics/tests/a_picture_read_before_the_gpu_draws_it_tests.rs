@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use streamlib_consumer_rhi::{ConsumerVulkanDevice, ConsumerVulkanTexture};
 
 use super::*;
+use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::rhi::TextureDescriptor;
 use crate::host_rhi::HostTextureExt as _;
 use crate::vulkan::rhi::opaque_fd_consumer_readback_test_fixture::ReadbackSharedWithConsumer;
@@ -91,34 +92,6 @@ impl PictureReadOnAnotherDevice {
             .iter()
             .map(|pixel| pixel[0])
             .collect()
-    }
-}
-
-/// Lets the GPU run the batch held back behind `timeline`, and when dropped,
-/// lets it go if nothing has and waits for the device to drain: a test that
-/// fails never leaves the GPU waiting, or writing into what the test frees.
-struct GpuLetGoOnDrop<'test> {
-    host_device: &'test HostVulkanDevice,
-    timeline: &'test HostVulkanTimelineSemaphore,
-    let_go: bool,
-}
-
-impl GpuLetGoOnDrop<'_> {
-    fn let_go(&mut self) {
-        if !self.let_go {
-            self.let_go = true;
-            self.timeline.signal_host(1).expect("the GPU is let go");
-        }
-    }
-}
-
-impl Drop for GpuLetGoOnDrop<'_> {
-    fn drop(&mut self) {
-        if !self.let_go {
-            self.let_go = true;
-            let _ = self.timeline.signal_host(1);
-        }
-        let _ = self.host_device.wait_idle();
     }
 }
 
@@ -202,7 +175,10 @@ fn another_device_reading_a_picture_as_its_batch_returns_sees_the_frame_the_batc
         let (response, red_read_as_it_returned) = if returned_while_held_back {
             let red = reader.red_of_every_pixel();
             gpu.let_go();
-            (batch.join(), red)
+            let joined = batch.join();
+            // The batch returned before the GPU drew it, so its draw may still run.
+            gpu.drain();
+            (joined, red)
         } else {
             gpu.let_go();
             let response = batch.join();

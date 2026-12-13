@@ -532,6 +532,52 @@ fn drop_on_idle_handle_no_panic() {
     drop(readback);
 }
 
+/// A readback dropped with a copy that never runs gives up after its bound
+/// and leaves what the copy uses allocated, rather than waiting forever; one
+/// with nothing in flight frees everything.
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_dropped_readback_whose_copy_never_runs_gives_up_after_its_bound() {
+    let device = match try_vulkan_device() {
+        Some(d) => d,
+        None => return,
+    };
+    let descriptor = TextureReadbackDescriptor {
+        label: "rt-drop-stuck",
+        format: TextureFormat::Bgra8Unorm,
+        width: 8,
+        height: 8,
+    };
+    let bound_ns = 100_000_000;
+
+    let mut stuck = VulkanTextureReadback::new(&device, &descriptor).expect("readback");
+    // A copy at a timeline value nothing will signal stands in for one stuck on the GPU.
+    stuck.state.get_mut().pending = Some(1);
+    let started = std::time::Instant::now();
+    assert_eq!(
+        stuck.release_once_its_copy_has_run(bound_ns),
+        DroppedReadback::LeftAllocated
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "the drop waited {:?} past a {bound_ns} ns bound",
+        started.elapsed()
+    );
+    // Its resources stay allocated, so dropping it again would wait out the bound once more.
+    std::mem::forget(stuck);
+
+    let mut idle = VulkanTextureReadback::new(&device, &descriptor).expect("readback");
+    assert_eq!(
+        idle.release_once_its_copy_has_run(bound_ns),
+        DroppedReadback::Released
+    );
+    // Released already; dropping it would free its resources twice.
+    std::mem::forget(idle);
+}
+
 /// Bytes-per-pixel for Bgra8Unorm and Rgba8Unorm: descriptor sizes
 /// match the staging buffer and constructed handles report the
 /// expected dimensions.
