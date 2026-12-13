@@ -158,8 +158,8 @@ fn join_intercept_readers_within(
     still_reading.len()
 }
 
-/// A reader carrying the stream route of the thread that starts it, so an
-/// interception started in no stream's route reaches the pretty mirror only.
+/// A reader carrying the project route of the thread that starts it, so an
+/// interception started in no project's route reaches the pretty mirror only.
 fn spawn_reader(pipe_read: OwnedFd, channel: &'static str, dispatch: Dispatch) -> JoinHandle<()> {
     std::thread::Builder::new()
         .name(format!("streamlib-logging-intercept-{channel}"))

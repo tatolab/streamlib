@@ -51,7 +51,7 @@ fn a_described_node_type_whose_texture_output_states(
     described
 }
 
-/// Mental-revert: reading no setting for a frame rate leaves a stream whose rate names no
+/// Mental-revert: reading no setting for a frame rate leaves a project whose rate names no
 /// setting reading none, with nothing to say why.
 #[test]
 fn a_texture_outputs_frame_rate_reads_stated_or_from_a_setting_the_node_declares() {

@@ -484,11 +484,11 @@ impl SubprocessBridge {
 
     /// Wrap a socketpair parent end and spawn the reader thread, the escalate
     /// worker and the kernel build worker, which dispatch against `sandbox` and
-    /// what the helper's node reaches; with `native_escalate_stream`, a second worker
+    /// what the helper's node reaches; with `native_escalate_project`, a second worker
     /// answers the helper's native code over it, against the same registry.
     pub(crate) fn new(
         stream: UnixStream,
-        native_escalate_stream: Option<UnixStream>,
+        native_escalate_project: Option<UnixStream>,
         sandbox: GpuContextLimitedAccess,
         node_run_id: String,
         what_the_node_reaches: WhatAHelperPlacedNodeReaches,
@@ -530,16 +530,16 @@ impl SubprocessBridge {
             lifecycle_tx,
         )?;
         let (native_escalate_socket_for_shutting_down, native_escalate_worker_thread) =
-            match native_escalate_stream {
-                Some(native_escalate_stream) => {
+            match native_escalate_project {
+                Some(native_escalate_project) => {
                     let socket_for_shutting_down =
-                        native_escalate_stream.try_clone().map_err(|e| {
+                        native_escalate_project.try_clone().map_err(|e| {
                             Error::Runtime(format!(
                                 "failed to clone the native escalate socket for shutdown: {e}"
                             ))
                         })?;
                     let worker = spawn_the_native_escalate_worker(
-                        native_escalate_stream,
+                        native_escalate_project,
                         Arc::clone(&parent_side),
                         escalate_request_dispatch,
                     )?;
@@ -683,9 +683,9 @@ impl Drop for SubprocessBridge {
 /// Captures the caller's current [`tracing::Dispatch`] and installs it
 /// as the reader thread's default, so events route through whatever
 /// subscriber the owning runtime installed (global for production,
-/// thread-local for `init_for_tests`), and carries the caller's stream log
-/// route, so each line lands in the log of the stream whose helper wrote it —
-/// the stream's log stays open until the reader reaches the pipe's end.
+/// thread-local for `init_for_tests`), and carries the caller's project log
+/// route, so each line lands in the log of the project whose helper wrote it —
+/// the project's log stays open until the reader reaches the pipe's end.
 pub(crate) fn spawn_fd_line_reader<R>(
     reader: R,
     thread_prefix: &str,

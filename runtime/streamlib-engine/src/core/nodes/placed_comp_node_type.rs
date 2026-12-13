@@ -1,0 +1,44 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What a placed comp declares: its one setting, `comp`, the project's comp it places, as
+//! an input. Its other inputs and its outputs are the Inputs and Outputs that comp declares.
+
+use std::sync::LazyLock;
+
+use streamlib_project_repository::COMP_NODE_HELD_COMP_CONFIG_KEY;
+
+use crate::core::descriptors::{PinType, PortDescriptor, ProjectAssetMedia};
+
+use super::graph_interface_node_types::setting;
+
+/// The settings of a placed comp, built once.
+static THE_SETTINGS_OF_A_PLACED_COMP: LazyLock<Vec<PortDescriptor>> = LazyLock::new(|| {
+    vec![setting(
+        COMP_NODE_HELD_COMP_CONFIG_KEY,
+        "The comp it places: one of the project's comps, or a comp of a project it \
+         imports.",
+        PinType::Asset {
+            media: vec![ProjectAssetMedia::Comp],
+        },
+        false,
+        None,
+    )]
+});
+
+/// The settings a placed comp takes, as its type declares them: `comp`, an Asset that takes
+/// only a comp asset, read at setup.
+pub(crate) fn the_settings_of_a_placed_comp() -> &'static [PortDescriptor] {
+    &THE_SETTINGS_OF_A_PLACED_COMP
+}
+
+/// The setting of a placed comp named `input_name`, which an Input of the comp it places
+/// may not share: a link into that Input would also feed the setting, which would lose the value
+/// it holds.
+pub(crate) fn the_setting_of_a_placed_comp_named(
+    input_name: &str,
+) -> Option<&'static PortDescriptor> {
+    the_settings_of_a_placed_comp()
+        .iter()
+        .find(|setting| setting.name == input_name)
+}

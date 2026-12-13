@@ -10,7 +10,7 @@ use pyo3::types::PyDict;
 /// Run `source` as a module body in a namespace the caller has already
 /// populated and hand back the class it bound to `class_name` — for a class
 /// whose body reaches for a name the wheel exports at module level, which a
-/// test cannot `import tatolab.stream` to get.
+/// test cannot `import tatolab.sdk` to get.
 ///
 /// Running Python is the point: `__module__` and `__qualname__` are what
 /// CPython actually assigns, so a test asserting on them is not asserting on

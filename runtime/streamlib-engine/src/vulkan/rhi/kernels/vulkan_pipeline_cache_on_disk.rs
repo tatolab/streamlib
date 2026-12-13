@@ -50,22 +50,24 @@ impl PipelineCacheKernelKind {
 
 /// Resolve the cache directory.
 ///
-/// Order: `STREAMLIB_PIPELINE_CACHE_DIR` env override → the building stream's
+/// Order: `STREAMLIB_PIPELINE_CACHE_DIR` env override → the building project's
 /// own directory under its project → the machine runtime's state directory's
-/// `cache/pipeline-cache` for a kernel the engine builds for no stream, such as
+/// `cache/pipeline-cache` for a kernel the engine builds for no project, such as
 /// a color converter every stream shares → the streamlib data directory's
 /// `cache/pipeline-cache` only when no state directory resolves (neither
 /// `$HOME` nor, on Linux, `$XDG_STATE_HOME` is set). The state directory comes
 /// before the streamlib home because the home is the working directory, which
 /// is `/` for a runtime Tato Studio starts.
-pub(crate) fn pipeline_cache_dir(pipeline_cache_directory_of_its_stream: Option<&Path>) -> PathBuf {
+pub(crate) fn pipeline_cache_dir(
+    pipeline_cache_directory_of_its_project: Option<&Path>,
+) -> PathBuf {
     if let Ok(dir) = std::env::var(PIPELINE_CACHE_DIR_ENV)
         && !dir.is_empty()
     {
         return PathBuf::from(dir);
     }
-    if let Some(stream_directory) = pipeline_cache_directory_of_its_stream {
-        return stream_directory.to_path_buf();
+    if let Some(project_directory) = pipeline_cache_directory_of_its_project {
+        return project_directory.to_path_buf();
     }
     match TatolabStateDirectory::resolve_for_a_reader_without_creating() {
         Ok(state_directory) => state_directory.pipeline_cache_directory(),
@@ -80,9 +82,9 @@ pub(crate) fn pipeline_cache_dir(pipeline_cache_directory_of_its_stream: Option<
 pub(crate) fn pipeline_cache_file_path_keyed_by(
     kernel_kind: PipelineCacheKernelKind,
     cache_key_hex: &str,
-    pipeline_cache_directory_of_its_stream: Option<&Path>,
+    pipeline_cache_directory_of_its_project: Option<&Path>,
 ) -> PathBuf {
-    pipeline_cache_dir(pipeline_cache_directory_of_its_stream).join(format!(
+    pipeline_cache_dir(pipeline_cache_directory_of_its_project).join(format!(
         "{cache_key_hex}.{}",
         kernel_kind.cache_file_extension()
     ))

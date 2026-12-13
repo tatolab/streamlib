@@ -13,8 +13,8 @@ use crate::canonical_project_json::canonical_project_json_bytes;
 use crate::project_file::PROJECT_FILE_NAME;
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
 
-/// What ends a stream asset's graph document: `streams/main.graph.json`.
-pub const GRAPH_DOCUMENT_FILE_SUFFIX: &str = ".graph.json";
+/// What ends a comp asset's graph document: `comps/main.comp.json`.
+pub const GRAPH_DOCUMENT_FILE_SUFFIX: &str = ".comp.json";
 
 /// Folders a project's scan for sidecars and graph documents never enters, so no asset sits in one.
 pub(crate) const DIRECTORIES_A_PROJECT_SCAN_SKIPS: &[&str] = &["node_modules", "__pycache__"];
@@ -29,8 +29,8 @@ pub const ASSET_SIDECAR_FILE_SUFFIX: &str = ".asset.json";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectAssetKind {
-    /// A stream's graph document.
-    Stream,
+    /// A comp's graph document.
+    Comp,
     /// Video, audio or an image.
     Media,
     /// USD, glTF and other 3D scenes.
@@ -59,7 +59,7 @@ impl ProjectAssetKind {
     /// The project folder an asset of this kind is imported into when the caller names no path.
     pub fn standard_folder_in_a_project(self) -> &'static str {
         match self {
-            Self::Stream => "streams",
+            Self::Comp => "comps",
             Self::Media => "media",
             Self::Scene => "scenes",
             Self::Data => "data",
@@ -143,9 +143,9 @@ impl ProjectRelativeAssetPath {
         self.0.rsplit('/').next().unwrap_or(&self.0)
     }
 
-    /// The name of the stream a graph document at this path holds: its file name without
-    /// `.graph.json`.
-    pub fn stream_name(&self) -> &str {
+    /// The name of the comp a graph document at this path holds: its file name without
+    /// `.comp.json`.
+    pub fn comp_name(&self) -> &str {
         let file_name = self.file_name();
         file_name
             .strip_suffix(GRAPH_DOCUMENT_FILE_SUFFIX)
@@ -338,7 +338,7 @@ pub(crate) fn project_files_the_history_records(
 }
 
 /// Every asset the project at `project_directory` holds, by UUID: each sidecar's, and each
-/// stream's its graph document names.
+/// comp's its graph document names.
 pub fn every_asset_uuid_the_project_holds(
     project_directory: &Path,
     project: Uuid,
@@ -346,10 +346,8 @@ pub fn every_asset_uuid_the_project_holds(
     let mut asset_uuids: BTreeSet<Uuid> = read_every_asset_sidecar(project_directory)?
         .into_keys()
         .collect();
-    for stream_document in
-        crate::project_stream_document::project_stream_documents(project_directory)?
-    {
-        asset_uuids.insert(stream_document.stream_asset(project));
+    for comp_document in crate::project_comp_document::project_comp_documents(project_directory)? {
+        asset_uuids.insert(comp_document.comp_asset(project));
     }
     Ok(asset_uuids)
 }

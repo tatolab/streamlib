@@ -63,22 +63,22 @@ impl<S: ?Sized> AudioStreamOnADevice<S> {
 pub(super) fn take_the_device_over_from<O, S: ?Sized>(
     opened: &Mutex<Vec<Option<Arc<O>>>>,
     device_id: Option<&str>,
-    stream_of: impl Fn(&O) -> &AudioStreamOnADevice<S>,
+    project_of: impl Fn(&O) -> &AudioStreamOnADevice<S>,
     stop: impl Fn(&mut S),
 ) {
     let taken_over: Vec<Arc<O>> = locked(opened)
         .iter()
         .flatten()
-        .filter(|opened| stream_of(opened).is_on(device_id))
+        .filter(|opened| project_of(opened).is_on(device_id))
         .cloned()
         .collect();
     for opened in taken_over {
-        stream_of(&opened).give_its_device_up(&stop);
+        project_of(&opened).give_its_device_up(&stop);
     }
 }
 
 /// Why a stream whose device a later open took over refuses to start.
-pub(super) fn refusal_of_a_stream_taken_over(direction: &str) -> String {
+pub(super) fn refusal_of_a_project_taken_over(direction: &str) -> String {
     format!(
         "this audio {direction} stream's device was taken over by a later open of it by the same \
          node: open the device again to use it"
@@ -102,7 +102,7 @@ pub(super) unsafe fn the_liveness_of_an_audio_stream(
     let (status, words) = if taken_over {
         (
             the_module_host_tables_reason(WhyTheDeviceRefused::Busy).status_on_the_table(),
-            refusal_of_a_stream_taken_over(direction),
+            refusal_of_a_project_taken_over(direction),
         )
     } else {
         let Some(failure) = failure_that_ended_the_stream else {

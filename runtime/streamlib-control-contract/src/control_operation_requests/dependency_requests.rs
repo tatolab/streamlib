@@ -8,9 +8,8 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use streamlib_project_repository::{
-    DEPENDENCY_PROJECT_ARGUMENT_DESCRIPTION, DEPENDENCY_STREAM_ARGUMENT_DESCRIPTION,
-    DEPENDENCY_STREAM_NAME_ARGUMENT_DESCRIPTION, GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION,
-    GraphEditStream,
+    DEPENDENCY_COMP_ARGUMENT_DESCRIPTION, DEPENDENCY_COMP_NAME_ARGUMENT_DESCRIPTION,
+    DEPENDENCY_PROJECT_ARGUMENT_DESCRIPTION, GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION, GraphEditComp,
 };
 
 use super::{
@@ -112,23 +111,23 @@ pub struct RemoveDependencyRequest {
     pub idempotency_key: Option<String>,
 }
 
-/// `use_dependency_stream`'s params.
+/// `use_dependency_comp`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct UseDependencyStreamRequest {
-    /// The stream the edit is to, by its stream id or its stream asset's UUID.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: GraphEditStream,
+pub struct UseDependencyCompRequest {
+    /// The comp the edit is to, by its comp asset's UUID, or the open project's root, by its project id.
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
+    pub comp: GraphEditComp,
     /// The imported project, by the UUID `add_dependency` answers and `tatolab-project.json` lists
     /// under `dependencies`.
     #[schemars(description = DEPENDENCY_PROJECT_ARGUMENT_DESCRIPTION)]
     pub project: String,
-    /// The imported project's stream, by its stream asset's UUID, the `asset` its graph document
+    /// The imported project's comp, by its comp asset's UUID, the `asset` its graph document
     /// under `imports/<folder>/` holds.
-    #[schemars(description = DEPENDENCY_STREAM_ARGUMENT_DESCRIPTION)]
-    pub dependency_stream: String,
+    #[schemars(description = DEPENDENCY_COMP_ARGUMENT_DESCRIPTION)]
+    pub dependency_comp: String,
     /// The fragment node's name, cast to lowercase URL-safe.
-    #[schemars(description = DEPENDENCY_STREAM_NAME_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = DEPENDENCY_COMP_NAME_ARGUMENT_DESCRIPTION)]
     pub name: Option<String>,
     /// Who the change is by, as history records it and undo follows it.
     #[schemars(description = AUTHOR_ARGUMENT_DESCRIPTION)]

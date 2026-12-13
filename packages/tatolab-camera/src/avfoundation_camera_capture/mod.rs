@@ -281,9 +281,9 @@ impl NegotiatedAvFoundationCaptureFormat {
 /// How the host lets this node treat a camera nobody has answered for yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CameraAccessPrompting {
-    /// Someone loaded or started the stream, so macOS may ask the user.
+    /// Someone loaded or started the project, so macOS may ask the user.
     MayAskTheUser,
-    /// The runtime re-loaded the stream on its own, so nobody is asked out of
+    /// The runtime re-loaded the project on its own, so nobody is asked out of
     /// nowhere.
     RefuseWhatWasNeverAskedFor,
 }
@@ -707,7 +707,7 @@ impl AvFoundationFrameDelivery {
         }
         let timestamp_ns = self
             .module_host
-            .stream_time_ns_of_a_machine_instant(capture_instant_ns);
+            .project_time_ns_of_a_machine_instant(capture_instant_ns);
         let image_frame = image_frame_payload_descriptor_of_a_converted_frame(
             &converted_frame_texture,
             width,

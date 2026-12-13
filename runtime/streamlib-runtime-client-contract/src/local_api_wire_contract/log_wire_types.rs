@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub struct LogsToolResult {
     /// The project whose log these are.
     pub project_directory: PathBuf,
-    /// The records after `after` that match the call's `stream` and `action`, oldest first, each
+    /// The records after `after` that match the call's `project_id` and `action`, oldest first, each
     /// as the project's JSONL log holds it.
     pub records: Vec<serde_json::Value>,
     /// The opaque cursor the next call passes as `after` to read on from this page.

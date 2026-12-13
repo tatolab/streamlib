@@ -81,12 +81,12 @@ pub trait VulkanBitstreamBuffer {
     fn get_device_memory(&self) -> vk::DeviceMemory;
 
     // Stream marker API — tracks slice offsets within the bitstream.
-    fn add_stream_marker(&mut self, stream_offset: u32) -> u32;
-    fn set_stream_marker(&mut self, stream_offset: u32, index: u32) -> u32;
-    fn get_stream_marker(&self, index: u32) -> u32;
-    fn get_stream_markers_count(&self) -> u32;
-    fn get_stream_markers(&self, start_index: u32) -> &[u32];
-    fn reset_stream_markers(&mut self) -> u32;
+    fn add_project_marker(&mut self, stream_offset: u32) -> u32;
+    fn set_project_marker(&mut self, stream_offset: u32, index: u32) -> u32;
+    fn get_project_marker(&self, index: u32) -> u32;
+    fn get_project_markers_count(&self) -> u32;
+    fn get_project_markers(&self, start_index: u32) -> &[u32];
+    fn reset_project_markers(&mut self) -> u32;
 }
 
 // ---------------------------------------------------------------------------
@@ -113,7 +113,7 @@ pub struct VulkanBitstreamBufferImpl {
     /// Persistently mapped pointer (set once after allocation, remains valid
     /// until the memory is freed).
     device_memory_ptr: *mut u8,
-    stream_markers: Vec<u32>,
+    project_markers: Vec<u32>,
     usage: vk::BufferUsageFlags,
 }
 
@@ -150,7 +150,7 @@ impl VulkanBitstreamBufferImpl {
             buffer_size_alignment,
             allocation: unsafe { std::mem::zeroed() },
             device_memory_ptr: ptr::null_mut(),
-            stream_markers: Vec::with_capacity(256),
+            project_markers: Vec::with_capacity(256),
             usage,
         };
 
@@ -530,35 +530,35 @@ impl VulkanBitstreamBuffer for VulkanBitstreamBufferImpl {
 
     // -- stream marker methods ---------------------------------------------
 
-    fn add_stream_marker(&mut self, stream_offset: u32) -> u32 {
-        self.stream_markers.push(stream_offset);
-        (self.stream_markers.len() - 1) as u32
+    fn add_project_marker(&mut self, stream_offset: u32) -> u32 {
+        self.project_markers.push(stream_offset);
+        (self.project_markers.len() - 1) as u32
     }
 
-    fn set_stream_marker(&mut self, stream_offset: u32, index: u32) -> u32 {
+    fn set_project_marker(&mut self, stream_offset: u32, index: u32) -> u32 {
         let idx = index as usize;
-        if idx >= self.stream_markers.len() {
+        if idx >= self.project_markers.len() {
             return u32::MAX;
         }
-        self.stream_markers[idx] = stream_offset;
+        self.project_markers[idx] = stream_offset;
         index
     }
 
-    fn get_stream_marker(&self, index: u32) -> u32 {
-        self.stream_markers[index as usize]
+    fn get_project_marker(&self, index: u32) -> u32 {
+        self.project_markers[index as usize]
     }
 
-    fn get_stream_markers_count(&self) -> u32 {
-        self.stream_markers.len() as u32
+    fn get_project_markers_count(&self) -> u32 {
+        self.project_markers.len() as u32
     }
 
-    fn get_stream_markers(&self, start_index: u32) -> &[u32] {
-        &self.stream_markers[start_index as usize..]
+    fn get_project_markers(&self, start_index: u32) -> &[u32] {
+        &self.project_markers[start_index as usize..]
     }
 
-    fn reset_stream_markers(&mut self) -> u32 {
-        let old_size = self.stream_markers.len() as u32;
-        self.stream_markers.clear();
+    fn reset_project_markers(&mut self) -> u32 {
+        let old_size = self.project_markers.len() as u32;
+        self.project_markers.clear();
         old_size
     }
 }
@@ -623,7 +623,7 @@ impl VulkanBitstreamBufferStream {
     pub fn set_bitstream_buffer(
         &mut self,
         buffer: Arc<VulkanBitstreamBufferImpl>,
-        reset_stream_markers: bool,
+        reset_project_markers: bool,
     ) -> vk::DeviceSize {
         self.commit_buffer(0);
 
@@ -643,14 +643,14 @@ impl VulkanBitstreamBufferStream {
         self.data_ptr = ptr as *mut u8;
         self.max_size = max;
 
-        if reset_stream_markers {
+        if reset_project_markers {
             // Need mutable access — take a clone, set markers via trait.
             // Since markers are on the Arc'd buffer, we use interior approach:
             // store the buffer first, then reset through it.
             self.bitstream_buffer = Some(buffer);
-            self.reset_stream_markers();
+            self.reset_project_markers();
         } else {
-            self.num_slices = buffer.get_stream_markers_count();
+            self.num_slices = buffer.get_project_markers_count();
             self.bitstream_buffer = Some(buffer);
         }
 
@@ -731,35 +731,35 @@ impl VulkanBitstreamBufferStream {
         self.max_size
     }
 
-    pub fn get_stream_markers_count(&self) -> u32 {
+    pub fn get_project_markers_count(&self) -> u32 {
         if let Some(ref buf) = self.bitstream_buffer {
-            debug_assert_eq!(buf.get_stream_markers_count(), self.num_slices);
-            buf.get_stream_markers_count()
+            debug_assert_eq!(buf.get_project_markers_count(), self.num_slices);
+            buf.get_project_markers_count()
         } else {
             0
         }
     }
 
-    pub fn add_stream_marker(&mut self, stream_offset: u32) -> u32 {
+    pub fn add_project_marker(&mut self, stream_offset: u32) -> u32 {
         self.num_slices += 1;
         // We need mutable access to the inner buffer for markers.
         // Use Arc::get_mut if possible; otherwise this is a design limitation
         // that the caller must ensure unique ownership.
         if let Some(ref mut buf) = self.bitstream_buffer {
             Arc::get_mut(buf)
-                .expect("add_stream_marker requires unique ownership of the bitstream buffer")
-                .add_stream_marker(stream_offset)
+                .expect("add_project_marker requires unique ownership of the bitstream buffer")
+                .add_project_marker(stream_offset)
         } else {
             u32::MAX
         }
     }
 
-    pub fn reset_stream_markers(&mut self) -> u32 {
+    pub fn reset_project_markers(&mut self) -> u32 {
         self.num_slices = 0;
         if let Some(ref mut buf) = self.bitstream_buffer {
             Arc::get_mut(buf)
-                .expect("reset_stream_markers requires unique ownership of the bitstream buffer")
-                .reset_stream_markers()
+                .expect("reset_project_markers requires unique ownership of the bitstream buffer")
+                .reset_project_markers()
         } else {
             0
         }
@@ -825,7 +825,7 @@ mod tests {
     }
 
     #[test]
-    fn test_stream_markers_standalone() {
+    fn test_project_markers_standalone() {
         // Test stream marker logic without Vulkan by directly manipulating a Vec.
         // This mirrors the marker logic inside VulkanBitstreamBufferImpl.
         let mut markers: Vec<u32> = Vec::with_capacity(256);
@@ -857,7 +857,7 @@ mod tests {
     }
 
     #[test]
-    fn test_buffer_stream_default() {
+    fn test_buffer_project_default() {
         let stream = VulkanBitstreamBufferStream::new();
         assert!(!stream.is_valid());
         assert_eq!(stream.get_max_size(), 0);

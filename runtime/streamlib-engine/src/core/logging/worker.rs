@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Drain worker. Pops [`LogRecord`]s from a bounded MPMC queue, stamps each
-//! with the `runtime_id`, `stream` and `action` its route entry names and its
+//! with the `runtime_id`, `project` and `action` its route entry names and its
 //! `source`, and fans it out to an optional line-buffered pretty mirror on a
 //! standard stream and to the JSONL log of the project whose stream or stream
 //! action emitted it — for a record no project emitted, the runtime's own log
@@ -367,8 +367,8 @@ fn write_one(record: &LogRecord, outputs: &mut DrainWorkerOutputs<'_>) {
         runtime_id: entry
             .map(|entry| entry.runtime_id().to_string())
             .unwrap_or_default(),
-        stream: entry
-            .and_then(|entry| entry.stream_id())
+        project_id: entry
+            .and_then(|entry| entry.project_id())
             .map(str::to_string),
         action: entry
             .and_then(|entry| entry.action_id())

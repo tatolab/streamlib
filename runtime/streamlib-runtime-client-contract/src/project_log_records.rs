@@ -75,7 +75,7 @@ const PROJECT_LOG_READS_BEFORE_A_ROTATION_IS_ANSWERED_AS_IT_WAS: usize = 3;
 
 /// At most `count` records of the log of the project in `project_directory`
 /// after the cursor `after` — from its oldest held record when `None` — each
-/// written by the stream `stream` and for the stream action `action` when
+/// written under the project id `project_id` and for the project action `action` when
 /// they are given. A cursor whose segment retention deleted resumes at the
 /// oldest held, saying so; a line still being written, or one that is not a
 /// JSON record, is not answered. A page the log rotated under is read again,
@@ -83,12 +83,12 @@ const PROJECT_LOG_READS_BEFORE_A_ROTATION_IS_ANSWERED_AS_IT_WAS: usize = 3;
 /// was given.
 pub fn project_log_records_after(
     project_directory: &Path,
-    stream: Option<&str>,
+    project_id: Option<&str>,
     action: Option<&str>,
     after: Option<&str>,
     count: usize,
 ) -> Result<ProjectLogRecordsPage, ProjectLogRecordsNotRead> {
-    project_log_records_between(project_directory, stream, action, after, None, count)
+    project_log_records_between(project_directory, project_id, action, after, None, count)
 }
 
 /// [`project_log_records_after`], reading no record that starts at or past
@@ -97,7 +97,7 @@ pub fn project_log_records_after(
 /// `after`.
 pub fn project_log_records_between(
     project_directory: &Path,
-    stream: Option<&str>,
+    project_id: Option<&str>,
     action: Option<&str>,
     after: Option<&str>,
     until: Option<&str>,
@@ -120,7 +120,7 @@ pub fn project_log_records_between(
         let page = project_log_records_after_one_listing(
             &active_segment_path,
             &rotated_sequences,
-            stream,
+            project_id,
             action,
             after,
             until,
@@ -247,7 +247,7 @@ struct ProjectLogRecordsPageOfOneListing {
 fn project_log_records_after_one_listing(
     active_segment_path: &Path,
     rotated_sequences: &[u64],
-    stream: Option<&str>,
+    project_id: Option<&str>,
     action: Option<&str>,
     after: Option<&str>,
     until: Option<ProjectLogCursor>,
@@ -376,7 +376,7 @@ fn project_log_records_after_one_listing(
             let Ok(record) = serde_json::from_slice::<serde_json::Value>(&line) else {
                 continue;
             };
-            if !the_record_names(&record, "stream", stream)
+            if !the_record_names(&record, "project_id", project_id)
                 || !the_record_names(&record, "action", action)
             {
                 continue;
@@ -435,10 +435,10 @@ mod tests {
     use crate::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
     use crate::runtime_log_file_paths::project_log_directory;
 
-    fn a_record(stream: Option<&str>, action: &str, message: &str) -> String {
+    fn a_record(loaded_project: Option<&str>, action: &str, message: &str) -> String {
         let mut record = serde_json::json!({"action": action, "message": message});
-        if let Some(stream) = stream {
-            record["stream"] = serde_json::json!(stream);
+        if let Some(loaded_project) = loaded_project {
+            record["project_id"] = serde_json::json!(loaded_project);
         }
         format!("{record}\n")
     }
@@ -470,7 +470,7 @@ mod tests {
         std::fs::write(
             &active,
             [
-                a_record(Some("mic"), "R-1", "other stream"),
+                a_record(Some("mic"), "R-1", "other project"),
                 a_record(Some("cam"), "R-2", "second"),
                 "{\"half a line".to_string(),
             ]
@@ -481,9 +481,9 @@ mod tests {
         let every = project_log_records_after(project.path(), None, None, None, 100).unwrap();
         assert_eq!(
             messages_of(&every),
-            ["queued", "first", "other stream", "second"]
+            ["queued", "first", "other project", "second"]
         );
-        let bytes_of_the_two_complete_lines = (a_record(Some("mic"), "R-1", "other stream").len()
+        let bytes_of_the_two_complete_lines = (a_record(Some("mic"), "R-1", "other project").len()
             + a_record(Some("cam"), "R-2", "second").len())
             as u64;
         assert_eq!(

@@ -24,7 +24,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 # published under the `tatolab` namespace.
 EXTENSION_DISTRIBUTION_NAME_PREFIX = "tatolab-"
 
-TATOLAB_STREAM_PYPROJECT_RELATIVE_PATH = "sdk/tatolab-stream/pyproject.toml"
+TATOLAB_COMP_PYPROJECT_RELATIVE_PATH = "sdk/tatolab-sdk/pyproject.toml"
 ENGINE_WHEEL_PYPROJECT_RELATIVE_PATH = "sdk/streamlib-python-wheel/pyproject.toml"
 RELEASE_TO_PYPI_WORKFLOW_RELATIVE_PATH = ".github/workflows/reusable-distributions.yml"
 
@@ -64,17 +64,17 @@ class ReleasingEveryDistributionOnTheOneVersion(unittest.TestCase):
         """A rule that matches nothing would make every check below vacuous."""
         self.assertTrue(extension_package_directory_and_distribution_names())
 
-    def test_tatolab_stream_moves_with_the_one_version(self):
+    def test_tatolab_sdk_moves_with_the_one_version(self):
         self.assertIn(
-            {"path": TATOLAB_STREAM_PYPROJECT_RELATIVE_PATH, "table": "project"},
+            {"path": TATOLAB_COMP_PYPROJECT_RELATIVE_PATH, "table": "project"},
             release_version_files(),
         )
-        stream_project = tomllib.loads(
-            (REPOSITORY_ROOT / TATOLAB_STREAM_PYPROJECT_RELATIVE_PATH).read_text(
+        comp_project = tomllib.loads(
+            (REPOSITORY_ROOT / TATOLAB_COMP_PYPROJECT_RELATIVE_PATH).read_text(
                 encoding="utf-8"
             )
         )["project"]
-        self.assertEqual(stream_project["version"], tree_release_version())
+        self.assertEqual(comp_project["version"], tree_release_version())
 
     def test_every_extension_moves_with_the_one_version(self):
         """An extension carries the repository's one version and releases on its

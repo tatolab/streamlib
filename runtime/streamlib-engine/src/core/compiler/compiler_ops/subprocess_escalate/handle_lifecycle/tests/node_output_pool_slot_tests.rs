@@ -412,7 +412,7 @@ fn a_reused_node_output_slot_skips_the_escalate_gate_and_growth_enters_it() {
 
 /// A node output pool whose frame size changes frees the old size's slots in
 /// the shared texture pool once nothing holds them, rather than leaving them
-/// allocated beside the new size's until the stream stops.
+/// allocated beside the new size's until the project stops.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
@@ -534,7 +534,7 @@ fn a_resolved_texture_registration_holds_its_node_output_slot_until_dropped() {
 /// A frame a reader still holds as its producer's helper is torn down — the
 /// last frame a node downstream binds into each draw until the rebuilt
 /// producer sends another — stays registered, so it still resolves; the first
-/// hand-off in the stream after the reader lets go releases it.
+/// hand-off in the project after the reader lets go releases it.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
@@ -595,7 +595,7 @@ fn a_frame_held_across_its_producers_teardown_resolves_until_its_reader_lets_go(
     release_everything_a_torn_down_helper_held(&sandbox, &rebuilt_helper);
 }
 
-/// A frame still held as its stream stops is released with the stream, held
+/// A frame still held as its project stops is released with the stream, held
 /// or not: every reader is gone with its node.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
@@ -603,7 +603,7 @@ fn a_frame_held_across_its_producers_teardown_resolves_until_its_reader_lets_go(
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn a_frame_held_across_its_producers_teardown_is_released_as_its_stream_stops() {
+fn a_frame_held_across_its_producers_teardown_is_released_as_its_project_stops() {
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
@@ -640,7 +640,7 @@ fn a_frame_held_across_its_producers_teardown_is_released_as_its_stream_stops() 
         sandbox
             .resolve_texture_registration_by_surface_id(&held_frame, None, 64, 32)
             .is_err(),
-        "a stopped stream's frame stayed registered"
+        "a stopped project's frame stayed registered"
     );
     drop(held_claim);
 }

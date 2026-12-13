@@ -18,7 +18,7 @@ from typing import Annotated, Callable
 import numpy
 
 import known_audio_signal
-from tatolab.stream import Audio, InputPin, RuntimeContextLimitedAccess, StreamDelivery, log, node
+from tatolab.sdk import Audio, InputPin, RuntimeContextLimitedAccess, StreamDelivery, log, node
 
 RESULT_MARKER = "MARKER:WAVEFORM_WRITTEN "
 

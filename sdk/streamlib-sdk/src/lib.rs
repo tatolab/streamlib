@@ -52,15 +52,15 @@ pub mod sdk {
 
     pub mod app;
 
-    pub use app::{AddedNode, App, AppPortEndpoint, THE_STREAM_ID_AN_APP_LOADS};
+    pub use app::{AddedNode, App, AppPortEndpoint, THE_PROJECT_ID_AN_APP_LOADS};
 
     pub use streamlib_engine::sdk::nodes;
 
     // ---- Runtime-control requests ----
-    /// `request_the_shutdown_of_every_loaded_stream` — ask whoever owns the
-    /// machine's shutdown signals to shut every loaded stream down.
+    /// `request_the_shutdown_of_every_loaded_project` — ask whoever owns the
+    /// machine's shutdown signals to shut every loaded project down.
     pub mod runtime_control {
-        pub use streamlib_engine::core::runtime::request_the_shutdown_of_every_loaded_stream;
+        pub use streamlib_engine::core::runtime::request_the_shutdown_of_every_loaded_project;
     }
 
     // ---- Cross-cutting modules from engine top-level ----
@@ -204,9 +204,9 @@ pub mod engine_internal {
     pub use streamlib_engine::permissions;
     pub use streamlib_engine::{
         Error, GpuContext, GraphSnapshot, InputPortMarker, MediaClock, NODE_REGISTRY,
-        NativeTextureHandle, NodeSpec, OutputPortMarker, PooledTextureHandle, Result, Runner,
-        RuntimeContext, RuntimeContextFullAccess, RuntimeContextLimitedAccess, StreamClock,
-        StreamClockSpec, Texture, TextureDescriptor, TextureFormat, TexturePool,
+        NativeTextureHandle, NodeSpec, OutputPortMarker, PooledTextureHandle, ProjectClock,
+        ProjectClockSpec, Result, Runner, RuntimeContext, RuntimeContextFullAccess,
+        RuntimeContextLimitedAccess, Texture, TextureDescriptor, TextureFormat, TexturePool,
         TexturePoolDescriptor, TextureUsages, core, crossbeam_channel, iceoryx2, input, logging,
         node, output, platform, schemars, sdk, serde_json,
     };

@@ -25,7 +25,7 @@ use crate::python_node_context::PooledGpuFrameClaimHeldByARead;
 
 /// A read message's payload, held where the sample put it until the borrow and
 /// every export of it are gone.
-#[pyclass(name = "PortPayloadBorrow", module = "tatolab.stream", frozen)]
+#[pyclass(name = "PortPayloadBorrow", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonPortPayloadBorrow {
     /// Locked only to reach the bytes, which stay where they are and are never
     /// written: a sample is `Send` and not `Sync`.
@@ -160,7 +160,7 @@ impl PythonPortPayloadBorrow {
 
 /// A sample loaned on an output port for its writer to fill, published when
 /// its `with` block exits cleanly.
-#[pyclass(name = "PortPayloadLoan", module = "tatolab.stream", frozen)]
+#[pyclass(name = "PortPayloadLoan", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonPortPayloadLoan {
     output_writer: Option<Arc<OutputWriterInner>>,
     output_port: String,
@@ -343,7 +343,7 @@ impl PythonPortPayloadLoan {
         };
         let timestamp_ns = self
             .timestamp_ns
-            .unwrap_or_else(crate::python_helper_stream_clock::helper_stream_clock_now_ns);
+            .unwrap_or_else(crate::python_helper_project_clock::helper_project_clock_now_ns);
         python
             .detach(|| {
                 output_writer.publish_output_port_payload_loan(

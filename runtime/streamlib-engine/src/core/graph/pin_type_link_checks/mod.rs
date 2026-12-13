@@ -366,7 +366,7 @@ pub(crate) fn a_link_made_now_would_be_refused(
     refuse_a_link_its_pin_types_refuse(graph, from, to, ALinkConnected::MadeNow).is_err()
 }
 
-/// Refuse a link from `from` to `to` its verdict among the conversions `graph`'s stream
+/// Refuse a link from `from` to `to` its verdict among the conversions `graph`'s project
 /// resolves refuses; `a_link_connected` says whether one the verdict refuses by its pin types
 /// alone is kept. Answers the verdict of a link between two typed ends that connects, and `None`
 /// for one with an end its graph does not type yet, which is judged once it is, or for a saved
@@ -436,7 +436,7 @@ fn refuse_a_link_its_pin_types_refuse_as_it_is(
     if a_link_connected == ALinkConnected::MadeNow {
         refuse_a_whole_link_beside_a_member_link(graph, to)?;
     }
-    let conversions = graph.node_types_this_stream_resolves().pin_conversions();
+    let conversions = graph.node_types_this_project_resolves().pin_conversions();
     let Some(ends) = the_typed_ends_of(graph, from, to) else {
         refuse_a_link_an_end_carrying_no_type_yet_refuses(graph, from, to)?;
         if a_link_connected == ALinkConnected::MadeNow {

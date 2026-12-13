@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Committing a live graph change: compiled on a stream a commit builds, and otherwise handed to
+//! Committing a live graph change: compiled on a comp a commit builds, and otherwise handed to
 //! the graph it holds to read and edit at once.
 
 use std::collections::HashSet;
@@ -45,7 +45,7 @@ async fn compile_on_a_blocking_thread<T: Send + 'static>(
 }
 
 /// Compile the graph edits held for one commit, releasing the compiler's hold in the turn the
-/// commit holds, so no other commit takes them first: on a stream no commit builds, released
+/// commit holds, so no other commit takes them first: on a project no commit builds, released
 /// and handled as [`commit_live_graph_change`] handles a change there. Either says when it
 /// found the hold taken back, and then compiled nothing.
 pub(super) async fn commit_the_graph_edits_held_for_one_commit(
@@ -75,19 +75,19 @@ pub(super) async fn commit_the_graph_edits_held_for_one_commit(
     })?
 }
 
-/// On a stream no commit builds, a stopped one or one not started, take each node and link
+/// On a project no commit builds, a stopped one or one not started, take each node and link
 /// pending deletion out of the graph now, with every operation logged for it: the graph it holds
 /// to read and edit then shows the removal, and the UUID and name it held are free again.
 fn take_out_now_each_node_and_link_pending_deletion_no_commit_builds(compiler: &Compiler) {
-    compiler.scope(|this_streams_graph, tx| {
-        let links_pending_deletion: HashSet<LinkUniqueId> = this_streams_graph
+    compiler.scope(|this_comps_graph, tx| {
+        let links_pending_deletion: HashSet<LinkUniqueId> = this_comps_graph
             .traversal()
             .e(())
             .iter()
             .filter(|link| link.has::<PendingDeletionComponent>())
             .map(|link| link.id.clone())
             .collect();
-        let nodes_pending_deletion: HashSet<NodeRunId> = this_streams_graph
+        let nodes_pending_deletion: HashSet<NodeRunId> = this_comps_graph
             .traversal()
             .v(())
             .iter()
@@ -98,10 +98,10 @@ fn take_out_now_each_node_and_link_pending_deletion_no_commit_builds(compiler: &
             .collect();
         tx.retract_every_operation_naming(&nodes_pending_deletion, &links_pending_deletion);
         for link_id in &links_pending_deletion {
-            this_streams_graph.traversal_mut().e(link_id).drop();
+            this_comps_graph.traversal_mut().e(link_id).drop();
         }
         for node_run_id in &nodes_pending_deletion {
-            if !this_streams_graph.drop_the_node(node_run_id, WhyTheNodeLeaves::Removed) {
+            if !this_comps_graph.drop_the_node(node_run_id, WhyTheNodeLeaves::Removed) {
                 tracing::warn!("`{node_run_id}`, pending deletion, was not dropped from the graph");
             }
         }

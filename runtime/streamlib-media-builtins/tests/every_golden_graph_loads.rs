@@ -3,14 +3,14 @@
 
 //! The compatibility record: every golden graph in `golden_graphs/` loads on
 //! this build. A golden is never edited — a change to the graph's shape, a
-//! built-in or a setting adds one beside it — so a graph an older stream
+//! built-in or a setting adds one beside it — so a graph an older comp
 //! recorded stays provably loadable by every later runtime. A golden is
 //! deleted only by the breaking change that retires a shape it holds, which
 //! adds the golden replacing it beside the others.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use sha2::{Digest, Sha256};
@@ -44,6 +44,10 @@ const GOLDEN_GRAPH_SHA256_BY_FILE_NAME: &[(&str, &str)] = &[
         "0031-every-key-with-a-moq-track-receive-every-media-module-a-texture-format-convert-the-number-conversions-and-a-bundle-made-and-broken.json",
         "e01ae4279c28d4f48efef2580e831cef7099a8470de11cd8264e0678e89355fd",
     ),
+    (
+        "0032-every-key-with-a-moq-track-receive-every-media-module-a-texture-format-convert-the-number-conversions-and-a-bundle-made-and-broken-under-the-sdk-type-names.json",
+        "a6fcce07988e4da539384aef630e4e3249dc7c0a02475caeff86c84f81a90984",
+    ),
 ];
 
 fn golden_graph_paths() -> Vec<PathBuf> {
@@ -73,7 +77,7 @@ fn golden_graph_document(path: &Path) -> serde_json::Value {
 /// golden was recorded is read as its new type.
 fn node_types_in(graph_document: serde_json::Value) -> Vec<NodeClassImportPath> {
     let graph_document =
-        streamlib_project_repository::stream_document_in_the_current_shape(graph_document);
+        streamlib_project_repository::comp_document_in_the_current_shape(graph_document);
     graph_document["nodes"]
         .as_array()
         .expect("a graph holds nodes")
@@ -109,16 +113,16 @@ fn without_the_nodes(
     remaining
 }
 
-/// Load `graph` as the one stream of a fresh engine, in a project directory of
+/// Load `graph` as the one comp of a fresh engine, in a project directory of
 /// its own.
 fn load_on_a_fresh_engine(graph: &GraphSnapshot) -> streamlib::sdk::error::Result<()> {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     Runner::new()
         .expect("a runtime constructs")
-        .load_stream_from_graph_snapshot(
+        .load_comp_from_graph_snapshot(
             graph,
-            options_loading_a_stream_of_the_test_project_at(project_directory.path(), "main"),
+            options_loading_a_comp_of_the_test_project_at(project_directory.path(), "main"),
         )
         .map(drop)
 }

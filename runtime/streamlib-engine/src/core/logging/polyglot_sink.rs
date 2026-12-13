@@ -26,7 +26,7 @@
 //!    `attrs` rather than their proper columns.
 //!
 //! Both producers (tracing layer + this sink) converge on the same
-//! [`LogRecord`] queue, each record stamped with the stream route of the
+//! [`LogRecord`] queue, each record stamped with the project route of the
 //! thread that produced it; the worker handles drain, serialization, and
 //! fan-out identically. Only the producer boundary differs.
 //!
@@ -40,7 +40,7 @@ use crate::core::logging::layer::JsonlSinkLayer;
 use crate::core::logging::record::LogRecord;
 
 /// Enqueue a polyglot-origin record into the unified pathway, stamped with
-/// the stream route of the calling thread — the bridge thread of the helper
+/// the project route of the calling thread — the bridge thread of the helper
 /// that sent it.
 ///
 /// Reaches the pathway the calling thread's dispatcher runs; silently

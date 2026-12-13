@@ -86,7 +86,7 @@ pub(crate) fn the_http_status_mapped_to_a_refusal_code(refusal_code: &str) -> Op
         serde_json::from_value::<ControlOperationRefusalCode>(json!(refusal_code)).ok()?;
     match refusal_code {
         ParamsDoNotMatchSchema => Some(400),
-        OperationNotFound | StreamNotFound | NodeNotFound | NodeTypeNotFound | PortNotFound
+        OperationNotFound | CompNotFound | NodeNotFound | NodeTypeNotFound | PortNotFound
         | FileNotFound => Some(404),
         NodeNameTaken | LinkAlreadyExists | FileChangedSinceItWasRead => Some(409),
         NodeNotRunning

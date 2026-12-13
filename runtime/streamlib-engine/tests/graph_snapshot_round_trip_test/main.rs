@@ -1,13 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A `graph` document is a loadable graph: what a running stream renders loads
+//! A `graph` document is a loadable graph: what a running comp renders loads
 //! into a fresh one as the same graph, by name.
 
 use std::path::Path;
 use std::sync::Arc;
 use streamlib::sdk::descriptors::{PinDeclaration, PinType};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 
 use serial_test::serial;
 use streamlib::sdk::descriptors::{
@@ -18,7 +18,7 @@ use streamlib::sdk::graph::{InputLinkPortRef, OutputLinkPortRef};
 use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
 use streamlib::sdk::runtime::{
-    LoadedStreamInThisRuntime, OptionsForLoadingOneStream, Runner, RuntimeOperations,
+    LoadedProjectInThisRuntime, OptionsForLoadingOneProject, Runner, RuntimeOperations,
 };
 
 mod graph_document_load_and_refusal_tests;
@@ -54,8 +54,8 @@ fn register_test_type(short: &str, input: &str, output: &str) -> NodeClassImport
     import_path
 }
 
-fn the_graph_document_of(stream: &LoadedStreamInThisRuntime) -> serde_json::Value {
-    stream.to_json().expect("the graph renders")
+fn the_graph_document_of(project: &LoadedProjectInThisRuntime) -> serde_json::Value {
+    project.to_json().expect("the graph renders")
 }
 
 fn the_spec_in(graph_document: serde_json::Value) -> GraphSnapshot {
@@ -114,47 +114,47 @@ fn the_spec_naming_each_get_by_its_variable_in(graph_document: serde_json::Value
     without_node_uuids(graph)
 }
 
-/// Load options for the stream `stream_id` of the project in `project_directory`.
-fn in_the_project(project_directory: &Path, stream_id: &str) -> OptionsForLoadingOneStream {
-    options_loading_a_stream_of_the_test_project_at(project_directory, stream_id)
+/// Load options for the comp `project_id` of the project in `project_directory`.
+fn in_the_project(project_directory: &Path, project_id: &str) -> OptionsForLoadingOneProject {
+    options_loading_a_comp_of_the_test_project_at(project_directory, project_id)
 }
 
-/// The stream id a test graph gives the stream it loads: its `stream`, else `main`.
-fn the_stream_id_a_test_graph_gives(graph: &serde_json::Value) -> String {
-    graph["stream"].as_str().unwrap_or("main").to_owned()
+/// The project id a test graph gives the project it loads: its `project_id`, else `main`.
+fn the_project_id_a_test_graph_gives(graph: &serde_json::Value) -> String {
+    graph["project_id"].as_str().unwrap_or("main").to_owned()
 }
 
-fn an_empty_stream_loaded_into(
+fn an_empty_project_loaded_into(
     runner: &Runner,
     project_directory: &Path,
-    stream_id: &str,
-) -> Arc<LoadedStreamInThisRuntime> {
+    project_id: &str,
+) -> Arc<LoadedProjectInThisRuntime> {
     runner
-        .load_an_empty_stream(in_the_project(project_directory, stream_id))
-        .expect("an empty stream loads")
+        .load_an_empty_project(in_the_project(project_directory, project_id))
+        .expect("an empty project loads")
 }
 
-/// `graph` loaded into `runner` as a stream of the project in
+/// `graph` loaded into `runner` as a comp of the project in
 /// `project_directory`.
 fn load(
     runner: &Runner,
     project_directory: &Path,
     graph: serde_json::Value,
-) -> streamlib::sdk::error::Result<Arc<LoadedStreamInThisRuntime>> {
-    let stream_id = the_stream_id_a_test_graph_gives(&graph);
-    runner.load_stream_from_graph_snapshot(
+) -> streamlib::sdk::error::Result<Arc<LoadedProjectInThisRuntime>> {
+    let project_id = the_project_id_a_test_graph_gives(&graph);
+    runner.load_comp_from_graph_snapshot(
         &the_spec_in(graph),
-        in_the_project(project_directory, &stream_id),
+        in_the_project(project_directory, &project_id),
     )
 }
 
 /// The refusal a load met; a load that succeeded fails the test naming `why`.
 fn the_refusal_of(
-    load: streamlib::sdk::error::Result<Arc<LoadedStreamInThisRuntime>>,
+    load: streamlib::sdk::error::Result<Arc<LoadedProjectInThisRuntime>>,
     why: &str,
 ) -> Error {
     match load {
-        Ok(stream) => panic!("the stream `{}` loaded, and {why}", stream.stream_id()),
+        Ok(project) => panic!("the project `{}` loaded, and {why}", project.project_id()),
         Err(refusal) => refusal,
     }
 }

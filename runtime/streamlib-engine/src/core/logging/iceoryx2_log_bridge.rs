@@ -203,8 +203,8 @@ mod tests {
     use streamlib_runtime_client_contract::runtime_log_event::LogLevel as RuntimeLogEventLevel;
 
     use super::*;
-    use crate::core::logging::one_stream_log_file_written_on_a_test_thread::{
-        OneStreamLogFileWrittenOnThisTestThread, read_every_record_of_a_jsonl_log,
+    use crate::core::logging::one_project_log_file_written_on_a_test_thread::{
+        OneProjectLogFileWrittenOnThisTestThread, read_every_record_of_a_jsonl_log,
     };
     use crate::core::logging::{LoggingTunables, StreamlibLoggingConfig};
 
@@ -339,14 +339,14 @@ mod tests {
     }
 
     /// A `from self` record carrying a multi-kilobyte `Debug` origin reaches
-    /// the stream's JSONL as one schema-valid line, its origin cut at the cap.
+    /// the project's JSONL as one schema-valid line, its origin cut at the cap.
     #[test]
     #[serial]
     fn a_record_with_a_multi_kilobyte_origin_reaches_the_jsonl_bounded() {
         unsafe { std::env::set_var("RUST_LOG", "debug") };
         let project_directory =
             crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-        let logging = OneStreamLogFileWrittenOnThisTestThread::install(
+        let logging = OneProjectLogFileWrittenOnThisTestThread::install(
             StreamlibLoggingConfig {
                 service_name: "test".into(),
                 pretty_log_mirror_stream: None,
@@ -376,7 +376,7 @@ mod tests {
         let record = records
             .iter()
             .find(|record| record.target == "iceoryx2")
-            .expect("the bridged record reaches the stream's JSONL");
+            .expect("the bridged record reaches the project's JSONL");
 
         assert_eq!(record.level, RuntimeLogEventLevel::Warn);
         assert_eq!(

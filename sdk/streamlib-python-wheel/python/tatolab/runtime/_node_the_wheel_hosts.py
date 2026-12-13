@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from typing import Any, Optional, Sequence
 
-from tatolab.stream import LinkInputDataReader, LinkOutputDataWriter
-from tatolab.stream._node_declaration import (
+from tatolab.sdk import LinkInputDataReader, LinkOutputDataWriter
+from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_INPUT_PORTS_STAMP,
     NODE_DECLARATION_OUTPUT_PORTS_STAMP,
 )

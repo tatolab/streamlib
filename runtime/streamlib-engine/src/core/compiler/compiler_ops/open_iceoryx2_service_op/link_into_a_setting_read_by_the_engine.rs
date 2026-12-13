@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A link into a setting is read by the engine, never by the setting's node: a reader of the
-//! link's channel on a thread of its own hands each value the wire carries to the stream's values
+//! link's channel on a thread of its own hands each value the wire carries to the project's values
 //! carried into settings, which hand it to the node as a value set on the setting is handed,
 //! however the two ends are hosted.
 

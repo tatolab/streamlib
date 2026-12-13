@@ -24,9 +24,9 @@ from tatolab.runtime._node_function_running import NodeFunctionRunning
 from tatolab.runtime._node_the_wheel_hosts import link_input_data_reader_of, link_output_data_writer_of
 from tatolab.runtime import _engine
 from tatolab.runtime._node_interpreter_bootstrap import describe_one_node_class
-from tatolab.stream import (
+from tatolab.sdk import (
     Audio,
-    StreamBuilder,
+    CompBuilder,
     run_graph_generator,
     log,
     graph_generator,
@@ -42,10 +42,10 @@ LIBOPUS_PRE_SKIP_SAMPLES = 312
 
 
 @graph_generator
-def an_opus_round_trip(stream_builder: StreamBuilder) -> None:
-    encoder = stream_builder.add(OpusEncoder, input_values={"bitrate_bps": 64_000})
-    decoder = stream_builder.add(OpusDecoder)
-    stream_builder.connect(encoder.output("encoded_audio"), decoder.input("encoded_audio"))
+def an_opus_round_trip(comp_builder: CompBuilder) -> None:
+    encoder = comp_builder.add(OpusEncoder, input_values={"bitrate_bps": 64_000})
+    decoder = comp_builder.add(OpusDecoder)
+    comp_builder.connect(encoder.output("encoded_audio"), decoder.input("encoded_audio"))
 
 
 def nodes_by_type(graph: "dict[str, Any]") -> "dict[str, dict[str, Any]]":

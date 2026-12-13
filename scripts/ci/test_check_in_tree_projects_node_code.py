@@ -24,7 +24,7 @@ from check_in_tree_projects_node_code import (
     the_exit_code_of,
     the_report,
     the_venv_sync_command,
-    this_checkouts_tatolab_stream_version,
+    this_checkouts_tatolab_sdk_version,
 )
 
 A_PROJECT = InTreeProject("examples/a", Path("examples/a"), True)
@@ -59,7 +59,7 @@ class InTreeProjectsTest(unittest.TestCase):
             write(repository / "examples/no-project/pyproject.toml", '[project]\nname = "paint"\n')
             write(repository / "packages/tatolab-camera/tatolab-project.json", "{}")
             write(repository / "packages/tatolab-camera/pyproject.toml", '[project]\nname = "tatolab-camera"\n')
-            write(repository / "packages/tatolab-camera/streams/module-camera/tatolab-project.json", "{}")
+            write(repository / "packages/tatolab-camera/examples/module-camera/tatolab-project.json", "{}")
             write(repository / "packages/tatolab-camera/.venv/lib/x/tatolab-project.json", "{}")
             write(repository / "packages/tatolab-compositor/pyproject.toml", '[project]\nname = "tatolab-compositor"\n')
             write(repository / "packages/test-fixtures/Cargo.toml")
@@ -72,7 +72,7 @@ class InTreeProjectsTest(unittest.TestCase):
             [
                 ("examples/sample", True),
                 ("packages/tatolab-camera", True),
-                ("packages/tatolab-camera/streams/module-camera", True),
+                ("packages/tatolab-camera/examples/module-camera", True),
                 ("packages/tatolab-compositor", False),
             ],
         )
@@ -81,8 +81,8 @@ class InTreeProjectsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
             project = InTreeProject("p", directory, True)
-            write(directory / "streams/nested/tatolab-project.json", "{}")
-            write(directory / "streams/nested/node.py")
+            write(directory / "projects/nested/tatolab-project.json", "{}")
+            write(directory / "projects/nested/node.py")
             write(directory / "imports/m/node.py")
             write(directory / "tests/test_node.py")
             write(directory / ".venv/lib/site.py")
@@ -90,10 +90,10 @@ class InTreeProjectsTest(unittest.TestCase):
             write(directory / "python/tatolab/m/node.py")
             self.assertTrue(holds_python_of_its_own(project))
 
-    def test_python_in_a_streams_folder_that_is_no_project_is_a_projects_own(self) -> None:
+    def test_python_in_a_comps_folder_that_is_no_project_is_a_projects_own(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
-            write(directory / "streams/s/node.py")
+            write(directory / "comps/s/node.py")
             self.assertTrue(holds_python_of_its_own(InTreeProject("p", directory, True)))
 
     def test_a_module_without_a_project_file_is_checked_in_a_scratch_project_of_its_package(self) -> None:
@@ -101,7 +101,7 @@ class InTreeProjectsTest(unittest.TestCase):
             package = Path(scratch) / "packages/tatolab-compositor"
             write(package / "pyproject.toml", '[project]\nname = "tatolab-compositor"\n')
             write(package / "python/tatolab/compositor/node.py")
-            write(package / "streams/s/main.graph.json", "{}")
+            write(package / "comps/s/main.comp.json", "{}")
             write(package / "tests/test_node.py")
             scratch_projects = Path(scratch) / "scratch"
             scratch_projects.mkdir()
@@ -112,7 +112,7 @@ class InTreeProjectsTest(unittest.TestCase):
 
             self.assertEqual(checked, scratch_projects / "tatolab-compositor")
             self.assertTrue((checked / "python/tatolab/compositor/node.py").is_file())
-            self.assertTrue((checked / "streams/s/main.graph.json").is_file())
+            self.assertTrue((checked / "comps/s/main.comp.json").is_file())
             self.assertFalse((checked / "tests").exists())
             self.assertEqual(json.loads((checked / "tatolab-project.json").read_text())["name"], "tatolab-compositor")
             self.assertFalse((package / "tatolab-project.json").exists())
@@ -241,19 +241,19 @@ class ReportTest(unittest.TestCase):
 
 
 class VenvSyncTest(unittest.TestCase):
-    def test_the_sync_holds_tatolab_stream_at_this_checkouts_version(self) -> None:
+    def test_the_sync_holds_tatolab_sdk_at_this_checkouts_version(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             repository = Path(scratch)
             write(
-                repository / "sdk" / "tatolab-stream" / "pyproject.toml",
-                '[project]\nname = "tatolab-stream"\nversion = "1.2.3"\n',
+                repository / "sdk" / "tatolab-sdk" / "pyproject.toml",
+                '[project]\nname = "tatolab-sdk"\nversion = "1.2.3"\n',
             )
-            version = this_checkouts_tatolab_stream_version(repository)
+            version = this_checkouts_tatolab_sdk_version(repository)
         self.assertEqual(version, "1.2.3")
         command = the_venv_sync_command(Path("examples/a"), version)
         self.assertEqual(command[:2], ["uv", "sync"])
         self.assertIn("examples/a", command)
-        self.assertEqual(command[command.index("--upgrade-package") + 1], "tatolab-stream==1.2.3")
+        self.assertEqual(command[command.index("--upgrade-package") + 1], "tatolab-sdk==1.2.3")
 
 
 if __name__ == "__main__":

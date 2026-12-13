@@ -246,7 +246,7 @@ impl GpuContext {
         crate::vulkan::rhi::VulkanComputeKernel::new_caching_its_pipeline_in(
             vulkan_device,
             descriptor,
-            self.pipeline_cache_directory_of_its_stream(),
+            self.pipeline_cache_directory_of_its_project(),
         )
     }
 
@@ -333,7 +333,7 @@ impl GpuContext {
         crate::vulkan::rhi::VulkanGraphicsKernel::new_caching_its_pipeline_in(
             vulkan_device,
             descriptor,
-            self.pipeline_cache_directory_of_its_stream(),
+            self.pipeline_cache_directory_of_its_project(),
         )
     }
 

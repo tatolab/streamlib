@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Resources: the server instructions, and the live-graph and stream-action resources.
+//! Resources: the server instructions, and the live-graph and project-action resources.
 
 use super::*;
 
@@ -21,14 +21,14 @@ fn the_instructions_say_what_pending_and_error_mean() {
 }
 
 async fn listed_resources_result(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
 ) -> Value {
     let (_served, client) = connected_mcp_client(runtime).await;
     wire_outcome(client.list_resources(None).await).unwrap()
 }
 
 async fn listed_resource_templates_result(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
 ) -> Value {
     let (_served, client) = connected_mcp_client(runtime).await;
     wire_outcome(client.list_resource_templates(None).await).unwrap()
@@ -44,7 +44,7 @@ async fn resources_list_names_the_live_graph_and_the_actions_under_way() {
         .iter()
         .map(|resource| resource["uri"].as_str().unwrap())
         .collect();
-    assert_eq!(uris, ["streamlib://graph", "streamlib://stream-actions"]);
+    assert_eq!(uris, ["streamlib://graph", "streamlib://project-actions"]);
     for resource in result["resources"].as_array().unwrap() {
         assert_eq!(resource["mimeType"], "application/json", "{resource}");
         assert!(
@@ -66,16 +66,16 @@ async fn resources_list_names_the_live_graph_and_the_actions_under_way() {
         uri_templates,
         [
             "streamlib://project/{project}/transactions",
-            "streamlib://stream-action/{action}"
+            "streamlib://project-action/{action}"
         ],
         "{templates}"
     );
 }
 
-/// The graph resource is every loaded stream's graph under the runtime's
+/// The graph resource is every loaded comp's graph under the runtime's
 /// name, rendered at each read.
 #[tokio::test]
-async fn the_graph_resource_renders_every_loaded_streams_graph_as_it_stands_at_each_read() {
+async fn the_graph_resource_renders_every_loaded_comps_graph_as_it_stands_at_each_read() {
     let runtime = Arc::new(ControlPlaneMcpDispatchStubRuntime::new());
     let exported_graph = runtime.exported_graph.clone();
 
@@ -84,7 +84,7 @@ async fn the_graph_resource_renders_every_loaded_streams_graph_as_it_stands_at_e
         before,
         json!({
             "machine": STUB_MACHINE_NAME,
-            "streams": [{ "nodes": [], "links": [] }],
+            "projects": [{ "nodes": [], "links": [] }],
         })
     );
 
@@ -94,7 +94,7 @@ async fn the_graph_resource_renders_every_loaded_streams_graph_as_it_stands_at_e
         after,
         json!({
             "machine": STUB_MACHINE_NAME,
-            "streams": [as_a_graph_call_answers_it(two_linked_nodes_graph())],
+            "projects": [as_a_graph_call_answers_it(two_linked_nodes_graph())],
         })
     );
 }

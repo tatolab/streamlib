@@ -15,7 +15,7 @@ import numpy
 import PyOpenColorIO as OCIO
 import pytest
 from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled, the_room
-from tatolab.stream.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW, STUDIO_CONFIG
+from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW, STUDIO_CONFIG
 
 from tatolab.scene import SceneState, scene_render_card_view
 from tatolab.scene.scene_render_card_view import inverse_of_the_view

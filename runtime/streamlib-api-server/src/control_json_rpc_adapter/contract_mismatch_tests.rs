@@ -55,7 +55,7 @@ async fn the_mismatch_on_every_way_a_client_connects(
     let (_, requested) = served
         .control_post_with_headers(
             &request_lines,
-            &json!({ "jsonrpc": "2.0", "id": 1, "method": "list_streams" }).to_string(),
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": "list_open_projects" }).to_string(),
         )
         .await;
     assert_eq!(requested["error"]["code"], 3, "{requested}");
@@ -150,7 +150,7 @@ async fn a_client_of_a_lower_revision_or_naming_no_contract_is_served() {
     let (_, requested) = served
         .control_post_with_headers(
             &request_lines,
-            &json!({ "jsonrpc": "2.0", "id": 1, "method": "list_streams" }).to_string(),
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": "list_open_projects" }).to_string(),
         )
         .await;
     assert!(requested.get("result").is_some(), "{requested}");
@@ -168,7 +168,7 @@ async fn a_contract_revision_header_that_is_not_a_whole_number_is_an_invalid_req
     let (_, refused) = served
         .control_post_with_headers(
             "tatolab-control-contract-revision: one\r\n",
-            &json!({ "jsonrpc": "2.0", "id": 1, "method": "list_streams" }).to_string(),
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": "list_open_projects" }).to_string(),
         )
         .await;
     assert_eq!(refused["error"]["code"], -32600, "{refused}");

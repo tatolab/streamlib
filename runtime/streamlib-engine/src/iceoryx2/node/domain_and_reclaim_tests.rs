@@ -258,8 +258,8 @@ fn an_open_reclaiming_a_dead_holder_logs_its_builder_bounded() {
         ICEORYX2_LOG_RECORD_MESSAGE_CAP_BYTES, ICEORYX2_LOG_RECORD_ORIGIN_CAP_BYTES,
         iceoryx2_log_record_truncation_marker,
     };
-    use crate::core::logging::one_stream_log_file_written_on_a_test_thread::{
-        OneStreamLogFileWrittenOnThisTestThread, read_every_record_of_a_jsonl_log,
+    use crate::core::logging::one_project_log_file_written_on_a_test_thread::{
+        OneProjectLogFileWrittenOnThisTestThread, read_every_record_of_a_jsonl_log,
     };
     use crate::core::logging::{
         LoggingTunables, StreamlibLoggingConfig,
@@ -295,7 +295,7 @@ fn an_open_reclaiming_a_dead_holder_logs_its_builder_bounded() {
 
     let project_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(
         StreamlibLoggingConfig {
             service_name: "test".into(),
             pretty_log_mirror_stream: None,

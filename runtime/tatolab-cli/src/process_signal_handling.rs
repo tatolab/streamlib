@@ -9,7 +9,7 @@ use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The signals that end `dev`'s following, less a SIGHUP inherited as ignored; none stops the
-/// stream it follows.
+/// project it follows.
 pub(crate) const STOP_SIGNALS_THAT_END_A_FOLLOWING_VERB: [libc::c_int; 3] =
     [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
 

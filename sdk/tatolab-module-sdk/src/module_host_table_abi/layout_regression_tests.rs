@@ -324,7 +324,7 @@ fn a_service_lease_is_its_handle_then_its_endpoint_then_its_tenant() {
         8
     );
     assert_eq!(
-        offset_of!(ModuleHostTableSharedNativeServiceLease, tenant_stream_id),
+        offset_of!(ModuleHostTableSharedNativeServiceLease, tenant_project_id),
         8 + 2 * POINTER
     );
     assert_eq!(
@@ -357,11 +357,11 @@ fn the_v1_9_table_appends_its_host_memory_read_after_every_v1_8_field() {
     );
 }
 
-/// Minor 10 appends its stream-time conversion after the minor 9 read.
+/// Minor 10 appends its project-time conversion after the minor 9 read.
 #[test]
-fn the_v1_10_table_appends_its_stream_time_conversion_after_every_v1_9_field() {
+fn the_v1_10_table_appends_its_project_time_conversion_after_every_v1_9_field() {
     assert_eq!(
-        offset_of!(ModuleHostTable, stream_time_ns_of_a_machine_instant),
+        offset_of!(ModuleHostTable, project_time_ns_of_a_machine_instant),
         16 + 42 * POINTER
     );
 }

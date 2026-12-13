@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `tatolab check`: a project's code checked by the machine's runtime without running a stream,
+//! `tatolab check`: a project's code checked by the machine's runtime without running a project,
 //! each finding printed at its place.
 
 use std::path::{Component, Path, PathBuf};
@@ -15,7 +15,7 @@ use crate::TatolabCommandFailure;
 use crate::local_api_connection::LocalApiConnection;
 use crate::local_api_mcp_tool_client::{OperationAnswered, PROJECT_CODE_CHECK_TIMEOUT};
 use crate::machine_runtime_local_api_socket::local_api_socket_of_the_running_runtime;
-use crate::stream_actions_on_the_runtime::the_project_directory_a_verb_names;
+use crate::project_actions_on_the_runtime::the_project_directory_a_verb_names;
 use crate::verb_standard_output::write_verb_standard_output;
 
 /// The operation `tatolab check` calls.

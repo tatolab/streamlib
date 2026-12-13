@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The node the stream's function node pool runs.
+"""The node the project's function node pool runs.
 
 Each island the pool carries feeds one of its inputs and is evaluated at that
 input's read, as in any reader; the pool writes the value to the matching
@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Optional, Sequence
 
-from tatolab.stream import NodeLinkDataAccess, log
+from tatolab.sdk import NodeLinkDataAccess, log
 
 from tatolab.runtime._engine import (
     an_unread_message_carries_what_another_does,
@@ -59,7 +59,7 @@ def the_node_class_the_function_node_pool_runs_as(
     pool_class = type(
         "FunctionNodePoolNode",
         (_FunctionNodePoolBase,),
-        {"__doc__": "The stream's function node pool.", "__module__": __name__},
+        {"__doc__": "The project's function node pool.", "__module__": __name__},
     )
     pool_class._carries = tuple(
         (carry["input_port"], carry["output_port"], carry["written_as"]) for carry in carries

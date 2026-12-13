@@ -802,7 +802,7 @@ impl VulkanH265Decoder {
         self.end_of_stream();
     }
 
-    /// End of stream handling. Corresponds to C++ `EndOfStream`.
+    /// End of stream handling. Corresponds to C++ `EndOfProject`.
     pub fn end_of_stream(&mut self) {
         self.flush_decoded_picture_buffer(false);
         self.slh = HevcSliceHeader::default();

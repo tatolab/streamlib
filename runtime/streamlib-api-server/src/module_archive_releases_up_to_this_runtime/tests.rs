@@ -146,7 +146,7 @@ fn each_module_requirement_is_imported_and_each_module_archive_import_moved_to_t
     let root = a_temporary_directory_at_owner_only_mode().unwrap();
     std::fs::write(
         root.path().join(PYPROJECT_FILE_NAME),
-        "[project]\nname = \"lower-third\"\ndependencies = [\"tatolab-stream>=0.72\", \
+        "[project]\nname = \"lower-third\"\ndependencies = [\"tatolab-sdk>=0.72\", \
          \"tatolab-rive>=0.70\", \"tatolab-lights\", \"tatolab-gone\", \"numpy\"]\n",
     )
     .unwrap();
@@ -190,7 +190,7 @@ fn a_created_project_whose_modules_each_have_a_source_is_committed_with_them_as_
             .unwrap(),
     )
     .unwrap();
-    let pyproject = "[project]\nname = \"lower-third\"\ndependencies = [\"tatolab-stream\", \
+    let pyproject = "[project]\nname = \"lower-third\"\ndependencies = [\"tatolab-sdk\", \
                      \"tatolab-camera\"]\n\n[tool.uv.sources]\ntatolab-camera = { path = \
                      \"/checkout/packages/tatolab-camera\", editable = false }\n";
     std::fs::write(project_directory.join(PYPROJECT_FILE_NAME), pyproject).unwrap();

@@ -3,7 +3,7 @@
 
 //! A compile's part in a link an end out of process refused to open: logged again, it is closed
 //! the way it was wired and kept in the graph, then wired afresh with the rest of the compile's
-//! links, so a far side that is ready now opens it with no stop of the stream.
+//! links, so a far side that is ready now opens it with no stop of the project.
 
 use std::sync::Arc;
 

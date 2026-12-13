@@ -6,9 +6,9 @@ lifts each pixel to its depth, in its color, and shows the cloud from a
 virtual camera turned 31 degrees to the side and tipped 8 degrees, over black.
 A blur added back on top makes it glow. Nothing leaves the GPU.
 
-## The stream
+## The comp
 
-`streams/main.graph.json` wires nine nodes:
+`comps/main.comp.json` wires nine nodes:
 
 | Node | Type | What it does here |
 | --- | --- | --- |
@@ -41,11 +41,11 @@ tatolab dev
 ```
 
 On its first load the runtime makes the project's `.venv`. It installs
-`tatolab-stream`, `tatolab-camera` and `tatolab-ai` from Tatolab's package
+`tatolab-sdk`, `tatolab-camera` and `tatolab-ai` from Tatolab's package
 index, the modules of the runtime's own release. The core nodes come from the
 `core-nodes` import. `tatolab dev` follows the project's log and loads the
-project again whenever you save an edit. Ctrl-C ends it and leaves the stream
-running, and `tatolab close` stops the stream.
+project again whenever you save an edit. Ctrl-C ends it and leaves the project
+running, and `tatolab close` stops the project.
 
 It needs a camera and a GPU, on Linux or macOS. Both models download the first
 time they run.
@@ -55,8 +55,8 @@ time they run.
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -65,9 +65,9 @@ The nodes are `camera`, `estimate_depth`, `segment_body_parts`, `depth_to_points
 
 ## Knobs
 
-Each knob is an input of its node, stored in `streams/main.graph.json`. Change it in Tato
+Each knob is an input of its node, stored in `comps/main.comp.json`. Change it in Tato
 Studio's inspector, which records the edit in the project's history and applies it to the
-running stream.
+running project.
 
 | Knob | Node | Effect |
 | --- | --- | --- |

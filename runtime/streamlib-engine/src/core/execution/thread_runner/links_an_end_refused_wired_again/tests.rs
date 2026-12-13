@@ -12,7 +12,7 @@ use crate::core::child_process_restart_backoff::{
 /// twice as long up to the longest, though the far side holds no refused link while it awaits
 /// the answer to each retry; once it has held none for the longest wait, the waits start over.
 ///
-/// Mental-revert: retrying at each turn of the host loop compiles the stream ten times a
+/// Mental-revert: retrying at each turn of the host loop compiles the project ten times a
 /// second for a link that cannot be wired; starting over on a turn between a retry and its
 /// answer retries such a link every second or two; never starting over leaves a later refusal
 /// waiting the longest wait.

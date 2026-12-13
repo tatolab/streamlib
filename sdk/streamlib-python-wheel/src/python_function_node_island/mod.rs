@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A function node island evaluated inside this helper's reads: each node
-//! called in turn, once per stream time, through its compiled evaluate entry
+//! called in turn, once per project time, through its compiled evaluate entry
 //! or as Python in this helper's interpreter.
 
 use std::collections::HashMap;
@@ -29,7 +29,7 @@ use streamlib::sdk::pin_value_packing::{
 };
 
 use crate::python_bag_conversion::{records_message_dict_of, records_message_payload_of};
-use crate::python_helper_stream_clock::helper_stream_clock_now_ns;
+use crate::python_helper_project_clock::helper_project_clock_now_ns;
 use crate::python_logging::monotonic_clock_now_ns;
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
@@ -282,7 +282,7 @@ impl MessageAFunctionNodeIslandHolds {
 
 /// A message of any kind a function node was handed to pass on without
 /// reading it: the body can only hand it on, or keep it in its state.
-#[pyclass(name = "UnreadMessage", module = "tatolab.stream", frozen)]
+#[pyclass(name = "UnreadMessage", module = "tatolab.sdk", frozen)]
 pub(crate) struct UnreadMessageAFunctionNodeHandsOn {
     message: Arc<MessageAFunctionNodeIslandHolds>,
 }
@@ -430,7 +430,7 @@ struct FunctionNodeInAnIsland {
     output_values: Vec<FunctionNodeValue>,
 }
 
-/// The values every node of an island last took, and the stream time they were
+/// The values every node of an island last took, and the project time they were
 /// evaluated at.
 struct FunctionNodeIslandEvaluation {
     function_nodes_each_after_what_it_reads: Vec<FunctionNodeInAnIsland>,
@@ -653,7 +653,7 @@ fn call_noting_its_breadcrumb_on(
     called
 }
 
-/// The state a function node starts its first call from: the state its stream
+/// The state a function node starts its first call from: the state its project
 /// carries for it when that is one of the same length, its state record's
 /// defaults otherwise.
 fn the_state_a_function_node_starts_from(
@@ -698,7 +698,7 @@ pub(crate) fn feed_an_input_port_from_a_function_node_island(
         FunctionNodeIslandEvaluatedInThisHelper::of_the_function_nodes_the_bootstrap_compiled(
             function_nodes,
             island_output,
-            Box::new(helper_stream_clock_now_ns),
+            Box::new(helper_project_clock_now_ns),
             link_data_access.shared_loss_count_board_writer_of_this_helper(),
             HowAFunctionNodeIslandCarriesValuesBeyondNumbers {
                 how_each_node_carries_its_values,

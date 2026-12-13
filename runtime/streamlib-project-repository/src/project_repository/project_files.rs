@@ -256,7 +256,7 @@ impl ProjectRepository {
         let spelled = spelled_in_lowercase.as_str();
         if spelled.ends_with(GRAPH_DOCUMENT_FILE_SUFFIX) {
             return Err(refuse(
-                "a graph document is changed by graph edits and the stream verbs",
+                "a graph document is changed by graph edits and the comp verbs",
             ));
         }
         if spelled.ends_with(ASSET_SIDECAR_FILE_SUFFIX) {
@@ -273,7 +273,7 @@ impl ProjectRepository {
             ));
         }
         if assets.values().any(|asset| {
-            asset.kind != ProjectAssetKind::Stream && asset.path.as_str().to_lowercase() == spelled
+            asset.kind != ProjectAssetKind::Comp && asset.path.as_str().to_lowercase() == spelled
         }) {
             return Err(refuse("an asset's bytes are replaced with replace_asset"));
         }

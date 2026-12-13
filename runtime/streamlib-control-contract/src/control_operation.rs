@@ -64,11 +64,11 @@ pub struct ControlOperationExample {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ControlOperationEffect {
-    /// It changes nothing a project or a stream holds.
+    /// It changes nothing a project holds.
     ReadsOnly,
-    /// It adds to or changes what a project or a stream holds.
+    /// It adds to or changes what a project holds.
     Changes,
-    /// It can take away or overwrite what a project or a stream holds.
+    /// It can take away or overwrite what a project holds.
     Destroys,
 }
 
@@ -100,9 +100,9 @@ pub enum ControlOperationStability {
 pub enum ControlOperationGroup {
     /// A project as a whole.
     Project,
-    /// The streams a runtime holds.
-    Stream,
-    /// The edits of a stream's graph.
+    /// The open projects a runtime runs: opening, closing, their actions and their clocks.
+    Running,
+    /// The edits of a comp's graph.
     Graph,
     /// A project's assets.
     Asset,
@@ -114,7 +114,7 @@ pub enum ControlOperationGroup {
     NodeType,
     /// The Tato Studio views a project brings.
     View,
-    /// Reading what a runtime and its streams are doing.
+    /// Reading what a runtime and its open projects are doing.
     Observe,
 }
 

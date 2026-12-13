@@ -35,7 +35,7 @@ class LowerThirdTemplate:
 
 
 DEMO_RUNDOWN: tuple[LowerThirdTemplate, ...] = (
-    LowerThirdTemplate(variant="live", title="Tatolab Live", subtitle="Camera, browser and Rive in one stream"),
+    LowerThirdTemplate(variant="live", title="Tatolab Live", subtitle="Camera, browser and Rive in one project"),
     LowerThirdTemplate(variant="guest", title="Ada Mercer", subtitle="Graphics engineer · on the zero-copy path"),
     LowerThirdTemplate(variant="breaking", title="Template swapped live", subtitle="A data message changed this graphic"),
     LowerThirdTemplate(variant="guest", title="Rui Okafor", subtitle="Producer · driving the rundown"),

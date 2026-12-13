@@ -14,7 +14,7 @@ from __future__ import annotations
 import struct
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     InputPin,
     Label,

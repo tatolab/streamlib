@@ -102,7 +102,7 @@ fn the_pin_type_no_linked_port_states(
     None
 }
 
-/// The refusal, in words, of a stream whose top level holds one `GraphInput` saved with
+/// The refusal, in words, of a comp whose top level holds one `GraphInput` saved with
 /// `settings`.
 fn the_refusal_of_a_top_level_graph_input_saved_with(settings: serde_json::Value) -> String {
     GraphSnapshot::from_graph_document(json!({
@@ -111,7 +111,7 @@ fn the_refusal_of_a_top_level_graph_input_saved_with(settings: serde_json::Value
     }))
     .and_then(|graph| {
         graph.with_graph_interface_resolved(
-            GraphInterfaceLevel::TheStreamsTopLevel,
+            GraphInterfaceLevel::TheCompsTopLevel,
             &the_pin_type_no_linked_port_states,
         )
     })

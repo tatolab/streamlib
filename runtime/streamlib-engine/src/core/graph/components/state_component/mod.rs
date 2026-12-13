@@ -23,7 +23,7 @@ use crate::core::error::{Error, PrivacyGatedCaptureDevice};
 use crate::core::graph::NodeRunId;
 use crate::core::json_schema::GraphNodeComponentsOnTheWire;
 use crate::core::nodes::NodeState;
-use crate::core::pubsub::{LoadedStreamIdentity, RuntimeEvent};
+use crate::core::pubsub::{LoadedProjectIdentity, RuntimeEvent};
 
 /// What a node holds inside it, one row each, cloned cheaply each time the node's lifecycle
 /// loop takes its helper's report.
@@ -53,12 +53,12 @@ pub struct ObservableNodeState {
     /// function whose body ran, here or in its helper; read whenever its health is, so it shows
     /// with no frame run.
     builds_of_its_computed_values: Mutex<Option<BuildsOfItsComputedValues>>,
-    state_changes_published_as: Mutex<Option<NodeStateChangesPublishedOnItsStreamsTopic>>,
+    state_changes_published_as: Mutex<Option<NodeStateChangesPublishedOnItsProjectsTopic>>,
 }
 
-struct NodeStateChangesPublishedOnItsStreamsTopic {
+struct NodeStateChangesPublishedOnItsProjectsTopic {
     node_run_id: NodeRunId,
-    stream: LoadedStreamIdentity,
+    project: LoadedProjectIdentity,
 }
 
 /// The waits before the runtime makes a failed node anew: doubling with each failure, and back
@@ -74,7 +74,7 @@ struct RetriesByTheRuntime {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HelperProcessRestartRecord {
-    /// New helper processes started since the stream loaded.
+    /// New helper processes started since the project loaded.
     pub restart_count: u32,
     /// The last death's exit and the end of its standard error.
     pub last_exit_reason: Option<String>,
@@ -100,12 +100,12 @@ impl ObservableNodeState {
     pub fn publish_each_change_as_a_node_of(
         &self,
         node_run_id: NodeRunId,
-        stream: LoadedStreamIdentity,
+        project: LoadedProjectIdentity,
     ) {
         *self.state_changes_published_as.lock() =
-            Some(NodeStateChangesPublishedOnItsStreamsTopic {
+            Some(NodeStateChangesPublishedOnItsProjectsTopic {
                 node_run_id,
-                stream,
+                project,
             });
     }
 
@@ -132,8 +132,8 @@ impl ObservableNodeState {
         }
         if let Some(published_as) = &*self.state_changes_published_as.lock() {
             published_as
-                .stream
-                .publish_on_this_streams_topic(RuntimeEvent::NodeStateDidChange {
+                .project
+                .publish_on_this_projects_topic(RuntimeEvent::NodeStateDidChange {
                     node_run_id: published_as.node_run_id.clone(),
                     old_state,
                     new_state,
@@ -507,9 +507,10 @@ impl StateComponent {
     pub fn publish_each_change_as_a_node_of(
         &self,
         node_run_id: NodeRunId,
-        stream: LoadedStreamIdentity,
+        project: LoadedProjectIdentity,
     ) {
-        self.0.publish_each_change_as_a_node_of(node_run_id, stream);
+        self.0
+            .publish_each_change_as_a_node_of(node_run_id, project);
     }
 
     pub fn clone_inner(&self) -> Arc<ObservableNodeState> {

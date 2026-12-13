@@ -5,7 +5,7 @@
 //! module host table, opened over the tab protocol, and published through the
 //! table as the host paints, plays and publishes.
 //!
-//! The host runs CEF for every stream on the machine; this node's helper runs
+//! The host runs CEF for every project on the machine; this node's helper runs
 //! none. When the host ends, the runtime starts it again and the tab is
 //! opened again in the new one.
 
@@ -264,7 +264,7 @@ impl BrowserHostTabOfOneNode {
 
     /// Send `message`. One refused before a byte was written leaves the
     /// connection as it was; a send that failed or ran past its budget leaves
-    /// the stream partly written, so it ends the connection.
+    /// the project partly written, so it ends the connection.
     fn send_to_the_browser_host(
         &self,
         message: &TabProtocolMessageFromNode,
@@ -848,7 +848,7 @@ impl BrowserHostTabOfOneNode {
     ) -> Result<(), String> {
         let timestamp_ns = self
             .module_host
-            .stream_time_ns_of_a_machine_instant(self.module_host.monotonic_now_ns());
+            .project_time_ns_of_a_machine_instant(self.module_host.monotonic_now_ns());
         let image_frame = image_frame_payload_descriptor_of_a_painted_page(
             painted_frame_texture,
             PAINTED_FRAME_TEXTURE_FORMAT,
@@ -911,7 +911,7 @@ impl BrowserHostTabOfOneNode {
         let placement = timeline.place_the_next_packet(sample_count, arrived_at_ns);
         let first_sample_timestamp_ns = self
             .module_host
-            .stream_time_ns_of_a_machine_instant(placement.first_sample_monotonic_ns);
+            .project_time_ns_of_a_machine_instant(placement.first_sample_monotonic_ns);
         let channels_block =
             timeline.channels_block_of_a_packet(placement.start_sample, sample_count);
         let planar_payload = ModuleHostChannelsBlock::planar_f32_payload_of_interleaved_samples(
@@ -1094,7 +1094,7 @@ impl BrowserPageRendering {
                 ))
             })?;
         let tab_request = BrowserHostTabRequest {
-            tenant_stream_id: lease.tenant_stream_id().to_string(),
+            tenant_project_id: lease.tenant_project_id().to_string(),
             url: config.url.clone(),
             width: config.width,
             height: config.height,

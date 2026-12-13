@@ -10,7 +10,7 @@ use super::*;
 
 /// One `tools/call` of the tool `tool_name` itself, never rerouted through `call_operation`.
 async fn tool_call_outcome_of_the_tool(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     tool_name: &'static str,
     arguments: Value,
 ) -> std::result::Result<Value, McpError> {
@@ -20,7 +20,7 @@ async fn tool_call_outcome_of_the_tool(
     wire_outcome(client.call_tool(request).await)
 }
 
-async fn listed_tools(runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>) -> Vec<Value> {
+async fn listed_tools(runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>) -> Vec<Value> {
     let (_served, client) = connected_mcp_client(runtime).await;
     client
         .list_all_tools()
@@ -227,7 +227,7 @@ async fn a_listen_stream_ends_gracefully_when_the_local_api_stops_serving() {
 
     let ended = tokio::time::timeout(Duration::from_secs(5), subscription.next())
         .await
-        .expect("the stream ends once the local API stops");
+        .expect("the project ends once the local API stops");
     assert!(matches!(ended, Ok(None)), "{ended:?}");
     assert!(
         matches!(subscription.end(), Some(SubscriptionEnd::Graceful(_))),
@@ -251,7 +251,7 @@ fn the_workspace_package_version() -> String {
 }
 
 #[tokio::test]
-async fn describe_runtime_answers_the_runtimes_description_and_names_no_stream() {
+async fn describe_runtime_answers_the_runtimes_description_and_names_no_project() {
     let described = tool_call_result(
         Arc::new(ControlPlaneMcpDispatchStubRuntime::new()),
         "describe_runtime",
@@ -338,15 +338,15 @@ async fn tools_list_is_exactly_what_the_contract_lists_each_tool_as_the_contract
 #[tokio::test]
 async fn a_listed_tool_with_one_result_shape_states_it_and_answers_it_as_structured_content() {
     let tools = listed_tools(Arc::new(ControlPlaneMcpDispatchStubRuntime::new())).await;
-    let list_streams = tools
+    let list_open_projects = tools
         .iter()
-        .find(|tool| tool["name"] == "list_streams")
-        .expect("`list_streams` is listed");
-    assert_eq!(list_streams["outputSchema"]["type"], "object");
+        .find(|tool| tool["name"] == "list_open_projects")
+        .expect("`list_open_projects` is listed");
+    assert_eq!(list_open_projects["outputSchema"]["type"], "object");
 
     let answered = tool_call_result(
         Arc::new(ControlPlaneMcpDispatchStubRuntime::new()),
-        "list_streams",
+        "list_open_projects",
         json!({}),
     )
     .await;
@@ -410,7 +410,7 @@ async fn call_operation_reaches_an_operation_that_has_no_tool_of_its_own() {
     let runtime = Arc::new(ControlPlaneMcpDispatchStubRuntime::new());
     let recorded = runtime.recorded_graph_mutations.clone();
     let add_node_params = json!({
-        "stream": STUB_STREAM_ASSET,
+        "comp": STUB_COMP_ASSET,
         "type": "effects:Blur",
         "mode": "live",
     });
@@ -431,7 +431,7 @@ async fn call_operation_reaches_an_operation_that_has_no_tool_of_its_own() {
         Some(("add_node".to_owned(), add_node_params.clone())),
         "the suggestion is exactly the arguments `call_operation` takes"
     );
-    assert!(recorded_stream_graph_operations(&recorded).is_empty());
+    assert!(recorded_comp_graph_operations(&recorded).is_empty());
 
     let answered_through_call_operation = tool_call_outcome_of_the_tool(
         runtime,
@@ -444,7 +444,7 @@ async fn call_operation_reaches_an_operation_that_has_no_tool_of_its_own() {
         answered_through_call_operation["isError"], false,
         "{answered_through_call_operation}"
     );
-    assert_eq!(recorded_stream_graph_operations(&recorded).len(), 1);
+    assert_eq!(recorded_comp_graph_operations(&recorded).len(), 1);
 }
 
 #[tokio::test]
@@ -522,13 +522,13 @@ async fn params_that_do_not_match_are_refused_naming_where_and_suggesting_their_
     for (tool_name, arguments, refused_action) in [
         (
             "call_operation",
-            json!({ "operation": "list_streams", "params": { "unexpected": true } }),
-            "list_streams",
+            json!({ "operation": "list_open_projects", "params": { "unexpected": true } }),
+            "list_open_projects",
         ),
         (
-            "list_streams",
+            "list_open_projects",
             json!({ "unexpected": true }),
-            "list_streams",
+            "list_open_projects",
         ),
     ] {
         let answered = tool_call_outcome_of_the_tool(
@@ -555,7 +555,7 @@ async fn params_that_do_not_match_are_refused_naming_where_and_suggesting_their_
                 .map(|call| (call.operation, Value::Object(call.params))),
             Some((
                 "describe_operations".to_owned(),
-                json!({ "operations": ["list_streams"] })
+                json!({ "operations": ["list_open_projects"] })
             ))
         );
     }
@@ -576,7 +576,7 @@ async fn params_that_do_not_match_are_refused_naming_where_and_suggesting_their_
 }
 
 async fn tool_call_refusal(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     tool_name: &str,
     arguments: Value,
 ) -> McpError {

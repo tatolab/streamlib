@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::core::context::StreamClockSpec;
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::context::ProjectClockSpec;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 
 use super::edges::Link;
 use super::nodes::{GraphNode, NodeRunId};
@@ -23,7 +23,7 @@ use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_a_node_type_the_runtime_runs_for_itself,
 };
 use crate::core::graph::input_values::{
-    LiveInputValuesOfAStream, ValuesWiresCarryIntoSettings, the_value_an_input_reads,
+    LiveInputValuesOfAProject, ValuesWiresCarryIntoSettings, the_value_an_input_reads,
 };
 use crate::core::graph::pin_type_link_checks::the_verdict_on_a_link_between_typed_ends;
 use crate::core::graph::the_pin_a_port_resolves_to;
@@ -31,7 +31,9 @@ use crate::core::json_schema::{
     GraphNodeOutput, GraphResponse, LinkOutput, NodeNamesByNodeRunId, rendered_link,
     rendered_link_carried_through_the_function_node_pool,
 };
-use streamlib_runtime_client_contract::local_api_wire_contract::PortStreamFactsOnTheWire;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    DiagnosticPlaceOnTheWire, PortStreamFactsOnTheWire,
+};
 
 /// Graph state.
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,19 +52,29 @@ pub enum GraphState {
 pub struct Graph {
     digraph: DiGraph<GraphNode, Link>,
 
-    /// The id of the stream this graph was loaded as, until then `None`.
-    loaded_stream_id: Option<String>,
+    /// The id of the project this graph was loaded as, until then `None`.
+    loaded_project_id: Option<String>,
 
-    /// The UUID of the stream asset whose graph document this graph was loaded from.
-    stream_asset: Option<uuid::Uuid>,
-    /// The display name the graph document of the stream this graph was loaded as writes.
-    stream_display_name: Option<String>,
+    /// The UUID of the comp asset whose graph document this graph was loaded from.
+    comp_asset: Option<uuid::Uuid>,
+    /// The display name the graph document of the project this graph was loaded as writes.
+    comp_display_name: Option<String>,
 
-    /// The clock the stream this graph was loaded as runs on.
-    stream_clock_spec: StreamClockSpec,
+    /// The clock the comp this graph was loaded as runs on.
+    project_clock_spec: ProjectClockSpec,
 
-    /// The node types this graph's stream resolves.
-    node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
+    /// Whether this graph is an open project's, whose root places each of its comps.
+    project_root: bool,
+
+    /// The name an open project's root places each of its comps under; none for any other
+    /// graph.
+    comps_the_project_places: HashSet<String>,
+
+    /// Each top-level comp an open project's root leaves out, since its document does not read.
+    comps_that_do_not_read: Vec<streamlib_project_repository::CompThatDoesNotRead>,
+
+    /// The node types this graph's comp resolves.
+    node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
 
     /// The cast names of the nodes the loaded graph drew that the runtime does
     /// not run, which a node added live cannot take.
@@ -75,23 +87,23 @@ pub struct Graph {
     state: GraphState,
 
     /// The values set live on this graph's inputs, held apart from its nodes.
-    live_input_values: Arc<LiveInputValuesOfAStream>,
+    live_input_values: Arc<LiveInputValuesOfAProject>,
 
     /// The values the Value wires into this graph's settings read at setup carry, held apart
     /// from its nodes and kept across a restart of its run.
     values_wires_carry_into_settings: Arc<ValuesWiresCarryIntoSettings>,
 }
 
-/// Why a node leaves its stream's graph, which decides what the stream forgets of it.
+/// Why a node leaves its comp's graph, which decides what the comp forgets of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhyTheNodeLeaves {
     /// Removed from the graph: every value set live on its inputs is forgotten, and the
     /// project's store forgets each kept one.
     Removed,
-    /// Torn down as its stream's run ends — the stream unloaded, or held from its document
+    /// Torn down as its comp's run ends — the comp unloaded, or held from its document
     /// after a refused start — to be put back as the graph held it: every value set live on its
     /// inputs is held.
-    TornDownWithItsStreamsRun,
+    TornDownWithItsProjectsRun,
 }
 
 impl Default for Graph {
@@ -193,32 +205,35 @@ impl Graph {
 
     /// Create a new empty Graph that resolves the natively compiled node types alone.
     pub fn new() -> Self {
-        Self::new_resolving_node_types_through(Arc::new(NodeTypesOneStreamResolves::new()))
+        Self::new_resolving_node_types_through(Arc::new(NodeTypesOneProjectResolves::new()))
     }
 
-    /// Create a new empty Graph that resolves node types through its stream's lookup.
+    /// Create a new empty Graph that resolves node types through its comp's lookup.
     pub fn new_resolving_node_types_through(
-        node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
+        node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
     ) -> Self {
-        Self::new_of_a_stream(
-            node_types_this_stream_resolves,
-            LiveInputValuesOfAStream::default(),
+        Self::new_of_a_project(
+            node_types_this_project_resolves,
+            LiveInputValuesOfAProject::default(),
         )
     }
 
-    /// Create a new empty Graph of a stream, resolving node types through its stream's lookup
+    /// Create a new empty Graph of a comp, resolving node types through its comp's lookup
     /// and holding `live_input_values`, empty, as the values set live on its inputs.
-    pub(crate) fn new_of_a_stream(
-        node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
-        live_input_values: LiveInputValuesOfAStream,
+    pub(crate) fn new_of_a_project(
+        node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
+        live_input_values: LiveInputValuesOfAProject,
     ) -> Self {
         Self {
             digraph: DiGraph::new(),
-            loaded_stream_id: None,
-            stream_asset: None,
-            stream_display_name: None,
-            stream_clock_spec: StreamClockSpec::Real,
-            node_types_this_stream_resolves,
+            loaded_project_id: None,
+            comp_asset: None,
+            comp_display_name: None,
+            project_clock_spec: ProjectClockSpec::Real,
+            project_root: false,
+            comps_the_project_places: HashSet::new(),
+            comps_that_do_not_read: Vec::new(),
+            node_types_this_project_resolves,
             node_names_the_graph_only_nodes_hold: HashSet::new(),
             compiled_at: None,
             state: GraphState::Idle,
@@ -228,7 +243,7 @@ impl Graph {
     }
 
     /// The values set live on this graph's inputs, which change under its read lock.
-    pub fn live_input_values(&self) -> &Arc<LiveInputValuesOfAStream> {
+    pub fn live_input_values(&self) -> &Arc<LiveInputValuesOfAProject> {
         &self.live_input_values
     }
 
@@ -281,12 +296,12 @@ impl Graph {
                     port.input_mode == Some(crate::core::descriptors::NodeInputMode::WireOrValue)
                 })
                 && self
-                    .node_types_this_stream_resolves()
+                    .node_types_this_project_resolves()
                     .runs_as_python(&node.node_type)
         })
     }
 
-    /// Each `GraphInput` of this graph, each at its stream's top level.
+    /// Each `GraphInput` of this graph, each at its comp's top level.
     pub fn every_graph_input(&self) -> impl Iterator<Item = &GraphNode> {
         self.digraph
             .node_weights()
@@ -403,9 +418,9 @@ impl Graph {
         dropped
     }
 
-    /// The node types this graph's stream resolves.
-    pub fn node_types_this_stream_resolves(&self) -> &Arc<NodeTypesOneStreamResolves> {
-        &self.node_types_this_stream_resolves
+    /// The node types this graph's comp resolves.
+    pub fn node_types_this_project_resolves(&self) -> &Arc<NodeTypesOneProjectResolves> {
+        &self.node_types_this_project_resolves
     }
 
     // =========================================================================
@@ -427,7 +442,7 @@ impl Graph {
     pub fn traversal_mut(&mut self) -> TraversalSourceMut<'_> {
         TraversalSourceMut::new(
             &mut self.digraph,
-            &self.node_types_this_stream_resolves,
+            &self.node_types_this_project_resolves,
             &self.node_names_the_graph_only_nodes_hold,
         )
     }
@@ -460,39 +475,138 @@ impl Graph {
         self.state = state;
     }
 
-    /// The id of the stream this graph was loaded as, if it was loaded as one.
-    pub fn loaded_stream_id(&self) -> Option<&str> {
-        self.loaded_stream_id.as_deref()
+    /// The id of the comp this graph was loaded as, if it was loaded as one.
+    pub fn loaded_project_id(&self) -> Option<&str> {
+        self.loaded_project_id.as_deref()
     }
 
-    /// Record the id of the stream this graph was loaded as.
-    pub fn set_loaded_stream_id(&mut self, stream_id: String) {
-        self.loaded_stream_id = Some(stream_id);
+    /// Record the id of the project this graph was loaded as.
+    pub fn set_loaded_project_id(&mut self, project_id: String) {
+        self.loaded_project_id = Some(project_id);
     }
 
-    /// The UUID of the stream asset whose graph document this graph was loaded from.
-    pub fn stream_asset(&self) -> Option<uuid::Uuid> {
-        self.stream_asset
+    /// The UUID of the comp asset whose graph document this graph was loaded from.
+    pub fn comp_asset(&self) -> Option<uuid::Uuid> {
+        self.comp_asset
     }
 
-    /// Record the UUID of the stream asset whose graph document this graph was loaded from.
-    pub fn set_stream_asset(&mut self, stream_asset: Option<uuid::Uuid>) {
-        self.stream_asset = stream_asset;
+    /// Record the UUID of the comp asset whose graph document this graph was loaded from.
+    pub fn set_comp_asset(&mut self, comp_asset: Option<uuid::Uuid>) {
+        self.comp_asset = comp_asset;
     }
 
-    /// Record the display name the graph document of the stream this graph was loaded as writes.
-    pub fn set_stream_display_name(&mut self, display_name: Option<String>) {
-        self.stream_display_name = display_name;
+    /// Record the display name the graph document of the project this graph was loaded as writes.
+    pub fn set_comp_display_name(&mut self, display_name: Option<String>) {
+        self.comp_display_name = display_name;
     }
 
-    /// The clock the stream this graph was loaded as runs on.
-    pub fn stream_clock_spec(&self) -> StreamClockSpec {
-        self.stream_clock_spec
+    /// The clock the comp this graph was loaded as runs on.
+    pub fn project_clock_spec(&self) -> ProjectClockSpec {
+        self.project_clock_spec
     }
 
-    /// Record the clock the stream this graph was loaded as runs on.
-    pub fn set_stream_clock_spec(&mut self, stream_clock_spec: StreamClockSpec) {
-        self.stream_clock_spec = stream_clock_spec;
+    /// Whether this graph is an open project's, whose root places each of its comps.
+    pub fn is_a_projects_root(&self) -> bool {
+        self.project_root
+    }
+
+    /// Record whether this graph is an open project's, whose root places each of its comps.
+    pub fn set_project_root(&mut self, project_root: bool) {
+        self.project_root = project_root;
+    }
+
+    /// The name an open project's root places each of its comps under.
+    pub fn comps_the_project_places(&self) -> &HashSet<String> {
+        &self.comps_the_project_places
+    }
+
+    /// Record the name an open project's root places each of its comps under.
+    pub fn set_comps_the_project_places(&mut self, comps: HashSet<String>) {
+        self.comps_the_project_places = comps;
+    }
+
+    /// Record each top-level comp an open project's root leaves out, since its document does
+    /// not read.
+    pub fn set_comps_that_do_not_read(
+        &mut self,
+        comps_that_do_not_read: Vec<streamlib_project_repository::CompThatDoesNotRead>,
+    ) {
+        self.comps_that_do_not_read = comps_that_do_not_read;
+    }
+
+    /// One diagnostic of the project for each top-level comp its root leaves out, since its
+    /// document does not read, placed at the comp.
+    pub fn the_diagnostic_of_each_comp_that_does_not_read(
+        &self,
+    ) -> Vec<streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticOnTheWire> {
+        self.comps_that_do_not_read
+            .iter()
+            .map(|left_out| {
+                streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticOnTheWire::of(
+                    streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire::LoadRefused,
+                    DiagnosticPlaceOnTheWire::Comp {
+                        comp: left_out.comp.clone(),
+                    },
+                    format!(
+                        "the comp `{}` is left out while the rest of the project runs: {}",
+                        left_out.comp, left_out.why
+                    ),
+                )
+            })
+            .collect()
+    }
+
+    /// The comp of the open project `node` runs in, and its own name there; `None` for a node
+    /// of no comp.
+    pub fn the_comp_a_node_runs_in(
+        &self,
+        node: &GraphNode,
+    ) -> Option<super::graph_fragment_flattening::RunningNodeOfAComp> {
+        if self.comps_the_project_places.is_empty() {
+            return None;
+        }
+        let comps: HashSet<&str> = self
+            .comps_the_project_places
+            .iter()
+            .map(String::as_str)
+            .collect();
+        super::graph_fragment_flattening::RunningNodeOfAComp::of_the_running_name(
+            node.name_as_given.as_deref().unwrap_or(&node.display_name),
+            &comps,
+        )
+    }
+
+    /// Where a problem of `node` applies: in an open project, the node by its own name in the
+    /// comp it runs in.
+    pub fn the_diagnostic_place_of(&self, node: &GraphNode) -> DiagnosticPlaceOnTheWire {
+        let (node_name, comp) = match self.the_comp_a_node_runs_in(node) {
+            Some(running) => (running.own_name, Some(running.comp)),
+            None => (node.display_name.clone(), None),
+        };
+        DiagnosticPlaceOnTheWire::Node {
+            node_id: node.node_uuid.to_string(),
+            node_name,
+            comp,
+        }
+    }
+
+    /// `node`'s own name: in an open project, its name in the comp it runs in.
+    pub fn the_own_name_of(&self, node: &GraphNode) -> String {
+        self.the_comp_a_node_runs_in(node)
+            .map_or_else(|| node.display_name.clone(), |running| running.own_name)
+    }
+
+    /// How a message names `node`: in an open project, as `<comp>/<its own name>`.
+    pub fn the_name_a_message_gives(&self, node: &GraphNode) -> String {
+        match self.the_comp_a_node_runs_in(node) {
+            Some(running) => format!("{}/{}", running.comp, running.own_name),
+            None => node.display_name.clone(),
+        }
+    }
+
+    /// Record the clock the comp this graph was loaded as runs on.
+    pub fn set_project_clock_spec(&mut self, project_clock_spec: ProjectClockSpec) {
+        self.project_clock_spec = project_clock_spec;
     }
 
     /// Get when the graph was compiled.
@@ -540,10 +654,10 @@ impl std::fmt::Display for Graph {
 
 impl Graph {
     /// Render this graph as the `graph` operation answers it, on the machine named
-    /// `machine`: the graph as it was given, so the stream's function node pool
+    /// `machine`: the graph as it was given, so the comp's function node pool
     /// renders under `function_node_pool` rather than as a node, and each link
     /// it carries renders once, as the link it was given. A viewer's display view and its
-    /// links, the viewer's rather than the stream's, render not at all.
+    /// links, the viewer's rather than the project's, render not at all.
     pub(crate) fn to_graph_response(&self, machine: String) -> GraphResponse {
         let node_names = NodeNamesByNodeRunId::of(self.digraph.node_weights());
         let fed_by_input = super::WhatTheLinksIntoAnInputFeed::of_each_input_of(self);
@@ -588,12 +702,12 @@ impl Graph {
         };
         let is_the_pool = |node: &&GraphNode| is_the_function_node_pool_type(&node.node_type);
         GraphResponse {
-            asset: self
-                .stream_asset
-                .map(|stream_asset| stream_asset.to_string()),
-            display_name: self.stream_display_name.clone(),
-            stream: self.loaded_stream_id.clone(),
-            clock: (!self.stream_clock_spec.is_real()).then_some(self.stream_clock_spec),
+            asset: self.comp_asset.map(|comp_asset| comp_asset.to_string()),
+            display_name: self.comp_display_name.clone(),
+            project_id: self.loaded_project_id.clone(),
+            clock: (!self.project_clock_spec.is_real()).then_some(self.project_clock_spec),
+            project_root: self.project_root,
+            comps_that_do_not_read: self.comps_that_do_not_read.clone(),
             nodes: self
                 .digraph
                 .node_weights()
@@ -618,7 +732,7 @@ impl Graph {
     /// carries one link through the function node pool rendered once as that
     /// link, where the link into the pool stands; each says what it converts
     /// and warns of as the judgment of its two typed ends does. A link of a viewer's display
-    /// view is the viewer's, not the stream's, and is left out.
+    /// view is the viewer's, not the project's, and is left out.
     fn links_rendered_as_given(&self, node_names: &NodeNamesByNodeRunId) -> Vec<LinkOutput> {
         let carried_links = the_links_carried_through_the_function_node_pool_of(self);
         let carried_link_wired_as = |link: &Link| {
@@ -627,7 +741,7 @@ impl Graph {
                     || carried.out_of_the_function_node_pool.id == link.id
             })
         };
-        let conversions = self.node_types_this_stream_resolves().pin_conversions();
+        let conversions = self.node_types_this_project_resolves().pin_conversions();
         let verdict_on = |from: &Link, to: &Link| {
             the_verdict_on_a_link_between_typed_ends(self, &from.source, &to.target, &conversions)
         };
@@ -657,12 +771,12 @@ impl Graph {
     }
 }
 
-/// The node `node_name` names once cast in `graph`, the graph of the stream
-/// `stream_id`, refused by name — listing the nodes it holds — when there is
+/// The node `node_name` names once cast in `graph`, the graph of the comp
+/// `project_id`, refused by name — listing the nodes it holds — when there is
 /// none.
 pub(crate) fn node_named_or_refused<'graph>(
     graph: &'graph Graph,
-    stream_id: &str,
+    project_id: &str,
     node_name: &str,
 ) -> crate::core::Result<&'graph crate::core::graph::GraphNode> {
     graph
@@ -671,8 +785,8 @@ pub(crate) fn node_named_or_refused<'graph>(
         .first()
         .ok_or_else(|| {
             crate::core::Error::NodeNotFound(format!(
-                "no node in the stream `{stream_id}` is named {node_name:?}. The stream \
-                 `{stream_id}` holds: {}",
+                "no node in the project `{project_id}` is named {node_name:?}. The project \
+                 `{project_id}` holds: {}",
                 node_names_listed_for_a_refusal(
                     graph
                         .traversal()

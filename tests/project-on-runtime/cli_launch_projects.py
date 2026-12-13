@@ -1,0 +1,72 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The projects, and the comp loads, both CLI launch test files use."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from conftest import (
+    TatolabdUnderTest,
+    TatolabRunOrDevOnTheRuntime,
+)
+from runtime_unit_under_test import PROJECT_ON_RUNTIME_SUITE_DIRECTORY
+from project_runs_on_tatolabd import (
+    TatolabRunOfAProject,
+    project_id_of_the_project_in,
+)
+
+
+# A load is the project's graph documents read + the describe of its Python types + the
+# engine's GPU context on the runtime's first start.
+NODE_READY_TIMEOUT_SECONDS = 90.0
+CLEAN_EXIT_TIMEOUT_SECONDS = 60.0
+
+
+FIRST_FRAME_REPORTER_MODULE = PROJECT_ON_RUNTIME_SUITE_DIRECTORY / "first_frame_reporter.py"
+
+COMP_WITH_HELPER_PLACED_NODES_TEMPLATE = '''\
+from first_frame_reporter import ReportsItsProcessOnFirstFrame
+from tatolab.sdk import CompBuilder, graph_generator
+from tatolab.testpattern import TestPatternSource
+
+
+@graph_generator
+def main(comp_builder: CompBuilder) -> None:
+    source = comp_builder.add(TestPatternSource, input_values={"width": 320, "height": 180})
+    for _ in range(%d):
+        reporter = comp_builder.add(ReportsItsProcessOnFirstFrame)
+        comp_builder.connect(source.output("video"), reporter.input("video_from_upstream"))
+'''
+
+LIVE_HELPER_MARKER_NAME = "LIVE"
+
+
+#: The one project every project here holds.
+COMP_NAME_OF_EVERY_PROJECT = "main"
+
+
+def project_id_of_the_project(app_directory: Path) -> str:
+    """The comp id the runtime keys and addresses the project's one comp by."""
+    return project_id_of_the_project_in(app_directory, COMP_NAME_OF_EVERY_PROJECT)
+
+
+def the_project_stopped_log_line(project_id: str) -> str:
+    """The engine's line once the project's teardown has finished."""
+    return f"[stop] The project `{project_id}` stopped"
+
+
+def project_files_with_helper_placed_nodes(helper_count: int) -> "dict[str, str]":
+    """A project whose `comp.py` wires `helper_count` copies of the reporter to one test pattern source."""
+    return {
+        "comps.py": COMP_WITH_HELPER_PLACED_NODES_TEMPLATE % helper_count,
+        FIRST_FRAME_REPORTER_MODULE.name: FIRST_FRAME_REPORTER_MODULE.read_text(encoding="utf-8"),
+    }
+
+
+def load_the_projects_comp(
+    tatolabd: TatolabdUnderTest, app_directory: Path, verb: str = "open"
+) -> TatolabRunOrDevOnTheRuntime:
+    """`tatolab <verb>` from `app_directory`, started on `tatolabd`."""
+    return tatolabd.run_project(TatolabRunOfAProject(working_directory=app_directory), verb=verb)

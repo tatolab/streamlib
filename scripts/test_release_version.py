@@ -49,7 +49,7 @@ class ApplyReleaseVersion(unittest.TestCase):
         (self.root / "package.json").write_text('{\n  "name": "client",\n  "version": "0.1.0"\n}\n', encoding="utf-8")
         (self.root / "pyproject.toml").write_text(
             '[project]\nname = "tatolab-x"\nversion = "0.1.0"\n'
-            'dependencies = ["tatolab-stream>=0.1.0", "numpy>=1.26"]  # x-release-version\n',
+            'dependencies = ["tatolab-sdk>=0.1.0", "numpy>=1.26"]  # x-release-version\n',
             encoding="utf-8",
         )
         self.original_root = release_version.REPOSITORY_ROOT
@@ -75,7 +75,7 @@ class ApplyReleaseVersion(unittest.TestCase):
         release_version.write_version_into({"path": "pyproject.toml", "marked_lines": "x-release-version"}, "0.2.3")
 
         self.assertIn(
-            'dependencies = ["tatolab-stream>=0.2.3", "numpy>=1.26"]',
+            'dependencies = ["tatolab-sdk>=0.2.3", "numpy>=1.26"]',
             (self.root / "pyproject.toml").read_text(encoding="utf-8"),
         )
 

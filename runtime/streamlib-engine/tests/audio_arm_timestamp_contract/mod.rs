@@ -34,7 +34,7 @@ const CAPTURE_DEADLINE: Duration = Duration::from_secs(10);
 const CADENCE_TOLERANCE_NS: i64 = 2_000_000;
 
 /// Long enough that a hand-off which is still being called would have been.
-const HOW_LONG_A_STOPPED_STREAM_IS_WATCHED: Duration = Duration::from_millis(250);
+const HOW_LONG_A_STOPPED_PROJECT_IS_WATCHED: Duration = Duration::from_millis(250);
 
 /// One block as it was handed over, plus when the hand-off actually ran.
 #[derive(Debug, Clone, Copy)]
@@ -200,7 +200,7 @@ pub(crate) fn assert_the_timestamp_contract_holds_on(
 ///
 /// The restart is also where a stream that left its device running would
 /// surface — `snd_pcm_prepare` against a running PCM is `EBUSY`.
-pub(crate) fn assert_a_stopped_stream_is_silent_and_a_restart_replaces_the_hand_off(
+pub(crate) fn assert_a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off(
     backend: &dyn AudioDeviceBackend,
     device_id: Option<String>,
 ) {
@@ -221,7 +221,7 @@ pub(crate) fn assert_a_stopped_stream_is_silent_and_a_restart_replaces_the_hand_
         // Blocks already queued before the stop are not a contract violation;
         // what follows the drain is.
     }
-    std::thread::sleep(HOW_LONG_A_STOPPED_STREAM_IS_WATCHED);
+    std::thread::sleep(HOW_LONG_A_STOPPED_PROJECT_IS_WATCHED);
     assert!(
         first_receiver.try_recv().is_err(),
         "a hand-off was called after stop_delivering returned, which is the one thing the \

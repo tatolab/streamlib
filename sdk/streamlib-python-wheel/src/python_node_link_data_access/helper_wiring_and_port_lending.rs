@@ -8,7 +8,7 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use streamlib::sdk::iceoryx2::{
     HelperProcessLossCountBoardWriter, Iceoryx2Node, InputMailboxesInner, OutputWriterInner,
-    StreamClockBoardPublishListener,
+    ProjectClockBoardPublishListener,
 };
 
 use super::{
@@ -26,7 +26,7 @@ impl PythonNodeLinkDataAccess {
             iceoryx2_node: OnceLock::new(),
             loss_count_board_writer: OnceLock::new(),
             function_node_states_resumed_from: OnceLock::new(),
-            stream_clock_board_publish_listener: OnceLock::new(),
+            project_clock_board_publish_listener: OnceLock::new(),
             declared_input_ports: parking_lot::Mutex::new(HashSet::new()),
             declared_output_ports: parking_lot::Mutex::new(HashSet::new()),
             input_ports_lent_to_native_code: parking_lot::Mutex::new(HashSet::new()),
@@ -105,7 +105,7 @@ impl PythonNodeLinkDataAccess {
     }
 
     /// The state the function node numbered `function_node_breadcrumb_number`
-    /// resumes from, when its stream carries one for it.
+    /// resumes from, when its project carries one for it.
     pub(crate) fn the_state_a_function_node_resumes_from(
         &self,
         function_node_breadcrumb_number: u32,
@@ -124,12 +124,12 @@ impl PythonNodeLinkDataAccess {
         self.loss_count_board_writer.get().cloned()
     }
 
-    /// The wake on each publish of this helper's stream clock, once it listens
+    /// The wake on each publish of this helper's project clock, once it listens
     /// for them.
-    pub(crate) fn stream_clock_board_publish_listener_of_this_helper(
+    pub(crate) fn project_clock_board_publish_listener_of_this_helper(
         &self,
-    ) -> Option<&StreamClockBoardPublishListener> {
-        self.stream_clock_board_publish_listener.get()
+    ) -> Option<&ProjectClockBoardPublishListener> {
+        self.project_clock_board_publish_listener.get()
     }
 
     /// Record whether the runtime drives `process()` from this node's inputs,

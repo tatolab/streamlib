@@ -21,8 +21,8 @@ from tatolab.runtime._class_node_pin_group_slots import (
 )
 
 if TYPE_CHECKING:
-    from tatolab.stream._class_node_declaration import ClassNodePinGroup
-    from tatolab.stream._node_context_protocols import NodeLinkDataAccess
+    from tatolab.sdk._class_node_declaration import ClassNodePinGroup
+    from tatolab.sdk._node_context_protocols import NodeLinkDataAccess
 
     from tatolab.runtime._class_node_fields import ClassNodeFields
     from tatolab.runtime._node_function_running import NodeFunctionRunning

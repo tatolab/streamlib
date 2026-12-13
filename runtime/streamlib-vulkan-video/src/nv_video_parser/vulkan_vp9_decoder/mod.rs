@@ -479,7 +479,7 @@ impl VulkanVp9Decoder {
 
     /// Release all reference buffers.
     ///
-    /// Corresponds to `VulkanVP9Decoder::EndOfStream()`.
+    /// Corresponds to `VulkanVP9Decoder::EndOfProject()`.
     pub fn end_of_stream(&mut self) {
         self.curr_pic = None;
         for i in 0..VP9_NUM_REF_FRAMES {

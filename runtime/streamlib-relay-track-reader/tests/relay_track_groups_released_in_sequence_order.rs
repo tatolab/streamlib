@@ -53,7 +53,7 @@ impl InMemoryTrackOfStampedGroups {
         group.finish().unwrap();
     }
 
-    /// Group `sequence` with its one object written and its stream left open.
+    /// Group `sequence` with its one object written and its project left open.
     fn open_the_group(&self, sequence: u64) -> moq_net::group::Producer {
         self.open_the_group_stamped(sequence, sequence * MILLISECONDS_BETWEEN_GROUPS)
     }
@@ -165,7 +165,7 @@ async fn a_burst_of_complete_groups_is_released_whole_and_in_sequence() {
 }
 
 #[tokio::test]
-async fn a_group_whose_stream_lands_after_its_successors_is_released_before_it() {
+async fn a_group_whose_project_lands_after_its_successors_is_released_before_it() {
     let (track, mut reader) = a_track_read_from_its_first_group(ONE_HUNDRED_MILLISECONDS).await;
     track.write_the_group(2);
     assert_the_reader_holds(&mut reader).await;

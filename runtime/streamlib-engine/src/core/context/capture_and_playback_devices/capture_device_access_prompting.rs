@@ -4,16 +4,16 @@
 /// Whether opening a privacy-gated capture device may put the platform's
 /// access prompt in front of the user when nobody has answered it yet.
 ///
-/// A prompt answers something the user did: a stream they loaded or started
-/// may ask, and a stream the runtime re-loaded by itself at its start may not,
+/// A prompt answers something the user did: a project they loaded or started
+/// may ask, and a project the runtime re-loaded by itself at its start may not,
 /// so the user is never asked out of nowhere. An access already granted or
 /// refused is honored either way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CaptureDeviceAccessPrompting {
-    /// Someone loaded or started the stream, so the platform may ask them.
+    /// Someone loaded or started the project, so the platform may ask them.
     #[default]
     MayAskTheUser,
-    /// Nobody acted on the stream, so an access never asked for is refused by
+    /// Nobody acted on the project, so an access never asked for is refused by
     /// name, naming what to do to be asked, instead of prompting.
     RefuseWhatWasNeverAskedFor,
 }

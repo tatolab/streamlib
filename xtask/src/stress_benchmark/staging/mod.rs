@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stress stream staged as a project the runtime opens: its graph document, the virtual set's
+//! A stress project staged as a project the runtime opens: its comp document, the virtual set's
 //! scene and props as the project's assets, and a pyproject taking the nodes it names from this
 //! checkout.
 
@@ -15,19 +15,19 @@ use streamlib_project_repository::{
 };
 use uuid::{Uuid, uuid};
 
-use super::STRESS_STREAMS_DIRECTORY;
+use super::STRESS_PROJECTS_DIRECTORY;
 
-/// The virtual set's scene folder, whose scene and sidecar the stress streams' graphs name.
+/// The virtual set's scene folder, whose scene and sidecar the stress projects' graphs name.
 const VIRTUAL_SET_SCENES: &str = "examples/virtual-set/scenes";
 
-/// The prop an instanced stress stream copies, and the asset UUID its graph names it by.
+/// The prop an instanced stress project copies, and the asset UUID its graph names it by.
 const INSTANCED_SHAPE: &str = "props/ceramic_vase_02/ceramic_vase_02.usda";
 const INSTANCED_SHAPE_ASSET: Uuid = uuid!("9b3e6c21-4f7a-4d58-8e2b-1c6d0a9f3e74");
 
-/// The namespace a staged project's UUID is formed in from its stream's name.
-const STRESS_STREAM_PROJECT_NAMESPACE: Uuid = uuid!("6d0a4b2e-1f3c-4e8a-9b7d-2c5e8f1a3d60");
+/// The namespace a staged project's UUID is formed in from its stress project's name.
+const STRESS_PROJECT_NAMESPACE: Uuid = uuid!("6d0a4b2e-1f3c-4e8a-9b7d-2c5e8f1a3d60");
 
-/// A distribution a stress stream's nodes come from.
+/// A distribution a stress project's nodes come from.
 struct NodeDistribution {
     /// The module path its node types start with, up to the `:` or a `.` of a submodule.
     module: &'static str,
@@ -55,32 +55,32 @@ const NODE_DISTRIBUTIONS: &[NodeDistribution] = &[
 ];
 
 /// What the staged project holds that the run waits on.
-pub struct StagedStressStream {
-    /// How many Scene Render nodes the stream draws with.
+pub struct StagedStressProject {
+    /// How many Scene Render nodes the project draws with.
     pub scene_render_count: usize,
 }
 
-/// Stage `stream`'s graph document as the project at `project`.
-pub fn stage_the_stress_stream_project(
+/// Stage `stress_project`'s comp document as the project at `project`.
+pub fn stage_the_stress_project(
     repository_root: &Path,
-    stream: &str,
+    stress_project: &str,
     project: &Path,
-) -> Result<StagedStressStream> {
+) -> Result<StagedStressProject> {
     let graph_path = repository_root
-        .join(STRESS_STREAMS_DIRECTORY)
-        .join(format!("{stream}.graph.json"));
+        .join(STRESS_PROJECTS_DIRECTORY)
+        .join(format!("{stress_project}.comp.json"));
     let graph_text = std::fs::read_to_string(&graph_path)
-        .with_context(|| format!("no stress stream at {}", graph_path.display()))?;
+        .with_context(|| format!("no stress project at {}", graph_path.display()))?;
     let graph: serde_json::Value = serde_json::from_str(&graph_text)?;
     let node_types: Vec<&str> = graph["nodes"]
         .as_array()
-        .context("the graph document lists no nodes")?
+        .context("the comp document lists no nodes")?
         .iter()
         .filter_map(|node| node["type"].as_str())
         .collect();
 
-    std::fs::create_dir_all(project.join("streams"))?;
-    std::fs::write(project.join("streams/main.graph.json"), &graph_text)?;
+    std::fs::create_dir_all(project.join("comps"))?;
+    std::fs::write(project.join("comps/main.comp.json"), &graph_text)?;
     copy_the_folder(
         &repository_root.join(VIRTUAL_SET_SCENES),
         &project.join("scenes"),
@@ -90,16 +90,17 @@ pub fn stage_the_stress_stream_project(
         INSTANCED_SHAPE_ASSET,
     )?;
     let project_file = TatolabProjectFile {
-        project: project_uuid_of(stream),
-        name: format!("Stress: {stream}"),
+        project: project_uuid_of(stress_project),
+        name: format!("Stress: {stress_project}"),
         description: Some(format!(
-            "The stress stream {stream}, staged by cargo xtask stress-benchmark."
+            "The stress project {stress_project}, staged by cargo xtask stress-benchmark."
         )),
         cover: None,
         created_with_runtime: None,
         dependencies: Vec::new(),
         node_type_groups: BTreeMap::new(),
         ocio: None,
+        clock: None,
     };
     std::fs::write(
         project.join(PROJECT_FILE_NAME),
@@ -108,9 +109,9 @@ pub fn stage_the_stress_stream_project(
     std::fs::write(project.join(".python-version"), "3.12\n")?;
     std::fs::write(
         project.join("pyproject.toml"),
-        pyproject_for(repository_root, stream, &node_types)?,
+        pyproject_for(repository_root, stress_project, &node_types)?,
     )?;
-    Ok(StagedStressStream {
+    Ok(StagedStressProject {
         scene_render_count: node_types
             .iter()
             .filter(|node_type| node_type.ends_with(":SceneRender"))
@@ -127,16 +128,20 @@ fn is_a_node_of(node_type: &str, module: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('.'))
 }
 
-/// The pyproject of a stress stream whose nodes have `node_types`: `tatolab-stream` and each
+/// The pyproject of a stress project whose nodes have `node_types`: `tatolab-sdk` and each
 /// distribution a node comes from, taken from this checkout.
-pub fn pyproject_for(repository_root: &Path, stream: &str, node_types: &[&str]) -> Result<String> {
+pub fn pyproject_for(
+    repository_root: &Path,
+    stress_project: &str,
+    node_types: &[&str],
+) -> Result<String> {
     let path_of = |folder: &str| repository_root.join(folder).display().to_string();
-    let mut dependencies = vec!["tatolab-stream".to_owned()];
+    let mut dependencies = vec!["tatolab-sdk".to_owned()];
     let mut sources = toml::Table::new();
     sources.insert(
-        "tatolab-stream".to_owned(),
+        "tatolab-sdk".to_owned(),
         toml::Value::Table(toml::toml! {
-            path = (path_of("sdk/tatolab-stream"))
+            path = (path_of("sdk/tatolab-sdk"))
             editable = true
         }),
     );
@@ -158,7 +163,7 @@ pub fn pyproject_for(repository_root: &Path, stream: &str, node_types: &[&str]) 
     let reinstalled = dependencies.clone();
     let pyproject = toml::toml! {
         [project]
-        name = (format!("stress-{stream}"))
+        name = (format!("stress-{stress_project}"))
         version = "0.1.0"
         requires-python = ">=3.12"
         dependencies = (dependencies)
@@ -170,9 +175,9 @@ pub fn pyproject_for(repository_root: &Path, stream: &str, node_types: &[&str]) 
     Ok(toml::to_string(&pyproject)?)
 }
 
-/// The UUID of `stream`'s staged project: the same on every run, and differing by stream.
-pub fn project_uuid_of(stream: &str) -> Uuid {
-    Uuid::new_v5(&STRESS_STREAM_PROJECT_NAMESPACE, stream.as_bytes())
+/// The UUID of `stress_project`'s staged project: the same on every run, and differing by stress project.
+pub fn project_uuid_of(stress_project: &str) -> Uuid {
+    Uuid::new_v5(&STRESS_PROJECT_NAMESPACE, stress_project.as_bytes())
 }
 
 fn copy_the_folder(from: &Path, to: &Path) -> Result<()> {

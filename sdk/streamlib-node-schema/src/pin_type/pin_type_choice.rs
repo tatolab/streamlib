@@ -13,10 +13,10 @@ pub enum PinTypesAChoiceTakes<'choice> {
     AnyPinType,
     /// Exactly one of these.
     OneOf(&'choice [PinType]),
-    /// A bundle its stream's node types declare, as
+    /// A bundle its project's node types declare, as
     /// [`PinType::is_a_bundle_chosen_as_the_one_offered`] matches it to one of these; none
     /// while they are empty.
-    OneOfTheBundlesItsStreamDeclares(&'choice [PinType]),
+    OneOfTheBundlesItsProjectDeclares(&'choice [PinType]),
 }
 
 impl PinTypesAChoiceTakes<'_> {
@@ -25,7 +25,7 @@ impl PinTypesAChoiceTakes<'_> {
         match self {
             Self::AnyPinType => true,
             Self::OneOf(pin_types) => pin_types.contains(chosen),
-            Self::OneOfTheBundlesItsStreamDeclares(bundles) => bundles
+            Self::OneOfTheBundlesItsProjectDeclares(bundles) => bundles
                 .iter()
                 .any(|offered| chosen.is_a_bundle_chosen_as_the_one_offered(offered)),
         }
@@ -37,16 +37,16 @@ impl PinType {
     pub fn a_choice_of_any() -> Self {
         Self::PinTypeChoice {
             among: Vec::new(),
-            among_the_bundles_its_stream_declares: false,
+            among_the_bundles_its_project_declares: false,
         }
     }
 
-    /// A setting choosing one of the bundles its stream's node types declare, listing none
+    /// A setting choosing one of the bundles its project's node types declare, listing none
     /// until the runtime lists them for a placed node.
-    pub fn a_choice_among_the_bundles_its_stream_declares() -> Self {
+    pub fn a_choice_among_the_bundles_its_project_declares() -> Self {
         Self::PinTypeChoice {
             among: Vec::new(),
-            among_the_bundles_its_stream_declares: true,
+            among_the_bundles_its_project_declares: true,
         }
     }
 
@@ -55,14 +55,14 @@ impl PinType {
     pub fn the_pin_types_a_choice_takes(&self) -> Option<PinTypesAChoiceTakes<'_>> {
         let Self::PinTypeChoice {
             among,
-            among_the_bundles_its_stream_declares,
+            among_the_bundles_its_project_declares,
         } = self
         else {
             return None;
         };
         Some(
-            match (among.as_slice(), among_the_bundles_its_stream_declares) {
-                (bundles, true) => PinTypesAChoiceTakes::OneOfTheBundlesItsStreamDeclares(bundles),
+            match (among.as_slice(), among_the_bundles_its_project_declares) {
+                (bundles, true) => PinTypesAChoiceTakes::OneOfTheBundlesItsProjectDeclares(bundles),
                 ([], false) => PinTypesAChoiceTakes::AnyPinType,
                 (pin_types, false) => PinTypesAChoiceTakes::OneOf(pin_types),
             },

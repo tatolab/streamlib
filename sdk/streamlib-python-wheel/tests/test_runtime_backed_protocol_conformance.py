@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The engine's native classes and functions conform to what `tatolab.stream` declares.
+"""The engine's native classes and functions conform to what `tatolab.sdk` declares.
 
 The real module is held whole, and a deliberately broken copy of a real
 Protocol shows the gate catches each way a native class can drift from it.
@@ -12,7 +12,7 @@ from typing import Any, Protocol
 
 import pytest
 
-import tatolab.stream
+import tatolab.sdk
 from runtime_backed_protocol_conformance import (
     ENGINE_STUB_PATH,
     ConformanceFinding,
@@ -21,11 +21,11 @@ from runtime_backed_protocol_conformance import (
     conformance_findings_for_runtime_backed_function,
     contract_members_of_protocol,
     holding_findings,
-    runtime_backed_protocols_tatolab_stream_declares,
-    stubtest_allowlist_of_names_held_by_tatolab_stream,
+    runtime_backed_protocols_tatolab_sdk_declares,
+    stubtest_allowlist_of_names_held_by_tatolab_sdk,
 )
 from tatolab.runtime import _engine
-from tatolab.stream._runtime_lend import runtime_backed_function_registry
+from tatolab.sdk._runtime_lend import runtime_backed_function_registry
 
 
 def _copy_of_protocol(
@@ -78,18 +78,18 @@ def _monotonic_timer_findings(
     )
 
 
-def test_the_engine_conforms_to_tatolab_stream_and_its_stub():
+def test_the_engine_conforms_to_tatolab_sdk_and_its_stub():
     findings = all_conformance_findings(
         _engine,
-        tatolab.stream,
+        tatolab.sdk,
         runtime_backed_function_registry,
         ENGINE_STUB_PATH.read_text(),
     )
     assert [str(finding) for finding in findings] == []
 
 
-def test_every_runtime_backed_name_the_ticket_lists_is_held_by_tatolab_stream():
-    held_by_tatolab_stream = set(runtime_backed_protocols_tatolab_stream_declares(tatolab.stream)) | set(
+def test_every_runtime_backed_name_the_ticket_lists_is_held_by_tatolab_sdk():
+    held_by_tatolab_sdk = set(runtime_backed_protocols_tatolab_sdk_declares(tatolab.sdk)) | set(
         _real_registry_native_names()
     )
     assert {
@@ -115,22 +115,22 @@ def test_every_runtime_backed_name_the_ticket_lists_is_held_by_tatolab_stream():
         "IOSurfaceMachPortExport",
         "monotonic_now_ns",
         "gpu_limited_access_of_the_typed_read_in_progress",
-    } <= held_by_tatolab_stream
+    } <= held_by_tatolab_sdk
 
 
 def test_the_engine_exports_no_message_payload_codec():
     """A message's payload is bytes the engine never encodes or decodes, so the
-    native module carries no codec for one and `tatolab.stream` declares none."""
+    native module carries no codec for one and `tatolab.sdk` declares none."""
     for removed_codec_name in (
         "encode_bag_to_msgpack_bytes",
         "decode_msgpack_bytes_to_python_object",
     ):
         assert not hasattr(_engine, removed_codec_name)
-        assert not hasattr(tatolab.stream, removed_codec_name)
+        assert not hasattr(tatolab.sdk, removed_codec_name)
 
 
 def test_an_unbroken_copy_of_a_real_protocol_conforms():
-    copy_of_monotonic_timer = _copy_of_protocol(tatolab.stream.MonotonicTimer)
+    copy_of_monotonic_timer = _copy_of_protocol(tatolab.sdk.MonotonicTimer)
     assert _monotonic_timer_findings(copy_of_monotonic_timer) == {}
 
 
@@ -140,7 +140,7 @@ def test_a_broken_protocol_reports_a_member_gained_one_lost_and_one_changed_by_n
     def restart(self) -> None: ...
 
     broken_monotonic_timer = _copy_of_protocol(
-        tatolab.stream.MonotonicTimer,
+        tatolab.sdk.MonotonicTimer,
         members_dropped=("close",),
         members_added={"wait": wait, "restart": restart},
     )
@@ -188,7 +188,7 @@ def test_a_signature_change_is_reported_for_a_default_its_value_kind_and_order(
     replacement_wait, expected_disagreement
 ):
     broken_monotonic_timer = _copy_of_protocol(
-        tatolab.stream.MonotonicTimer, members_added={"wait": replacement_wait}
+        tatolab.sdk.MonotonicTimer, members_added={"wait": replacement_wait}
     )
     assert _monotonic_timer_findings(broken_monotonic_timer) == {
         "MonotonicTimer.wait": expected_disagreement
@@ -212,13 +212,13 @@ def test_a_default_pyo3_cannot_spell_is_held_to_presence_only():
     )
     assert _monotonic_timer_findings(
         _copy_of_protocol(
-            tatolab.stream.MonotonicTimer, members_added={"wait": declared_wait_with_a_default}
+            tatolab.sdk.MonotonicTimer, members_added={"wait": declared_wait_with_a_default}
         ),
         native_timer_with_an_unspellable_default,
     ) == {}
     assert _monotonic_timer_findings(
         _copy_of_protocol(
-            tatolab.stream.MonotonicTimer,
+            tatolab.sdk.MonotonicTimer,
             members_added={"wait": declared_wait_without_a_default},
         ),
         native_timer_with_an_unspellable_default,
@@ -238,7 +238,7 @@ def test_a_dunder_the_native_class_gains_is_reported_whatever_its_name():
         },
     )
     findings = _monotonic_timer_findings(
-        tatolab.stream.MonotonicTimer, native_class_with_gained_dunders
+        tatolab.sdk.MonotonicTimer, native_class_with_gained_dunders
     )
     assert findings == {
         "MonotonicTimer.__eq__": "on the native class and missing from the Protocol",
@@ -260,7 +260,7 @@ def test_a_native_constructor_is_reported_unless_a_runtime_backed_function_holds
     )
     assert _finding_texts_by_held_name(
         conformance_findings_for_protocol(
-            tatolab.stream.GpuSurfaceHandle,
+            tatolab.sdk.GpuSurfaceHandle,
             native_surface_handle_with_a_constructor,
             native_constructor_is_held_by_a_runtime_backed_function=False,
         )
@@ -270,7 +270,7 @@ def test_a_native_constructor_is_reported_unless_a_runtime_backed_function_holds
     assert "__new__" in vars(getattr(_engine, "MonotonicTimer"))
     assert _finding_texts_by_held_name(
         conformance_findings_for_protocol(
-            tatolab.stream.MonotonicTimer,
+            tatolab.sdk.MonotonicTimer,
             getattr(_engine, "MonotonicTimer"),
             native_constructor_is_held_by_a_runtime_backed_function=False,
         )
@@ -288,7 +288,7 @@ def test_a_member_a_protocol_inherits_from_a_protocol_base_is_part_of_its_contra
             {
                 member_name: member
                 for member_name, member in contract_members_of_protocol(
-                    tatolab.stream.MonotonicTimer
+                    tatolab.sdk.MonotonicTimer
                 ).items()
                 if member_name != "wait"
             }
@@ -302,7 +302,7 @@ def test_a_property_declared_as_a_method_is_reported_as_a_kind_mismatch():
     def interval_ns(self) -> int: ...
 
     broken_monotonic_timer = _copy_of_protocol(
-        tatolab.stream.MonotonicTimer, members_added={"interval_ns": interval_ns}
+        tatolab.sdk.MonotonicTimer, members_added={"interval_ns": interval_ns}
     )
     assert _monotonic_timer_findings(broken_monotonic_timer) == {
         "MonotonicTimer.interval_ns": "a property on the native class, a method on the Protocol"
@@ -338,13 +338,13 @@ def test_a_name_declared_in_the_stub_and_as_a_protocol_is_reported():
     findings = _finding_texts_by_held_name(
         holding_findings(
             _engine,
-            runtime_backed_protocols_tatolab_stream_declares(tatolab.stream),
+            runtime_backed_protocols_tatolab_sdk_declares(tatolab.sdk),
             _real_registry_native_names(),
             stub_source,
         )
     )
     assert set(findings) == {"GpuSurfaceHandle"}
-    assert "declared in tatolab.stream and in _engine.pyi" in findings["GpuSurfaceHandle"]
+    assert "declared in tatolab.sdk and in _engine.pyi" in findings["GpuSurfaceHandle"]
 
 
 def test_a_name_the_engine_exports_and_nothing_declares_is_reported():
@@ -355,7 +355,7 @@ def test_a_name_the_engine_exports_and_nothing_declares_is_reported():
     findings = _finding_texts_by_held_name(
         holding_findings(
             _engine,
-            runtime_backed_protocols_tatolab_stream_declares(tatolab.stream),
+            runtime_backed_protocols_tatolab_sdk_declares(tatolab.sdk),
             _real_registry_native_names(),
             stub_source,
         )
@@ -371,9 +371,9 @@ def test_a_name_the_engine_exports_and_nothing_declares_is_reported():
     )
 
 
-def test_the_stubtest_allowlist_names_exactly_what_only_tatolab_stream_declares():
-    allowlist = stubtest_allowlist_of_names_held_by_tatolab_stream(
-        runtime_backed_protocols_tatolab_stream_declares(tatolab.stream),
+def test_the_stubtest_allowlist_names_exactly_what_only_tatolab_sdk_declares():
+    allowlist = stubtest_allowlist_of_names_held_by_tatolab_sdk(
+        runtime_backed_protocols_tatolab_sdk_declares(tatolab.sdk),
         _real_registry_native_names(),
         ENGINE_STUB_PATH.read_text(),
     )

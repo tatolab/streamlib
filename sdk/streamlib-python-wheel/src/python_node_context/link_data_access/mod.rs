@@ -24,7 +24,7 @@ pub(crate) use bundle_frame_reads_and_writes::{
     read_the_bundle_frame_at_an_input_port, write_the_bundle_frame_on_an_output_port,
 };
 
-#[pyclass(name = "LinkInputDataReader", module = "tatolab.stream", frozen)]
+#[pyclass(name = "LinkInputDataReader", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonLinkInputDataReader {
     pub(super) link_data_access: Py<PythonNodeLinkDataAccess>,
     pub(super) gpu_limited_access_context: Py<PythonGpuContextLimitedAccess>,
@@ -109,7 +109,7 @@ impl PythonLinkInputDataReader {
     }
 
     /// The stream facts the output port feeding `port_name` carries now, as
-    /// `tatolab.stream.stream_facts`'s types, or `None`.
+    /// `tatolab.sdk.stream_facts`'s types, or `None`.
     ///
     /// A port fed by more than one link names the one to read with
     /// `inbound_link`.
@@ -136,7 +136,7 @@ impl PythonLinkInputDataReader {
             return Ok(None);
         }
         python
-            .import("tatolab.stream.stream_facts")?
+            .import("tatolab.sdk.stream_facts")?
             .call_method1("stream_facts_from_wire", (stream_facts_wire,))
             .map(Some)
     }
@@ -222,7 +222,7 @@ fn message_kind_named(port_name: &str, kind: &str) -> PyResult<MessageKindOfTheR
     })
 }
 
-#[pyclass(name = "LinkOutputDataWriter", module = "tatolab.stream", frozen)]
+#[pyclass(name = "LinkOutputDataWriter", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonLinkOutputDataWriter {
     pub(super) link_data_access: Py<PythonNodeLinkDataAccess>,
     /// What names the descriptor of a pooled GPU frame a write carries.
@@ -446,7 +446,7 @@ impl PythonLinkOutputDataWriter {
     }
 
     /// Replace the stream facts `port_name` carries with `stream_facts`, one of
-    /// `tatolab.stream.stream_facts`'s types. The parent refuses
+    /// `tatolab.sdk.stream_facts`'s types. The parent refuses
     /// facts of another kind than the port's.
     fn set_stream_facts(
         &self,
@@ -457,7 +457,7 @@ impl PythonLinkOutputDataWriter {
         let stream_facts_wire = stream_facts.call_method0("to_wire").map_err(|_| {
             PyTypeError::new_err(format!(
                 "output port {port_name:?}: set_stream_facts takes ImageStreamFacts or \
-                 PacketsStreamFacts from tatolab.stream.stream_facts, got {}",
+                 PacketsStreamFacts from tatolab.sdk.stream_facts, got {}",
                 stream_facts
                     .get_type()
                     .name()

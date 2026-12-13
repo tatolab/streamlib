@@ -3,7 +3,7 @@ name = "streamlib-api-server"
 version.workspace = true
 edition = "2024"
 authors = ["Tatolab LLC <hello@tatolab.com>"]
-description = "The local API a host serves for a streamlib engine — graph inspection per loaded stream, node catalogs, channel taps, WebSocket event streaming, MCP, and the control operations over JSON-RPC and REST."
+description = "The local API a host serves for a streamlib engine — graph inspection per open project, node catalogs, channel taps, WebSocket event streaming, MCP, and the control operations over JSON-RPC and REST."
 keywords = ["api-server", "http", "websocket", "openapi", "streamlib"]
 categories = ["multimedia", "web-programming::http-server"]
 repository = "https://github.com/tato123/streamlib"
@@ -18,7 +18,7 @@ name = "streamlib_api_server"
 crate-type = ["rlib"]
 
 [features]
-# The tests that start a stream, whose start creates the engine's GPU context, gated the engine's
+# The tests that start a project, whose start creates the engine's GPU context, gated the engine's
 # way: `cargo test -p streamlib-api-server --features hardware-tests` on the rig.
 hardware-tests = ["streamlib/hardware-tests"]
 # Test builds only, never a release: the runtime directory the local API socket is bound in moves
@@ -75,13 +75,13 @@ rmcp = { version = "3.5.1", features = ["server", "macros", "transport-streamabl
 tokio-util = "0.7"
 
 [dev-dependencies]
-# The real-engine tests load their streams from a project on disk.
+# The real-engine tests load their comps from a project on disk.
 streamlib = { path = "../../sdk/streamlib-sdk", features = ["test-support"] }
 # The MCP wire tests drive the real router over its socket with rmcp's own client.
 rmcp = { version = "3.5.1", features = ["client", "transport-streamable-http-client-unix-socket"] }
 tempfile = "3"
 serial_test = "3.2"
-# The stream input tests decode the Records a node reads, as a reader of a port does.
+# The comp input tests decode the Records a node reads, as a reader of a port does.
 rmp-serde.workspace = true
 # The view output tests read a view node's output through a viewer, as a panel does.
 streamlib-ipc-types = { path = "../streamlib-ipc-types" }

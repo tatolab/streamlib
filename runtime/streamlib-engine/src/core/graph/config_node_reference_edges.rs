@@ -20,14 +20,14 @@ use crate::core::graph::{
 };
 use crate::core::json_schema::ConfigNodeReferenceEdgeOnTheWire;
 use crate::core::nodes::{
-    NodeTypesOneStreamResolves, the_settings_of_a_node_type_of_the_graph_itself,
+    NodeTypesOneProjectResolves, the_settings_of_a_node_type_of_the_graph_itself,
 };
 use crate::core::{Error, Result};
 
 /// The keys of `node_type` that hold a node reference: each input of a `NodeReference` it
 /// declares, a `SetVariable`'s among them; none when the type declares none.
 pub(crate) fn config_keys_of_a_node_type_holding_a_node_reference(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,
 ) -> Vec<ConfigKeyHoldingANodeReference> {
     if let Some(settings) = the_settings_of_a_node_type_of_the_graph_itself(node_type) {
@@ -150,7 +150,7 @@ pub(crate) fn refuse_a_reference_to_a_node_of_the_wrong_type(
 /// names where a node takes one referrer.
 pub(crate) fn refuse_input_values_naming_a_node_the_graph_does_not_hold(
     graph: &Graph,
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_run_id: &NodeRunId,
     input_values: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<()> {

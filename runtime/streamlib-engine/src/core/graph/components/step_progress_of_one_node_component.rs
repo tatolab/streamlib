@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use streamlib_ipc_types::HelperProcessStepProgressBoardEntry;
 
-/// What one node has done in its stream's steps: its entry on the step ledger
+/// What one node has done in its project's steps: its entry on the step ledger
 /// the step coordinator reads before it closes a step.
 #[derive(Debug, Default)]
 pub struct StepProgressOfOneNode {
@@ -21,7 +21,7 @@ pub struct StepProgressOfOneNode {
 /// One node's step-ledger entry as it stood when read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StepProgressReadingOfOneNode {
-    /// Whether the node paces itself on stream time, and so must finish every
+    /// Whether the node paces itself on project time, and so must finish every
     /// step before it closes.
     pub finishes_every_step: bool,
     /// Whether the node paces itself on real time, so no step waits for it
@@ -65,7 +65,7 @@ impl StepProgressReadingOfOneNode {
 }
 
 impl StepProgressOfOneNode {
-    /// Note that this node paces itself on stream time, so a step closes only
+    /// Note that this node paces itself on project time, so a step closes only
     /// once it finished it.
     pub fn note_it_finishes_every_step(&self) {
         self.finishes_every_step.store(true, Ordering::Release);
@@ -83,13 +83,13 @@ impl StepProgressOfOneNode {
     }
 
     /// Note that this node runs its own callbacks (execution = manual) and
-    /// stands inside the step barrier, so its stream's clock never steps.
+    /// stands inside the step barrier, so its project's clock never steps.
     pub fn note_it_paces_its_own_callbacks(&self) {
         self.paces_its_own_callbacks.store(true, Ordering::Release);
     }
 
     /// Whether this node runs its own callbacks inside the step barrier, so
-    /// its stream's clock never steps.
+    /// its project's clock never steps.
     pub fn paces_its_own_callbacks(&self) -> bool {
         self.paces_its_own_callbacks.load(Ordering::Acquire)
     }

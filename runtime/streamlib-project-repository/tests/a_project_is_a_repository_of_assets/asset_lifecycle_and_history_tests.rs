@@ -321,11 +321,11 @@ fn a_project_whose_files_are_already_written_is_committed_whole_as_its_first_com
         project_file.canonical_bytes().unwrap(),
     )
     .unwrap();
-    let stream_asset = Uuid::new_v4();
-    write_stream_document(
+    let comp_asset = Uuid::new_v4();
+    write_comp_document(
         &fixture.project_directory,
-        "streams/main.graph.json",
-        &json!({"asset": stream_asset.to_string(), "nodes": [], "links": []}),
+        "comps/main.comp.json",
+        &json!({"asset": comp_asset.to_string(), "nodes": [], "links": []}),
     );
 
     let repository = ProjectRepository::commit_a_written_project_as_its_first(
@@ -337,7 +337,7 @@ fn a_project_whose_files_are_already_written_is_committed_whole_as_its_first_com
     let files_at_head = repository.history().files_at_head().unwrap();
     assert_eq!(
         files_at_head.keys().collect::<Vec<_>>(),
-        vec!["streams/main.graph.json", PROJECT_FILE_NAME]
+        vec!["comps/main.comp.json", PROJECT_FILE_NAME]
     );
     assert_eq!(repository.project_file(), &project_file);
     assert_eq!(
@@ -386,9 +386,9 @@ fn the_history_records_the_whole_project_but_what_is_generated_hidden_or_an_asse
         project_file.canonical_bytes().unwrap(),
     )
     .unwrap();
-    write_stream_document(
+    write_comp_document(
         project,
-        "streams/main.graph.json",
+        "comps/main.comp.json",
         &json!({"asset": Uuid::new_v4().to_string(), "nodes": [], "links": []}),
     );
     let mut repository =
@@ -412,10 +412,10 @@ fn the_history_records_the_whole_project_but_what_is_generated_hidden_or_an_asse
         vec![
             ".gitignore",
             ".python-version",
+            "comps/main.comp.json",
             "media/dropped.wav.asset.json",
             "nodes/halftone.py",
             "pyproject.toml",
-            "streams/main.graph.json",
             PROJECT_FILE_NAME,
         ]
     );
@@ -521,12 +521,12 @@ fn an_asset_whose_file_ends_like_a_graph_document_never_enters_history() {
     let data_directory = fixture.project_directory.join("data");
     std::fs::rename(
         data_directory.join("table.json"),
-        data_directory.join("table.graph.json"),
+        data_directory.join("table.comp.json"),
     )
     .unwrap();
     std::fs::rename(
         data_directory.join("table.json.asset.json"),
-        data_directory.join("table.graph.json.asset.json"),
+        data_directory.join("table.comp.json.asset.json"),
     )
     .unwrap();
 
@@ -537,6 +537,6 @@ fn an_asset_whose_file_ends_like_a_graph_document_never_enters_history() {
         .unwrap()
         .into_applied_transaction();
     let files_at_head = repository.history().files_at_head().unwrap();
-    assert!(files_at_head.contains_key("data/table.graph.json.asset.json"));
-    assert!(!files_at_head.contains_key("data/table.graph.json"));
+    assert!(files_at_head.contains_key("data/table.comp.json.asset.json"));
+    assert!(!files_at_head.contains_key("data/table.comp.json"));
 }

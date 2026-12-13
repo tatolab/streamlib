@@ -9,7 +9,7 @@ rig retargeting — just a position, an orientation and a length per segment.
 Cylindrical limbs are symmetric about their own axis, which makes the roll
 ambiguity a 2D detector's depth cannot resolve simply invisible.
 
-Pure numpy, free of `tatolab.stream` and of GL: given joints it answers matrices, so
+Pure numpy, free of `tatolab.sdk` and of GL: given joints it answers matrices, so
 every pose the solver can strike is testable without a camera or a context.
 """
 

@@ -11,26 +11,26 @@ impl ProjectRepository {
         &self,
         asset: &ProjectAsset,
         staged_assets: &BTreeMap<Uuid, ProjectAsset>,
-        staged_documents: &BTreeMap<Uuid, StreamGraphDocument>,
+        staged_documents: &BTreeMap<Uuid, CompGraphDocument>,
     ) -> Result<(), ProjectRepositoryRefusal> {
         let asset_text = asset.asset.to_string();
         let mut referencing_documents = Vec::new();
-        for (stream, staged_document) in staged_documents {
-            if *stream == asset.asset {
+        for (comp, staged_document) in staged_documents {
+            if *comp == asset.asset {
                 continue;
             }
             let document: Value = serde_json::from_slice(&staged_document.canonical_bytes()?)?;
             if value_references_the_asset(&document, &asset_text) {
                 referencing_documents.push(
                     staged_assets
-                        .get(stream)
-                        .map_or_else(|| stream.to_string(), |held| held.path.to_string()),
+                        .get(comp)
+                        .map_or_else(|| comp.to_string(), |held| held.path.to_string()),
                 );
             }
         }
         let staged_paths: BTreeSet<String> = staged_documents
             .keys()
-            .filter_map(|stream| staged_assets.get(stream))
+            .filter_map(|comp| staged_assets.get(comp))
             .map(|held| held.path.to_string())
             .collect();
         for referencing in self.graph_documents_referencing(asset.asset, &asset.path)? {
@@ -114,7 +114,7 @@ impl ProjectRepository {
                 if from_file.exists() {
                     std::fs::rename(&from_file, &to_file)?;
                 }
-                if is_a_stream_document(from) {
+                if is_a_comp_document(from) {
                     return Ok(PerformedAssetEffect::Operation(operation.clone()));
                 }
                 if let Err(error) =
@@ -256,12 +256,12 @@ impl ProjectRepository {
         Ok(())
     }
 
-    /// Write `asset`'s sidecar; a stream asset has none, its UUID being inside its document.
+    /// Write `asset`'s sidecar; a comp asset has none, its UUID being inside its document.
     pub(super) fn write_sidecar(
         &self,
         asset: &ProjectAsset,
     ) -> Result<(), ProjectRepositoryRefusal> {
-        if asset.kind == ProjectAssetKind::Stream {
+        if asset.kind == ProjectAssetKind::Comp {
             return Ok(());
         }
         write_file_whole(&self.sidecar_on_disk(&asset.path), &asset.sidecar_bytes()?)
@@ -271,7 +271,7 @@ impl ProjectRepository {
         &self,
         asset: &ProjectAsset,
     ) -> Result<(), ProjectRepositoryRefusal> {
-        if asset.kind == ProjectAssetKind::Stream {
+        if asset.kind == ProjectAssetKind::Comp {
             return Ok(());
         }
         Ok(std::fs::remove_file(self.sidecar_on_disk(&asset.path))?)
@@ -289,7 +289,7 @@ impl ProjectRepository {
     ) -> Result<BTreeMap<String, Vec<u8>>, ProjectRepositoryRefusal> {
         let asset_paths_recorded_by_their_sidecar: BTreeSet<&str> = assets
             .values()
-            .filter(|asset| asset.kind != ProjectAssetKind::Stream)
+            .filter(|asset| asset.kind != ProjectAssetKind::Comp)
             .map(|asset| asset.path.as_str())
             .collect();
         let mut tracked_files = BTreeMap::new();
@@ -305,14 +305,14 @@ impl ProjectRepository {
             self.project_file.canonical_bytes()?,
         );
         for asset in assets.values() {
-            if asset.kind != ProjectAssetKind::Stream {
+            if asset.kind != ProjectAssetKind::Comp {
                 tracked_files.insert(asset.path.sidecar_path(), asset.sidecar_bytes()?);
             }
         }
         Ok(tracked_files)
     }
 
-    /// The project's `*.graph.json` files, leaving out any path an asset holds.
+    /// The project's `*.comp.json` files, leaving out any path an asset holds.
     pub(super) fn graph_documents_beside(
         &self,
         assets: &BTreeMap<Uuid, ProjectAsset>,

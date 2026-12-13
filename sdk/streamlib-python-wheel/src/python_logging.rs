@@ -96,7 +96,7 @@ pub(crate) fn monotonic_now_ns() -> u64 {
 }
 
 /// [`MediaClock::now`] in nanoseconds, shared by the clock binding,
-/// `MonotonicTimer`'s deadlines, and the stream clock a helper reads.
+/// `MonotonicTimer`'s deadlines, and the project clock a helper reads.
 pub(crate) fn monotonic_clock_now_ns() -> u64 {
     MediaClock::now().as_nanos() as u64
 }

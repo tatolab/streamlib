@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The compatibility record of graph documents: every golden document in
-//! `golden_graph_documents/` reads on this build, holds a UUID for its stream
+//! `golden_graph_documents/` reads on this build, holds a UUID for its comp
 //! asset and each node, is written in the canonical form this build writes of it
 //! once upgraded to the current shape, and loads once its module nodes and its nodes of a
 //! built-in type this runtime does not register are taken out by UUID. A golden is never
@@ -10,7 +10,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use sha2::{Digest, Sha256};
@@ -25,20 +25,28 @@ use golden_test_support::is_taken_out_before_a_load;
 /// Each golden graph document's SHA-256, pinned as it was added.
 const GOLDEN_GRAPH_DOCUMENT_SHA256_BY_FILE_NAME: &[(&str, &str)] = &[
     (
-        "0001-every-media-module-with-node-uuids-links-by-uuid-and-studio-fields.graph.json",
+        "0001-every-media-module-with-node-uuids-links-by-uuid-and-studio-fields.comp.json",
         "65d56576a429a4951b289a6b04685b0e7248f68660edca460bdb74991b032f9c",
     ),
     (
-        "0002-a-labelled-group-of-nodes.graph.json",
+        "0002-a-labelled-group-of-nodes.comp.json",
         "26d953f39e76c4d76e34194bb5e6779a6e6c5594f2662eae84423e29e3d19d40",
     ),
     (
-        "0003-every-value-of-a-node-in-its-input-values.graph.json",
+        "0003-every-value-of-a-node-in-its-input-values.comp.json",
         "ac6aee4e2959aaedbecc8ede1c09203f4c319d81f3ec8385fafc1a98196389c7",
     ),
     (
-        "0004-an-exposed-config-field-and-a-fragment-holding-input-values.graph.json",
+        "0004-an-exposed-config-field-and-a-fragment-holding-input-values.comp.json",
         "41ba25ac58f53aa28dade98a5ea048f6577a366159d0f9cf3e5b21215f42589f",
+    ),
+    (
+        "0005-every-media-module-under-the-sdk-type-names.comp.json",
+        "30b15187ec8c15cdd173e716f35dfd638a53a596b8284f9d911929ab1e9dcfc5",
+    ),
+    (
+        "0006-a-fragment-of-graph-inputs-and-outputs-under-the-sdk-type-names.comp.json",
+        "ac65dd214b28a24f2f40401697779aaabd2db3362b78e5d7070d7f6f735a1672",
     ),
 ];
 
@@ -51,7 +59,7 @@ fn golden_graph_document_paths() -> Vec<PathBuf> {
         .filter(|path| {
             path.file_name()
                 .and_then(|file_name| file_name.to_str())
-                .is_some_and(|file_name| file_name.ends_with(".graph.json"))
+                .is_some_and(|file_name| file_name.ends_with(".comp.json"))
         })
         .collect();
     paths.sort();
@@ -121,7 +129,7 @@ fn every_golden_graph_document_reads_canonically_and_loads_on_this_floor() {
             std::str::from_utf8(&document_bytes).expect("a golden document is UTF-8"),
         )
         .unwrap_or_else(|refusal| panic!("{path:?} no longer reads: {refusal}"));
-        assert!(graph.asset.is_some(), "{path:?} holds no stream asset");
+        assert!(graph.asset.is_some(), "{path:?} holds no comp asset");
         assert!(
             graph.nodes.iter().all(|node| node.id.is_some()),
             "{path:?} holds a node with no UUID"
@@ -129,7 +137,7 @@ fn every_golden_graph_document_reads_canonically_and_loads_on_this_floor() {
         let recorded_graph_document = golden_graph_document(&path);
         let mut upgraded_graph_document = recorded_graph_document.clone();
         let document_in_the_current_shape =
-            if streamlib_project_repository::upgrade_stream_document_in_place(
+            if streamlib_project_repository::upgrade_comp_document_in_place(
                 &mut upgraded_graph_document,
             ) {
                 streamlib_project_repository::canonical_project_json_bytes(&upgraded_graph_document)
@@ -155,17 +163,19 @@ fn every_golden_graph_document_reads_canonically_and_loads_on_this_floor() {
         }
         let project_directory =
             a_temporary_directory_at_owner_only_mode().expect("a project directory");
-        let loaded_stream = Runner::new()
+        let loaded_project = Runner::new()
             .expect("a runtime constructs")
-            .load_stream_from_graph_snapshot(
+            .load_comp_from_graph_snapshot(
                 &built_ins_only,
-                options_loading_a_stream_of_the_test_project_at(
+                options_loading_a_comp_of_the_test_project_at(
                     project_directory.path(),
                     "golden-document",
                 ),
             )
             .unwrap_or_else(|refusal| panic!("{path:?} no longer loads: {refusal}"));
-        let graph_render = loaded_stream.to_json().expect("the loaded stream renders");
+        let graph_render = loaded_project
+            .to_json()
+            .expect("the loaded project renders");
         assert_eq!(
             graph_render.get("groups"),
             recorded_graph_document.get("groups"),

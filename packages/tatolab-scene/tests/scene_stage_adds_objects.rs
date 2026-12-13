@@ -176,7 +176,7 @@ fn a_triangle_gltf() -> String {
         r#"{{"asset": {{"version": "2.0"}}, "scene": 0, "scenes": [{{"nodes": [0]}}],
   "nodes": [{{"name": "Shard", "mesh": 0}}],
   "meshes": [{{"primitives": [{{"attributes": {{"POSITION": 0}}}}]}}],
-  "buffers": [{{"byteLength": 36, "uri": "data:application/octet-stream;base64,{buffer}"}}],
+  "buffers": [{{"byteLength": 36, "uri": "data:application/octet-project;base64,{buffer}"}}],
   "bufferViews": [{{"buffer": 0, "byteOffset": 0, "byteLength": 36}}],
   "accessors": [{{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]}}]}}"#
     )

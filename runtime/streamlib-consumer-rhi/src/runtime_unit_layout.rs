@@ -175,7 +175,7 @@ pub fn camera_extension_directory_beside_the_lend(lend_directory: &Path) -> Opti
 }
 
 /// The directory beside the lend that holds the first-party packages the
-/// runtime unit carries, `tatolab-stream` and the core modules, one wheel
+/// runtime unit carries, `tatolab-sdk` and the core modules, one wheel
 /// each, installed into every project's `.venv`.
 pub const FIRST_PARTY_MODULES_DIRECTORY_NAME: &str = "imports";
 

@@ -10,7 +10,7 @@
 //! `rmcp`'s alone: concurrency, `notifications/cancelled`, the in-flight
 //! answers a closing stream still owes, and `subscriptions/listen`.
 //!
-//! A stream a run loads over a connection is recorded and outlives it.
+//! A project a run loads over a connection is recorded and outlives it.
 //!
 //! `tatolab mcp` and `tatolab dev` are the clients: each sends the upgrade.
 
@@ -181,7 +181,7 @@ pub(crate) mod tests {
     use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 
     use crate::control_plane_stub_support::{
-        LocalApiServedOnAFreshSocket, STUB_STREAM_ASSET, response_head_over_the_socket,
+        LocalApiServedOnAFreshSocket, STUB_COMP_ASSET, response_head_over_the_socket,
     };
     use crate::mcp::tests::{
         ControlPlaneMcpDispatchStubRuntime, HandshakeRevisionMcpClient,
@@ -206,10 +206,10 @@ pub(crate) mod tests {
     }
 
     /// The arguments of the slow `add_node` call: a live edit, which reaches the stub's slow
-    /// `add_node`; a committed one is refused at once, as the stub's stream directory holds no
+    /// `add_node`; a committed one is refused at once, as the stub's project directory holds no
     /// project, and so is never the request still in flight.
     fn slow_add_node_arguments() -> Value {
-        json!({ "stream": STUB_STREAM_ASSET, "type": "nodes.slow:SlowNode", "mode": "live" })
+        json!({ "comp": STUB_COMP_ASSET, "type": "nodes.slow:SlowNode", "mode": "live" })
     }
 
     pub(crate) async fn upgraded_mcp_stdio_stream(
@@ -317,7 +317,7 @@ pub(crate) mod tests {
             },
         )
         .await
-        .expect("the node answers `server/discover` over the upgraded stream")
+        .expect("the node answers `server/discover` over the upgraded project")
     }
 
     #[tokio::test]
@@ -513,14 +513,14 @@ pub(crate) mod tests {
         assert_eq!(
             lines.next_message().await["id"],
             3,
-            "the stream outlives the cancel, so the silence was the dropped answer"
+            "the project outlives the cancel, so the silence was the dropped answer"
         );
     }
 
     /// `tatolab mcp` half-closes on its stdin's end; what the node already
     /// accepted is still answered before the node closes its side.
     #[tokio::test]
-    async fn half_closing_the_stream_answers_the_requests_in_flight_then_closes() {
+    async fn half_closing_the_project_answers_the_requests_in_flight_then_closes() {
         let served = served_over_a_slow_add_node();
         let mut lines = McpStdioLines::upgraded_on(&served).await;
 
@@ -551,7 +551,7 @@ pub(crate) mod tests {
 
         let ended = tokio::time::timeout(Duration::from_secs(5), subscription.next())
             .await
-            .expect("the stream ends once the local API stops");
+            .expect("the project ends once the local API stops");
         assert!(matches!(ended, Ok(None)), "{ended:?}");
         assert!(
             matches!(subscription.end(), Some(SubscriptionEnd::Graceful(_))),
@@ -559,7 +559,7 @@ pub(crate) mod tests {
         );
         tokio::time::timeout(Duration::from_secs(5), client.waiting())
             .await
-            .expect("the node closes the upgraded stream once the local API stops")
+            .expect("the node closes the upgraded project once the local API stops")
             .unwrap();
     }
 }

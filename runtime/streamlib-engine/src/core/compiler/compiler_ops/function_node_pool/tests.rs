@@ -24,8 +24,8 @@ use crate::core::test_support::{MockInputOnlyNode, make_in1_an_input_handed_to_i
 pub(crate) fn a_graph_resolving_the_pool_and_three_function_node_types() -> Graph {
     let graph = a_graph_resolving_three_function_node_types();
     graph
-        .node_types_this_stream_resolves()
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .node_types_this_project_resolves()
+        .register_a_type_described_in_this_projects_node_interpreter(
             the_function_node_pool_descriptor(None).unwrap(),
             HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(Box::new(|node| {
                 Err(Error::Configuration(format!(
@@ -178,7 +178,7 @@ fn islands_read_in_the_app_process_are_carried_through_one_pool() {
     )
     .unwrap();
 
-    let pool = the_function_node_pool_of(&graph).expect("the stream has a pool");
+    let pool = the_function_node_pool_of(&graph).expect("the project has a pool");
     assert_eq!(
         nodes_to_add.iter().filter(|id| **id == pool).count(),
         1,
@@ -251,8 +251,8 @@ fn register_a_tint_shader_node_type(graph: &Graph) {
         }),
     ));
     graph
-        .node_types_this_stream_resolves()
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .node_types_this_project_resolves()
+        .register_a_type_described_in_this_projects_node_interpreter(
             descriptor,
             HowANodeOfADescribedTypeRuns::OnTheNativeShaderEvaluatorOfItsIsland {
                 shader_node_program: shader_program(
@@ -300,7 +300,7 @@ fn an_island_a_shader_node_reads_is_carried_through_the_pool_to_its_islands_host
     .unwrap();
     place_each_shader_node_island_on_its_host(&mut graph, &nodes_to_add).unwrap();
 
-    let pool = the_function_node_pool_of(&graph).expect("the stream has a pool");
+    let pool = the_function_node_pool_of(&graph).expect("the project has a pool");
     let how_the_link_out_of_the_pool_is_wired = |carried_link_id: &LinkUniqueId| {
         let carried_as = the_links_a_link_is_wired_as(&graph, carried_link_id);
         assert_eq!(carried_as.len(), 2);
@@ -356,7 +356,7 @@ fn a_running_carry_into_a_fused_shader_node_is_wired_anew_when_that_node_becomes
     )
     .unwrap();
     place_each_shader_node_island_on_its_host(&mut graph, &nodes_to_add).unwrap();
-    let pool = the_function_node_pool_of(&graph).expect("the stream has a pool");
+    let pool = the_function_node_pool_of(&graph).expect("the project has a pool");
     let out_of_the_pool = the_links_a_link_is_wired_as(&graph, &lfo_into_the_fused_tint)
         .into_iter()
         .find(|link_id| {
@@ -436,7 +436,7 @@ fn a_graph_resolving_a_manual_class_and_a_function_node_run_as_python() -> Graph
         a_function_node_type("test_ops:lfo", &[], &["result"]),
         tally,
     ]);
-    let node_types = graph.node_types_this_stream_resolves();
+    let node_types = graph.node_types_this_project_resolves();
     let builds_nothing = || -> HowANodeOfADescribedTypeRuns {
         HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(Box::new(|node| {
             Err(Error::Configuration(format!(
@@ -446,7 +446,7 @@ fn a_graph_resolving_a_manual_class_and_a_function_node_run_as_python() -> Graph
         }))
     };
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             the_function_node_pool_descriptor(None).unwrap(),
             builds_nothing(),
         )
@@ -465,7 +465,7 @@ fn a_graph_resolving_a_manual_class_and_a_function_node_run_as_python() -> Graph
         ));
     }
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(manual_class, builds_nothing())
+        .register_a_type_described_in_this_projects_node_interpreter(manual_class, builds_nothing())
         .unwrap();
     node_types.record_the_execution_a_described_class_declares(
         NodeClassImportPath::new(A_CLASS_WITH_A_NATIVE_HALF).unwrap(),
@@ -566,8 +566,8 @@ fn a_gate_type() -> NodeDescriptor {
 fn a_class_node_read_through_a_gate_by_the_app_process_is_read_at_the_pool_and_handed_on() {
     let graph = a_graph_resolving_these_function_node_types([a_gate_type()]);
     graph
-        .node_types_this_stream_resolves()
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .node_types_this_project_resolves()
+        .register_a_type_described_in_this_projects_node_interpreter(
             the_function_node_pool_descriptor(None).unwrap(),
             HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(Box::new(|node| {
                 Err(Error::Configuration(format!(
@@ -593,7 +593,7 @@ fn a_class_node_read_through_a_gate_by_the_app_process_is_read_at_the_pool_and_h
     )
     .unwrap();
 
-    let pool = the_function_node_pool_of(&graph).expect("the stream has a pool");
+    let pool = the_function_node_pool_of(&graph).expect("the project has a pool");
     let class_node_pin = graph
         .traversal()
         .v(&class_node)

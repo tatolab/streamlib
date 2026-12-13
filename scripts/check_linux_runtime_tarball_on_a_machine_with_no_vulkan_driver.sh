@@ -3,16 +3,16 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Runs the Linux runtime tarball on two machines with no Vulkan driver and
-# starts a stream on each:
+# starts a project on each:
 #
 #   scripts/check_linux_runtime_tarball_on_a_machine_with_no_vulkan_driver.sh <tarball>
 #
 # one with no Vulkan loader either, and an Ubuntu 22.04 whose system loader
 # (1.3.204) predates the `VK_ADD_DRIVER_FILES` that names the bundled driver.
 # Passes when on both `tatolabd` opened the Vulkan loader the lend carries and
-# the first stream start built its device on the lavapipe beside it. The
-# scaffolded stream imports `tatolab.testpattern`, a wheel the tarball itself
-# carries. What the stream does after the device is built is not checked here.
+# the first project start built its device on the lavapipe beside it. The
+# scaffolded project imports `tatolab.testpattern`, a wheel the tarball itself
+# carries. What the project does after the device is built is not checked here.
 # Needs docker.
 
 set -euo pipefail
@@ -77,20 +77,20 @@ tatolabd_executable="$runtime_unit_root/bin/tatolabd"
 tatolab_executable="$runtime_unit_root/bin/tatolab"
 
 # Copied with its LICENSE symlink resolved: the workspace is mounted read-only.
-cp -rL /workspace/sdk/tatolab-stream /tmp/tatolab-stream-source
+cp -rL /workspace/sdk/tatolab-sdk /tmp/tatolab-sdk-source
 python3 -m pip install --quiet uv
-python3 -m uv build --quiet --wheel --out-dir /tmp/tatolab-stream-wheel /tmp/tatolab-stream-source
+python3 -m uv build --quiet --wheel --out-dir /tmp/tatolab-sdk-wheel /tmp/tatolab-sdk-source
 
 # The runtime syncs the project's venv on the load, and the scaffold requires
-# the `tatolab-stream` this runtime was built beside, which no index carries
+# the `tatolab-sdk` this runtime was built beside, which no index carries
 # before the release publishes it. uv reads this from the environment the sync
 # inherits; the first-party modules are the wheels the tarball carries.
-export UV_FIND_LINKS=/tmp/tatolab-stream-wheel
+export UV_FIND_LINKS=/tmp/tatolab-sdk-wheel
 
 "$tatolabd_executable" >/tmp/tatolabd.log 2>&1 &
 tatolabd_pid=$!
 local_api_deadline=$((SECONDS + 60))
-until "$tatolab_executable" streams >/dev/null 2>&1; do
+until "$tatolab_executable" projects >/dev/null 2>&1; do
 	if ! kill -0 "$tatolabd_pid" 2>/dev/null; then
 		cat /tmp/tatolabd.log
 		echo "error: tatolabd exited before its local API answered" >&2
@@ -104,16 +104,16 @@ until "$tatolab_executable" streams >/dev/null 2>&1; do
 	sleep 1
 done
 
-# The venv is made first, from this checkout's `tatolab-stream`, so the load
+# The venv is made first, from this checkout's `tatolab-sdk`, so the load
 # `tatolab new` queues finds an interpreter that runs. uv brings the CPython
 # 3.12 `requires-python` floors it at: Ubuntu 22.04's own python3 is 3.10.
-mkdir -p /tmp/stream-on-the-software-device
-python3 -m uv venv --quiet --seed --python 3.12 /tmp/stream-on-the-software-device/.venv
-/tmp/stream-on-the-software-device/.venv/bin/pip install --quiet /tmp/tatolab-stream-source
-/tmp/stream-on-the-software-device/.venv/bin/pip install --quiet --no-deps \
+mkdir -p /tmp/project-on-the-software-device
+python3 -m uv venv --quiet --seed --python 3.12 /tmp/project-on-the-software-device/.venv
+/tmp/project-on-the-software-device/.venv/bin/pip install --quiet /tmp/tatolab-sdk-source
+/tmp/project-on-the-software-device/.venv/bin/pip install --quiet --no-deps \
 	"$runtime_unit_root"/lib/tatolab/imports/tatolab_testpattern-*.whl
 
-if ! "$tatolab_executable" new /tmp/stream-on-the-software-device >/tmp/tatolab-new.log 2>&1; then
+if ! "$tatolab_executable" new /tmp/project-on-the-software-device >/tmp/tatolab-new.log 2>&1; then
 	cat /tmp/tatolab-new.log /tmp/tatolabd.log
 	echo "error: tatolab new did not queue the create" >&2
 	exit 1
@@ -126,8 +126,8 @@ until grep -q 'Selected Vulkan device' /tmp/tatolabd.log; do
 	sleep 1
 done
 
-tatolabd_survived_the_stream_start=yes
-kill -0 "$tatolabd_pid" 2>/dev/null || tatolabd_survived_the_stream_start=no
+tatolabd_survived_the_project_start=yes
+kill -0 "$tatolabd_pid" 2>/dev/null || tatolabd_survived_the_project_start=no
 kill -INT "$tatolabd_pid" 2>/dev/null || true
 wait "$tatolabd_pid" 2>/dev/null || true
 
@@ -137,8 +137,8 @@ echo "--- tatolabd"
 cat /tmp/tatolabd.log
 echo "---"
 
-if [ "$tatolabd_survived_the_stream_start" != yes ]; then
-	echo "error: tatolabd exited during the stream start" >&2
+if [ "$tatolabd_survived_the_project_start" != yes ]; then
+	echo "error: tatolabd exited during the project start" >&2
 	exit 1
 fi
 if ! grep -q 'Vulkan loader library opened.*_vulkan_driver/libvulkan\.so\.1' /tmp/tatolabd.log; then
@@ -146,7 +146,7 @@ if ! grep -q 'Vulkan loader library opened.*_vulkan_driver/libvulkan\.so\.1' /tm
 	exit 1
 fi
 if ! grep -q 'Selected Vulkan device: llvmpipe' /tmp/tatolabd.log; then
-	echo "error: the first stream start built no device on the lavapipe the lend carries" >&2
+	echo "error: the first project start built no device on the lavapipe the lend carries" >&2
 	exit 1
 fi
 echo "tatolabd opened the lend's Vulkan loader and built its device on llvmpipe"

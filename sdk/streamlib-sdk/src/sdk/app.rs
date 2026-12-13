@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! [`App`] — thin authoring sugar over a [`Runner`](crate::sdk::runtime::Runner)
-//! and the one stream it loads.
+//! and the one project it loads.
 //!
-//! Every method is a direct delegation to an existing engine or stream op;
+//! Every method is a direct delegation to an existing engine or project op;
 //! `App` adds no runtime state of its own and owns no graph capability the
-//! runtime doesn't. [`App::runner`] and [`App::stream`] are the escape hatches
+//! runtime doesn't. [`App::runner`] and [`App::project`] are the escape hatches
 //! for anything the sugar doesn't cover.
 
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use crate::sdk::error::{Error, Result};
 use crate::sdk::graph::{InputLinkPortRef, LinkUniqueId, NodeRunId, OutputLinkPortRef};
 use crate::sdk::nodes::{Config, GeneratedNode, NodeSpec};
 use crate::sdk::runtime::{
-    LoadedStreamInThisRuntime, OptionsForLoadingOneStream, Runner, StreamLocation,
+    LoadedProjectInThisRuntime, OptionsForLoadingOneProject, ProjectLocation, Runner,
 };
 
 pub type AppPortEndpoint<'a> = (&'a AddedNode, &'a str);
@@ -39,25 +39,25 @@ impl AddedNode {
     }
 }
 
-/// The stream id of the one stream an [`App`] loads; its display name too.
-pub const THE_STREAM_ID_AN_APP_LOADS: &str = "main";
+/// The project id of the one project an [`App`] loads; its display name too.
+pub const THE_PROJECT_ID_AN_APP_LOADS: &str = "main";
 
 pub struct App {
     runner: Arc<Runner>,
-    stream: Arc<LoadedStreamInThisRuntime>,
+    project: Arc<LoadedProjectInThisRuntime>,
 }
 
 impl App {
-    /// Build an `App` over a fresh [`Runner`] holding one empty stream, the stream of
-    /// `stream_location`, under the id [`THE_STREAM_ID_AN_APP_LOADS`].
-    pub fn new_at_stream_location(stream_location: StreamLocation) -> Result<Self> {
+    /// Build an `App` over a fresh [`Runner`] holding one empty project, the project of
+    /// `project_location`, under the id [`THE_PROJECT_ID_AN_APP_LOADS`].
+    pub fn new_at_project_location(project_location: ProjectLocation) -> Result<Self> {
         let runner = Runner::new()?;
-        let stream =
-            runner.load_an_empty_stream(OptionsForLoadingOneStream::at_stream_location(
-                THE_STREAM_ID_AN_APP_LOADS,
-                stream_location,
+        let project =
+            runner.load_an_empty_project(OptionsForLoadingOneProject::at_project_location(
+                THE_PROJECT_ID_AN_APP_LOADS,
+                project_location,
             ))?;
-        Ok(Self { runner, stream })
+        Ok(Self { runner, project })
     }
 
     pub fn add(
@@ -80,7 +80,7 @@ impl App {
         P::Config: Config,
     {
         let config = to_config_value(config)?;
-        let node_class_import_path = self.stream.add_local::<P>(config.clone())?;
+        let node_class_import_path = self.project.add_local::<P>(config.clone())?;
         self.add_spec(NodeSpec::new(node_class_import_path, config), display_name)
     }
 
@@ -89,18 +89,18 @@ impl App {
         from: AppPortEndpoint<'_>,
         to: AppPortEndpoint<'_>,
     ) -> Result<LinkUniqueId> {
-        self.stream.connect(
+        self.project.connect(
             OutputLinkPortRef::new(from.0.node_run_id(), from.1),
             InputLinkPortRef::new(to.0.node_run_id(), to.1),
         )
     }
 
-    /// Own the machine's shutdown signals, start the stream, block until it
+    /// Own the machine's shutdown signals, start the project, block until it
     /// ends, then shut the engine down.
     pub fn run(&self) -> Result<()> {
         let run_outcome = self.runner.run_owning_the_machine_shutdown_signals(|| {
-            self.stream.start()?;
-            self.runner.wait_until_the_stream_ends(&self.stream)
+            self.project.start()?;
+            self.runner.wait_until_the_project_ends(&self.project)
         });
         let shut_down_outcome = self.runner.shut_down();
         run_outcome.and(shut_down_outcome)
@@ -112,10 +112,10 @@ impl App {
         &self.runner
     }
 
-    /// The stream this `App` loaded — the escape hatch for any graph
+    /// The comp this `App` loaded — the escape hatch for any graph
     /// operation the sugar doesn't wrap.
-    pub fn stream(&self) -> &Arc<LoadedStreamInThisRuntime> {
-        &self.stream
+    pub fn project(&self) -> &Arc<LoadedProjectInThisRuntime> {
+        &self.project
     }
 
     /// Add `spec` under an optional requested display name.
@@ -125,7 +125,7 @@ impl App {
         requested_display_name: Option<&str>,
     ) -> Result<AddedNode> {
         spec.display_name = requested_display_name.map(str::to_string);
-        let added = self.stream.add_node_reporting_its_name(spec)?;
+        let added = self.project.add_node_reporting_its_name(spec)?;
         Ok(AddedNode {
             node_run_id: added.node_run_id,
             display_name: added.name,

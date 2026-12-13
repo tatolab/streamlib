@@ -12,7 +12,7 @@ import mmap
 import os
 import time
 
-from tatolab.stream import ColorInfo, log
+from tatolab.sdk import ColorInfo, log
 
 from .v4l2_color_fields import v4l2_color_fields_of
 from .v4l2_output_device_abi import (

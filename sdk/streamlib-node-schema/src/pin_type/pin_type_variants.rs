@@ -124,13 +124,13 @@ pub enum PinType {
     /// wire.
     PinTypeChoice {
         /// The types it may choose; empty chooses any, unless it chooses among the bundles its
-        /// stream declares.
+        /// project declares.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         among: Vec<PinType>,
-        /// Whether it chooses one of the bundles its stream's node types declare: on a placed
-        /// node, `among` lists each of them, and is empty while the stream declares none.
+        /// Whether it chooses one of the bundles its project's node types declare: on a placed
+        /// node, `among` lists each of them, and is empty while the project declares none.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        among_the_bundles_its_stream_declares: bool,
+        among_the_bundles_its_project_declares: bool,
     },
 }
 
@@ -292,8 +292,8 @@ pub enum ProjectAssetMedia {
     Lut,
     /// A 3D scene.
     Scene,
-    /// A stream's graph document, matched against the asset's kind.
-    Stream,
+    /// A comp's graph document, matched against the asset's kind.
+    Comp,
 }
 
 impl ProjectAssetMedia {
@@ -305,7 +305,7 @@ impl ProjectAssetMedia {
             Self::Audio => "audio",
             Self::Lut => "lut",
             Self::Scene => "scene",
-            Self::Stream => "stream",
+            Self::Comp => "comp",
         }
     }
 }

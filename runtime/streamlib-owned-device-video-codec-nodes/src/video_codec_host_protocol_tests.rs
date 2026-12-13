@@ -309,7 +309,7 @@ fn a_decode_session_and_its_access_units_cross_as_they_were_sent() {
         }),
         VideoCodecHostRequest::DecodeAccessUnit(VideoAccessUnitToDecode {
             annex_b_access_unit: vec![0, 0, 0, 1, 0x67, 0x42],
-            group_start: Some(VideoDecodeGroupStart::EnteringTheStream),
+            group_start: Some(VideoDecodeGroupStart::EnteringTheProject),
         }),
         VideoCodecHostRequest::DecodeAccessUnit(VideoAccessUnitToDecode {
             annex_b_access_unit: vec![0, 0, 0, 1, 0x41],

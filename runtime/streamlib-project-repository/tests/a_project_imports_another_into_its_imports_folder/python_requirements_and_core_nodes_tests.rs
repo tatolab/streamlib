@@ -18,7 +18,7 @@ fn an_import_is_a_uv_path_source_of_the_project_through_undo_and_redo() {
     let cell_pyproject = imports.cell.directory().join("pyproject.toml");
     std::fs::write(
         &cell_pyproject,
-        "[project]\nname = \"cell\"\nversion = \"0.1.0\"\ndependencies = [\"tatolab-stream>=0.68\"]\n",
+        "[project]\nname = \"cell\"\nversion = \"0.1.0\"\ndependencies = [\"tatolab-sdk>=0.68\"]\n",
     )
     .unwrap();
     let the_cell_pyproject = || -> toml::Value {
@@ -29,7 +29,7 @@ fn an_import_is_a_uv_path_source_of_the_project_through_undo_and_redo() {
     let imported = the_cell_pyproject();
     assert_eq!(
         imported["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-stream>=0.68", "robot-arm"]).unwrap()
+        toml::Value::try_from(["tatolab-sdk>=0.68", "robot-arm"]).unwrap()
     );
     assert_eq!(
         imported["tool"]["uv"]["sources"]["robot-arm"]["path"].as_str(),
@@ -44,7 +44,7 @@ fn an_import_is_a_uv_path_source_of_the_project_through_undo_and_redo() {
     let undone = the_cell_pyproject();
     assert_eq!(
         undone["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-stream>=0.68"]).unwrap()
+        toml::Value::try_from(["tatolab-sdk>=0.68"]).unwrap()
     );
     assert!(undone.get("tool").is_none(), "{undone}");
 
@@ -208,7 +208,7 @@ fn a_copy_of_core_nodes_inside_the_source_is_never_copied_from_a_folder_or_a_zip
             .into_applied_transaction();
 
         let import_folder = imports.cell.directory().join("imports/robot-arm");
-        assert!(import_folder.join("streams/main.graph.json").is_file());
+        assert!(import_folder.join("comps/main.comp.json").is_file());
         assert!(
             !import_folder.join("imports").exists(),
             "from_a_zip: {from_a_zip}"

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream's variables and interface: rendered as drawn, loaded back, and
+//! A project's variables and interface: rendered as drawn, loaded back, and
 //! refused when a pin type does not connect.
 
 use super::*;
@@ -50,14 +50,14 @@ fn an_image_variable_read_by_two_readers(
     second_reader: &NodeClassImportPath,
 ) -> serde_json::Value {
     serde_json::json!({
-        "stream": "image-variable",
+        "project_id": "image-variable",
         "nodes": [
             {"name": "camera", "type": camera.as_str()},
-            {"name": "set-camera", "type": "tatolab.stream:SetVariable",
+            {"name": "set-camera", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "camera"}},
-            {"name": "get-camera", "type": "tatolab.stream:GetVariable",
+            {"name": "get-camera", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "camera"}},
-            {"name": "get-camera-2", "type": "tatolab.stream:GetVariable",
+            {"name": "get-camera-2", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "camera"}},
             {"name": "front", "type": camera.as_str().replace("VariableCamera", "VariableDisplay")},
             {"name": "back", "type": second_reader.as_str()}
@@ -181,12 +181,12 @@ fn a_variable_holding_a_gateway_reference_renders_a_reference_edge_and_loads_bac
         ),
     );
     let graph = serde_json::json!({
-        "stream": "gateway-variable",
+        "project_id": "gateway-variable",
         "nodes": [
             {"name": "cloudflare", "type": gateway.as_str()},
-            {"name": "set-connection", "type": "tatolab.stream:SetVariable",
+            {"name": "set-connection", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "connection", "node_reference": {"node": "cloudflare"}}},
-            {"name": "get-connection", "type": "tatolab.stream:GetVariable",
+            {"name": "get-connection", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "connection"}},
             {"name": "camera-track", "type": track_import_path.as_str(),
              "input_values": {"gateway": {"node": "get-connection"}}}
@@ -227,7 +227,7 @@ fn a_variable_read_by_a_node_named_as_typed_renders_its_link_once() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = load(&runner, project_directory.path(), graph).expect("the stream loads");
+    let project = load(&runner, project_directory.path(), graph).expect("the project loads");
     let links_into = |rendered: &serde_json::Value, node: &str| -> Vec<serde_json::Value> {
         rendered["links"]
             .as_array()
@@ -237,7 +237,7 @@ fn a_variable_read_by_a_node_named_as_typed_renders_its_link_once() {
             .cloned()
             .collect()
     };
-    let rendered = the_graph_document_of(&stream);
+    let rendered = the_graph_document_of(&project);
     let into_the_back_display = links_into(&rendered, "back-display");
     assert_eq!(into_the_back_display.len(), 1, "{into_the_back_display:?}");
     assert_eq!(into_the_back_display[0]["source"]["node"], "get-camera-2");
@@ -246,17 +246,17 @@ fn a_variable_read_by_a_node_named_as_typed_renders_its_link_once() {
 
 #[test]
 #[serial]
-fn a_streams_interface_renders_as_drawn_loads_back_and_a_type_that_does_not_connect_is_refused() {
+fn a_projects_interface_renders_as_drawn_loads_back_and_a_type_that_does_not_connect_is_refused() {
     let camera = register_a_typed_type("InterfaceCamera", &[], &[("video", texture())]);
     let display = register_a_typed_type("InterfaceDisplay", &[("video_in", texture())], &[]);
     let graph_offering = |output_pin_type: serde_json::Value| {
         serde_json::json!({
-            "stream": "interface",
+            "project_id": "interface",
             "nodes": [
                 {"name": "camera", "type": camera.as_str()},
-                {"name": "camera-out", "type": "tatolab.stream:GraphOutput",
+                {"name": "camera-out", "type": "tatolab.sdk:GraphOutput",
                  "input_values": {"port": "Camera", "pin_type": output_pin_type}},
-                {"name": "overlay-in", "type": "tatolab.stream:GraphInput",
+                {"name": "overlay-in", "type": "tatolab.sdk:GraphInput",
                  "input_values": {"port": "overlay", "pin_type": {"type": "texture"}}},
                 {"name": "display", "type": display.as_str()}
             ],
@@ -274,7 +274,7 @@ fn a_streams_interface_renders_as_drawn_loads_back_and_a_type_that_does_not_conn
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let first_runner = Runner::new().unwrap();
     let first = load(&first_runner, project_directory.path(), graph.clone())
-        .expect("a stream declaring an Output and an Input loads");
+        .expect("a project declaring an Output and an Input loads");
     let rendered = the_graph_document_of(&first);
     let camera_out = rendered["nodes"]
         .as_array()

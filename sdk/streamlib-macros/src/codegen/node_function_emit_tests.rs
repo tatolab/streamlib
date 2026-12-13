@@ -129,7 +129,7 @@ fn each_value_input_is_declared_on_the_descriptor_with_its_default() {
 }
 
 /// A value input chosen from its options is declared a Menu of them, and one choosing a bundle
-/// its stream declares is declared that choice, each checked against the type it holds.
+/// its project declares is declared that choice, each checked against the type it holds.
 ///
 /// Mental-revert: declaring each by its type alone serves `format` as a plain String and
 /// `bundle_type` as a choice of any pin type.
@@ -140,7 +140,7 @@ fn a_value_input_chosen_from_a_list_is_declared_with_the_list() {
             execution = reactive,
             input("format", value = String, default = "a", options = ["a", "b"]),
             input("bundle_type", value = Option<PinType>, default = None,
-                  among_the_bundles_its_stream_declares = true),
+                  among_the_bundles_its_project_declares = true),
         },
         quote! {
             fn a_node(
@@ -159,7 +159,7 @@ fn a_value_input_chosen_from_a_list_is_declared_with_the_list() {
     );
     assert!(
         rendered.contains(
-            "the_input_taking_no_wire(\"bundle_type\",\"\",__streamlib_sdk::descriptors::the_choice_among_the_bundles_its_stream_declares::<Option<PinType>,>(),"
+            "the_input_taking_no_wire(\"bundle_type\",\"\",__streamlib_sdk::descriptors::the_choice_among_the_bundles_its_project_declares::<Option<PinType>,>(),"
         ),
         "{rendered}"
     );
@@ -575,10 +575,10 @@ fn the_descriptor_captures_its_identity_with_module_path_once() {
     );
 }
 
-/// A built-in's type is its class in `tatolab.stream`, written whole at expansion, so moving its
+/// A built-in's type is its class in `tatolab.sdk`, written whole at expansion, so moving its
 /// Rust module never changes it.
 #[test]
-fn a_built_in_nodes_identity_is_its_class_in_the_stream_package() {
+fn a_built_in_nodes_identity_is_its_class_in_the_project_package() {
     let rendered = a_node_of_its_gain_with(quote! { execution = reactive, built_in_node, });
     assert!(
         rendered.contains("NodeClassImportPath::of_built_in_node(\"ANode\""),

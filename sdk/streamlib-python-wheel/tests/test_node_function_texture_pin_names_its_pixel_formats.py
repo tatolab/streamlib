@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Annotated, Any, cast
 
 from tatolab.runtime._class_node_bound_pins import bind_the_pins_of_a_class_node
-from tatolab.stream import (
+from tatolab.sdk import (
     Audio,
     InputPin,
     StreamDelivery,

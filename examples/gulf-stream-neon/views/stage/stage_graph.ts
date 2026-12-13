@@ -3,7 +3,7 @@
 
 // Written by soundtrack/write_graph.py stage: the stage graph's node ids by name, its asset,
 // the renderer's lens and the camera's home, so the view needs no graph read to steer it.
-export const STREAM_ASSET = "9e1f3a5c-7b9d-4e2f-8a4c-6e8f0a2c4e61";
+export const COMP_ASSET = "9e1f3a5c-7b9d-4e2f-8a4c-6e8f0a2c4e61";
 export const STAGE_FOV_DEGREES = 50;
 export const STAGE_HOME = {"target_x": -1.02853, "target_y": 0.1, "distance": 0.32, "yaw_degrees": -22.0, "pitch_degrees": 16.0};
 export const NODE_IDS: Readonly<Record<string, string>> = {

@@ -11,7 +11,7 @@ use crate::core::descriptors::{
     AudioWindowContractDeclaredValues,
 };
 use crate::core::error::{Error, Result};
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 use crate::iceoryx2::{ChannelsBlockSampleType, DeliveryProfile};
 
 /// A window contract with every value settled — what the stage reads.
@@ -263,7 +263,7 @@ pub(crate) fn refuse_an_unsettled_match_device_sentinel(
 }
 
 pub(crate) fn audio_windowing_declared_by_input_port(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,
     port_name: &str,
 ) -> Result<Option<AudioWindowDeclarationOfAnInputPort>> {

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The params of the operations that describe the runtime, its streams, logs and changes.
+//! The params of the operations that describe the runtime, its open projects, logs and changes.
 
 use std::path::PathBuf;
 
@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use super::PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION;
 
-/// What `graph`'s `stream` argument says.
-pub const GRAPH_STREAM_ARGUMENT_DESCRIPTION: &str = "The loaded stream whose graph to export, by the stream id `list_streams` reports. Omit it for every loaded stream's graph under the machine's name.";
+/// What `graph`'s `comp` argument says.
+pub const GRAPH_COMP_ARGUMENT_DESCRIPTION: &str = "The comp whose own level to export, by the asset UUID `list_comps` answers, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name.";
 
 /// `describe_runtime`'s params: none.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -29,18 +29,18 @@ pub struct ListAudioCaptureDevicesRequest {}
 #[serde(deny_unknown_fields)]
 pub struct ListVideoCaptureDevicesRequest {}
 
-/// `list_streams`'s params: none.
+/// `list_open_projects`'s params: none.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ListStreamsRequest {}
+pub struct ListOpenProjectsRequest {}
 
 /// `graph`'s params.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GraphRequest {
-    /// The stream whose graph to export; every loaded stream's when absent.
-    #[schemars(description = GRAPH_STREAM_ARGUMENT_DESCRIPTION)]
-    pub stream: Option<String>,
+    /// The comp or open project whose graph to export; every open project's when absent.
+    #[schemars(description = GRAPH_COMP_ARGUMENT_DESCRIPTION)]
+    pub comp: Option<String>,
 }
 
 /// `discover`'s params.
@@ -63,22 +63,22 @@ pub struct SubscribeProjectChangesRequest {
     pub projects: Vec<Uuid>,
 }
 
-/// `subscribe_stream_graph_changes`' params.
+/// `subscribe_graph_changes`' params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SubscribeStreamGraphChangesRequest {
-    /// The loaded streams, by stream id, whose graph changes the connection is sent; refused when
+pub struct SubscribeGraphChangesRequest {
+    /// The open projects, by project id, whose graph changes the connection is sent; refused when
     /// empty or when one is not loaded.
-    pub streams: Vec<String>,
+    pub projects: Vec<String>,
 }
 
 /// `subscribe_input_value_changes`' params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SubscribeInputValueChangesRequest {
-    /// The loaded streams, by stream id, whose input value changes the connection is sent;
+    /// The open projects, by project id, whose input value changes the connection is sent;
     /// refused when empty or when one is not loaded.
-    pub streams: Vec<String>,
+    pub projects: Vec<String>,
 }
 
 /// `subscribe_project_log_records`' params.
@@ -90,10 +90,10 @@ pub struct SubscribeProjectLogRecordsRequest {
     pub project_directories: Vec<PathBuf>,
 }
 
-/// `subscribe_stream_action_changes`' params, which name nothing.
+/// `subscribe_project_action_changes`' params, which name nothing.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SubscribeStreamActionChangesRequest {}
+pub struct SubscribeProjectActionChangesRequest {}
 
 /// `logs`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -102,13 +102,13 @@ pub struct LogsRequest {
     /// The project, by absolute path.
     #[schemars(description = PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
-    /// Only the records of this stream, by its stream id.
+    /// Only the records of one run of the project, by the project id it ran under.
     #[schemars(
-        description = "Only the records of this stream, by its stream id. Omit it for every record of the project, its loads' among them."
+        description = "Only the records of one run of the project, by the project id it ran under. Omit it for every record of the project, its loads' among them."
     )]
-    pub stream: Option<String>,
-    /// Only the records of this stream action, by its action id.
-    #[schemars(description = "Only the records of this stream action, by its action id.")]
+    pub project_id: Option<String>,
+    /// Only the records of this project action, by its action id.
+    #[schemars(description = "Only the records of this project action, by its action id.")]
     pub action: Option<String>,
     /// Return the records after this opaque cursor, the previous result's `next_after`.
     #[schemars(

@@ -55,7 +55,7 @@ fn the_lfo_at(phase: f64) -> crate::core::runtime::FunctionNodeState {
 #[test]
 fn a_new_spawn_resumes_the_stateful_node_from_the_state_the_last_spawn_wrote() {
     let envelope = an_envelope_whose_far_side_runs_a_stateful_lfo();
-    let function_node_states = Arc::new(FunctionNodeStatesCarriedForOneStream::default());
+    let function_node_states = Arc::new(FunctionNodeStatesCarriedForOneProject::default());
     let parent_node = Iceoryx2Node::for_this_test_process();
     let standalone =
         crate::iceoryx2::BREADCRUMB_NUMBER_OF_THE_FUNCTION_NODE_A_HELPER_RUNS_AS_A_STANDALONE_NODE;
@@ -87,7 +87,7 @@ fn a_new_spawn_resumes_the_stateful_node_from_the_state_the_last_spawn_wrote() {
     assert_eq!(
         function_node_states.the_current_state_of(the_lfo_uuid()),
         Some(the_lfo_at(0.25)),
-        "the stream reads the state live off the board its helper writes"
+        "the project reads the state live off the board its helper writes"
     );
     drop(first_helpers_writer);
     envelope.keep_every_function_node_state_its_far_side_wrote();
@@ -140,7 +140,7 @@ fn a_readers_board_carries_no_state_for_the_nodes_of_its_islands() {
             }),
         )
         .expect("a far side not yet set up takes its islands");
-    let function_node_states = Arc::new(FunctionNodeStatesCarriedForOneStream::default());
+    let function_node_states = Arc::new(FunctionNodeStatesCarriedForOneProject::default());
     let parent_node = Iceoryx2Node::for_this_test_process();
 
     let readers_board = reader

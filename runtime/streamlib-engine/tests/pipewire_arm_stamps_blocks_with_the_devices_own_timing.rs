@@ -17,7 +17,7 @@ mod audio_arm_timestamp_contract;
 mod rig_only_capability_skip;
 use audio_arm_timestamp_contract::{
     assert_a_live_capture_stream_reports_no_failure_and_neither_does_a_stopped_one,
-    assert_a_stopped_stream_is_silent_and_a_restart_replaces_the_hand_off,
+    assert_a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off,
     assert_the_timestamp_contract_holds_on,
 };
 use rig_only_capability_skip::{RigOnlyCapability, skip_because_this_machine_lacks};
@@ -62,11 +62,11 @@ fn a_real_session_stamps_its_blocks_with_the_devices_own_timing() {
     not(feature = "hardware-tests"),
     ignore = "audio tier — needs a reachable PipeWire session with a capture endpoint. Run with --features streamlib/hardware-tests"
 )]
-fn a_stopped_stream_is_silent_and_a_restart_replaces_the_hand_off() {
+fn a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off() {
     let Some(backend) = pipewire_arm_or_skip() else {
         return;
     };
-    assert_a_stopped_stream_is_silent_and_a_restart_replaces_the_hand_off(backend.as_ref(), None);
+    assert_a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off(backend.as_ref(), None);
 }
 
 /// A device that is delivering has not failed, and neither has one its owner

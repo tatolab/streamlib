@@ -497,7 +497,7 @@ enum Commands {
     /// repository file ending in `tatolab/__init__.py`, and on any under the
     /// runtime unit's lend (`target/tatolab-runtime/lib/tatolab/lend`) when one
     /// is built. A node interpreter merges the lent `tatolab.runtime` with
-    /// its venv's `tatolab.stream` only while no portion of the namespace is a
+    /// its venv's `tatolab.sdk` only while no portion of the namespace is a
     /// regular package.
     CheckNoTatolabNamespacePackageInit,
 
@@ -598,7 +598,7 @@ enum Commands {
     /// a FLIP error map per shot and a contact sheet. See [`render_score`].
     RenderScore(render_score::RenderScoreArguments),
 
-    /// Run a stress stream of `tests/stream-on-runtime/stress-streams`, or `all` of them, on the
+    /// Run a stress project of `tests/project-on-runtime/stress-projects`, or `all` of them, on the
     /// runtime unit under a machine root of its own, and measure it after its warm-up: each Scene
     /// Render's frame period, gaps, CPU wait on the GPU per frame, and the GPU's busy share and
     /// frames in flight. Writes `stress-benchmark.json`. See [`stress_benchmark`].
@@ -616,7 +616,7 @@ enum Commands {
         render_score::reference_suite::fetch_scene::RenderScoreFetchSceneArguments,
     ),
 
-    /// Regenerate `tatolab/stream/_built_in_nodes.py` — one Python class per
+    /// Regenerate `tatolab/sdk/_built_in_nodes.py` — one Python class per
     /// built-in, each setting a field and each port a pin — from the runtime's own
     /// descriptors. `--check` is the CI gate: it fails when the checked-in
     /// module differs from a regeneration. Linux only, the floor that compiles
@@ -663,7 +663,7 @@ enum Commands {
         check: bool,
     },
 
-    /// Regenerate `tatolab/stream/_contract_pin_types.py`, the built-in pin types and a pin
+    /// Regenerate `tatolab/sdk/_contract_pin_types.py`, the built-in pin types and a pin
     /// declaration's wire form in Python, from the committed contract file, on any OS.
     /// `--check` is the CI gate: it fails when the checked-in module differs from a
     /// regeneration. See [`generate_python_pin_types`].

@@ -9,7 +9,7 @@ use crate::core::descriptors::{PinDeclaration, PinType};
 #[test]
 fn a_graph_document_parses_with_its_live_keys_ignored() {
     let graph_document = serde_json::json!({
-        "stream": "main",
+        "project_id": "main",
         "nodes": [
             {"id": "abc", "name": "camera", "type": A_CAMERA_CLASS, "input_values": {"fps": 30},
              "config_checksum": 7, "ports": {"inputs": [], "outputs": []}, "components": {}},
@@ -26,7 +26,7 @@ fn a_graph_document_parses_with_its_live_keys_ignored() {
 
     let graph = GraphSnapshot::from_graph_document(graph_document).unwrap();
 
-    assert_eq!(graph.stream.as_deref(), Some("main"));
+    assert_eq!(graph.project_id.as_deref(), Some("main"));
     assert_eq!(graph.nodes[0].name, "camera");
     assert_eq!(graph.nodes[0].node_type.as_str(), A_CAMERA_CLASS);
     assert_eq!(
@@ -48,8 +48,10 @@ fn a_graph_serializes_exactly_the_spec_keys() {
     let graph = GraphSnapshot {
         asset: None,
         display_name: None,
-        stream: None,
-        clock: StreamClockSpec::Real,
+        project_id: None,
+        clock: ProjectClockSpec::Real,
+        project_root: false,
+        comps_that_do_not_read: Vec::new(),
         nodes: vec![GraphSnapshotNode {
             id: None,
             name: "camera".into(),
@@ -202,7 +204,7 @@ fn two_nodes_whose_names_cast_alike_are_refused_naming_the_name() {
     }))
     .unwrap();
 
-    match graph.validate(&NodeTypesOneStreamResolves::new()) {
+    match graph.validate(&NodeTypesOneProjectResolves::new()) {
         Err(Error::NodeNameTaken { name, cast }) => {
             assert_eq!(name, "frontcam");
             assert_eq!(cast, "frontcam");
@@ -222,7 +224,7 @@ fn a_link_naming_a_node_the_graph_does_not_hold_is_refused() {
     .unwrap();
 
     let refusal = graph
-        .validate(&NodeTypesOneStreamResolves::new())
+        .validate(&NodeTypesOneProjectResolves::new())
         .unwrap_err()
         .to_string();
 
@@ -241,7 +243,7 @@ fn a_link_end_naming_a_port_its_node_does_not_have_in_that_direction_is_refused(
     .unwrap();
 
     let refusal = graph
-        .validate(&NodeTypesOneStreamResolves::new())
+        .validate(&NodeTypesOneProjectResolves::new())
         .unwrap_err()
         .to_string();
 
@@ -256,7 +258,7 @@ fn an_unregistered_type_is_refused_as_unknown() {
     }))
     .unwrap();
 
-    match graph.validate(&NodeTypesOneStreamResolves::new()) {
+    match graph.validate(&NodeTypesOneProjectResolves::new()) {
         Err(Error::UnknownNodeType { ident }) => {
             assert_eq!(ident.as_str(), "my_app.nodes:NotARegisteredNode");
         }
@@ -264,24 +266,24 @@ fn an_unregistered_type_is_refused_as_unknown() {
     }
 }
 
-/// A stream names no runtime version, so the refusal names this runtime's
+/// A project names no runtime version, so the refusal names this runtime's
 /// own beside the type it lacks.
 #[test]
 fn a_built_in_type_this_runtime_lacks_is_refused_naming_it_and_this_runtimes_version() {
     let graph = GraphSnapshot::from_graph_document(serde_json::json!({
-        "nodes": [{"name": "newthing", "type": "tatolab.stream:NewThing"}]
+        "nodes": [{"name": "newthing", "type": "tatolab.sdk:NewThing"}]
     }))
     .unwrap();
 
     let refusal = graph
-        .validate(&NodeTypesOneStreamResolves::new())
+        .validate(&NodeTypesOneProjectResolves::new())
         .unwrap_err()
         .to_string();
 
     assert_eq!(
         refusal,
         format!(
-            "this runtime ({}) has no node type `tatolab.stream:NewThing`",
+            "this runtime ({}) has no node type `tatolab.sdk:NewThing`",
             env!("CARGO_PKG_VERSION")
         )
     );
@@ -301,7 +303,7 @@ fn a_built_in_that_moved_to_a_module_is_refused_naming_the_module_to_install() {
     .unwrap();
 
     let refusal = graph
-        .validate(&NodeTypesOneStreamResolves::new())
+        .validate(&NodeTypesOneProjectResolves::new())
         .unwrap_err();
 
     assert!(
@@ -330,7 +332,7 @@ fn a_setting_the_nodes_type_does_not_take_is_refused_naming_the_node_its_type_an
     }))
     .unwrap();
 
-    match graph.validate(&NodeTypesOneStreamResolves::new()) {
+    match graph.validate(&NodeTypesOneProjectResolves::new()) {
         Err(Error::NodeConfigRefused {
             node_name,
             node_type,
@@ -357,7 +359,7 @@ fn a_setting_the_nodes_type_takes_passes() {
     }))
     .unwrap();
 
-    graph.validate(&NodeTypesOneStreamResolves::new()).unwrap();
+    graph.validate(&NodeTypesOneProjectResolves::new()).unwrap();
 }
 
 #[test]
@@ -387,7 +389,7 @@ fn a_key_this_runtime_does_not_read_is_refused_naming_it_and_where_it_sits() {
             serde_json::json!({"nodes": [], "linkz": []}),
             [
                 "the graph carries the key `linkz`",
-                "`asset`, `display_name`, `stream`, `clock`, `nodes`, `links`, `groups` and `studio`",
+                "`asset`, `display_name`, `project_id`, `clock`, `project_root`, `comps_that_do_not_read`, `nodes`, `links`, `groups` and `studio`",
             ],
         ),
         (
@@ -445,7 +447,7 @@ fn a_key_this_runtime_does_not_read_is_refused_from_a_json_string_too() {
 #[test]
 fn every_key_graph_renders_is_one_a_load_reads_or_skips() {
     let render_schema =
-        crate::core::json_schema::the_control_contract_schema_named("StreamGraphOnTheWire");
+        crate::core::json_schema::the_control_contract_schema_named("GraphOnTheWire");
     let node_schema =
         crate::core::json_schema::the_control_contract_schema_named("GraphNodeOnTheWire");
     let link_schema =
@@ -490,16 +492,16 @@ fn every_key_graph_renders_is_one_a_load_reads_or_skips() {
     }
 }
 
-/// A type described in the stream validates against the stream's own
-/// ports; a stream that described nothing refuses it as unknown.
+/// A type described in the project validates against the project's own
+/// ports; a project that described nothing refuses it as unknown.
 #[test]
-fn a_type_described_in_the_stream_validates_against_that_streams_ports() {
-    let described_class = "graph_snapshot_tests.nodes:DescribedInTheStream";
-    let node_types = NodeTypesOneStreamResolves::new();
+fn a_type_described_in_the_project_validates_against_that_projects_ports() {
+    let described_class = "graph_snapshot_tests.nodes:DescribedInTheProject";
+    let node_types = NodeTypesOneProjectResolves::new();
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             crate::core::descriptors::NodeDescriptor::new(
-                crate::core::descriptors::NodeClassShortName::new("DescribedInTheStream").unwrap(),
+                crate::core::descriptors::NodeClassShortName::new("DescribedInTheProject").unwrap(),
                 NodeClassImportPath::new(described_class).unwrap(),
                 "graph snapshot test",
             )
@@ -515,7 +517,7 @@ fn a_type_described_in_the_stream_validates_against_that_streams_ports() {
                 Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
             ),
         )
-        .expect("the type is described into the stream");
+        .expect("the type is described into the project");
     let graph = GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [{"name": "described", "type": described_class}]
     }))
@@ -523,12 +525,12 @@ fn a_type_described_in_the_stream_validates_against_that_streams_ports() {
 
     graph
         .validate(&node_types)
-        .expect("the stream resolves the type it described");
+        .expect("the project resolves the type it described");
     assert!(
         matches!(
-            graph.validate(&NodeTypesOneStreamResolves::new()),
+            graph.validate(&NodeTypesOneProjectResolves::new()),
             Err(Error::UnknownNodeType { .. })
         ),
-        "a stream that described nothing resolved another stream's type"
+        "a project that described nothing resolved another project's type"
     );
 }

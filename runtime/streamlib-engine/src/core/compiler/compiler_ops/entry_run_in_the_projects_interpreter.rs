@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! One bounded run of a `tatolab.stream` entry module in a project's own interpreter: what it
+//! One bounded run of a `tatolab.sdk` entry module in a project's own interpreter: what it
 //! wrote on standard output, how it ended and the tail of its standard error.
 
 use std::io::Write;
@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use super::node_interpreter_shutdown_ladder::kill_the_process_group_and_reap_its_leader;
 use super::node_interpreter_spawn_host::{
-    HELPER_PROCESS_STANDARD_STREAM_CLOSE_DEADLINE, StreamInterpreterExitAwaited,
+    HELPER_PROCESS_STANDARD_STREAM_CLOSE_DEADLINE, ProjectInterpreterExitAwaited,
     remove_every_python_variable_named_in, spawn_standard_error_reader_keeping_its_tail,
     spawn_standard_output_reader_keeping_its_head, standard_error_tail_as_a_refusal_quotes_it,
-    wait_for_a_stream_interpreter_to_exit,
+    wait_for_a_project_interpreter_to_exit,
 };
 use crate::core::child_process_lifetime::{
     detach_child_from_the_terminal_and_bind_its_lifetime_to_ours,
@@ -98,7 +98,7 @@ pub(crate) fn run_an_entry_in_the_projects_interpreter(
         )
     });
     let run_exit =
-        wait_for_a_stream_interpreter_to_exit(&child, bounds.bound, &|| false, &|| false);
+        wait_for_a_project_interpreter_to_exit(&child, bounds.bound, &|| false, &|| false);
     let exit_status = kill_the_process_group_and_reap_its_leader(&mut child, bounds.what_runs);
     if let Some(standard_input_writer) = standard_input_writer {
         let _ = standard_input_writer.join();
@@ -114,8 +114,8 @@ pub(crate) fn run_an_entry_in_the_projects_interpreter(
         .map(|head| head.bytes_once_closed_or_after(HELPER_PROCESS_STANDARD_STREAM_CLOSE_DEADLINE))
         .unwrap_or_default();
     Ok(EntryRunInTheProjectsInterpreter {
-        ran_past_its_bound: run_exit == StreamInterpreterExitAwaited::BoundElapsed,
-        exited_successfully: run_exit == StreamInterpreterExitAwaited::Exited
+        ran_past_its_bound: run_exit == ProjectInterpreterExitAwaited::BoundElapsed,
+        exited_successfully: run_exit == ProjectInterpreterExitAwaited::Exited
             && exit_status.is_some_and(|exit_status| exit_status.success()),
         standard_output,
         exit_status_rendered: exit_status
@@ -138,7 +138,7 @@ pub(crate) trait EntryAnswerDocument: serde::de::DeserializeOwned {
 pub(crate) struct EntryAnswerWords {
     /// What it prints: `listing`, or `run document`.
     pub(crate) what_it_prints: &'static str,
-    /// What a `tatolab-stream` without the entry predates: `the node type listing`.
+    /// What a `tatolab-sdk` without the entry predates: `the node type listing`.
     pub(crate) what_an_older_sdk_predates: &'static str,
     /// What a document holding neither names neither: `its sources`.
     pub(crate) what_it_answers: &'static str,
@@ -178,7 +178,7 @@ pub(crate) fn the_answer_of_an_entry_run<Document: EntryAnswerDocument>(
         serde_json::from_slice(&run.standard_output).map_err(|not_a_document| {
             refused(format!(
                 "`{interpreter}` exited with {} and printed no {} ({not_a_document}); its \
-             `tatolab-stream` may predate {}. {quoted_standard_error}",
+             `tatolab-sdk` may predate {}. {quoted_standard_error}",
                 run.exit_status_rendered, words.what_it_prints, words.what_an_older_sdk_predates
             ))
         })?;

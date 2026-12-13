@@ -305,14 +305,14 @@ pub enum TatolabViewCapability {
     ReadSelection,
     #[serde(rename = "write.selection")]
     WriteSelection,
-    #[serde(rename = "read.stream_graph")]
-    ReadStreamGraph,
+    #[serde(rename = "read.comp_graph")]
+    ReadCompGraph,
     #[serde(rename = "read.project_assets")]
     ReadProjectAssets,
     #[serde(rename = "write.project_assets")]
     WriteProjectAssets,
-    #[serde(rename = "edit.stream_graph")]
-    EditStreamGraph,
+    #[serde(rename = "edit.comp_graph")]
+    EditCompGraph,
     #[serde(rename = "gpu")]
     Gpu,
     #[serde(rename = "camera")]

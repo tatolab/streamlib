@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-from tatolab.stream import NodeLinkDataAccess, log
+from tatolab.sdk import NodeLinkDataAccess, log
 
 from tatolab.runtime._engine import (
     feed_an_input_port_from_a_function_node_island,

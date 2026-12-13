@@ -26,16 +26,16 @@ fn a_schema_object_becomes_an_interface_with_its_optional_and_nullable_fields() 
     let schema = json!({
         "type": "object",
         "properties": {
-            "stream": { "type": "string", "format": "uuid", "description": "The stream." },
+            "comp": { "type": "string", "format": "uuid", "description": "The comp." },
             "name": { "type": ["string", "null"] },
             "pins": { "type": ["object", "null"], "additionalProperties": true }
         },
-        "required": ["stream"],
+        "required": ["comp"],
         "additionalProperties": false
     });
     assert_eq!(
         object_type_of(&schema, 0),
-        "{\n  /**\n   * The stream.\n   */\n  stream: string;\n  name?: string | null;\n  pins?: { [key: string]: unknown } | null;\n}"
+        "{\n  /**\n   * The comp.\n   */\n  comp: string;\n  name?: string | null;\n  pins?: { [key: string]: unknown } | null;\n}"
     );
 }
 
@@ -45,11 +45,11 @@ fn a_tagged_union_a_reference_and_a_fixed_length_array_keep_their_shape() {
         typescript_type_of(
             &json!({ "oneOf": [
                 { "type": "object", "properties": { "operation": { "const": "add_node", "type": "string" } }, "required": ["operation"] },
-                { "$ref": "#/components/schemas/StreamGraphActionLinkEnd" }
+                { "$ref": "#/components/schemas/CompGraphActionLinkEnd" }
             ] }),
             0
         ),
-        "{\n  operation: \"add_node\";\n} | StreamGraphActionLinkEnd"
+        "{\n  operation: \"add_node\";\n} | CompGraphActionLinkEnd"
     );
     assert_eq!(
         typescript_type_of(

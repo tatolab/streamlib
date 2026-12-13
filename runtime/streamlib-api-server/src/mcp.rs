@@ -7,7 +7,7 @@
 //! the control operation registry's agent surface ([`crate::mcp_agent_tools`]): the operations
 //! the registry lists as tools of their own, and `list_operation_groups`,
 //! `describe_operations` and `call_operation`, which reach every other operation. Beside them
-//! it serves the live graph and the stream actions under way as resources
+//! it serves the live graph and the project actions under way as resources
 //! ([`crate::mcp_resources`]).
 //! `rmcp` owns the protocol; this module owns only what the runtime says through it.
 //!
@@ -15,8 +15,8 @@
 //! the wiring itself commits on the engine's own compile task, whose failure
 //! `graph` and `logs` show rather than this call.
 //!
-//! Each call into the runtime runs on a blocking task. A stream action answers
-//! at once, queued on its project's stream action queue; every stream a run
+//! Each call into the runtime runs on a blocking task. A project action answers
+//! at once, queued on its project's project action queue; every comp a run
 //! loads is recorded, whichever connection carried the call, and outlives it.
 
 use std::borrow::Cow;
@@ -35,26 +35,26 @@ use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 use serde::Serialize;
 use serde_json::Value;
 use streamlib::sdk::runtime::{
-    OperationsOnTheStreamsLoadedInThisRuntime, ProjectVenvSyncPackage, ProjectVenvSyncPackageKind,
-    ProjectVenvSyncPackageState, ProjectVenvSyncPhase, ProjectVenvSyncProgress, StreamAction,
-    StreamActionKind, StreamActionState,
+    OperationsOnTheProjectsLoadedInThisRuntime, ProjectLifecycleAction, ProjectLifecycleActionKind,
+    ProjectLifecycleActionState, ProjectVenvSyncPackage, ProjectVenvSyncPackageKind,
+    ProjectVenvSyncPackageState, ProjectVenvSyncPhase, ProjectVenvSyncProgress,
 };
 use streamlib_control_contract::ControlOperationCall;
 use streamlib_project_repository::ProjectRepositoriesOpenInThisRuntime;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, DescribeStreamActionToolResult,
-    DescribeStreamActionToolResultStream, ProjectVenvSyncOnTheWire,
-    ProjectVenvSyncPackageKindOnTheWire, ProjectVenvSyncPackageOnTheWire,
-    ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire, StreamActionKindOnTheWire,
-    StreamActionStateOnTheWire,
+    ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, DescribeProjectActionToolResult,
+    DescribeProjectActionToolResultProject, ProjectActionKindOnTheWire,
+    ProjectActionStateOnTheWire, ProjectVenvSyncOnTheWire, ProjectVenvSyncPackageKindOnTheWire,
+    ProjectVenvSyncPackageOnTheWire, ProjectVenvSyncPackageStateOnTheWire,
+    ProjectVenvSyncPhaseOnTheWire,
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::control_operation_dispatcher::{
     ControlOperationAnswer, ControlOperationDispatcher, ControlOperationRefusal,
-    ControlRequestOrigin, listed_stream_state_on_the_wire, stream_action_step_on_the_wire,
+    ControlRequestOrigin, listed_project_state_on_the_wire, project_action_step_on_the_wire,
 };
-use crate::control_operations_on_loaded_streams::ViewersOneConnectionHoldsOpen;
+use crate::control_operations_on_loaded_projects::ViewersOneConnectionHoldsOpen;
 
 /// The protocol revisions `POST /mcp` serves: the latest `rmcp` implements
 /// alone, since the endpoint demands the per-request metadata no earlier
@@ -87,10 +87,11 @@ pub(crate) enum LocalApiMcpConnection {
 }
 
 /// The runtime's MCP server handler: its tools and resources over the
-/// streams the runtime loads, for one connection.
+/// projects the runtime loads, for one connection.
 #[derive(Clone)]
 pub(crate) struct LocalApiMcpServerHandler {
-    pub(crate) operations_on_the_loaded_streams: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    pub(crate) operations_on_the_loaded_projects:
+        Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     local_api_stopping_token: CancellationToken,
     mcp_connection: LocalApiMcpConnection,
     viewers_this_connection_holds_open: Arc<ViewersOneConnectionHoldsOpen>,
@@ -109,11 +110,12 @@ impl LocalApiMcpServerHandler {
     /// ends every held `subscriptions/listen` with its final result, so the
     /// server's graceful shutdown never waits on a host that holds one open.
     pub(crate) fn new(
-        operations_on_the_loaded_streams: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+        operations_on_the_loaded_projects: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
         local_api_stopping_token: CancellationToken,
     ) -> Self {
-        let runtime_locking_python_requirements = Arc::clone(&operations_on_the_loaded_streams);
-        let runtime_carrying_the_core_nodes_project = Arc::clone(&operations_on_the_loaded_streams);
+        let runtime_locking_python_requirements = Arc::clone(&operations_on_the_loaded_projects);
+        let runtime_carrying_the_core_nodes_project =
+            Arc::clone(&operations_on_the_loaded_projects);
         let project_repositories_open_in_this_runtime = Arc::new(
             ProjectRepositoriesOpenInThisRuntime::locking_python_requirements_with(Arc::new(
                 move |project_directory| {
@@ -126,13 +128,13 @@ impl LocalApiMcpServerHandler {
                     .the_core_nodes_project_directory_this_runtime_carries()
             }))
             .keeping_the_core_projects_history_in(
-                operations_on_the_loaded_streams.the_core_project_history_directory(),
+                operations_on_the_loaded_projects.the_core_project_history_directory(),
             )
             .fetching_module_archives_with(Arc::new(|url: &str| {
                 crate::module_archives_fetched_over_https::the_module_archive_kept_for(url)
             })),
         );
-        operations_on_the_loaded_streams.record_first_party_package_moves_in(Arc::new(
+        operations_on_the_loaded_projects.record_first_party_package_moves_in(Arc::new(
             crate::first_party_package_moves_recorded_in_the_open_projects::FirstPartyPackageMovesRecordedInTheOpenProjects {
                 project_repositories_open_in_this_runtime: Arc::downgrade(
                     &project_repositories_open_in_this_runtime,
@@ -146,7 +148,7 @@ impl LocalApiMcpServerHandler {
             ),
         );
         Self {
-            operations_on_the_loaded_streams,
+            operations_on_the_loaded_projects,
             local_api_stopping_token,
             mcp_connection: LocalApiMcpConnection::OneShotStreamableHttpRequest,
             viewers_this_connection_holds_open: Arc::default(),
@@ -170,7 +172,7 @@ impl LocalApiMcpServerHandler {
     /// The dispatcher over this handler's runtime services.
     pub(crate) fn control_operation_dispatcher(&self) -> ControlOperationDispatcher {
         ControlOperationDispatcher {
-            operations_on_the_loaded_streams: Arc::clone(&self.operations_on_the_loaded_streams),
+            operations_on_the_loaded_projects: Arc::clone(&self.operations_on_the_loaded_projects),
             project_repositories: Arc::clone(&self.project_repositories_open_in_this_runtime),
             project_actions_refused: Arc::clone(
                 &self.project_actions_refused_since_the_runtime_started,
@@ -251,16 +253,16 @@ pub(crate) fn local_api_mcp_streamable_http_service(
 /// A tool's answer: its result, or the refusal an `isError` result carries.
 pub(crate) type ToolCallAnswer = Result<CallToolResult, Box<ControlOperationRefusalOnTheWire>>;
 
-/// A stream action's state as the local API spells it.
-pub(crate) fn stream_action_state_on_the_wire(
-    state: StreamActionState,
-) -> StreamActionStateOnTheWire {
+/// A project action's state as the local API spells it.
+pub(crate) fn project_action_state_on_the_wire(
+    state: ProjectLifecycleActionState,
+) -> ProjectActionStateOnTheWire {
     match state {
-        StreamActionState::Queued => StreamActionStateOnTheWire::Queued,
-        StreamActionState::InProgress => StreamActionStateOnTheWire::InProgress,
-        StreamActionState::Done => StreamActionStateOnTheWire::Done,
-        StreamActionState::Failed => StreamActionStateOnTheWire::Failed,
-        StreamActionState::Canceled => StreamActionStateOnTheWire::Canceled,
+        ProjectLifecycleActionState::Queued => ProjectActionStateOnTheWire::Queued,
+        ProjectLifecycleActionState::InProgress => ProjectActionStateOnTheWire::InProgress,
+        ProjectLifecycleActionState::Done => ProjectActionStateOnTheWire::Done,
+        ProjectLifecycleActionState::Failed => ProjectActionStateOnTheWire::Failed,
+        ProjectLifecycleActionState::Canceled => ProjectActionStateOnTheWire::Canceled,
     }
 }
 
@@ -322,35 +324,37 @@ fn project_venv_sync_package_on_the_wire(
     }
 }
 
-/// A stream action as `describe_stream_action` answers it.
-pub(crate) fn describe_stream_action_tool_result_of(
-    stream_action: StreamAction,
-) -> DescribeStreamActionToolResult {
-    DescribeStreamActionToolResult {
-        action: stream_action.action_id,
-        project_directory: stream_action.project_directory,
-        kind: match stream_action.kind {
-            StreamActionKind::Open => StreamActionKindOnTheWire::Open,
-            StreamActionKind::Load => StreamActionKindOnTheWire::Load,
-            StreamActionKind::Close => StreamActionKindOnTheWire::Close,
-            StreamActionKind::Remove => StreamActionKindOnTheWire::Remove,
-            StreamActionKind::Delete => StreamActionKindOnTheWire::Delete,
-            StreamActionKind::ReloadAtStart => StreamActionKindOnTheWire::ReloadAtStart,
-            StreamActionKind::MakeTheVenvCurrent => StreamActionKindOnTheWire::MakeVenvCurrent,
+/// A project action as `describe_project_action` answers it.
+pub(crate) fn describe_project_action_tool_result_of(
+    project_action: ProjectLifecycleAction,
+) -> DescribeProjectActionToolResult {
+    DescribeProjectActionToolResult {
+        action: project_action.action_id,
+        project_directory: project_action.project_directory,
+        kind: match project_action.kind {
+            ProjectLifecycleActionKind::Open => ProjectActionKindOnTheWire::Open,
+            ProjectLifecycleActionKind::Load => ProjectActionKindOnTheWire::Load,
+            ProjectLifecycleActionKind::Close => ProjectActionKindOnTheWire::Close,
+            ProjectLifecycleActionKind::Remove => ProjectActionKindOnTheWire::Remove,
+            ProjectLifecycleActionKind::Delete => ProjectActionKindOnTheWire::Delete,
+            ProjectLifecycleActionKind::ReloadAtStart => ProjectActionKindOnTheWire::ReloadAtStart,
+            ProjectLifecycleActionKind::MakeTheVenvCurrent => {
+                ProjectActionKindOnTheWire::MakeVenvCurrent
+            }
         },
-        state: stream_action_state_on_the_wire(stream_action.state),
-        step: stream_action.step.map(stream_action_step_on_the_wire),
-        venv_sync: stream_action.venv_sync.map(project_venv_sync_on_the_wire),
-        streams: stream_action
-            .streams
+        state: project_action_state_on_the_wire(project_action.state),
+        step: project_action.step.map(project_action_step_on_the_wire),
+        venv_sync: project_action.venv_sync.map(project_venv_sync_on_the_wire),
+        projects: project_action
+            .comps
             .into_iter()
-            .map(|stream| DescribeStreamActionToolResultStream {
-                stream: stream.stream_id,
-                display_name: stream.display_name,
-                state: stream.state.map(listed_stream_state_on_the_wire),
+            .map(|project| DescribeProjectActionToolResultProject {
+                project_id: project.project_id,
+                display_name: project.display_name,
+                state: project.state.map(listed_project_state_on_the_wire),
             })
             .collect(),
-        failed_because: stream_action.failed_because,
+        failed_because: project_action.failed_because,
     }
 }
 
@@ -379,7 +383,7 @@ impl ServerHandler for LocalApiMcpServerHandler {
     }
 
     /// No list ever changes under a host; a listen subscribes only to projects' change feeds
-    /// and the stream action resources, and is held until it is canceled.
+    /// and the project action resources, and is held until it is canceled.
     fn accepted_subscription_filter(
         &self,
         requested: &SubscriptionFilter,
@@ -390,7 +394,7 @@ impl ServerHandler for LocalApiMcpServerHandler {
                 .unwrap_or_default()
                 .into_iter()
                 .chain(
-                    crate::mcp_stream_action_resources::accepted_stream_action_subscriptions(
+                    crate::mcp_project_action_resources::accepted_project_action_subscriptions(
                         requested,
                     ),
                 )
@@ -412,8 +416,8 @@ impl ServerHandler for LocalApiMcpServerHandler {
                 &context,
                 &self.local_api_stopping_token,
             ),
-            crate::mcp_stream_action_resources::announce_stream_action_changes_until_the_listen_ends(
-                &self.operations_on_the_loaded_streams,
+            crate::mcp_project_action_resources::announce_project_action_changes_until_the_listen_ends(
+                &self.operations_on_the_loaded_projects,
                 &context,
                 &self.local_api_stopping_token,
             ),
@@ -471,7 +475,7 @@ impl ServerHandler for LocalApiMcpServerHandler {
     ) -> Result<ListResourceTemplatesResult, McpError> {
         Ok(ListResourceTemplatesResult::with_all_items(vec![
             crate::mcp_project_change_feed::project_transactions_resource_template(),
-            crate::mcp_stream_action_resources::stream_action_resource_template(),
+            crate::mcp_project_action_resources::project_action_resource_template(),
         ]))
     }
 
@@ -503,15 +507,15 @@ impl ServerHandler for LocalApiMcpServerHandler {
             .await
             .map(Into::into);
         }
-        if let Some(read) = crate::mcp_stream_action_resources::read_stream_action_resource(
-            &self.operations_on_the_loaded_streams,
+        if let Some(read) = crate::mcp_project_action_resources::read_project_action_resource(
+            &self.operations_on_the_loaded_projects,
             &request.uri,
         )
         .await
         {
             return read.map(Into::into);
         }
-        crate::mcp_resources::read_resource(&self.operations_on_the_loaded_streams, &request.uri)
+        crate::mcp_resources::read_resource(&self.operations_on_the_loaded_projects, &request.uri)
             .await
             .map(Into::into)
     }

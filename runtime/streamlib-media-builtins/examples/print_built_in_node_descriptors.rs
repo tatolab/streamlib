@@ -3,7 +3,7 @@
 
 //! Prints every built-in this floor registers as a JSON array of catalog
 //! entries, sorted by `type` — the input `cargo xtask
-//! generate-built-in-node-classes` renders `tatolab.stream`'s built-in classes
+//! generate-built-in-node-classes` renders `tatolab.sdk`'s built-in classes
 //! from.
 
 use std::io::Write;

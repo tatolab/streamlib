@@ -31,8 +31,8 @@ use streamlib::sdk::iceoryx2::{
     BundleMembersAtTheRead, ChannelEgressConfig, ChannelTrustTier, DataChannelPayloadDescriptor,
     HelperProcessLossCountBoardWriter, ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE, Iceoryx2Node,
     InboundLinkLossCountBoardSlotAndWiringGeneration, InboundLinkName, InputMailboxesInner,
-    MessageGroupBoundary, OutputWriterInner, ReadMode, ResolvedAudioWindowContract,
-    StreamClockBoardPublishListener, input_port_borrow_quota as resolve_input_port_borrow_quota,
+    MessageGroupBoundary, OutputWriterInner, ProjectClockBoardPublishListener, ReadMode,
+    ResolvedAudioWindowContract, input_port_borrow_quota as resolve_input_port_borrow_quota,
 };
 use streamlib::sdk::node_interpreter::NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE;
 
@@ -57,7 +57,7 @@ pub(crate) use output_port_writes_and_loans::{
 /// Frozen because the engine hands the same object to the node's own
 /// thread and reads it from the wiring path; the interior `OnceLock`s are
 /// written once before the node's first callback.
-#[pyclass(name = "NodeLinkDataAccess", module = "tatolab.stream", frozen)]
+#[pyclass(name = "NodeLinkDataAccess", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonNodeLinkDataAccess {
     input_mailboxes: OnceLock<Arc<InputMailboxesInner>>,
     output_writer: OnceLock<Arc<OutputWriterInner>>,
@@ -72,9 +72,9 @@ pub(crate) struct PythonNodeLinkDataAccess {
     /// by breadcrumb number, as the setup command's board carries it; a node
     /// it names no state for starts from its state record's defaults.
     function_node_states_resumed_from: OnceLock<HashMap<u32, Vec<f64>>>,
-    /// The wake on each publish of this helper's stream clock, once its setup
-    /// found the stream stepped.
-    stream_clock_board_publish_listener: OnceLock<StreamClockBoardPublishListener>,
+    /// The wake on each publish of this helper's project clock, once its setup
+    /// found the project stepped.
+    project_clock_board_publish_listener: OnceLock<ProjectClockBoardPublishListener>,
     declared_input_ports: parking_lot::Mutex<HashSet<String>>,
     declared_output_ports: parking_lot::Mutex<HashSet<String>>,
     /// The ports Python lent to the node's native code through its module host
@@ -135,22 +135,26 @@ pub(crate) fn open_node_link_data_access_for_helper_process(
 
 #[pymethods]
 impl PythonNodeLinkDataAccess {
-    /// Read the clock of this helper's stream off the board its parent named,
-    /// so `ctx.time` and every write with no stamp follow the stream's clock.
-    fn adopt_the_stream_clock_board(&self, python: Python<'_>, service_name: &str) -> PyResult<()> {
+    /// Read the clock of this helper's project off the board its parent named,
+    /// so `ctx.time` and every write with no stamp follow the project's clock.
+    fn adopt_the_project_clock_board(
+        &self,
+        python: Python<'_>,
+        service_name: &str,
+    ) -> PyResult<()> {
         let Some(node) = self.iceoryx2_node.get() else {
             return Err(not_a_helper_process_data_plane_error());
         };
         let board_reader = python
-            .detach(|| node.open_stream_clock_board_reader(service_name))
+            .detach(|| node.open_project_clock_board_reader(service_name))
             .map_err(|open_failure| PyRuntimeError::new_err(open_failure.to_string()))?;
-        crate::python_helper_stream_clock::adopt_the_stream_clock_board(board_reader)
+        crate::python_helper_project_clock::adopt_the_project_clock_board(board_reader)
             .map_err(PyRuntimeError::new_err)
     }
 
-    /// Wake on each publish of this helper's stream clock from here on: how a
-    /// node in a stepped stream learns a step opened.
-    fn listen_for_each_stream_clock_board_publish(
+    /// Wake on each publish of this helper's project clock from here on: how a
+    /// node in a stepped project learns a step opened.
+    fn listen_for_each_project_clock_board_publish(
         &self,
         python: Python<'_>,
         service_name: &str,
@@ -159,33 +163,33 @@ impl PythonNodeLinkDataAccess {
             return Err(not_a_helper_process_data_plane_error());
         };
         let publish_listener = python
-            .detach(|| node.listen_for_each_stream_clock_board_publish(service_name))
+            .detach(|| node.listen_for_each_project_clock_board_publish(service_name))
             .map_err(|open_failure| PyRuntimeError::new_err(open_failure.to_string()))?;
-        self.stream_clock_board_publish_listener
+        self.project_clock_board_publish_listener
             .set(publish_listener)
             .map_err(|_| {
                 PyRuntimeError::new_err(format!(
-                    "this helper already listens for its stream clock's publishes, so it cannot \
+                    "this helper already listens for its project clock's publishes, so it cannot \
                      listen on {service_name:?} as well"
                 ))
             })
     }
 
-    /// The fd that turns readable once the stream clock is published; `None`
+    /// The fd that turns readable once the project clock is published; `None`
     /// before this helper listens for it.
     ///
     /// Owned by the listener, which lives as long as this object: the caller
     /// must not close it.
-    fn stream_clock_board_publish_listener_fd(&self) -> Option<i32> {
-        self.stream_clock_board_publish_listener
+    fn project_clock_board_publish_listener_fd(&self) -> Option<i32> {
+        self.project_clock_board_publish_listener
             .get()
-            .map(StreamClockBoardPublishListener::file_descriptor)
+            .map(ProjectClockBoardPublishListener::file_descriptor)
     }
 
-    /// Take every stream clock publish noted so far, so its fd waits for the
+    /// Take every project clock publish noted so far, so its fd waits for the
     /// next.
-    fn take_every_stream_clock_board_publish_noted(&self) {
-        if let Some(publish_listener) = self.stream_clock_board_publish_listener.get() {
+    fn take_every_project_clock_board_publish_noted(&self) {
+        if let Some(publish_listener) = self.project_clock_board_publish_listener.get() {
             publish_listener.take_every_publish_noted();
         }
     }
@@ -643,7 +647,7 @@ impl PythonNodeLinkDataAccess {
     ///
     /// `payload` is any contiguous buffer, copied; anything else is refused
     /// by name.
-    /// Omitting `timestamp_ns` stamps stream time now; `starts_group` lands
+    /// Omitting `timestamp_ns` stamps project time now; `starts_group` lands
     /// in the frame header's group flag. An over-ceiling message is refused
     /// and counted on the port, reaches `graph` through this helper's
     /// loss-count board, and is warned about through the helper's log — never

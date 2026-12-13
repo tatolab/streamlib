@@ -57,7 +57,7 @@ pub fn the_pin_type_a_choice_holds(
         PinType::NodeReference { .. } | PinType::PinTypeChoice { .. }
     ) {
         return Err(format!(
-            "`{setting}` chooses {chosen}, which only a setting holds, and a stream's port \
+            "`{setting}` chooses {chosen}, which only a setting holds, and a project's port \
              carries what a link carries"
         ));
     }

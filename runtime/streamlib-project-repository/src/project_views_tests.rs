@@ -204,8 +204,8 @@ fn the_core_projects_views_are_listed_after_the_projects_own_through_its_link() 
     );
 }
 
-/// A graph document of one stream holding a node of each type in `node_types`.
-fn a_stream_placing(node_types: &[&str]) -> serde_json::Value {
+/// A graph document of one comp holding a node of each type in `node_types`.
+fn a_project_placing(node_types: &[&str]) -> serde_json::Value {
     json!({
         "asset": Uuid::new_v4(),
         "nodes": node_types
@@ -231,7 +231,7 @@ fn the_node_types_of(graph_document: &serde_json::Value) -> Vec<String> {
 }
 
 #[test]
-fn a_stream_placing_a_view_by_its_projects_name_reads_as_placing_it_by_its_projects_uuid() {
+fn a_comp_placing_a_view_by_its_projects_name_reads_as_placing_it_by_its_projects_uuid() {
     let workspace = tempfile::tempdir().unwrap();
     let project_directory = workspace.path().join("acme-dj");
     let mut project_file = a_project_named(&project_directory, "Acme DJ v1.2");
@@ -258,14 +258,14 @@ fn a_stream_placing_a_view_by_its_projects_name_reads_as_placing_it_by_its_proje
 
     let read = crate::graph_document_as_its_project_reads_it(
         &project_directory,
-        &a_stream_placing(&[
+        &a_project_placing(&[
             "Acme DJ v1.2:deck",
             "Mr. Levels:meter",
             &deck,
             "Acme DJ v1.2:mixer",
             "tatolab.testpattern:TestPatternSource",
         ]),
-        &crate::StreamDocumentsAnEditStaged::default(),
+        &crate::CompDocumentsAnEditStaged::default(),
     )
     .unwrap();
 
@@ -282,26 +282,26 @@ fn a_stream_placing_a_view_by_its_projects_name_reads_as_placing_it_by_its_proje
 }
 
 #[test]
-fn a_copy_of_a_project_places_its_own_views_by_the_copys_uuid_in_each_of_its_streams() {
-    a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(DECK_MANIFEST, |copy| {
+fn a_copy_of_a_project_places_its_own_views_by_the_copys_uuid_in_each_of_its_comps() {
+    a_copy_of_acme_dj_places_its_deck_in_each_of_its_comps_as(DECK_MANIFEST, |copy| {
         the_view_type_of(copy, "deck")
     });
 }
 
-/// Mental-revert: retyping to the deck's folder in the copy leaves the copy's streams placing
+/// Mental-revert: retyping to the deck's folder in the copy leaves the copy's comps placing
 /// `<copy uuid>:deck` where the deck names a UUID of its own.
 #[test]
 fn a_copy_of_a_project_places_its_own_views_naming_a_uuid_by_that_uuid_which_it_keeps() {
-    a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(
+    a_copy_of_acme_dj_places_its_deck_in_each_of_its_comps_as(
         &the_deck_manifest_naming(DECK_VIEW),
         |_| DECK_VIEW.to_owned(),
     );
 }
 
-/// Copy the sample `Acme DJ`, its view `deck` of `deck_manifest` and streams placing it by its
-/// folder in the sample's UUID and in its name, and check each of the copy's streams places it
+/// Copy the sample `Acme DJ`, its view `deck` of `deck_manifest` and projects placing it by its
+/// folder in the sample's UUID and in its name, and check each of the copy's projects places it
 /// as `deck_in_the_copy` answers for the copy's UUID, its manifest kept as it was.
-fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(
+fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_comps_as(
     deck_manifest: &str,
     deck_in_the_copy: impl Fn(Uuid) -> String,
 ) {
@@ -310,10 +310,10 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(
     let sample_directory = samples_directory.join("acme-dj");
     let sample = a_project_named(&sample_directory, "Acme DJ");
     a_view_folder_holding(&sample_directory, "deck", deck_manifest);
-    create_directory_and_its_missing_parents_at_the_process_umask(sample_directory.join("streams"))
+    create_directory_and_its_missing_parents_at_the_process_umask(sample_directory.join("comps"))
         .unwrap();
     let deck_in_the_sample = the_view_type_of(sample.project, "deck");
-    for (stream, node_types) in [
+    for (loaded_project, node_types) in [
         (
             "main",
             vec![
@@ -325,18 +325,18 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(
         ("plain", vec!["tatolab.testpattern:TestPatternSource"]),
     ] {
         std::fs::write(
-            sample_directory.join(format!("streams/{stream}.graph.json")),
-            serde_json::to_vec_pretty(&a_stream_placing(&node_types)).unwrap(),
+            sample_directory.join(format!("comps/{loaded_project}.comp.json")),
+            serde_json::to_vec_pretty(&a_project_placing(&node_types)).unwrap(),
         )
         .unwrap();
     }
-    let plain_before = std::fs::read(sample_directory.join("streams/plain.graph.json")).unwrap();
+    let plain_before = std::fs::read(sample_directory.join("comps/plain.comp.json")).unwrap();
     let copy_directory = workspace.path().join("my-set");
-    create_directory_and_its_missing_parents_at_the_process_umask(copy_directory.join("streams"))
+    create_directory_and_its_missing_parents_at_the_process_umask(copy_directory.join("comps"))
         .unwrap();
-    let already_there = serde_json::to_vec_pretty(&a_stream_placing(&["Acme DJ:deck"])).unwrap();
+    let already_there = serde_json::to_vec_pretty(&a_project_placing(&["Acme DJ:deck"])).unwrap();
     std::fs::write(
-        copy_directory.join("streams/already-there.graph.json"),
+        copy_directory.join("comps/already-there.comp.json"),
         &already_there,
     )
     .unwrap();
@@ -347,10 +347,10 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(
         .copy_into(&copy_directory, copy, "my-set")
         .unwrap();
 
-    let node_types_of_the_copys = |stream: &str| {
+    let node_types_of_the_copys = |loaded_project: &str| {
         the_node_types_of(
             &serde_json::from_slice(
-                &std::fs::read(copy_directory.join(format!("streams/{stream}.graph.json")))
+                &std::fs::read(copy_directory.join(format!("comps/{loaded_project}.comp.json")))
                     .unwrap(),
             )
             .unwrap(),
@@ -373,14 +373,14 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(
         [deck_in_the_copy.as_str()]
     );
     assert_eq!(
-        std::fs::read(copy_directory.join("streams/plain.graph.json")).unwrap(),
+        std::fs::read(copy_directory.join("comps/plain.comp.json")).unwrap(),
         plain_before,
-        "a stream placing none of the views is copied as it was"
+        "a comp placing none of the views is copied as it was"
     );
     assert_eq!(
-        std::fs::read(copy_directory.join("streams/already-there.graph.json")).unwrap(),
+        std::fs::read(copy_directory.join("comps/already-there.comp.json")).unwrap(),
         already_there,
-        "a stream the copy did not write is left as it was"
+        "a project the copy did not write is left as it was"
     );
 }
 
@@ -499,9 +499,9 @@ fn a_view_naming_the_uuid_an_earlier_view_names_does_not_open_naming_both_folder
     }
 }
 
-/// Mental-revert: reading the stream as written leaves each node typed by a folder.
+/// Mental-revert: reading the project as written leaves each node typed by a folder.
 #[test]
-fn a_stream_placing_a_view_by_its_folder_reads_as_placing_it_by_the_views_uuid() {
+fn a_project_placing_a_view_by_its_folder_reads_as_placing_it_by_the_views_uuid() {
     let workspace = tempfile::tempdir().unwrap();
     let meter_view = "8d2f5a90-6c14-4e7b-b3a8-1e9c7d5f0b42";
     let (project_directory, project_file, imported_project) = acme_dj_importing_levels(
@@ -516,7 +516,7 @@ fn a_stream_placing_a_view_by_its_folder_reads_as_placing_it_by_the_views_uuid()
 
     let read = crate::graph_document_as_its_project_reads_it(
         &project_directory,
-        &a_stream_placing(&[
+        &a_project_placing(&[
             "Acme DJ:deck",
             &deck_by_its_folder,
             DECK_VIEW,
@@ -524,7 +524,7 @@ fn a_stream_placing_a_view_by_its_folder_reads_as_placing_it_by_the_views_uuid()
             &meter,
             "tatolab.testpattern:TestPatternSource",
         ]),
-        &crate::StreamDocumentsAnEditStaged::default(),
+        &crate::CompDocumentsAnEditStaged::default(),
     )
     .unwrap();
 
@@ -544,7 +544,7 @@ fn a_stream_placing_a_view_by_its_folder_reads_as_placing_it_by_the_views_uuid()
 /// Mental-revert: listing every project's views before keeping the placed ones fails on the
 /// import's `views/`, and the deck stays placed by its project's name.
 #[test]
-fn a_stream_placing_a_view_by_its_folder_reads_when_an_import_it_does_not_place_has_no_views_read()
+fn a_project_placing_a_view_by_its_folder_reads_when_an_import_it_does_not_place_has_no_views_read()
 {
     let workspace = tempfile::tempdir().unwrap();
     let (project_directory, _, _) =
@@ -558,8 +558,8 @@ fn a_stream_placing_a_view_by_its_folder_reads_when_an_import_it_does_not_place_
 
     let read = crate::graph_document_as_its_project_reads_it(
         &project_directory,
-        &a_stream_placing(&["Acme DJ:deck"]),
-        &crate::StreamDocumentsAnEditStaged::default(),
+        &a_project_placing(&["Acme DJ:deck"]),
+        &crate::CompDocumentsAnEditStaged::default(),
     )
     .unwrap();
 

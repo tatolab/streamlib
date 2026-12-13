@@ -76,7 +76,7 @@ impl ControlOperationDispatcher {
             runtime_contract_revision: CONTROL_CONTRACT_REVISION,
             older_side,
             runtime_version: self
-                .operations_on_the_loaded_streams
+                .operations_on_the_loaded_projects
                 .describe_this_runtime()
                 .version,
         })

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any
 
 import PyOpenColorIO as OCIO
-from tatolab.stream import (
+from tatolab.sdk import (
     Asset,
     AssetMedia,
     Description,
@@ -50,7 +50,7 @@ from tatolab.stream import (
     node,
 )
 
-from tatolab.stream import ocio_gpu
+from tatolab.sdk import ocio_gpu
 
 __all__ = ["CONTROL_RANGES", "ColorGrade", "GradeControls", "white_balance_gains"]
 
@@ -245,7 +245,7 @@ class _Look:
 @node.meta(
     category="Color",
     description="Give a picture its look: exposure, white balance, contrast, saturation, lift, "
-    "gamma and gain, a tone curve, and a look-up table file. Every setting starts neutral, leaving "
+    "gamma and gain, a tone curve, and a look-up table file. Every input starts neutral, leaving "
     "the picture as it was.",
 )
 @node(execution="reactive")

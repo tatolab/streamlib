@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use super::OutputWriterInner;
-use crate::core::context::stream_time_now_ns_on;
+use crate::core::context::project_time_now_ns_on;
 use crate::core::descriptors::PortStreamFacts;
 use crate::core::error::{Error, Result};
 use crate::core::graph::cast_exposed_name_to_url_safe;
@@ -81,14 +81,14 @@ impl OutputWriter {
         }
     }
 
-    pub fn stream_time_now_ns(&self) -> i64 {
+    pub fn project_time_now_ns(&self) -> i64 {
         self.host_inner().map_or_else(
-            || stream_time_now_ns_on(None),
+            || project_time_now_ns_on(None),
             OutputWriterInner::implicit_stamp_now_ns,
         )
     }
 
-    /// Publish `value` as a msgpack named map on `port`, stamped with stream time now, as a message
+    /// Publish `value` as a msgpack named map on `port`, stamped with project time now, as a message
     /// that starts a group.
     pub fn write_msgpack<T: Serialize>(&self, port: &str, value: &T) -> Result<()> {
         let timestamp_ns = self.wired_inner_for_port(port)?.implicit_stamp_now_ns();

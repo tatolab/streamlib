@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The files a new stream project starts from — the starter, rendered from the templates the
+//! The files a new project project starts from — the starter, rendered from the templates the
 //! SDK carries, or a sample project the runtime unit carries — and their write into the
 //! project's directory.
 
@@ -10,40 +10,37 @@ use std::io::Write;
 use std::path::Path;
 
 use streamlib_project_repository::{
-    PROJECT_FILE_NAME, ProjectRepositoryRefusal, SAMPLE_PROJECT_MAIN_STREAM_DOCUMENT_PATH,
+    PROJECT_FILE_NAME, ProjectRepositoryRefusal, SAMPLE_PROJECT_MAIN_COMP_DOCUMENT_PATH,
     SampleProjectTheRuntimeUnitCarries, THIS_RUNTIME_VERSION, TatolabProjectFile,
 };
 use uuid::Uuid;
 
 use crate::core::graph::graph_snapshot::GraphSnapshot;
-use crate::core::runtime::StreamLocation;
+use crate::core::runtime::ProjectLocation;
 use crate::core::{Error, Result};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
-/// The name of the one stream asset a new project starts with.
-pub(crate) const NEW_PROJECT_SCAFFOLD_STREAM_NAME: &str = "main";
+/// Where a new project's one comp asset's graph document sits in it.
+const NEW_PROJECT_SCAFFOLD_COMP_DOCUMENT_PATH: &str = "comps/main.comp.json";
 
-/// Where a new project's one stream asset's graph document sits in it.
-const NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH: &str = "streams/main.graph.json";
-
-/// The graph a new project's stream asset starts as, its nodes and links named by node name.
+/// The graph a new project's comp asset starts as, its nodes and links named by node name.
 const MAIN_GRAPH_DOCUMENT_TEMPLATE: &str =
-    include_str!("../../../../../../sdk/tatolab-stream/scaffold_template/streams/main.graph.json");
+    include_str!("../../../../../../sdk/tatolab-sdk/scaffold_template/comps/main.comp.json");
 const PYPROJECT_TOML_TEMPLATE: &str =
-    include_str!("../../../../../../sdk/tatolab-stream/scaffold_template/pyproject.toml");
+    include_str!("../../../../../../sdk/tatolab-sdk/scaffold_template/pyproject.toml");
 const PYTHON_VERSION_TEMPLATE: &str =
-    include_str!("../../../../../../sdk/tatolab-stream/scaffold_template/python-version");
+    include_str!("../../../../../../sdk/tatolab-sdk/scaffold_template/python-version");
 const GITIGNORE_TEMPLATE: &str =
-    include_str!("../../../../../../sdk/tatolab-stream/scaffold_template/gitignore");
+    include_str!("../../../../../../sdk/tatolab-sdk/scaffold_template/gitignore");
 
-const PYPROJECT_TOML_DISTRIBUTION_NAME_PLACEHOLDER: &str = "name = \"tatolab-stream-project\"";
+const PYPROJECT_TOML_DISTRIBUTION_NAME_PLACEHOLDER: &str = "name = \"tatolab-sdk-project\"";
 
-/// The template's `tatolab-stream` requirement, raised on render to this runtime's own version:
-/// a project depending on an older `tatolab-stream` is refused by the runtime that created it.
-const PYPROJECT_TOML_TATOLAB_STREAM_REQUIREMENT_PLACEHOLDER: &str = "\"tatolab-stream>=0.54.2\"";
+/// The template's `tatolab-sdk` requirement, raised on render to this runtime's own version:
+/// a project depending on an older `tatolab-sdk` is refused by the runtime that created it.
+const PYPROJECT_TOML_TATOLAB_SDK_REQUIREMENT_PLACEHOLDER: &str = "\"tatolab-sdk>=0.54.2\"";
 
 /// The distribution name a directory whose name casts to nothing is given.
-const FALLBACK_DISTRIBUTION_NAME: &str = "tatolab-stream-project";
+const FALLBACK_DISTRIBUTION_NAME: &str = "tatolab-sdk-project";
 
 /// One file a new project starts with: its path inside the project and its rendered contents.
 pub(crate) struct ScaffoldedProjectFile {
@@ -54,15 +51,15 @@ pub(crate) struct ScaffoldedProjectFile {
 }
 
 /// A new project as the scaffold starts it: its name, its project's UUID and the UUID of its
-/// stream asset `main`, the project's drawn fresh.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// comp asset `main`, the project's drawn fresh.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NewProjectScaffold {
     /// The project's name: the folder it is created in.
     pub(crate) project_name: String,
     /// The project's UUID.
     pub(crate) project: Uuid,
-    /// Its stream asset `main`'s UUID: drawn fresh for the starter, the sample's own for a sample.
-    pub(crate) stream_asset: Uuid,
+    /// Its comp asset `main`'s UUID: drawn fresh for the starter, the sample's own for a sample.
+    pub(crate) comp_asset: Uuid,
     /// The sample it is copied from; `None` renders the starter.
     pub(crate) sample: Option<SampleProjectTheRuntimeUnitCarries>,
 }
@@ -73,7 +70,7 @@ impl NewProjectScaffold {
         Self {
             project_name: the_project_name_of_the_folder(project_directory),
             project: Uuid::new_v4(),
-            stream_asset: Uuid::new_v4(),
+            comp_asset: Uuid::new_v4(),
             sample: None,
         }
     }
@@ -87,24 +84,28 @@ impl NewProjectScaffold {
         Self {
             project_name: the_project_name_of_the_folder(project_directory),
             project: Uuid::new_v4(),
-            stream_asset: sample.main_stream_asset,
+            comp_asset: sample.main_comp_asset,
             sample: Some(sample),
         }
     }
 
-    /// Where its one stream asset lives once it is written into `project_directory`.
-    pub(crate) fn stream_location_in(&self, project_directory: &Path) -> StreamLocation {
-        StreamLocation {
+    /// Where the project it writes runs, as the one unit it opens as.
+    pub(crate) fn project_location_in(&self, project_directory: &Path) -> ProjectLocation {
+        ProjectLocation {
             project_directory: project_directory.to_path_buf(),
             project: self.project,
-            stream_asset: self.stream_asset,
+            comp_asset: self.project,
         }
     }
 
-    /// The id its one stream asset is first recorded under.
-    pub(crate) fn stream_id_in(&self, project_directory: &Path) -> String {
-        self.stream_location_in(project_directory)
-            .stream_id_named(&self.project_name, NEW_PROJECT_SCAFFOLD_STREAM_NAME)
+    /// The id the project it writes is first recorded under.
+    pub(crate) fn project_id_in(&self, project_directory: &Path) -> String {
+        self.project_location_in(project_directory)
+            .project_id_named(
+                &self.project_name,
+                streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
+                    .trim_end_matches(".comp.json"),
+            )
     }
 
     /// Its `tatolab-project.json`, canonical.
@@ -118,6 +119,7 @@ impl NewProjectScaffold {
             dependencies: Vec::new(),
             node_type_groups: Default::default(),
             ocio: None,
+            clock: None,
         };
         let bytes = project_file.canonical_bytes().map_err(|refusal| {
             Error::Runtime(format!("the project file was not written: {refusal}"))
@@ -127,12 +129,12 @@ impl NewProjectScaffold {
         })
     }
 
-    /// Its stream asset's graph document: the template's graph, holding the stream asset's
+    /// Its comp asset's graph document: the template's graph, holding the comp asset's
     /// UUID, the project's name to show it under, and a fresh UUID on each node.
     fn main_graph_document_contents(&self) -> Result<String> {
         let mut graph = GraphSnapshot::from_json_str(MAIN_GRAPH_DOCUMENT_TEMPLATE)?
             .with_a_uuid_minted_for_each_node_holding_none();
-        graph.asset = Some(self.stream_asset);
+        graph.asset = Some(self.comp_asset);
         graph.display_name = Some(self.project_name.clone());
         String::from_utf8(graph.graph_document_bytes()?).map_err(|not_utf8| {
             Error::Runtime(format!("the graph document is not UTF-8: {not_utf8}"))
@@ -158,8 +160,8 @@ pub(crate) fn render_scaffold_template_files(
             &format!("name = \"{distribution_name}\""),
         )
         .replace(
-            PYPROJECT_TOML_TATOLAB_STREAM_REQUIREMENT_PLACEHOLDER,
-            &format!("\"tatolab-stream>={}\"", env!("CARGO_PKG_VERSION")),
+            PYPROJECT_TOML_TATOLAB_SDK_REQUIREMENT_PLACEHOLDER,
+            &format!("\"tatolab-sdk>={}\"", env!("CARGO_PKG_VERSION")),
         );
 
     Ok(vec![
@@ -168,7 +170,7 @@ pub(crate) fn render_scaffold_template_files(
             rendered_contents: scaffold.project_file_contents()?,
         },
         ScaffoldedProjectFile {
-            path_in_project: NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH,
+            path_in_project: NEW_PROJECT_SCAFFOLD_COMP_DOCUMENT_PATH,
             rendered_contents: scaffold.main_graph_document_contents()?,
         },
         ScaffoldedProjectFile {
@@ -208,7 +210,7 @@ pub(crate) fn python_distribution_name_for(directory_name: &str) -> String {
 }
 
 /// Write the files `scaffold` starts from into `project_directory`, created when absent: its
-/// sample's, its stream asset `main` shown under the project's name, or else the starter's, its
+/// sample's, its comp `main` shown under the project's name, or else the starter's, its
 /// distribution named after the folder. Refused, with nothing written, when any of those files
 /// is already there.
 pub(crate) fn write_the_new_project_scaffold_into(
@@ -237,21 +239,20 @@ fn write_the_sample_project_into(
                 sample.listed.name
             )),
         })?;
-    let main_stream_document_path =
-        project_directory.join(SAMPLE_PROJECT_MAIN_STREAM_DOCUMENT_PATH);
+    let main_comp_document_path = project_directory.join(SAMPLE_PROJECT_MAIN_COMP_DOCUMENT_PATH);
     let mut graph = GraphSnapshot::from_json_str(
-        &fs::read_to_string(&main_stream_document_path).map_err(|io_failure| {
+        &fs::read_to_string(&main_comp_document_path).map_err(|io_failure| {
             Error::Runtime(format!(
                 "cannot read `{}`: {io_failure}",
-                main_stream_document_path.display()
+                main_comp_document_path.display()
             ))
         })?,
     )?;
     graph.display_name = Some(scaffold.project_name.clone());
-    fs::write(&main_stream_document_path, graph.graph_document_bytes()?).map_err(|io_failure| {
+    fs::write(&main_comp_document_path, graph.graph_document_bytes()?).map_err(|io_failure| {
         Error::Runtime(format!(
             "cannot write `{}`: {io_failure}",
-            main_stream_document_path.display()
+            main_comp_document_path.display()
         ))
     })
 }
@@ -329,8 +330,8 @@ mod tests {
 
     #[test]
     fn the_scaffold_template_directory_holds_no_python() {
-        let scaffold_template_directory = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../sdk/tatolab-stream/scaffold_template");
+        let scaffold_template_directory =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/tatolab-sdk/scaffold_template");
         let mut pending_directories = vec![scaffold_template_directory];
         while let Some(walked_directory) = pending_directories.pop() {
             for directory_entry in fs::read_dir(&walked_directory).unwrap() {
@@ -356,9 +357,9 @@ mod tests {
     }
 
     #[test]
-    fn the_tatolab_stream_requirement_placeholder_is_present_in_its_template() {
+    fn the_tatolab_sdk_requirement_placeholder_is_present_in_its_template() {
         assert!(
-            PYPROJECT_TOML_TEMPLATE.contains(PYPROJECT_TOML_TATOLAB_STREAM_REQUIREMENT_PLACEHOLDER)
+            PYPROJECT_TOML_TEMPLATE.contains(PYPROJECT_TOML_TATOLAB_SDK_REQUIREMENT_PLACEHOLDER)
         );
     }
 
@@ -366,7 +367,7 @@ mod tests {
         NewProjectScaffold {
             project_name: project_name.to_string(),
             project: Uuid::new_v4(),
-            stream_asset: Uuid::new_v4(),
+            comp_asset: Uuid::new_v4(),
             sample: None,
         }
     }
@@ -404,11 +405,11 @@ mod tests {
         let rendered_pyproject_toml = the_rendered_file_at(&rendered_files, "pyproject.toml");
         assert!(
             rendered_pyproject_toml.contains(&format!(
-                "dependencies = [\"tatolab-stream>={}\"]",
+                "dependencies = [\"tatolab-sdk>={}\"]",
                 env!("CARGO_PKG_VERSION")
             )),
-            "a new project floors tatolab-stream at the version of the runtime that created \
-             it; tatolab-stream and each core first-party module, tatolab-testpattern among them, \
+            "a new project floors tatolab-sdk at the version of the runtime that created \
+             it; tatolab-sdk and each core first-party module, tatolab-testpattern among them, \
              are declared by the runtime when it makes the project's .venv, through a link to the \
              wheel it carries"
         );
@@ -433,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn the_starter_stream_is_a_graph_document_holding_one_test_pattern_source() {
+    fn the_starter_comp_is_a_graph_document_holding_one_test_pattern_source() {
         let scaffold = a_scaffold_named("probe-app");
         let rendered_files = render_scaffold_template_files("probe-app", &scaffold).unwrap();
 
@@ -442,9 +443,9 @@ mod tests {
         assert_eq!(project_file.project, scaffold.project);
         assert_eq!(project_file.name, "probe-app");
         let graph_document =
-            the_rendered_file_at(&rendered_files, NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH);
+            the_rendered_file_at(&rendered_files, NEW_PROJECT_SCAFFOLD_COMP_DOCUMENT_PATH);
         let graph = GraphSnapshot::from_json_str(graph_document).unwrap();
-        assert_eq!(graph.asset, Some(scaffold.stream_asset));
+        assert_eq!(graph.asset, Some(scaffold.comp_asset));
         let node_types: Vec<&str> = graph
             .nodes
             .iter()
@@ -472,7 +473,7 @@ mod tests {
             let rendered_files = render_scaffold_template_files("probe-app", scaffold).unwrap();
             GraphSnapshot::from_json_str(the_rendered_file_at(
                 &rendered_files,
-                NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH,
+                NEW_PROJECT_SCAFFOLD_COMP_DOCUMENT_PATH,
             ))
             .unwrap()
             .nodes
@@ -495,7 +496,7 @@ mod tests {
 
         assert_eq!(scaffold.project_name, "Bright Lens");
         for scaffolded_file in render_scaffold_template_files("bright-lens", &scaffold).unwrap() {
-            if scaffolded_file.path_in_project == NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH {
+            if scaffolded_file.path_in_project == NEW_PROJECT_SCAFFOLD_COMP_DOCUMENT_PATH {
                 assert_eq!(
                     GraphSnapshot::from_json_str(
                         &fs::read_to_string(
@@ -505,7 +506,7 @@ mod tests {
                     )
                     .unwrap()
                     .asset,
-                    Some(scaffold.stream_asset)
+                    Some(scaffold.comp_asset)
                 );
                 continue;
             }

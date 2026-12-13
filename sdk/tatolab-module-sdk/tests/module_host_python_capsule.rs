@@ -81,7 +81,7 @@ unsafe extern "C" fn zero_clock(_: *mut c_void) -> i64 {
     0
 }
 
-unsafe extern "C" fn zero_stream_time(_: *mut c_void, _: i64) -> i64 {
+unsafe extern "C" fn zero_project_time(_: *mut c_void, _: i64) -> i64 {
     0
 }
 unsafe extern "C" fn drop_log(
@@ -403,7 +403,7 @@ fn leaked_table_of_minor(abi_minor: u32) -> NonNull<c_void> {
         virtual_camera_stream_liveness: refuse_virtual_camera_liveness,
         virtual_camera_stream_close: close_no_virtual_camera,
         surface_read_into_host_memory: refuse_host_memory_read,
-        stream_time_ns_of_a_machine_instant: zero_stream_time,
+        project_time_ns_of_a_machine_instant: zero_project_time,
         input_message_payload_descriptor: refuse_payload_descriptor,
         input_message_lend_pooled_gpu_frame: refuse_lend_pooled_gpu_frame,
         output_port_write_described: refuse_described_write,
@@ -491,7 +491,7 @@ fn a_device_refusal_raises_as_device_refused_and_reads_back_as_itself_for_each_r
         let device_refused_module = PyModule::from_code(
             python,
             &std::ffi::CString::new(include_str!(
-                "../../tatolab-stream/tatolab/stream/_device_refused.py"
+                "../../tatolab-sdk/tatolab/sdk/_device_refused.py"
             ))
             .unwrap(),
             c"_device_refused.py",

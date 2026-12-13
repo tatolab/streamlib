@@ -98,56 +98,53 @@ fn an_unknown_method_and_unknown_params_are_refused_by_name() {
             method_name: "expose_port".to_owned()
         }
     );
-    let refusal =
-        ControlOperationCall::parse("list_streams", Some(serde_json::json!({ "stream": "x" })))
-            .unwrap_err();
+    let refusal = ControlOperationCall::parse(
+        "list_open_projects",
+        Some(serde_json::json!({ "comp": "x" })),
+    )
+    .unwrap_err();
     assert!(matches!(
         refusal,
         ControlOperationCallParseRefusal::InvalidParams {
-            method_name: "list_streams",
+            method_name: "list_open_projects",
             ..
         }
     ));
 }
 
 #[test]
-fn a_graph_edit_names_its_stream_by_its_stream_id_or_by_its_stream_assets_uuid() {
-    use streamlib_project_repository::GraphEditStream;
+fn a_graph_edit_names_its_comp_by_its_project_id_or_by_its_comp_assets_uuid() {
+    use streamlib_project_repository::GraphEditComp;
 
-    let stream_asset = uuid::Uuid::new_v4();
+    let comp_asset = uuid::Uuid::new_v4();
     let Ok(ControlOperationCall::Transact(transact)) = ControlOperationCall::parse(
         "transact",
         Some(serde_json::json!({ "operations": [
-            { "operation": "remove_node", "stream": "main-0a1b2c", "node": "camera" },
-            { "operation": "remove_node", "stream": stream_asset, "node": "camera" },
+            { "operation": "remove_node", "comp": "main-0a1b2c", "node": "camera" },
+            { "operation": "remove_node", "comp": comp_asset, "node": "camera" },
         ] })),
     ) else {
-        panic!("a transact naming a stream by either name parses");
+        panic!("a transact naming a comp by either name parses");
     };
     assert_eq!(
         transact
             .operations
             .iter()
-            .map(|operation| operation.stream().clone())
+            .map(|operation| operation.comp().clone())
             .collect::<Vec<_>>(),
         [
-            GraphEditStream::StreamId("main-0a1b2c".to_owned()),
-            GraphEditStream::StreamAsset(stream_asset),
+            GraphEditComp::ProjectId("main-0a1b2c".to_owned()),
+            GraphEditComp::CompAsset(comp_asset),
         ]
     );
     let Ok(ControlOperationCall::SetNodeInputValue(set)) = ControlOperationCall::parse(
         "set_node_input_value",
-        Some(
-            serde_json::json!({ "stream": "main-0a1b2c", "node": "camera",
-                                 "input": "gain", "value": 1.0 }),
-        ),
+        Some(serde_json::json!({ "comp": "main-0a1b2c", "node": "camera",
+                                 "input": "gain", "value": 1.0 })),
     ) else {
-        panic!("set_node_input_value naming a stream by its stream id parses");
+        panic!("set_node_input_value naming an open project by its project id parses");
     };
-    assert_eq!(
-        set.stream,
-        GraphEditStream::StreamId("main-0a1b2c".to_owned())
-    );
+    assert_eq!(set.comp, GraphEditComp::ProjectId("main-0a1b2c".to_owned()));
 }
 
 #[test]

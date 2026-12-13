@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The watchdogs that bound a teardown hung anywhere the shutdown ladder does
-//! not reach: one per loaded stream's teardown, and one over the engine's own.
+//! not reach: one per loaded project's teardown, and one over the engine's own.
 //!
 //! An engine-chosen watchdog of about fifteen seconds ends a
-//! teardown hung anywhere else. A stream's watchdog, on expiry, kills that
-//! stream's helper process groups, abandons its threads and unloads it,
-//! leaving every other stream running; the engine's own ends the process with
+//! teardown hung anywhere else. A project's watchdog, on expiry, kills that
+//! project's helper process groups, abandons its threads and unloads it,
+//! leaving every other project running; the engine's own ends the process with
 //! status 124. Past an engine-chosen bound of abandoned threads in one
 //! process, the runtime ends with status 124 as well.
 
@@ -36,9 +36,9 @@ const PROGRESS_NOTE_READ_BUDGET: Duration = Duration::from_millis(100);
 /// Every thread this process has abandoned, counted as each is abandoned.
 static THREADS_ABANDONED_IN_THIS_PROCESS: AtomicUsize = AtomicUsize::new(0);
 
-/// Each stream a thread was abandoned for, by its id, which the end
+/// Each project a thread was abandoned for, by its id, which the end
 /// past the bound pins the runtime's crash on.
-static STREAMS_WHOSE_THREADS_WERE_ABANDONED: parking_lot::Mutex<Vec<String>> =
+static PROJECTS_WHOSE_THREADS_WERE_ABANDONED: parking_lot::Mutex<Vec<String>> =
     parking_lot::Mutex::new(Vec::new());
 
 /// What the engine's own teardown is waiting on, in words, for its watchdog to
@@ -52,24 +52,25 @@ pub fn note_what_the_engine_teardown_is_waiting_on(what: impl Into<String>) {
 }
 
 /// Count `abandoned_thread_count` threads `whose` teardown abandoned for the
-/// stream `stream_id` into the process-wide total, ending the runtime with
+/// project `project_id` into the process-wide total, ending the runtime with
 /// status 124 once it passes the engine's bound — a crash pinned on every
-/// stream a thread was abandoned for.
+/// project a thread was abandoned for.
 pub(crate) fn count_threads_abandoned_in_this_process(
     abandoned_thread_count: usize,
     whose: &str,
-    stream_id: &str,
+    project_id: &str,
 ) {
     if abandoned_thread_count == 0 {
         return;
     }
     {
-        let mut streams_whose_threads_were_abandoned = STREAMS_WHOSE_THREADS_WERE_ABANDONED.lock();
-        if !streams_whose_threads_were_abandoned
+        let mut projects_whose_threads_were_abandoned =
+            PROJECTS_WHOSE_THREADS_WERE_ABANDONED.lock();
+        if !projects_whose_threads_were_abandoned
             .iter()
-            .any(|abandoned_for| abandoned_for == stream_id)
+            .any(|abandoned_for| abandoned_for == project_id)
         {
-            streams_whose_threads_were_abandoned.push(stream_id.to_string());
+            projects_whose_threads_were_abandoned.push(project_id.to_string());
         }
     }
     let abandoned_so_far = THREADS_ABANDONED_IN_THIS_PROCESS
@@ -82,8 +83,8 @@ pub(crate) fn count_threads_abandoned_in_this_process(
              {THREADS_ABANDONED_IN_ONE_PROCESS_BEFORE_THE_RUNTIME_ENDS}. Ending the process with \
              status {EXIT_STATUS_OF_A_TEARDOWN_THE_WATCHDOG_ENDED}."
         );
-        crate::core::runtime::pin_the_runtimes_crash_on_each_stream(
-            &STREAMS_WHOSE_THREADS_WERE_ABANDONED.lock(),
+        crate::core::runtime::pin_the_runtimes_crash_on_each_project(
+            &PROJECTS_WHOSE_THREADS_WERE_ABANDONED.lock(),
             &format!(
                 "exit {EXIT_STATUS_OF_A_TEARDOWN_THE_WATCHDOG_ENDED}: past the engine's bound of \
                  {THREADS_ABANDONED_IN_ONE_PROCESS_BEFORE_THE_RUNTIME_ENDS} abandoned threads, \
@@ -96,15 +97,15 @@ pub(crate) fn count_threads_abandoned_in_this_process(
     }
 }
 
-/// What one loaded stream's teardown is waiting on, in words, for that
-/// stream's watchdog to report if it fires.
+/// What one loaded project's teardown is waiting on, in words, for that
+/// project's watchdog to report if it fires.
 #[derive(Debug, Clone, Default)]
-pub struct TeardownProgressNoteOfOneStream {
+pub struct TeardownProgressNoteOfOneProject {
     what_the_teardown_is_waiting_on: Arc<parking_lot::Mutex<String>>,
 }
 
-impl TeardownProgressNoteOfOneStream {
-    /// Record what this stream's teardown is waiting on now.
+impl TeardownProgressNoteOfOneProject {
+    /// Record what this project's teardown is waiting on now.
     pub fn note_what_the_teardown_is_waiting_on(&self, what: impl Into<String>) {
         *self.what_the_teardown_is_waiting_on.lock() = what.into();
     }
@@ -153,7 +154,7 @@ impl ArmedEngineTeardownWatchdog {
                         "{}",
                         the_watchdogs_expiry_message(&teardown_name, budget, &waiting_on)
                     );
-                    crate::core::runtime::pin_the_runtimes_crash_on_no_stream(&format!(
+                    crate::core::runtime::pin_the_runtimes_crash_on_no_project(&format!(
                         "exit {EXIT_STATUS_OF_A_TEARDOWN_THE_WATCHDOG_ENDED}: {teardown_name} \
                          outlived its watchdog, waiting on {waiting_on}"
                     ));
@@ -166,28 +167,28 @@ impl ArmedEngineTeardownWatchdog {
     }
 }
 
-/// A watchdog armed over one loaded stream's teardown. Dropping it disarms it.
+/// A watchdog armed over one loaded project's teardown. Dropping it disarms it.
 #[must_use = "the watchdog is disarmed the moment this is dropped"]
-pub(crate) struct ArmedTeardownWatchdogOfOneStream {
+pub(crate) struct ArmedTeardownWatchdogOfOneProject {
     _disarmed_when_dropped: Option<Sender<()>>,
 }
 
-impl ArmedTeardownWatchdogOfOneStream {
-    /// Arm `stream_id`'s watchdog for `budget`; on expiry it hands
-    /// `abandon_the_stream` what the stream's teardown was still waiting on.
+impl ArmedTeardownWatchdogOfOneProject {
+    /// Arm `project_id`'s watchdog for `budget`; on expiry it hands
+    /// `abandon_the_project` what the project's teardown was still waiting on.
     pub(crate) fn arm(
-        stream_id: &str,
+        project_id: &str,
         budget: Duration,
-        teardown_progress_note: TeardownProgressNoteOfOneStream,
-        abandon_the_stream: impl FnOnce(String) + Send + 'static,
+        teardown_progress_note: TeardownProgressNoteOfOneProject,
+        abandon_the_project: impl FnOnce(String) + Send + 'static,
     ) -> Self {
         teardown_progress_note.note_what_the_teardown_is_waiting_on("nothing it has noted yet");
         Self {
             _disarmed_when_dropped: spawn_a_watchdog_thread(
-                &format!("stream-watchdog-{stream_id}"),
+                &format!("project-watchdog-{project_id}"),
                 budget,
                 move || {
-                    abandon_the_stream(
+                    abandon_the_project(
                         teardown_progress_note.read_without_waiting_on_a_stuck_holder(),
                     )
                 },
@@ -283,8 +284,8 @@ mod tests {
                 .expect("the record is written");
             assert!(crate::core::runtime::register_a_helper_process_group(
                 stand_in_helper.id() as i32,
-                crate::core::runtime::LoadedStreamTag::next_in_this_process()
-                    .expect("a fresh stream tag")
+                crate::core::runtime::LoadedProjectTag::next_in_this_process()
+                    .expect("a fresh project tag")
             ));
             let _armed = ArmedEngineTeardownWatchdog::arm_with_budget(
                 "the test's teardown",
@@ -341,7 +342,7 @@ mod tests {
                 "\texit 124: the test's teardown outlived its watchdog, waiting on the node \
                  thread of HungProbe"
             ),
-            "the watchdog's end was not pinned on no stream: {run_in_progress_record:?}"
+            "the watchdog's end was not pinned on no project: {run_in_progress_record:?}"
         );
         assert_eq!(
             run_in_progress_record.lines().count(),
@@ -393,7 +394,7 @@ mod tests {
 
     /// Crossing the process-wide bound of abandoned threads ends the runtime
     /// with 124, takes every helper's process group with it, and pins the
-    /// crash on every stream a thread was abandoned for.
+    /// crash on every project a thread was abandoned for.
     #[test]
     fn abandoning_threads_past_the_engines_bound_ends_the_process() {
         if let Some(record_path) = std::env::var_os(WATCHDOG_CHILD_RECORD_PATH_ENVIRONMENT_VARIABLE)
@@ -414,17 +415,17 @@ mod tests {
                 .expect("the record is written");
             assert!(crate::core::runtime::register_a_helper_process_group(
                 stand_in_helper.id() as i32,
-                crate::core::runtime::LoadedStreamTag::next_in_this_process()
-                    .expect("a fresh stream tag")
+                crate::core::runtime::LoadedProjectTag::next_in_this_process()
+                    .expect("a fresh project tag")
             ));
             count_threads_abandoned_in_this_process(
                 THREADS_ABANDONED_IN_ONE_PROCESS_BEFORE_THE_RUNTIME_ENDS,
-                "the stream `at-the-bound`",
+                "the project `at-the-bound`",
                 "at-the-bound",
             );
             count_threads_abandoned_in_this_process(
                 1,
-                "the stream `past-the-bound`",
+                "the project `past-the-bound`",
                 "past-the-bound",
             );
             std::thread::sleep(Duration::from_secs(30));
@@ -448,11 +449,11 @@ mod tests {
             child.status,
         );
         assert!(
-            stderr.contains("the stream `past-the-bound`"),
+            stderr.contains("the project `past-the-bound`"),
             "the end did not name whose abandoned thread crossed the bound:\n{stderr}"
         );
         assert!(
-            !stderr.contains("the stream `at-the-bound`"),
+            !stderr.contains("the project `at-the-bound`"),
             "the process ended at the bound rather than past it:\n{stderr}"
         );
         let helper_process_group: libc::pid_t = std::fs::read_to_string(&record_path)
@@ -470,12 +471,12 @@ mod tests {
         let run_in_progress_record =
             std::fs::read_to_string(the_run_in_progress_record_beside(&record_path))
                 .expect("the run's record is left behind");
-        let pinned_streams: Vec<&str> = run_in_progress_record
+        let pinned_projects: Vec<&str> = run_in_progress_record
             .lines()
             .map(|line| line.split('\t').next().unwrap_or_default())
             .collect();
         assert_eq!(
-            pinned_streams,
+            pinned_projects,
             ["at-the-bound", "past-the-bound"],
             "{run_in_progress_record}"
         );

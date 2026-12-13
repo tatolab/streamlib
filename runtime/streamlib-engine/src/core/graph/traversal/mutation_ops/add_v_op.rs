@@ -8,17 +8,17 @@ use petgraph::graph::DiGraph;
 use crate::core::descriptors::NodeClassImportPath;
 use crate::core::error::{Error, Result};
 use crate::core::graph::{
-    EXPOSED_NAME_MAXIMUM_LENGTH, GraphNode, GraphNodePorts, GraphNodeWithComponents, Link,
-    NodeContentsComponent, NodeFailureReasonComponent, NodeNotReadyBecauseComponent, NodeRunId,
-    NodeTraversalMut, ProcessRaisingBecauseComponent, StateComponent, TraversalSourceMut,
+    GraphNode, GraphNodePorts, GraphNodeWithComponents, Link, NodeContentsComponent,
+    NodeFailureReasonComponent, NodeNotReadyBecauseComponent, NodeRunId, NodeTraversalMut,
+    ProcessRaisingBecauseComponent, StateComponent, TraversalSourceMut,
     cast_exposed_name_to_url_safe, config_keys_of_a_node_type_holding_a_node_reference,
     config_node_reference_edges_of_one_node,
 };
-use crate::core::nodes::{NodeSpec, NodeState, NodeTypesOneStreamResolves};
+use crate::core::nodes::{NodeSpec, NodeState, NodeTypesOneProjectResolves};
 
 impl<'a> TraversalSourceMut<'a> {
     pub fn add_v(self, spec: NodeSpec) -> Result<NodeTraversalMut<'a>> {
-        let node_types = self.node_types_this_stream_resolves;
+        let node_types = self.node_types_this_project_resolves;
         let resolved_ports = node_types.port_info(&spec.name);
 
         let registry_miss = resolved_ports.is_none();
@@ -32,16 +32,22 @@ impl<'a> TraversalSourceMut<'a> {
             spec.display_name.as_deref(),
             &spec.name,
         )?;
-        node_types.refuse_a_node_this_stream_cannot_add(&name, &spec.name, &spec.input_values)?;
-        if node_types.is_a_view_type_of_this_streams_project(&spec.name)
-            && let Some(holder) = self
-                .graph
-                .node_weights()
-                .find(|node| node.node_type == spec.name && node.stands())
+        node_types.refuse_a_node_this_project_cannot_add(&name, &spec.name, &spec.input_values)?;
+        let its_comp = the_top_level_comp_a_name_as_given_runs_in(
+            spec.display_name.as_deref().unwrap_or(&name),
+        );
+        if node_types.is_a_view_type_of_this_comps_project(&spec.name)
+            && let Some(holder) = self.graph.node_weights().find(|node| {
+                node.node_type == spec.name
+                    && node.stands()
+                    && the_top_level_comp_a_name_as_given_runs_in(
+                        node.name_as_given.as_deref().unwrap_or(&node.display_name),
+                    ) == its_comp
+            })
         {
             return Err(Error::GraphError(format!(
-                "node `{name}` cannot be of the view type `{}`: node `{}` ({}) of the stream \
-                 already holds it, and a stream holds one node of each view",
+                "node `{name}` cannot be of the view type `{}`: node `{}` ({}) of its comp \
+                 already holds it, and a comp holds one node of each view",
                 spec.name, holder.display_name, holder.node_uuid
             )));
         }
@@ -80,6 +86,11 @@ impl<'a> TraversalSourceMut<'a> {
         if let Some(node_uuid) = spec.node_uuid {
             node.node_uuid = node_uuid;
         }
+        node.name_as_given = spec
+            .display_name
+            .as_deref()
+            .filter(|given| *given != node.display_name)
+            .map(str::to_owned);
         let input_values =
             crate::core::nodes::the_saved_values_without_any_on_an_output_a_panel_writes(
                 node_types,
@@ -110,7 +121,7 @@ impl<'a> TraversalSourceMut<'a> {
                 ));
             } else if registry_miss {
                 state.hold_as_a_placeholder(format!(
-                    "its type `{}` is not one its stream's node types know, so the node is held \
+                    "its type `{}` is not one its project's node types know, so the node is held \
                      as written and runs nothing",
                     node_mut.node_type
                 ));
@@ -157,7 +168,7 @@ impl TraversalSourceMut<'_> {
                 &node.display_name,
                 &node.input_values,
                 config_keys_of_a_node_type_holding_a_node_reference(
-                    self.node_types_this_stream_resolves,
+                    self.node_types_this_project_resolves,
                     &node.node_type,
                 ),
             )? {
@@ -172,7 +183,9 @@ impl TraversalSourceMut<'_> {
                 }
             }
         }
-        self.graph[node_index].display_name = cast.clone();
+        let renamed = &mut self.graph[node_index];
+        renamed.name_as_given = (requested_name != cast).then(|| requested_name.to_owned());
+        renamed.display_name = cast.clone();
         Ok(cast)
     }
 }
@@ -185,7 +198,7 @@ impl TraversalSourceMut<'_> {
 /// identity grammar used to carry — the engine holds the path opaque, and a
 /// default name is not a reason to start parsing it.
 fn default_display_name_for(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_class_import_path: &NodeClassImportPath,
 ) -> String {
     node_types
@@ -226,12 +239,11 @@ fn the_requested_node_name_unless_taken(
 ///
 /// A given name that casts to one a node already has is [`Error::NodeNameTaken`]
 /// rather than suffixed, because a name the author typed is an address. A
-/// suffix is fitted by truncating the name before it, so the result stays
-/// within [`EXPOSED_NAME_MAXIMUM_LENGTH`].
+/// suffixed name is cast again, so it stays within the cast's bound.
 pub(crate) fn the_name_a_new_node_takes(
     graph: &DiGraph<GraphNode, Link>,
     node_names_the_graph_only_nodes_hold: &HashSet<String>,
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     requested_name: Option<&str>,
     node_class_import_path: &NodeClassImportPath,
 ) -> Result<String> {
@@ -254,10 +266,10 @@ pub(crate) fn the_name_a_new_node_takes(
 }
 
 /// The class's short name cast, with the next free `-2`, `-3` … appended while `is_taken` holds
-/// it; a suffix is fitted by truncating the name before it, so the result stays within
-/// [`EXPOSED_NAME_MAXIMUM_LENGTH`].
+/// it, the suffixed name cast again, so a name too long for the bound with its suffix ends in
+/// the hash the cast cuts it to.
 pub(crate) fn the_default_name_a_new_node_takes(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_class_import_path: &NodeClassImportPath,
     is_taken: impl Fn(&str) -> bool,
 ) -> Result<String> {
@@ -268,15 +280,23 @@ pub(crate) fn the_default_name_a_new_node_takes(
     }
     let mut ordinal = 2usize;
     loop {
-        let suffix = format!("-{ordinal}");
-        let room_before_the_suffix = EXPOSED_NAME_MAXIMUM_LENGTH - suffix.len();
-        let stem = cast[..cast.len().min(room_before_the_suffix)].trim_end_matches('-');
-        let candidate = format!("{stem}{suffix}");
+        let candidate = cast_exposed_name_to_url_safe(&format!("{cast}-{ordinal}"))?.into_owned();
         if !is_taken(&candidate) {
             return Ok(candidate);
         }
         ordinal += 1;
     }
+}
+
+/// The comp of an open project's root a node named `name_as_given` runs in: the part of its
+/// name before the first `/`, as a comp's node runs under `<comp>/<its own name>`. `None` for a
+/// node of no comp.
+fn the_top_level_comp_a_name_as_given_runs_in(name_as_given: &str) -> Option<&str> {
+    name_as_given
+        .split_once(
+            crate::core::graph::graph_fragment_flattening::GRAPH_FRAGMENT_NODE_PATH_SEPARATOR,
+        )
+        .map(|(comp, _)| comp)
 }
 
 #[cfg(test)]
@@ -376,7 +396,7 @@ mod tests {
         );
     }
 
-    /// A node added straight to a graph whose type no node type of its stream knows is held as
+    /// A node added straight to a graph whose type no node type of its comp knows is held as
     /// written and reads as `node_type_not_described`, naming its type.
     ///
     /// Mental-revert: a registry miss that is not held as a placeholder leaves the node pending
@@ -414,7 +434,7 @@ mod tests {
                 .contains("nodes.nobody:NodeNobodyWrote")
                 && diagnostics[0]
                     .words
-                    .contains("not one its stream's node types know"),
+                    .contains("not one its project's node types know"),
             "{diagnostics:?}"
         );
     }

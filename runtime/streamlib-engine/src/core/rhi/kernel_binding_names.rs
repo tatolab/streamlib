@@ -21,7 +21,7 @@ use crate::core::{Error, Result};
 
 /// The SPIR-V magic number, as a module's first word (SPIR-V 1.6 §2.3).
 const SPIRV_MAGIC_NUMBER: u32 = 0x0723_0203;
-/// A SPIR-V module opens with five header words, then a stream of
+/// A SPIR-V module opens with five header words, then a project of
 /// instructions whose first word packs word count and opcode (SPIR-V 1.6 §2.3).
 pub(super) const SPIRV_HEADER_WORD_COUNT: usize = 5;
 pub(super) const OP_SOURCE_CONTINUED: u32 = 2;

@@ -13,7 +13,7 @@ fn params(params: Value) -> Map<String, Value> {
 fn a_call_no_agent_can_make_is_never_suggested() {
     assert_eq!(the_suggested_call("expose_port", Map::new()), None);
     assert_eq!(
-        the_suggested_call("list_streams", params(json!({"stream": "x"}))),
+        the_suggested_call("list_open_projects", params(json!({"comp": "x"}))),
         None,
         "params its request does not read"
     );
@@ -25,9 +25,9 @@ fn a_call_no_agent_can_make_is_never_suggested() {
         None
     );
     assert_eq!(
-        the_suggested_call("list_streams", Map::new()),
+        the_suggested_call("list_open_projects", Map::new()),
         Some(SuggestedOperationCall {
-            operation: "list_streams".to_owned(),
+            operation: "list_open_projects".to_owned(),
             params: Map::new(),
         })
     );

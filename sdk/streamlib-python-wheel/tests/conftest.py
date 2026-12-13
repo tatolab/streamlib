@@ -13,7 +13,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 import pytest
 
 from helper_process_stand_in_parent import StandInParent
-from tatolab.stream import log
+from tatolab.sdk import log
 
 ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE = "STREAMLIB_ICEORYX2_DOMAIN_ROOT"
 DOMAIN_ROOT_NAME_PREFIX = "sl-iox2-"
@@ -96,7 +96,7 @@ HelperProcessLogRecord = Tuple[str, str, Optional[Dict[str, Any]]]
 def log_records_this_process_sends_its_stand_in_parent() -> "Iterator[List[HelperProcessLogRecord]]":
     """Stands in for the parent's end of a helper's log route.
 
-    A helper's `tatolab.stream.log` records travel to its parent, and a record
+    A helper's `tatolab.sdk.log` records travel to its parent, and a record
     made anywhere else is refused; this process stands in for a helper, so the
     records it makes land here.
     """

@@ -163,7 +163,7 @@ fn escalate_request_vectors_round_trip() {
 fn escalate_response_vectors_round_trip() {
     assert_golden_vectors_round_trip!(EscalateResponse:
         Err => r#"{"result":"err","message":"err.message-2","request_id":"err.request_id-3"}"#,
-        Ok => r#"{"result":"ok","handle_id":"ok.handle_id-4","request_id":"ok.request_id-5","bindings":[{"kind":"sampled_texture","name":"ok.bindings[0].name-6"},{"kind":"storage_image","name":"ok.bindings[1].name-7"}],"bytes_per_row":"ok.bytes_per_row-8","stream_facts":{"family":"image","frame_rate":{"numerator":30000,"denominator":1001}},"dtype":"float32","endpoint_socket_path":"/run/user/1000/streamlib/services/browser-host.sock","exporting_device_uuid":"ok.exporting_device_uuid-9","format":"ok.format-10","height":11,"shared_native_service_failure":"ok.shared_native_service_failure-17","shared_native_service_state":"failed","shape":[1,3,640,640],"staging_byte_size":"ok.staging_byte_size-12","timeline_value":"ok.timeline_value-13","tenant_stream_id":"lower-third","usage":["ok.usage[0]-14","ok.usage[1]-15"],"width":16,"writable":false,"node_store_value":{"phase":0.25}}"#,
+        Ok => r#"{"result":"ok","handle_id":"ok.handle_id-4","request_id":"ok.request_id-5","bindings":[{"kind":"sampled_texture","name":"ok.bindings[0].name-6"},{"kind":"storage_image","name":"ok.bindings[1].name-7"}],"bytes_per_row":"ok.bytes_per_row-8","stream_facts":{"family":"image","frame_rate":{"numerator":30000,"denominator":1001}},"dtype":"float32","endpoint_socket_path":"/run/user/1000/streamlib/services/browser-host.sock","exporting_device_uuid":"ok.exporting_device_uuid-9","format":"ok.format-10","height":11,"shared_native_service_failure":"ok.shared_native_service_failure-17","shared_native_service_state":"failed","shape":[1,3,640,640],"staging_byte_size":"ok.staging_byte_size-12","timeline_value":"ok.timeline_value-13","tenant_project_id":"lower-third","usage":["ok.usage[0]-14","ok.usage[1]-15"],"width":16,"writable":false,"node_store_value":{"phase":0.25}}"#,
     );
 }
 
@@ -434,7 +434,7 @@ fn absent_optionals_are_omitted_on_a_response() {
 /// The log record's three nullable-required fields are the exception: they
 /// carry an explicit null rather than dropping out of the document, because a
 /// runtime-level record has no pipeline and an uncaptured one has no channel.
-/// Its two engine-record fields follow the ordinary rule — a `tatolab.stream.log`
+/// Its two engine-record fields follow the ordinary rule — a `tatolab.sdk.log`
 /// call names neither, and its document is the one helpers have always sent.
 #[test]
 fn a_log_records_nullable_required_fields_encode_as_null() {

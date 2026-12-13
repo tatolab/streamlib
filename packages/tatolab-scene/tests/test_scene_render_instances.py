@@ -18,7 +18,7 @@ from tatolab.scene.instances import copies_numbers, scene_with_the_copies
 from tatolab.scene.scene_render_instances import FLOATS_PER_ROW, MOST_INSTANCED_OBJECTS, instance_rows
 from tatolab.scene.scene_render_shadows import MOST_SHADOW_TILES
 from tatolab.scene.scene_state import AddedObject, ObjectCopies, SceneState
-from tatolab.stream import Vector3
+from tatolab.sdk import Vector3
 from test_model_node import SHARD
 from test_scene_render_shadows import the_lit_room
 

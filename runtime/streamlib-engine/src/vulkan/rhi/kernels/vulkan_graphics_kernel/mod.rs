@@ -604,17 +604,17 @@ impl VulkanGraphicsKernel {
         Ok(Self::from_arc_into_raw(Arc::new(inner)))
     }
 
-    /// [`Self::new`], keeping the pipeline's on-disk cache in the stream's
-    /// `pipeline_cache_directory_of_its_stream` when one is given.
+    /// [`Self::new`], keeping the pipeline's on-disk cache in the project's
+    /// `pipeline_cache_directory_of_its_project` when one is given.
     pub fn new_caching_its_pipeline_in(
         vulkan_device: &Arc<HostVulkanDevice>,
         descriptor: &GraphicsKernelDescriptor<'_>,
-        pipeline_cache_directory_of_its_stream: Option<&Path>,
+        pipeline_cache_directory_of_its_project: Option<&Path>,
     ) -> Result<Self> {
         let inner = VulkanGraphicsKernelInner::new_caching_its_pipeline_in(
             vulkan_device,
             descriptor,
-            pipeline_cache_directory_of_its_stream,
+            pipeline_cache_directory_of_its_project,
         )?;
         Ok(Self::from_arc_into_raw(Arc::new(inner)))
     }

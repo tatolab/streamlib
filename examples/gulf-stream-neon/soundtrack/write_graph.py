@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Writes the project's graph: `streams/main.graph.json`.
+"""Writes the project's graph: `comps/main.comp.json`.
 
     python write_graph.py live
     python write_graph.py stage
@@ -222,7 +222,7 @@ def graph(
 
 
 def write_the_stage_view_ids(document: dict) -> None:
-    """The node ids and the stream asset the stage view's sliders set, and its camera's home."""
+    """The node ids and the comp asset the stage view's sliders set, and its camera's home."""
     sys.path.insert(0, str(PROJECT))
     from nodes.neon_world import STAGE_HOME
 
@@ -233,7 +233,7 @@ def write_the_stage_view_ids(document: dict) -> None:
         "",
         "// Written by soundtrack/write_graph.py stage: the stage graph's node ids by name, its asset,",
         "// the renderer's lens and the camera's home, so the view needs no graph read to steer it.",
-        f"export const STREAM_ASSET = {json.dumps(document['asset'])};",
+        f"export const COMP_ASSET = {json.dumps(document['asset'])};",
         "export const STAGE_FOV_DEGREES = 50;",
         f"export const STAGE_HOME = {json.dumps({k: round(v, 5) for k, v in STAGE_HOME.items()})};",
         f"export const NODE_IDS: Readonly<Record<string, string>> = {json.dumps(ids, indent=2)};",
@@ -254,7 +254,7 @@ def main(arguments: list[str]) -> None:
         steps = int(arguments[5]) if len(arguments) > 5 else 24 * FPS
         tap = arguments[6] if len(arguments) > 6 else None
         document = graph(width, height, fov, output, steps, tap)
-    path = PROJECT / "streams" / "main.graph.json"
+    path = PROJECT / "comps" / "main.comp.json"
     path.write_text(json.dumps(document, indent=2) + "\n")
     print(f"wrote {path}: {len(document['nodes'])} nodes, {len(document['links'])} links")
 

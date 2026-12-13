@@ -36,7 +36,7 @@ impl RuntimeOperations for ControlPlaneRouterStubRuntime {
     crate::control_plane_stub_support::graph_mutation_ops_are_unreachable!("route");
 }
 
-crate::control_plane_stub_support::a_stub_runtime_loading_this_stub_as_its_only_stream!(
+crate::control_plane_stub_support::a_stub_runtime_loading_this_stub_as_its_only_project!(
     ControlPlaneRouterStubRuntime
 );
 
@@ -58,7 +58,7 @@ fn control_plane_router_over(runtime: ControlPlaneRouterStubRuntime) -> Router {
 
 /// A default stub runtime, for tests that build the router themselves.
 pub(crate) fn a_control_plane_router_stub_runtime()
--> Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime> {
+-> Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime> {
     Arc::new(ControlPlaneRouterStubRuntime)
 }
 
@@ -170,9 +170,9 @@ async fn health_and_the_description_answer_ok() {
 async fn a_get_of_a_route_no_operation_names_is_not_served() {
     for uri in [
         "/api/graph",
-        "/api/graph?stream=stub-stream",
+        "/api/graph?project=stub-project",
         "/api/registry",
-        "/api/registry?stream=stub-stream",
+        "/api/registry?project=stub-project",
     ] {
         let request = Request::builder()
             .method("GET")
@@ -201,7 +201,7 @@ async fn no_route_asks_for_a_credential() {
         (
             "POST",
             control_rest_operation_route_path("graph"),
-            serde_json::json!({ "stream": crate::control_plane_stub_support::STUB_STREAM_ID })
+            serde_json::json!({ "comp": crate::control_plane_stub_support::STUB_PROJECT_ID })
                 .to_string(),
         ),
     ];

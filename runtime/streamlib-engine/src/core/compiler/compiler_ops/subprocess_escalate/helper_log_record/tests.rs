@@ -4,7 +4,7 @@
 //! Tests for the escalate-IPC `{op:"log"}` variant (issue #442).
 //!
 //! These tests assert the full pipeline: wire parse → host dispatch →
-//! polyglot sink → drain worker → the JSONL file of the stream whose route
+//! polyglot sink → drain worker → the JSONL file of the project whose route
 //! the pushing thread carries. Each test runs with `#[serial]` and its own
 //! `TempDir` project so the file is one we can read back.
 
@@ -20,14 +20,14 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::Escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestLog, EscalateRequestLogLevel, EscalateRequestLogSource,
 };
-use crate::core::logging::one_stream_log_file_written_on_a_test_thread::{
-    OneStreamLogFileWrittenOnThisTestThread, read_every_record_of_a_jsonl_log,
+use crate::core::logging::one_project_log_file_written_on_a_test_thread::{
+    OneProjectLogFileWrittenOnThisTestThread, read_every_record_of_a_jsonl_log,
 };
 use crate::core::logging::{StreamlibLoggingConfig, push_polyglot_record};
 
 /// A test pathway routing this thread's records — the relayed ones it pushes
-/// included — into one stream's log file under a temporary project.
-fn install_logging(runtime_id: &str) -> (TempDir, OneStreamLogFileWrittenOnThisTestThread) {
+/// included — into one project's log file under a temporary project.
+fn install_logging(runtime_id: &str) -> (TempDir, OneProjectLogFileWrittenOnThisTestThread) {
     let tmp = crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     unsafe {
         // Capture debug+ so all the test levels surface.
@@ -35,7 +35,7 @@ fn install_logging(runtime_id: &str) -> (TempDir, OneStreamLogFileWrittenOnThisT
         std::env::remove_var("STREAMLIB_QUIET");
     }
     let config = StreamlibLoggingConfig::for_runtime("test");
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
     (tmp, logging)
 }
 
@@ -179,7 +179,7 @@ fn a_captured_engine_record_lands_as_rust_with_its_own_target() {
 }
 
 /// A record naming no target keeps the one its source implies — the
-/// shape every `tatolab.stream.log` call takes, and the only shape helpers
+/// shape every `tatolab.sdk.log` call takes, and the only shape helpers
 /// sent before engine records rode this op.
 #[test]
 fn a_record_naming_no_target_takes_its_sources_own() {
@@ -286,7 +286,7 @@ fn within_source_fifo_preserved() {
 /// Rust and Python emit interleaved records into the unified
 /// JSONL pathway. Verifies the architectural contract from #430:
 /// `host_ts` is the authoritative sort key across the merged
-/// stream (monotonically non-decreasing) and `source_seq` is
+/// project (monotonically non-decreasing) and `source_seq` is
 /// preserved within each subprocess source (monotonically
 /// increasing). Rust records carry no `source_seq` because the
 /// host-local tracing layer has no need for one — host receipt
@@ -336,7 +336,7 @@ fn cross_language_source_seq_monotonic_within_source() {
     assert_eq!(
         merged.len(),
         (ROUNDS * 2) as usize,
-        "expected {} merged-stream records, got {}: {merged:#?}",
+        "expected {} merged-project records, got {}: {merged:#?}",
         ROUNDS * 2,
         merged.len()
     );
@@ -345,7 +345,7 @@ fn cross_language_source_seq_monotonic_within_source() {
     for pair in merged.windows(2) {
         assert!(
             pair[1].host_ts >= pair[0].host_ts,
-            "host_ts must be monotonic across merged stream: \
+            "host_ts must be monotonic across merged project: \
                      {} ({:?}) precedes {} ({:?})",
             pair[0].message,
             pair[0].host_ts,

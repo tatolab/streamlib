@@ -31,7 +31,7 @@ import json
 import struct
 from typing import Any, Optional
 
-from tatolab.stream import NodeLinkDataAccess, log
+from tatolab.sdk import NodeLinkDataAccess, log
 
 from tatolab.runtime._node_the_wheel_hosts import (
     NODE_THE_WHEEL_BUILDS_TAKES_ITS_CONFIG,

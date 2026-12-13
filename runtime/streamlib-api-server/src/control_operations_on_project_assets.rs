@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The operations on a project's assets: listed, described, imported, renamed, moved, deleted and
-//! given new settings, and its streams created, deleted and named, each change one transaction
+//! given new settings, and its projects created, deleted and named, each change one transaction
 //! on the project's history.
 
 use std::path::{Path, PathBuf};
@@ -11,20 +11,21 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as STANDARD_BASE64;
 use streamlib::sdk::error::Result as StreamlibResult;
-use streamlib::sdk::runtime::{OperationsOnTheStreamsLoadedInThisRuntime, StreamActionQueued};
+use streamlib::sdk::runtime::{OperationsOnTheProjectsLoadedInThisRuntime, ProjectActionQueued};
 use streamlib_asset_media_facts::{
     AssetMediaFactsCacheOfAProject, AssetMediaFactsCachedInTheProject,
 };
 use streamlib_project_repository::{
     AppliedProjectTransaction, ProjectActionIdempotencyKey, ProjectAsset, ProjectAssetAction,
-    ProjectAssetImportSource, ProjectAssetKind, ProjectAssetOperation, ProjectOperation,
-    ProjectRepositoryRefusal, ProjectStreamDocumentOperation, ProjectTransaction,
-    ProjectTransactionAuthor, every_unrecorded_import_folder_in,
-    the_runtime_version_the_project_was_last_updated_with,
+    ProjectAssetImportSource, ProjectAssetKind, ProjectAssetOperation,
+    ProjectCompDocumentOperation, ProjectOperation, ProjectRepositoryRefusal, ProjectTransaction,
+    ProjectTransactionAuthor, every_unrecorded_import_folder_in, project_comp_documents,
+    the_runtime_version_the_project_was_last_updated_with, the_top_level_comps_that_read,
+    the_top_level_ones_of,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AssetTransactionToolResult, DescribeAssetToolResult, ListAssetsToolResult,
-    ProjectAssetOnTheWire, ProjectAssetWithItsMediaFactsOnTheWire,
+    AssetTransactionToolResult, DescribeAssetToolResult, ListAssetsToolResult, ListCompsToolResult,
+    ProjectAssetOnTheWire, ProjectAssetWithItsMediaFactsOnTheWire, ProjectCompOnTheWire,
     ProjectTransactionsResourceContents, ReadAssetPreviewToolResult,
 };
 use uuid::Uuid;
@@ -38,9 +39,9 @@ use crate::mcp_project_change_feed::{
     project_transactions_resource_uri, the_change_feed_of_the_project,
 };
 use streamlib_control_contract::{
-    CreateStreamRequest, DeleteAssetRequest, DeleteStreamRequest, DescribeAssetRequest,
-    ImportAssetRequest, ListAssetsRequest, ReadAssetPreviewRequest, RelocateAssetRequest,
-    ReplaceAssetRequest, SetAssetSettingsRequest, SetStreamDisplayNameRequest,
+    CreateCompRequest, DeleteAssetRequest, DeleteCompRequest, DescribeAssetRequest,
+    ImportAssetRequest, ListAssetsRequest, ListCompsRequest, ReadAssetPreviewRequest,
+    RelocateAssetRequest, ReplaceAssetRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
 };
 
 /// The key a caller sent, refused when blank.
@@ -68,6 +69,49 @@ impl ControlOperationDispatcher {
                     &project_actions_refused,
                     &asset_media_facts_reads,
                 )
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn list_comps(
+        &self,
+        ListCompsRequest { project_directory }: ListCompsRequest,
+    ) -> Result<ListCompsToolResult, ControlOperationRefusal> {
+        self.a_project_repository_call_off_the_async_runtime(
+            "list_comps",
+            project_directory,
+            move |project_repository| {
+                let project = project_repository.project_file().project;
+                let project_directory = project_repository.project_directory();
+                let every_comp = project_comp_documents(project_directory)?;
+                let top_level = the_top_level_ones_of(every_comp.clone(), project);
+                let (_, comps_that_do_not_read) =
+                    the_top_level_comps_that_read(project_directory, &top_level);
+                let comps = every_comp
+                    .iter()
+                    .map(|comp| {
+                        let is_top_level = top_level
+                            .iter()
+                            .any(|top_level_comp| top_level_comp.path == comp.path);
+                        ProjectCompOnTheWire {
+                            asset: comp.comp_asset(project).to_string(),
+                            name: comp.comp_name().to_owned(),
+                            display_name: comp.display_name(),
+                            path: comp.path.as_str().to_owned(),
+                            top_level: is_top_level,
+                            does_not_read_because: comps_that_do_not_read
+                                .iter()
+                                .find(|left_out| is_top_level && left_out.comp == comp.comp_name())
+                                .map(|left_out| left_out.why.clone()),
+                        }
+                    })
+                    .collect();
+                Ok(ListCompsToolResult {
+                    project_directory: project_directory.to_path_buf(),
+                    project: project.to_string(),
+                    comps,
+                })
             },
         )
         .await
@@ -200,7 +244,7 @@ impl ControlOperationDispatcher {
         let preview = match media_facts_now {
             AssetMediaFactsNow::NotRead => {
                 return Err(format!(
-                    "read_asset_preview failed: asset {asset} is a stream, which has no preview; `graph` serves its graph"
+                    "read_asset_preview failed: asset {asset} is a comp, which has no preview; `graph` serves its graph"
                 ).into());
             }
             AssetMediaFactsNow::Reading => {
@@ -381,75 +425,67 @@ impl ControlOperationDispatcher {
         .await
     }
 
-    pub(crate) async fn create_stream(
+    pub(crate) async fn create_comp(
         &self,
-        CreateStreamRequest {
+        CreateCompRequest {
             project_directory,
             path,
             display_name,
             author,
             idempotency_key,
-        }: CreateStreamRequest,
+        }: CreateCompRequest,
         request_origin: &ControlRequestOrigin,
     ) -> Result<AssetTransactionToolResult, ControlOperationRefusal> {
         self.one_asset_change_as_a_transaction(
-            "create_stream",
+            "create_comp",
             project_directory,
             the_author_of_a_change(author, request_origin),
             idempotency_key,
-            ProjectAssetAction::CreateStream { path, display_name },
+            ProjectAssetAction::CreateComp { path, display_name },
         )
         .await
     }
 
-    pub(crate) async fn delete_stream(
+    pub(crate) async fn delete_comp(
         &self,
-        DeleteStreamRequest {
+        DeleteCompRequest {
             project_directory,
-            stream_asset,
+            comp: comp_asset,
             author,
             idempotency_key,
-        }: DeleteStreamRequest,
+        }: DeleteCompRequest,
         request_origin: &ControlRequestOrigin,
     ) -> Result<AssetTransactionToolResult, ControlOperationRefusal> {
         self.one_asset_change_as_a_transaction(
-            "delete_stream",
+            "delete_comp",
             project_directory,
             the_author_of_a_change(author, request_origin),
             idempotency_key,
-            ProjectAssetAction::DeleteStream {
-                stream_asset: the_asset_a_call_names(
-                    "delete_stream",
-                    "stream_asset",
-                    &stream_asset,
-                )?,
+            ProjectAssetAction::DeleteComp {
+                comp_asset: the_asset_a_call_names("delete_comp", "comp", &comp_asset)?,
             },
         )
         .await
     }
 
-    pub(crate) async fn set_stream_display_name(
+    pub(crate) async fn set_comp_display_name(
         &self,
-        SetStreamDisplayNameRequest {
+        SetCompDisplayNameRequest {
             project_directory,
-            stream_asset,
+            comp: comp_asset,
             display_name,
             author,
             idempotency_key,
-        }: SetStreamDisplayNameRequest,
+        }: SetCompDisplayNameRequest,
         request_origin: &ControlRequestOrigin,
     ) -> Result<AssetTransactionToolResult, ControlOperationRefusal> {
         self.one_asset_change_as_a_transaction(
-            "set_stream_display_name",
+            "set_comp_display_name",
             project_directory,
             the_author_of_a_change(author, request_origin),
             idempotency_key,
-            ProjectAssetAction::SetStreamDisplayName {
-                stream_asset: the_asset_a_call_names(
-                    "set_stream_display_name",
-                    "stream_asset",
-                    &stream_asset,
-                )?,
+            ProjectAssetAction::SetCompDisplayName {
+                comp_asset: the_asset_a_call_names("set_comp_display_name", "comp", &comp_asset)?,
                 display_name,
             },
         )
@@ -459,7 +495,7 @@ impl ControlOperationDispatcher {
 
 impl ControlOperationDispatcher {
     /// Apply `change` by `author` to the project as one transaction, answering the asset it
-    /// changed; a transaction applied now also brings the loaded streams in line with each graph
+    /// changed; a transaction applied now also brings the loaded comps in line with each graph
     /// document it wrote or took out. Sent again under `idempotency_key`, it answers the
     /// transaction that key first applied.
     async fn one_asset_change_as_a_transaction(
@@ -516,9 +552,9 @@ impl ControlOperationDispatcher {
             .await?;
         if let Some(transaction) = transaction_applied_now {
             let loads_queued = self
-                .a_stream_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
-                    bring_the_loaded_streams_in_line_with_the_stream_documents_of(
-                        operations_on_the_loaded_streams,
+                .a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
+                    bring_the_loaded_comps_in_line_with_the_comp_documents_of(
+                        operations_on_the_loaded_projects,
                         project,
                         &project_directory,
                         &transaction,
@@ -527,7 +563,7 @@ impl ControlOperationDispatcher {
                 .await
                 .map_err(|not_in_line| {
                     not_in_line.with_its_words_after(format_args!(
-                        "{method_name} applied its transaction, and the loaded streams were not \
+                        "{method_name} applied its transaction, and the loaded projects were not \
                          brought in line with it"
                     ))
                 })?;
@@ -540,53 +576,63 @@ impl ControlOperationDispatcher {
     }
 }
 
-/// Bring the streams this runtime loads in line with each graph document `transaction` changed
-/// in the project `project`, at `project_directory`: a document taken out unloads and forgets
-/// its stream, a document written is loaded while the project runs, and a new display name shows
-/// the loaded stream under it. Answers each load queued.
-pub(crate) fn bring_the_loaded_streams_in_line_with_the_stream_documents_of(
-    operations_on_the_loaded_streams: &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+/// Bring the comps this runtime loads in line with each graph document `transaction` changed
+/// in the project `project`, at `project_directory`: a comp created or taken out queues a load
+/// of the open project, which brings it in line with the comps its root places, and a new
+/// display name shows the loaded project under it. Answers each load queued.
+pub(crate) fn bring_the_loaded_comps_in_line_with_the_comp_documents_of(
+    operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
     project: Uuid,
     project_directory: &Path,
     transaction: &ProjectTransaction,
-) -> StreamlibResult<Vec<StreamActionQueued>> {
-    let mut loads_queued = Vec::new();
+) -> StreamlibResult<Vec<ProjectActionQueued>> {
+    let mut comp_changed = None;
     for operation in &transaction.operations {
         match operation {
-            ProjectOperation::StreamDocument(
-                ProjectStreamDocumentOperation::DeleteStreamDocument { stream, .. },
-            ) => {
-                operations_on_the_loaded_streams
-                    .forget_the_stream_of_a_deleted_stream_asset(project, *stream)?;
+            ProjectOperation::CompDocument(ProjectCompDocumentOperation::DeleteCompDocument {
+                comp: the_comp,
+                ..
+            }) => {
+                operations_on_the_loaded_projects
+                    .forget_the_comp_of_a_deleted_comp_asset(project, *the_comp)?;
+                comp_changed = Some(*the_comp);
             }
             ProjectOperation::Asset(ProjectAssetOperation::DeleteAsset { asset })
-                if asset.kind == ProjectAssetKind::Stream =>
+                if asset.kind == ProjectAssetKind::Comp =>
             {
-                operations_on_the_loaded_streams
-                    .forget_the_stream_of_a_deleted_stream_asset(project, asset.asset)?;
+                operations_on_the_loaded_projects
+                    .forget_the_comp_of_a_deleted_comp_asset(project, asset.asset)?;
+                comp_changed = Some(asset.asset);
             }
-            ProjectOperation::StreamDocument(
-                ProjectStreamDocumentOperation::CreateStreamDocument { stream, .. },
-            ) => loads_queued.extend(
-                operations_on_the_loaded_streams
-                    .load_the_stream_of_a_created_stream_asset(project_directory, *stream),
-            ),
-            ProjectOperation::StreamDocument(
-                ProjectStreamDocumentOperation::SetStreamDisplayName {
-                    stream, path, to, ..
-                },
-            ) => {
-                let display_name = to.as_deref().unwrap_or_else(|| path.stream_name());
-                operations_on_the_loaded_streams.show_the_stream_of_a_stream_asset_under(
+            ProjectOperation::CompDocument(ProjectCompDocumentOperation::CreateCompDocument {
+                comp: the_comp,
+                ..
+            }) => comp_changed = Some(*the_comp),
+            ProjectOperation::CompDocument(ProjectCompDocumentOperation::SetCompDisplayName {
+                comp: the_comp,
+                path,
+                to,
+                ..
+            }) => {
+                let display_name = to.as_deref().unwrap_or_else(|| path.comp_name());
+                operations_on_the_loaded_projects.show_the_comp_of_a_comp_asset_under(
                     project,
-                    *stream,
+                    *the_comp,
                     display_name,
                 );
             }
             _ => {}
         }
     }
-    Ok(loads_queued)
+    // The open project's root places each of its comps, so a comp created or deleted brings
+    // the loaded project in line with them.
+    Ok(comp_changed
+        .and_then(|comp| {
+            operations_on_the_loaded_projects
+                .load_the_comp_of_a_created_comp_asset(project_directory, comp)
+        })
+        .into_iter()
+        .collect())
 }
 
 /// The asset UUID a call spells in its argument `argument_name`.
@@ -614,7 +660,7 @@ pub(crate) fn project_asset_on_the_wire(asset: &ProjectAsset) -> ProjectAssetOnT
 
 fn project_asset_kind_on_the_wire(kind: ProjectAssetKind) -> &'static str {
     match kind {
-        ProjectAssetKind::Stream => "stream",
+        ProjectAssetKind::Comp => "comp",
         ProjectAssetKind::Media => "media",
         ProjectAssetKind::Scene => "scene",
         ProjectAssetKind::Data => "data",

@@ -3,10 +3,10 @@
 
 //! The value source: a node that publishes the value each of its settings is set to on its output
 //! of the same name. A node of a project view's type, the plug a Tato Studio view takes in a
-//! stream, whose linked inputs a panel reads through a viewer and whose outputs carry what a
-//! panel sets their same-named inputs to; a stream's top-level `GraphInput`, whose `value`
+//! project, whose linked inputs a panel reads through a viewer and whose outputs carry what a
+//! panel sets their same-named inputs to; a comp's top-level `GraphInput`, whose `value`
 //! output carries the value its `value` input is set to; and a `Constant`, which does the same
-//! without declaring an Input of its stream.
+//! without declaring an Input of its project.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -31,7 +31,7 @@ use crate::core::graph::graph_interface_resolution::{
 use crate::core::graph::input_values::{InputValueRefusal, InputValueRefusalCode};
 use crate::core::graph::{GraphNode, GraphNodePorts};
 use crate::core::nodes::__generated_private::land_the_unlinked_input_values_in_the_input_mailboxes;
-use crate::core::nodes::{DynGeneratedNode, NodeTypesOneStreamResolves};
+use crate::core::nodes::{DynGeneratedNode, NodeTypesOneProjectResolves};
 use crate::core::nodes::{THE_DESCRIPTOR_OF_A_CONSTANT, the_node_type_of_a_graph_input};
 pub use crate::core::pin_value_packing::VIEW_NODE_ARRAY_OUTPUT_ATTRIBUTE_NAME;
 use crate::core::pin_value_packing::{PackedPinValue, pack_pin_value};
@@ -47,7 +47,7 @@ use view_node_settings::the_setting_inputs_of_a_view_node;
 /// the port linked into it through a viewer, so the link never holds its writer back.
 const VIEW_NODE_INPUT_DELIVERY_PROFILE: &str = "newest";
 
-/// The node type the view `view` is in a stream, or why no node takes it: a view that does not
+/// The node type the view `view` is in a project, or why no node takes it: a view that does not
 /// open, or one placed in an area, which has no node.
 pub(crate) fn the_node_type_of_a_project_view(
     view: &ProjectViewFolderRead,
@@ -118,13 +118,13 @@ fn the_input_of_an_output_a_panel_writes(port: &TatolabViewDeclaredPort) -> Port
 }
 
 /// Whether input `input` of a node of `node_type` is the input of an output a panel writes, on a
-/// view this stream's project brings: a setting of the name of one of the type's outputs.
+/// view this comp's project brings: a setting of the name of one of the type's outputs.
 fn is_the_input_of_an_output_a_panel_writes(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,
     input: &str,
 ) -> bool {
-    node_types.is_a_view_type_of_this_streams_project(node_type)
+    node_types.is_a_view_type_of_this_comps_project(node_type)
         && node_types.port_info(node_type).is_some_and(|ports| {
             is_among_the_ports_of_a_view_the_input_of_an_output_a_panel_writes(&ports, input)
         })
@@ -167,7 +167,7 @@ fn written_as_a_value(port: &TatolabViewDeclaredPort) -> PinDeclaration {
 /// the input of an output a panel writes, which holds what a panel writes, live, and no saved
 /// value; taking a value off is no refusal.
 pub(crate) fn refuse_a_saved_value_on_the_input_of_an_output_a_panel_writes(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,
     node_name: &str,
     input: &str,
@@ -189,15 +189,15 @@ pub(crate) fn refuse_a_saved_value_on_the_input_of_an_output_a_panel_writes(
 /// `pins`, the saved values given to the node named `node_name` of `node_type`, whose ports are
 /// `ports`, without any on the input of an output a panel writes, which holds no saved value;
 /// each dropped is logged, naming the node and the input. A node of a type that is no view of
-/// this stream's project keeps every one.
+/// this project's project keeps every one.
 pub(crate) fn the_saved_values_without_any_on_an_output_a_panel_writes(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,
     ports: &GraphNodePorts,
     node_name: &str,
     mut pins: serde_json::Map<String, JsonValue>,
 ) -> serde_json::Map<String, JsonValue> {
-    if !node_types.is_a_view_type_of_this_streams_project(node_type) {
+    if !node_types.is_a_view_type_of_this_comps_project(node_type) {
         return pins;
     }
     pins.retain(|input, _| {
@@ -225,7 +225,7 @@ fn the_port_a_view_declares(port: &TatolabViewDeclaredPort) -> PortDescriptor {
     )
 }
 
-/// The node that is the source of the values a client sets, a stream's top-level `GraphInput` or a
+/// The node that is the source of the values a client sets, a comp's top-level `GraphInput` or a
 /// view node: it publishes the value each input of the name of one of its outputs reads on that
 /// output, once as it is handed its values when it starts and again each time one changes. Each
 /// output is a value, which keeps its last message for a reader that connects later.
@@ -468,7 +468,7 @@ impl ValueSourceNode {
             output_writer.write_bytes_described_by(
                 message.port,
                 &message.payload,
-                output_writer.stream_time_now_ns(),
+                output_writer.project_time_now_ns(),
                 MessageGroupBoundary::StartsGroup,
                 message.payload_descriptor,
             )?;

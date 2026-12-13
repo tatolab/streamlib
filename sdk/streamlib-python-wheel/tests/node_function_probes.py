@@ -7,7 +7,7 @@ import threading
 from dataclasses import dataclass
 from typing import Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Input,
     InputPin,
     PinGroup,

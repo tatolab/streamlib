@@ -93,7 +93,7 @@ fn the_end_of_a_value_taken_through_the_table_fails_it_as_its_device_refused_onc
 /// stays built while nothing is captured; read it as a missing device, and the node says a
 /// device that is still plugged in has gone.
 #[test]
-fn the_end_of_a_value_whose_stream_the_host_ended_fails_it_as_a_stream_the_runtime_ended() {
+fn the_end_of_a_value_whose_project_the_host_ended_fails_it_as_a_project_the_runtime_ended() {
     Python::initialize();
     let module_host = Python::attach(|python| {
         let (source, _destination) = one_wired_link(python, "computedvalueendbythehost");

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The records a stress stream's nodes write to the project's log, as the benchmark reads them:
+//! The records a stress project's nodes write to the project's log, as the benchmark reads them:
 //! each frame Scene Render draws and each frame's inference a model runs.
 
 use std::collections::BTreeMap;
@@ -225,7 +225,7 @@ pub const INFERENCE_RECORD_MESSAGE: &str = "A model ran on a frame";
 /// One frame Scene Render recorded to the project's log.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrameRecord {
-    /// The Scene Render node's run, which tells two Scene Render nodes of a stream apart.
+    /// The Scene Render node's run, which tells two Scene Render nodes of a project apart.
     pub node_run_id: String,
     pub host_ns: u64,
     /// How long after the frame before it this one began; absent from a node's first frame.

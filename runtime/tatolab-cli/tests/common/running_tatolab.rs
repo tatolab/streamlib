@@ -140,10 +140,10 @@ pub(crate) fn wait_until(what_is_awaited: &str, mut condition: impl FnMut() -> b
     }
 }
 
-fn lines_read_in_the_background(stream: impl Read + Send + 'static) -> Receiver<String> {
+fn lines_read_in_the_background(project: impl Read + Send + 'static) -> Receiver<String> {
     let (line_sender, line_receiver) = mpsc::channel();
     std::thread::spawn(move || {
-        for line in BufReader::new(stream).lines() {
+        for line in BufReader::new(project).lines() {
             let Ok(line) = line else { return };
             if line_sender.send(line).is_err() {
                 return;

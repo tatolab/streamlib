@@ -1,7 +1,7 @@
 # tatolab-virtualcamera
 
-A virtual camera for Tatolab streams, built the way a third party builds a node:
-an extension wheel that depends on `tatolab-stream` and on no engine crate, its
+A virtual camera for Tatolab projects, built the way a third party builds a node:
+an extension wheel that depends on `tatolab-sdk` and on no engine crate, its
 native half reaching the engine's PipeWire camera backend through the module host
 table. Linux only.
 
@@ -11,7 +11,7 @@ table. Linux only.
   and pulled out.
   - Config: `name`, the camera's name in every picker, at most 31 bytes;
     absent, `StreamLib Camera` plus four characters stable across runs of the
-    same stream and node. `backend`: `v4l2loopback`, a `/dev/video*` camera every
+    same project and node. `backend`: `v4l2loopback`, a `/dev/video*` camera every
     application sees; `pipewire`, a PipeWire camera portal-based applications
     select, with no kernel module and no grant; `auto` (the default), the
     loopback camera where it is permitted and PipeWire otherwise.
@@ -26,13 +26,13 @@ table. Linux only.
 ```python
 from tatolab.virtualcamera import VirtualCameraSink
 
-camera = stream_builder.add(VirtualCameraSink, config={"name": "Desk Camera"})
+camera = comp_builder.add(VirtualCameraSink, config={"name": "Desk Camera"})
 ```
 
 ## Check it
 
 ```bash
-uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install ../../sdk/tatolab-stream pytest mypy
+uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install ../../sdk/tatolab-sdk pytest mypy
 VIRTUAL_ENV=.venv uvx maturin@1.9.6 develop
 .venv/bin/python -m mypy.stubtest tatolab.virtualcamera._native
 .venv/bin/pytest tests && uvx pyright@1.1.411

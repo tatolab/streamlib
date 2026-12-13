@@ -5,7 +5,7 @@
 
 use super::tests::{described_node_type_with_input_ports, read, refusal_of};
 
-/// A float carried as a stream, the pin each input below declares.
+/// A float carried as a project, the pin each input below declares.
 static FLOAT_STREAM: std::sync::LazyLock<serde_json::Value> = std::sync::LazyLock::new(
     || serde_json::json!({"pin_type": {"kind": "is", "pin_type": {"type": "float"}}, "flow": "stream"}),
 );

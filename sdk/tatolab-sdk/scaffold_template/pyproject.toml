@@ -1,0 +1,11 @@
+[project]
+name = "tatolab-sdk-project"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["tatolab-sdk>=0.54.2"]
+
+# Tatolab's own index serves the first-party modules the runtime does not carry;
+# `tatolab-sdk` and every other name it does not serve fall through to PyPI.
+[[tool.uv.index]]
+name = "tatolab"
+url = "https://get.tatolab.com/simple/"

@@ -107,7 +107,7 @@ def test_a_new_url_opens_a_new_tab_and_closes_the_one_before(playing: "Any") -> 
 def test_an_element_wired_onto_an_array_opens_a_tab_taking_it_and_lends_its_port_once(
     playing: "Any",
 ) -> None:
-    """Mental-revert: read the arrays once in the body, and an element added while the stream
+    """Mental-revert: read the arrays once in the body, and an element added while the project
     plays opens no tab taking it; lend every element's port at each open, and the next open
     lends a port already lent; count the wired elements alone, and the page's
     `inputTracks("video_in")` leaves out the unwired element before the wired one."""

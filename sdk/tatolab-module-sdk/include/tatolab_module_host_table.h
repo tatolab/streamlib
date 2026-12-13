@@ -23,7 +23,7 @@
  * minor 4 adds, the host-memory write minor 5 adds, the lend by surface
  * id minor 6 adds and the shared native service leases and node failure
  * minor 7 adds and the host-memory read minor 9 adds. The virtual camera
- * verbs minor 8 adds, the stream-time conversion minor 10 adds and the
+ * verbs minor 8 adds, the project-time conversion minor 10 adds and the
  * described reads and writes minor 11 adds act in the helper itself; its lend
  * of a message's pooled frame and its slot of a pool texture reach the
  * surface-share service the helper already holds. The given-up groups minor
@@ -64,7 +64,7 @@ typedef int32_t ModuleHostTableStatus;
 /**
  * A function node's evaluate entry, called inside its reader's read: it reads
  * its input and config values, reads and rewrites its state values, and writes
- * its output values at stream time `now_ns`.
+ * its output values at project time `now_ns`.
  *
  * Every value is an f64 in its node's signature order: an int as its value, a
  * bool as 0 or 1. Answers `MODULE_HOST_TABLE_STATUS_OK`, or a refusal that
@@ -88,7 +88,7 @@ typedef ModuleHostTableStatus (*ModuleHostTableFunctionNodeEvaluateEntry)(const 
 #define MODULE_HOST_TABLE_STATUS_TIMED_OUT ((ModuleHostTableStatus)INT32_C(2))
 
 /**
- * The stream the verb asked about has ended; the error message says why.
+ * The project the verb asked about has ended; the error message says why.
  */
 #define MODULE_HOST_TABLE_STATUS_ENDED ((ModuleHostTableStatus)INT32_C(3))
 
@@ -123,7 +123,7 @@ typedef ModuleHostTableStatus (*ModuleHostTableFunctionNodeEvaluateEntry)(const 
 #define MODULE_HOST_TABLE_STATUS_DEVICE_LIST_NOT_READ ((ModuleHostTableStatus)INT32_C(-5))
 
 /**
- * The timestamp a write passes to be stamped with its stream's clock now.
+ * The timestamp a write passes to be stamped with its project's clock now.
  */
 #define MODULE_HOST_TABLE_TIMESTAMP_NOW INT64_MIN
 
@@ -322,10 +322,10 @@ typedef struct ModuleHostTableSharedNativeServiceLease {
      */
     ModuleHostTableUtf8 endpoint_socket_path;
     /**
-     * The stream the lease was granted to, which the service keys the
+     * The project the lease was granted to, which the service keys the
      * node's state by.
      */
-    ModuleHostTableUtf8 tenant_stream_id;
+    ModuleHostTableUtf8 tenant_project_id;
 } ModuleHostTableSharedNativeServiceLease;
 
 /**
@@ -728,7 +728,7 @@ typedef struct ModuleHostTable {
      * the stream's capture-prompting policy, and write the format it opened in.
      * Minor 1.
      */
-    ModuleHostTableStatus (*audio_capture_stream_open)(void *node_host, const ModuleHostTableAudioCaptureStreamRequest *request, ModuleHostTableAudioStreamHandle *opened_stream, ModuleHostTableAudioStreamFormat *opened_format, ModuleHostTableErrorMessage *error_message);
+    ModuleHostTableStatus (*audio_capture_stream_open)(void *node_host, const ModuleHostTableAudioCaptureStreamRequest *request, ModuleHostTableAudioStreamHandle *opened_project, ModuleHostTableAudioStreamFormat *opened_format, ModuleHostTableErrorMessage *error_message);
     /**
      * Begin calling `block_callback` with `callback_context` for every block
      * the stream captures, replacing any callback an earlier call installed.
@@ -787,7 +787,7 @@ typedef struct ModuleHostTable {
      * requested format, and write the format and device period it opened
      * with. Minor 3.
      */
-    ModuleHostTableStatus (*audio_playback_stream_open)(void *node_host, const ModuleHostTableAudioPlaybackStreamRequest *request, ModuleHostTableAudioStreamHandle *opened_stream, ModuleHostTableOpenedAudioPlaybackStream *opened_playback_stream, ModuleHostTableErrorMessage *error_message);
+    ModuleHostTableStatus (*audio_playback_stream_open)(void *node_host, const ModuleHostTableAudioPlaybackStreamRequest *request, ModuleHostTableAudioStreamHandle *opened_project, ModuleHostTableOpenedAudioPlaybackStream *opened_playback_stream, ModuleHostTableErrorMessage *error_message);
     /**
      * Begin calling `fill_callback` with `callback_context` each time the
      * device needs samples, replacing any callback an earlier call installed.
@@ -852,7 +852,7 @@ typedef struct ModuleHostTable {
     void (*shared_native_service_lease_release)(void *node_host, ModuleHostTableSharedNativeServiceLeaseHandle lease);
     /**
      * Minor 7: fail this node for good with `reason`, which the graph shows;
-     * the rest of the stream keeps running and the node is not started
+     * the rest of the project keeps running and the node is not started
      * again. The first reason a node gives is the one kept.
      */
     ModuleHostTableStatus (*node_fail_unrecoverably)(void *node_host, ModuleHostTableUtf8 reason, ModuleHostTableErrorMessage *error_message);
@@ -895,12 +895,12 @@ typedef struct ModuleHostTable {
      */
     ModuleHostTableStatus (*surface_read_into_host_memory)(void *node_host, ModuleHostTableSurfaceHandle source, const ModuleHostTableHostMemoryPixelsToFill *host_memory_pixels_to_fill, ModuleHostTableErrorMessage *error_message);
     /**
-     * Minor 10: the time on the node's stream clock at `machine_instant_ns`,
+     * Minor 10: the time on the node's project clock at `machine_instant_ns`,
      * a reading of `ModuleHostTable.monotonic_now_ns`'s clock; the instant
-     * itself in a real-time stream, and the open step's time while the
-     * stream's clock steps.
+     * itself in a real-time project, and the open step's time while the
+     * project's clock steps.
      */
-    int64_t (*stream_time_ns_of_a_machine_instant)(void *node_host, int64_t machine_instant_ns);
+    int64_t (*project_time_ns_of_a_machine_instant)(void *node_host, int64_t machine_instant_ns);
     /**
      * Minor 11: the descriptor of the payload a read message carries.
      */

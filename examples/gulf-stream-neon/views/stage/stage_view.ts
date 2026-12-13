@@ -19,7 +19,7 @@ import {
   wordsOfTheMessageRead,
 } from "@tatolab/tato-app-view-sdk";
 import { projectedOnThePicture, seaPointAt, stageCameraFrame, worldOf, type StageCamera } from "./stage_camera.ts";
-import { NODE_IDS, STAGE_HOME, STREAM_ASSET } from "./stage_graph.ts";
+import { NODE_IDS, STAGE_HOME, COMP_ASSET } from "./stage_graph.ts";
 
 /** A live edit is a project transaction; a few a second keeps the runtime with the hand. */
 const CONTROL_SEND_EVERY_MS = 250;
@@ -136,7 +136,7 @@ function sendTheControl(control: SliderControl | OptionsControl, value: number):
   if (connection === null || projectFolder === null) return;
   const operations: StreamGraphAction[] = control.sets.flatMap(([nodeName, input, shape]): StreamGraphAction[] => {
     const node = NODE_IDS[nodeName];
-    return node === undefined ? [] : [{ operation: "set_node_input_value", stream: STREAM_ASSET, node, input, value: shape === undefined ? value : shape(value) }];
+    return node === undefined ? [] : [{ operation: "set_node_input_value", comp: COMP_ASSET, node, input, value: shape === undefined ? value : shape(value) }];
   });
   if (operations.length === 0) return;
   void connection.transactInTheProject(projectFolder, operations, { mode: "live", idempotencyKey: null }).then((answer) => {
@@ -502,7 +502,7 @@ function onOpenProject(reading: OpenProjectReading): void {
     panelStatus.textContent = "No project is open.";
     return;
   }
-  panelStatus.textContent = "Live: every slider changes the running stream as you drag.";
+  panelStatus.textContent = "Live: every slider changes the running project as you drag.";
   sendEveryControl();
 }
 

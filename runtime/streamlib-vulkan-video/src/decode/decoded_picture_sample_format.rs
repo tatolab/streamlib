@@ -43,7 +43,7 @@ impl DecodedPictureSampleFormat {
         bit_depth_luma_minus8: u32,
         bit_depth_chroma_minus8: u32,
     ) -> Result<Self, VideoError> {
-        let refusal = || VideoError::StreamSampleFormatNotDecoded {
+        let refusal = || VideoError::ProjectSampleFormatNotDecoded {
             codec: codec.name(),
             chroma_format_idc,
             bit_depth_luma: bit_depth_luma_minus8.saturating_add(8),
@@ -167,7 +167,7 @@ impl SimpleDecoder {
         if sample_format != DecodedPictureSampleFormat::EightBitNv12
             && self.config.decoded_picture_delivery == DecodedPictureDelivery::ReadBackRgba
         {
-            return Err(VideoError::StreamSampleFormatNotDecoded {
+            return Err(VideoError::ProjectSampleFormatNotDecoded {
                 codec: self.config.codec.name(),
                 chroma_format_idc: CHROMA_FORMAT_IDC_420,
                 bit_depth_luma: sample_format.bit_depth(),
@@ -186,7 +186,7 @@ impl SimpleDecoder {
         }
         info!(
             held_bit_depth = held_sample_format.map(DecodedPictureSampleFormat::bit_depth),
-            stream_bit_depth = sample_format.bit_depth(),
+            project_bit_depth = sample_format.bit_depth(),
             "the stream's SPS states another bit depth than the video session decodes; \
              recreating the session for it"
         );

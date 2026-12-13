@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a stress stream's frame records say about its measured window.
+//! What a stress project's frame records say about its measured window.
 
 use std::collections::BTreeMap;
 
@@ -85,10 +85,10 @@ pub struct SceneRenderMeasurement {
     pub submission_split: Vec<PartSpread>,
 }
 
-/// A stress stream's measured window.
+/// A stress project's measured window.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct StressStreamMeasurement {
-    pub stream: String,
+pub struct StressProjectMeasurement {
+    pub stress_project: String,
     /// The Vulkan device the runtime drew on, as it logged selecting it.
     pub device: Option<String>,
     pub measured_seconds: f64,
@@ -105,12 +105,12 @@ pub struct StressStreamMeasurement {
     pub inference_overlap: Vec<InferenceOverlap>,
 }
 
-impl StressStreamMeasurement {
-    /// The measurement of `stream`, drawn on `device`, from the frame and inference records
+impl StressProjectMeasurement {
+    /// The measurement of `stress_project`, drawn on `device`, from the frame and inference records
     /// taken in `window`, refused unless each of its `scene_render_count` Scene Renders drew in
     /// it.
     pub fn of(
-        stream: &str,
+        stress_project: &str,
         device: Option<String>,
         records: &[FrameRecord],
         inferences: &[InferenceRecord],
@@ -124,7 +124,7 @@ impl StressStreamMeasurement {
         }
         anyhow::ensure!(
             by_node.len() == scene_render_count,
-            "{} of the stream's {scene_render_count} Scene Render(s) drew in the measured window",
+            "{} of the project's {scene_render_count} Scene Render(s) drew in the measured window",
             by_node.len()
         );
         let scene_renders = by_node
@@ -133,7 +133,7 @@ impl StressStreamMeasurement {
             .collect::<Result<Vec<_>>>()?;
         let gpu_ms: f64 = in_window.iter().filter_map(|record| record.gpu_ms).sum();
         Ok(Self {
-            stream: stream.to_owned(),
+            stress_project: stress_project.to_owned(),
             device,
             measured_seconds: window.duration_ms() / 1000.0,
             scene_renders,
@@ -151,7 +151,7 @@ impl StressStreamMeasurement {
         let mut lines = vec![format!(
             "{} on {}: {:.1} s measured, the GPU busy on Scene Render {:.0}%, frames in flight {} \
              (each batch waits on its GPU work)",
-            self.stream,
+            self.stress_project,
             self.device.as_deref().unwrap_or("an unnamed device"),
             self.measured_seconds,
             self.scene_render_gpu_busy_share * 100.0,

@@ -13,7 +13,7 @@ unpacks it, adds bloom, streaks, rays and ghosts, and tone-maps with ACES.
 
 from __future__ import annotations
 
-from tatolab.stream import Texture, node
+from tatolab.sdk import Texture, node
 
 # Shared by the RGBM writer and reader: the brightest value an RGBM pixel holds.
 RGBM_RANGE = 8.0

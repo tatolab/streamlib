@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The runtime's soft open-descriptor limit: raised to its ceiling for the
-//! runtime itself, and put back for every interpreter a stream starts.
+//! runtime itself, and put back for every interpreter a project starts.
 //!
 //! A service manager starts the runtime at a soft limit of 1024 (systemd) or 256
-//! (launchd), which a handful of streams exhaust. The interpreters go back to
+//! (launchd), which a handful of projects exhaust. The interpreters go back to
 //! the limit the runtime started with, because a program that still calls
 //! `select()` cannot watch a descriptor at or past `FD_SETSIZE` (1024).
 
@@ -59,7 +59,7 @@ impl fmt::Display for OpenDescriptorSoftLimitRaise {
 /// may take.
 ///
 /// The first call records the limit the process started with, which every
-/// interpreter a stream starts afterwards runs at; a later call never changes
+/// interpreter a project starts afterwards runs at; a later call never changes
 /// that record.
 #[must_use]
 pub fn raise_the_open_descriptor_soft_limit_to_its_ceiling() -> OpenDescriptorSoftLimitRaise {
@@ -169,7 +169,7 @@ fn the_highest_soft_limit_this_process_may_take(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::stream_interpreter_command_in_its_project_directory;
+    use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::project_interpreter_command_in_its_project_directory;
     use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     /// Set in the child process the test re-runs itself in.
@@ -183,7 +183,7 @@ mod tests {
     fn soft_limit_an_interpreter_the_runtime_starts_reports() -> libc::rlim_t {
         let project_directory =
             a_temporary_directory_at_owner_only_mode().expect("a project directory");
-        let output = stream_interpreter_command_in_its_project_directory(
+        let output = project_interpreter_command_in_its_project_directory(
             std::path::Path::new("/bin/sh"),
             project_directory.path(),
             std::path::Path::new("/opt/tatolab/lib/tatolab/lend"),

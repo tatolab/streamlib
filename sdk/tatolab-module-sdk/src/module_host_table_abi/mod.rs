@@ -18,7 +18,7 @@
 //! minor 4 adds, the host-memory write minor 5 adds, the lend by surface
 //! id minor 6 adds and the shared native service leases and node failure
 //! minor 7 adds and the host-memory read minor 9 adds. The virtual camera
-//! verbs minor 8 adds, the stream-time conversion minor 10 adds and the
+//! verbs minor 8 adds, the project-time conversion minor 10 adds and the
 //! described reads and writes minor 11 adds act in the helper itself; its lend
 //! of a message's pooled frame and its slot of a pool texture reach the
 //! surface-share service the helper already holds. The given-up groups minor
@@ -42,7 +42,7 @@ pub type ModuleHostTableStatus = i32;
 
 /// A function node's evaluate entry, called inside its reader's read: it reads
 /// its input and config values, reads and rewrites its state values, and writes
-/// its output values at stream time `now_ns`.
+/// its output values at project time `now_ns`.
 ///
 /// Every value is an f64 in its node's signature order: an int as its value, a
 /// bool as 0 or 1. Answers [`MODULE_HOST_TABLE_STATUS_OK`], or a refusal that
@@ -61,7 +61,7 @@ pub const MODULE_HOST_TABLE_STATUS_OK: ModuleHostTableStatus = 0;
 pub const MODULE_HOST_TABLE_STATUS_EMPTY: ModuleHostTableStatus = 1;
 /// A wait elapsed with no input port holding a message.
 pub const MODULE_HOST_TABLE_STATUS_TIMED_OUT: ModuleHostTableStatus = 2;
-/// The stream the verb asked about has ended; the error message says why.
+/// The project the verb asked about has ended; the error message says why.
 pub const MODULE_HOST_TABLE_STATUS_ENDED: ModuleHostTableStatus = 3;
 /// The verb was refused; the error message says why.
 pub const MODULE_HOST_TABLE_STATUS_REFUSED: ModuleHostTableStatus = -1;
@@ -79,7 +79,7 @@ pub const MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED: ModuleHostTableStatus =
 /// as any refusal.
 pub const MODULE_HOST_TABLE_STATUS_DEVICE_LIST_NOT_READ: ModuleHostTableStatus = -5;
 
-/// The timestamp a write passes to be stamped with its stream's clock now.
+/// The timestamp a write passes to be stamped with its project's clock now.
 pub const MODULE_HOST_TABLE_TIMESTAMP_NOW: i64 = i64::MIN;
 
 /// The [`ModuleHostTable::log`] level of a failure.
@@ -199,9 +199,9 @@ pub struct ModuleHostTableSharedNativeServiceLease {
     pub lease: ModuleHostTableSharedNativeServiceLeaseHandle,
     /// The Unix socket the service accepts this node's connections on.
     pub endpoint_socket_path: ModuleHostTableUtf8,
-    /// The stream the lease was granted to, which the service keys the
+    /// The project the lease was granted to, which the service keys the
     /// node's state by.
-    pub tenant_stream_id: ModuleHostTableUtf8,
+    pub tenant_project_id: ModuleHostTableUtf8,
 }
 
 /// The most planes one [`ModuleHostTableDmaBufImport`] describes.
@@ -551,7 +551,7 @@ pub struct ModuleHostTable {
     pub audio_capture_stream_open: unsafe extern "C" fn(
         node_host: *mut c_void,
         request: *const ModuleHostTableAudioCaptureStreamRequest,
-        opened_stream: *mut ModuleHostTableAudioStreamHandle,
+        opened_project: *mut ModuleHostTableAudioStreamHandle,
         opened_format: *mut ModuleHostTableAudioStreamFormat,
         error_message: *mut ModuleHostTableErrorMessage,
     ) -> ModuleHostTableStatus,
@@ -632,7 +632,7 @@ pub struct ModuleHostTable {
     pub audio_playback_stream_open: unsafe extern "C" fn(
         node_host: *mut c_void,
         request: *const ModuleHostTableAudioPlaybackStreamRequest,
-        opened_stream: *mut ModuleHostTableAudioStreamHandle,
+        opened_project: *mut ModuleHostTableAudioStreamHandle,
         opened_playback_stream: *mut ModuleHostTableOpenedAudioPlaybackStream,
         error_message: *mut ModuleHostTableErrorMessage,
     ) -> ModuleHostTableStatus,
@@ -721,7 +721,7 @@ pub struct ModuleHostTable {
         lease: ModuleHostTableSharedNativeServiceLeaseHandle,
     ),
     /// Minor 7: fail this node for good with `reason`, which the graph shows;
-    /// the rest of the stream keeps running and the node is not started
+    /// the rest of the project keeps running and the node is not started
     /// again. The first reason a node gives is the one kept.
     pub node_fail_unrecoverably: unsafe extern "C" fn(
         node_host: *mut c_void,
@@ -786,11 +786,11 @@ pub struct ModuleHostTable {
         host_memory_pixels_to_fill: *const ModuleHostTableHostMemoryPixelsToFill,
         error_message: *mut ModuleHostTableErrorMessage,
     ) -> ModuleHostTableStatus,
-    /// Minor 10: the time on the node's stream clock at `machine_instant_ns`,
+    /// Minor 10: the time on the node's project clock at `machine_instant_ns`,
     /// a reading of [`ModuleHostTable::monotonic_now_ns`]'s clock; the instant
-    /// itself in a real-time stream, and the open step's time while the
-    /// stream's clock steps.
-    pub stream_time_ns_of_a_machine_instant:
+    /// itself in a real-time project, and the open step's time while the
+    /// project's clock steps.
+    pub project_time_ns_of_a_machine_instant:
         unsafe extern "C" fn(node_host: *mut c_void, machine_instant_ns: i64) -> i64,
     /// Minor 11: the descriptor of the payload a read message carries.
     pub input_message_payload_descriptor: unsafe extern "C" fn(

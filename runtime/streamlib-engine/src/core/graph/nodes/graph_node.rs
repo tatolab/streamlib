@@ -22,7 +22,7 @@ use crate::core::output_port_stream_facts::{
 
 #[derive(Serialize, Deserialize)]
 pub struct GraphNode {
-    /// This node's id for one run of its stream, which names its channels.
+    /// This node's id for one run of its project, which names its channels.
     pub id: NodeRunId,
     /// The node's UUID: its spec key in the graph document, kept across every run.
     #[serde(default = "uuid::Uuid::new_v4")]
@@ -38,6 +38,10 @@ pub struct GraphNode {
     #[serde(rename = "type")]
     pub node_type: NodeClassImportPath,
     pub display_name: String,
+    /// The name the node was added under before the cast, when the cast changed it: a comp's
+    /// node's `<comp>/<name>`, which a cast cut to the bound no longer reads back.
+    #[serde(skip)]
+    pub(crate) name_as_given: Option<String>,
     pub ports: GraphNodePorts,
     /// How the node's type runs, read off its registered descriptor; `None`
     /// on a node whose type nothing registers.
@@ -97,6 +101,7 @@ impl GraphNode {
         DiagnosticPlaceOnTheWire::Node {
             node_id: self.node_uuid.to_string(),
             node_name: self.display_name.clone(),
+            comp: None,
         }
     }
 
@@ -105,8 +110,16 @@ impl GraphNode {
     pub fn health_and_diagnostics(
         &self,
     ) -> Option<(NodeHealthOnTheWire, Vec<DiagnosticOnTheWire>)> {
+        self.health_and_diagnostics_placed_at(&self.diagnostic_place())
+    }
+
+    /// As [`Self::health_and_diagnostics`], each diagnostic of the node's own placed at `place`.
+    pub fn health_and_diagnostics_placed_at(
+        &self,
+        place: &DiagnosticPlaceOnTheWire,
+    ) -> Option<(NodeHealthOnTheWire, Vec<DiagnosticOnTheWire>)> {
         self.get::<StateComponent>()
-            .map(|state| state.the_health_of_the_node(&self.diagnostic_place()))
+            .map(|state| state.the_health_of_the_node(place))
     }
 
     pub fn new(
@@ -133,6 +146,7 @@ impl GraphNode {
             studio: serde_json::Map::new(),
             node_type,
             display_name: display_name.into(),
+            name_as_given: None,
             ports,
             node_kind,
             components: ComponentMap::new(),
@@ -244,7 +258,7 @@ impl GraphNode {
     }
 
     /// Refuse a link into input `input` when it is a setting that takes no wire: one of a type
-    /// no message carries, every setting of a node type of the graph itself, which names a port of its stream or a variable rather than running on a value, and a pin group's count.
+    /// no message carries, every setting of a node type of the graph itself, which names a port of its comp or a variable rather than running on a value, and a pin group's count.
     /// A link a saved graph holds into a pin group's count is kept, so a graph saved while a count
     /// took a wire still opens; the link changes no slot.
     pub(crate) fn refuse_a_link_into_a_setting(
@@ -264,7 +278,7 @@ impl GraphNode {
         )
     }
 
-    /// Whether this node is a `GraphInput`; one in a graph that runs is at its stream's top
+    /// Whether this node is a `GraphInput`; one in a graph that runs is at its comp's top
     /// level, since a fragment's own are flattened away.
     pub fn is_a_graph_input(&self) -> bool {
         self.node_type.is_the_graph_input_type()

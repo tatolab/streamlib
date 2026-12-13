@@ -329,7 +329,7 @@ impl ModuleHost {
     }
 
     /// Fail this node for good with `reason`, which the graph shows; the rest
-    /// of the stream keeps running and the node is not started again.
+    /// of the project keeps running and the node is not started again.
     pub fn fail_the_node_unrecoverably(&self, reason: &str) -> Result<(), ModuleHostError> {
         let mut error_message = ModuleHostTableErrorMessage::empty();
         // SAFETY: the node host is retained by `self`; every pointer is live
@@ -350,13 +350,13 @@ impl ModuleHost {
         unsafe { (self.module_host_table.monotonic_now_ns)(self.module_host_table.node_host) }
     }
 
-    /// The time on the node's stream clock at `machine_instant_ns`, a reading
+    /// The time on the node's project clock at `machine_instant_ns`, a reading
     /// of [`ModuleHost::monotonic_now_ns`]'s clock such as a device's capture
     /// stamp.
-    pub fn stream_time_ns_of_a_machine_instant(&self, machine_instant_ns: i64) -> i64 {
+    pub fn project_time_ns_of_a_machine_instant(&self, machine_instant_ns: i64) -> i64 {
         // SAFETY: the node host is retained by `self`.
         unsafe {
-            (self.module_host_table.stream_time_ns_of_a_machine_instant)(
+            (self.module_host_table.project_time_ns_of_a_machine_instant)(
                 self.module_host_table.node_host,
                 machine_instant_ns,
             )

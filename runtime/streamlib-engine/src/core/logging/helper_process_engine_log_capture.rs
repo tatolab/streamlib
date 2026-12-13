@@ -95,7 +95,7 @@ impl HelperProcessEngineLogRecordRing {
         let record_queue = DrainWorkerRecordQueue::holding(capacity, doorbell_sender);
         let queue = Arc::clone(&record_queue.queue);
         let dropped = Arc::clone(&record_queue.dropped);
-        let layer = JsonlSinkLayer::feeding_a_queue_that_writes_no_stream_log_file(record_queue);
+        let layer = JsonlSinkLayer::feeding_a_queue_that_writes_no_project_log_file(record_queue);
         (
             Self {
                 queue,
@@ -228,7 +228,7 @@ mod tests {
     }
 
     /// The drain hands back what the ring holds, oldest first — the order the
-    /// helper emitted them, which is the order the parent's stream shows.
+    /// helper emitted them, which is the order the parent's project shows.
     #[test]
     fn a_drain_hands_back_every_held_record_oldest_first() {
         let (ring, _layer) = HelperProcessEngineLogRecordRing::with_capacity(4);

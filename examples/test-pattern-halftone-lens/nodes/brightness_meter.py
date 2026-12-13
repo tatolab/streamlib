@@ -11,7 +11,7 @@ swap the mean for a call to a model server and the app keeps its frame rate.
 from typing import Annotated, Callable
 
 import numpy
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     InputPin,
     Label,
@@ -39,7 +39,7 @@ def BrightnessMeter(
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal next_brightness_report_at_ns
         frame = video_from_upstream.read()
-        # `ctx.time` is stream time in ns, on the clock the stream runs on.
+        # `ctx.time` is project time in ns, on the clock the project runs on.
         if frame is None or ctx.time < next_brightness_report_at_ns:
             return
         # `frame.cpu()` is the slow door, named so: the frame lives on the GPU

@@ -16,12 +16,12 @@ mod log_wire_types;
 mod node_type_wire_types;
 mod node_ui_wire_types;
 mod ocio_wire_types;
+mod open_project_listing_wire_types;
+mod project_clock_spec;
 mod project_code_check_wire_types;
+mod project_condition_wire_types;
 mod project_wire_types;
 mod runtime_health_wire_types;
-mod stream_clock_spec;
-mod stream_condition_wire_types;
-mod stream_wire_types;
 mod video_capture_device_wire_types;
 
 pub use audio_capture_device_wire_types::{
@@ -43,12 +43,11 @@ pub use graph_answer_node_component_wire_types::{
     ShaderNodeFusedGroupOnTheWire, WiredPropertyOnTheWire,
 };
 pub use graph_answer_wire_types::{
-    BundleMemberValueReadOnTheWire, ConfigNodeReferenceEdgeOnTheWire,
+    BundleMemberValueReadOnTheWire, CompThatDoesNotRead, ConfigNodeReferenceEdgeOnTheWire,
     FunctionNodeLanguageOnTheWire, GraphFragmentOnTheWire, GraphNodeKindOnTheWire,
-    GraphNodeOnTheWire, GraphNodePortOnTheWire, GraphNodePortsOnTheWire, GraphToolResult,
-    InputValueComesFromOnTheWire, InputValueReadOnTheWire, LabeledNodeGroup,
+    GraphNodeOnTheWire, GraphNodePortOnTheWire, GraphNodePortsOnTheWire, GraphOnTheWire,
+    GraphToolResult, InputValueComesFromOnTheWire, InputValueReadOnTheWire, LabeledNodeGroup,
     MachineWideGraphOnTheWire, PinGroupSlotOnTheWire, PortKindOnTheWire, PortStreamFactsOnTheWire,
-    StreamGraphOnTheWire,
 };
 pub use graph_wire_types::{
     GraphLinkEndOnTheWire, GraphTransactionAddedGroup, GraphTransactionAddedNode,
@@ -80,9 +79,27 @@ pub use node_ui_wire_types::{
 pub use ocio_wire_types::{
     ColorSpaceInAnOcio, DisplayInAnOcio, ListColorSpacesToolResult, LookInAnOcio,
 };
+pub use open_project_listing_wire_types::{
+    CancelProjectActionToolResult, CaptureDeviceOnTheWire, CloseViewerToolResult,
+    DescribeProjectActionToolResult, DescribeProjectActionToolResultProject,
+    DisplayViewAViewerAsksFor, DisplayViewOfAViewer, ListOpenProjectsToolResult,
+    ListOpenProjectsToolResultProject, ListedProjectState, OpenViewerToolResult,
+    OutputPortViewerReads, ProjectActionKindOnTheWire, ProjectActionQueuedToolResult,
+    ProjectActionStateOnTheWire, ProjectActionStepOnTheWire,
+    ProjectActionsUnderWayResourceContents, ProjectLocationOnTheWire, ProjectVenvSyncOnTheWire,
+    ProjectVenvSyncPackageKindOnTheWire, ProjectVenvSyncPackageOnTheWire,
+    ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire,
+    SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
+};
+pub use project_clock_spec::{DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectClockSpec};
 pub use project_code_check_wire_types::{
     ProjectCodeCheckFinding, ProjectCodeCheckKind, ProjectCodeCheckResult, ProjectCodeCheckRun,
     ProjectCodeCheckSeverity, ProjectCodeCheckState, ProjectCodeCheckVerdict, ProjectFileChecked,
+};
+pub use project_condition_wire_types::{
+    DiagnosticKindOnTheWire, DiagnosticOnTheWire, DiagnosticPlaceOnTheWire,
+    DiagnosticRecoveryOnTheWire, NodeHealthOnTheWire, ProjectConditionOnTheWire,
+    ProjectHealthOnTheWire, ProjectLoadOnTheWire,
 };
 pub use project_wire_types::{
     AssetAudioFactsOnTheWire, AssetImageFactsOnTheWire, AssetLutFactsOnTheWire,
@@ -92,12 +109,12 @@ pub use project_wire_types::{
     CreateProjectToolResult, DeleteProjectToolResult, DependencyTransactionToolResult,
     DescribeAssetToolResult, DuplicateProjectToolResult, GraphGeneratorPromotedInputReadFromSource,
     GraphGeneratorReadFromSource, ImportProjectToolResult, ListAssetsToolResult,
-    ListDependenciesToolResult, ListProjectFilesToolResult, ListProjectViewsToolResult,
-    ListSamplesToolResult, ListSamplesToolResultSample, ListedProjectDependencyOnTheWire,
-    NodeModuleNotReadable, NodeNotRunningBecauseOnTheWire, NodeTypeOfOneProjectSource,
-    NodeTypePortReadFromSource, NodeTypeReadFromSource, NodeTypeSourceOrigin,
-    NodeTypeSourceReadWithoutRunningIt, ProjectAssetOnTheWire,
-    ProjectAssetWithItsMediaFactsOnTheWire, ProjectChangeFeedEntryOnTheWire,
+    ListCompsToolResult, ListDependenciesToolResult, ListProjectFilesToolResult,
+    ListProjectViewsToolResult, ListSamplesToolResult, ListSamplesToolResultSample,
+    ListedProjectDependencyOnTheWire, NodeModuleNotReadable, NodeNotRunningBecauseOnTheWire,
+    NodeTypeOfOneProjectSource, NodeTypePortReadFromSource, NodeTypeReadFromSource,
+    NodeTypeSourceOrigin, NodeTypeSourceReadWithoutRunningIt, ProjectAssetOnTheWire,
+    ProjectAssetWithItsMediaFactsOnTheWire, ProjectChangeFeedEntryOnTheWire, ProjectCompOnTheWire,
     ProjectDependencyOnTheWire, ProjectFileOnTheWire, ProjectFilePlaceOnTheWire,
     ProjectFileTransactionToolResult, ProjectNodeTypesReadFromSource,
     ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
@@ -109,24 +126,6 @@ pub use runtime_health_wire_types::{
     DescribeRuntimeToolResult, LOOPBACK_HTTP_LISTENER_DEFAULT_PORT,
     MACHINE_RUNTIME_LOCK_HOLDER_ROUTE_PATH, MachineRuntimeLockHolderPidAnswer,
     TatoStudioCameraStateOnTheWire,
-};
-pub use stream_clock_spec::{DEFAULT_SCALED_STREAM_CLOCK_STEP_NS, StreamClockSpec};
-pub use stream_condition_wire_types::{
-    DiagnosticKindOnTheWire, DiagnosticOnTheWire, DiagnosticPlaceOnTheWire,
-    DiagnosticRecoveryOnTheWire, NodeHealthOnTheWire, StreamConditionOnTheWire,
-    StreamHealthOnTheWire, StreamLoadOnTheWire,
-};
-pub use stream_wire_types::{
-    CancelStreamActionToolResult, CaptureDeviceOnTheWire, CloseViewerToolResult,
-    DescribeStreamActionToolResult, DescribeStreamActionToolResultStream,
-    DisplayViewAViewerAsksFor, DisplayViewOfAViewer, ListStreamsToolResult,
-    ListStreamsToolResultStream, ListedStreamState, OpenViewerToolResult, OutputPortViewerReads,
-    ProjectStreamActionQueuedToolResult, ProjectVenvSyncOnTheWire,
-    ProjectVenvSyncPackageKindOnTheWire, ProjectVenvSyncPackageOnTheWire,
-    ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire,
-    SetStreamClockScaleToolResult, SetStreamTimeHeldToolResult, StreamActionKindOnTheWire,
-    StreamActionStateOnTheWire, StreamActionStepOnTheWire, StreamActionsUnderWayResourceContents,
-    StreamLocationOnTheWire,
 };
 pub use video_capture_device_wire_types::{
     ListVideoCaptureDevicesToolResult, VideoCaptureDeviceOnTheWire,

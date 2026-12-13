@@ -8,7 +8,7 @@ from __future__ import annotations
 from importlib import resources
 
 import numpy
-from tatolab.stream import ColorInfo, GpuSurfaceHandle
+from tatolab.sdk import ColorInfo, GpuSurfaceHandle
 
 __all__ = [
     "COLOR_TARGET_TEXTURE_USAGE",

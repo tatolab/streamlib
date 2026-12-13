@@ -15,7 +15,7 @@ from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
 import PyOpenColorIO as OCIO
-from tatolab.stream import (
+from tatolab.sdk import (
     ColorInfo,
     Description,
     Input,
@@ -32,8 +32,8 @@ from tatolab.stream import (
     node,
 )
 
-from tatolab.stream import ocio_gpu
-from tatolab.stream.color_config import FollowedColorConfig
+from tatolab.sdk import ocio_gpu
+from tatolab.sdk.color_config import FollowedColorConfig
 
 from .output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, UNNAMED_PICTURE_SPACE, display_color
 
@@ -176,7 +176,7 @@ def ColorTransform(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Changes each frame of `picture` as the inputs say into `changed`, once the transform from
     the color space the frame is in is built."""
-    followed = FollowedColorConfig(ctx.stream_project_directory)
+    followed = FollowedColorConfig(ctx.project_directory)
     transforms = ocio_gpu.TransformsDrawnFromTheFrame("Color transform", OUTPUT_FORMAT, "color-transform")
     output_ring = NodeOutputTextureRing(OUTPUT_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
 

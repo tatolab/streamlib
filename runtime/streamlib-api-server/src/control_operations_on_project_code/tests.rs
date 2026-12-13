@@ -92,7 +92,7 @@ fn the_answer_of_the_extension_code_check(
 #[test]
 fn a_check_killed_at_its_bound_answers_not_checked_with_the_file_it_was_importing() {
     let answer = the_answer_of_the_declaration_check(PythonNodeDeclarationCheck {
-        checked_with: vec!["tatolab-stream 1.0".to_owned()],
+        checked_with: vec!["tatolab-sdk 1.0".to_owned()],
         modules_checked: vec![PythonModuleChecked {
             path: "nodes/clamp.py".to_owned(),
             content_sha256: "aa".to_owned(),

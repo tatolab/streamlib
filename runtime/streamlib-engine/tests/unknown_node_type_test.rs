@@ -6,24 +6,24 @@ use streamlib::sdk::descriptors::NodeClassImportPath;
 use streamlib::sdk::error::Error;
 use streamlib::sdk::nodes::NodeSpec;
 use streamlib::sdk::runtime::Runner;
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
-/// An empty stream loaded into `runner`, its project in `project_directory`.
-fn an_empty_stream_loaded_into(
+/// An empty project loaded into `runner`, its project in `project_directory`.
+fn an_empty_project_loaded_into(
     runner: &Runner,
     project_directory: &std::path::Path,
-) -> std::sync::Arc<streamlib::sdk::runtime::LoadedStreamInThisRuntime> {
+) -> std::sync::Arc<streamlib::sdk::runtime::LoadedProjectInThisRuntime> {
     runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory,
             "main",
         ))
-        .expect("an empty stream loads")
+        .expect("an empty project loads")
 }
 
 /// A Rust path, because a Python one nothing registered is described in the
-/// stream's own interpreter before it is added, and is refused by that.
+/// project's own interpreter before it is added, and is refused by that.
 const UNKNOWN_PATH: &str = "ghost_package::DefinitelyNotARegisteredNode";
 
 fn unknown_ident() -> NodeClassImportPath {
@@ -36,10 +36,10 @@ fn add_node_with_unknown_type_returns_typed_error() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
     let ident = unknown_ident();
 
-    let result = stream.add_node(NodeSpec::new(ident.clone(), serde_json::json!({})));
+    let result = project.add_node(NodeSpec::new(ident.clone(), serde_json::json!({})));
 
     match result {
         Err(Error::UnknownNodeType { ident: returned }) => {
@@ -59,19 +59,19 @@ fn unknown_node_type_leaves_failed_node_in_graph_with_error_state() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
     let ident = unknown_ident();
 
     // Add — expect typed error, but the node IS added as a side effect for
     // observability. Mentally revert the `add_v_op.rs` change (return empty
     // traversal on miss) and this test fails — the graph stays empty.
-    let _ = stream
+    let _ = project
         .add_node(NodeSpec::new(ident.clone(), serde_json::json!({})))
         .expect_err("registry miss should error");
 
     // Inspect the graph via the public `to_json` API — the failed node must
     // be visible with components.state == "Error".
-    let graph_json = stream.to_json().expect("to_json should succeed");
+    let graph_json = project.to_json().expect("to_json should succeed");
     let nodes = graph_json
         .get("nodes")
         .and_then(|v| v.as_array())
@@ -112,7 +112,7 @@ fn graph_snapshot_validate_rejects_unknown_node_type() {
     }"#;
 
     let snapshot = GraphSnapshot::from_json_str(json).unwrap();
-    match snapshot.validate(&streamlib_engine::core::nodes::NodeTypesOneStreamResolves::new()) {
+    match snapshot.validate(&streamlib_engine::core::nodes::NodeTypesOneProjectResolves::new()) {
         Err(Error::UnknownNodeType { ident }) => {
             assert_eq!(ident.as_str(), UNKNOWN_PATH);
         }

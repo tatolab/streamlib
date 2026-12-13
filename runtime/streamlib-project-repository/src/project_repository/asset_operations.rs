@@ -30,8 +30,8 @@ impl ProjectRepository {
         };
         refuse_an_import_file_name(&file_name)?;
         let kind = kind.unwrap_or_else(|| ProjectAssetKind::inferred_from_file_name(&file_name));
-        if kind == ProjectAssetKind::Stream {
-            return Err(ProjectRepositoryRefusal::StreamAssetsAreNotImported);
+        if kind == ProjectAssetKind::Comp {
+            return Err(ProjectRepositoryRefusal::CompAssetsAreNotImported);
         }
         let folder = kind.standard_folder_in_a_project();
         let (stem, extension) = match file_name.rsplit_once('.') {
@@ -91,8 +91,8 @@ impl ProjectRepository {
                 self.refuse_a_path_through_a_symbolic_link(&path)?;
                 let kind = kind
                     .unwrap_or_else(|| ProjectAssetKind::inferred_from_file_name(path.file_name()));
-                if kind == ProjectAssetKind::Stream {
-                    return Err(ProjectRepositoryRefusal::StreamAssetsAreNotImported);
+                if kind == ProjectAssetKind::Comp {
+                    return Err(ProjectRepositoryRefusal::CompAssetsAreNotImported);
                 }
                 refuse_a_graph_document_path(&path)?;
                 refuse_a_path_another_asset_holds(staged_assets, &path, None)?;
@@ -167,8 +167,8 @@ impl ProjectRepository {
             ProjectAssetAction::DeleteAsset { asset } => {
                 let current = staged_asset(asset)?;
                 self.refuse_a_path_through_a_symbolic_link(&current.path)?;
-                if current.kind == ProjectAssetKind::Stream {
-                    return self.deletion_of_the_stream_document(staged_assets, asset);
+                if current.kind == ProjectAssetKind::Comp {
+                    return self.deletion_of_the_comp_document(staged_assets, asset);
                 }
                 Ok(Some(StagedAssetChange::of(
                     ProjectAssetOperation::DeleteAsset {
@@ -181,8 +181,8 @@ impl ProjectRepository {
                 import_settings,
             } => {
                 let current = staged_asset(asset)?;
-                if current.kind == ProjectAssetKind::Stream {
-                    return Err(ProjectRepositoryRefusal::StreamAssetHasNoImportSettings(
+                if current.kind == ProjectAssetKind::Comp {
+                    return Err(ProjectRepositoryRefusal::CompAssetHasNoImportSettings(
                         asset,
                     ));
                 }
@@ -203,8 +203,8 @@ impl ProjectRepository {
                 let current = staged_assets
                     .get(&asset)
                     .ok_or(ProjectRepositoryRefusal::NoSuchAsset(asset))?;
-                if current.kind == ProjectAssetKind::Stream {
-                    return Err(ProjectRepositoryRefusal::StreamAssetsAreNotReplaced(asset));
+                if current.kind == ProjectAssetKind::Comp {
+                    return Err(ProjectRepositoryRefusal::CompAssetsAreNotReplaced(asset));
                 }
                 self.refuse_a_path_through_a_symbolic_link(&current.path)?;
                 let (recorded, waiting) = match &source {
@@ -260,12 +260,12 @@ impl ProjectRepository {
                     asset_file_waiting_for_its_import: Some((asset, waiting)),
                 }))
             }
-            ProjectAssetAction::CreateStream { path, display_name } => {
+            ProjectAssetAction::CreateComp { path, display_name } => {
                 let display_name = refuse_a_display_name_that_shows_nothing(display_name)?;
                 let path = ProjectRelativeAssetPath::parse(&path)?;
-                let stream = Uuid::new_v4();
-                let mut document = StreamGraphDocument::from_value(serde_json::json!({
-                    STREAM_DOCUMENT_ASSET_KEY: stream,
+                let the_comp = Uuid::new_v4();
+                let mut document = CompGraphDocument::from_value(serde_json::json!({
+                    COMP_DOCUMENT_ASSET_KEY: the_comp,
                 }))
                 .map_err(|why| {
                     ProjectRepositoryRefusal::GraphDocumentUnreadable {
@@ -275,9 +275,9 @@ impl ProjectRepository {
                 })?;
                 document.set_display_name(Some(&display_name));
                 Ok(Some(StagedAssetChange {
-                    operation: ProjectOperation::StreamDocument(
-                        ProjectStreamDocumentOperation::CreateStreamDocument {
-                            stream,
+                    operation: ProjectOperation::CompDocument(
+                        ProjectCompDocumentOperation::CreateCompDocument {
+                            comp: the_comp,
                             path,
                             document: document.to_value(),
                         },
@@ -285,30 +285,29 @@ impl ProjectRepository {
                     asset_file_waiting_for_its_import: None,
                 }))
             }
-            ProjectAssetAction::DeleteStream { stream_asset } => {
+            ProjectAssetAction::DeleteComp { comp_asset } => {
                 let current = staged_assets
-                    .get(&stream_asset)
-                    .filter(|asset| asset.kind == ProjectAssetKind::Stream)
-                    .ok_or(ProjectRepositoryRefusal::NoSuchStream(stream_asset))?;
+                    .get(&comp_asset)
+                    .filter(|asset| asset.kind == ProjectAssetKind::Comp)
+                    .ok_or(ProjectRepositoryRefusal::NoSuchProject(comp_asset))?;
                 self.refuse_a_path_through_a_symbolic_link(&current.path)?;
-                self.deletion_of_the_stream_document(staged_assets, stream_asset)
+                self.deletion_of_the_comp_document(staged_assets, comp_asset)
             }
-            ProjectAssetAction::SetStreamDisplayName {
-                stream_asset,
+            ProjectAssetAction::SetCompDisplayName {
+                comp_asset,
                 display_name,
             } => {
                 let display_name = refuse_a_display_name_that_shows_nothing(display_name)?;
-                let (path, document) =
-                    self.read_stream_graph_document(staged_assets, stream_asset)?;
+                let (path, document) = self.read_comp_graph_document(staged_assets, comp_asset)?;
                 self.refuse_a_path_through_a_symbolic_link(&path)?;
                 let from = document.display_name().map(str::to_owned);
                 if from.as_deref() == Some(display_name.as_str()) {
                     return Ok(None);
                 }
                 Ok(Some(StagedAssetChange {
-                    operation: ProjectOperation::StreamDocument(
-                        ProjectStreamDocumentOperation::SetStreamDisplayName {
-                            stream: stream_asset,
+                    operation: ProjectOperation::CompDocument(
+                        ProjectCompDocumentOperation::SetCompDisplayName {
+                            comp: comp_asset,
                             path,
                             from,
                             to: Some(display_name),
@@ -320,17 +319,17 @@ impl ProjectRepository {
         }
     }
 
-    /// The operation taking the stream asset `stream`'s graph document out, as it is on disk.
-    pub(super) fn deletion_of_the_stream_document(
+    /// The operation taking the comp asset `project`'s graph document out, as it is on disk.
+    pub(super) fn deletion_of_the_comp_document(
         &self,
         staged_assets: &BTreeMap<Uuid, ProjectAsset>,
-        stream: Uuid,
+        the_comp: Uuid,
     ) -> Result<Option<StagedAssetChange>, ProjectRepositoryRefusal> {
-        let (path, document) = self.read_stream_graph_document(staged_assets, stream)?;
+        let (path, document) = self.read_comp_graph_document(staged_assets, the_comp)?;
         Ok(Some(StagedAssetChange {
-            operation: ProjectOperation::StreamDocument(
-                ProjectStreamDocumentOperation::DeleteStreamDocument {
-                    stream,
+            operation: ProjectOperation::CompDocument(
+                ProjectCompDocumentOperation::DeleteCompDocument {
+                    comp: the_comp,
                     path,
                     document: serde_json::from_slice(&document.canonical_bytes()?)?,
                 },
@@ -374,8 +373,8 @@ impl ProjectRepository {
         }
         self.refuse_a_path_through_a_symbolic_link(&current.path)?;
         self.refuse_a_path_through_a_symbolic_link(&to)?;
-        if current.kind == ProjectAssetKind::Stream {
-            refuse_a_stream_document_path_without_its_suffix(&to)?;
+        if current.kind == ProjectAssetKind::Comp {
+            refuse_a_comp_document_path_without_its_suffix(&to)?;
         } else {
             refuse_a_graph_document_path(&to)?;
         }

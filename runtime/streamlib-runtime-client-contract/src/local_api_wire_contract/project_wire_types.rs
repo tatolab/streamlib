@@ -16,9 +16,9 @@ use super::{
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct RemoveProjectToolResult {
-    /// The queued removal, as `describe_stream_action` takes it.
+    /// The queued removal, as `describe_project_action` takes it.
     pub action: String,
-    /// The project whose streams it unloads and forgets, symlinks resolved.
+    /// The project it unloads and forgets, symlinks resolved.
     pub project_directory: PathBuf,
 }
 
@@ -26,9 +26,9 @@ pub struct RemoveProjectToolResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct DeleteProjectToolResult {
-    /// The queued deletion, as `describe_stream_action` takes it.
+    /// The queued deletion, as `describe_project_action` takes it.
     pub action: String,
-    /// The project whose streams it forgets and whose folder it moves to the Trash, symlinks
+    /// The project it forgets and whose folder it moves to the Trash, symlinks
     /// resolved.
     pub project_directory: PathBuf,
 }
@@ -72,10 +72,10 @@ pub struct ProjectSettingsTransactionToolResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct CreateProjectToolResult {
-    /// The queued action's id, which `describe_stream_action` and `logs` take.
+    /// The queued action's id, which `describe_project_action` and `logs` take.
     pub action: String,
-    /// The id the new project's `streams/main.graph.json` loads as.
-    pub stream: String,
+    /// The id the new project's `comps/main.comp.json` loads as.
+    pub project_id: String,
     /// The project's directory, symlinks resolved.
     pub project_directory: PathBuf,
 }
@@ -120,7 +120,7 @@ pub struct ImportProjectToolResult {
 pub struct ProjectAssetOnTheWire {
     /// The asset's UUID, which the runtime made at import and which a rename or move keeps.
     pub asset: String,
-    /// `stream`, `media`, `scene` or `data`.
+    /// `comp`, `media`, `scene` or `data`.
     pub kind: String,
     /// Its path in the project, `/`-separated, relative to the project directory.
     pub path: String,
@@ -229,7 +229,7 @@ pub struct ProjectAssetWithItsMediaFactsOnTheWire {
     /// The asset.
     #[serde(flatten)]
     pub asset: ProjectAssetOnTheWire,
-    /// `read`, `reading` or `unreadable`; `null` for a stream asset, whose graph `graph` serves.
+    /// `read`, `reading` or `unreadable`; `null` for a comp, whose graph `graph` serves.
     pub media_facts_state: Option<String>,
     /// Why the runtime could not read the asset's bytes, in its own words, while `unreadable`.
     pub media_facts_unreadable_because: Option<String>,
@@ -287,6 +287,37 @@ pub struct ListAssetsToolResult {
     /// The project's change feed: the resource a client reads for its newest transactions and
     /// names in `subscriptions/listen` to be told of each new one.
     pub transactions_resource_uri: String,
+}
+
+/// The `list_comps` tool's result: the project's comps, ordered by path.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ListCompsToolResult {
+    /// The project directory, symlinks resolved.
+    pub project_directory: PathBuf,
+    /// The project's UUID, from its `tatolab-project.json`.
+    pub project: String,
+    /// Every comp of the project, ordered by path.
+    pub comps: Vec<ProjectCompOnTheWire>,
+}
+
+/// One comp of a project, as `list_comps` answers it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ProjectCompOnTheWire {
+    /// The comp asset's UUID, which a graph edit names as its `comp`.
+    pub asset: String,
+    /// The comp's name: its document's file name without `.comp.json`.
+    pub name: String,
+    /// The name the comp is shown under.
+    pub display_name: String,
+    /// Where the comp's graph document sits in the project, such as `comps/main.comp.json`.
+    pub path: String,
+    /// Whether the project places the comp itself, rather than another comp placing it.
+    pub top_level: bool,
+    /// Why the comp's document does not read, so the open project leaves the comp out while
+    /// its other comps run; `null` when it reads.
+    pub does_not_read_because: Option<String>,
 }
 
 /// One transaction a project's change feed holds.
@@ -481,11 +512,11 @@ pub struct SuggestedOperationCall {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum NodeNotRunningBecauseOnTheWire {
-    /// Its stream holds its graph from its document with nothing running: it failed, and its
+    /// Its project holds its graph from its document with nothing running: it failed, and its
     /// condition names the failure and what recovers it, or its project is closed or still
-    /// being prepared, as `list_streams` lists it.
+    /// being prepared, as `list_open_projects` lists it.
     HeldFromItsDocument,
-    /// Its stream is starting, or has not compiled the node yet.
+    /// Its project is starting, or has not compiled the node yet.
     Preparing,
     /// The node failed.
     NodeFailed,
@@ -524,8 +555,8 @@ pub struct AssetTransactionToolResult {
     pub transaction: String,
     /// The commit on the project history's `main` that records it.
     pub commit: String,
-    /// The stream action loading the stream a created stream asset holds, while its project
-    /// runs; absent otherwise.
+    /// The project action loading the project again with the comp it created, while the
+    /// project runs; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
 }

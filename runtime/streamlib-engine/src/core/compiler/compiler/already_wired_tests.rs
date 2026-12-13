@@ -103,10 +103,10 @@ fn a_node_removed_and_torn_down_at_a_stop_in_one_batch_leaves_once_removed() {
     for reasons in [
         [
             WhyTheNodeLeaves::Removed,
-            WhyTheNodeLeaves::TornDownWithItsStreamsRun,
+            WhyTheNodeLeaves::TornDownWithItsProjectsRun,
         ],
         [
-            WhyTheNodeLeaves::TornDownWithItsStreamsRun,
+            WhyTheNodeLeaves::TornDownWithItsProjectsRun,
             WhyTheNodeLeaves::Removed,
         ],
     ] {

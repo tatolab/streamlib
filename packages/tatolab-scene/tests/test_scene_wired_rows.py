@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from a_face_with_arkit_blend_shapes import ARKIT_BLEND_SHAPES, face_glb
 from tatolab.scene import PrimInput
-from tatolab.stream import Asset, Transform
+from tatolab.sdk import Asset, Transform
 from test_scene_node import (
     A_PAINTED_ROOM_USDA,
     A_ROOM_USDA,

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-from tatolab.stream import Time, node
+from tatolab.sdk import Time, node
 
 # The low 32 bits, the width every hash below works in so a compiled body and
 # the same body run as Python agree bit for bit.
@@ -145,7 +145,7 @@ def Step(x: float = 0.0, edge: float = 0.0) -> float:  # noqa: N802
 def Random(  # noqa: N802
     low: float = 0.0, high: float = 1.0, seed: int = 0, *, now: Time
 ) -> float:
-    """A value between `low` and `high` drawn afresh for each stream time, the same for the same `seed` and time."""
+    """A value between `low` and `high` drawn afresh for each project time, the same for the same `seed` and time."""
     hashed = (
         (now & _LOW_32_BITS)
         ^ ((((now >> 32) & _LOW_32_BITS) * 0x45D9F3B) & _LOW_32_BITS)

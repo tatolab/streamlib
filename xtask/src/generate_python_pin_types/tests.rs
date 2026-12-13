@@ -15,7 +15,7 @@ fn committed_contract() -> Value {
 fn the_checked_in_module_is_what_the_committed_contract_file_generates() {
     assert_eq!(
         render_python_pin_types_module(&committed_contract()).unwrap(),
-        include_str!("../../../sdk/tatolab-stream/tatolab/stream/_contract_pin_types.py")
+        include_str!("../../../sdk/tatolab-sdk/tatolab/sdk/_contract_pin_types.py")
     );
 }
 

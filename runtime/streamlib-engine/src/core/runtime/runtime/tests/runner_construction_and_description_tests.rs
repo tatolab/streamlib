@@ -3,38 +3,38 @@
 
 //! Building an engine, what it describes of itself, where its records land, and its setup hooks.
 
-use super::two_streams_sharing_one_engine_tests::every_record_of_the_stream_log_at;
+use super::two_projects_sharing_one_engine_tests::every_record_of_the_project_log_at;
 use super::*;
 
-/// A task on the engine's tokio runtime still holding a stream as the
+/// A task on the engine's tokio runtime still holding a project as the
 /// `Runner` drops never holds the engine past it: the runtime the
 /// `Runner` owns goes first, taking the task with it, so the engine's last
 /// drop is the `Runner`'s own and never lands on one of that runtime's
 /// workers.
 #[test]
 #[serial]
-fn a_task_holding_a_stream_as_the_runner_drops_never_holds_the_engine_past_it() {
+fn a_task_holding_a_project_as_the_runner_drops_never_holds_the_engine_past_it() {
     crate::core::test_support::ensure_test_mocks_registered();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("the engine builds");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "held");
-    let the_engine = Arc::downgrade(stream.engine_resources_shared_by_every_stream());
-    let (the_task_holds_its_stream, the_task_holds_its_stream_now) = std::sync::mpsc::channel();
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "held");
+    let the_engine = Arc::downgrade(project.engine_resources_shared_by_every_project());
+    let (the_task_holds_its_project, the_task_holds_its_project_now) = std::sync::mpsc::channel();
 
-    let held_stream = Arc::clone(&stream);
-    stream
-        .engine_resources_shared_by_every_stream()
+    let held_project = Arc::clone(&project);
+    project
+        .engine_resources_shared_by_every_project()
         .tokio_runtime_variant
         .handle()
         .spawn(async move {
-            let _ = the_task_holds_its_stream.send(());
+            let _ = the_task_holds_its_project.send(());
             std::future::pending::<()>().await;
-            drop(held_stream);
+            drop(held_project);
         });
-    the_task_holds_its_stream_now
+    the_task_holds_its_project_now
         .recv_timeout(Duration::from_secs(5))
-        .expect("the task holds its stream");
-    drop(stream);
+        .expect("the task holds its project");
+    drop(project);
     drop(runner);
 
     assert!(
@@ -84,9 +84,9 @@ fn two_runners_on_one_machine_both_construct_and_name_it_alike() {
     assert_ne!(first.runtime_id(), second.runtime_id());
     assert_eq!(first.machine_name(), second.machine_name());
     for runner in [&first, &second] {
-        let stream = an_empty_stream_loaded_into(runner, project_directory.path(), "main");
+        let project = an_empty_project_loaded_into(runner, project_directory.path(), "main");
         assert_eq!(
-            stream.to_json().expect("the graph serializes")["machine"],
+            project.to_json().expect("the graph serializes")["machine"],
             runner.machine_name().name()
         );
     }
@@ -115,7 +115,7 @@ fn test_new_outside_tokio_creates_owned_runtime() {
     let runtime = Runner::new().unwrap();
     assert!(matches!(
         runtime
-            .engine_resources_shared_by_every_stream
+            .engine_resources_shared_by_every_project
             .tokio_runtime_variant,
         TokioRuntimeVariant::TokioRuntimeTheRunnerOwns(_)
     ));
@@ -163,7 +163,7 @@ fn test_new_inside_tokio_uses_external_handle() {
     let runtime = result.unwrap();
     assert!(matches!(
         runtime
-            .engine_resources_shared_by_every_stream
+            .engine_resources_shared_by_every_project
             .tokio_runtime_variant,
         TokioRuntimeVariant::ExternalTokioHandle(_)
     ));
@@ -178,15 +178,15 @@ fn a_value_set_on_an_input_is_held_among_the_nodes_input_values() {
     ensure_test_mocks_registered();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "main");
-    let node_run_id = stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "main");
+    let node_run_id = project
         .add_node(NodeSpec::new(
             MockSourceTakingOneSetting::node_class_import_path(),
             serde_json::json!({}),
         ))
         .expect("the mock is added");
 
-    stream
+    project
         .set_pin_value(
             &node_run_id,
             "frame_width",
@@ -195,7 +195,7 @@ fn a_value_set_on_an_input_is_held_among_the_nodes_input_values() {
         )
         .expect("the setting is set");
 
-    let input_values_on_the_node = stream.compiler.scope(|graph, _tx| {
+    let input_values_on_the_node = project.compiler.scope(|graph, _tx| {
         graph
             .traversal()
             .v(&node_run_id)
@@ -219,15 +219,15 @@ fn a_value_the_pin_type_of_its_input_refuses_is_refused_and_never_held() {
     ensure_test_mocks_registered();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "main");
-    let node_run_id = stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "main");
+    let node_run_id = project
         .add_node(NodeSpec::new(
             MockSourceTakingOneSetting::node_class_import_path(),
             serde_json::json!({}),
         ))
         .expect("the mock is added");
 
-    let refusal = stream
+    let refusal = project
         .set_pin_value(
             &node_run_id,
             "frame_width",
@@ -239,7 +239,7 @@ fn a_value_the_pin_type_of_its_input_refuses_is_refused_and_never_held() {
 
     assert!(refusal.contains("`frame_width`"), "{refusal}");
     assert!(refusal.contains("\"wide\""), "{refusal}");
-    let input_values_on_the_node = stream.compiler.scope(|graph, _tx| {
+    let input_values_on_the_node = project.compiler.scope(|graph, _tx| {
         graph
             .traversal()
             .v(&node_run_id)
@@ -265,9 +265,9 @@ fn test_sync_methods_work_inside_tokio() {
     temp_rt.block_on(async {
         let project_directory = a_project_directory_this_test_owns();
         let runner = Runner::new().unwrap();
-        let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "main");
+        let project = an_empty_project_loaded_into(&runner, project_directory.path(), "main");
         // Sync methods should work (use spawn + channel internally)
-        let json = stream.to_json().unwrap();
+        let json = project.to_json().unwrap();
         assert!(json["nodes"].is_array());
     });
 }
@@ -330,12 +330,12 @@ fn a_runtime_given_an_own_log_directory_names_it_as_its_log_folder() {
     );
 }
 
-/// With a runtime own-log directory, the records no stream emitted are
+/// With a runtime own-log directory, the records no project emitted are
 /// written to `tatolabd-<started_at_millis>.jsonl` there, stamped with the
-/// runtime's id and no stream, and a stream's records are not.
+/// runtime's id and no project, and a project's records are not.
 #[test]
 #[serial]
-fn the_records_no_stream_emitted_land_in_the_runtimes_own_log_and_a_streams_do_not() {
+fn the_records_no_project_emitted_land_in_the_runtimes_own_log_and_a_projects_do_not() {
     let project_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let state_directory =
@@ -364,38 +364,38 @@ fn the_records_no_stream_emitted_land_in_the_runtimes_own_log_and_a_streams_do_n
         "{file_name}"
     );
 
-    let stream = runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+    let project = runner
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "main",
         ))
-        .expect("an empty stream loads");
-    stream
+        .expect("an empty project loads");
+    project
         .log_route()
-        .run_entered(|| tracing::info!("token-of-the-stream"));
-    tracing::info!("token-no-stream-emitted");
-    runner.unload_stream("main").expect("the stream unloads");
+        .run_entered(|| tracing::info!("token-of-the-project"));
+    tracing::info!("token-no-project-emitted");
+    runner.unload_project("main").expect("the project unloads");
     let runtime_id = runner.runtime_id().to_string();
-    drop(stream);
+    drop(project);
     drop(runner);
 
-    let records = every_record_of_the_stream_log_at(&runtime_own_log);
+    let records = every_record_of_the_project_log_at(&runtime_own_log);
     assert!(
         records
             .iter()
-            .any(|record| record.message == "token-no-stream-emitted"
+            .any(|record| record.message == "token-no-project-emitted"
                 && record.runtime_id == runtime_id
-                && record.stream.is_none()),
-        "the runtime's own log lacks the record no stream emitted: {records:#?}"
+                && record.project_id.is_none()),
+        "the runtime's own log lacks the record no project emitted: {records:#?}"
     );
     for record in &records {
-        assert_eq!(record.stream, None, "{record:?}");
-        assert_ne!(record.message, "token-of-the-stream", "{record:?}");
+        assert_eq!(record.project_id, None, "{record:?}");
+        assert_ne!(record.message, "token-of-the-project", "{record:?}");
     }
 }
 
 /// The setup hooks run once, with the engine's GPU context and its own
-/// surface store, when the first stream's start creates it — every hook
+/// surface store, when the first project's start creates it — every hook
 /// even after one fails, that start reporting the failure — and a hook
 /// installed after them is refused.
 #[cfg_attr(
@@ -430,7 +430,7 @@ fn the_setup_hooks_run_once_each_even_after_one_fails_and_a_later_one_is_refused
             .expect("a hook installed before any start is queued");
     }
 
-    let first = an_empty_stream_loaded_into(&runner, project_directory.path(), "first");
+    let first = an_empty_project_loaded_into(&runner, project_directory.path(), "first");
     let first_start_failure = first
         .start()
         .expect_err("the failing hook aborts the start that ran it");
@@ -447,8 +447,8 @@ fn the_setup_hooks_run_once_each_even_after_one_fails_and_a_later_one_is_refused
     );
     assert!(hooks_saw_the_engines_surface_store.load(Ordering::SeqCst));
 
-    let second = an_empty_stream_loaded_into(&runner, project_directory.path(), "second");
-    second.start().expect("the second stream starts");
+    let second = an_empty_project_loaded_into(&runner, project_directory.path(), "second");
+    second.start().expect("the second project starts");
     assert_eq!(hook_runs.load(Ordering::SeqCst), 2, "the hooks ran again");
     assert!(
         runner.install_setup_hook(|_| Ok(())).is_err(),

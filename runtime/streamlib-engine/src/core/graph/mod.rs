@@ -63,7 +63,8 @@ pub(crate) use pin_type_resolution::{
 };
 pub(crate) use streamlib_node_schema::is_in_exposed_name_cast_form;
 pub use streamlib_node_schema::{
-    EXPOSED_NAME_MAXIMUM_LENGTH, ExposedNameCastsToNothingError, cast_exposed_name_to_url_safe,
+    EXPOSED_NAME_MAXIMUM_LENGTH, EXPOSED_NAME_REPLACEMENT_CHARACTER,
+    ExposedNameCastsToNothingError, cast_exposed_name_to_url_safe,
 };
 pub use traits::{GraphEdgeWithComponents, GraphNodeWithComponents, GraphWeight};
 pub use validation::validate_graph;
@@ -95,7 +96,7 @@ pub use components::{
 };
 pub(crate) use components::{HowOneReadersHelperRanEachFunctionNode, LinkPinTypesDifferComponent};
 pub(crate) use components::{
-    NodeInstanceWithItsOutOfProcessLinkWiring, SourceSideHeldOpenForAReaderOutsideItsStream,
+    NodeInstanceWithItsOutOfProcessLinkWiring, SourceSideHeldOpenForAReaderOutsideItsProject,
     SourceSideOfALinkWiredOn,
 };
 pub use edges::{

@@ -7,7 +7,7 @@
 //! The runtime's host offers a service by name, executable and state
 //! directory. The first lease on it starts it under one
 //! [`SupervisedChildProcess`]; it is kept running while any lease is held,
-//! and stopped a grace after the last is given back, so a stream that reloads
+//! and stopped a grace after the last is given back, so a project that reloads
 //! keeps the same service.
 //!
 //! Launch contract: a service is started as
@@ -71,7 +71,7 @@ pub struct SharedNativeServiceOffer {
     pub service_name: String,
     /// The executable, from the runtime unit.
     pub executable: PathBuf,
-    /// Where it keeps what outlives it, such as each stream's browser profile.
+    /// Where it keeps what outlives it, such as each project's browser profile.
     pub state_directory: PathBuf,
     /// The most leases one process of the service takes before a lease
     /// starts another process of it; `None` runs one process for every

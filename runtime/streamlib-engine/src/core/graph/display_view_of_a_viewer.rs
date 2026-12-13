@@ -3,8 +3,8 @@
 
 //! The node the runtime runs for a port viewer that asks for a display and view: linked from the
 //! port the viewer names, it takes each frame through that view of the project's OCIO config,
-//! and the viewer reads its output. It is the viewer's, not the stream's: `graph` never lists it
-//! or its link, a reconcile to the stream's document never takes it out, and no edit draws it
+//! and the viewer reads its output. It is the viewer's, not the project's: `graph` never lists it
+//! or its link, a reconcile to the comp's document never takes it out, and no edit draws it
 //! into the document.
 
 use crate::core::compiler::compiler_ops::function_node_pool::is_the_function_node_pool_type;
@@ -13,7 +13,7 @@ use crate::core::graph::{Graph, Link, NodeRunId};
 
 /// The node type a viewer's display view runs as.
 pub(crate) const DISPLAY_VIEW_OF_A_VIEWER_NODE_TYPE: &str =
-    "tatolab.stream._display_view_of_a_viewer:DisplayViewOfAViewer";
+    "tatolab.sdk._display_view_of_a_viewer:DisplayViewOfAViewer";
 
 /// The input the viewed port links into.
 pub(crate) const DISPLAY_VIEW_OF_A_VIEWER_PICTURE_INPUT: &str = "picture";
@@ -33,7 +33,7 @@ pub(crate) fn is_the_display_view_of_a_viewer_type(node_type: &NodeClassImportPa
 }
 
 /// Whether `node_type` is one the runtime runs for itself and no graph draws, so no catalog
-/// offers it: the stream's function node pool, and a viewer's display view.
+/// offers it: the project's function node pool, and a viewer's display view.
 pub(crate) fn is_a_node_type_the_runtime_runs_for_itself(node_type: &NodeClassImportPath) -> bool {
     is_the_function_node_pool_type(node_type) || is_the_display_view_of_a_viewer_type(node_type)
 }

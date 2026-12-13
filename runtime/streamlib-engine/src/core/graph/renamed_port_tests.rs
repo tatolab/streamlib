@@ -17,7 +17,7 @@ use crate::core::error::Error;
 use crate::core::node_interpreter::PythonNodeDeclaration;
 use crate::core::nodes::HowANodeOfADescribedTypeRuns;
 use crate::core::nodes::NODE_REGISTRY;
-use crate::core::nodes::{NodeSpec, NodeTypesOneStreamResolves};
+use crate::core::nodes::{NodeSpec, NodeTypesOneProjectResolves};
 use crate::core::test_support::{MockPinTypedNode, ensure_test_mocks_registered};
 
 /// Mock node whose ports were renamed: its input `gain` was `level`, and may be unset; its input
@@ -160,7 +160,7 @@ fn a_graph_document_naming_ports_by_names_they_had_reads_under_their_names() {
               "target": { "node": "mixer-2", "port": "Video_In" } },
         ],
     });
-    let node_types = NodeTypesOneStreamResolves::new();
+    let node_types = NodeTypesOneProjectResolves::new();
     let resolution = GraphSnapshot::from_graph_document(document)
         .expect("the document reads")
         .with_graph_only_nodes_resolved(&node_types)
@@ -196,7 +196,7 @@ fn the_refusal_of(
     ensure_the_renamed_ports_node_registered();
     let input_values_after_the_set = Map::from_iter([(input.to_owned(), value.clone())]);
     refuse_an_input_value_its_input_does_not_take(
-        &NodeTypesOneStreamResolves::new(),
+        &NodeTypesOneProjectResolves::new(),
         &NodeAnInputValueIsSetOn {
             name: "mixer",
             node_type,
@@ -247,11 +247,11 @@ fn a_fragment_linking_its_interface_to_ports_under_names_they_had_loads_under_th
             { "name": "look", "type": "looks.generators:look",
               "fragment": {
                   "nodes": [
-                      { "name": "in", "type": "tatolab.stream:GraphInput",
+                      { "name": "in", "type": "tatolab.sdk:GraphInput",
                         "input_values": { "port": "video", "pin_type": { "type": "texture" } } },
                       { "name": "mixer", "type": renamed.as_str(),
                         "input_values": { "level": 0.5 } },
-                      { "name": "out", "type": "tatolab.stream:GraphOutput",
+                      { "name": "out", "type": "tatolab.sdk:GraphOutput",
                         "input_values": { "port": "video", "pin_type": { "type": "texture" } } },
                   ],
                   "links": [
@@ -270,7 +270,7 @@ fn a_fragment_linking_its_interface_to_ports_under_names_they_had_loads_under_th
               "target": { "node": "mixer-2", "port": "video_in" } },
         ],
     });
-    let node_types = NodeTypesOneStreamResolves::new();
+    let node_types = NodeTypesOneProjectResolves::new();
     let graph = GraphSnapshot::from_graph_document(document).expect("the document reads");
     graph
         .validate(&node_types)
@@ -320,7 +320,7 @@ fn a_set_variable_holding_an_output_under_a_name_it_had_holds_it_under_its_name(
     let document = json!({
         "nodes": [
             { "name": "mixer", "type": MockRenamedPortsNode::node_class_import_path().as_str() },
-            { "name": "set-frames", "type": "tatolab.stream:SetVariable",
+            { "name": "set-frames", "type": "tatolab.sdk:SetVariable",
               "input_values": { "variable": "frames" } },
         ],
         "links": [
@@ -338,7 +338,7 @@ fn a_set_variable_holding_an_output_under_a_name_it_had_holds_it_under_its_name(
     for document in [document, inside_a_fragment] {
         GraphSnapshot::from_graph_document(document)
             .expect("the document reads")
-            .validate(&NodeTypesOneStreamResolves::new())
+            .validate(&NodeTypesOneProjectResolves::new())
             .expect("the setter holds the mixer's output under its current name");
     }
 }
@@ -384,14 +384,14 @@ fn an_input_holding_values_under_several_names_reads_the_current_then_the_first_
     assert_eq!(moved[0].other_names_held, ["volume"]);
 }
 
-/// What the Python node `Hum` declares under bare `@node`, as `tatolab-stream`'s own test reads
+/// What the Python node `Hum` declares under bare `@node`, as `tatolab-sdk`'s own test reads
 /// it off the decorator: its input `frequency` was `frequency_hz` and, before that, `Pitch`; its
 /// input `detune` may be unset; its output `result` was `level`.
 const RENAMED_PYTHON_PIN_DECLARATION: &str =
     include_str!("../../../tests/fixtures/renamed_python_pin_declaration.json");
 
 /// `node_types`, holding `Hum` as a project's interpreter describes it, under `import_path`.
-fn node_types_holding_the_renamed_python_node(import_path: &str) -> NodeTypesOneStreamResolves {
+fn node_types_holding_the_renamed_python_node(import_path: &str) -> NodeTypesOneProjectResolves {
     let declared: Value =
         serde_json::from_str(RENAMED_PYTHON_PIN_DECLARATION).expect("the fixture is JSON");
     let described = json!({
@@ -411,9 +411,9 @@ fn node_types_holding_the_renamed_python_node(import_path: &str) -> NodeTypesOne
         &NodeClassImportPath::new(import_path).expect("the import path names a class"),
     )
     .expect("the engine reads what the decorator declares");
-    let node_types = NodeTypesOneStreamResolves::new();
+    let node_types = NodeTypesOneProjectResolves::new();
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             declaration.descriptor,
             HowANodeOfADescribedTypeRuns::InsideTheReadOfEachNodeItFeeds {
                 node_once_promoted_to_its_own_process: Box::new(|node| {
@@ -424,7 +424,7 @@ fn node_types_holding_the_renamed_python_node(import_path: &str) -> NodeTypesOne
                 }),
             },
         )
-        .expect("the stream registers the described type");
+        .expect("the project registers the described type");
     node_types
 }
 

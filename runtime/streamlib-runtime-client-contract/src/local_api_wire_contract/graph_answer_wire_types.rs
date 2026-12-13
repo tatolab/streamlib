@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The answer `graph` gives: a stream's graph, its nodes, their ports and the value each input
+//! The answer `graph` gives: a comp's graph, its nodes, their ports and the value each input
 //! reads, its links and what the runtime keeps on each. The engine builds these types and
 //! nothing mirrors them.
 //!
@@ -15,50 +15,59 @@ use streamlib_node_schema::pin_type::{BuiltInPinTypeName, PinAnnotations, Resolv
 use streamlib_node_schema::{ImageStreamFacts, PacketsStreamFacts, PortStreamFacts};
 
 use super::{
-    GraphLinkOnTheWire, GraphNodeComponentsOnTheWire, StreamClockSpec, StreamConditionOnTheWire,
+    GraphLinkOnTheWire, GraphNodeComponentsOnTheWire, ProjectClockSpec, ProjectConditionOnTheWire,
 };
 
-/// `graph`'s answer: the graph of the stream it names, or every loaded stream's graph under the
-/// machine's name when it names none.
+/// `graph`'s answer: the graph of the comp or open project it names, or every open project's
+/// graph under the machine's name when it names none.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum GraphToolResult {
-    /// The graph of the stream `stream` named.
-    OneStream(Box<StreamGraphOnTheWire>),
-    /// Every loaded stream's graph, when no `stream` was named.
-    EveryStream(MachineWideGraphOnTheWire),
+    /// The graph of the comp or open project `comp` named.
+    OneComp(Box<GraphOnTheWire>),
+    /// Every open project's graph, when no `comp` was named.
+    EveryProject(MachineWideGraphOnTheWire),
 }
 
-/// Every loaded stream's graph under the machine's name.
+/// Every open project's graph under the machine's name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct MachineWideGraphOnTheWire {
-    /// The machine's name, the first part of `<machine>/<stream id>/<node>/<port>`.
+    /// The machine's name, the first part of `<machine>/<project id>/<node>/<port>`.
     pub machine: String,
-    /// Each loaded stream's graph, as a call naming that stream answers it.
-    pub streams: Vec<StreamGraphOnTheWire>,
+    /// Each open project's graph, as a call naming that project answers it.
+    pub projects: Vec<GraphOnTheWire>,
 }
 
-/// One stream's graph: its spec keys, the stream document's own, with the live keys beside
-/// them, so it loads back as a graph document.
+/// One comp's graph, or an open project's: its spec keys, the comp document's own, with the
+/// live keys beside them, so it loads back as a comp document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct StreamGraphOnTheWire {
-    /// The UUID of the stream asset whose graph document this graph was loaded from: a spec key.
+pub struct GraphOnTheWire {
+    /// The UUID of the comp whose document this graph was loaded from, or of the project whose
+    /// root it is: a spec key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,
-    /// The name the stream is shown under: a spec key, which its graph document writes.
+    /// The name the comp is shown under: a spec key, which its document writes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
-    /// The stream id this graph was loaded under, its stream's address. Absent until a load.
+    /// The id of the open project this graph runs in. Absent until a load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stream: Option<String>,
-    /// The clock the stream runs on, tagged by its `mode`: a spec key. Absent when it runs on
+    pub project_id: Option<String>,
+    /// The clock the project runs on, tagged by its `mode`: a spec key. Absent when it runs on
     /// real time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub clock: Option<StreamClockSpec>,
-    /// Every node of the stream's own level.
+    pub clock: Option<ProjectClockSpec>,
+    /// Whether this is an open project's graph, whose root places each of its comps: a spec
+    /// key. Absent for any other graph.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project_root: bool,
+    /// Each top-level comp an open project's root leaves out, since its document does not
+    /// read, so the project's other comps still run: a spec key. Absent when none is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comps_that_do_not_read: Vec<CompThatDoesNotRead>,
+    /// Every node of the comp's own level.
     pub nodes: Vec<GraphNodeOnTheWire>,
     /// Every link between those nodes' ports.
     pub links: Vec<GraphLinkOnTheWire>,
@@ -66,27 +75,27 @@ pub struct StreamGraphOnTheWire {
     /// inputs; absent when the graph holds none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<ConfigNodeReferenceEdgeOnTheWire>,
-    /// The name of the machine the stream runs on, the first part of
-    /// `<machine>/<stream id>/<node>/<port>`.
+    /// The name of the machine the project runs on, the first part of
+    /// `<machine>/<project id>/<node>/<port>`.
     pub machine: String,
-    /// Every labeled group of the stream's own level: a spec key, read by nothing that runs.
+    /// Every labeled group of the comp's own level: a spec key, read by nothing that runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<LabeledNodeGroup>,
     /// What Tato Studio draws beside the nodes, its canvas notes, under the studio contract: a
     /// spec key, read by nothing that runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub studio: Option<Value>,
-    /// The stream's function node pool, rendered as a node is: a live key, absent when no
+    /// The project's function node pool, rendered as a node is: a live key, absent when no
     /// island runs in it. It is no node of the graph, so it is never a link's end; each link it
     /// carries renders as the link it was given, naming the pool's ports under
     /// `carried_through_the_function_node_pool`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub function_node_pool: Option<GraphNodeOnTheWire>,
-    /// Whether the stream's graph is loaded and whether it is healthy, apart,
+    /// Whether the project's graph is loaded and whether it is healthy, apart,
     /// with each diagnostic behind its health: a live key, absent where the graph is no
-    /// stream's the runtime holds.
+    /// open project's the runtime holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub condition: Option<StreamConditionOnTheWire>,
+    pub condition: Option<ProjectConditionOnTheWire>,
 }
 
 /// A labeled group of one level's nodes, which a node joins by naming its `id` as its
@@ -118,12 +127,12 @@ pub struct ConfigNodeReferenceEdgeOnTheWire {
     pub referenced_node: String,
 }
 
-/// A node of a stream's graph, a fragment holding the nodes and links of its graph generator's
+/// A node of a comp's graph, a fragment holding the nodes and links of its graph generator's
 /// stored output.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphNodeOnTheWire {
-    /// The node's UUID: a spec key, kept across every run and restart of its stream.
+    /// The node's UUID: a spec key, kept across every run and restart of its project.
     pub id: String,
     /// The import path of the class this node is.
     #[serde(rename = "type")]
@@ -224,6 +233,10 @@ pub struct GraphFragmentOnTheWire {
     /// Every labeled group of the fragment's nodes, made by its graph generator.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<LabeledNodeGroup>,
+    /// What Tato Studio draws beside the fragment's nodes, its canvas notes, under the studio
+    /// contract: a comp's own canvas, when the fragment places one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio: Option<Value>,
 }
 
 /// A node's input ports and output ports.
@@ -236,7 +249,7 @@ pub struct GraphNodePortsOnTheWire {
     pub outputs: Vec<GraphNodePortOnTheWire>,
 }
 
-/// One port of a node of a stream's graph.
+/// One port of a node of a comp's graph.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphNodePortOnTheWire {
@@ -295,7 +308,7 @@ pub struct GraphNodePortOnTheWire {
     /// On an input, whether a link may end at it: `false` on an input of a type no message
     /// carries, and every input its node is handed on a `GraphInput`, `GraphOutput`,
     /// `SetVariable` or `GetVariable`. Absent on an output, on the `value` port of a graph
-    /// interface or graph variable, and on an input value of a placed stream.
+    /// interface or graph variable, and on an input value of a placed comp.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub takes_a_wire: Option<bool>,
     /// On an input, the value it reads while unlinked, as `value`, and where that value comes
@@ -450,10 +463,22 @@ where
 pub enum InputValueComesFromOnTheWire {
     /// A value set live, which no document holds.
     Live,
-    /// The value the stream's graph document holds.
+    /// The value the comp's document holds.
     Saved,
     /// The default the input declares.
     Default,
     /// A link feeds the input; it holds no value.
     Wire,
+}
+
+/// A top-level comp an open project's root leaves out, since its document does not read, so the
+/// project's other comps still run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CompThatDoesNotRead {
+    /// The comp's name, as the root would place it.
+    pub comp: String,
+    /// Why its document does not read.
+    pub why: String,
 }

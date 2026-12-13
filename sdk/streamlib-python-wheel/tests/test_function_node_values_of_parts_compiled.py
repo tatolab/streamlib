@@ -18,7 +18,7 @@ from tatolab.runtime._function_node_compilation import (
     compile_function_node_to_its_evaluate_entry,
     prepare_function_node_to_evaluate,
 )
-from tatolab.stream import Color, Rectangle, Transform, Vector2, Vector4, node
+from tatolab.sdk import Color, Rectangle, Transform, Vector2, Vector4, node
 
 from function_node_test_nodes import _EVALUATE_ENTRY_TYPE
 

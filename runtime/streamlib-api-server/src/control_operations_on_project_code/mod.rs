@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The operation checking a project's code on disk without running a stream: its Python node
+//! The operation checking a project's code on disk without running a project: its Python node
 //! declarations, its views' manifests and node UI manifest, and its views' and controls' code
 //! against the extension SDK kit.
 
@@ -69,11 +69,11 @@ impl ControlOperationDispatcher {
             ),
             None => None,
         };
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         let extension_project_directory = project_directory.clone();
         let extension_paths = paths.clone();
         let extension_code_check = tokio::task::spawn_blocking(move || {
-            operations_on_the_loaded_streams.check_a_projects_extension_code(
+            operations_on_the_loaded_projects.check_a_projects_extension_code(
                 &extension_project_directory,
                 extension_paths.as_deref(),
             )

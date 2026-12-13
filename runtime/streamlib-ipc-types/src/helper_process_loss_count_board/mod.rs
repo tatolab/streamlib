@@ -136,7 +136,7 @@ pub struct OutputPortBagCountBoardEntry {
     pub written_bags: u64,
 }
 
-/// A helper's callbacks in its stream's steps, as it last wrote them: what the
+/// A helper's callbacks in its project's steps, as it last wrote them: what the
 /// step barrier reads before it closes a step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
 #[type_name("HelperProcessStepProgressBoardEntry")]

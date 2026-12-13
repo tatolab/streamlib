@@ -23,7 +23,7 @@ const A_LOOK_AFTER_A_FAILED_FIRST_BUILD_EVERY: std::time::Duration =
     std::time::Duration::from_millis(10);
 
 /// Refuse the first port of `input_mailboxes` still awaiting the format of its node's device
-/// stream once every computed value of the node has its first value, since the build that opens
+/// project once every computed value of the node has its first value, since the build that opens
 /// the device a node's inputs name settles the port as it opens it. A node with no such port after
 /// its body ran waits for nothing. Not refused now: a node shut down while it waits, and a node
 /// one of whose first builds failed for good, whose device may be what failed it and which shows
@@ -151,7 +151,7 @@ impl Drop for RefusalOnceAFailedFirstBuildLands {
 /// Until `run_ended`, look at the builds of the node whose state is `state` and, once every
 /// computed value has its first value, fail it while it runs as
 /// `device_stream_format_never_settled` when a port of `input_mailboxes` still awaits its device
-/// stream's format, or end the watch when none does.
+/// project's format, or end the watch when none does.
 fn refuse_the_port_once_every_computed_value_has_its_first_value(
     input_mailboxes: &crate::iceoryx2::InputMailboxesInner,
     state: &ObservableNodeState,

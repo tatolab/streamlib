@@ -3,7 +3,7 @@
 
 //! The three node type reads: `list_pin_types`, `list_node_types` and `describe_node_types`.
 //! Each answers the best description the runtime has of a node type and says where it came
-//! from: the runtime's own for a built-in, a loaded stream's interpreter for a project node type
+//! from: the runtime's own for a built-in, a loaded project's interpreter for a project node type
 //! one has described, else its declaration read from source.
 
 use std::collections::BTreeMap;
@@ -18,7 +18,7 @@ use streamlib::sdk::nodes::{
     NODE_REGISTRY, NodeTypePortsDescribedOnTheWire, the_descriptor_of_a_constant,
     the_node_types_of_the_graph_itself,
 };
-use streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime;
+use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_control_contract::{
     ControlOperation, DescribeNodeTypes, DescribeNodeTypesRequest, ListNodeTypes,
     ListNodeTypesRequest, ListPinTypes, ListPinTypesRequest, the_suggested_call,
@@ -43,8 +43,8 @@ use crate::node_type_groups_of_a_project::NodeTypeGroupsOfAProject;
 /// suggests once the runtime serves it.
 const CHECK_PROJECT_CODE_OPERATION: &str = "check_project_code";
 
-/// The node types a project's loaded streams described in their own interpreter, its installed
-/// modules' among them, by type; a type two streams describe is the first's.
+/// The node types a project's loaded comps described in their own interpreter, its installed
+/// modules' among them, by type; a type two projects describe is the first's.
 type NodeTypesDescribedInTheProjectsInterpreter = BTreeMap<String, NodeDescriptor>;
 
 impl ControlOperationDispatcher {
@@ -56,7 +56,7 @@ impl ControlOperationDispatcher {
             .the_project_in(ListPinTypes::METHOD_NAME, project_directory.clone())
             .await?;
         let conversions: Vec<PinTypeConversionListed> = self
-            .the_conversions_the_projects_loaded_streams_resolve(project)
+            .the_conversions_the_projects_loaded_projects_resolve(project)
             .await?
             .into_values()
             .map(|conversion| PinTypeConversionListed {
@@ -115,7 +115,7 @@ impl ControlOperationDispatcher {
             )
             .await?;
         let described = self
-            .the_node_types_the_projects_loaded_streams_described(the_project_of(&listing)?)
+            .the_node_types_the_projects_loaded_projects_described(the_project_of(&listing)?)
             .await?;
         let ProjectNodeTypesReadFromSource {
             project_directory,
@@ -172,7 +172,7 @@ impl ControlOperationDispatcher {
             )
             .await?;
         let described = self
-            .the_node_types_the_projects_loaded_streams_described(the_project_of(&listing)?)
+            .the_node_types_the_projects_loaded_projects_described(the_project_of(&listing)?)
             .await?;
         let read_from_source: BTreeMap<&str, (&NodeTypeSourceOrigin, &NodeTypeReadFromSource)> =
             listing
@@ -241,24 +241,24 @@ impl ControlOperationDispatcher {
         .await
     }
 
-    /// The conversion each node type the project's loaded streams resolve states, as each
-    /// stream's link verdict reads them, by type: the native ones when no stream is loaded, and
-    /// a type two streams resolve the first's.
-    async fn the_conversions_the_projects_loaded_streams_resolve(
+    /// The conversion each node type the project's loaded comps resolve states, as each
+    /// project's link verdict reads them, by type: the native ones when no project is loaded, and
+    /// a type two projects resolve the first's.
+    async fn the_conversions_the_projects_loaded_projects_resolve(
         &self,
         project: Uuid,
     ) -> Result<BTreeMap<String, PinConversion>, ControlOperationRefusal> {
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         tokio::task::spawn_blocking(move || {
             let mut conversions: BTreeMap<String, PinConversion> = NODE_REGISTRY
                 .pin_conversions()
                 .iter()
                 .map(|conversion| (conversion.node_type.to_string(), conversion.clone()))
                 .collect();
-            for stream in the_loaded_streams_of(operations_on_the_loaded_streams.as_ref(), project)
+            for comp in the_loaded_projects_of(operations_on_the_loaded_projects.as_ref(), project)
             {
-                for conversion in operations_on_the_loaded_streams
-                    .pin_conversions_of_the_stream_a_call_names(&stream)
+                for conversion in operations_on_the_loaded_projects
+                    .pin_conversions_of_the_comp_a_call_names(&comp)
                     .unwrap_or_else(|_| Arc::from([]))
                     .iter()
                 {
@@ -271,44 +271,44 @@ impl ControlOperationDispatcher {
         })
         .await
         .map_err(ControlOperationRefusal::the_task_did_not_finish(
-            "the read of the conversions the project's streams resolve",
+            "the read of the conversions the project's comps resolve",
         ))
     }
 
-    /// Every node type the loaded streams of `project` described in their own interpreter,
-    /// those its installed modules declare among them; none while no stream of it is loaded.
-    async fn the_node_types_the_projects_loaded_streams_described(
+    /// Every node type the loaded comps of `project` described in their own interpreter,
+    /// those its installed modules declare among them; none while no project of it is loaded.
+    async fn the_node_types_the_projects_loaded_projects_described(
         &self,
         project: Uuid,
     ) -> Result<NodeTypesDescribedInTheProjectsInterpreter, ControlOperationRefusal> {
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         tokio::task::spawn_blocking(move || {
-            the_node_types_described_in_the_interpreter_of_each_stream_of(
-                operations_on_the_loaded_streams.as_ref(),
+            the_node_types_described_in_the_interpreter_of_each_project_of(
+                operations_on_the_loaded_projects.as_ref(),
                 project,
             )
         })
         .await
         .map_err(ControlOperationRefusal::the_task_did_not_finish(
-            "the read of the node types the project's streams described",
+            "the read of the node types the project's comps described",
         ))
     }
 }
 
-/// The node types each loaded stream of `project` described in its own interpreter, a stream
+/// The node types each loaded project of `project` described in its own interpreter, a project
 /// unloaded while they are read left out.
-fn the_node_types_described_in_the_interpreter_of_each_stream_of(
-    operations_on_the_loaded_streams: &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+fn the_node_types_described_in_the_interpreter_of_each_project_of(
+    operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
     project: Uuid,
 ) -> NodeTypesDescribedInTheProjectsInterpreter {
     let mut described = NodeTypesDescribedInTheProjectsInterpreter::new();
-    for stream in the_loaded_streams_of(operations_on_the_loaded_streams, project) {
-        let stream = stream.as_str();
-        let in_its_interpreter = operations_on_the_loaded_streams
-            .node_types_described_in_the_interpreter_of_the_stream_a_call_names(stream)
+    for comp in the_loaded_projects_of(operations_on_the_loaded_projects, project) {
+        let comp = comp.as_str();
+        let in_its_interpreter = operations_on_the_loaded_projects
+            .node_types_described_in_the_interpreter_of_the_project_a_call_names(comp)
             .unwrap_or_default();
-        let from_its_installed_modules = operations_on_the_loaded_streams
-            .node_types_installed_modules_declare_in_the_stream_a_call_names(stream)
+        let from_its_installed_modules = operations_on_the_loaded_projects
+            .node_types_installed_modules_declare_in_the_comp_a_call_names(comp)
             .unwrap_or_default()
             .into_iter()
             .map(|(descriptor, _)| descriptor);
@@ -324,21 +324,21 @@ fn the_node_types_described_in_the_interpreter_of_each_stream_of(
     described
 }
 
-/// The id of each stream of `project` this runtime lists.
-fn the_loaded_streams_of(
-    operations_on_the_loaded_streams: &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+/// The id of each project of `project` this runtime lists.
+fn the_loaded_projects_of(
+    operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
     project: Uuid,
 ) -> Vec<String> {
-    operations_on_the_loaded_streams
-        .list_streams()
+    operations_on_the_loaded_projects
+        .list_open_projects()
         .into_iter()
         .filter(|listing| {
             listing
-                .stream_location
+                .project_location
                 .as_ref()
                 .is_some_and(|location| location.project == project)
         })
-        .map(|listing| listing.stream_id)
+        .map(|listing| listing.project_id)
         .collect()
 }
 
@@ -504,7 +504,7 @@ fn a_graph_generator_listed(generator: GraphGeneratorReadFromSource) -> GraphGen
     }
 }
 
-/// A project node type `read` from source in the source `origin`: as a loaded stream's
+/// A project node type `read` from source in the source `origin`: as a loaded project's
 /// interpreter `described` it where one did, else as its declaration states it, else why it
 /// cannot be described.
 pub(crate) fn the_project_node_type_described(
@@ -625,7 +625,7 @@ fn an_input_read_from_source(port: &NodeTypePortReadFromSource) -> NodeTypeInput
     }
 }
 
-/// Why `read`, which its source states no ports of and no loaded stream described, cannot be
+/// Why `read`, which its source states no ports of and no loaded project described, cannot be
 /// described, suggesting the check of its file where the runtime serves one.
 fn the_refusal_of_a_node_type_source_does_not_describe(
     listing: &ProjectNodeTypesReadFromSource,
@@ -650,8 +650,8 @@ fn the_refusal_of_a_node_type_source_does_not_describe(
             ControlOperationRefusalCode::Refused,
             format!(
                 "{} failed: `{}` states its ports only in the code that registers it, which its \
-                 source does not show and no loaded stream of the project has described; add it \
-                 to a stream of the project, which describes it in that stream's interpreter",
+                 source does not show and the loaded project has not described; add it to a \
+                 comp of the project, which describes it in the project's interpreter",
                 DescribeNodeTypes::METHOD_NAME,
                 read.node_type
             ),

@@ -156,7 +156,7 @@ pub enum NodeTypeSourceListedOrigin {
         /// The distribution's version.
         distribution_version: String,
     },
-    /// The node types the runtime brings itself, which every stream can add.
+    /// The node types the runtime brings itself, which every comp can add.
     BuiltIn,
 }
 
@@ -252,7 +252,7 @@ pub enum NodeTypeDescribedFrom {
     /// Its declaration, read from source without running it; a port's pin type is not read
     /// there, so its ports state none.
     Source,
-    /// A loaded stream of the project described it in its own interpreter, every port typed
+    /// The loaded project described it in its own interpreter, every port typed
     /// as the code states it.
     Interpreter,
 }
@@ -413,7 +413,7 @@ pub struct NodeTypeInputDescribed {
         skip_serializing_if = "Option::is_none"
     )]
     pub default_value: Option<Value>,
-    /// Whether a value set live on it outlives its stream being loaded anew. Absent where only
+    /// Whether a value set live on it outlives its project being loaded anew. Absent where only
     /// source describes its node type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lifetime: Option<NodeValueLifetime>,

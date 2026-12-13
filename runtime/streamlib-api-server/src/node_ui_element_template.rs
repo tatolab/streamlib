@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime;
+use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_runtime_client_contract::local_api_wire_contract::ProjectNodeUiElement;
 
 /// The kit's template for a control, under its `templates/`.
@@ -32,7 +32,7 @@ pub(crate) struct NodeUiElementTemplateRendered {
 /// kind in the first kit found, or why it is not: no kit is found, it holds no template for the
 /// kind, or the template names no placeholder for the type.
 pub(crate) fn the_node_ui_element_template_rendered(
-    operations_on_the_loaded_streams: &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+    operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
     project_directory: &Path,
     element: &ProjectNodeUiElement,
 ) -> Result<NodeUiElementTemplateRendered, String> {
@@ -48,7 +48,7 @@ pub(crate) fn the_node_ui_element_template_rendered(
             serde_json::to_string(node_type).map_err(|why| why.to_string())?,
         ),
     };
-    let template_read = operations_on_the_loaded_streams
+    let template_read = operations_on_the_loaded_projects
         .a_template_from_the_extension_sdk_kit(project_directory, template_file)?;
     if !template_read.template.contains(placeholder) {
         return Err(format!(

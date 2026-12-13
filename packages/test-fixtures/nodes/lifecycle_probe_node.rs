@@ -5,7 +5,7 @@
 //! each value its computed value builds (`BUILT:<max_iterations>`), each one dropped
 //! (`DROPPED:<max_iterations>`) and each frame up to `max_iterations` (`FRAME:<n>`), so an
 //! integration test can confirm what replaces the lifecycle hooks: a value set live builds once
-//! more and drops the value it replaces, and removing the node or stopping its stream drops
+//! more and drops the value it replaces, and removing the node or stopping its comp drops
 //! every value it built.
 
 use std::io::Write;

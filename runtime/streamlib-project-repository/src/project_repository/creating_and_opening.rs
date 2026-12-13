@@ -166,7 +166,7 @@ impl ProjectRepository {
 
     /// Duplicate the project into `into`, a path that must not exist yet, as a project of its
     /// own: every file a copy of it carries and its whole history, under a new UUID and the name
-    /// `<name> copy`, each of its streams placing its own views by that UUID, the duplicate
+    /// `<name> copy`, each of its comps placing its own views by that UUID, the duplicate
     /// committed on that history by `author`. Its `.venv` and the
     /// rest of its runtime folder stay behind. Refused, nothing left at `into`, for a relative
     /// `into`, one that exists, and one inside this project.

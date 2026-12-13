@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy
 import pytest
-from tatolab.stream import Asset, Color
+from tatolab.sdk import Asset, Color
 
 from core_nodes import image_file as image_file_module
 from core_nodes import solid_color as solid_color_module

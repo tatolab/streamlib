@@ -208,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn annex_b_framed_parameter_sets_open_a_decodable_stream() {
+    fn annex_b_framed_parameter_sets_open_a_decodable_project() {
         assert_eq!(
             why_no_decoder_could_enter_on_these_parameter_sets(
                 &h264_annex_b_parameter_sets(),

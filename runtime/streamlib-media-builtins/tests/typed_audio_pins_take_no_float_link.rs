@@ -16,8 +16,8 @@ use streamlib::sdk::descriptors::{
 use streamlib::sdk::graph::{InputLinkPortRef, OutputLinkPortRef};
 use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
-use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner};
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
+use streamlib::sdk::runtime::{LoadedProjectInThisRuntime, Runner};
 use streamlib_media_builtins::{AudioToTensor, TensorToAudio, register_media_builtin_node_types};
 
 fn a_float_port(name: &str) -> PortDescriptor {
@@ -57,16 +57,16 @@ fn the_float_source_and_sink_registered() -> (NodeClassImportPath, NodeClassImpo
     types
 }
 
-fn an_empty_stream(
+fn an_empty_project(
     runner: &Runner,
     project_directory: &std::path::Path,
-) -> Arc<LoadedStreamInThisRuntime> {
+) -> Arc<LoadedProjectInThisRuntime> {
     runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory,
             "main",
         ))
-        .expect("an empty stream loads")
+        .expect("an empty project loads")
 }
 
 fn the_refusal_of(refused: Result<impl std::fmt::Debug, impl std::fmt::Display>) -> String {
@@ -82,18 +82,18 @@ fn connect_refuses_a_float_into_audio_to_tensor() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("a runtime constructs");
-    let stream = an_empty_stream(&runner, project_directory.path());
-    let source = stream
+    let project = an_empty_project(&runner, project_directory.path());
+    let source = project
         .add_node(NodeSpec::new(float_source, serde_json::json!({})))
         .unwrap();
-    let to_tensor = stream
+    let to_tensor = project
         .add_node(NodeSpec::new(
             AudioToTensor::node_class_import_path(),
             serde_json::json!({}),
         ))
         .unwrap();
 
-    let refusal = the_refusal_of(stream.connect(
+    let refusal = the_refusal_of(project.connect(
         OutputLinkPortRef::new(&source, "value"),
         InputLinkPortRef::new(&to_tensor, "channels"),
     ));
@@ -110,18 +110,18 @@ fn connect_refuses_tensor_to_audio_into_a_float() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("a runtime constructs");
-    let stream = an_empty_stream(&runner, project_directory.path());
-    let to_audio = stream
+    let project = an_empty_project(&runner, project_directory.path());
+    let to_audio = project
         .add_node(NodeSpec::new(
             TensorToAudio::node_class_import_path(),
             serde_json::json!({}),
         ))
         .unwrap();
-    let sink = stream
+    let sink = project
         .add_node(NodeSpec::new(float_sink, serde_json::json!({})))
         .unwrap();
 
-    let refusal = the_refusal_of(stream.connect(
+    let refusal = the_refusal_of(project.connect(
         OutputLinkPortRef::new(&to_audio, "channels"),
         InputLinkPortRef::new(&sink, "value"),
     ));
@@ -153,14 +153,14 @@ fn the_links_a_saved_graph_loads_with(
     .expect("the saved graph reads");
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
-    let stream = Runner::new()
+    let project = Runner::new()
         .expect("a runtime constructs")
-        .load_stream_from_graph_snapshot(
+        .load_comp_from_graph_snapshot(
             &saved_graph,
-            options_loading_a_stream_of_the_test_project_at(project_directory.path(), "main"),
+            options_loading_a_comp_of_the_test_project_at(project_directory.path(), "main"),
         )
         .unwrap_or_else(|refusal| panic!("the saved graph does not load: {refusal}"));
-    stream.to_json().expect("the stream renders")["links"]
+    project.to_json().expect("the project renders")["links"]
         .as_array()
         .expect("a render holds links")
         .clone()
@@ -173,7 +173,7 @@ fn a_saved_float_link_into_the_old_channels_to_array_loads_and_is_kept() {
     let links = the_links_a_saved_graph_loads_with(
         float_source.as_str(),
         "value",
-        "tatolab.stream:ChannelsToArray",
+        "tatolab.sdk:ChannelsToArray",
         "channels",
     );
 
@@ -186,7 +186,7 @@ fn a_saved_link_from_the_old_array_to_channels_into_a_float_loads_and_is_kept() 
     let (_, float_sink) = the_float_source_and_sink_registered();
 
     let links = the_links_a_saved_graph_loads_with(
-        "tatolab.stream:ArrayToChannels",
+        "tatolab.sdk:ArrayToChannels",
         "channels",
         float_sink.as_str(),
         "value",

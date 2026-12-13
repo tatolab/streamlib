@@ -76,8 +76,8 @@ pub const MOST_PAGE_INPUT_ELEMENTS_PER_ARRAY: u32 = 64;
 /// What a node asks the host for a page with.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BrowserHostTabRequest {
-    /// The stream the node belongs to; its tabs share one CEF profile.
-    pub tenant_stream_id: String,
+    /// The project the node belongs to; its tabs share one CEF profile.
+    pub tenant_project_id: String,
     pub url: String,
     pub width: u32,
     pub height: u32,
@@ -262,8 +262,8 @@ impl BrowserHostTabRequest {
         if self.url.trim().is_empty() {
             return Err("a browser source needs a url".to_string());
         }
-        if self.tenant_stream_id.is_empty() {
-            return Err("a tab names the stream it belongs to".to_string());
+        if self.tenant_project_id.is_empty() {
+            return Err("a tab names the project it belongs to".to_string());
         }
         if self.width == 0 || self.height == 0 || self.width > 8192 || self.height > 8192 {
             return Err(format!(
@@ -364,7 +364,7 @@ mod tests {
 
     fn tab_request() -> BrowserHostTabRequest {
         BrowserHostTabRequest {
-            tenant_stream_id: "lower-third".to_string(),
+            tenant_project_id: "lower-third".to_string(),
             url: "https://example.com".to_string(),
             width: 1920,
             height: 1080,
@@ -556,10 +556,10 @@ mod tests {
             ),
             (
                 BrowserHostTabRequest {
-                    tenant_stream_id: String::new(),
+                    tenant_project_id: String::new(),
                     ..tab_request()
                 },
-                "names the stream",
+                "names the project",
             ),
             (
                 BrowserHostTabRequest {

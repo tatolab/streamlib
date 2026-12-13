@@ -10,7 +10,7 @@ from collections.abc import Buffer, Mapping
 from dataclasses import dataclass
 from typing import Any, Self
 
-from tatolab.stream import named_pin_type
+from tatolab.sdk import named_pin_type
 
 
 @named_pin_type(

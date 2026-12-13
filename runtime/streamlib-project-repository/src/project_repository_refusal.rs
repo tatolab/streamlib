@@ -13,6 +13,11 @@ pub enum ProjectRepositoryRefusal {
         project_directory: PathBuf,
         project_file_name: &'static str,
     },
+    #[error(
+        "{project_directory} holds a `streams` folder: streams are no longer supported. A \
+         project holds its comps as `comps/<name>.comp.json`; move each graph document there"
+    )]
+    HoldsRetiredStreams { project_directory: PathBuf },
     #[error("{project_directory} already holds a project")]
     AlreadyAProject { project_directory: PathBuf },
     #[error("{project_directory} already exists, so no project was unpacked there")]
@@ -43,8 +48,8 @@ pub enum ProjectRepositoryRefusal {
     AssetPathHeldByAnotherAsset { path: String, holder: Uuid },
     #[error("`{path}` already holds a file that is not the import's source")]
     AssetPathHoldsAnotherFile { path: String },
-    #[error("a stream asset is a graph document the stream verbs create; it is never imported")]
-    StreamAssetsAreNotImported,
+    #[error("a comp asset is a graph document the comp verbs create; it is never imported")]
+    CompAssetsAreNotImported,
     #[error(
         "an upload imported with no `asset_path` needs a `file_name`: its bytes carry no name of their own"
     )]
@@ -87,11 +92,11 @@ pub enum ProjectRepositoryRefusal {
     #[error("`{0}` already holds this content, so the write has nothing to change")]
     ProjectFileAlreadyHoldsThisContent(String),
     #[error(
-        "the stream asset {0} is a graph document, which graph edits change; its bytes are never replaced"
+        "the comp asset {0} is a graph document, which graph edits change; its bytes are never replaced"
     )]
-    StreamAssetsAreNotReplaced(Uuid),
-    #[error("the stream asset {0} has no import settings: its settings are in its graph document")]
-    StreamAssetHasNoImportSettings(Uuid),
+    CompAssetsAreNotReplaced(Uuid),
+    #[error("the comp asset {0} has no import settings: its settings are in its graph document")]
+    CompAssetHasNoImportSettings(Uuid),
     #[error("the asset {asset} cannot be deleted while {referencing_documents:?} reference it")]
     AssetStillReferenced {
         asset: Uuid,
@@ -127,9 +132,9 @@ pub enum ProjectRepositoryRefusal {
     DuplicateIntoAnExistingPath { into: PathBuf },
     #[error("a project cannot be duplicated into {into}, which is inside the project itself")]
     DuplicateIntoTheProjectItself { into: PathBuf },
-    #[error("the project holds no stream asset {0}")]
-    NoSuchStream(Uuid),
-    #[error("{0:?} cannot be a stream's display name: it shows nothing")]
+    #[error("the project holds no comp asset {0}")]
+    NoSuchProject(Uuid),
+    #[error("{0:?} cannot be a comp's display name: it shows nothing")]
     DisplayNameShowsNothing(String),
     #[error("the graph document {path} refused the change: {why}")]
     GraphOperationRefused { path: String, why: String },
@@ -235,7 +240,7 @@ pub enum ProjectRepositoryRefusal {
         "the graph document {path} was edited after the transaction being reversed wrote it; \
          taking it out would lose those edits"
     )]
-    StreamDocumentEditedSinceItWasWritten { path: String },
+    CompDocumentEditedSinceItWasWritten { path: String },
     #[error("an idempotency key cannot be blank; mint one per user gesture, or send none")]
     BlankIdempotencyKey,
     #[error(
@@ -254,8 +259,8 @@ pub enum ProjectRepositoryRefusal {
     },
     #[error("the runtime unit carries no sample `{sample}`; it carries {carried}")]
     NoSuchSampleProject { sample: String, carried: String },
-    #[error("the sample's {path} holds no stream asset UUID under `asset`")]
-    SampleProjectMainStreamHoldsNoAsset { path: PathBuf },
+    #[error("the sample's {path} holds no comp asset UUID under `asset`")]
+    SampleProjectMainCompHoldsNoAsset { path: PathBuf },
     #[error(
         "`{project_directory}` already has {already_present}, and the sample's files would overwrite it; create the project in an empty directory"
     )]

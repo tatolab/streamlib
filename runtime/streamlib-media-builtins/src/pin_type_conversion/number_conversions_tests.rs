@@ -35,7 +35,7 @@ fn cast_by(conversion: &str, value: Value) -> SavedValueRetyped {
 /// Each saved number is cast by the one registered number conversion between its two types.
 ///
 /// Mental-revert: registering the number conversions with no saved-value cast gives way to each
-/// new type's default, since a conversion with no cast runs only inside a started stream.
+/// new type's default, since a conversion with no cast runs only inside a started project.
 #[test]
 fn a_saved_number_is_cast_by_the_registered_number_conversion_between_its_two_types() {
     let boolean = PinType::Boolean {};

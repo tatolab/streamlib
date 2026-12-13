@@ -15,11 +15,10 @@ fn a_graph_renders_no_extensions_key_and_its_schema_declares_none() {
     let keys: Vec<&String> = rendered.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["nodes", "links", "machine"]);
 
-    let schema =
-        crate::core::json_schema::the_control_contract_schema_named("StreamGraphOnTheWire");
+    let schema = crate::core::json_schema::the_control_contract_schema_named("GraphOnTheWire");
     let mut declared: Vec<&String> = schema["properties"]
         .as_object()
-        .expect("the contract's schema of a stream's graph declares its properties")
+        .expect("the contract's schema of a comp's graph declares its properties")
         .keys()
         .collect();
     declared.sort();
@@ -28,6 +27,7 @@ fn a_graph_renders_no_extensions_key_and_its_schema_declares_none() {
         [
             "asset",
             "clock",
+            "comps_that_do_not_read",
             "condition",
             "display_name",
             "function_node_pool",
@@ -35,8 +35,9 @@ fn a_graph_renders_no_extensions_key_and_its_schema_declares_none() {
             "links",
             "machine",
             "nodes",
+            "project_id",
+            "project_root",
             "references",
-            "stream",
             "studio"
         ]
     );
@@ -60,16 +61,16 @@ fn the_machine_is_a_top_level_key_and_no_mesh_key_renders() {
     assert_eq!(read_back.machine, MACHINE_NAME);
 }
 
-/// The graph of every stream carries the machine at its top level beside
-/// the streams, and nothing else.
+/// The graph of every comp carries the machine at its top level beside
+/// the projects, and nothing else.
 #[test]
-fn the_machine_wide_graph_is_the_machine_and_its_streams() {
+fn the_machine_wide_graph_is_the_machine_and_its_comps() {
     let machine_wide = MachineWideGraphResponse {
         machine: MACHINE_NAME.to_string(),
-        streams: vec![Graph::new().to_graph_response(MACHINE_NAME.to_string())],
+        projects: vec![Graph::new().to_graph_response(MACHINE_NAME.to_string())],
     };
     let rendered = serde_json::to_value(&machine_wide).unwrap();
     let keys: Vec<&String> = rendered.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["machine", "streams"]);
+    assert_eq!(keys, ["machine", "projects"]);
     assert_eq!(rendered["machine"], MACHINE_NAME);
 }

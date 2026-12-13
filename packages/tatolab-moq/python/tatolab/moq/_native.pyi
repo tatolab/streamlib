@@ -29,7 +29,7 @@ class MoqGatewaySettingsInput:
 
 @final
 class MoqGatewayThread:
-    """A gateway's native half: the one relay session of its stream's MoQ nodes."""
+    """A gateway's native half: the one relay session of its project's MoQ nodes."""
 
     def __new__(
         cls,
@@ -37,7 +37,7 @@ class MoqGatewayThread:
         settings_input: MoqGatewaySettingsInput,
         *,
         runtime_id: str,
-        stream_id: str,
+        project_id: str,
         gateway_node: str,
         config_settings: dict[str, Any],
     ) -> MoqGatewayThread:
@@ -57,7 +57,7 @@ class MoqTrackDeclarationThread:
         module_host_table: object,
         *,
         runtime_id: str,
-        stream_id: str,
+        project_id: str,
         track_node: str,
         gateway_node: str,
         track: str,
@@ -78,7 +78,7 @@ class MoqTrackSendPublisher:
         module_host_table: object,
         *,
         runtime_id: str,
-        stream_id: str,
+        project_id: str,
         track_node: str,
     ) -> MoqTrackSendPublisher:
         """Write to the track `track_node` declares."""
@@ -110,7 +110,7 @@ class MoqTrackReceiveThread:
         module_host_table: object,
         *,
         runtime_id: str,
-        stream_id: str,
+        project_id: str,
         receive_node: str,
         gateway_node: str,
         broadcast: str,

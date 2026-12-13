@@ -11,7 +11,7 @@ use crate::core::graph::graph_snapshot::{
     GraphSnapshot, GraphSnapshotWithGraphOnlyNodesResolved, NodeChangeADrawnLinkBlocks,
 };
 use crate::core::json_schema::{GraphNodeOutput, GraphNodePortsOnTheWire, GraphResponse};
-use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeTypesOneStreamResolves};
+use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeTypesOneProjectResolves};
 use crate::core::{Error, Result};
 
 const RELAY: &str = "connection_wire_tests.nodes:Relay";
@@ -35,8 +35,8 @@ fn a_connection_port(name: &str, connection_type: &str, sole_referrer: bool) -> 
 /// A relay giving itself out as a `RelayConnection`; a track taking one on `relay` and giving
 /// itself out as a `TrackConnection`; a send taking a track on `track`, one send at most to a
 /// track.
-fn node_types_of_a_relay_its_tracks_and_their_sends() -> NodeTypesOneStreamResolves {
-    let node_types = NodeTypesOneStreamResolves::new();
+fn node_types_of_a_relay_its_tracks_and_their_sends() -> NodeTypesOneProjectResolves {
+    let node_types = NodeTypesOneProjectResolves::new();
     let a_node_type = |short_name: &str, import_path: &str| {
         NodeDescriptor::new(
             NodeClassShortName::new(short_name).unwrap(),
@@ -56,13 +56,13 @@ fn node_types_of_a_relay_its_tracks_and_their_sends() -> NodeTypesOneStreamResol
         a_node_type("Send", SEND).with_input(a_connection_port("track", TRACK_CONNECTION, true)),
     ] {
         node_types
-            .register_a_type_described_in_this_streams_node_interpreter(
+            .register_a_type_described_in_this_projects_node_interpreter(
                 descriptor,
                 HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(Box::new(|_node| {
                     Err(Error::NotSupported("never constructed".into()))
                 })),
             )
-            .expect("the type is described into the stream");
+            .expect("the type is described into the project");
     }
     node_types
 }
@@ -82,8 +82,10 @@ fn rendered(resolution: &GraphSnapshotWithGraphOnlyNodesResolved) -> GraphRespon
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
+        project_root: false,
+        comps_that_do_not_read: Vec::new(),
         condition: None,
         nodes: resolution
             .graph_the_runtime_runs
@@ -181,8 +183,8 @@ fn a_reference_set_into_a_variable_and_got_reaches_the_same_node() {
     let resolution = resolved(json!({
         "nodes": [
             {"name": "cloudflare", "type": RELAY},
-            {"name": "set-relay", "type": "tatolab.stream:SetVariable", "config": {"variable": "relay"}},
-            {"name": "get-relay", "type": "tatolab.stream:GetVariable", "config": {"variable": "relay"}},
+            {"name": "set-relay", "type": "tatolab.sdk:SetVariable", "config": {"variable": "relay"}},
+            {"name": "get-relay", "type": "tatolab.sdk:GetVariable", "config": {"variable": "relay"}},
             {"name": "camera-track", "type": TRACK}
         ],
         "links": [

@@ -346,7 +346,7 @@ fn the_clock_stop_flag_wait_log_and_capabilities_reach_the_host() {
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     assert_eq!(module_host.monotonic_now_ns(), 1_000);
-    assert_eq!(module_host.stream_time_ns_of_a_machine_instant(1_000), 500);
+    assert_eq!(module_host.project_time_ns_of_a_machine_instant(1_000), 500);
     assert!(!module_host.stop_requested());
     node_host.stop_requested.store(1, Ordering::SeqCst);
     assert!(module_host.stop_requested());
@@ -479,7 +479,7 @@ fn a_lease_names_its_endpoint_and_tenant_reports_its_state_and_is_released_once_
         lease.endpoint_socket_path(),
         std::path::Path::new(STOOD_UP_SERVICE_ENDPOINT)
     );
-    assert_eq!(lease.tenant_stream_id(), STOOD_UP_SERVICE_TENANT);
+    assert_eq!(lease.tenant_project_id(), STOOD_UP_SERVICE_TENANT);
     assert_eq!(
         lease.state().unwrap(),
         ModuleHostSharedNativeServiceState::StartingAgain

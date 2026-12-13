@@ -70,7 +70,7 @@ def test_a_closed_channel_surfaces_as_a_command_of_none(stand_in_parent):
 
 
 def test_a_log_record_rides_the_escalate_log_op_to_the_parent(stand_in_parent):
-    """A helper has no engine in it, so `tatolab.stream.log` cannot hand a record to
+    """A helper has no engine in it, so `tatolab.sdk.log` cannot hand a record to
     one — it travels to the parent's pipeline as a fire-and-forget escalate op."""
     bridge = ParentProcessBridge(stand_in_parent.child_end)
     sink = ParentProcessLogSink(bridge, "P-helper-test")

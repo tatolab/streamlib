@@ -6,7 +6,7 @@
 #
 # Guards the encode color path against the matrix mis-interpretation
 # regressions that produce the green/magenta tint symptom class, the codec
-# round trip built as a deployment builds it: two streams on one runtime and a
+# round trip built as a deployment builds it: two projects on one runtime and a
 # relay the rig starts. The sender (TestPatternSource → encoder → MoqTrackSend)
 # sends the encoder's port to the relay; the receiver reads that track there
 # with MoqTrackReceive and decodes it.
@@ -86,7 +86,7 @@ TOLERANCE="${TOLERANCE:-0.05}"
 BASELINE_CAPTURE="${BASELINE_CAPTURE:-}"
 INJECT_BUG="${INJECT_BUG:-}"
 
-# The broadcast and track `codec_roundtrip_stream.py` sends to.
+# The broadcast and track `codec_roundtrip_comp.py` sends to.
 SENDER_BROADCAST="codec-roundtrip-sender.hang"
 SENDER_ENCODED_TRACK="encoded_video"
 
@@ -126,18 +126,18 @@ OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
 ENCODED_TRACK_DIR="$OUTPUT_DIR/encoded_track"
 MEASURED_DIR="$OUTPUT_DIR/measured"
 RELAY_LOG_FILE="$OUTPUT_DIR/relay.log"
-# The runtime's output — the engine's log mirror, every stream's records among
+# The runtime's output — the engine's log mirror, every project's records among
 # it — with each `tatolab open`'s beside it.
 LOG_FILE="$OUTPUT_DIR/runtime.log"
 SENDER_RUN_LOG_FILE="$OUTPUT_DIR/sender_run.log"
 RECEIVER_RUN_LOG_FILE="$OUTPUT_DIR/receiver_run.log"
 
-stop_the_streams_and_the_runtime() {
+stop_the_projects_and_the_runtime() {
     remove_the_fixture_projects
     stop_the_fixture_runtime
     stop_the_fixture_relay
 }
-trap stop_the_streams_and_the_runtime EXIT
+trap stop_the_projects_and_the_runtime EXIT
 
 echo "[test-pattern-color] Output dir:        $OUTPUT_DIR"
 echo "[test-pattern-color] Codec:             $CODEC"
@@ -160,20 +160,20 @@ if ! start_the_fixture_relay "$RELAY_LOG_FILE" "$OUTPUT_DIR/relay"; then
 fi
 echo "[test-pattern-color] Relay:             $FIXTURE_RELAY_URL"
 
-# Each stream is a project of its own, so the sender runs before the receiver
+# Each is a project of its own, so the sender runs before the receiver
 # subscribes to its broadcast.
 SENDER_PROJECT_DIR="$OUTPUT_DIR/codec-roundtrip-sender"
 RECEIVER_PROJECT_DIR="$OUTPUT_DIR/codec-roundtrip-receiver"
 # A graph generator takes no argv, so the codec and the relay reach each one
 # in the environment its graph is built in.
 write_the_codec_roundtrip_project() {
-    local project_directory="$1" graph_function="$2" stream_name="$3"
+    local project_directory="$1" graph_function="$2" comp_name="$3"
     if ! STREAMLIB_FIXTURE_VIDEO_CODEC="$CODEC" \
             STREAMLIB_FIXTURE_RELAY_URL="$FIXTURE_RELAY_URL" \
-            write_a_one_stream_fixture_project "$project_directory" \
-                "$SCRIPT_DIR/codec_roundtrip_stream.py" "$graph_function" "$stream_name" \
+            write_a_one_comp_fixture_project "$project_directory" \
+                "$SCRIPT_DIR/codec_roundtrip_comp.py" "$graph_function" "$comp_name" \
                 "$FIXTURE_VENV_DIRECTORY"; then
-        echo "[test-pattern-color] FAIL: the graph of $stream_name could not be built" >&2
+        echo "[test-pattern-color] FAIL: the graph of $comp_name could not be built" >&2
         exit 1
     fi
 }
@@ -191,17 +191,17 @@ fi
 run_the_fixture_project() {
     local project_directory="$1" run_log_file="$2"
     if ! start_the_fixture_project "$project_directory" "$run_log_file"; then
-        echo "[test-pattern-color] FAIL: the stream of $project_directory never ran — it never" \
+        echo "[test-pattern-color] FAIL: the project at $project_directory never ran — it never" \
             "answered over the local API socket with every node Running" >&2
         tail -30 "$run_log_file" >&2
         tail -30 "$LOG_FILE" >&2
         exit 1
     fi
-    echo "[test-pattern-color] Running:           $FIXTURE_PROJECT_STREAM_ID"
+    echo "[test-pattern-color] Running:           $FIXTURE_PROJECT_ID"
 }
 run_the_fixture_project "$SENDER_PROJECT_DIR" "$SENDER_RUN_LOG_FILE"
 run_the_fixture_project "$RECEIVER_PROJECT_DIR" "$RECEIVER_RUN_LOG_FILE"
-RECEIVER_STREAM_ID="$FIXTURE_PROJECT_STREAM_ID"
+RECEIVER_PROJECT_ID="$FIXTURE_PROJECT_ID"
 
 echo "[test-pattern-color] Reading:           $SENDER_ENCODED_TRACK of $SENDER_BROADCAST"
 
@@ -226,7 +226,7 @@ fi
 RECEIVER_DECODED_FRAMES=0
 for _ in $(seq 1 60); do
     RECEIVER_DECODED_FRAMES="$(written_messages_of_the_output_port \
-        "$RECEIVER_STREAM_ID" decoder video)" || RECEIVER_DECODED_FRAMES=0
+        "$RECEIVER_PROJECT_ID" decoder video)" || RECEIVER_DECODED_FRAMES=0
     [ "$RECEIVER_DECODED_FRAMES" -ge "$DECODED_FRAMES_FLOOR" ] && break
     sleep 0.5
 done
@@ -241,14 +241,14 @@ fi
 
 remove_the_fixture_projects
 if [ "$FIXTURE_PROJECT_REMOVAL_TIMED_OUT" -eq 1 ]; then
-    echo "[test-pattern-color] FAIL: a stream was still loaded 10 s after its project's removal." \
+    echo "[test-pattern-color] FAIL: a comp was still loaded 10 s after its project's removal." \
          "A teardown that hangs is the shutdown race class, not a slow unload." >&2
     tail -30 "$LOG_FILE" >&2
     exit 1
 fi
 stop_the_fixture_runtime 15
 if ! the_fixture_runtime_stopped_cleanly; then
-    echo "[test-pattern-color] FAIL: the runtime did not stop cleanly once its streams were" \
+    echo "[test-pattern-color] FAIL: the runtime did not stop cleanly once its projects were" \
          "unloaded — the shutdown race class again, one level up." >&2
     tail -30 "$LOG_FILE" >&2
     exit 1

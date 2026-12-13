@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What one open control connection subscribed to: projects' change feeds, loaded streams' live
-//! graphs and input values, read from `PUBSUB` on each stream's topic, and the stream actions.
+//! What one open control connection subscribed to: projects' change feeds, loaded comps' live
+//! graphs and input values, read from `PUBSUB` on each comp's topic, and the project actions.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -12,12 +12,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use parking_lot::Mutex;
 use streamlib::sdk::error::Result as StreamlibResult;
 use streamlib::sdk::pubsub::{
-    Event, EventListener, LoadedStreamIdentity, PUBSUB, RuntimeEvent, topics,
+    Event, EventListener, LoadedProjectIdentity, PUBSUB, RuntimeEvent, topics,
 };
-use streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime;
+use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_control_contract::{
-    InputValueChangedNotificationParams, NodeStateOnTheWire, StreamGraphChangeKindOnTheWire,
-    StreamGraphChangedNotificationParams,
+    GraphChangeKindOnTheWire, GraphChangedNotificationParams, InputValueChangedNotificationParams,
+    NodeStateOnTheWire,
 };
 use streamlib_project_repository::ProjectFilesWatchedWhileHeld;
 use tokio::sync::mpsc;
@@ -29,9 +29,9 @@ pub(crate) struct ControlSubscriptionsOfOneConnection {
         Mutex<BTreeMap<Uuid, ProjectFilesWatchedWhileHeld>>,
     subscribed_project_logs_by_directory_with_symlinks_resolved:
         Mutex<BTreeMap<PathBuf, ProjectLogSubscribed>>,
-    followed_streams: Mutex<BTreeMap<String, StreamFollowed>>,
-    heard_of_the_followed_streams: mpsc::Sender<HeardOfAFollowedStream>,
-    subscribed_to_stream_actions: AtomicBool,
+    followed_projects: Mutex<BTreeMap<String, ProjectFollowed>>,
+    heard_of_the_followed_projects: mpsc::Sender<HeardOfAFollowedProject>,
+    subscribed_to_project_actions: AtomicBool,
 }
 
 impl std::fmt::Debug for ControlSubscriptionsOfOneConnection {
@@ -49,12 +49,12 @@ impl std::fmt::Debug for ControlSubscriptionsOfOneConnection {
                     .lock(),
             )
             .field(
-                "followed_streams",
-                &self.followed_streams.lock().keys().collect::<Vec<_>>(),
+                "followed_projects",
+                &self.followed_projects.lock().keys().collect::<Vec<_>>(),
             )
             .field(
-                "subscribed_to_stream_actions",
-                &self.subscribed_to_stream_actions.load(Ordering::Relaxed),
+                "subscribed_to_project_actions",
+                &self.subscribed_to_project_actions.load(Ordering::Relaxed),
             )
             .finish()
     }
@@ -84,74 +84,76 @@ pub(crate) struct ProjectLogNextPush {
     pub(crate) cursor_the_next_push_follows: String,
 }
 
-/// What a connection follows of a loaded stream.
+/// What a connection follows of a loaded project.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WhatAConnectionFollowsOfAStream {
-    /// Its live graph's changes, sent as `stream_graph_changed`.
+pub(crate) enum WhatAConnectionFollowsOfAProject {
+    /// Its live graph's changes, sent as `graph_changed`.
     Graph,
     /// Its input values' changes, sent as `input_value_changed`.
     InputValues,
 }
 
-/// What a connection heard on the topic of a stream it follows.
+/// What a connection heard on the topic of a project it follows.
 #[derive(Debug)]
-pub(crate) enum HeardOfAFollowedStream {
-    /// A change of the stream's live graph.
-    GraphChanged(StreamGraphChangedNotificationParams),
+pub(crate) enum HeardOfAFollowedProject {
+    /// A change of the comp's live graph.
+    GraphChanged(GraphChangedNotificationParams),
     /// A change of the value one of its inputs reads.
     InputValueChanged(InputValueChangedNotificationParams),
 }
 
-/// One stream the connection follows: whether it follows its graph and its input values, and
-/// the stream as it is loaded now, `None` while it is not loaded.
+/// One comp the connection follows: whether it follows its graph and its input values, and
+/// the project as it is loaded now, `None` while it is not loaded.
 #[derive(Default)]
-struct StreamFollowed {
+struct ProjectFollowed {
     follows_its_graph: bool,
     follows_its_input_values: bool,
-    load: Option<StreamFollowedOnOneLoad>,
+    load: Option<ProjectFollowedOnOneLoad>,
 }
 
-impl StreamFollowed {
-    fn follows(&self, what: WhatAConnectionFollowsOfAStream) -> bool {
+impl ProjectFollowed {
+    fn follows(&self, what: WhatAConnectionFollowsOfAProject) -> bool {
         match what {
-            WhatAConnectionFollowsOfAStream::Graph => self.follows_its_graph,
-            WhatAConnectionFollowsOfAStream::InputValues => self.follows_its_input_values,
+            WhatAConnectionFollowsOfAProject::Graph => self.follows_its_graph,
+            WhatAConnectionFollowsOfAProject::InputValues => self.follows_its_input_values,
         }
     }
 
-    /// Follow `what` of the stream from now on.
-    fn follow(&mut self, what: WhatAConnectionFollowsOfAStream) {
+    /// Follow `what` of the project from now on.
+    fn follow(&mut self, what: WhatAConnectionFollowsOfAProject) {
         match what {
-            WhatAConnectionFollowsOfAStream::Graph => self.follows_its_graph = true,
-            WhatAConnectionFollowsOfAStream::InputValues => self.follows_its_input_values = true,
+            WhatAConnectionFollowsOfAProject::Graph => self.follows_its_graph = true,
+            WhatAConnectionFollowsOfAProject::InputValues => self.follows_its_input_values = true,
         }
     }
 
-    /// Whether a change of kind `change` of the stream's live graph is sent: every kind to a
+    /// Whether a change of kind `change` of the comp's live graph is sent: every kind to a
     /// connection following its graph, and `missed` to one following its input values alone too,
     /// so it reads again the values it may have missed.
-    fn is_sent_the_graph_change(&self, change: StreamGraphChangeKindOnTheWire) -> bool {
+    fn is_sent_the_graph_change(&self, change: GraphChangeKindOnTheWire) -> bool {
         self.follows_its_graph
-            || (self.follows_its_input_values && change == StreamGraphChangeKindOnTheWire::Missed)
+            || (self.follows_its_input_values && change == GraphChangeKindOnTheWire::Missed)
     }
 }
 
-/// One followed stream as it is loaded now, and the listener that keeps its topic subscribed.
-struct StreamFollowedOnOneLoad {
-    loaded_stream: LoadedStreamIdentity,
+/// One followed project as it is loaded now, and the listener that keeps its topic subscribed.
+struct ProjectFollowedOnOneLoad {
+    loaded_project: LoadedProjectIdentity,
     _listener_kept_subscribed: Arc<Mutex<dyn EventListener>>,
 }
 
 impl ControlSubscriptionsOfOneConnection {
-    /// No subscription yet; what is heard of a followed stream goes to
-    /// `heard_of_the_followed_streams`.
-    pub(crate) fn new(heard_of_the_followed_streams: mpsc::Sender<HeardOfAFollowedStream>) -> Self {
+    /// No subscription yet; what is heard of a followed project goes to
+    /// `heard_of_the_followed_projects`.
+    pub(crate) fn new(
+        heard_of_the_followed_projects: mpsc::Sender<HeardOfAFollowedProject>,
+    ) -> Self {
         Self {
             subscribed_projects_with_their_folders_watched: Mutex::new(BTreeMap::new()),
             subscribed_project_logs_by_directory_with_symlinks_resolved: Mutex::new(BTreeMap::new()),
-            followed_streams: Mutex::new(BTreeMap::new()),
-            heard_of_the_followed_streams,
-            subscribed_to_stream_actions: AtomicBool::new(false),
+            followed_projects: Mutex::new(BTreeMap::new()),
+            heard_of_the_followed_projects,
+            subscribed_to_project_actions: AtomicBool::new(false),
         }
     }
 
@@ -273,78 +275,75 @@ impl ControlSubscriptionsOfOneConnection {
             .collect()
     }
 
-    /// Follow `what` of each stream, as it is loaded now, answering every stream whose `what`
+    /// Follow `what` of each project, as it is loaded now, answering every project whose `what`
     /// the connection follows.
-    pub(crate) fn follow_the_streams(
+    pub(crate) fn follow_the_projects(
         &self,
-        streams_as_loaded_now: Vec<LoadedStreamIdentity>,
-        what: WhatAConnectionFollowsOfAStream,
+        projects_as_loaded_now: Vec<LoadedProjectIdentity>,
+        what: WhatAConnectionFollowsOfAProject,
     ) -> StreamlibResult<Vec<String>> {
-        let mut followed_streams = self.followed_streams.lock();
-        for loaded_stream in streams_as_loaded_now {
-            let followed = followed_streams
-                .entry(loaded_stream.stream_id.clone())
+        let mut followed_projects = self.followed_projects.lock();
+        for loaded_project in projects_as_loaded_now {
+            let followed = followed_projects
+                .entry(loaded_project.project_id.clone())
                 .or_default();
             let already_followed_on_this_load = followed
                 .load
                 .as_ref()
-                .is_some_and(|load| load.loaded_stream == loaded_stream);
+                .is_some_and(|load| load.loaded_project == loaded_project);
             if !already_followed_on_this_load {
-                followed.load = Some(self.follow_one_load(loaded_stream)?);
+                followed.load = Some(self.follow_one_load(loaded_project)?);
             }
             followed.follow(what);
         }
-        Ok(followed_streams
+        Ok(followed_projects
             .iter()
             .filter(|(_, followed)| followed.follows(what))
-            .map(|(stream_id, _)| stream_id.clone())
+            .map(|(project_id, _)| project_id.clone())
             .collect())
     }
 
-    /// Whether the connection is sent `change`, a change of the live graph of a stream it
+    /// Whether the connection is sent `change`, a change of the live graph of a comp it
     /// follows.
-    pub(crate) fn is_sent_the_graph_change(
-        &self,
-        change: &StreamGraphChangedNotificationParams,
-    ) -> bool {
-        self.followed_streams
+    pub(crate) fn is_sent_the_graph_change(&self, change: &GraphChangedNotificationParams) -> bool {
+        self.followed_projects
             .lock()
-            .get(&change.stream)
+            .get(&change.project_id)
             .is_some_and(|followed| followed.is_sent_the_graph_change(change.change))
     }
 
-    /// Whether the connection follows `what` of the stream `stream_id`.
-    pub(crate) fn follows(&self, stream_id: &str, what: WhatAConnectionFollowsOfAStream) -> bool {
-        self.followed_streams
+    /// Whether the connection follows `what` of the project `project_id`.
+    pub(crate) fn follows(&self, project_id: &str, what: WhatAConnectionFollowsOfAProject) -> bool {
+        self.followed_projects
             .lock()
-            .get(stream_id)
+            .get(project_id)
             .is_some_and(|followed| followed.follows(what))
     }
 
-    /// Every stream whose graph the connection follows that is loaded now, by stream id.
-    pub(crate) fn every_followed_stream_graph_loaded_now(&self) -> Vec<String> {
-        self.followed_streams
+    /// Every project whose graph the connection follows that is loaded now, by project id.
+    pub(crate) fn every_followed_comp_graph_loaded_now(&self) -> Vec<String> {
+        self.followed_projects
             .lock()
             .iter()
             .filter(|(_, followed)| followed.follows_its_graph && followed.load.is_some())
-            .map(|(stream_id, _)| stream_id.clone())
+            .map(|(project_id, _)| project_id.clone())
             .collect()
     }
 
-    /// Move each followed stream's subscription to the load it has now, answering each stream
+    /// Move each followed project's subscription to the load it has now, answering each project
     /// whose graph the connection follows and whose load changed: loaded again, unloaded, or
     /// loaded once more after it was unloaded.
-    pub(crate) fn follow_each_stream_graph_to_its_current_load(
+    pub(crate) fn follow_each_comp_graph_to_its_current_load(
         &self,
-        operations_on_the_loaded_streams: &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+        operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
     ) -> Vec<String> {
-        let mut followed_streams = self.followed_streams.lock();
-        let mut streams_whose_load_changed = Vec::new();
-        for (stream_id, followed) in followed_streams.iter_mut() {
-            let loaded_now = operations_on_the_loaded_streams
-                .loaded_stream_identity_of_the_stream_a_call_names(stream_id)
+        let mut followed_projects = self.followed_projects.lock();
+        let mut projects_whose_load_changed = Vec::new();
+        for (project_id, followed) in followed_projects.iter_mut() {
+            let loaded_now = operations_on_the_loaded_projects
+                .loaded_project_identity_of_the_project_a_call_names(project_id)
                 .ok();
-            if followed.load.as_ref().map(|load| &load.loaded_stream) == loaded_now.as_ref() {
+            if followed.load.as_ref().map(|load| &load.loaded_project) == loaded_now.as_ref() {
                 continue;
             }
             followed.load = match loaded_now.map(|loaded_now| self.follow_one_load(loaded_now)) {
@@ -352,69 +351,69 @@ impl ControlSubscriptionsOfOneConnection {
                 Some(Err(not_subscribed)) => {
                     tracing::warn!(
                         %not_subscribed,
-                        stream_id,
-                        "a control connection could not follow a stream to its new load"
+                        project_id,
+                        "a control connection could not follow a project to its new load"
                     );
                     None
                 }
                 None => None,
             };
-            if followed.is_sent_the_graph_change(StreamGraphChangeKindOnTheWire::Missed) {
-                streams_whose_load_changed.push(stream_id.clone());
+            if followed.is_sent_the_graph_change(GraphChangeKindOnTheWire::Missed) {
+                projects_whose_load_changed.push(project_id.clone());
             }
         }
-        streams_whose_load_changed
+        projects_whose_load_changed
     }
 
-    /// Subscribe the connection to every stream action's changes.
-    pub(crate) fn subscribe_to_stream_actions(&self) {
-        self.subscribed_to_stream_actions
+    /// Subscribe the connection to every project action's changes.
+    pub(crate) fn subscribe_to_project_actions(&self) {
+        self.subscribed_to_project_actions
             .store(true, Ordering::Relaxed);
     }
 
-    /// Whether the connection subscribed to the stream actions' changes.
-    pub(crate) fn is_subscribed_to_stream_actions(&self) -> bool {
-        self.subscribed_to_stream_actions.load(Ordering::Relaxed)
+    /// Whether the connection subscribed to the project actions' changes.
+    pub(crate) fn is_subscribed_to_project_actions(&self) -> bool {
+        self.subscribed_to_project_actions.load(Ordering::Relaxed)
     }
 
     fn follow_one_load(
         &self,
-        loaded_stream: LoadedStreamIdentity,
-    ) -> StreamlibResult<StreamFollowedOnOneLoad> {
+        loaded_project: LoadedProjectIdentity,
+    ) -> StreamlibResult<ProjectFollowedOnOneLoad> {
         let listener: Arc<Mutex<dyn EventListener>> =
-            Arc::new(Mutex::new(StreamChangesForwardedToOneConnection {
-                stream_id: loaded_stream.stream_id.clone(),
-                heard_of_the_followed_streams: self.heard_of_the_followed_streams.clone(),
+            Arc::new(Mutex::new(ProjectChangesForwardedToOneConnection {
+                project_id: loaded_project.project_id.clone(),
+                heard_of_the_followed_projects: self.heard_of_the_followed_projects.clone(),
             }));
         PUBSUB.subscribe(
-            &topics::loaded_stream(&loaded_stream),
+            &topics::loaded_project(&loaded_project),
             Arc::clone(&listener),
         )?;
-        Ok(StreamFollowedOnOneLoad {
-            loaded_stream,
+        Ok(ProjectFollowedOnOneLoad {
+            loaded_project,
             _listener_kept_subscribed: listener,
         })
     }
 }
 
-/// Forwards each change of one loaded stream's graph and input values heard on its topic to one
+/// Forwards each change of one loaded comp's graph and input values heard on its topic to one
 /// connection, waiting while the connection's queue is full, so a connection that falls behind
 /// loses events at `PUBSUB` and is told `missed`.
-struct StreamChangesForwardedToOneConnection {
-    stream_id: String,
-    heard_of_the_followed_streams: mpsc::Sender<HeardOfAFollowedStream>,
+struct ProjectChangesForwardedToOneConnection {
+    project_id: String,
+    heard_of_the_followed_projects: mpsc::Sender<HeardOfAFollowedProject>,
 }
 
-impl StreamChangesForwardedToOneConnection {
+impl ProjectChangesForwardedToOneConnection {
     fn forward(
         &self,
-        change: StreamGraphChangeKindOnTheWire,
+        change: GraphChangeKindOnTheWire,
         node_state: Option<(String, NodeStateOnTheWire)>,
     ) {
         let (node, node_state) = node_state.unzip();
-        self.send(HeardOfAFollowedStream::GraphChanged(
-            StreamGraphChangedNotificationParams {
-                stream: self.stream_id.clone(),
+        self.send(HeardOfAFollowedProject::GraphChanged(
+            GraphChangedNotificationParams {
+                project_id: self.project_id.clone(),
                 change,
                 node,
                 node_state,
@@ -422,28 +421,28 @@ impl StreamChangesForwardedToOneConnection {
         ));
     }
 
-    fn send(&self, heard: HeardOfAFollowedStream) {
+    fn send(&self, heard: HeardOfAFollowedProject) {
         if self
-            .heard_of_the_followed_streams
+            .heard_of_the_followed_projects
             .blocking_send(heard)
             .is_err()
         {
             tracing::debug!(
-                stream_id = self.stream_id,
-                "a stream change was heard after its control connection ended"
+                project_id = self.project_id,
+                "a project change was heard after its control connection ended"
             );
         }
     }
 }
 
-impl EventListener for StreamChangesForwardedToOneConnection {
+impl EventListener for ProjectChangesForwardedToOneConnection {
     fn on_event(&mut self, event: &Event) -> StreamlibResult<()> {
-        let Event::OfALoadedStream { event, .. } = event else {
+        let Event::OfALoadedProject { event, .. } = event else {
             return Ok(());
         };
         match event {
             RuntimeEvent::GraphDidChange => {
-                self.forward(StreamGraphChangeKindOnTheWire::Edited, None);
+                self.forward(GraphChangeKindOnTheWire::Edited, None);
             }
             RuntimeEvent::InputValueDidChange {
                 node,
@@ -455,9 +454,9 @@ impl EventListener for StreamChangesForwardedToOneConnection {
                     .as_ref()
                     .map(|read| (read.value.as_ref(), read.value_comes_from))
                     .unwrap_or_default();
-                self.send(HeardOfAFollowedStream::InputValueChanged(
+                self.send(HeardOfAFollowedProject::InputValueChanged(
                     InputValueChangedNotificationParams {
-                        stream: self.stream_id.clone(),
+                        project_id: self.project_id.clone(),
                         node: node.to_string(),
                         input: input.clone(),
                         member: member.clone(),
@@ -471,7 +470,7 @@ impl EventListener for StreamChangesForwardedToOneConnection {
                 new_state,
                 ..
             } => self.forward(
-                StreamGraphChangeKindOnTheWire::NodeStateChanged,
+                GraphChangeKindOnTheWire::NodeStateChanged,
                 Some((
                     node_run_id.to_string(),
                     NodeStateOnTheWire::from(*new_state),
@@ -481,7 +480,7 @@ impl EventListener for StreamChangesForwardedToOneConnection {
             | RuntimeEvent::RuntimeStartFailed { .. }
             | RuntimeEvent::RuntimeStopped
             | RuntimeEvent::RuntimeStopFailed { .. } => {
-                self.forward(StreamGraphChangeKindOnTheWire::StartedOrEnded, None);
+                self.forward(GraphChangeKindOnTheWire::StartedOrEnded, None);
             }
             _ => {}
         }
@@ -489,7 +488,7 @@ impl EventListener for StreamChangesForwardedToOneConnection {
     }
 
     fn on_events_lost(&mut self, _lost_event_count: u64) -> StreamlibResult<()> {
-        self.forward(StreamGraphChangeKindOnTheWire::Missed, None);
+        self.forward(GraphChangeKindOnTheWire::Missed, None);
         Ok(())
     }
 }

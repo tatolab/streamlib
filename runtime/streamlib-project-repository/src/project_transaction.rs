@@ -10,13 +10,13 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use uuid::Uuid;
 
+use crate::comp_graph_document::{CompGraphDocumentLink, CompGraphOperation};
 use crate::project_asset::{ProjectAsset, ProjectAssetKind, ProjectRelativeAssetPath};
 use crate::project_file::ProjectImport;
 #[cfg(feature = "history")]
 use crate::project_file::TatolabProjectFile;
 use crate::project_file_access::ProjectRelativeFilePath;
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
-use crate::stream_graph_document::{StreamGraphDocumentLink, StreamGraphOperation};
 
 /// Who a transaction is by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,8 +108,8 @@ impl From<ProjectAssetImportSource> for String {
 pub enum ProjectAction {
     /// An action on the project's assets.
     Asset(ProjectAssetAction),
-    /// An action on one of the project's stream graphs.
-    StreamGraph(crate::stream_graph_action::StreamGraphAction),
+    /// An action on one of the project's comp graphs.
+    CompGraph(crate::comp_graph_action::CompGraphAction),
     /// An action on how people see the project.
     Settings(ProjectSettingsAction),
 }
@@ -205,14 +205,14 @@ pub enum ProjectAssetAction {
         asset: Uuid,
         source: ProjectAssetImportSource,
     },
-    /// Write a new stream asset's graph document at `path`, holding no node, shown as
+    /// Write a new comp asset's graph document at `path`, holding no node, shown as
     /// `display_name`.
-    CreateStream { path: String, display_name: String },
-    /// Take a stream asset's graph document out of the project.
-    DeleteStream { stream_asset: Uuid },
-    /// Show a stream asset under `display_name`, written in its graph document.
-    SetStreamDisplayName {
-        stream_asset: Uuid,
+    CreateComp { path: String, display_name: String },
+    /// Take a comp asset's graph document out of the project.
+    DeleteComp { comp_asset: Uuid },
+    /// Show a comp asset under `display_name`, written in its graph document.
+    SetCompDisplayName {
+        comp_asset: Uuid,
         display_name: String,
     },
 }
@@ -458,62 +458,62 @@ impl ProjectImportOperation {
     }
 }
 
-/// One stream asset's graph document written into the project or taken out of it whole,
+/// One comp asset's graph document written into the project or taken out of it whole,
 /// recorded with the document so its inverse can restore it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
-pub enum ProjectStreamDocumentOperation {
-    /// The stream asset's graph document was written at `path`.
-    CreateStreamDocument {
-        stream: Uuid,
+pub enum ProjectCompDocumentOperation {
+    /// The comp asset's graph document was written at `path`.
+    CreateCompDocument {
+        comp: Uuid,
         path: ProjectRelativeAssetPath,
         document: Value,
     },
-    /// The stream asset's graph document at `path` was taken out.
-    DeleteStreamDocument {
-        stream: Uuid,
+    /// The comp asset's graph document at `path` was taken out.
+    DeleteCompDocument {
+        comp: Uuid,
         path: ProjectRelativeAssetPath,
         document: Value,
     },
-    /// The name the stream asset is shown under changed in its graph document at `path`;
+    /// The name the comp asset is shown under changed in its graph document at `path`;
     /// `None` shows it under its file name.
-    SetStreamDisplayName {
-        stream: Uuid,
+    SetCompDisplayName {
+        comp: Uuid,
         path: ProjectRelativeAssetPath,
         from: Option<String>,
         to: Option<String>,
     },
 }
 
-impl ProjectStreamDocumentOperation {
+impl ProjectCompDocumentOperation {
     /// The operation that undoes this one.
     pub fn inverse(&self) -> Self {
         match self.clone() {
-            Self::CreateStreamDocument {
-                stream,
+            Self::CreateCompDocument {
+                comp,
                 path,
                 document,
-            } => Self::DeleteStreamDocument {
-                stream,
-                path,
-                document,
-            },
-            Self::DeleteStreamDocument {
-                stream,
-                path,
-                document,
-            } => Self::CreateStreamDocument {
-                stream,
+            } => Self::DeleteCompDocument {
+                comp,
                 path,
                 document,
             },
-            Self::SetStreamDisplayName {
-                stream,
+            Self::DeleteCompDocument {
+                comp,
+                path,
+                document,
+            } => Self::CreateCompDocument {
+                comp,
+                path,
+                document,
+            },
+            Self::SetCompDisplayName {
+                comp,
                 path,
                 from,
                 to,
-            } => Self::SetStreamDisplayName {
-                stream,
+            } => Self::SetCompDisplayName {
+                comp,
                 path,
                 from: to,
                 to: from,
@@ -525,9 +525,9 @@ impl ProjectStreamDocumentOperation {
     #[cfg(feature = "history")]
     pub(crate) fn summary(&self) -> String {
         match self {
-            Self::CreateStreamDocument { path, .. } => format!("create_stream_document {path}"),
-            Self::DeleteStreamDocument { path, .. } => format!("delete_stream_document {path}"),
-            Self::SetStreamDisplayName { path, .. } => format!("set_stream_display_name {path}"),
+            Self::CreateCompDocument { path, .. } => format!("create_comp_document {path}"),
+            Self::DeleteCompDocument { path, .. } => format!("delete_comp_document {path}"),
+            Self::SetCompDisplayName { path, .. } => format!("set_comp_display_name {path}"),
         }
     }
 }
@@ -620,28 +620,28 @@ impl ProjectSettingsOperation {
     }
 }
 
-/// One change to one stream's graph: the stream by its asset's UUID, and the operation.
+/// One change to one comp's graph: the comp by its asset's UUID, and the operation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct StreamGraphOperationOnAStream {
-    /// The stream asset whose graph document the operation edits.
-    pub stream: Uuid,
+pub struct GraphOperationOnAComp {
+    /// The comp whose graph document the operation edits.
+    pub comp: Uuid,
     /// What it changed.
     #[serde(flatten)]
-    pub graph_operation: StreamGraphOperation,
+    pub graph_operation: CompGraphOperation,
 }
 
-/// One change a transaction made to a project: to its assets, or to a stream's graph.
+/// One change a transaction made to a project: to its assets, or to a comp's graph.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ProjectOperation {
     /// A change to the project's assets.
     Asset(ProjectAssetOperation),
-    /// A change to one stream's graph.
-    StreamGraph(StreamGraphOperationOnAStream),
+    /// A change to one comp's graph.
+    CompGraph(GraphOperationOnAComp),
     /// A change to the projects this one imports.
     Import(ProjectImportOperation),
-    /// A stream asset's graph document written or taken out whole.
-    StreamDocument(ProjectStreamDocumentOperation),
+    /// A comp asset's graph document written or taken out whole.
+    CompDocument(ProjectCompDocumentOperation),
     /// A file of the project that is no asset written or taken out.
     File(ProjectFileOperation),
     /// A change to how people see the project.
@@ -653,18 +653,18 @@ impl ProjectOperation {
     pub fn inverse_at(&self, parent_commit: &str) -> Self {
         match self {
             Self::Asset(asset_operation) => Self::Asset(asset_operation.inverse()),
-            Self::StreamGraph(StreamGraphOperationOnAStream {
-                stream,
+            Self::CompGraph(GraphOperationOnAComp {
+                comp,
                 graph_operation,
-            }) => Self::StreamGraph(StreamGraphOperationOnAStream {
-                stream: *stream,
+            }) => Self::CompGraph(GraphOperationOnAComp {
+                comp: *comp,
                 graph_operation: graph_operation.inverse(),
             }),
             Self::Import(import_operation) => {
                 Self::Import(import_operation.inverse_at(parent_commit))
             }
-            Self::StreamDocument(stream_document_operation) => {
-                Self::StreamDocument(stream_document_operation.inverse())
+            Self::CompDocument(comp_document_operation) => {
+                Self::CompDocument(comp_document_operation.inverse())
             }
             Self::File(file_operation) => Self::File(file_operation.inverse_at(parent_commit)),
             Self::ProjectSettings(project_settings_operation) => {
@@ -678,9 +678,9 @@ impl ProjectOperation {
     pub(crate) fn summary(&self) -> String {
         match self {
             Self::Asset(asset_operation) => asset_operation.summary(),
-            Self::StreamGraph(on_a_stream) => on_a_stream.graph_operation.summary(),
+            Self::CompGraph(on_a_project) => on_a_project.graph_operation.summary(),
             Self::Import(import_operation) => import_operation.summary(),
-            Self::StreamDocument(stream_document_operation) => stream_document_operation.summary(),
+            Self::CompDocument(comp_document_operation) => comp_document_operation.summary(),
             Self::File(file_operation) => file_operation.summary(),
             Self::ProjectSettings(project_settings_operation) => {
                 project_settings_operation.summary()
@@ -824,14 +824,14 @@ pub struct ProjectTransaction {
     pub links_made_unjudged: Vec<ProjectTransactionLinkMadeUnjudged>,
 }
 
-/// A link an action made without judging it, on the stream asset `stream` as that stream's
+/// A link an action made without judging it, on the comp `comp` as that comp's
 /// document holds it, and why, in the runtime's words.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectTransactionLinkMadeUnjudged {
-    /// The stream asset whose document holds the link.
-    pub stream: Uuid,
+    /// The comp whose document holds the link.
+    pub comp: Uuid,
     /// The link, as that document holds it.
-    pub link: StreamGraphDocumentLink,
+    pub link: CompGraphDocumentLink,
     /// Why it was made without being judged.
     pub why: String,
 }

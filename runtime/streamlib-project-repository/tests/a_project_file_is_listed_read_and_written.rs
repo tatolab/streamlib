@@ -239,17 +239,17 @@ fn an_agent() -> ProjectTransactionAuthor {
 #[test]
 fn the_same_content_is_refused_as_already_held() {
     let mut project = AProjectWithNodeCode::new();
-    project.write("stream.py", b"same\n").unwrap();
+    project.write("comps.py", b"same\n").unwrap();
 
-    let refused = project.write("stream.py", b"same\n").unwrap_err();
+    let refused = project.write("comps.py", b"same\n").unwrap_err();
 
     assert!(matches!(
         &refused,
-        ProjectRepositoryRefusal::ProjectFileAlreadyHoldsThisContent(path) if path == "stream.py"
+        ProjectRepositoryRefusal::ProjectFileAlreadyHoldsThisContent(path) if path == "comps.py"
     ));
     assert_eq!(
         refused.to_string(),
-        "`stream.py` already holds this content, so the write has nothing to change"
+        "`comps.py` already holds this content, so the write has nothing to change"
     );
 }
 
@@ -504,15 +504,15 @@ fn a_file_another_verb_changes_or_history_does_not_record_is_never_written() {
     let commits_before = project.repository.history().commits_newest_first().unwrap();
 
     for refused in [
-        "streams/main.graph.json",
+        "comps/main.comp.json",
         "media/intro.mp4.asset.json",
         "media/intro.mp4",
         "tatolab-project.json",
         "Tatolab-Project.json",
         "Media/Intro.mp4",
-        "Streams/Main.Graph.json",
-        "imports/other/stream.py",
-        "Imports/other/stream.py",
+        "Comps/Main.Comp.json",
+        "imports/other/project.py",
+        "Imports/other/comps.py",
         ".venv/lib/site.py",
         "nodes/__pycache__/camera.pyc",
         "views/panel/node_modules/left-pad/index.js",

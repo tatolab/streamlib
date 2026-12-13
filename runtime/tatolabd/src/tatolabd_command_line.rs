@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `tatolabd` names no stream at its start: streams are loaded into it over its
+//! `tatolabd` names no project at its start: projects are loaded into it over its
 //! local API.
 
 /// `tatolabd`, with `--help`, `--version`, `--ends-with-its-standard-input` and
@@ -10,7 +10,7 @@
 #[command(
     name = "tatolabd",
     version,
-    about = "The machine's runtime: hosts every stream loaded into it over its local API, and \
+    about = "The machine's runtime: hosts every project loaded into it over its local API, and \
              re-loads the recorded ones at its start. Runs in the foreground until it is stopped by a \
              signal."
 )]

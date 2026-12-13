@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the engine renders for a reader: a stream's graph, built as the control contract's
+//! What the engine renders for a reader: a project's graph, built as the control contract's
 //! `graph` answer, and the node catalog the REST description and the MCP node catalog serve.
 //!
 //! The catalog structs mirror the serialization output of the runtime types and are used for
@@ -27,37 +27,36 @@ pub use streamlib_runtime_client_contract::local_api_wire_contract::{
     ConfigNodeReferenceEdgeOnTheWire, FunctionNodeLanguageOnTheWire, GraphFragmentOnTheWire,
     GraphLinkComponentsOnTheWire, GraphLinkOnTheWire, GraphLinkPortRefOnTheWire,
     GraphLinkStateOnTheWire, GraphNodeComponentsOnTheWire, GraphNodeKindOnTheWire,
-    GraphNodeOnTheWire, GraphNodePortOnTheWire, GraphNodePortsOnTheWire,
+    GraphNodeOnTheWire, GraphNodePortOnTheWire, GraphNodePortsOnTheWire, GraphOnTheWire,
     InputValueComesFromOnTheWire, InputValueReadOnTheWire, LabeledNodeGroup,
     LinkCarriedThroughTheFunctionNodePoolOnTheWire, MachineWideGraphOnTheWire,
     PinGroupSlotOnTheWire, PinLinkMarksOnTheWire, PortKindOnTheWire, PortStreamFactsOnTheWire,
-    StreamGraphOnTheWire,
 };
 
 // =============================================================================
 // Graph Response (the `graph` operation)
 // =============================================================================
 
-/// One stream's graph as `graph` answers it: the control contract's, with each link and the
+/// One comp's graph as `graph` answers it: the control contract's, with each link and the
 /// clock the engine renders, so it loads back as a
 /// [`GraphSnapshot`](crate::core::graph::graph_snapshot::GraphSnapshot).
-pub type GraphResponse = StreamGraphOnTheWire;
+pub type GraphResponse = GraphOnTheWire;
 
-/// Every loaded stream's graph under the machine's name, as `graph` answers it when no stream
+/// Every loaded comp's graph under the machine's name, as `graph` answers it when no comp
 /// is named.
 pub type MachineWideGraphResponse = MachineWideGraphOnTheWire;
 
-/// A node of a stream's graph, as `graph` answers it.
+/// A node of a comp's graph, as `graph` answers it.
 pub type GraphNodeOutput = GraphNodeOnTheWire;
 
 /// The nodes and links a fragment holds, as `graph` answers them.
 pub type GraphFragmentOutput = GraphFragmentOnTheWire;
 
-/// A link of a stream's graph, as `graph` answers it.
+/// A link of a comp's graph, as `graph` answers it.
 pub type LinkOutput = GraphLinkOnTheWire;
 
 /// One end of a link, a port on a node the graph holds, named by its node's name. A link's ends
-/// are both in one stream.
+/// are both in one project.
 pub type LinkPortRefOutput = GraphLinkPortRefOnTheWire;
 
 /// The state of a link, as `graph` answers it.
@@ -119,28 +118,28 @@ pub struct RegistryResponse {
     pub nodes: Vec<NodeDescriptorOutput>,
 }
 
-/// The MCP node catalog: the native types every stream can add, then each loaded stream's
-/// Python types under that stream.
+/// The MCP node catalog: the native types every project can add, then each loaded project's
+/// Python types under that project.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MachineWideRegistryResponse {
-    /// The node types compiled into this runtime, which any stream can add.
+    /// The node types compiled into this runtime, which any project can add.
     pub nodes: Vec<NodeDescriptorOutput>,
-    /// Each loaded stream's types described in its own interpreter.
-    pub streams: Vec<NodeTypesDescribedInOneStreamOutput>,
+    /// Each loaded project's types described in its own interpreter.
+    pub projects: Vec<NodeTypesDescribedInOneProjectOutput>,
 }
 
-/// The node types one loaded stream's own interpreter described.
+/// The node types one loaded project's own interpreter described.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct NodeTypesDescribedInOneStreamOutput {
-    /// The stream's id.
-    pub stream: String,
+pub struct NodeTypesDescribedInOneProjectOutput {
+    /// The project's id.
+    pub project: String,
     /// The types described in its interpreter that a graph or a live add
-    /// named, which only this stream adds.
+    /// named, which only this project adds.
     pub nodes: Vec<NodeDescriptorOutput>,
-    /// The types installed modules declare in the stream's environment, under
-    /// its `tatolab.nodes` entry points, which only this stream adds.
+    /// The types installed modules declare in the project's environment, under
+    /// its `tatolab.nodes` entry points, which only this project adds.
     pub installed: Vec<NodeTypeAnInstalledModuleDeclaresOutput>,
 }
 
@@ -154,7 +153,7 @@ pub struct NodeTypeAnInstalledModuleDeclaresOutput {
     pub distribution_version: String,
     /// The entry point's name in `tatolab.nodes`.
     pub entry_point: String,
-    /// The node type, as the stream's interpreter described it.
+    /// The node type, as the project's interpreter described it.
     pub node: NodeDescriptorOutput,
 }
 
@@ -234,7 +233,7 @@ pub struct NodeDescriptorOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entrypoint: Option<String>,
     /// Whether the node paces itself on real time, as a live device does: in a
-    /// stepped stream it stands outside the step barrier.
+    /// stepped project it stands outside the step barrier.
     #[serde(default)]
     pub paced_by_real_time: bool,
     /// Every input, which `set_node_input_value` sets by its name.
@@ -788,7 +787,7 @@ impl From<&crate::core::CodeExamples> for CodeExamplesOutput {
 }
 
 /// The schema the control contract file states under `name`: how the contract types an answer
-/// the engine builds, such as `StreamGraphOnTheWire` for `graph`.
+/// the engine builds, such as `GraphOnTheWire` for `graph`.
 #[cfg(test)]
 pub(crate) fn the_control_contract_schema_named(name: &str) -> serde_json::Value {
     let contract: serde_json::Value = serde_json::from_str(include_str!(concat!(

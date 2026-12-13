@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Annotated, Literal, NamedTuple
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     EncodedAudio,
     EncodedCodecs,
@@ -38,7 +38,7 @@ from tatolab.stream import (
     log,
     node,
 )
-from tatolab.stream.stream_facts import PacketsStreamFacts, PortStreamFacts
+from tatolab.sdk.stream_facts import PacketsStreamFacts, PortStreamFacts
 
 from . import _native
 

@@ -150,7 +150,7 @@ fn a_newest_and_an_ordered_consumer_share_one_running_output_port_each_at_its_ow
 
 fn the_node_a_spawn_creates_for(graph: &mut Graph, proc_id: &str) -> NodeInstance {
     graph
-        .node_types_this_stream_resolves()
+        .node_types_this_project_resolves()
         .create(
             graph
                 .traversal()

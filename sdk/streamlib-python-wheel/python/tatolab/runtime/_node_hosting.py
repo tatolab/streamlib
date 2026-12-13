@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from tatolab.runtime._node_the_wheel_hosts import NODE_THE_WHEEL_BUILDS_TAKES_ITS_CONFIG
 
 if TYPE_CHECKING:
-    from tatolab.stream._class_node_declaration import ClassNodeMember, ClassNodePinGroup
+    from tatolab.sdk._class_node_declaration import ClassNodeMember, ClassNodePinGroup
 
 __all__ = [
     "class_node_pin_groups_of",
@@ -29,11 +29,11 @@ __all__ = [
 def is_a_node_function(node: object) -> bool:
     """Whether `node` is a function under `@node(...)`, a node written as one function.
 
-    Read through the `tatolab-stream` of the project's venv, which may predate node functions;
+    Read through the `tatolab-sdk` of the project's venv, which may predate node functions;
     nothing one that does declares is one.
     """
     try:
-        from tatolab.stream._node_function import NodeFunction
+        from tatolab.sdk._node_function import NodeFunction
     except ImportError:
         return False
     return isinstance(node, NodeFunction)

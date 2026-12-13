@@ -3,7 +3,7 @@
 
 //! A device that refused a module's open: missing, busy, not permitted, or not looked up since the
 //! system could not list its devices, each its own status on the table, raised to the module's
-//! Python half as `tatolab.stream.DeviceRefused` and read back from it.
+//! Python half as `tatolab.sdk.DeviceRefused` and read back from it.
 
 use crate::module_host_table_abi::{
     MODULE_HOST_TABLE_STATUS_DEVICE_BUSY, MODULE_HOST_TABLE_STATUS_DEVICE_LIST_NOT_READ,
@@ -52,7 +52,7 @@ impl ModuleHostWhyTheDeviceRefused {
             .find(|why| why.status_on_the_table() == status)
     }
 
-    /// The reason as `tatolab.stream.DeviceRefused` spells it: `missing`, `busy`,
+    /// The reason as `tatolab.sdk.DeviceRefused` spells it: `missing`, `busy`,
     /// `not_permitted` or `list_not_read`.
     #[must_use]
     pub fn as_python_spells_it(self) -> &'static str {
@@ -64,7 +64,7 @@ impl ModuleHostWhyTheDeviceRefused {
         }
     }
 
-    /// The reason `tatolab.stream.DeviceRefused` spells as `spelled`; `None` for a spelling that
+    /// The reason `tatolab.sdk.DeviceRefused` spells as `spelled`; `None` for a spelling that
     /// names no reason.
     #[must_use]
     pub fn of_the_python_spelling(spelled: &str) -> Option<Self> {
@@ -74,15 +74,15 @@ impl ModuleHostWhyTheDeviceRefused {
     }
 }
 
-/// The module `tatolab.stream.DeviceRefused` is defined in.
-pub const DEVICE_REFUSED_PYTHON_MODULE: &str = "tatolab.stream._device_refused";
+/// The module `tatolab.sdk.DeviceRefused` is defined in.
+pub const DEVICE_REFUSED_PYTHON_MODULE: &str = "tatolab.sdk._device_refused";
 
-/// `tatolab.stream.DeviceRefused` as this interpreter has loaded it; `None` while nothing has
-/// imported `tatolab.stream`.
+/// `tatolab.sdk.DeviceRefused` as this interpreter has loaded it; `None` while nothing has
+/// imported `tatolab.sdk`.
 ///
 /// Read from `sys.modules` and never imported: a device refusal is raised and recognized on a
 /// scope's worker, where an import could deadlock against the node's own import of
-/// `tatolab.stream` on another thread, and a node that opens a device has imported it.
+/// `tatolab.sdk` on another thread, and a node that opens a device has imported it.
 #[cfg(feature = "pyo3")]
 fn device_refused_class(python: pyo3::Python<'_>) -> Option<pyo3::Bound<'_, pyo3::PyAny>> {
     use pyo3::prelude::*;
@@ -98,7 +98,7 @@ fn device_refused_class(python: pyo3::Python<'_>) -> Option<pyo3::Bound<'_, pyo3
         .ok()
 }
 
-/// `words`, a device's refusal for `why`, raised as `tatolab.stream.DeviceRefused`, so a build
+/// `words`, a device's refusal for `why`, raised as `tatolab.sdk.DeviceRefused`, so a build
 /// that raises it shows the device's own kind on its node; an `OSError` while that class is not
 /// loaded.
 #[cfg(feature = "pyo3")]
@@ -122,7 +122,7 @@ pub fn raised_as_a_device_refusal(
     })
 }
 
-/// The reason and words `raised` carries when it is a `tatolab.stream.DeviceRefused`; `None` for
+/// The reason and words `raised` carries when it is a `tatolab.sdk.DeviceRefused`; `None` for
 /// any other exception, and for one whose `why` names no reason.
 #[cfg(feature = "pyo3")]
 #[must_use]

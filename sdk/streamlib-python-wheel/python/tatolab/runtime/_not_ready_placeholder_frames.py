@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-from tatolab.stream import ColorInfo, TextureToWrite, NodeOutputTextureRing
+from tatolab.sdk import ColorInfo, TextureToWrite, NodeOutputTextureRing
 
 from tatolab.runtime._node_the_wheel_hosts import link_output_data_writer_of
 

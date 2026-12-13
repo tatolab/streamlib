@@ -120,8 +120,8 @@ fn refuse_an_output_port_past_its_destination_cap(
 
 /// Refuse `link`, which `graph` holds, when its wiring would refuse it for what a channel
 /// carries: a second link into a port that windows, an output port past its destination cap,
-/// or a destination past its inbound cap, the stream's function node pool among them, each
-/// counted from the graph as the stream wires it.
+/// or a destination past its inbound cap, the project's function node pool among them, each
+/// counted from the graph as the comp wires it.
 pub(crate) fn refuse_a_link_a_channel_cannot_carry(graph: &Graph, link: &Link) -> Result<()> {
     let destination_id = link.to_port().node_run_id();
     let destination_port = link.to_port().port_name();
@@ -157,7 +157,7 @@ pub(crate) fn refuse_a_link_a_channel_cannot_carry(graph: &Graph, link: &Link) -
         || runs_inside_the_read_of_each_node_it_feeds(graph, destination_id)
     {
         refuse_a_destination_past_its_inbound_cap(
-            "the stream's function node pool",
+            "the project's function node pool",
             the_inbound_links_the_function_node_pool_holds_once_wired(graph),
         )?;
     }
@@ -165,7 +165,7 @@ pub(crate) fn refuse_a_link_a_channel_cannot_carry(graph: &Graph, link: &Link) -
 }
 
 /// The inbound links `dest_proc_id` holds once the graph is wired: one for each link into it
-/// through a channel, the stream's function node pool's among them, and one for each link from
+/// through a channel, the project's function node pool's among them, and one for each link from
 /// outside any island that a link from an island it evaluates reads.
 fn the_inbound_links_a_destination_holds_once_wired(
     graph: &Graph,
@@ -189,7 +189,7 @@ fn the_inbound_links_a_destination_holds_once_wired(
         .sum()
 }
 
-/// The inbound links the stream's function node pool holds once the graph is wired: one for
+/// The inbound links the comp's function node pool holds once the graph is wired: one for
 /// each link from outside any island that an island it carries reads.
 fn the_inbound_links_the_function_node_pool_holds_once_wired(graph: &Graph) -> usize {
     graph
@@ -355,7 +355,7 @@ pub(super) fn delivery_resolution_of_input_port(
     dest_port: &str,
 ) -> Result<DeliveryResolution> {
     let dest_type = node_class_import_path_of(graph, dest_proc_id)?;
-    let node_types = graph.node_types_this_stream_resolves();
+    let node_types = graph.node_types_this_project_resolves();
     let declared_borrow_quota = node_types.port_info(&dest_type).and_then(|ports| {
         ports
             .the_input_of_the_type_a_name_finds(dest_port)
@@ -393,7 +393,7 @@ pub(super) fn audio_windowing_declared_by_input_port_of(
         return Ok(None);
     };
     audio_windowing_declared_by_input_port(
-        graph.node_types_this_stream_resolves(),
+        graph.node_types_this_project_resolves(),
         &dest_type,
         dest_port,
     )
@@ -403,7 +403,7 @@ pub(super) fn audio_windowing_declared_by_input_port_of(
 /// both links.
 ///
 /// Fan-in legally interleaves N producers' blocks in one mailbox today, and two
-/// sample streams interleaved into one accumulator is plausible-looking wrong
+/// sample projects interleaved into one accumulator is plausible-looking wrong
 /// audio — the worst outcome available to a contract whose whole promise is
 /// that a window is exact.
 pub(super) fn refuse_a_second_inbound_link_into_a_windowed_port(
@@ -428,7 +428,7 @@ pub(super) fn refuse_a_second_inbound_link_into_a_windowed_port(
     Err(Error::Configuration(format!(
         "input port '{dest_port}' on '{dest_proc_id}' declares an `audio_window` contract \
          and already has inbound link '{first}'; link '{link_id}' would make a second. A \
-         windowed port accepts exactly one inbound link — two sample streams interleaved \
+         windowed port accepts exactly one inbound link — two sample projects interleaved \
          into one accumulator is not a mix, it is garbage windows. Fan the producers into \
          separate windowed ports, or drop the contract from this one."
     )))

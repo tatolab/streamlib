@@ -3,7 +3,7 @@ name = "camera-python-effects"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "tatolab-stream>=0.54.3",
+    "tatolab-sdk>=0.54.3",
     "tatolab-camera",
     "numpy>=2.1",
     # The overlay generator's 2D canvas, an ordinary PyPI dependency of this
@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 # The nodes live in an installable package, so `uv sync` installs it into the
-# stream's venv and every node's child interpreter imports it by name.
+# project's venv and every node's child interpreter imports it by name.
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -39,7 +39,7 @@ dev = ["pytest>=8"]
 testpaths = ["tests"]
 
 [tool.ruff]
-# The stream's own package, so its imports sort as first-party.
+# The project's own package, so its imports sort as first-party.
 src = ["src"]
 
 # Each `tatolab-*` module comes from Tatolab's index, as it does for a person's project, so this

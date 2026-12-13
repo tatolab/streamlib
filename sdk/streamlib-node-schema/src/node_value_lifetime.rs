@@ -13,8 +13,8 @@ pub enum NodeValueLifetime {
     /// Kept in the project's store: it survives the project's close and a restart.
     #[default]
     Kept,
-    /// Forgotten when its stream is loaded anew — the project's close, a reload that loads the
-    /// stream again, the runtime's end: its live value is dropped, and the next load reads its
+    /// Forgotten when its project is loaded anew — the project's close, a reload that loads it
+    /// again, the runtime's end: its live value is dropped, and the next load reads its
     /// saved value, or its declared default where it has none.
     Reset,
 }

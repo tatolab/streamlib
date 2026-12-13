@@ -3,7 +3,7 @@
 
 //! Holds every graph document's package node types to the module that defines each class.
 //!
-//! A node's type is its class's own `__module__:__qualname__`, and the stream's
+//! A node's type is its class's own `__module__:__qualname__`, and the project's
 //! interpreter refuses any other spelling at load. A package re-exports its nodes
 //! from its top-level module, so `tatolab.camera:CameraSource` imports fine in a
 //! REPL yet names a class that identifies as
@@ -12,7 +12,7 @@
 //! graph-document type that names the same class through a parent module of that
 //! path is the re-export, and fails here instead of on a rig.
 //!
-//! It also fails a graph document the stream-document upgrade still finds work in, so a sample
+//! It also fails a graph document the comp-document upgrade still finds work in, so a sample
 //! or the scaffold never ships in a shape an older runtime wrote.
 
 use anyhow::{Context, Result};
@@ -22,8 +22,8 @@ use std::path::Path;
 /// The entry-point group a node package lists its node classes under.
 const NODE_ENTRY_POINT_GROUP: &str = "tatolab.nodes";
 
-/// The file-name suffix every stream's graph document carries.
-const GRAPH_DOCUMENT_FILE_NAME_SUFFIX: &str = ".graph.json";
+/// The file-name suffix every comp's graph document carries.
+const GRAPH_DOCUMENT_FILE_NAME_SUFFIX: &str = ".comp.json";
 
 /// The directory of SHA-pinned compatibility goldens: never edited, and their
 /// module nodes are taken out before they load, so their types are a record.
@@ -85,7 +85,7 @@ pub fn run(workspace_root: &Path) -> Result<()> {
         .chain(report.graph_documents_in_an_older_shape.iter().map(|path| {
             format!(
                 "{path}: written in a shape an older runtime wrote; rewrite it with \
-                 `streamlib_project_repository::upgrade_stream_document_in_place`"
+                 `streamlib_project_repository::upgrade_comp_document_in_place`"
             )
         }))
         .collect();
@@ -152,9 +152,8 @@ pub fn scan(workspace_root: &Path) -> Result<GraphDocumentNodeTypeScanReport> {
         let graph_document: serde_json::Value = serde_json::from_str(&graph_document_text)
             .with_context(|| format!("parsing {graph_document_path}"))?;
         report.graph_documents_scanned += 1;
-        if streamlib_project_repository::upgrade_stream_document_in_place(
-            &mut graph_document.clone(),
-        ) {
+        if streamlib_project_repository::upgrade_comp_document_in_place(&mut graph_document.clone())
+        {
             report
                 .graph_documents_in_an_older_shape
                 .push(graph_document_path.clone());
@@ -235,7 +234,7 @@ mod tests {
         write_file(
             &workspace
                 .path()
-                .join("examples/camera-display/streams/main.graph.json"),
+                .join("examples/camera-display/comps/main.comp.json"),
             &format!(
                 "{{\"links\": [], \"nodes\": [\
                  {{\"id\": \"a\", \"name\": \"camerasource\", \"type\": \"{camera_node_type}\"}},\
@@ -272,7 +271,7 @@ mod tests {
         assert_eq!(
             report.node_types_naming_a_re_export,
             vec![GraphDocumentNodeTypeNamingAReExport {
-                graph_document_path: "examples/camera-display/streams/main.graph.json".to_owned(),
+                graph_document_path: "examples/camera-display/comps/main.comp.json".to_owned(),
                 node_name: "camerasource".to_owned(),
                 type_in_the_document: "tatolab.camera:CameraSource".to_owned(),
                 defining_import_path: "tatolab.camera.camera_source:CameraSource".to_owned(),
@@ -293,18 +292,18 @@ mod tests {
         write_file(
             &workspace
                 .path()
-                .join("examples/old-sample/streams/main.graph.json"),
+                .join("examples/old-sample/comps/main.comp.json"),
             "{\"links\": [], \"nodes\": [{\"id\": \"a\", \"name\": \"camerasource\", \
              \"type\": \"tatolab.camera.camera_source:CameraSource\", \"config\": {}}]}",
         );
         let report = scan(workspace.path()).unwrap();
         assert_eq!(
             report.graph_documents_in_an_older_shape,
-            ["examples/old-sample/streams/main.graph.json"]
+            ["examples/old-sample/comps/main.comp.json"]
         );
         let failure = run(workspace.path()).unwrap_err().to_string();
         assert!(
-            failure.contains("examples/old-sample/streams/main.graph.json: written in a shape"),
+            failure.contains("examples/old-sample/comps/main.comp.json: written in a shape"),
             "{failure}"
         );
     }
@@ -317,7 +316,7 @@ mod tests {
         write_file(
             &workspace
                 .path()
-                .join("runtime/some-crate/tests/golden_graph_documents/0001.graph.json"),
+                .join("runtime/some-crate/tests/golden_graph_documents/0001.comp.json"),
             "{\"links\": [], \"nodes\": [{\"id\": \"a\", \"name\": \"camerasource\", \
              \"type\": \"tatolab.camera:CameraSource\", \"config\": {}}]}",
         );

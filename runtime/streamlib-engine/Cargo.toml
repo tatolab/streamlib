@@ -86,7 +86,7 @@ tracing-subscriber.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync"] }
 crossbeam-channel = "0.5"
 parking_lot = "0.12"  # Fast mutexes for all synchronization
-pin-project-lite = "0.2"  # Safe pin projection for the future a stream's log route wraps
+pin-project-lite = "0.2"  # Safe pin projection for the future a project's log route wraps
 crossbeam-queue = "0.3"  # Lock-free MPMC queue for thread-safe mailboxes
 iceoryx2 = "0.10.0"  # Zero-copy IPC pub/sub for cross-process communication
 iceoryx2-log = "0.10.0"  # Bridge iceoryx2's internal log records into streamlib tracing
@@ -103,7 +103,7 @@ libloading = "0.8"  # Opens shared libraries at run time
 streamlib-slang-shader-compiler = { path = "../streamlib-slang-shader-compiler", version = "0.68.82" }  # Compiles kernel sources at run time
 sha2.workspace = true  # SHA-256 hashing (escalate content hashing)
 tempfile.workspace = true  # The scratch folder a project's extension code is checked in
-# A project's files — its project file and its stream assets' graph documents — read and written
+# A project's files — its project file and its comp assets' graph documents — read and written
 # without its history, so the engine links no libgit2.
 streamlib-project-repository = { path = "../streamlib-project-repository", default-features = false, features = ["store"] }
 dotenvy = "0.15"  # Load .env files for development environment

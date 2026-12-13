@@ -34,8 +34,8 @@ const SURFACE_HEIGHT_PIXELS: u32 = 32;
 const FILL_CONSTANT_RGBA: [u8; 4] = [64, 128, 192, 255];
 const IMAGE_BYTES: u64 = (SURFACE_WIDTH_PIXELS as u64) * (SURFACE_HEIGHT_PIXELS as u64) * 4;
 
-/// The `@stream` in the suite's `device_exchange_streams` that hosts the probe alone.
-const OPAQUE_FD_EXPORT_HANDOFF_STREAM: &str = "opaque_fd_export_handoff_probe_alone";
+/// The `@graph_generator` in the suite's `device_exchange_projects` that hosts the probe alone.
+const OPAQUE_FD_EXPORT_HANDOFF_COMP: &str = "opaque_fd_export_handoff_probe_alone";
 
 const RUNTIME_UNIT_DIRECTORY_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_RUNTIME_UNIT_DIRECTORY";
 
@@ -48,14 +48,14 @@ const TEST_MACHINE_ROOT_RUNTIME_UNIT_MARKER_FILE_NAME: &str =
 /// The variable a test-root build reads its machine root from.
 const TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE: &str = "TATOLAB_TEST_MACHINE_ROOT";
 
-/// The name the handoff stream is loaded under.
-const OPAQUE_FD_EXPORT_HANDOFF_STREAM_NAME: &str = "opaque_fd_export_handoff";
+/// The name of the handoff project's directory, the name it is shown under.
+const OPAQUE_FD_EXPORT_HANDOFF_PROJECT_NAME: &str = "opaque_fd_export_handoff";
 
-/// The `@stream` that hosts the pooled pixel buffer's handoff probe alone,
+/// The `@graph_generator` that hosts the pooled pixel buffer's handoff probe alone,
 /// and the name it is loaded under.
-const OPAQUE_FD_PIXEL_BUFFER_EXPORT_HANDOFF_STREAM: &str =
+const OPAQUE_FD_PIXEL_BUFFER_EXPORT_HANDOFF_COMP: &str =
     "opaque_fd_pixel_buffer_export_handoff_probe_alone";
-const OPAQUE_FD_PIXEL_BUFFER_EXPORT_HANDOFF_STREAM_NAME: &str =
+const OPAQUE_FD_PIXEL_BUFFER_EXPORT_HANDOFF_PROJECT_NAME: &str =
     "opaque_fd_pixel_buffer_export_handoff";
 
 /// The refusal `tatolabd` ends with when the loader finds no Vulkan driver at all.
@@ -65,8 +65,8 @@ fn repository_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn stream_on_runtime_suite_directory() -> PathBuf {
-    repository_root().join("tests/stream-on-runtime")
+fn project_on_runtime_suite_directory() -> PathBuf {
+    repository_root().join("tests/project-on-runtime")
 }
 
 fn runtime_unit_directory() -> PathBuf {
@@ -75,16 +75,16 @@ fn runtime_unit_directory() -> PathBuf {
         .unwrap_or_else(|| repository_root().join("target/tatolab-runtime"))
 }
 
-/// The `tatolab open` that asks the runtime to load the handoff stream, and
+/// The `tatolab open` that asks the runtime to open the handoff project, and
 /// the file its output drains into. It runs beside the accept below, so a load
 /// that answers late never holds the probe's connect back; `Drop` kills a run
 /// still waiting when the test ends early.
-struct TatolabRunLoadingTheHandoffStream {
+struct TatolabRunLoadingTheHandoffProject {
     tatolab_run_process: Child,
     output_capture_path: PathBuf,
 }
 
-impl TatolabRunLoadingTheHandoffStream {
+impl TatolabRunLoadingTheHandoffProject {
     fn exited(&mut self) -> Option<std::process::ExitStatus> {
         self.tatolab_run_process.try_wait().ok().flatten()
     }
@@ -109,7 +109,7 @@ impl TatolabRunLoadingTheHandoffStream {
     }
 }
 
-impl Drop for TatolabRunLoadingTheHandoffStream {
+impl Drop for TatolabRunLoadingTheHandoffProject {
     fn drop(&mut self) {
         if self.exited().is_none() {
             let _ = self.tatolab_run_process.kill();
@@ -118,13 +118,13 @@ impl Drop for TatolabRunLoadingTheHandoffStream {
     }
 }
 
-struct TatolabdHostingTheHandoffStream {
+struct TatolabdHostingTheHandoffProject {
     tatolabd_process: Child,
     stdout_capture_path: PathBuf,
     stderr_capture_path: PathBuf,
 }
 
-impl TatolabdHostingTheHandoffStream {
+impl TatolabdHostingTheHandoffProject {
     fn exited(&mut self) -> Option<std::process::ExitStatus> {
         self.tatolabd_process.try_wait().ok().flatten()
     }
@@ -152,7 +152,7 @@ impl TatolabdHostingTheHandoffStream {
     }
 }
 
-impl Drop for TatolabdHostingTheHandoffStream {
+impl Drop for TatolabdHostingTheHandoffProject {
     fn drop(&mut self) {
         if matches!(self.tatolabd_process.try_wait(), Ok(Some(_))) {
             let process_group_id = self.tatolabd_process.id() as libc::pid_t;
@@ -255,14 +255,14 @@ fn receive_metadata_and_fds(stream: &UnixStream) -> (serde_json::Value, Vec<Owne
     (metadata, received_fds)
 }
 
-/// A `tatolabd` hosting one handoff probe's stream, the connection the probe
+/// A `tatolabd` hosting one handoff probe's project, the connection the probe
 /// opened, and the metadata and fds it sent across.
 struct ProbeHandoffUnderTest {
     handoff_stream: UnixStream,
     metadata: serde_json::Value,
     received_fds: Vec<OwnedFd>,
-    loading_tatolab_run: TatolabRunLoadingTheHandoffStream,
-    hosting_tatolabd: TatolabdHostingTheHandoffStream,
+    loading_tatolab_run: TatolabRunLoadingTheHandoffProject,
+    hosting_tatolabd: TatolabdHostingTheHandoffProject,
     _run_state_directory: tempfile::TempDir,
 }
 
@@ -283,7 +283,7 @@ impl FinishedProbeHandoff {
         } = self;
         assert!(
             tatolab_run_exit.is_some_and(|exit| exit.success()),
-            "tatolab open must load the handoff stream and exit 0; it ended \
+            "tatolab open must open the handoff project and exit 0; it ended \
              {tatolab_run_exit:?}:\n{tatolab_run_output}\n{tatolabd_diagnostic_tails}"
         );
     }
@@ -292,8 +292,8 @@ impl FinishedProbeHandoff {
 /// Send `verdict` to the probe, let the load answer, and stop the runtime.
 fn finish_the_handoff_with_verdict(
     handoff_stream: UnixStream,
-    mut loading_tatolab_run: TatolabRunLoadingTheHandoffStream,
-    hosting_tatolabd: TatolabdHostingTheHandoffStream,
+    mut loading_tatolab_run: TatolabRunLoadingTheHandoffProject,
+    hosting_tatolabd: TatolabdHostingTheHandoffProject,
     verdict: &[u8],
 ) -> FinishedProbeHandoff {
     use std::io::Write;
@@ -311,18 +311,18 @@ fn finish_the_handoff_with_verdict(
     }
 }
 
-/// Start the integration unit's `tatolabd`, load `probe_stream` from the
-/// suite's `device_exchange_streams` shown as `display_name`, and accept the
-/// probe's handoff. `None` when `tatolabd` finds no Vulkan driver.
-fn start_the_probe_stream_and_accept_its_handoff(
-    probe_stream: &str,
-    display_name: &str,
+/// Start the integration unit's `tatolabd`, open a project named `project_name` whose one
+/// comp is `probe_comp` of the suite's `device_exchange_projects`, and accept the probe's
+/// handoff. `None` when `tatolabd` finds no Vulkan driver.
+fn start_the_probe_project_and_accept_its_handoff(
+    probe_comp: &str,
+    project_name: &str,
 ) -> Option<ProbeHandoffUnderTest> {
-    let suite_venv_interpreter = stream_on_runtime_suite_directory().join(".venv/bin/python");
+    let suite_venv_interpreter = project_on_runtime_suite_directory().join(".venv/bin/python");
     assert!(
         suite_venv_interpreter.exists(),
         "no integration suite venv at {suite_venv_interpreter:?}; run `uv sync` in \
-         tests/stream-on-runtime"
+         tests/project-on-runtime"
     );
     let tatolabd = runtime_unit_directory().join("bin/tatolabd");
     let tatolab = runtime_unit_directory().join("bin/tatolab");
@@ -385,19 +385,19 @@ fn start_the_probe_stream_and_accept_its_handoff(
             File::create(&stderr_capture_path).expect("create the stderr capture"),
         ))
         .spawn()
-        .expect("spawn tatolabd to host the handoff stream");
-    let mut hosting_tatolabd = TatolabdHostingTheHandoffStream {
+        .expect("spawn tatolabd to host the handoff project");
+    let mut hosting_tatolabd = TatolabdHostingTheHandoffProject {
         tatolabd_process,
         stdout_capture_path,
         stderr_capture_path,
     };
 
-    // Until the runtime's local API answers: the first `streams` call that
+    // Until the runtime's local API answers: the first `projects` call that
     // succeeds. A runtime that ends first is told apart below.
     let local_api_deadline = Instant::now() + Duration::from_secs(60);
     loop {
         if let Some(exit) = hosting_tatolabd.exited() {
-            let stderr_tail = TatolabdHostingTheHandoffStream::capture_tail(
+            let stderr_tail = TatolabdHostingTheHandoffProject::capture_tail(
                 &hosting_tatolabd.stderr_capture_path,
             );
             if stderr_tail.contains(TATOLABD_NO_VULKAN_DRIVER_REFUSAL) {
@@ -412,23 +412,47 @@ fn start_the_probe_stream_and_accept_its_handoff(
                 hosting_tatolabd.diagnostic_tails()
             );
         }
-        let streams_listed = Command::new(&tatolab)
-            .arg("streams")
+        let projects_listed = Command::new(&tatolab)
+            .arg("projects")
             .env(TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE, &test_machine_root)
             .stdin(Stdio::null())
             .output()
             .expect("run the runtime unit's tatolab");
-        if streams_listed.status.success() {
+        if projects_listed.status.success() {
             break;
         }
         assert!(
             Instant::now() < local_api_deadline,
             "tatolabd's local API never answered: {}\n{}",
-            String::from_utf8_lossy(&streams_listed.stderr),
+            String::from_utf8_lossy(&projects_listed.stderr),
             hosting_tatolabd.diagnostic_tails()
         );
         std::thread::sleep(Duration::from_millis(100));
     }
+
+    let probe_project_directory = run_state_directory.path().join(project_name);
+    let probe_project_written = Command::new(&suite_venv_interpreter)
+        .current_dir(project_on_runtime_suite_directory())
+        .arg("-c")
+        .arg(
+            "import sys, pathlib\n\
+             sys.path.insert(0, '.')\n\
+             import device_exchange_projects\n\
+             from project_runs_on_tatolabd import \
+             write_a_one_comp_project_of_a_suite_comp_function\n\
+             write_a_one_comp_project_of_a_suite_comp_function(\
+             pathlib.Path(sys.argv[1]), getattr(device_exchange_projects, sys.argv[2]))\n",
+        )
+        .arg(&probe_project_directory)
+        .arg(probe_comp)
+        .stdin(Stdio::null())
+        .output()
+        .expect("run the integration suite venv's Python");
+    assert!(
+        probe_project_written.status.success(),
+        "the project of the comp `{probe_comp}` was not written: {}",
+        String::from_utf8_lossy(&probe_project_written.stderr)
+    );
 
     let tatolab_run_output_capture_path = run_state_directory.path().join("tatolab-run.log");
     let tatolab_run_output_capture =
@@ -436,10 +460,7 @@ fn start_the_probe_stream_and_accept_its_handoff(
     let tatolab_run_process = Command::new(&tatolab)
         .arg("open")
         .arg("--dir")
-        .arg(stream_on_runtime_suite_directory())
-        .arg("--name")
-        .arg(display_name)
-        .arg(format!("device_exchange_streams.py:{probe_stream}"))
+        .arg(&probe_project_directory)
         .env(TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE, &test_machine_root)
         .stdin(Stdio::null())
         .stdout(Stdio::from(
@@ -449,8 +470,8 @@ fn start_the_probe_stream_and_accept_its_handoff(
         ))
         .stderr(Stdio::from(tatolab_run_output_capture))
         .spawn()
-        .expect("spawn tatolab open to load the handoff stream");
-    let mut loading_tatolab_run = TatolabRunLoadingTheHandoffStream {
+        .expect("spawn tatolab open to open the handoff project");
+    let mut loading_tatolab_run = TatolabRunLoadingTheHandoffProject {
         tatolab_run_process,
         output_capture_path: tatolab_run_output_capture_path,
     };
@@ -530,9 +551,9 @@ fn a_wheel_exported_opaque_fd_read_by_a_foreign_process_shows_the_kernels_pixels
         loading_tatolab_run,
         hosting_tatolabd,
         _run_state_directory,
-    }) = start_the_probe_stream_and_accept_its_handoff(
-        OPAQUE_FD_EXPORT_HANDOFF_STREAM,
-        OPAQUE_FD_EXPORT_HANDOFF_STREAM_NAME,
+    }) = start_the_probe_project_and_accept_its_handoff(
+        OPAQUE_FD_EXPORT_HANDOFF_COMP,
+        OPAQUE_FD_EXPORT_HANDOFF_PROJECT_NAME,
     )
     else {
         return;
@@ -746,9 +767,9 @@ fn a_wheel_exported_opaque_fd_pixel_buffer_read_by_a_foreign_process_shows_the_f
         loading_tatolab_run,
         hosting_tatolabd,
         _run_state_directory,
-    }) = start_the_probe_stream_and_accept_its_handoff(
-        OPAQUE_FD_PIXEL_BUFFER_EXPORT_HANDOFF_STREAM,
-        OPAQUE_FD_PIXEL_BUFFER_EXPORT_HANDOFF_STREAM_NAME,
+    }) = start_the_probe_project_and_accept_its_handoff(
+        OPAQUE_FD_PIXEL_BUFFER_EXPORT_HANDOFF_COMP,
+        OPAQUE_FD_PIXEL_BUFFER_EXPORT_HANDOFF_PROJECT_NAME,
     )
     else {
         return;

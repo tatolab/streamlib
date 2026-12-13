@@ -14,7 +14,7 @@ import pytest
 
 from tatolab.runtime import _engine
 from tatolab.runtime._function_node_compilation import feed_each_input_port_from_its_function_node_island
-from tatolab.stream import Color, Vector2, Vector4, node
+from tatolab.sdk import Color, Vector2, Vector4, node
 
 from function_node_test_nodes import an_island_of_one_node
 

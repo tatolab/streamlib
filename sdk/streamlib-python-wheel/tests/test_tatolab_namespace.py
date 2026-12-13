@@ -5,7 +5,7 @@
 
 `tatolab` is PEP 420: no distribution ships `tatolab/__init__.py`, so a second
 distribution's `tatolab.<name>` lands beside these two rather than shadowing
-them. `tatolab.stream` and `tatolab.runtime` are regular packages. No public
+them. `tatolab.sdk` and `tatolab.runtime` are regular packages. No public
 Python name either publishes, nor any public module beneath them, says "processor".
 """
 
@@ -21,8 +21,8 @@ from typing import Callable, is_typeddict
 import tatolab
 import tatolab.runtime
 import tatolab.runtime._engine as engine
-import tatolab.stream
-from tatolab.stream._runtime_lend import runtime_backed_protocol_registry
+import tatolab.sdk
+from tatolab.sdk._runtime_lend import runtime_backed_protocol_registry
 
 ENGINE_CLASS_NAMES_THE_RENAME_RETIRED = ("ProcessorLinkDataAccess",)
 CLASS_NAMES_THE_RENAME_RETIRED = (
@@ -49,8 +49,8 @@ def test_tatolab_is_a_namespace_package_with_no_file_of_its_own():
     assert tatolab.__spec__.submodule_search_locations is not None
 
 
-def test_tatolab_stream_and_tatolab_runtime_are_regular_packages():
-    for package in (tatolab.stream, tatolab.runtime):
+def test_tatolab_sdk_and_tatolab_runtime_are_regular_packages():
+    for package in (tatolab.sdk, tatolab.runtime):
         assert package.__file__ is not None, package.__name__
         assert Path(package.__file__).name == "__init__.py", package.__name__
 
@@ -68,12 +68,12 @@ def test_no_streamlib_module_is_importable():
 
 
 def test_the_retired_texture_ring_module_is_not_importable():
-    assert importlib.util.find_spec("tatolab.stream.processor_output_texture_ring") is None
+    assert importlib.util.find_spec("tatolab.sdk.processor_output_texture_ring") is None
     assert importlib.util.find_spec("tatolab.runtime.processor_output_texture_ring") is None
 
 
 def test_no_package_nor_the_engine_holds_a_class_name_the_rename_retired():
-    for module_holding_public_names in (tatolab.stream, tatolab.runtime, engine):
+    for module_holding_public_names in (tatolab.sdk, tatolab.runtime, engine):
         for class_name in CLASS_NAMES_THE_RENAME_RETIRED:
             assert not hasattr(module_holding_public_names, class_name), (
                 module_holding_public_names.__name__,
@@ -81,15 +81,15 @@ def test_no_package_nor_the_engine_holds_a_class_name_the_rename_retired():
             )
 
 
-def test_importing_tatolab_runtime_alone_does_not_import_tatolab_stream():
-    """`tatolab.stream` reaches `tatolab.runtime._engine` when a runtime-backed
+def test_importing_tatolab_runtime_alone_does_not_import_tatolab_sdk():
+    """`tatolab.sdk` reaches `tatolab.runtime._engine` when a runtime-backed
     function is first called, which runs `tatolab.runtime`'s `__init__`; an
     import back from there would be circular."""
     imported = subprocess.run(
         [
             sys.executable,
             "-c",
-            "import sys, tatolab.runtime; print('tatolab.stream' in sys.modules)",
+            "import sys, tatolab.runtime; print('tatolab.sdk' in sys.modules)",
         ],
         capture_output=True,
         text=True,
@@ -100,7 +100,7 @@ def test_importing_tatolab_runtime_alone_does_not_import_tatolab_stream():
 
 
 def _native_engine_class(class_name: str) -> type:
-    """A native class `tatolab.stream` declares as a Protocol, which the stub does not."""
+    """A native class `tatolab.sdk` declares as a Protocol, which the stub does not."""
     native_class = getattr(engine, class_name)
     assert inspect.isclass(native_class), class_name
     return native_class
@@ -126,7 +126,7 @@ def test_the_engine_publishes_none_of_the_processor_names_the_rename_retired():
 
 
 def test_the_runtime_offers_a_node_no_window():
-    for module_holding_public_names in (tatolab.stream, tatolab.runtime, engine):
+    for module_holding_public_names in (tatolab.sdk, tatolab.runtime, engine):
         window_names = [name for name in dir(module_holding_public_names) if "OwnedWindow" in name]
         assert window_names == [], (module_holding_public_names.__name__, window_names)
     for gpu_context_class in (
@@ -139,7 +139,7 @@ def test_the_runtime_offers_a_node_no_window():
 def test_the_engine_publishes_the_node_names_in_their_place():
     for class_name in ENGINE_CLASS_NAMES_IN_THEIR_PLACE:
         assert _native_engine_class(class_name).__name__ == class_name
-        assert getattr(tatolab.stream, class_name).__name__ == class_name
+        assert getattr(tatolab.sdk, class_name).__name__ == class_name
     for gpu_context_class in (
         _native_engine_class("GpuContextLimitedAccess"),
         _native_engine_class("GpuContextFullAccess"),
@@ -157,14 +157,14 @@ def test_the_engine_publishes_the_node_names_in_their_place():
     assert "node_id" in inspect.signature(
         engine.open_runtime_context_full_access_for_helper_process
     ).parameters
-    assert tatolab.stream.NodeOutputTextureRing.__module__ == (
-        "tatolab.stream.node_output_texture_ring"
+    assert tatolab.sdk.NodeOutputTextureRing.__module__ == (
+        "tatolab.sdk.node_output_texture_ring"
     )
 
 
 def _public_tatolab_modules() -> "list[ModuleType]":
     public_modules: "list[ModuleType]" = []
-    for package in (tatolab.stream, tatolab.runtime):
+    for package in (tatolab.sdk, tatolab.runtime):
         public_modules.append(package)
         for submodule in pkgutil.iter_modules(package.__path__, f"{package.__name__}."):
             if not submodule.name.rsplit(".", 1)[1].startswith("_"):
@@ -186,9 +186,9 @@ def _public_names_tatolab_publishes() -> "list[tuple[str, object]]":
 def test_every_public_tatolab_module_is_swept_for_processor():
     swept_module_names = {public_module.__name__ for public_module in _public_tatolab_modules()}
     assert {
-        "tatolab.stream",
+        "tatolab.sdk",
         "tatolab.runtime",
-        "tatolab.stream.node_output_texture_ring",
+        "tatolab.sdk.node_output_texture_ring",
     } <= swept_module_names
 
 
@@ -242,7 +242,7 @@ def _public_callables_tatolab_publishes() -> "list[tuple[str, Callable[..., obje
 
 
 def test_no_parameter_of_the_node_decorator_says_processor():
-    node_parameter_names = list(inspect.signature(tatolab.stream.node).parameters)
+    node_parameter_names = list(inspect.signature(tatolab.sdk.node).parameters)
     assert not [name for name in node_parameter_names if "processor" in name.lower()]
 
 
@@ -265,8 +265,8 @@ def test_no_parameter_of_a_public_callable_tatolab_publishes_says_processor():
     assert parameters_saying_processor == []
 
 
-def test_every_native_class_a_tatolab_stream_protocol_declares_names_tatolab_stream_as_its_module():
+def test_every_native_class_a_tatolab_sdk_protocol_declares_names_tatolab_sdk_as_its_module():
     protocol_names = sorted(runtime_backed_protocol_registry)
     assert "GpuSurfaceHandle" in protocol_names
     for protocol_name in protocol_names:
-        assert _native_engine_class(protocol_name).__module__ == "tatolab.stream", protocol_name
+        assert _native_engine_class(protocol_name).__module__ == "tatolab.sdk", protocol_name

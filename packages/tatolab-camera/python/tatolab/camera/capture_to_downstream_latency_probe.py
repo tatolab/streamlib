@@ -3,8 +3,8 @@
 
 """`CaptureToDownstreamLatencyProbe`: how late and how often camera frames reach a downstream node.
 
-A frame's `timestamp_ns` is its capture instant on the stream's clock, which in
-a real-time stream is the machine's monotonic clock, so in a real-time stream
+A frame's `timestamp_ns` is its capture instant on the project's clock, which in
+a real-time project is the machine's monotonic clock, so in a real-time project
 the probe measures the clock when the frame is read, less the clock when it was
 captured.
 """
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     Input,
     InputPin,
@@ -25,7 +25,7 @@ from tatolab.stream import (
     log,
     node,
 )
-from tatolab.stream.clock import monotonic_now_ns
+from tatolab.sdk.clock import monotonic_now_ns
 
 from ._duration_samples import DurationSamplesInOneReportingWindow
 

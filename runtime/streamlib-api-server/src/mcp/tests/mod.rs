@@ -5,14 +5,14 @@
 //! [`crate::handlers::build_router`] wires in, served on a real local API
 //! socket, through discovery, the tool catalog, and each tool through to
 //! the runtime. The router is the real one; only the backend is a stub — a
-//! runtime loading one stream, the stub's own `RuntimeOperations` — so the
+//! runtime loading one project, the stub's own `RuntimeOperations` — so the
 //! MCP → runtime seam is what's under test.
 //!
 //! The catalog assertions are two-sided on purpose — what is advertised,
 //! and what must never be again.
 
 use crate::control_plane_stub_support::{
-    LocalApiServedOnAFreshSocket, STUB_MACHINE_NAME, STUB_STREAM_ASSET, STUB_STREAM_ID,
+    LocalApiServedOnAFreshSocket, STUB_COMP_ASSET, STUB_MACHINE_NAME, STUB_PROJECT_ID,
 };
 use parking_lot::Mutex;
 use rmcp::RoleClient;
@@ -27,7 +27,8 @@ use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig
 use rmcp::transport::{StreamableHttpClientTransport, UnixSocketHttpClient};
 use streamlib::sdk::error::Result;
 use streamlib::sdk::runtime::{
-    BoxFuture, OperationsOnTheStreamsLoadedInThisRuntime, RuntimeOperations, StreamListingState,
+    BoxFuture, OpenProjectListingState, OperationsOnTheProjectsLoadedInThisRuntime,
+    RuntimeOperations,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::DescribeRuntimeToolResult;
 
@@ -37,7 +38,7 @@ use super::*;
 use serde_json::json;
 
 mod graph_edit_tool_tests;
-mod graph_logs_and_stream_tool_tests;
+mod graph_logs_and_comp_tool_tests;
 mod mcp_discovery_catalog_and_transport_tests;
 mod resource_tests;
 
@@ -106,7 +107,7 @@ impl RuntimeOperations for ControlPlaneMcpDispatchStubRuntime {
     }
 }
 
-crate::control_plane_stub_support::a_stub_runtime_loading_this_stub_as_its_only_stream!(
+crate::control_plane_stub_support::a_stub_runtime_loading_this_stub_as_its_only_project!(
     ControlPlaneMcpDispatchStubRuntime
 );
 
@@ -190,7 +191,7 @@ fn mcp_transport_naming(
 /// An `rmcp` client at the latest revision, connected to the real router
 /// over `runtime`.
 async fn connected_mcp_client(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
 ) -> (LocalApiServedOnAFreshSocket, RunningService<RoleClient, ()>) {
     let served = LocalApiServedOnAFreshSocket::over(runtime);
     let client = ()
@@ -208,7 +209,7 @@ async fn connected_mcp_client(
 /// One `tools/call`: the result as it crossed the wire, or the protocol
 /// error that refused it.
 pub(crate) async fn tool_call_outcome(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     tool_name: &str,
     arguments: Value,
 ) -> std::result::Result<Value, McpError> {
@@ -275,7 +276,7 @@ pub(crate) fn first_text_block_json(tool_result: &Value) -> Value {
 }
 
 pub(crate) async fn tool_call_result(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     tool_name: &str,
     arguments: Value,
 ) -> Value {
@@ -300,21 +301,21 @@ impl rmcp::ClientHandler for HandshakeRevisionMcpClient {
 }
 
 /// The operations the stub was handed live, in call order.
-fn recorded_stream_graph_operations(
+fn recorded_comp_graph_operations(
     recorded: &crate::control_plane_stub_support::RecordedGraphMutations,
-) -> Vec<streamlib_project_repository::StreamGraphOperation> {
+) -> Vec<streamlib_project_repository::CompGraphOperation> {
     recorded.lock().clone()
 }
 
-/// `graph`, the stub stream's graph as a graph call answers it: with the condition the stub's
-/// listing gives its stream.
+/// `graph`, the stub comp's graph as a graph call answers it: with the condition the stub's
+/// listing gives its project.
 fn as_a_graph_call_answers_it(mut graph: Value) -> Value {
-    graph["condition"] = the_stub_streams_condition();
+    graph["condition"] = the_stub_projects_condition();
     graph
 }
 
-/// The condition the stub's listing gives its stream: loaded and healthy.
-fn the_stub_streams_condition() -> Value {
+/// The condition the stub's listing gives its project: loaded and healthy.
+fn the_stub_projects_condition() -> Value {
     json!({ "load": "loaded", "health": "healthy", "diagnostics": [] })
 }
 
@@ -322,7 +323,7 @@ fn the_stub_streams_condition() -> Value {
 /// graph export takes, so the tools and resources render what a real node answers.
 fn two_linked_nodes_graph() -> Value {
     json!({
-        "stream": crate::control_plane_stub_support::STUB_STREAM_ID,
+        "project_id": crate::control_plane_stub_support::STUB_PROJECT_ID,
         "nodes": [
             {
                 "id": "PatternSourceId",
@@ -357,7 +358,7 @@ fn two_linked_nodes_graph() -> Value {
 }
 
 async fn resource_read_outcome(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     uri: &str,
 ) -> std::result::Result<Value, McpError> {
     let (_served, client) = connected_mcp_client(runtime).await;
@@ -369,7 +370,7 @@ async fn resource_read_outcome(
 }
 
 pub(crate) async fn resource_document(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     uri: &str,
 ) -> Value {
     let result = resource_read_outcome(runtime, uri)

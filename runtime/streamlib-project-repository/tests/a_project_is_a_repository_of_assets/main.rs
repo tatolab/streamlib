@@ -8,8 +8,8 @@ use serde_json::{Map, json};
 use streamlib_project_repository::{
     PROJECT_FILE_NAME, PROJECT_HISTORY_DIRECTORY, PROJECT_TRANSACTION_COMMIT_TRAILER,
     PROJECT_UPLOADS_DIRECTORY, ProjectAssetAction, ProjectAssetImportSource, ProjectAssetKind,
-    ProjectAssetOperation, ProjectOperation, ProjectRepository, ProjectRepositoryRefusal,
-    ProjectStreamDocumentOperation, ProjectTransaction, ProjectTransactionAuthor,
+    ProjectAssetOperation, ProjectCompDocumentOperation, ProjectOperation, ProjectRepository,
+    ProjectRepositoryRefusal, ProjectTransaction, ProjectTransactionAuthor,
     ProjectTransactionAuthorKind, the_file_of_an_asset, the_upload_file_of,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 mod asset_import_paths_and_refusals_tests;
 mod asset_lifecycle_and_history_tests;
-mod stream_assets_and_asset_files_tests;
+mod comp_assets_and_asset_files_tests;
 
 struct ProjectBesideItsImportSources {
     _root: tempfile::TempDir,
@@ -88,7 +88,7 @@ fn transactions_in_history(repository: &ProjectRepository) -> Vec<ProjectTransac
         .collect()
 }
 
-fn write_stream_document(project_directory: &Path, path: &str, document: &serde_json::Value) {
+fn write_comp_document(project_directory: &Path, path: &str, document: &serde_json::Value) {
     let on_disk = project_directory.join(path);
     create_directory_and_its_missing_parents_at_the_process_umask(on_disk.parent().unwrap())
         .unwrap();

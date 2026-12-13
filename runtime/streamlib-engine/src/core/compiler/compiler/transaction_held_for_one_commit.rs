@@ -45,7 +45,7 @@ impl Compiler {
 
     /// The operations the transaction logged under its hold for one commit, which the commit
     /// that releases it compiles; `None` once the hold is gone, taken back by a stop its
-    /// stream's forced shutdown would not wait for.
+    /// project's forced shutdown would not wait for.
     pub(crate) fn the_operations_logged_under_the_hold_for_one_commit(
         &self,
     ) -> Option<Vec<PendingOperation>> {
@@ -54,7 +54,7 @@ impl Compiler {
         Some(transaction[logged_before.min(transaction.len())..].to_vec())
     }
 
-    /// Release the transaction's hold for one commit, for a stream no commit builds, which
+    /// Release the transaction's hold for one commit, for a project no commit builds, which
     /// compiles nothing of what was logged under it; whether there was a hold to release.
     pub(crate) fn release_the_transaction_held_for_one_commit(&self) -> bool {
         self.transaction_held_for_one_commit.lock().take().is_some()

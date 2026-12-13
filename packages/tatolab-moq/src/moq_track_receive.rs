@@ -3,7 +3,7 @@
 
 //! A receive node's thread: it asks its gateway for a track every second and
 //! writes what the gateway reads onto the node's `content` output, each object
-//! re-based onto the stream's clock.
+//! re-based onto the project's clock.
 
 use std::time::{Duration, Instant};
 
@@ -85,7 +85,7 @@ pub enum MoqReceivedTrackContent {
 
 /// Where a receive node writes what its gateway reads.
 pub trait MoqReceivedTrackOutput: Send {
-    /// Write one object stamped `timestamp_ns` on the stream's clock; whether
+    /// Write one object stamped `timestamp_ns` on the project's clock; whether
     /// it was written.
     fn write_object(&mut self, payload: &[u8], timestamp_ns: i64, starts_group: bool) -> bool;
     /// Count `given_up_group_count` groups lost before the next write.
@@ -96,8 +96,8 @@ pub trait MoqReceivedTrackOutput: Send {
         &mut self,
         packets_stream_facts: &serde_json::Value,
     );
-    /// The stream's clock now, in nanoseconds.
-    fn stream_time_now_ns(&self) -> i64;
+    /// The project's clock now, in nanoseconds.
+    fn project_time_now_ns(&self) -> i64;
 }
 
 /// What a receive node asks its gateway for.
@@ -193,7 +193,7 @@ impl MoqTrackReceiveThread {
 pub struct MoqReceivedContentWriting {
     next_sequence_number: u64,
     timestamps_ride_the_hang_legacy_container: bool,
-    track_timestamp_rebasing: TrackTimestampRebasedOntoTheStreamClock,
+    track_timestamp_rebasing: TrackTimestampRebasedOntoTheProjectClock,
     waiting_for_a_group_start: bool,
 }
 
@@ -202,7 +202,7 @@ impl Default for MoqReceivedContentWriting {
         Self {
             next_sequence_number: 0,
             timestamps_ride_the_hang_legacy_container: false,
-            track_timestamp_rebasing: TrackTimestampRebasedOntoTheStreamClock::default(),
+            track_timestamp_rebasing: TrackTimestampRebasedOntoTheProjectClock::default(),
             waiting_for_a_group_start: true,
         }
     }
@@ -272,7 +272,7 @@ impl MoqReceivedContentWriting {
                     };
                 let timestamp_ns = self
                     .track_timestamp_rebasing
-                    .stamp_on_the_stream_clock(track_timestamp_ns, output.stream_time_now_ns());
+                    .stamp_on_the_project_clock(track_timestamp_ns, output.project_time_now_ns());
                 if !output.write_object(unit_payload, timestamp_ns, starts_group) {
                     output.declare_groups_given_up(1);
                     self.waiting_for_a_group_start = true;
@@ -295,20 +295,20 @@ const A_REBASED_STAMP_RUNS_AHEAD_OF_ARRIVAL_BY_AT_MOST: Duration = Duration::fro
 /// track is taken to have restarted.
 const A_TRACKS_TIMESTAMP_STEPS_BACK_BY_AT_MOST: Duration = Duration::from_millis(250);
 
-/// A track's own timestamps restated on the stream's clock: each plus one
+/// A track's own timestamps restated on the project's clock: each plus one
 /// offset taken at the first object, lowered when an object arrives earlier
 /// than it allows, so the track's spacing survives arrival jitter.
 #[derive(Debug, Default)]
-pub struct TrackTimestampRebasedOntoTheStreamClock {
+pub struct TrackTimestampRebasedOntoTheProjectClock {
     offset_ns: Option<i128>,
     latest_track_timestamp_ns: Option<i128>,
 }
 
-impl TrackTimestampRebasedOntoTheStreamClock {
+impl TrackTimestampRebasedOntoTheProjectClock {
     /// The stamp of an object stamped `track_timestamp_ns` by its writer and
     /// arriving at `arrival_ns`; an object carrying no timestamp is stamped at
     /// arrival.
-    pub fn stamp_on_the_stream_clock(
+    pub fn stamp_on_the_project_clock(
         &mut self,
         track_timestamp_ns: Option<i128>,
         arrival_ns: i64,
@@ -370,7 +370,7 @@ mod tests {
             _packets_stream_facts: &serde_json::Value,
         ) {
         }
-        fn stream_time_now_ns(&self) -> i64 {
+        fn project_time_now_ns(&self) -> i64 {
             9_000_000_000
         }
     }
@@ -441,19 +441,19 @@ mod tests {
 
     #[test]
     fn the_track_keeps_its_spacing_and_a_restart_re_anchors_it() {
-        let mut rebasing = TrackTimestampRebasedOntoTheStreamClock::default();
+        let mut rebasing = TrackTimestampRebasedOntoTheProjectClock::default();
         assert_eq!(
-            rebasing.stamp_on_the_stream_clock(Some(1_000_000_000), 5_000_000_000),
+            rebasing.stamp_on_the_project_clock(Some(1_000_000_000), 5_000_000_000),
             5_000_000_000
         );
         assert_eq!(
-            rebasing.stamp_on_the_stream_clock(Some(1_033_000_000), 5_045_000_000),
+            rebasing.stamp_on_the_project_clock(Some(1_033_000_000), 5_045_000_000),
             5_033_000_000
         );
         assert_eq!(
-            rebasing.stamp_on_the_stream_clock(Some(0), 6_000_000_000),
+            rebasing.stamp_on_the_project_clock(Some(0), 6_000_000_000),
             6_000_000_000
         );
-        assert_eq!(rebasing.stamp_on_the_stream_clock(None, 7), 7);
+        assert_eq!(rebasing.stamp_on_the_project_clock(None, 7), 7);
     }
 }

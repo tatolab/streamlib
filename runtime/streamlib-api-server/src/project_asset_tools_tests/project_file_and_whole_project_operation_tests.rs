@@ -472,7 +472,7 @@ async fn a_project_is_duplicated_with_its_history_under_a_new_uuid() {
 }
 
 #[tokio::test]
-async fn a_delete_project_is_queued_on_the_runtime_that_runs_the_stream_actions() {
+async fn a_delete_project_is_queued_on_the_runtime_that_runs_the_project_actions() {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     let refused = served.tool_call("delete_project", json!({})).await;
     assert!(the_error_text_of(&refused).contains("delete_project"));

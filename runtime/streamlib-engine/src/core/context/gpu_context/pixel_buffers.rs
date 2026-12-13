@@ -21,7 +21,7 @@ impl GpuContext {
     /// If SurfaceStore is initialized, pre-allocated buffers are registered with the surface-share service.
     ///
     /// Never waits on another holder; past the device's memory budget the
-    /// allocation is refused by name. The slot is attributed to the stream
+    /// allocation is refused by name. The slot is attributed to the project
     /// this view serves, and at most one slot due to be freed is freed.
     pub fn acquire_pixel_buffer(
         &self,
@@ -40,7 +40,7 @@ impl GpuContext {
             width,
             height,
             format,
-            self.loaded_stream_this_view_serves,
+            self.loaded_project_this_view_serves,
         )
     }
 
@@ -50,7 +50,7 @@ impl GpuContext {
     ) -> crate::core::context::NodeOutputPixelBufferPoolOfOneNativeNode {
         crate::core::context::NodeOutputPixelBufferPoolOfOneNativeNode::new(
             node_run_id_of_the_owning_node,
-            self.loaded_stream_this_view_serves,
+            self.loaded_project_this_view_serves,
             Arc::clone(&self.pixel_buffer_pool_manager),
             Arc::clone(&self.engines_own_surface_store),
         )
@@ -372,31 +372,31 @@ impl GpuContext {
         Ok(())
     }
 
-    pub(crate) fn free_every_unheld_shared_pool_entry_the_stream_last_acquired(
+    pub(crate) fn free_every_unheld_shared_pool_entry_the_project_last_acquired(
         &self,
-        stream: crate::core::runtime::LoadedStreamTag,
+        project: crate::core::runtime::LoadedProjectTag,
     ) {
-        let mut surface_ids_naming_the_streams_entries = self
+        let mut surface_ids_naming_the_projects_entries = self
             .texture_pool
-            .flag_every_slot_the_stream_last_acquired(stream);
-        surface_ids_naming_the_streams_entries.extend(
+            .flag_every_slot_the_project_last_acquired(project);
+        surface_ids_naming_the_projects_entries.extend(
             self.pixel_buffer_pool_manager
-                .flag_every_slot_the_stream_last_acquired(stream),
+                .flag_every_slot_the_project_last_acquired(project),
         );
         if let Some(check_out_leases) = SurfaceStore::check_out_lease_registry_of_the_engines_own(
             &self.engines_own_surface_store,
         ) {
             match check_out_leases.wait_until_no_check_out_lease_names_any_of(
-                &surface_ids_naming_the_streams_entries,
-                LONGEST_A_STOPPING_STREAM_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES,
+                &surface_ids_naming_the_projects_entries,
+                LONGEST_A_STOPPING_PROJECT_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES,
             ) {
                 Ok(true) => {}
                 still_leased_or_unreadable => tracing::debug!(
-                    stream = %stream,
-                    "a checkout lease on a stopped stream's shared pool entries outlasted {:?} \
+                    project = %project,
+                    "a checkout lease on a stopped project's shared pool entries outlasted {:?} \
                      ({still_leased_or_unreadable:?}); those entries are freed once it is \
                      released",
-                    LONGEST_A_STOPPING_STREAM_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES
+                    LONGEST_A_STOPPING_PROJECT_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES
                 ),
             }
         }
@@ -405,10 +405,10 @@ impl GpuContext {
             pixel_buffer_pool_slots,
         } = self.free_every_unheld_shared_pool_entry_due_to_be_freed_waiting_for_its_gpu_work();
         tracing::debug!(
-            stream = %stream,
+            project = %project,
             destroyed_texture_pool_slot_count = texture_pool_slots,
             destroyed_pixel_buffer_pool_slot_count = pixel_buffer_pool_slots,
-            "freed the shared pool entries a stopped stream last acquired"
+            "freed the shared pool entries a stopped project last acquired"
         );
     }
 

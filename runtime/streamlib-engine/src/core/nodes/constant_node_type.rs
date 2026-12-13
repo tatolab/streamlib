@@ -4,7 +4,7 @@
 //! What a `Constant` declares: its `pin_type` setting, a choice among the small types, and its
 //! one `value` input and one `value` output, both of the type that setting chooses. A Constant
 //! runs as the value source a top-level `GraphInput` runs as, without declaring an Input of its
-//! stream.
+//! project.
 
 use std::sync::LazyLock;
 
@@ -76,7 +76,7 @@ fn the_node_type_of_a_constant() -> Result<NodeDescriptor> {
             "The type of the value the Constant holds.",
             PinType::PinTypeChoice {
                 among: the_pin_types_a_constant_offers(),
-                among_the_bundles_its_stream_declares: false,
+                among_the_bundles_its_project_declares: false,
             },
             false,
             Some(

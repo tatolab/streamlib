@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tatolab.stream import Asset
-from tatolab.stream._node_declaration import NODE_DECLARATION_EXECUTION_STAMP
+from tatolab.sdk import Asset
+from tatolab.sdk._node_declaration import NODE_DECLARATION_EXECUTION_STAMP
 
 import tatolab.scene
 from tatolab.scene import PrimInput, Scene

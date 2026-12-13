@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::core::descriptors::{NodeClassImportPath, NodeKind, PinNumberRange};
 use crate::core::graph::PortInfo;
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 
 mod bundle_input_read;
 mod live_input_values;
@@ -21,7 +21,7 @@ pub(crate) use bundle_input_read::{
 };
 pub use live_input_values::{
     InputValueSetLive, InputValueToSetLive, InputValuesSetLive, LiveInputValueSetRefusal,
-    LiveInputValuesOfAStream, a_live_set_replaces_an_earlier_one,
+    LiveInputValuesOfAProject, a_live_set_replaces_an_earlier_one,
     the_words_of_an_input_set_twice_live,
 };
 pub(crate) use live_input_values::{
@@ -89,7 +89,7 @@ pub struct NodeAnInputValueIsSetOn<'node> {
 /// its bundle declares for it, and the bundle the input holds after the set by the input's type.
 /// A node of a type `node_types` does not describe keeps any value it is given.
 pub fn refuse_an_input_value_its_input_does_not_take(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node: &NodeAnInputValueIsSetOn<'_>,
     input: &str,
     member: Option<&str>,

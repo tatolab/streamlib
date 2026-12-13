@@ -13,7 +13,7 @@ nothing else, so they run in CI.
 import pytest
 
 from tatolab.runtime import _engine
-from tatolab.stream import NodeLinkDataAccess
+from tatolab.sdk import NodeLinkDataAccess
 
 pytestmark = pytest.mark.usefixtures(
     "private_iceoryx2_domain_for_this_test_process",

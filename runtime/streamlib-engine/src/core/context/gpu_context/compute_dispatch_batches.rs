@@ -165,7 +165,7 @@ impl GpuContext {
     /// dispatch.
     ///
     /// The wait is on the queue completion timeline value this submission
-    /// signals, with nothing shared held: two streams' dispatches record and
+    /// signals, with nothing shared held: two projects' dispatches record and
     /// submit one after the other, and each then waits only for its own work.
     ///
     /// Each dispatch's bindings are barriered into the layout its descriptor
@@ -177,7 +177,7 @@ impl GpuContext {
     ///
     /// Each dispatch records through a batch descriptor set of its kernel that
     /// no running submission uses, waiting with nothing shared held when every
-    /// set is in flight, so two streams dispatching one kernel both have work
+    /// set is in flight, so two projects dispatching one kernel both have work
     /// on the GPU at once.
     ///
     /// One kernel may appear only once. A recording binds a kernel through one

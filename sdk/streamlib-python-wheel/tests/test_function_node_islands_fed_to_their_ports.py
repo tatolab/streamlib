@@ -22,7 +22,7 @@ from tatolab.runtime._function_node_compilation import (
     feed_each_input_port_from_its_function_node_island,
 )
 from tatolab.runtime._function_node_carried_values import StatefulFunctionNodeInAnIsland
-from tatolab.stream import (
+from tatolab.sdk import (
     Asset,
     Color,
     PreviousValue,
@@ -498,7 +498,7 @@ def test_a_node_reading_a_later_node_takes_its_output_from_the_last_evaluation()
     """`PreviousValue -> add_a_step -> PreviousValue`, the loop a `PreviousValue` node
     closes: it comes first and reads what `add_a_step` gave last time, so each read counts
     one further."""
-    previous_value_path = "tatolab.stream:PreviousValue"
+    previous_value_path = "tatolab.sdk:PreviousValue"
     add_path = f"{__name__}:add_a_step"
     island = {
         "input_port": "count",

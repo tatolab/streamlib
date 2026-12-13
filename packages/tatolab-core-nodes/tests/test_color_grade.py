@@ -16,7 +16,7 @@ import numpy
 import PyOpenColorIO as OCIO
 import pytest
 
-from tatolab.stream import ocio_gpu
+from tatolab.sdk import ocio_gpu
 
 from core_nodes import color_grade
 from core_nodes.color_grade import ColorGrade, GradeControls, white_balance_gains

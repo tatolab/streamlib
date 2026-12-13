@@ -10,7 +10,7 @@ use super::*;
 fn an_array_frame_of_cpu_attributes_reads_back_as_borrowed_tensors_by_name() {
     Python::initialize();
     Python::attach(|python| {
-        put_the_stream_distribution_source_on_sys_path(python);
+        put_the_project_distribution_source_on_sys_path(python);
         let (source, destination) = one_wired_link(python, "array-frame");
         let no_gpu = PythonGpuContextLimitedAccess::new_for_helper_process(None);
         let attributes = python
@@ -198,7 +198,7 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
 
     Python::initialize();
     Python::attach(|python| {
-        put_the_stream_distribution_source_on_sys_path(python);
+        put_the_project_distribution_source_on_sys_path(python);
         lend_the_typed_read_gpu_offer_to_this_interpreter(python);
         let gpu = Bound::new(
             python,
@@ -504,7 +504,7 @@ fn texture_to_tensor_borrows_the_frames_own_slot_with_no_copy() {
 
     Python::initialize();
     Python::attach(|python| {
-        put_the_stream_distribution_source_on_sys_path(python);
+        put_the_project_distribution_source_on_sys_path(python);
         lend_the_typed_read_gpu_offer_to_this_interpreter(python);
         let gpu = Bound::new(
             python,
@@ -744,7 +744,7 @@ fn tensor_to_texture_copies_a_cpu_attribute_into_a_pixel_buffer_read_back_as_the
 
     Python::initialize();
     Python::attach(|python| {
-        put_the_stream_distribution_source_on_sys_path(python);
+        put_the_project_distribution_source_on_sys_path(python);
         lend_the_typed_read_gpu_offer_to_this_interpreter(python);
         let gpu = Bound::new(
             python,

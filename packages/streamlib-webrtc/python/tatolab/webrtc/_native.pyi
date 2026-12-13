@@ -53,7 +53,7 @@ def monotonic_now_ns() -> int:
     """Nanoseconds on the clock this wheel stamps media frames with.
 
     The engine's clock, read here rather than asked of the engine, so a
-    reading compares with `tatolab.stream.monotonic_now_ns()` taken on this
+    reading compares with `tatolab.sdk.monotonic_now_ns()` taken on this
     machine.
     """
 

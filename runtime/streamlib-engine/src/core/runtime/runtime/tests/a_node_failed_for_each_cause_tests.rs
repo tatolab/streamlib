@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A node of a playing stream failed for each cause a test can make it fail for, each read as
-//! the kind of its own the stream's diagnostics answer.
+//! A node of a playing project failed for each cause a test can make it fail for, each read as
+//! the kind of its own the project's diagnostics answer.
 
 use std::sync::Once;
 
@@ -13,7 +13,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 
 use super::*;
 use crate::core::context::{
-    RuntimeContextFullAccess, RuntimeContextLimitedAccess, StreamClockSpec,
+    ProjectClockSpec, RuntimeContextFullAccess, RuntimeContextLimitedAccess,
 };
 use crate::core::descriptors::{NodeClassImportPath, NodeClassShortName, NodeDescriptor};
 use crate::core::error::{DeviceRefusal, PrivacyGatedCaptureDevice, WhyTheDeviceRefused};
@@ -214,12 +214,12 @@ fn register_the_failing_node_types_once() {
     });
 }
 
-/// The state of `stream`'s first node, held from before the start: a stream whose clock steps
+/// The state of `project`'s first node, held from before the start: a project whose clock steps
 /// stops itself as its node fails, removing the node, and its failure is read from it then.
 fn the_state_of_the_first_node_of(
-    stream: &LoadedStreamInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
 ) -> Option<Arc<ObservableNodeState>> {
-    stream.compiler.scope_reading(|graph| {
+    project.compiler.scope_reading(|graph| {
         graph
             .traversal()
             .v(())
@@ -229,21 +229,21 @@ fn the_state_of_the_first_node_of(
     })
 }
 
-/// The diagnostic `stream`'s one node answers once it failed, or `None` when it did not fail
+/// The diagnostic `project`'s one node answers once it failed, or `None` when it did not fail
 /// within the wait; once the node is gone, the failure `state_of_the_node` holds.
 fn the_failure_of_the_one_node_of(
-    stream: &LoadedStreamInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     state_of_the_node: Option<Arc<ObservableNodeState>>,
 ) -> Option<DiagnosticOnTheWire> {
-    let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
+    let deadline = Instant::now() + A_PROJECT_ENDS_WITHIN;
     loop {
-        if let Some(failure) = stream.diagnostics_of_its_nodes().into_iter().next() {
+        if let Some(failure) = project.diagnostics_of_its_nodes().into_iter().next() {
             return Some(failure);
         }
         if let Some(failure) = state_of_the_node.as_ref().and_then(|state| state.failure()) {
             return Some(DiagnosticOnTheWire::of(
                 failure.cause.on_the_wire(),
-                DiagnosticPlaceOnTheWire::Stream,
+                DiagnosticPlaceOnTheWire::Project,
                 failure.words,
             ));
         }
@@ -254,113 +254,113 @@ fn the_failure_of_the_one_node_of(
     }
 }
 
-/// A node that fails as `how_it_fails` in a playing stream holding it alone, whose clock is
-/// `stream_clock`, and the diagnostic its failure is answered as.
+/// A node that fails as `how_it_fails` in a playing project holding it alone, whose clock is
+/// `project_clock`, and the diagnostic its failure is answered as.
 fn the_failure_of_a_node_that(
     how_it_fails: HowTheNodeFails,
-    stream_clock: StreamClockSpec,
+    project_clock: ProjectClockSpec,
 ) -> DiagnosticOnTheWire {
     register_the_failing_node_types_once();
-    the_failure_of_the_one_node_of_type(how_it_fails.node_type(), stream_clock)
+    the_failure_of_the_one_node_of_type(how_it_fails.node_type(), project_clock)
         .unwrap_or_else(|| panic!("the node that fails as {how_it_fails:?} never failed"))
 }
 
-/// A node of `node_type` in a playing stream holding it alone, whose clock is `stream_clock`,
+/// A node of `node_type` in a playing project holding it alone, whose clock is `project_clock`,
 /// and the diagnostic its failure is answered as, or `None` when it did not fail.
 fn the_failure_of_the_one_node_of_type(
     node_type: NodeClassImportPath,
-    stream_clock: StreamClockSpec,
+    project_clock: ProjectClockSpec,
 ) -> Option<DiagnosticOnTheWire> {
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "failing");
-    stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "failing");
+    project
         .compiler
-        .scope(|graph, _tx| graph.set_stream_clock_spec(stream_clock));
-    stream
+        .scope(|graph, _tx| graph.set_project_clock_spec(project_clock));
+    project
         .add_node(NodeSpec::new(node_type, Value::Null))
         .expect("the node is added");
-    let state_of_the_node = the_state_of_the_first_node_of(&stream);
-    stream
+    let state_of_the_node = the_state_of_the_first_node_of(&project);
+    project
         .start()
-        .expect("a stream starts whatever its nodes do");
-    let failure = the_failure_of_the_one_node_of(&stream, state_of_the_node);
+        .expect("a project starts whatever its nodes do");
+    let failure = the_failure_of_the_one_node_of(&project, state_of_the_node);
     runner.shut_down().expect("the engine shuts down");
     failure
 }
 
-/// Each cause a node of a playing stream fails for reads as its own kind, in the runtime's
-/// words, while the stream plays on.
+/// Each cause a node of a playing project fails for reads as its own kind, in the runtime's
+/// words, while the project plays on.
 ///
 /// Mental-revert: a node failure that kept one kind for every cause answers each as
 /// `node_failed`.
 #[test]
 #[serial]
-fn each_cause_that_fails_a_node_of_a_playing_stream_reads_as_its_own_kind() {
+fn each_cause_that_fails_a_node_of_a_playing_project_reads_as_its_own_kind() {
     let cases = [
         (
             HowTheNodeFails::ItsSetupIsRefused,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::NodeSetupRefused,
             "no camera at /dev/video9",
         ),
         (
             HowTheNodeFails::ItsSetupNeedsACameraNeverAskedFor,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::CaptureDeviceAccessNeverAskedFor,
             "Camera access has not been asked for yet",
         ),
         (
             HowTheNodeFails::ItsCameraIsMissing,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::DeviceMissing,
             "no camera at /dev/video9",
         ),
         (
             HowTheNodeFails::ItsCameraIsBusy,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::DeviceBusy,
             "/dev/video9 is busy",
         ),
         (
             HowTheNodeFails::ItsCameraIsNotPermitted,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::DeviceNotPermitted,
             "/dev/video9 is not permitted",
         ),
         (
             HowTheNodeFails::ItsDeviceListIsNotRead,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::DeviceListNotRead,
             "the system could not list its video devices",
         ),
         (
             HowTheNodeFails::ItsStartFails,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::NodeStartFailed,
             "the device went away",
         ),
         (
             HowTheNodeFails::ItsStartPanics,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::NodePanicked,
             "a callback thread was never made",
         ),
         (
             HowTheNodeFails::ItSaysItFailed,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::NodeFailedItself,
             "its encoder ran out of buffers",
         ),
         (
             HowTheNodeFails::ItStopsAnswering,
-            StreamClockSpec::Real,
+            ProjectClockSpec::Real,
             DiagnosticKindOnTheWire::HelperProcessStoppedAnswering,
             "stopped answering",
         ),
         (
             HowTheNodeFails::Never,
-            StreamClockSpec::Stepped {
+            ProjectClockSpec::Stepped {
                 step_ns: 1_000_000,
                 pace: None,
                 stop_after_steps: None,
@@ -369,8 +369,8 @@ fn each_cause_that_fails_a_node_of_a_playing_stream_reads_as_its_own_kind() {
             "paces itself",
         ),
     ];
-    for (how_it_fails, stream_clock, kind, words) in cases {
-        let failure = the_failure_of_a_node_that(how_it_fails, stream_clock);
+    for (how_it_fails, project_clock, kind, words) in cases {
+        let failure = the_failure_of_a_node_that(how_it_fails, project_clock);
         assert_eq!(failure.kind, kind, "{how_it_fails:?}: {failure:?}");
         assert!(
             failure.words.contains(words),
@@ -379,7 +379,7 @@ fn each_cause_that_fails_a_node_of_a_playing_stream_reads_as_its_own_kind() {
     }
 }
 
-/// A node whose input port takes its format from its device's stream, which nothing settled
+/// A node whose input port takes its format from its device's project, which nothing settled
 /// by its body or its first builds, fails as `device_stream_format_never_settled`.
 ///
 /// Mental-revert: a node failure that kept one kind for every cause answers it as
@@ -393,31 +393,31 @@ fn a_node_whose_device_stream_format_never_settled_reads_as_its_own_kind() {
     crate::core::test_support::ensure_test_mocks_registered();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "unsettled");
-    let source = stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "unsettled");
+    let source = project
         .add_node(NodeSpec::new(
             MockChannelsSourceNode::node_class_import_path(),
             Value::Null,
         ))
         .expect("the source is added");
-    let reader = stream
+    let reader = project
         .add_node(NodeSpec::new(
             MockDeviceMatchedAudioConsumerNode::node_class_import_path(),
             Value::Null,
         ))
         .expect("the reader is added");
-    stream
+    project
         .connect(
             OutputLinkPortRef::new(source.as_str(), "audio"),
             InputLinkPortRef::new(reader.as_str(), "audio"),
         )
         .expect("the link is queued");
-    stream
+    project
         .start()
-        .expect("a stream starts whatever its nodes do");
-    let failure = the_failure_of_the_one_node_of(&stream, None);
+        .expect("a project starts whatever its nodes do");
+    let failure = the_failure_of_the_one_node_of(&project, None);
     runner.shut_down().expect("the engine shuts down");
-    let failure = failure.expect("a node left awaiting its device's stream format fails");
+    let failure = failure.expect("a node left awaiting its device's project format fails");
 
     assert_eq!(
         failure.kind,
@@ -427,20 +427,20 @@ fn a_node_whose_device_stream_format_never_settled_reads_as_its_own_kind() {
     assert!(failure.words.contains("match_device"), "{failure:?}");
 }
 
-/// A node refused at its setup, and a node that fails once it runs, each leave their stream
+/// A node refused at its setup, and a node that fails once it runs, each leave their project
 /// listed running, loaded and degraded, with the node's failure as its diagnostic at that node:
-/// what `tatolab streams` and Studio read to show the stream degraded.
+/// what `tatolab projects` and Studio read to show the project degraded.
 ///
-/// Mental-revert: listing a stream whose node failed as healthy, or as failed, answers neither
+/// Mental-revert: listing a project whose node failed as healthy, or as failed, answers neither
 /// `degraded` nor the node's diagnostic.
 #[test]
 #[serial]
-fn a_node_refused_at_setup_or_failed_once_it_runs_lists_its_stream_running_and_degraded() {
+fn a_node_refused_at_setup_or_failed_once_it_runs_lists_its_project_running_and_degraded() {
     use streamlib_runtime_client_contract::local_api_wire_contract::{
-        StreamHealthOnTheWire, StreamLoadOnTheWire,
+        ProjectHealthOnTheWire, ProjectLoadOnTheWire,
     };
 
-    use crate::core::runtime::StreamListingState;
+    use crate::core::runtime::OpenProjectListingState;
 
     register_the_failing_node_types_once();
     for (how_it_fails, kind) in [
@@ -455,38 +455,38 @@ fn a_node_refused_at_setup_or_failed_once_it_runs_lists_its_stream_running_and_d
     ] {
         let project_directory = a_project_directory_this_test_owns();
         let runner = Runner::new().expect("Runner::new");
-        let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "failing");
-        stream
+        let project = an_empty_project_loaded_into(&runner, project_directory.path(), "failing");
+        project
             .add_node(NodeSpec::new(how_it_fails.node_type(), Value::Null))
             .expect("the node is added");
-        let state_of_the_node = the_state_of_the_first_node_of(&stream);
-        stream
+        let state_of_the_node = the_state_of_the_first_node_of(&project);
+        project
             .start()
-            .expect("a stream starts whatever its nodes do");
-        the_failure_of_the_one_node_of(&stream, state_of_the_node)
+            .expect("a project starts whatever its nodes do");
+        the_failure_of_the_one_node_of(&project, state_of_the_node)
             .unwrap_or_else(|| panic!("the node that fails as {how_it_fails:?} never failed"));
 
         let listed = runner
-            .list_streams()
+            .list_open_projects()
             .into_iter()
-            .find(|listed| listed.stream_id == stream.stream_id())
-            .expect("the stream is listed");
+            .find(|listed| listed.project_id == project.project_id())
+            .expect("the project is listed");
         runner.shut_down().expect("the engine shuts down");
 
         assert_eq!(
             listed.state,
-            StreamListingState::Running,
+            OpenProjectListingState::Running,
             "{how_it_fails:?}"
         );
         assert_eq!(listed.failed_because, None, "{how_it_fails:?}");
         assert_eq!(
             listed.condition.load,
-            StreamLoadOnTheWire::Loaded,
+            ProjectLoadOnTheWire::Loaded,
             "{how_it_fails:?}"
         );
         assert_eq!(
             listed.condition.health,
-            StreamHealthOnTheWire::Degraded,
+            ProjectHealthOnTheWire::Degraded,
             "{how_it_fails:?}"
         );
         assert!(

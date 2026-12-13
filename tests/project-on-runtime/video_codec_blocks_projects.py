@@ -1,0 +1,100 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The `@graph_generator` functions `test_video_codec_blocks.py` runs from the suite project."""
+
+from tatolab.h264 import H264Decoder, H264Encoder
+from tatolab.h265 import H265Decoder, H265Encoder
+from tatolab.sdk import CompBuilder, graph_generator
+from tatolab.sdk._node_function import NodeFunction
+from tatolab.testpattern import TestPatternSource
+
+from video_codec_blocks_probes import (
+    DecodedVideoFrameProbe,
+    EncodedFrameProbe,
+    EncodedFrameTimestampProbe,
+)
+
+
+# The pattern's 30 fps, which the encoder is configured with since an Image
+# frame carries no rate; one second is 30 frames per group.
+TEST_PATTERN_FRAMES_PER_SECOND = 30
+KEYFRAME_INTERVAL_SECONDS = 1
+
+
+@graph_generator
+def an_h264_encoder_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(H264Encoder)
+
+
+@graph_generator
+def an_h264_decoder_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(H264Decoder)
+
+
+@graph_generator
+def an_h265_encoder_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(H265Encoder)
+
+
+@graph_generator
+def an_h265_decoder_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(H265Decoder)
+
+
+def _add_a_codec_round_trip_with_probes(
+    comp_builder: CompBuilder,
+    encoder_class: NodeFunction,
+    decoder_class: NodeFunction,
+) -> None:
+    """A test pattern encoded and decoded back, with no Python in the frame path.
+
+    `TestPatternSource → <codec>Encoder → <codec>Decoder → DecodedVideoFrameProbe`.
+    The pattern's extent is 320×180, an extent both codecs pad (to 320×192:
+    the 16-sample macroblock and the 64-sample CTU agree on it), so the decoded
+    probe seeing 320×180 is the conformance crop proven from Python.
+
+    Two more probes fan off the encoded link beside the decoder, which is what
+    makes one run prove both halves: what the encoder published, and that the
+    decoder carried each frame's own stamp through. The encoder asks for a
+    1-second keyframe interval — at the pattern's 30 fps that is a sync point
+    every 30 frames — so the probes' window spans a group boundary rather than
+    asserting about a single group.
+    """
+    pattern = comp_builder.add(
+        TestPatternSource, input_values={"width": 320, "height": 180}
+    )
+    encoder = comp_builder.add(
+        encoder_class,
+        input_values={
+            "fps": TEST_PATTERN_FRAMES_PER_SECOND,
+            "keyframe_interval_seconds": KEYFRAME_INTERVAL_SECONDS,
+        },
+    )
+    decoder = comp_builder.add(decoder_class)
+    encoded_frame_probe = comp_builder.add(EncodedFrameProbe)
+    encoded_frame_timestamp_probe = comp_builder.add(EncodedFrameTimestampProbe)
+    decoded_frame_probe = comp_builder.add(DecodedVideoFrameProbe)
+    comp_builder.connect(pattern.output("video"), encoder.input("video"))
+    comp_builder.connect(encoder.output("encoded_video"), decoder.input("encoded_video"))
+    comp_builder.connect(
+        encoder.output("encoded_video"),
+        encoded_frame_probe.input("encoded_video_from_upstream"),
+    )
+    comp_builder.connect(
+        encoder.output("encoded_video"),
+        encoded_frame_timestamp_probe.input("encoded_video_from_upstream"),
+    )
+    comp_builder.connect(
+        decoder.output("video"), decoded_frame_probe.input("video_from_upstream")
+    )
+
+
+@graph_generator
+def an_h264_round_trip_with_probes(comp_builder: CompBuilder) -> None:
+    _add_a_codec_round_trip_with_probes(comp_builder, H264Encoder, H264Decoder)
+
+
+@graph_generator
+def an_h265_round_trip_with_probes(comp_builder: CompBuilder) -> None:
+    _add_a_codec_round_trip_with_probes(comp_builder, H265Encoder, H265Decoder)

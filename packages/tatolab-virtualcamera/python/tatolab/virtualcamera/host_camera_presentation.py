@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from tatolab.stream import GpuSurfaceHandle, RuntimeContextLimitedAccess, Texture
+from tatolab.sdk import GpuSurfaceHandle, RuntimeContextLimitedAccess, Texture
 
 from ._native import HostCameraBackend
 from .v4l2_color_fields import yuyv_picture_color_of

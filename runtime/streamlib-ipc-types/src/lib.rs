@@ -32,8 +32,8 @@ mod gpu_pool_slot_frame_descriptor_body;
 mod helper_process_loss_count_board;
 mod payload_descriptor_bodies;
 mod port_key;
+mod project_clock_board;
 mod reserved_slot_reader;
-mod stream_clock_board;
 pub use bags_a_gap_in_the_numbering_says_were_lost::BagsAGapInTheNumberingSaysWereLost;
 pub use bundle_frame_payload::{
     BUNDLE_FRAME_BODY_USED_BYTES, BUNDLE_FRAME_ROW_BYTES, BUNDLE_FRAME_ROW_DESCRIPTOR_BODY_OFFSET,
@@ -121,14 +121,14 @@ pub use payload_descriptor_bodies::{
     array_frame_cpu_data_offsets, array_frame_payload_of_cpu_attributes,
 };
 pub use port_key::{MAX_PORT_KEY_SIZE, PortKey, PortKeyError};
+pub use project_clock_board::{
+    PROJECT_CLOCK_BOARD_MODE_REAL, PROJECT_CLOCK_BOARD_MODE_SCALED,
+    PROJECT_CLOCK_BOARD_MODE_STEPPED, ProjectClockBoardEntry, ProjectClockBoardKey,
+};
 pub use reserved_slot_reader::{
     LossTallyOfAReservedSlotReader, MessageReadFromAReservedSlot, OUTPUT_PORT_VIEWER_RING_DEPTH,
     OutputPortViewerReader, OutputPortViewerSubscribeRefusal, OutputPortViewerWake,
     SAMPLES_ONE_VIEWER_READ_TAKES_AT_MOST,
-};
-pub use stream_clock_board::{
-    STREAM_CLOCK_BOARD_MODE_REAL, STREAM_CLOCK_BOARD_MODE_SCALED, STREAM_CLOCK_BOARD_MODE_STEPPED,
-    StreamClockBoardEntry, StreamClockBoardKey,
 };
 pub use streamlib_runtime_client_contract::local_api_wire_contract::OutputPortViewerReads;
 

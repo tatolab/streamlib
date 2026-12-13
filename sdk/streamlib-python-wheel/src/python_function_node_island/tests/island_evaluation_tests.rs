@@ -30,7 +30,7 @@ unsafe extern "C" fn refuse_after_writing_state(
 }
 
 fn an_island_of_add_one_then_scale(
-    stream_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
+    project_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
 ) -> FunctionNodeIslandEvaluatedInThisHelper {
     FunctionNodeIslandEvaluatedInThisHelper::of_the_function_nodes_the_bootstrap_compiled(
         vec![
@@ -56,7 +56,7 @@ fn an_island_of_add_one_then_scale(
             ),
         ],
         (1, 0),
-        stream_clock_now_ns,
+        project_clock_now_ns,
         None,
         HowAFunctionNodeIslandCarriesValuesBeyondNumbers::none(),
         raises_noted_in_a_record_of_its_own(),
@@ -66,9 +66,9 @@ fn an_island_of_add_one_then_scale(
 
 #[test]
 fn each_node_reads_the_one_before_it_and_its_pin_and_config() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
-    stream_time_ns.store(1_000_000_000, Ordering::SeqCst);
-    let island = an_island_of_add_one_then_scale(stream_clock_now_ns);
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
+    project_time_ns.store(1_000_000_000, Ordering::SeqCst);
+    let island = an_island_of_add_one_then_scale(project_clock_now_ns);
     let output = island.evaluate_the_island_output_for_this_read().unwrap();
     assert_eq!(
         output.value,
@@ -79,8 +79,8 @@ fn each_node_reads_the_one_before_it_and_its_pin_and_config() {
 
 #[test]
 fn an_input_past_a_nodes_own_sets_the_config_value_it_names_at_each_evaluation() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
-    stream_time_ns.store(0, Ordering::SeqCst);
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
+    project_time_ns.store(0, Ordering::SeqCst);
     let island =
         FunctionNodeIslandEvaluatedInThisHelper::of_the_function_nodes_the_bootstrap_compiled(
             vec![
@@ -109,7 +109,7 @@ fn an_input_past_a_nodes_own_sets_the_config_value_it_names_at_each_evaluation()
                 ),
             ],
             (1, 0),
-            stream_clock_now_ns,
+            project_clock_now_ns,
             None,
             HowAFunctionNodeIslandCarriesValuesBeyondNumbers::none(),
             raises_noted_in_a_record_of_its_own(),
@@ -143,7 +143,7 @@ fn a_config_value_an_input_sets_that_the_node_does_not_take_is_refused_naming_it
                 vec![1],
             )],
             (0, 0),
-            a_stream_clock_the_test_sets().1,
+            a_project_clock_the_test_sets().1,
             None,
             HowAFunctionNodeIslandCarriesValuesBeyondNumbers::none(),
             raises_noted_in_a_record_of_its_own(),
@@ -157,10 +157,10 @@ fn a_config_value_an_input_sets_that_the_node_does_not_take_is_refused_naming_it
 }
 
 #[test]
-fn an_island_is_evaluated_once_per_stream_time() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
-    stream_time_ns.store(5, Ordering::SeqCst);
-    let island = an_island_of_add_one_then_scale(stream_clock_now_ns);
+fn an_island_is_evaluated_once_per_project_time() {
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
+    project_time_ns.store(5, Ordering::SeqCst);
+    let island = an_island_of_add_one_then_scale(project_clock_now_ns);
     island.evaluate_the_island_output_for_this_read().unwrap();
     island.evaluate_the_island_output_for_this_read().unwrap();
     let calls_at_one_time = island
@@ -170,7 +170,7 @@ fn an_island_is_evaluated_once_per_stream_time() {
         .how_it_is_called
         .state_values()[0];
     assert_eq!(calls_at_one_time, 1.0);
-    stream_time_ns.store(6, Ordering::SeqCst);
+    project_time_ns.store(6, Ordering::SeqCst);
     island.evaluate_the_island_output_for_this_read().unwrap();
     assert_eq!(
         island
@@ -198,7 +198,7 @@ fn a_refused_evaluation_hands_out_nothing_keeps_its_state_and_is_noted_as_the_no
                 vec![],
             )],
             (0, 0),
-            a_stream_clock_the_test_sets().1,
+            a_project_clock_the_test_sets().1,
             None,
             HowAFunctionNodeIslandCarriesValuesBeyondNumbers::none(),
             raises_noted_in_a_record_of_its_own(),
@@ -258,7 +258,7 @@ fn a_node_reading_one_not_evaluated_before_it_is_refused() {
                 vec![],
             )],
             (0, 0),
-            a_stream_clock_the_test_sets().1,
+            a_project_clock_the_test_sets().1,
             None,
             HowAFunctionNodeIslandCarriesValuesBeyondNumbers::none(),
             raises_noted_in_a_record_of_its_own(),
@@ -304,7 +304,7 @@ fn run_as_python_counting_its_calls() -> Py<PyAny> {
 
 fn an_island_of_add_one_then_a_node_run_as_python(
     island_output: (usize, usize),
-    stream_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
+    project_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
 ) -> FunctionNodeIslandEvaluatedInThisHelper {
     FunctionNodeIslandEvaluatedInThisHelper::of_the_function_nodes_the_bootstrap_compiled(
         vec![
@@ -330,7 +330,7 @@ fn an_island_of_add_one_then_a_node_run_as_python(
             ),
         ],
         island_output,
-        stream_clock_now_ns,
+        project_clock_now_ns,
         None,
         HowAFunctionNodeIslandCarriesValuesBeyondNumbers::none(),
         raises_noted_in_a_record_of_its_own(),
@@ -340,9 +340,9 @@ fn an_island_of_add_one_then_a_node_run_as_python(
 
 #[test]
 fn a_node_run_as_python_reads_a_compiled_nodes_output_and_gives_a_records_message() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
-    stream_time_ns.store(7, Ordering::SeqCst);
-    let island = an_island_of_add_one_then_a_node_run_as_python((1, 0), stream_clock_now_ns);
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
+    project_time_ns.store(7, Ordering::SeqCst);
+    let island = an_island_of_add_one_then_a_node_run_as_python((1, 0), project_clock_now_ns);
     assert_eq!(
         island.the_first_function_node_it_runs_as_python(),
         Some("tally")
@@ -365,9 +365,9 @@ fn a_node_run_as_python_reads_a_compiled_nodes_output_and_gives_a_records_messag
 
 #[test]
 fn a_number_a_node_run_as_python_gives_is_a_control_value() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
-    let island = an_island_of_add_one_then_a_node_run_as_python((1, 1), stream_clock_now_ns);
-    stream_time_ns.store(1, Ordering::SeqCst);
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
+    let island = an_island_of_add_one_then_a_node_run_as_python((1, 1), project_clock_now_ns);
+    project_time_ns.store(1, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()
@@ -389,7 +389,7 @@ fn a_number_a_node_run_as_python_gives_is_a_control_value() {
 
 #[test]
 fn an_island_of_compiled_nodes_runs_no_node_as_python() {
-    let island = an_island_of_add_one_then_scale(a_stream_clock_the_test_sets().1);
+    let island = an_island_of_add_one_then_scale(a_project_clock_the_test_sets().1);
     assert_eq!(island.the_first_function_node_it_runs_as_python(), None);
 }
 
@@ -408,7 +408,7 @@ fn a_node_run_as_python_that_raises_hands_out_nothing_and_is_noted_with_what_it_
                 vec![],
             )],
             (0, 1),
-            a_stream_clock_the_test_sets().1,
+            a_project_clock_the_test_sets().1,
             None,
             HowAFunctionNodeIslandCarriesValuesBeyondNumbers::none(),
             raises_noted_in_a_record_of_its_own(),
@@ -455,7 +455,7 @@ fn run_as_python_raising_on_its_first_call() -> Py<PyAny> {
 
 #[test]
 fn a_raise_is_noted_until_the_node_runs_cleanly_and_the_island_answers_again() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
     let island =
         FunctionNodeIslandEvaluatedInThisHelper::of_the_function_nodes_the_bootstrap_compiled(
             vec![(
@@ -469,13 +469,13 @@ fn a_raise_is_noted_until_the_node_runs_cleanly_and_the_island_answers_again() {
                 vec![],
             )],
             (0, 0),
-            stream_clock_now_ns,
+            project_clock_now_ns,
             None,
             HowAFunctionNodeIslandCarriesValuesBeyondNumbers::none(),
             raises_noted_in_a_record_of_its_own(),
         )
         .unwrap();
-    stream_time_ns.store(1, Ordering::SeqCst);
+    project_time_ns.store(1, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()
@@ -489,7 +489,7 @@ fn a_raise_is_noted_until_the_node_runs_cleanly_and_the_island_answers_again() {
         "{:?}",
         the_raises_noted_by(&island)
     );
-    stream_time_ns.store(2, Ordering::SeqCst);
+    project_time_ns.store(2, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()
@@ -527,7 +527,7 @@ fn a_compiled_node_handed_a_dict_hands_out_nothing_and_is_noted_with_why() {
                 ),
             ],
             (1, 0),
-            a_stream_clock_the_test_sets().1,
+            a_project_clock_the_test_sets().1,
             None,
             HowAFunctionNodeIslandCarriesValuesBeyondNumbers::none(),
             raises_noted_in_a_record_of_its_own(),

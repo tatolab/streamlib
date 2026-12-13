@@ -116,7 +116,7 @@ pub(crate) mod a_shader_node_in_this_process {
         PortDescriptor,
     };
     use crate::core::error::Error;
-    use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeSpec, NodeTypesOneStreamResolves};
+    use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeSpec, NodeTypesOneProjectResolves};
 
     const TINT: &str = "test_shaders:tint";
 
@@ -171,9 +171,9 @@ pub(crate) mod a_shader_node_in_this_process {
     /// evaluator is built in this process as a running shader's is.
     pub(crate) fn a_shader_node_fused_into_the_island_another_hosts_and_evaluates()
     -> (RwLock<Graph>, NodeRunId, NodeRunId) {
-        let node_types = NodeTypesOneStreamResolves::new();
+        let node_types = NodeTypesOneProjectResolves::new();
         node_types
-            .register_a_type_described_in_this_streams_node_interpreter(
+            .register_a_type_described_in_this_projects_node_interpreter(
                 the_tint_shader_node_type(),
                 HowANodeOfADescribedTypeRuns::OnTheNativeShaderEvaluatorOfItsIsland {
                     shader_node_program: the_tint_program(),

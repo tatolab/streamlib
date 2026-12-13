@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Graph edits held for one commit: the edits of one writer on one stream — a transaction's
+//! Graph edits held for one commit: the edits of one writer on one project — a transaction's
 //! batch, an added node with its links, a reconcile, a load — logged into the compiler's
 //! transaction while it is held, judged by the graph they leave, compiled in one commit, and
 //! announced once they stand; or taken back whole.
@@ -11,27 +11,27 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::Mutex;
-use streamlib_project_repository::{StreamDocumentsAnEditStaged, StreamGraphOperation};
+use streamlib_project_repository::{CompDocumentsAnEditStaged, CompGraphOperation};
 
 use tokio::sync::OwnedMutexGuard;
 
-use super::{BoxFuture, LiveGraphChangeOnOneStream, commit_the_graph_edits_held_for_one_commit};
+use super::{BoxFuture, LiveGraphChangeOnOneComp, commit_the_graph_edits_held_for_one_commit};
 use crate::core::compiler::WhatTheHeldCommitFound;
 use crate::core::graph::graph_snapshot::GraphOnlyNodesAsDrawn;
 use crate::core::graph::{LinkUniqueId, NodeRunId};
 use crate::core::pubsub::RuntimeEvent;
-use crate::core::runtime::LoadedStreamInThisRuntime;
+use crate::core::runtime::LoadedProjectInThisRuntime;
 use crate::core::runtime::operations::{
     GraphEditBatch, GraphEditBatchRefused, HowFarARefusedBatchWasTakenBack,
 };
 use crate::core::{Error, Result};
 
-/// How long a lifecycle change waiting for the stream's one writer waits between looks at it,
-/// and at the stream's shutdown escalation.
+/// How long a lifecycle change waiting for the project's one writer waits between looks at it,
+/// and at the project's shutdown escalation.
 const WAIT_BETWEEN_LOOKS_AT_THE_ONE_WRITER: std::time::Duration =
     std::time::Duration::from_millis(5);
 
-/// A change of a stream's lifecycle that waits for the batch of graph edits open on it.
+/// A change of a comp's lifecycle that waits for the batch of graph edits open on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::core::runtime) enum ALifecycleChange {
     Start,
@@ -61,7 +61,7 @@ fn announces_a_connect(event: &RuntimeEvent) -> bool {
 }
 
 /// What graph edits held for one commit keep until they close: each event they would have
-/// announced, beside the link it announces, the stream as drawn before them, the names the
+/// announced, beside the link it announces, the project as drawn before them, the names the
 /// graph-only nodes held then, and the name each node they renamed held before.
 pub(in crate::core::runtime) struct GraphEditsHeldForOneCommit {
     events_held: Mutex<Vec<(Option<LinkUniqueId>, RuntimeEvent)>>,
@@ -104,19 +104,19 @@ impl GraphEditsHeldForOneCommit {
     }
 }
 
-impl LoadedStreamInThisRuntime {
-    /// Announce this stream's graph changed, or hold that with the graph edits the running
+impl LoadedProjectInThisRuntime {
+    /// Announce this comp's graph changed, or hold that with the graph edits the running
     /// task holds for one commit, which announce it once as they close.
     pub(in crate::core::runtime) fn announce_the_graph_changed(&self) {
         match GraphEditsHeldForOneCommit::the_ones_this_task_holds() {
             Some(held) => held.hold_the_event(None, RuntimeEvent::GraphDidChange),
-            None => self.publish_on_this_streams_topic(RuntimeEvent::GraphDidChange),
+            None => self.publish_on_this_projects_topic(RuntimeEvent::GraphDidChange),
         }
     }
 
     /// Run `edit` as graph edits held for one commit, so the order its edits are made in never
     /// matters: joined to those the task already holds, or else, once no other writer's are
-    /// open on this stream, held, closed when `edit` stands and taken back when it is refused.
+    /// open on this project, held, closed when `edit` stands and taken back when it is refused.
     pub(in crate::core::runtime) async fn in_one_commit<T>(
         &self,
         edit: impl Future<Output = Result<T>>,
@@ -156,7 +156,7 @@ impl LoadedStreamInThisRuntime {
         )
     }
 
-    /// Hold this stream's compiler transaction, so the edits logged from now are compiled in
+    /// Hold this project's compiler transaction, so the edits logged from now are compiled in
     /// one commit, and answer what the edits keep until they close.
     fn hold_the_graph_edits_for_one_commit(&self) -> Arc<GraphEditsHeldForOneCommit> {
         self.compiler.hold_the_transaction_for_one_commit();
@@ -171,11 +171,11 @@ impl LoadedStreamInThisRuntime {
         })
     }
 
-    /// Run `edit`, handed this stream's graph change, as graph edits held for one commit from
+    /// Run `edit`, handed this comp's graph change, as graph edits held for one commit from
     /// synchronous code, as `in_one_commit` runs an edit from asynchronous code.
     pub(in crate::core::runtime) fn in_one_commit_from_synchronous_code<T, Edit>(
         &self,
-        edit: impl FnOnce(LiveGraphChangeOnOneStream) -> Edit + Send + 'static,
+        edit: impl FnOnce(LiveGraphChangeOnOneComp) -> Edit + Send + 'static,
     ) -> Result<T>
     where
         T: Send + 'static,
@@ -184,17 +184,17 @@ impl LoadedStreamInThisRuntime {
         if let Some(held) = GraphEditsHeldForOneCommit::the_ones_this_task_holds() {
             return self.block_on_holding(&held, edit(self.live_graph_change()));
         }
-        let stream = self.this_stream_held_for_a_task()?;
+        let project = self.this_project_held_for_a_task()?;
         self.block_on_the_engines_tokio_runtime(async move {
-            stream
-                .in_one_commit(async { edit(stream.live_graph_change()).await })
+            project
+                .in_one_commit(async { edit(project.live_graph_change()).await })
                 .await
         })
     }
 
     /// Run `edit` on this thread as graph edits held for one commit, held, closed when `edit`
     /// stands and taken back when it is refused, with no other writer to wait for: the caller
-    /// holds the stream's one writer, or no other writer reaches the stream yet.
+    /// holds the project's one writer, or no other writer reaches the project yet.
     pub(in crate::core::runtime) fn in_one_commit_on_this_thread<T>(
         &self,
         edit: impl FnOnce() -> Result<T>,
@@ -266,7 +266,7 @@ impl LoadedStreamInThisRuntime {
                 }
             }
         };
-        // A stop that took the edits back as the stream's shutdown was forced, between the
+        // A stop that took the edits back as the project's shutdown was forced, between the
         // look at the hold above and the commit, leaves nothing made to answer for.
         if found == WhatTheHeldCommitFound::TheHoldTakenBack {
             return Err(self.the_refusal_of_edits_a_forced_stop_took_back(held));
@@ -280,12 +280,12 @@ impl LoadedStreamInThisRuntime {
         &self,
         held: &Arc<GraphEditsHeldForOneCommit>,
     ) -> std::result::Result<(), GraphEditBatchRefused> {
-        let stream = self
-            .this_stream_held_for_a_task()
+        let project = self
+            .this_project_held_for_a_task()
             .map_err(|refusal| self.take_back_whole(held, refusal))?;
         let held_by_the_close = Arc::clone(held);
         self.block_on_the_engines_tokio_runtime(async move {
-            Ok(stream
+            Ok(project
                 .close_the_graph_edits_held_for_one_commit(&held_by_the_close)
                 .await)
         })
@@ -305,8 +305,8 @@ impl LoadedStreamInThisRuntime {
         }
     }
 
-    /// The refusal of closing `held`, whose edits a stop of this stream took back as its
-    /// shutdown was forced: its events are dropped, and the stopped stream is left as it is.
+    /// The refusal of closing `held`, whose edits a stop of this project took back as its
+    /// shutdown was forced: its events are dropped, and the stopped project is left as it is.
     fn the_refusal_of_edits_a_forced_stop_took_back(
         &self,
         held: &GraphEditsHeldForOneCommit,
@@ -314,9 +314,9 @@ impl LoadedStreamInThisRuntime {
         held.events_held.lock().clear();
         GraphEditBatchRefused {
             refusal: Error::Runtime(format!(
-                "the stream `{}` stopped while these graph edits were open, as its shutdown was \
+                "the project `{}` stopped while these graph edits were open, as its shutdown was \
                  forced, and took them back: none of them was made",
-                self.stream_id()
+                self.project_id()
             )),
             taken_back: HowFarARefusedBatchWasTakenBack::Whole,
         }
@@ -346,11 +346,11 @@ impl LoadedStreamInThisRuntime {
                 Some(link_id) => !links_connected_within.contains(link_id),
             };
             if announced {
-                self.publish_on_this_streams_topic(event);
+                self.publish_on_this_projects_topic(event);
             }
         }
         if held.the_graph_changed.load(Ordering::SeqCst) {
-            self.publish_on_this_streams_topic(RuntimeEvent::GraphDidChange);
+            self.publish_on_this_projects_topic(RuntimeEvent::GraphDidChange);
         }
     }
 
@@ -400,17 +400,17 @@ impl LoadedStreamInThisRuntime {
             };
             if announced {
                 the_graph_changed = true;
-                self.publish_on_this_streams_topic(event);
+                self.publish_on_this_projects_topic(event);
             }
         }
         if the_graph_changed {
-            self.publish_on_this_streams_topic(RuntimeEvent::GraphDidChange);
+            self.publish_on_this_projects_topic(RuntimeEvent::GraphDidChange);
         }
     }
 
     /// Take `held` back: each edit logged under the hold, as far as nothing built or wired
-    /// holds it, and the stream as drawn before it; announce none of its events. Once a stop
-    /// took the hold back as the stream's shutdown was forced, only its events are dropped.
+    /// holds it, and the project as drawn before it; announce none of its events. Once a stop
+    /// took the hold back as the project's shutdown was forced, only its events are dropped.
     fn take_back_the_graph_edits_held_for_one_commit(&self, held: &GraphEditsHeldForOneCommit) {
         if self
             .compiler
@@ -422,7 +422,7 @@ impl LoadedStreamInThisRuntime {
         }
     }
 
-    /// Put the stream as drawn back as it was before `held`, the names the graph-only nodes held
+    /// Put the comp as drawn back as it was before `held`, the names the graph-only nodes held
     /// and each node `held` renamed under the name it held before, and drop each event it kept.
     fn restore_what_was_drawn_and_drop_the_events(&self, held: &GraphEditsHeldForOneCommit) {
         *self.graph_only_nodes_as_drawn.lock() = held.drawn_before.clone();
@@ -444,7 +444,7 @@ impl LoadedStreamInThisRuntime {
         held.events_held.lock().clear();
     }
 
-    /// Hold this stream's one writer of the graph from synchronous code: at once when no
+    /// Hold this project's one writer of the graph from synchronous code: at once when no
     /// writer holds it, or else once the writer that does lets go, waited for on the engine's
     /// runtime.
     ///
@@ -460,11 +460,11 @@ impl LoadedStreamInThisRuntime {
         self.block_on_the_engines_tokio_runtime(async move { Ok(one_writer.lock_owned().await) })
     }
 
-    /// Hold this stream's one writer of the graph for `change`, so it waits for a batch of
+    /// Hold this project's one writer of the graph for `change`, so it waits for a batch of
     /// graph edits open on another thread to close or be taken back; refused on the thread
     /// that holds the batch, or inside graph edits held for one commit, which would wait for
     /// themselves. A stop notes it waits on an open graph edit, and stops waiting once the
-    /// stream's shutdown is forced: it takes the open edits back, so its teardown compiles,
+    /// project's shutdown is forced: it takes the open edits back, so its teardown compiles,
     /// and answers no writer held.
     pub(in crate::core::runtime) fn hold_the_one_writer_for_a_lifecycle_change(
         &self,
@@ -476,10 +476,10 @@ impl LoadedStreamInThisRuntime {
             || GraphEditsHeldForOneCommit::the_ones_this_task_holds().is_some()
         {
             return Err(Error::Runtime(format!(
-                "the stream `{}` was not {change}: its caller holds graph edits of it open, and \
+                "the project `{}` was not {change}: its caller holds graph edits of it open, and \
                  the change waits for them to close. To fix: close the batch of graph edits \
                  first",
-                self.stream_id()
+                self.project_id()
             )));
         }
         let one_writer = &self.one_writer_of_the_graph_at_a_time;
@@ -492,15 +492,15 @@ impl LoadedStreamInThisRuntime {
         }
         loop {
             if change == ALifecycleChange::Stop
-                && self.this_streams_shutdown_escalation().is_forced()
+                && self.this_projects_shutdown_escalation().is_forced()
             {
                 tracing::warn!(
-                    "the stream `{}` stops with a graph edit still open, taking it back: its \
+                    "the project `{}` stops with a graph edit still open, taking it back: its \
                      shutdown was forced",
-                    self.stream_id()
+                    self.project_id()
                 );
                 // So the stop's teardown compiles past the hold the open edits keep, and their
-                // later close or drop finds it gone and leaves the stopped stream as it is.
+                // later close or drop finds it gone and leaves the stopped project as it is.
                 self.compiler
                     .take_back_the_transaction_held_for_one_commit();
                 return Ok(None);
@@ -512,32 +512,32 @@ impl LoadedStreamInThisRuntime {
         }
     }
 
-    /// Open a batch of graph edits on this stream for one writer, once no other writer's are
+    /// Open a batch of graph edits on this project for one writer, once no other writer's are
     /// open on it: held for one commit until it closes, and taken back when it is dropped open.
     ///
     /// # Panics
     ///
     /// When it waits for another writer from inside an asynchronous task.
-    pub(in crate::core::runtime) fn open_a_graph_edit_batch_of_this_stream(
+    pub(in crate::core::runtime) fn open_a_graph_edit_batch_of_this_comp(
         self: Arc<Self>,
-    ) -> Result<GraphEditBatchOfALoadedStream> {
+    ) -> Result<GraphEditBatchOfALoadedComp> {
         let this_thread_holds_a_batch =
             *self.thread_holding_a_graph_edit_batch.lock() == Some(std::thread::current().id());
         if this_thread_holds_a_batch
             || GraphEditsHeldForOneCommit::the_ones_this_task_holds().is_some()
         {
             return Err(Error::Runtime(format!(
-                "no batch of graph edits was opened on the stream `{}`: its caller holds graph \
+                "no batch of graph edits was opened on the project `{}`: its caller holds graph \
                  edits of it open, and a second batch waits for them to close. To fix: close \
                  the batch of graph edits first",
-                self.stream_id()
+                self.project_id()
             )));
         }
         let no_other_writer = self.hold_the_one_writer_from_synchronous_code()?;
         *self.thread_holding_a_graph_edit_batch.lock() = Some(std::thread::current().id());
         let held = self.hold_the_graph_edits_for_one_commit();
-        Ok(GraphEditBatchOfALoadedStream {
-            stream: self,
+        Ok(GraphEditBatchOfALoadedComp {
+            project: self,
             held,
             _no_other_writer: no_other_writer,
             open: true,
@@ -545,66 +545,66 @@ impl LoadedStreamInThisRuntime {
     }
 }
 
-/// One writer's batch of graph edits on one loaded stream, holding the stream's other writers
+/// One writer's batch of graph edits on one loaded project, holding the project's other writers
 /// off until it closes or is dropped.
 #[must_use = "a batch of graph edits is closed, or taken back when it is dropped"]
-pub(crate) struct GraphEditBatchOfALoadedStream {
-    stream: Arc<LoadedStreamInThisRuntime>,
+pub(crate) struct GraphEditBatchOfALoadedComp {
+    project: Arc<LoadedProjectInThisRuntime>,
     held: Arc<GraphEditsHeldForOneCommit>,
     _no_other_writer: OwnedMutexGuard<()>,
     open: bool,
 }
 
-impl GraphEditBatch for GraphEditBatchOfALoadedStream {
-    fn apply_a_stream_graph_operation_live(
+impl GraphEditBatch for GraphEditBatchOfALoadedComp {
+    fn apply_a_comp_graph_operation_live(
         &self,
-        graph_operation: StreamGraphOperation,
-    ) -> BoxFuture<'_, Result<StreamGraphOperation>> {
+        graph_operation: CompGraphOperation,
+    ) -> BoxFuture<'_, Result<CompGraphOperation>> {
         self.within_the_batch(
-            self.stream
-                .apply_a_stream_graph_operation_to_the_live_graph(graph_operation),
+            self.project
+                .apply_a_comp_graph_operation_to_the_live_graph(graph_operation),
         )
     }
 
-    fn reconcile_the_live_graph_to_the_streams_an_edit_staged<'batch>(
+    fn reconcile_the_live_graph_to_the_comps_an_edit_staged<'batch>(
         &'batch self,
         graph_document: Option<serde_json::Value>,
-        stream_documents_an_edit_staged: &'batch StreamDocumentsAnEditStaged,
+        comp_documents_an_edit_staged: &'batch CompDocumentsAnEditStaged,
     ) -> BoxFuture<'batch, Result<()>> {
         self.within_the_batch(
-            self.stream
-                .reconcile_the_live_graph_to_the_streams_an_edit_staged(
+            self.project
+                .reconcile_the_live_graph_to_the_comps_an_edit_staged(
                     graph_document,
-                    stream_documents_an_edit_staged,
+                    comp_documents_an_edit_staged,
                 ),
         )
     }
 
     fn close(mut self: Box<Self>) -> std::result::Result<(), GraphEditBatchRefused> {
         self.open = false;
-        self.stream
+        self.project
             .close_the_graph_edits_held_for_one_commit_from_synchronous_code(&self.held)
     }
 }
 
-impl GraphEditBatchOfALoadedStream {
-    /// Run `edit` as one of this batch's graph edits, in this stream's log route; refused when a
+impl GraphEditBatchOfALoadedComp {
+    /// Run `edit` as one of this batch's graph edits, in this comp's log route; refused when a
     /// forced stop took the batch's edits back.
     fn within_the_batch<'batch, Answer: 'batch>(
         &'batch self,
         edit: impl std::future::Future<Output = Result<Answer>> + Send + 'batch,
     ) -> BoxFuture<'batch, Result<Answer>> {
         let edit = THE_GRAPH_EDITS_THIS_TASK_HOLDS.scope(Arc::clone(&self.held), edit);
-        self.stream.in_this_streams_log_route(async move {
+        self.project.in_this_projects_log_route(async move {
             // Looked at as the edit runs, not as it is asked for: a stop that took the edits
             // back meanwhile leaves none to join.
             if !self
-                .stream
+                .project
                 .compiler
                 .the_transaction_is_held_for_one_commit()
             {
                 return Err(self
-                    .stream
+                    .project
                     .the_refusal_of_edits_a_forced_stop_took_back(&self.held)
                     .refusal);
             }
@@ -613,11 +613,11 @@ impl GraphEditBatchOfALoadedStream {
     }
 }
 
-impl Drop for GraphEditBatchOfALoadedStream {
+impl Drop for GraphEditBatchOfALoadedComp {
     fn drop(&mut self) {
-        *self.stream.thread_holding_a_graph_edit_batch.lock() = None;
+        *self.project.thread_holding_a_graph_edit_batch.lock() = None;
         if self.open {
-            self.stream
+            self.project
                 .take_back_the_graph_edits_held_for_one_commit(&self.held);
         }
     }

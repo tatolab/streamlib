@@ -374,7 +374,7 @@ fn reap_the_child_once_it_exits(
 
 /// Forward each line the child writes into this process's log: its warnings
 /// and errors at their own level, the rest at debug.
-fn forward_the_childs_log_lines(child_name_for_the_log: &str, stream: impl Read + Send + 'static) {
+fn forward_the_childs_log_lines(child_name_for_the_log: &str, project: impl Read + Send + 'static) {
     let forwarded_child_name = child_name_for_the_log.to_string();
     let forwarded = std::thread::Builder::new()
         .name(format!(
@@ -385,7 +385,7 @@ fn forward_the_childs_log_lines(child_name_for_the_log: &str, stream: impl Read 
                 .collect::<String>()
         ))
         .spawn(move || {
-            let mut child_output = BufReader::new(stream);
+            let mut child_output = BufReader::new(project);
             let mut line_bytes = Vec::new();
             while let Ok(true) = read_one_line_keeping_at_most(
                 &mut child_output,

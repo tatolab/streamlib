@@ -13,7 +13,7 @@ Please include the following header in every new Rust and Python file outside `v
 StreamLib is a GPL-3.0-licensed real-time streaming processing runtime like Nvidia holoscan.It is built like a game engine:
 ONE core system per concern — extend the existing system, never build a parallel one. Search first.
 
-A node is one unit in a stream's graph.
+A node is one unit in a comp's graph.
 
 Write American English everywhere, names and the wire included: `color`, not the British spelling.
 `cargo xtask check-american-spelling` fails CI on a British spelling; a name someone else owns

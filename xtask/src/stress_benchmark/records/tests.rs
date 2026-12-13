@@ -33,7 +33,7 @@ fn a_node_s_first_frame_has_no_period_and_other_records_are_not_frames() {
     let record = FrameRecord::from_log_line(first).unwrap().unwrap();
     assert_eq!(record.frame_period_ms, None);
     assert_eq!(record.submission_split, SubmissionSplit::default());
-    let other = r#"{"host_ts":1,"message":"a stream started","attrs":{}}"#;
+    let other = r#"{"host_ts":1,"message":"a project started","attrs":{}}"#;
     assert_eq!(FrameRecord::from_log_line(other).unwrap(), None);
 }
 

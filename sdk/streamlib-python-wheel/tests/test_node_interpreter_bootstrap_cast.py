@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The node interpreter bootstrap's `--cast-a-saved-value`, run by path the way the engine
-runs it: a function node conversion's body run once out of stream on a saved value."""
+runs it: a function node conversion's body run once out of project on a saved value."""
 
 from __future__ import annotations
 
@@ -52,9 +52,9 @@ def a_request_file(directory: Path, input_port: str, saved_value: Any) -> str:
     return str(request_file)
 
 
-def test_the_samples_own_conversion_casts_a_saved_value_out_of_stream(tmp_path: Path):
+def test_the_samples_own_conversion_casts_a_saved_value_out_of_project(tmp_path: Path):
     """The `every-pin-kind` sample's `LevelAsPercent` casts a saved 0.1 into the String `10%`,
-    its body run once with no stream started.
+    its body run once with no project started.
 
     Mental-revert: answering the saved value as it is prints `0.1`, which no String takes.
     """
@@ -93,7 +93,7 @@ def test_a_body_giving_a_number_no_saved_value_holds_is_a_refused_value(tmp_path
     Mental-revert: writing NaN into the document fails after the cast, and the engine reads
     the missing document as a body that did not run."""
     (tmp_path / "levels.py").write_text(
-        "from tatolab.stream import node\n\n\n"
+        "from tatolab.sdk import node\n\n\n"
         "@node.meta(conversion=True)\n"
         "@node\n"
         "def TextAsALevel(text: str = '') -> float:\n"
@@ -120,7 +120,7 @@ def test_a_saved_value_too_long_for_one_argument_reaches_the_body_whole(tmp_path
     Mental-revert: reading the request from the argument itself reads a path, not JSON, and
     the cast prints no document."""
     (tmp_path / "lengths.py").write_text(
-        "from tatolab.stream import node\n\n\n"
+        "from tatolab.sdk import node\n\n\n"
         "@node.meta(conversion=True)\n"
         "@node\n"
         "def TextAsItsLength(text: str = '') -> int:\n"

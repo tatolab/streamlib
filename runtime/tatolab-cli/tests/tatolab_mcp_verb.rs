@@ -13,7 +13,7 @@ use common::tatolab_binary_run::{
 };
 
 #[test]
-fn the_mcp_help_names_the_launch_line_and_that_a_stream_outlives_the_connection() {
+fn the_mcp_help_names_the_launch_line_and_that_a_project_outlives_the_connection() {
     let mcp_help = run_tatolab_reading_no_runtime_directory(&["mcp", "--help"]);
 
     assert!(
@@ -138,7 +138,7 @@ mod against_an_isolated_machine {
     }
 
     #[test]
-    fn the_verb_opens_the_stream_with_one_upgrade_and_copies_both_ways_untouched() {
+    fn the_verb_opens_the_project_with_one_upgrade_and_copies_both_ways_untouched() {
         // Neither side is valid MCP: the verb must not read what it carries.
         let mcp_host_bytes = b"{\"not\": \"inspected\", \"bytes\": \"\\u00e9\"}\n";
         let runtime_bytes_once_upgraded = b"\x00\xffnot even json\n";
@@ -258,7 +258,7 @@ mod against_an_isolated_machine {
         );
         assert_eq!(
             piped.stdout, answer_owed_once_stdin_ended,
-            "the stream was half-closed, so the runtime answered what it owed"
+            "the project was half-closed, so the runtime answered what it owed"
         );
     }
 

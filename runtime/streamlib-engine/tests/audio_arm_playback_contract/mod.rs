@@ -32,7 +32,7 @@ const PERIODS_TO_OBSERVE: usize = 8;
 const PLAYBACK_DEADLINE: Duration = Duration::from_secs(10);
 
 /// Long enough that a hand-off which is still being called would have been.
-const HOW_LONG_A_STOPPED_STREAM_IS_WATCHED: Duration = Duration::from_millis(250);
+const HOW_LONG_A_STOPPED_PROJECT_IS_WATCHED: Duration = Duration::from_millis(250);
 
 /// The seam requires a pacing clock; an arm whose device provides the cadence
 /// ignores it, which is the point — a device-paced graph never starts the timer.
@@ -123,7 +123,7 @@ fn byte_count_of(stream_format: AudioStreamFormat, sample_count: u32) -> usize {
 ///
 /// The restart is also where a stream that left its device running would
 /// surface — `snd_pcm_prepare` against a running PCM is `EBUSY`.
-pub(crate) fn assert_a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off(
+pub(crate) fn assert_a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off(
     backend: &dyn AudioDeviceBackend,
     device_id: Option<String>,
 ) {
@@ -152,7 +152,7 @@ pub(crate) fn assert_a_stopped_stream_asks_nothing_and_a_restart_replaces_the_ha
 
     playback_stream.stop_requesting().expect("stop");
     let asked_by_the_stop = first_request_count.load(Ordering::Acquire);
-    std::thread::sleep(HOW_LONG_A_STOPPED_STREAM_IS_WATCHED);
+    std::thread::sleep(HOW_LONG_A_STOPPED_PROJECT_IS_WATCHED);
     assert_eq!(
         first_request_count.load(Ordering::Acquire),
         asked_by_the_stop,
@@ -174,7 +174,7 @@ pub(crate) fn assert_a_stopped_stream_asks_nothing_and_a_restart_replaces_the_ha
         .expect("the replacing hand-off is asked for samples");
 
     let asked_by_the_restart = first_request_count.load(Ordering::Acquire);
-    std::thread::sleep(HOW_LONG_A_STOPPED_STREAM_IS_WATCHED);
+    std::thread::sleep(HOW_LONG_A_STOPPED_PROJECT_IS_WATCHED);
     assert_eq!(
         first_request_count.load(Ordering::Acquire),
         asked_by_the_restart,

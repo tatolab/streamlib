@@ -2,7 +2,7 @@ name: Examples on the GPU rig
 
 # Every shipped example, played on the owner's Linux GPU rig the way a person meets it: created
 # from its sample, played, watched through each view node the way Tato Studio's Preview watches
-# it, and stopped (tests/stream-on-runtime/test_every_shipped_example_plays.py). The rig has
+# it, and stopped (tests/project-on-runtime/test_every_shipped_example_plays.py). The rig has
 # what a hosted runner lacks: a real GPU, a camera and an audio device, so the examples needing
 # them play here too.
 #
@@ -19,7 +19,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# The rig runs one stream suite at a time; a newer push to a pull request replaces its run.
+# The rig runs one comp suite at a time; a newer push to a pull request replaces its run.
 concurrency:
   group: examples-on-the-gpu-rig-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -80,7 +80,7 @@ jobs:
           [ -f "$cef_directory/archive.json" ] || python3 -I scripts/fetch_cef_binary_distribution.py "$cef_directory" 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
           echo "CEF_PATH=$cef_directory" >> "$GITHUB_ENV"
 
-      # With the machine directories under a test root, which the stream suite requires.
+      # With the machine directories under a test root, which the project suite requires.
       - name: Build the runtime unit
         run: cargo xtask build-runtime --machine-directories-under-a-test-root 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
@@ -122,22 +122,22 @@ jobs:
           target/nextest/ci-the-validation-layer-reports-an-error/junit.xml
           2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
-      # The runtime syncs each sample's venv, which requires this checkout's `tatolab-stream`.
-      - name: Build this checkout's tatolab-stream
+      # The runtime syncs each sample's venv, which requires this checkout's `tatolab-sdk`.
+      - name: Build this checkout's tatolab-sdk
         run: |
-          rm -rf "$RUNNER_TEMP/tatolab-stream-dist"
-          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" sdk/tatolab-stream 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+          rm -rf "$RUNNER_TEMP/tatolab-sdk-dist"
+          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-sdk-dist" sdk/tatolab-sdk 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       - name: The suite's venv, from its lockfile
-        working-directory: tests/stream-on-runtime
+        working-directory: tests/project-on-runtime
         run: uv sync --frozen 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       # The frame-ordering test end to end, each reader in a process of its own, with the runtime
       # under synchronization validation; a validation error ends the runtime, so the test fails.
       - name: Every reader sees each picture fully drawn, under synchronization validation
-        working-directory: tests/stream-on-runtime
+        working-directory: tests/project-on-runtime
         env:
-          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
+          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
           STREAMLIB_VULKAN_SYNC_VALIDATION: "1"
           STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR: "1"
         run: >-
@@ -149,9 +149,9 @@ jobs:
       # The runner is a service, so it is handed the owner's desktop session: PipeWire for the
       # audio examples and the display for the examples that open a window.
       - name: Every shipped example plays, shows in each view and stops
-        working-directory: tests/stream-on-runtime
+        working-directory: tests/project-on-runtime
         env:
-          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
+          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
           # The WebRTC example's endpoint, a credential; unset, that example is skipped naming it.
           STREAMLIB_WHIP_URL: ${{ secrets.STREAMLIB_WHIP_URL }}
           STREAMLIB_WHIP_BEARER_TOKEN: ${{ secrets.STREAMLIB_WHIP_BEARER_TOKEN }}

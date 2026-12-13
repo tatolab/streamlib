@@ -154,7 +154,7 @@ fn one_1024_sample_quantum_against_a_512_512_contract_yields_exactly_two_windows
 /// nothing — designed, not a defect: an exact-size contract has no partial
 /// form to hand over.
 #[test]
-fn a_stream_that_stops_mid_window_hands_over_nothing_rather_than_a_short_block() {
+fn a_project_that_stops_mid_window_hands_over_nothing_rather_than_a_short_block() {
     let contract = contract(16_000, 1, "f32", 512, 512);
     let mut stage = stage_on(contract);
 

@@ -57,7 +57,7 @@ class ParentProcessLogSink:
             message=message,
             attrs=attrs or {},
             # Advisory only — the parent's receipt stamp is what orders the
-            # merged stream. Wall clock is what a human reads.
+            # merged project. Wall clock is what a human reads.
             source_ts=datetime.now(timezone.utc).isoformat(),
             pipeline_id=None,
             node_run_id=self._node_run_id,
@@ -115,7 +115,7 @@ class ParentProcessLogSink:
                 "attrs": attrs,
             }
             # Named only where there is one to name: the two columns an engine
-            # record fills are absent from every `tatolab.stream.log` document,
+            # record fills are absent from every `tatolab.sdk.log` document,
             # which is the document helpers have always sent.
             if target is not None:
                 record["target"] = target

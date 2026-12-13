@@ -255,16 +255,16 @@ fn the_same_bytes_change_nothing_and_a_refused_replacement_leaves_no_copy_behind
 }
 
 #[test]
-fn a_stream_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
+fn a_comp_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
     let mut project = AProjectHoldingOneClip::new();
     let take_two = project.a_file_on_this_machine("take-two.mp4", b"take two");
-    let stream = match &project
+    let comp_asset = match &project
         .repository
         .apply_asset_changes(
             &a_person(),
             None,
-            vec![ProjectAssetAction::CreateStream {
-                path: "streams/preview.graph.json".to_owned(),
+            vec![ProjectAssetAction::CreateComp {
+                path: "comps/preview.comp.json".to_owned(),
                 display_name: "Preview".to_owned(),
             }],
         )
@@ -273,16 +273,16 @@ fn a_stream_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
         .transaction
         .operations[0]
     {
-        ProjectOperation::StreamDocument(
-            streamlib_project_repository::ProjectStreamDocumentOperation::CreateStreamDocument {
-                stream,
+        ProjectOperation::CompDocument(
+            streamlib_project_repository::ProjectCompDocumentOperation::CreateCompDocument {
+                comp: comp_asset,
                 ..
             },
-        ) => *stream,
-        other => panic!("expected a created stream document, got {other:?}"),
+        ) => *comp_asset,
+        other => panic!("expected a created comp document, got {other:?}"),
     };
 
-    for (asset, refused_as) in [(stream, "stream"), (Uuid::new_v4(), "no such asset")] {
+    for (asset, refused_as) in [(comp_asset, "comp"), (Uuid::new_v4(), "no such asset")] {
         let refusal = project
             .repository
             .apply_asset_changes(
@@ -296,8 +296,8 @@ fn a_stream_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
             .map(|_| ())
             .unwrap_err();
         match (refused_as, refusal) {
-            ("stream", ProjectRepositoryRefusal::StreamAssetsAreNotReplaced(refused)) => {
-                assert_eq!(refused, stream);
+            ("comp", ProjectRepositoryRefusal::CompAssetsAreNotReplaced(refused)) => {
+                assert_eq!(refused, comp_asset);
             }
             ("no such asset", ProjectRepositoryRefusal::NoSuchAsset(refused)) => {
                 assert_eq!(refused, asset);

@@ -27,7 +27,7 @@ from typing import Any, Sequence
 
 import numpy
 
-from tatolab.stream import log
+from tatolab.sdk import log
 
 from .scene_render_frame_passes import FramePass
 from .scene_render_shadows import MOST_SHADOW_TILES

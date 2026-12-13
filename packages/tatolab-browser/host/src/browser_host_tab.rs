@@ -594,7 +594,7 @@ mod tests {
         let tab = BrowserHostTab::new(
             1,
             BrowserHostTabRequest {
-                tenant_stream_id: "stream".to_string(),
+                tenant_project_id: "stream".to_string(),
                 url: "about:blank".to_string(),
                 width: 2,
                 height: 1,
@@ -744,7 +744,7 @@ mod tests {
         let tab = BrowserHostTab::new(
             1,
             BrowserHostTabRequest {
-                tenant_stream_id: "stream".to_string(),
+                tenant_project_id: "stream".to_string(),
                 url: "about:blank".to_string(),
                 width: 2,
                 height: 1,

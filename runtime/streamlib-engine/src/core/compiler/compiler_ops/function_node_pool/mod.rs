@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The stream's function node pool: one helper per stream that evaluates each
+//! The project's function node pool: one helper per project that evaluates each
 //! island no reader can evaluate itself and publishes its output on a channel.
 //!
 //! A link from such an island into its reader is carried as two: the island
@@ -82,13 +82,13 @@ pub(crate) const FUNCTION_NODE_POOL_INTERVAL_MS: u32 = 10;
 
 const FUNCTION_NODE_POOL_SHORT_NAME: &str = "FunctionNodePool";
 
-/// The import path the stream's function node pool is registered under.
+/// The import path the project's function node pool is registered under.
 pub(crate) fn the_function_node_pool_type() -> Result<NodeClassImportPath> {
     NodeClassImportPath::new(FUNCTION_NODE_POOL_NODE_TYPE)
         .map_err(|refusal| Error::Configuration(refusal.to_string()))
 }
 
-/// Whether `node_type` is the stream's function node pool.
+/// Whether `node_type` is the project's function node pool.
 pub(crate) fn is_the_function_node_pool_type(node_type: &NodeClassImportPath) -> bool {
     node_type.as_str() == FUNCTION_NODE_POOL_NODE_TYPE
 }
@@ -136,7 +136,7 @@ pub(crate) fn the_function_node_pool_descriptor(
 
 /// Whether `link_id` carries an island into a reader that cannot evaluate it:
 /// one that runs in the app process, which runs no node code, a shader node,
-/// which the stream's shader evaluator runs with no node code, or a class
+/// which the project's shader evaluator runs with no node code, or a class
 /// driven manually, whose native half reads without the Python interpreter's
 /// lock, fed an island that runs a node as Python; or into a setting its
 /// reader reads at setup, which the engine reads in the reader's place.
@@ -150,7 +150,7 @@ pub(crate) fn needs_the_function_node_pool(graph: &Graph, link_id: &LinkUniqueId
     })
 }
 
-/// Whether a link from `source_id` into `to` carries an island the stream's function node pool
+/// Whether a link from `source_id` into `to` carries an island the project's function node pool
 /// evaluates, as [`needs_the_function_node_pool`] judges a link already made.
 pub(crate) fn the_function_node_pool_evaluates_an_island_from_into(
     graph: &Graph,
@@ -174,7 +174,7 @@ pub(crate) fn the_function_node_pool_evaluates_an_island_from_into(
     {
         return true;
     }
-    let node_types = graph.node_types_this_stream_resolves();
+    let node_types = graph.node_types_this_project_resolves();
     let runs_in_the_app_process = !reader.has::<OutOfProcessLinkWiringComponent>()
         && node_types.is_a_natively_compiled_node_type(&reader.node_type);
     let is_driven_manually = node_types.the_execution_a_described_class_declares(&reader.node_type)
@@ -196,7 +196,7 @@ fn the_island_upstream_of_runs_a_node_as_python(
         }
         let runs_as_python = graph.traversal().v(&following).first().is_some_and(|node| {
             graph
-                .node_types_this_stream_resolves()
+                .node_types_this_project_resolves()
                 .descriptor(&node.node_type)
                 .is_some_and(|descriptor| descriptor.function_node_runs_as_python)
         });
@@ -216,7 +216,7 @@ fn the_island_upstream_of_runs_a_node_as_python(
     false
 }
 
-/// The stream's pool node, if it has one.
+/// The project's pool node, if it has one.
 pub(crate) fn the_function_node_pool_of(graph: &Graph) -> Option<NodeRunId> {
     graph
         .traversal()
@@ -227,7 +227,7 @@ pub(crate) fn the_function_node_pool_of(graph: &Graph) -> Option<NodeRunId> {
 }
 
 /// Carry each link of `links_to_add` whose reader cannot evaluate its island through the
-/// stream's function node pool, adding the pool when the stream has none; the carries handed
+/// project's function node pool, adding the pool when the project has none; the carries handed
 /// to a pool already running, which its helper takes without a restart.
 pub(crate) fn carry_each_island_its_reader_cannot_evaluate_through_the_function_node_pool(
     graph: &mut Graph,

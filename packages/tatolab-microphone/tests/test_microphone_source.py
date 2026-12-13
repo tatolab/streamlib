@@ -20,8 +20,8 @@ from tatolab.runtime._node_function_running_for_a_test import NodeFunctionRunnin
 from tatolab.microphone import AUDIO_OUTPUT_PORT, MicrophoneSource
 from tatolab.runtime._node_the_wheel_hosts import link_input_data_reader_of, link_output_data_writer_of
 from tatolab.runtime import _engine
-from tatolab.stream import Audio, RuntimeContextFullAccess, log
-from tatolab.stream._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
+from tatolab.sdk import Audio, RuntimeContextFullAccess, log
+from tatolab.sdk._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 
 
 #: Long enough for the first block on any arm, which opens a device or starts

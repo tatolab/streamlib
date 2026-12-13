@@ -108,7 +108,7 @@ _Static_assert(offsetof(ModuleHostTable, virtual_camera_stream_write_yuyv_frame)
 _Static_assert(offsetof(ModuleHostTable, virtual_camera_stream_liveness) == POINTER_SLOT(39), "ModuleHostTable.virtual_camera_stream_liveness");
 _Static_assert(offsetof(ModuleHostTable, virtual_camera_stream_close) == POINTER_SLOT(40), "ModuleHostTable.virtual_camera_stream_close");
 _Static_assert(offsetof(ModuleHostTable, surface_read_into_host_memory) == POINTER_SLOT(41), "ModuleHostTable.surface_read_into_host_memory");
-_Static_assert(offsetof(ModuleHostTable, stream_time_ns_of_a_machine_instant) == POINTER_SLOT(42), "ModuleHostTable.stream_time_ns_of_a_machine_instant");
+_Static_assert(offsetof(ModuleHostTable, project_time_ns_of_a_machine_instant) == POINTER_SLOT(42), "ModuleHostTable.project_time_ns_of_a_machine_instant");
 _Static_assert(offsetof(ModuleHostTable, input_message_payload_descriptor) == POINTER_SLOT(43), "ModuleHostTable.input_message_payload_descriptor");
 _Static_assert(offsetof(ModuleHostTable, input_message_lend_pooled_gpu_frame) == POINTER_SLOT(44), "ModuleHostTable.input_message_lend_pooled_gpu_frame");
 _Static_assert(offsetof(ModuleHostTable, output_port_write_described) == POINTER_SLOT(45), "ModuleHostTable.output_port_write_described");
@@ -147,7 +147,7 @@ _Static_assert(offsetof(ModuleHostTableHostMemoryPixelsToFill, row_stride_bytes)
 _Static_assert(sizeof(ModuleHostTableHostMemoryPixelsToFill) == 4 * POINTER + 16, "ModuleHostTableHostMemoryPixelsToFill size");
 _Static_assert(sizeof(ModuleHostTableSharedNativeServiceLeaseHandle) == 8, "ModuleHostTableSharedNativeServiceLeaseHandle size");
 _Static_assert(offsetof(ModuleHostTableSharedNativeServiceLease, endpoint_socket_path) == 8, "ModuleHostTableSharedNativeServiceLease.endpoint_socket_path");
-_Static_assert(offsetof(ModuleHostTableSharedNativeServiceLease, tenant_stream_id) == 8 + 2 * POINTER, "ModuleHostTableSharedNativeServiceLease.tenant_stream_id");
+_Static_assert(offsetof(ModuleHostTableSharedNativeServiceLease, tenant_project_id) == 8 + 2 * POINTER, "ModuleHostTableSharedNativeServiceLease.tenant_project_id");
 _Static_assert(sizeof(ModuleHostTableSharedNativeServiceLease) == 8 + 4 * POINTER, "ModuleHostTableSharedNativeServiceLease size");
 _Static_assert(offsetof(ModuleHostTablePayloadDescriptor, body) == 4, "ModuleHostTablePayloadDescriptor.body");
 _Static_assert(sizeof(ModuleHostTablePayloadDescriptor) == 64, "ModuleHostTablePayloadDescriptor size");

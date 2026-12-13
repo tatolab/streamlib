@@ -40,12 +40,12 @@ pub enum WhyASavedValueTakesTheDefault {
     NoConversionFits,
     /// More than one conversion fits, and none is picked over the others.
     MoreThanOneConversionFits(Vec<NodeClassImportPath>),
-    /// The one conversion that fits converts only inside a started stream, and the new type
+    /// The one conversion that fits converts only inside a started project, and the new type
     /// does not take the value as it is.
-    TheConversionRunsOnlyInAStartedStream(NodeClassImportPath),
-    /// What casts through the one conversion that fits did not run with no stream started, and
+    TheConversionRunsOnlyInAStartedProject(NodeClassImportPath),
+    /// What casts through the one conversion that fits did not run with no project started, and
     /// the new type does not take the value as it is.
-    TheConversionDidNotRunOutOfStream {
+    TheConversionDidNotRunOutOfProject {
         /// The conversion's node type.
         conversion: NodeClassImportPath,
         /// Why, in words.
@@ -82,8 +82,8 @@ impl WhyASavedValueTakesTheDefault {
         match self {
             Self::NoConversionFits => &[],
             Self::MoreThanOneConversionFits(conversions) => conversions,
-            Self::TheConversionRunsOnlyInAStartedStream(conversion)
-            | Self::TheConversionDidNotRunOutOfStream { conversion, .. }
+            Self::TheConversionRunsOnlyInAStartedProject(conversion)
+            | Self::TheConversionDidNotRunOutOfProject { conversion, .. }
             | Self::TheConversionRefusedTheValue { conversion, .. }
             | Self::TheCastIsNotTaken { conversion, .. }
             | Self::NoWholeNumberIsWithinTheRange { conversion, .. } => {
@@ -97,7 +97,7 @@ impl fmt::Display for WhyASavedValueTakesTheDefault {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoConversionFits => formatter.write_str(
-                "no conversion the stream registers converts between the two types, and the new \
+                "no conversion the project registers converts between the two types, and the new \
                  type does not take the value as it is",
             ),
             Self::MoreThanOneConversionFits(conversions) => write!(
@@ -109,14 +109,14 @@ impl fmt::Display for WhyASavedValueTakesTheDefault {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::TheConversionRunsOnlyInAStartedStream(conversion) => write!(
+            Self::TheConversionRunsOnlyInAStartedProject(conversion) => write!(
                 formatter,
-                "`{conversion}` converts between the two types only inside a started stream, so \
+                "`{conversion}` converts between the two types only inside a started project, so \
                  it cannot cast a saved value, and the new type does not take the value as it is"
             ),
-            Self::TheConversionDidNotRunOutOfStream { conversion, why } => write!(
+            Self::TheConversionDidNotRunOutOfProject { conversion, why } => write!(
                 formatter,
-                "`{conversion}` cannot cast it with no stream started: {why}, and the new type \
+                "`{conversion}` cannot cast it with no project started: {why}, and the new type \
                  does not take the value as it is"
             ),
             Self::TheConversionRefusedTheValue { conversion, why } => {
@@ -200,7 +200,7 @@ fn cast_by_the_one_that_fits(
         if taken_as_it_is {
             return SavedValueRetyped::TakenAsItIs;
         }
-        return SavedValueRetyped::TakesTheDefault(Why::TheConversionRunsOnlyInAStartedStream(
+        return SavedValueRetyped::TakesTheDefault(Why::TheConversionRunsOnlyInAStartedProject(
             conversion,
         ));
     };
@@ -208,7 +208,7 @@ fn cast_by_the_one_that_fits(
         Ok(cast) => cast,
         Err(_) if taken_as_it_is => return SavedValueRetyped::TakenAsItIs,
         Err(SavedValueNotCast::DidNotRun(why)) => {
-            return SavedValueRetyped::TakesTheDefault(Why::TheConversionDidNotRunOutOfStream {
+            return SavedValueRetyped::TakesTheDefault(Why::TheConversionDidNotRunOutOfProject {
                 conversion,
                 why,
             });

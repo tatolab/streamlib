@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
-use streamlib_project_repository::StreamDocumentsAnEditStaged;
+use streamlib_project_repository::CompDocumentsAnEditStaged;
 
 use std::path::{Path, PathBuf};
 
-use super::LoadedStreamInThisRuntime;
+use super::LoadedProjectInThisRuntime;
 use super::RuntimeStatus;
-use super::node_interpreters::node_interpreter_launch_record::NodeInterpreterLaunchRecordOfOneStream;
+use super::node_interpreters::node_interpreter_launch_record::NodeInterpreterLaunchRecordOfOneProject;
 use super::operations::{
     BoxFuture, GraphEditBatch, NodeInTheGraph, RuntimeOperations, WhatALiveConnectMakesOfALink,
 };
@@ -28,7 +28,7 @@ use crate::core::logging::{
     carrying_this_threads_project_log_route_entry, polled_in_a_project_log_route_entry,
 };
 use crate::core::nodes::{NodeSpec, NodeState};
-use crate::core::pubsub::{LoadedStreamIdentity, RuntimeEvent};
+use crate::core::pubsub::{LoadedProjectIdentity, RuntimeEvent};
 use crate::core::{Error, InputLinkPortRef, OutputLinkPortRef, Result};
 
 mod graph_edits_in_one_commit;
@@ -62,31 +62,31 @@ use reactive_reader_rule_of_an_edit::{ARemoval, the_reader_rule_is_left_to_the_c
 
 type LiveCommitContext = Option<Arc<RuntimeContext>>;
 
-/// What every graph change on one stream works through: the stream's
+/// What every graph change on one comp works through: the comp's
 /// compiler, the context it compiles against right away, if any, the
-/// stream whose topic it publishes on, and the input value changes a
+/// project whose topic it publishes on, and the input value changes a
 /// connect waits for while it makes its link.
-pub(super) struct LiveGraphChangeOnOneStream {
+pub(super) struct LiveGraphChangeOnOneComp {
     compiler: Arc<Compiler>,
     live: LiveCommitContext,
-    stream: LoadedStreamIdentity,
+    project: LoadedProjectIdentity,
     /// The graph edits held for one commit this change joins, which keep its events until
     /// they close.
     held_for_one_commit: Option<Arc<GraphEditsHeldForOneCommit>>,
     one_input_value_change_at_a_time: InputValueChangesAConnectWaitsFor,
 }
 
-/// Announce `event`, which names `of_the_link` when it is about one, on `stream`'s topic, or
+/// Announce `event`, which names `of_the_link` when it is about one, on `project`'s topic, or
 /// keep it with `held_for_one_commit` until those edits close.
 fn announce_or_hold(
-    stream: &LoadedStreamIdentity,
+    project: &LoadedProjectIdentity,
     held_for_one_commit: Option<&GraphEditsHeldForOneCommit>,
     of_the_link: Option<&LinkUniqueId>,
     event: RuntimeEvent,
 ) {
     match held_for_one_commit {
         Some(held) => held.hold_the_event(of_the_link, event),
-        None => stream.publish_on_this_streams_topic(event),
+        None => project.publish_on_this_projects_topic(event),
     }
 }
 
@@ -113,25 +113,25 @@ pub(super) enum ConfigReferencesOfTheAddedNode {
 }
 
 fn a_load_holds_the_type_as_a_placeholder(
-    node_interpreter_launch_record: &NodeInterpreterLaunchRecordOfOneStream,
+    node_interpreter_launch_record: &NodeInterpreterLaunchRecordOfOneProject,
     node_type: &NodeClassImportPath,
     config_references_of_the_added_node: ConfigReferencesOfTheAddedNode,
 ) -> bool {
     config_references_of_the_added_node
         == ConfigReferencesOfTheAddedNode::ValidatedWithTheWholeGraphBeforeTheAdd
         && node_interpreter_launch_record
-            .node_types_this_stream_resolves()
+            .node_types_this_project_resolves()
             .placeholder_of_the_node_type_not_described(node_type)
             .is_some()
 }
 
-/// Describe `node_type` in the stream's own interpreter when the stream does not resolve it
+/// Describe `node_type` in the project's own interpreter when the project does not resolve it
 /// yet, off the async worker, since a describe runs for as long as the module's import does;
 /// a type a load holds as a placeholder is not described. Once the type is described a later
 /// call does nothing, so an add that splits a node's input values by its type describes it
 /// first, and the add itself describes nothing again.
 pub(super) async fn describe_the_type_an_add_names_when_it_must(
-    node_interpreter_launch_record: &Arc<NodeInterpreterLaunchRecordOfOneStream>,
+    node_interpreter_launch_record: &Arc<NodeInterpreterLaunchRecordOfOneProject>,
     node_type: &NodeClassImportPath,
     lend_directory: Option<PathBuf>,
     config_references_of_the_added_node: ConfigReferencesOfTheAddedNode,
@@ -159,22 +159,22 @@ pub(super) async fn describe_the_type_an_add_names_when_it_must(
 }
 
 pub(super) async fn add_node_impl(
-    live_graph_change: LiveGraphChangeOnOneStream,
-    node_interpreter_launch_record: Arc<NodeInterpreterLaunchRecordOfOneStream>,
+    live_graph_change: LiveGraphChangeOnOneComp,
+    node_interpreter_launch_record: Arc<NodeInterpreterLaunchRecordOfOneProject>,
     lend_directory: Option<PathBuf>,
     spec: NodeSpec,
     config_references_of_the_added_node: ConfigReferencesOfTheAddedNode,
 ) -> Result<NodeInTheGraph> {
-    let LiveGraphChangeOnOneStream {
+    let LiveGraphChangeOnOneComp {
         compiler,
         live,
-        stream,
+        project,
         held_for_one_commit,
         ..
     } = live_graph_change;
     let emit_will_add = |id: &NodeRunId| {
         announce_or_hold(
-            &stream,
+            &project,
             held_for_one_commit.as_deref(),
             None,
             RuntimeEvent::RuntimeWillAddNode {
@@ -185,7 +185,7 @@ pub(super) async fn add_node_impl(
 
     let emit_did_add = |id: &NodeRunId| {
         announce_or_hold(
-            &stream,
+            &project,
             held_for_one_commit.as_deref(),
             None,
             RuntimeEvent::RuntimeDidAddNode {
@@ -255,7 +255,7 @@ pub(super) async fn add_node_impl(
             else {
                 return Err(Error::GraphError("Could not create node".into()));
             };
-            let node_types = node_interpreter_launch_record.node_types_this_stream_resolves();
+            let node_types = node_interpreter_launch_record.node_types_this_project_resolves();
             if let Err(refusal) =
                 crate::core::graph::refuse_input_values_naming_a_node_the_graph_does_not_hold(
                     graph,
@@ -283,7 +283,7 @@ pub(super) async fn add_node_impl(
     commit_live_graph_change(&compiler, live).await?;
 
     announce_or_hold(
-        &stream,
+        &project,
         held_for_one_commit.as_deref(),
         None,
         RuntimeEvent::GraphDidChange,
@@ -331,13 +331,13 @@ pub(in crate::core::runtime) fn mark_the_node_and_each_of_its_links_pending_dele
 }
 
 pub(super) async fn remove_node_impl(
-    live_graph_change: LiveGraphChangeOnOneStream,
+    live_graph_change: LiveGraphChangeOnOneComp,
     node_run_id: NodeRunId,
 ) -> Result<()> {
-    let LiveGraphChangeOnOneStream {
+    let LiveGraphChangeOnOneComp {
         compiler,
         live,
-        stream,
+        project,
         held_for_one_commit,
         ..
     } = live_graph_change;
@@ -361,31 +361,31 @@ pub(super) async fn remove_node_impl(
         },
         RuntimeEvent::GraphDidChange,
     ] {
-        announce_or_hold(&stream, held_for_one_commit.as_deref(), None, event);
+        announce_or_hold(&project, held_for_one_commit.as_deref(), None, event);
     }
 
     removal_outcome
 }
 
-/// The node `node_name` names once cast in the stream `stream_id`, whose
+/// The node `node_name` names once cast in the project `project_id`, whose
 /// graph `compiler` holds.
 ///
-/// Refused by name when the stream holds no node by that name, listing the
+/// Refused by name when the project holds no node by that name, listing the
 /// ones it does.
-fn the_node_this_stream_names(
+fn the_node_this_comp_names(
     compiler: &Arc<Compiler>,
-    stream_id: &str,
+    project_id: &str,
     node_name: &str,
 ) -> Result<NodeInTheGraph> {
     compiler.scope(|graph, _tx| {
-        node_named_or_refused(graph, stream_id, node_name).map(|named| NodeInTheGraph {
+        node_named_or_refused(graph, project_id, node_name).map(|named| NodeInTheGraph {
             node_run_id: named.id.clone(),
             name: named.display_name.clone(),
         })
     })
 }
 
-impl LoadedStreamInThisRuntime {
+impl LoadedProjectInThisRuntime {
     fn live_commit_context(&self) -> LiveCommitContext {
         if !this_thread_may_commit_inline() {
             return None;
@@ -396,15 +396,15 @@ impl LoadedStreamInThisRuntime {
         self.runtime_context.lock().clone()
     }
 
-    /// A graph change on this stream, compiled right away when it may be, or joined to the
+    /// A graph change on this comp, compiled right away when it may be, or joined to the
     /// graph edits the running task holds for one commit.
-    pub(super) fn live_graph_change(&self) -> LiveGraphChangeOnOneStream {
-        LiveGraphChangeOnOneStream {
+    pub(super) fn live_graph_change(&self) -> LiveGraphChangeOnOneComp {
+        LiveGraphChangeOnOneComp {
             compiler: Arc::clone(&self.compiler),
             live: self.live_commit_context(),
-            stream: self.loaded_stream_identity().clone(),
+            project: self.loaded_project_identity().clone(),
             held_for_one_commit: GraphEditsHeldForOneCommit::the_ones_this_task_holds(),
-            one_input_value_change_at_a_time: InputValueChangesAConnectWaitsFor::TheStreamsOne(
+            one_input_value_change_at_a_time: InputValueChangesAConnectWaitsFor::TheProjectsOne(
                 Arc::clone(&self.one_input_value_change_at_a_time),
             ),
         }
@@ -412,20 +412,20 @@ impl LoadedStreamInThisRuntime {
 
     fn tokio_runtime_variant(&self) -> &TokioRuntimeVariant {
         &self
-            .engine_resources_shared_by_every_stream()
+            .engine_resources_shared_by_every_project()
             .tokio_runtime_variant
     }
 
     pub(super) fn lend_directory(&self) -> Option<PathBuf> {
-        self.engine_resources_shared_by_every_stream()
+        self.engine_resources_shared_by_every_project()
             .node_interpreter_lend_directory
             .get()
             .map(Path::to_path_buf)
     }
 
-    /// `operation`, polled with this stream's log route entered wherever it
+    /// `operation`, polled with this project's log route entered wherever it
     /// runs.
-    fn in_this_streams_log_route<'operation, T>(
+    fn in_this_projects_log_route<'operation, T>(
         &self,
         operation: impl std::future::Future<Output = Result<T>> + Send + 'operation,
     ) -> BoxFuture<'operation, Result<T>> {
@@ -436,12 +436,12 @@ impl LoadedStreamInThisRuntime {
     }
 
     /// Run `operation` to completion from synchronous code, whichever tokio
-    /// runtime the engine runs on, with this stream's log route entered.
+    /// runtime the engine runs on, with this project's log route entered.
     pub(super) fn block_on_the_engines_tokio_runtime<T: Send + 'static>(
         &self,
         operation: impl std::future::Future<Output = Result<T>> + Send + 'static,
     ) -> Result<T> {
-        let operation = self.in_this_streams_log_route(operation);
+        let operation = self.in_this_projects_log_route(operation);
         match self.tokio_runtime_variant() {
             TokioRuntimeVariant::TokioRuntimeTheRunnerOwns(handle) => handle.block_on(operation),
             TokioRuntimeVariant::ExternalTokioHandle(handle) => {
@@ -489,9 +489,9 @@ impl LoadedStreamInThisRuntime {
 // RuntimeOperations Implementation
 // =============================================================================
 
-impl RuntimeOperations for LoadedStreamInThisRuntime {
+impl RuntimeOperations for LoadedProjectInThisRuntime {
     fn add_node_async(&self, spec: NodeSpec) -> BoxFuture<'_, Result<NodeInTheGraph>> {
-        self.in_this_streams_log_route(self.in_one_commit(async move {
+        self.in_this_projects_log_route(self.in_one_commit(async move {
             add_node_impl(
                 self.live_graph_change(),
                 Arc::clone(&self.node_interpreter_launch_record),
@@ -504,20 +504,20 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
     }
 
     fn the_node_named(&self, node_name: &str) -> Result<NodeInTheGraph> {
-        the_node_this_stream_names(&self.compiler, self.stream_id(), node_name)
+        the_node_this_comp_names(&self.compiler, self.project_id(), node_name)
     }
 
     fn remove_node_async(&self, node_run_id: NodeRunId) -> BoxFuture<'_, Result<()>> {
-        // Judged holding the stream's one writer, so the graph and the links drawn it judges
+        // Judged holding the project's one writer, so the graph and the links drawn it judges
         // are the ones the removal is made on.
         let joined = the_reader_rule_is_left_to_the_close();
-        self.in_this_streams_log_route(self.in_one_commit(async move {
+        self.in_this_projects_log_route(self.in_one_commit(async move {
             self.refuse_a_node_change_a_drawn_link_names(
                 &node_run_id,
                 NodeChangeADrawnLinkBlocks::Removal,
             )?;
             if !joined {
-                self.refuse_a_removal_this_stream_cannot_take(ARemoval::OfANode(&node_run_id))?;
+                self.refuse_a_removal_this_project_cannot_take(ARemoval::OfANode(&node_run_id))?;
             }
             remove_node_impl(self.live_graph_change(), node_run_id).await
         }))
@@ -529,7 +529,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
         to: InputLinkPortRef,
     ) -> BoxFuture<'_, Result<LinkUniqueId>> {
         let when_the_engine_cannot_wire_it = self.the_connect_an_edit_makes();
-        self.in_this_streams_log_route(self.in_one_commit(async move {
+        self.in_this_projects_log_route(self.in_one_commit(async move {
             connect_impl(
                 self.live_graph_change(),
                 from,
@@ -544,33 +544,33 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
 
     fn disconnect_async(&self, link_id: LinkUniqueId) -> BoxFuture<'_, Result<()>> {
         let joined = the_reader_rule_is_left_to_the_close();
-        self.in_this_streams_log_route(self.in_one_commit(async move {
+        self.in_this_projects_log_route(self.in_one_commit(async move {
             if !joined {
-                self.refuse_a_removal_this_stream_cannot_take(ARemoval::OfALink(&link_id))?;
+                self.refuse_a_removal_this_project_cannot_take(ARemoval::OfALink(&link_id))?;
             }
             disconnect_impl(self.live_graph_change(), link_id).await
         }))
     }
 
-    fn apply_a_stream_graph_operation_live(
+    fn apply_a_comp_graph_operation_live(
         &self,
-        graph_operation: streamlib_project_repository::StreamGraphOperation,
-    ) -> BoxFuture<'_, Result<streamlib_project_repository::StreamGraphOperation>> {
-        self.in_this_streams_log_route(
-            self.apply_a_stream_graph_operation_to_the_live_graph(graph_operation),
+        graph_operation: streamlib_project_repository::CompGraphOperation,
+    ) -> BoxFuture<'_, Result<streamlib_project_repository::CompGraphOperation>> {
+        self.in_this_projects_log_route(
+            self.apply_a_comp_graph_operation_to_the_live_graph(graph_operation),
         )
     }
 
     fn what_a_live_connect_makes_of_the_link(
         &self,
-        link: &streamlib_project_repository::StreamGraphDocumentLink,
+        link: &streamlib_project_repository::CompGraphDocumentLink,
     ) -> Result<WhatALiveConnectMakesOfALink> {
         self.what_a_connect_makes_of_the_link(link)
     }
 
     fn the_verdict_of_a_link_between_two_running_nodes(
         &self,
-        link: &streamlib_project_repository::StreamGraphDocumentLink,
+        link: &streamlib_project_repository::CompGraphDocumentLink,
     ) -> Option<crate::core::descriptors::PinLinkVerdict> {
         self.the_verdict_of_a_link_between_two_running_nodes(link)
     }
@@ -585,11 +585,11 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
 
     fn what_a_live_connect_makes_of_links_with_node_types_ports<'a>(
         &'a self,
-        held: &'a streamlib_project_repository::StreamGraphDocumentLinkEnd,
+        held: &'a streamlib_project_repository::CompGraphDocumentLinkEnd,
         held_direction: crate::core::PortDirection,
         node_types_ports: &'a [crate::core::runtime::ANodeTypesPort<'a>],
     ) -> BoxFuture<'a, Result<Vec<Result<WhatALiveConnectMakesOfALink>>>> {
-        self.in_this_streams_log_route(async move {
+        self.in_this_projects_log_route(async move {
             self.what_a_connect_makes_of_links_with_node_types_ports(
                 held,
                 held_direction,
@@ -600,14 +600,21 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
 
     fn what_a_connect_makes_of_each_link_at_a_placed_level(
         &self,
-        level: &streamlib_project_repository::StreamGraphDocument,
-        links: &[streamlib_project_repository::StreamGraphDocumentLink],
+        level: &streamlib_project_repository::CompGraphDocument,
+        links: &[streamlib_project_repository::CompGraphDocumentLink],
     ) -> Vec<Result<WhatALiveConnectMakesOfALink>> {
         what_a_connect_makes_of_each_link_at_a_placed_level(
-            self.node_types_this_stream_resolves(),
+            self.node_types_this_project_resolves(),
             level,
             links,
         )
+    }
+
+    fn the_live_graph_takes_the_operation_only_as_drawn(
+        &self,
+        graph_operation: &streamlib_project_repository::CompGraphOperation,
+    ) -> bool {
+        self.the_operation_is_drawn_before_the_live_graph_takes_it(graph_operation)
     }
 
     fn the_name_a_node_added_with_none_takes(
@@ -622,12 +629,12 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
         &self,
         node_type: &str,
     ) -> Option<crate::core::GraphNodePorts> {
-        self.node_types_this_stream_resolves()
+        self.node_types_this_project_resolves()
             .port_info(&NodeClassImportPath::new(node_type).ok()?)
     }
 
     fn the_pin_groups_a_node_type_declares(&self, node_type: &str) -> Vec<PinGroupDescriptor> {
-        self.node_types_this_stream_resolves()
+        self.node_types_this_project_resolves()
             .the_pin_groups_of(node_type)
     }
 
@@ -641,7 +648,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
         value: Option<&serde_json::Value>,
     ) -> std::result::Result<(), crate::core::graph::input_values::InputValueRefusal> {
         crate::core::nodes::refuse_a_saved_value_on_the_input_of_an_output_a_panel_writes(
-            self.node_types_this_stream_resolves(),
+            self.node_types_this_project_resolves(),
             node_type,
             node_name,
             input,
@@ -653,7 +660,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
             input_values_after_the_set,
         };
         crate::core::graph::input_values::refuse_an_input_value_its_input_does_not_take(
-            self.node_types_this_stream_resolves(),
+            self.node_types_this_project_resolves(),
             &node,
             input,
             member,
@@ -665,7 +672,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
         &self,
         sets: &[InputValueToSetLive],
     ) -> std::result::Result<InputValuesSetLive, LiveInputValueSetRefusal> {
-        LoadedStreamInThisRuntime::set_input_values_live(self, sets)
+        LoadedProjectInThisRuntime::set_input_values_live(self, sets)
     }
 
     fn edit_the_contents_of_a_running_node(
@@ -673,7 +680,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
         node: uuid::Uuid,
         edit: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<serde_json::Map<String, serde_json::Value>> {
-        LoadedStreamInThisRuntime::edit_the_contents_of_a_running_node(self, node, edit)
+        LoadedProjectInThisRuntime::edit_the_contents_of_a_running_node(self, node, edit)
     }
 
     fn refuse_a_node_a_live_add_would_refuse(
@@ -688,7 +695,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
             .map_err(|refusal| Error::GraphError(format!("node type `{node_type}`: {refusal}")));
         let node_name = node_name.to_owned();
         let input_values = input_values.clone();
-        self.in_this_streams_log_route(async move {
+        self.in_this_projects_log_route(async move {
             let node_type = node_type?;
             if launch_record.a_live_add_must_describe(&node_type) {
                 let launch_record = Arc::clone(&launch_record);
@@ -708,28 +715,28 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
                     ))
                 })??;
             }
-            let node_types = launch_record.node_types_this_stream_resolves();
+            let node_types = launch_record.node_types_this_project_resolves();
             if node_types.port_info(&node_type).is_none() {
                 return Err(Error::UnknownNodeType { ident: node_type });
             }
-            node_types.refuse_a_node_this_stream_cannot_add(&node_name, &node_type, &input_values)
+            node_types.refuse_a_node_this_project_cannot_add(&node_name, &node_type, &input_values)
         })
     }
 
-    fn reconcile_each_stream_fragment_to_the_stream_it_references_live(
+    fn reconcile_each_comp_fragment_to_the_comp_it_references_live(
         &self,
     ) -> BoxFuture<'_, Result<()>> {
-        self.in_this_streams_log_route(async move {
-            self.reconcile_the_live_graph_to_the_streams_an_edit_staged(
+        self.in_this_projects_log_route(async move {
+            self.reconcile_the_live_graph_to_the_comps_an_edit_staged(
                 None,
-                &StreamDocumentsAnEditStaged::default(),
+                &CompDocumentsAnEditStaged::default(),
             )
             .await
         })
     }
 
     fn to_json_async(&self) -> BoxFuture<'_, Result<serde_json::Value>> {
-        Box::pin(async move { LoadedStreamInThisRuntime::to_json(self) })
+        Box::pin(async move { LoadedProjectInThisRuntime::to_json(self) })
     }
 
     fn open_a_viewer_of_an_output_port(
@@ -738,7 +745,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
         port_name: String,
         process_id_of_the_viewer: Option<u32>,
     ) -> BoxFuture<'_, Result<crate::core::runtime::OutputPortViewerHeldOpen>> {
-        self.in_this_streams_log_route(async move {
+        self.in_this_projects_log_route(async move {
             self.open_a_viewer_of_an_output_port_holding_its_channel(
                 &node_id,
                 &port_name,
@@ -755,7 +762,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
         process_id_of_the_viewer: Option<u32>,
         display_view: streamlib_runtime_client_contract::local_api_wire_contract::DisplayViewAViewerAsksFor,
     ) -> BoxFuture<'_, Result<crate::core::runtime::OutputPortViewerHeldOpen>> {
-        self.in_this_streams_log_route(async move {
+        self.in_this_projects_log_route(async move {
             self.open_a_viewer_through_a_display_view_holding_its_channel(
                 &node_id,
                 &port_name,
@@ -772,7 +779,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
         port_name: String,
         value: serde_json::Value,
     ) -> BoxFuture<'_, Result<uuid::Uuid>> {
-        self.in_this_streams_log_route(
+        self.in_this_projects_log_route(
             self.read_the_running_view_node_a_panel_writes(node_id, port_name, value),
         )
     }
@@ -780,8 +787,11 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
     fn the_top_level_graph_input_declaring(
         &self,
         input_name: String,
-    ) -> BoxFuture<'_, Result<crate::core::runtime::TopLevelGraphInputDeclaringAStreamInput>> {
-        self.in_this_streams_log_route(self.read_the_top_level_graph_input_declaring(input_name))
+        comp: Option<String>,
+    ) -> BoxFuture<'_, Result<crate::core::runtime::TopLevelGraphInputDeclaringACompInput>> {
+        self.in_this_projects_log_route(
+            self.read_the_top_level_graph_input_declaring(input_name, comp),
+        )
     }
 
     fn add_node(&self, spec: NodeSpec) -> Result<NodeRunId> {
@@ -790,17 +800,18 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
     }
 
     fn remove_node(&self, node_run_id: &NodeRunId) -> Result<()> {
-        let stream = self.this_stream_held_for_a_task()?;
+        let project = self.this_project_held_for_a_task()?;
         let node_run_id = node_run_id.clone();
         let joined = the_reader_rule_is_left_to_the_close();
-        // Judged holding the stream's one writer, as `remove_node_async` judges it.
+        // Judged holding the project's one writer, as `remove_node_async` judges it.
         self.in_one_commit_from_synchronous_code(move |change| async move {
-            stream.refuse_a_node_change_a_drawn_link_names(
+            project.refuse_a_node_change_a_drawn_link_names(
                 &node_run_id,
                 NodeChangeADrawnLinkBlocks::Removal,
             )?;
             if !joined {
-                stream.refuse_a_removal_this_stream_cannot_take(ARemoval::OfANode(&node_run_id))?;
+                project
+                    .refuse_a_removal_this_project_cannot_take(ARemoval::OfANode(&node_run_id))?;
             }
             remove_node_impl(change, node_run_id).await
         })
@@ -822,23 +833,23 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
     }
 
     fn disconnect(&self, link_id: &LinkUniqueId) -> Result<()> {
-        let stream = self.this_stream_held_for_a_task()?;
+        let project = self.this_project_held_for_a_task()?;
         let link_id = link_id.clone();
         let joined = the_reader_rule_is_left_to_the_close();
         self.in_one_commit_from_synchronous_code(move |change| async move {
             if !joined {
-                stream.refuse_a_removal_this_stream_cannot_take(ARemoval::OfALink(&link_id))?;
+                project.refuse_a_removal_this_project_cannot_take(ARemoval::OfALink(&link_id))?;
             }
             disconnect_impl(change, link_id).await
         })
     }
 
     fn open_a_graph_edit_batch(self: Arc<Self>) -> Result<Box<dyn GraphEditBatch>> {
-        Ok(Box::new(self.open_a_graph_edit_batch_of_this_stream()?))
+        Ok(Box::new(self.open_a_graph_edit_batch_of_this_comp()?))
     }
 
-    fn request_this_streams_shutdown(&self, reason: &str) -> Result<()> {
-        self.ask_for_this_streams_shutdown(reason);
+    fn request_this_projects_shutdown(&self, reason: &str) -> Result<()> {
+        self.ask_for_this_projects_shutdown(reason);
         Ok(())
     }
 
@@ -859,8 +870,8 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
                 },
             );
         });
-        self.loaded_stream_identity()
-            .publish_on_this_streams_topic(RuntimeEvent::GraphDidChange);
+        self.loaded_project_identity()
+            .publish_on_this_projects_topic(RuntimeEvent::GraphDidChange);
         Ok(())
     }
 
@@ -872,14 +883,14 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
             .compiler
             .log_each_link_of_a_node_an_end_refused_to_wire_it_again(node_run_id)
         {
-            self.loaded_stream_identity()
-                .publish_on_this_streams_topic(RuntimeEvent::GraphDidChange);
+            self.loaded_project_identity()
+                .publish_on_this_projects_topic(RuntimeEvent::GraphDidChange);
         }
         Ok(())
     }
 
     fn to_json(&self) -> Result<serde_json::Value> {
-        LoadedStreamInThisRuntime::to_json(self)
+        LoadedProjectInThisRuntime::to_json(self)
     }
 }
 

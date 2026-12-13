@@ -6,7 +6,7 @@ layout every pass drawing its scene reads."""
 
 from __future__ import annotations
 
-from tatolab.stream import ColorInfo
+from tatolab.sdk import ColorInfo
 
 from . import _native
 from .scene_render_instances import INSTANCE_INPUT

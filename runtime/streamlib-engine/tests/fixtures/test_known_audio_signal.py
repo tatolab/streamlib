@@ -255,7 +255,7 @@ class KnownAudioSignalAnalysis(unittest.TestCase):
                 sys.executable,
                 "-c",
                 "import sys, known_audio_signal;"
-                " sys.exit(1 if {'tatolab.stream', 'tatolab.runtime'}"
+                " sys.exit(1 if {'tatolab.sdk', 'tatolab.runtime'}"
                 " & sys.modules.keys() else 0)",
             ],
             cwd=str(Path(__file__).parent),

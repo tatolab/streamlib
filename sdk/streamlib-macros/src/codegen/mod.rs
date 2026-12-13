@@ -23,7 +23,7 @@ pub(crate) use node_function_emit::{
 };
 
 /// The expression minting a node type's identity: a built-in's class in
-/// `tatolab.stream`, else the module path captured where the macro expands.
+/// `tatolab.sdk`, else the module path captured where the macro expands.
 fn node_type_minted(built_in_node: bool, node_class_short_name: &str) -> TokenStream {
     if built_in_node {
         quote! {

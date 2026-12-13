@@ -73,10 +73,10 @@ def test_a_node_that_cannot_set_itself_up_reports_the_failure(stand_in_parent):
     lifecycle_thread.join(timeout=5.0)
 
 
-def test_a_class_an_older_tatolab_stream_declared_is_refused_at_setup_naming_the_node_function(
+def test_a_class_an_older_tatolab_sdk_declared_is_refused_at_setup_naming_the_node_function(
     stand_in_parent,
 ):
-    """A class an older `tatolab-stream` declared with `@node.process` describes, and nothing
+    """A class an older `tatolab-sdk` declared with `@node.process` describes, and nothing
     runs it: its setup fails naming the node written as one function.
 
     Mental-revert: building it as a class again constructs it with nothing bound.
@@ -84,7 +84,7 @@ def test_a_class_an_older_tatolab_stream_declared_is_refused_at_setup_naming_the
     bridge = ParentProcessBridge(stand_in_parent.child_end)
     bridge.start_reading()
     lifecycle_thread = drive_lifecycle_on_a_thread(
-        bridge, load_node_class(f"{PROBE_MODULE}:DeclaredByAnOlderTatolabStreamProbe")
+        bridge, load_node_class(f"{PROBE_MODULE}:DeclaredByAnOlderTatolabProjectProbe")
     )
 
     stand_in_parent.send({"cmd": "setup", "capability": "full", "ports": {}})
@@ -888,7 +888,7 @@ def test_a_continuous_node_with_no_interval_never_runs_faster_than_the_floor(
 def test_links_handed_to_a_helper_running_no_function_node_pool_are_refused_naming_the_cause(
     stand_in_parent,
 ):
-    """A `carry_links` reaches only the stream's function node pool: any other node is set up
+    """A `carry_links` reaches only the project's function node pool: any other node is set up
     with its input values alone and takes no change but through `set_input_values`.
 
     Fail-without-fix: the carries are handed to a node that reads none of them, and the parent

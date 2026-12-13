@@ -58,7 +58,7 @@ fn the_one_diagnostic_of(
 /// first build failed, and so runs no frame, as healthy.
 #[test]
 fn a_failed_first_build_shows_the_node_raising_with_its_error_and_the_recovery() {
-    let place = DiagnosticPlaceOnTheWire::Stream;
+    let place = DiagnosticPlaceOnTheWire::Project;
     let state = ObservableNodeState::new(NodeState::Running);
     let (scope, _view, gain) = a_scope_of_one_computed_value_reported_to(&state, -2);
     assert!(scope.wait_until_settled(SETTLED_WITHIN));
@@ -97,7 +97,7 @@ fn a_failed_first_build_shows_the_node_raising_with_its_error_and_the_recovery()
 /// while it runs on its previous value.
 #[test]
 fn a_failed_rebuild_says_the_node_runs_on_its_previous_value() {
-    let place = DiagnosticPlaceOnTheWire::Stream;
+    let place = DiagnosticPlaceOnTheWire::Project;
     let state = ObservableNodeState::new(NodeState::Running);
     let (scope, _view, gain) = a_scope_of_one_computed_value_reported_to(&state, 1);
     assert!(scope.wait_until_settled(SETTLED_WITHIN));
@@ -122,7 +122,7 @@ fn a_failed_rebuild_says_the_node_runs_on_its_previous_value() {
 /// the code recovers.
 #[test]
 fn a_build_that_panicked_is_its_own_kind_recovered_by_fixing_the_code() {
-    let place = DiagnosticPlaceOnTheWire::Stream;
+    let place = DiagnosticPlaceOnTheWire::Project;
     let state = ObservableNodeState::new(NodeState::Running);
     let (scope, _view, _gain) = a_scope_of_one_computed_value_reported_to(&state, 0);
     assert!(scope.wait_until_settled(SETTLED_WITHIN));
@@ -144,7 +144,7 @@ fn a_build_that_panicked_is_its_own_kind_recovered_by_fixing_the_code() {
 /// frame as healthy; a report kept past its scope would show a removed node's builds.
 #[test]
 fn a_pending_first_build_shows_the_node_not_ready_and_a_closed_scope_shows_nothing() {
-    let place = DiagnosticPlaceOnTheWire::Stream;
+    let place = DiagnosticPlaceOnTheWire::Project;
     let state = ObservableNodeState::new(NodeState::Running);
     let gate = Gate::shut();
     let held = Arc::clone(&gate.0);
@@ -222,7 +222,7 @@ impl Drop for Gate {
 /// change an input they already changed, for as long as the new build runs.
 #[test]
 fn a_failed_first_build_building_again_from_a_new_input_shows_as_building() {
-    let place = DiagnosticPlaceOnTheWire::Stream;
+    let place = DiagnosticPlaceOnTheWire::Project;
     let state = ObservableNodeState::new(NodeState::Running);
     let gate = Gate::shut();
     let held = Arc::clone(&gate.0);

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from tatolab.stream import Tensor, log
+from tatolab.sdk import Tensor, log
 
 from .scene_render_shaders import MOST_FACE_POINTS
 

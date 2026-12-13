@@ -12,27 +12,27 @@ use streamlib_control_contract::{
     CheckLinkCandidates, CheckLinkCandidatesRequest, ControlOperation, LinkCandidatesAmong,
     LinkCandidatesFrom,
 };
-use streamlib_project_repository::StreamGraphActionLinkEnd;
+use streamlib_project_repository::CompGraphActionLinkEnd;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    LinkCandidateChecked, LinkCandidateEnd, LinkCandidateNotChecked, LinkCandidatesCheckResult,
-    PinLinkOutcomeOnTheWire, StreamGraphOnTheWire,
+    GraphOnTheWire, LinkCandidateChecked, LinkCandidateEnd, LinkCandidateNotChecked,
+    LinkCandidatesCheckResult, PinLinkOutcomeOnTheWire,
 };
 
+use crate::comp_graph_transaction_executor::{GraphRequestRefusal, GraphTransactionRefusal};
 use crate::control_operation_dispatcher::{ControlOperationDispatcher, ControlOperationRefusal};
 use crate::link_checked_before_it_is_made::{NoRunningGraphToCheckLinksOn, the_ports_of};
-use crate::stream_graph_transaction_executor::{GraphRequestRefusal, GraphTransactionRefusal};
 
 impl ControlOperationDispatcher {
     /// What `check_link` would answer for each link between the placed end `request` names and
-    /// each candidate it names, in the order named: the stream resolved and rendered once, as
+    /// each candidate it names, in the order named: the project resolved and rendered once, as
     /// `check_link` resolves it, and each link judged as `check_link` judges it, every placed
-    /// candidate against that one render and every node type's port after them. A stream the
+    /// candidate against that one render and every node type's port after them. A project the
     /// runtime does not hold, a non-empty `level`, and a `from` naming a node or a port of its
     /// direction the graph does not hold refuse the call itself.
     pub(crate) async fn check_link_candidates(
         &self,
         CheckLinkCandidatesRequest {
-            stream,
+            comp: comp_asset,
             level,
             from,
             among,
@@ -47,10 +47,10 @@ impl ControlOperationDispatcher {
             ))
         };
         let running_graph = self
-            .the_running_graph_links_are_checked_on(method_name, &stream, level.as_deref())
+            .the_running_graph_links_are_checked_on(method_name, &comp_asset, level.as_deref())
             .await
             .map_err(|no_running_graph| match no_running_graph {
-                NoRunningGraphToCheckLinksOn::StreamNotFound(refusal) => refusing_the_call(refusal),
+                NoRunningGraphToCheckLinksOn::CompNotFound(refusal) => refusing_the_call(refusal),
                 NoRunningGraphToCheckLinksOn::Refused(refusal) => refusal,
             })?;
         let (held, held_direction) = match from {
@@ -66,8 +66,8 @@ impl ControlOperationDispatcher {
                 the_placed_ports_of(running_graph.rendered(), candidate_direction)
             }
             LinkCandidatesAmong::NodeTypePorts => self
-                .operations_on_the_loaded_streams
-                .node_catalog_of_the_stream_a_call_names(running_graph.stream_id())
+                .operations_on_the_loaded_projects
+                .node_catalog_of_the_comp_a_call_names(running_graph.project_id())
                 .map_err(|refusal| {
                     ControlOperationRefusal::of_an_engine_error(method_name, &refusal)
                 })?
@@ -98,7 +98,7 @@ impl ControlOperationDispatcher {
         for end in &ends {
             match end {
                 LinkCandidateEnd::PlacedPort { node, port, member } => {
-                    let candidate = StreamGraphActionLinkEnd {
+                    let candidate = CompGraphActionLinkEnd {
                         node: node.clone(),
                         port: port.clone(),
                         member: member.clone(),
@@ -153,7 +153,7 @@ impl ControlOperationDispatcher {
 /// Each port of `direction` of each node at the level `rendered` holds, as `graph` lists them,
 /// each followed by each member of the bundle it carries.
 fn the_placed_ports_of(
-    rendered: &StreamGraphOnTheWire,
+    rendered: &GraphOnTheWire,
     direction: PortDirection,
 ) -> Vec<LinkCandidateEnd> {
     rendered

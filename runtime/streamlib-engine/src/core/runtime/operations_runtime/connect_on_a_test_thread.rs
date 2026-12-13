@@ -1,21 +1,21 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `connect` on a stopped stream from a test's own thread, and the links the stream's graph then
+//! `connect` on a stopped comp from a test's own thread, and the links the comp's graph then
 //! holds, for the tests of what connect refuses and keeps.
 
 use std::sync::Arc;
 
 use super::{
-    ALinkConnectedOrSetAside, InputValueChangesAConnectWaitsFor, LiveGraphChangeOnOneStream,
+    ALinkConnectedOrSetAside, InputValueChangesAConnectWaitsFor, LiveGraphChangeOnOneComp,
     WhenTheEngineCannotWireALink, connect_impl,
 };
 use crate::core::Result;
 use crate::core::compiler::Compiler;
 use crate::core::graph::{ALinkConnected, InputLinkPortRef, LinkUniqueId, OutputLinkPortRef};
-use crate::core::pubsub::LoadedStreamIdentity;
+use crate::core::pubsub::LoadedProjectIdentity;
 
-/// Connect `from` to `to` as a link made now, in the stopped stream `compiler` builds.
+/// Connect `from` to `to` as a link made now, in the stopped project `compiler` builds.
 pub(super) fn connect_on_this_thread(
     compiler: &Arc<Compiler>,
     from: OutputLinkPortRef,
@@ -24,7 +24,7 @@ pub(super) fn connect_on_this_thread(
     connect_on_this_thread_as(compiler, from, to, ALinkConnected::MadeNow)
 }
 
-/// Connect `from` to `to` as `a_link_connected` says it is connected, in the stopped stream
+/// Connect `from` to `to` as `a_link_connected` says it is connected, in the stopped project
 /// `compiler` builds, refusing a link the engine cannot wire.
 pub(super) fn connect_on_this_thread_as(
     compiler: &Arc<Compiler>,
@@ -43,7 +43,7 @@ pub(super) fn connect_on_this_thread_as(
     .and_then(ALinkConnectedOrSetAside::connected)
 }
 
-/// Connect `from` to `to` as a link made now, in the stopped stream `compiler` builds, waiting
+/// Connect `from` to `to` as a link made now, in the stopped project `compiler` builds, waiting
 /// for the input value changes `one_input_value_change_at_a_time` names.
 pub(super) fn connect_on_this_thread_waiting_for(
     compiler: &Arc<Compiler>,
@@ -63,7 +63,7 @@ pub(super) fn connect_on_this_thread_waiting_for(
 }
 
 /// Connect a link of a saved graph `from` to `to` as a load or a reconcile makes it, in the
-/// stopped stream `compiler` builds: one the engine cannot wire is set aside.
+/// stopped project `compiler` builds: one the engine cannot wire is set aside.
 pub(super) fn connect_a_link_of_a_saved_graph_on_this_thread(
     compiler: &Arc<Compiler>,
     from: OutputLinkPortRef,
@@ -80,7 +80,7 @@ pub(super) fn connect_a_link_of_a_saved_graph_on_this_thread(
 }
 
 /// Connect `from` to `to` as `a_link_connected` says, a link the engine cannot wire handled as
-/// `when_the_engine_cannot_wire_it` says, in the stopped stream `compiler` builds, waiting for
+/// `when_the_engine_cannot_wire_it` says, in the stopped project `compiler` builds, waiting for
 /// the input value changes `one_input_value_change_at_a_time` names.
 fn connect_on_this_thread_judging(
     compiler: &Arc<Compiler>,
@@ -94,13 +94,13 @@ fn connect_on_this_thread_judging(
         .build()
         .expect("current-thread runtime")
         .block_on(connect_impl(
-            LiveGraphChangeOnOneStream {
+            LiveGraphChangeOnOneComp {
                 compiler: Arc::clone(compiler),
                 live: None,
-                stream: LoadedStreamIdentity {
+                project: LoadedProjectIdentity {
                     runtime_id: "Rconnecttest".to_string(),
-                    stream_id: "main".to_string(),
-                    stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1),
+                    project_id: "main".to_string(),
+                    project_tag: crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1),
                 },
                 held_for_one_commit: None,
                 one_input_value_change_at_a_time,

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The name this machine is addressed by, the first part of
-//! `<machine>/<stream id>/<node>/<port>`: its hostname, cast the way every
+//! `<machine>/<project id>/<node>/<port>`: its hostname, cast the way every
 //! exposed name is. Nothing is claimed, suffixed or recorded: a hostname
 //! matters on its own machine, and a relay's root names the machine there.
 

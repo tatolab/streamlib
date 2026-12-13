@@ -32,8 +32,8 @@ use super::{
     NODE_INTERPRETER_ENTRYPOINT_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE,
-    NODE_INTERPRETER_STREAM_ID_ENVIRONMENT_VARIABLE,
-    NODE_INTERPRETER_STREAM_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE, NodeInterpreterSpawnHost,
+    NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
+    NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, NodeInterpreterSpawnHost,
     REGISTRATION_DEADLINE, REGISTRATION_SHUTDOWN_OBSERVATION_INTERVAL,
     SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE, SurfaceShareChannelNamedToTheHelperProcess,
     lifecycle_reply_tag, node_interpreter_bootstrap_command, node_interpreter_bootstrap_path,
@@ -43,12 +43,12 @@ use super::{
 
 impl NodeInterpreterSpawnHost {
     /// The setup command its helper is sent, carrying `ports`, the board it writes loss counts
-    /// on and the stream clock it reads.
+    /// on and the project clock it reads.
     pub(super) fn the_setup_command_to_its_helper(
         &self,
         ports: serde_json::Value,
         loss_count_board: serde_json::Value,
-        stream_clock_named_to_the_helper: serde_json::Value,
+        project_clock_named_to_the_helper: serde_json::Value,
     ) -> LifecycleCommandFields {
         // The helper's writer keeps the last message of each, as a native node's does.
         let output_ports_keeping_their_last_message: Vec<&str> = self
@@ -72,7 +72,7 @@ impl NodeInterpreterSpawnHost {
                 "function_node_evaluated_at_setup",
                 serde_json::json!(self.its_function_node_is_evaluated_at_setup),
             ),
-            ("stream_clock", stream_clock_named_to_the_helper),
+            ("project_clock", project_clock_named_to_the_helper),
         ])
     }
 
@@ -83,14 +83,14 @@ impl NodeInterpreterSpawnHost {
     pub(crate) fn build_helper_process_command(
         &self,
         runtime_id: &str,
-        stream_id: &str,
+        project_id: &str,
         iceoryx2_domain_root: &Path,
         surface_share_channel: Option<SurfaceShareChannelNamedToTheHelperProcess<'_>>,
         runtime_vulkan_device_uuid: Option<[u8; 16]>,
         capture_device_access_prompting: CaptureDeviceAccessPrompting,
     ) -> Result<Command> {
         let mut command = node_interpreter_bootstrap_command(
-            &self.stream_environment,
+            &self.project_environment,
             &self.node_interpreter_lend_directory,
         )
         .map_err(|refusal| {
@@ -119,10 +119,10 @@ impl NodeInterpreterSpawnHost {
                 NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
                 &self.node_display_name,
             )
-            .env(NODE_INTERPRETER_STREAM_ID_ENVIRONMENT_VARIABLE, stream_id)
+            .env(NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, project_id)
             .env(
-                NODE_INTERPRETER_STREAM_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
-                &self.stream_environment.project_directory,
+                NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
+                &self.project_environment.project_directory,
             )
             .env(
                 CAPTURE_DEVICE_ACCESS_PROMPTING_ENVIRONMENT_VARIABLE,
@@ -178,7 +178,7 @@ impl NodeInterpreterSpawnHost {
         let deadline = Instant::now() + REGISTRATION_DEADLINE;
         let reply = loop {
             if self
-                .the_stream_this_helper_belongs_to
+                .the_project_this_helper_belongs_to
                 .shutdown_escalation
                 .is_requested()
             {
@@ -190,7 +190,7 @@ impl NodeInterpreterSpawnHost {
                 // `teardown()`.
                 self.stop_the_helper_process_on_the_shutdown_ladder();
                 return Err(Error::Runtime(format!(
-                    "[{}] its stream's shutdown began while its helper process was still \
+                    "[{}] its project's shutdown began while its helper process was still \
                      setting up",
                     self.node_display_name,
                 )));
@@ -350,15 +350,15 @@ impl NodeInterpreterSpawnHost {
                 serde_json::json!(frame_interval.as_nanos() as u64),
             );
         }
-        let stream_clock = &ctx.host_base().stream_clock;
-        let stream_clock_named_to_the_helper = serde_json::json!({
-            "mode": stream_clock.spec().mode_name(),
-            "board_service_name": stream_clock.board_service_name_for_helpers(),
+        let project_clock = &ctx.host_base().project_clock;
+        let project_clock_named_to_the_helper = serde_json::json!({
+            "mode": project_clock.spec().mode_name(),
+            "board_service_name": project_clock.board_service_name_for_helpers(),
         });
         let iceoryx2_domain_root = ctx.runtime_directory().iceoryx2_domain_root();
         let mut command = self.build_helper_process_command(
             &ctx.runtime_id(),
-            ctx.stream_id(),
+            ctx.project_id(),
             &iceoryx2_domain_root,
             surface_share_channel,
             runtime_vulkan_device_uuid,
@@ -372,7 +372,7 @@ impl NodeInterpreterSpawnHost {
             Error::Runtime(format!(
                 "[{}] could not start its node interpreter `{} {}`: {spawn_failure}",
                 self.node_display_name,
-                self.stream_environment.interpreter.display(),
+                self.project_environment.interpreter.display(),
                 node_interpreter_bootstrap_path(&self.node_interpreter_lend_directory).display(),
             ))
         })?;
@@ -396,7 +396,7 @@ impl NodeInterpreterSpawnHost {
         // `pre_exec` made the child the leader of a group whose id is its pid.
         if !crate::core::runtime::register_a_helper_process_group(
             child.id() as i32,
-            self.the_stream_this_helper_belongs_to.stream_tag,
+            self.the_project_this_helper_belongs_to.project_tag,
         ) {
             tracing::warn!(
                 "[{}] its helper process group could not be registered, so a third interrupt \
@@ -405,7 +405,7 @@ impl NodeInterpreterSpawnHost {
             );
         }
 
-        // fd1/fd2 carry anything that bypasses `tatolab.stream.log` — a raw
+        // fd1/fd2 carry anything that bypasses `tatolab.sdk.log` — a raw
         // `os.write`, a C extension's `printf`, an interpreter-level fatal —
         // and each line becomes an `intercepted` record in the unified JSONL.
         if let Some(child_stdout) = child.stdout.take() {
@@ -429,9 +429,9 @@ impl NodeInterpreterSpawnHost {
             self.node_run_id.clone(),
             WhatAHelperPlacedNodeReaches {
                 shared_native_service_leases: Arc::new(
-                    SharedNativeServiceLeasesOfOneHelper::for_a_helper_of_the_stream(
+                    SharedNativeServiceLeasesOfOneHelper::for_a_helper_of_the_project(
                         Arc::clone(ctx.host_base().shared_native_services()),
-                        ctx.stream_id().to_string(),
+                        ctx.project_id().to_string(),
                     ),
                 ),
                 store_of_the_node: Some(ctx.host_base().store_of_this_node_opened_on_first_use()),
@@ -450,7 +450,7 @@ impl NodeInterpreterSpawnHost {
                         self.the_setup_command_to_its_helper(
                             ports,
                             loss_count_board,
-                            stream_clock_named_to_the_helper,
+                            project_clock_named_to_the_helper,
                         ),
                     )
                 },

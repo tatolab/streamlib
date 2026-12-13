@@ -29,12 +29,12 @@ pub enum ControlOperationRefusalCode {
     /// The value sent is not one the input takes: of another type, or outside its range. The
     /// runtime's words say what it takes.
     InputValueNotValid,
-    /// No stream the runtime holds, or no stream asset the project holds, is the one named.
-    StreamNotFound,
-    /// The stream holds no node of the UUID or `as` label sent; `refused_node` names it, when the
+    /// No open project the runtime holds, or no comp the project holds, is the one named.
+    CompNotFound,
+    /// The comp holds no node of the UUID or `as` label sent; `refused_node` names it, when the
     /// call named one.
     NodeNotFound,
-    /// No node type of the name sent is one the stream can add.
+    /// No node type of the name sent is one the comp can add.
     NodeTypeNotFound,
     /// Another node of the graph already has the name sent.
     NodeNameTaken,
@@ -53,7 +53,7 @@ pub enum ControlOperationRefusalCode {
     /// or an input of a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable` that its node
     /// is handed; `refused_input` names it.
     InputTakesNoWire,
-    /// The link sent carries a Stream or a Trigger into an input its node is handed, which takes
+    /// The link sent carries a Project or a Trigger into an input its node is handed, which takes
     /// a Value wire only, since the engine reads each value the wire carries and hands it to the
     /// node; `refused_input` names the input, and the runtime's words the node to place between
     /// them.

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The one directory the machine's runtime keeps what must outlive it: the
-//! record of each stream it runs and its own log.
+//! record of each project it runs and its own log.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -107,18 +107,18 @@ impl TatolabStateDirectory {
         &self.path
     }
 
-    /// `<state>/streams/`, one record per stream the runtime runs.
-    pub fn stream_records_directory(&self) -> PathBuf {
-        self.path.join("streams")
+    /// `<state>/projects/`, one record per project the runtime runs.
+    pub fn project_records_directory(&self) -> PathBuf {
+        self.path.join("projects")
     }
 
-    /// `<state>/logs/`, the runtime's own log, which belongs to no stream.
+    /// `<state>/logs/`, the runtime's own log, which belongs to no project.
     pub fn runtime_log_directory(&self) -> PathBuf {
         self.path.join("logs")
     }
 
     /// `<state>/runtime-run-in-progress`, present while the runtime runs and
-    /// left behind by a crash, naming each stream the crash was pinned on.
+    /// left behind by a crash, naming each project the crash was pinned on.
     pub fn runtime_run_in_progress_record_path(&self) -> PathBuf {
         self.path.join("runtime-run-in-progress")
     }
@@ -130,7 +130,7 @@ impl TatolabStateDirectory {
     }
 
     /// `<state>/cache/pipeline-cache`, the on-disk pipeline caches of the kernels the engine
-    /// builds for no one stream.
+    /// builds for no one project.
     pub fn pipeline_cache_directory(&self) -> PathBuf {
         self.path.join("cache").join("pipeline-cache")
     }
@@ -142,7 +142,7 @@ impl TatolabStateDirectory {
     }
 
     /// `<state>/services/<service name>`, what a shared native service keeps
-    /// across its runs, such as every stream's browser profile.
+    /// across its runs, such as every project's browser profile.
     pub fn shared_native_service_state_directory(&self, service_name: &str) -> PathBuf {
         self.path.join("services").join(service_name)
     }
@@ -331,8 +331,8 @@ mod tests {
             assert_eq!(mode, 0o700, "{}", level.display());
         }
         assert_eq!(
-            state_directory.stream_records_directory(),
-            path.join("streams")
+            state_directory.project_records_directory(),
+            path.join("projects")
         );
         assert_eq!(state_directory.runtime_log_directory(), path.join("logs"));
         assert_eq!(

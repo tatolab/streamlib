@@ -1,14 +1,14 @@
 # tatolab-h264
 
-H.264 encode and decode for [Tatolab](https://tatolab.com) streams, as an extension wheel: Rust inside, one
+H.264 encode and decode for [Tatolab](https://tatolab.com) projects, as an extension wheel: Rust inside, one
 ordinary `@node` class per node as the binding.
 
-> **New to Tatolab? Install the Tatolab app first.** This package adds nodes to a stream project;
+> **New to Tatolab? Install the Tatolab app first.** This package adds nodes to a Tatolab project;
 > the Tatolab runtime, which comes with the app, is what runs it. See
 > [Install Tatolab](https://tatolab.com/docs/install) and the
 > [Quickstart](https://tatolab.com/docs/quickstart).
 
-In a stream project:
+In a Tatolab project:
 
 ```bash
 uv add tatolab-h264
@@ -23,7 +23,7 @@ stamped on the message, with a keyframe opening a group and `PacketsStreamFacts`
 port from the stream's SPS.
 
 On Linux it encodes with Vulkan Video on a device its own helper process creates on the runtime's
-GPU, so a fault in the video engine ends that one stream and never the runtime's device; frames
+GPU, so a fault in the video engine ends that one project and never the runtime's device; frames
 are 8-bit RGBA or BGRA, buffer-backed like the camera and test pattern publish or texture-backed
 like a GPU effect or a decoder publishes. On macOS it encodes on Apple's media engine through
 VideoToolbox: the runtime converts each texture-backed frame on the GPU into an NV12 IOSurface

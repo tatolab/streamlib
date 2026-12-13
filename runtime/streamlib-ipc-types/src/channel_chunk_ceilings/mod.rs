@@ -19,7 +19,7 @@ pub const DEFAULT_EXPECTED_PAYLOAD_BYTES: usize = 65536;
 /// Per-channel shared-memory chunk ceiling for a trusted (in-process host) data
 /// channel — the graceful, observable layer in front of the subprocess cgroup
 /// `memory.max` hard backstop. A frame whose sample is above this is refused
-/// with a named `PayloadExceedsChannelCeiling` error, counted, and the stream
+/// with a named `PayloadExceedsChannelCeiling` error, counted, and the project
 /// continues; the process never dies.
 ///
 /// A power of two, because iceoryx2's pool allocator buckets a data segment at

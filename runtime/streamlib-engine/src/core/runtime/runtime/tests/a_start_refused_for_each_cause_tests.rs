@@ -6,10 +6,10 @@
 use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
 use super::*;
-use crate::core::runtime::streams_loaded_in_this_runtime::machine_state_directory::StreamFailureKind;
+use crate::core::runtime::projects_loaded_in_this_runtime::machine_state_directory::ProjectFailureKind;
 
-/// A start its caller makes while it holds graph edits of the stream open is refused as
-/// `graph_edits_held_open`, and the stream starts once the edits close.
+/// A start its caller makes while it holds graph edits of the comp open is refused as
+/// `graph_edits_held_open`, and the comp starts once the edits close.
 ///
 /// Mental-revert: a start that kept one kind for every cause reads as `start_refused`.
 #[test]
@@ -17,16 +17,16 @@ use crate::core::runtime::streams_loaded_in_this_runtime::machine_state_director
 fn a_start_inside_open_graph_edits_is_refused_as_graph_edits_held_open() {
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "edits");
-    let open_edits = Arc::clone(&stream)
-        .open_a_graph_edit_batch_of_this_stream()
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "edits");
+    let open_edits = Arc::clone(&project)
+        .open_a_graph_edit_batch_of_this_comp()
         .expect("a batch of graph edits opens");
 
-    let refusal = stream
+    let refusal = project
         .start()
         .expect_err("a start inside open graph edits is refused");
 
-    assert_eq!(refusal.kind, StreamFailureKind::GraphEditsHeldOpen);
+    assert_eq!(refusal.kind, ProjectFailureKind::GraphEditsHeldOpen);
     assert_eq!(
         refusal.kind.on_the_wire(),
         DiagnosticKindOnTheWire::GraphEditsHeldOpen
@@ -39,25 +39,25 @@ fn a_start_inside_open_graph_edits_is_refused_as_graph_edits_held_open() {
     runner.shut_down().expect("the engine shuts down");
 }
 
-/// A start of a stream whose shutdown was requested is refused as `stream_shutting_down`.
+/// A start of a project whose shutdown was requested is refused as `project_shutting_down`.
 #[test]
 #[serial]
-fn a_start_of_a_stream_shutting_down_is_refused_as_stream_shutting_down() {
+fn a_start_of_a_project_shutting_down_is_refused_as_project_shutting_down() {
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "ending");
-    stream
-        .this_streams_shutdown_escalation()
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "ending");
+    project
+        .this_projects_shutdown_escalation()
         .raise_to_graceful();
 
-    let refusal = stream
+    let refusal = project
         .start()
-        .expect_err("a start of a stream shutting down is refused");
+        .expect_err("a start of a project shutting down is refused");
 
-    assert_eq!(refusal.kind, StreamFailureKind::StreamShuttingDown);
+    assert_eq!(refusal.kind, ProjectFailureKind::ProjectShuttingDown);
     assert_eq!(
         refusal.kind.on_the_wire(),
-        DiagnosticKindOnTheWire::StreamShuttingDown
+        DiagnosticKindOnTheWire::ProjectShuttingDown
     );
     assert!(
         refusal
@@ -77,13 +77,13 @@ fn a_start_given_no_gpu_context_is_refused_as_gpu_context_not_made() {
     runner
         .install_setup_hook(|_| Err(Error::Configuration("the GPU setup is refused".into())))
         .expect("a hook installed before any start is queued");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "no-gpu");
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "no-gpu");
 
-    let refusal = stream
+    let refusal = project
         .start()
         .expect_err("a start given no GPU context is refused");
 
-    assert_eq!(refusal.kind, StreamFailureKind::GpuContextNotMade);
+    assert_eq!(refusal.kind, ProjectFailureKind::GpuContextNotMade);
     assert_eq!(
         refusal.kind.on_the_wire(),
         DiagnosticKindOnTheWire::GpuContextNotMade
@@ -91,7 +91,7 @@ fn a_start_given_no_gpu_context_is_refused_as_gpu_context_not_made() {
     assert!(
         matches!(
             refusal.refusal,
-            Error::EngineResourceRefusedAtAStreamsStart(_)
+            Error::EngineResourceRefusedAtAProjectsStart(_)
         ),
         "{refusal:?}"
     );
@@ -106,13 +106,13 @@ fn a_start_given_no_gpu_context_is_refused_as_gpu_context_not_made() {
 #[test]
 fn each_cause_of_a_refused_start_reads_as_a_kind_of_its_own() {
     let causes = [
-        StreamFailureKind::StreamShuttingDown,
-        StreamFailureKind::GraphEditsHeldOpen,
-        StreamFailureKind::GpuContextNotMade,
-        StreamFailureKind::StreamClockNotRunnable,
-        StreamFailureKind::StreamClockBoardNotMade,
-        StreamFailureKind::GraphCompileFailed,
-        StreamFailureKind::StepCoordinatorNotStarted,
+        ProjectFailureKind::ProjectShuttingDown,
+        ProjectFailureKind::GraphEditsHeldOpen,
+        ProjectFailureKind::GpuContextNotMade,
+        ProjectFailureKind::ProjectClockNotRunnable,
+        ProjectFailureKind::ProjectClockBoardNotMade,
+        ProjectFailureKind::GraphCompileFailed,
+        ProjectFailureKind::StepCoordinatorNotStarted,
     ];
     let kinds: std::collections::HashSet<DiagnosticKindOnTheWire> =
         causes.iter().map(|cause| cause.on_the_wire()).collect();
@@ -120,7 +120,7 @@ fn each_cause_of_a_refused_start_reads_as_a_kind_of_its_own() {
 }
 
 /// Each kind of a refused start the runtime starts again by itself names waiting for that start,
-/// or fixing the code that keeps it refused, and a stream refused because its shutdown was
+/// or fixing the code that keeps it refused, and a project refused because its shutdown was
 /// requested is loaded again.
 #[test]
 fn each_kind_of_a_refused_start_names_its_recovery() {
@@ -128,31 +128,31 @@ fn each_kind_of_a_refused_start_names_its_recovery() {
 
     let recoveries = [
         (
-            StreamFailureKind::StreamShuttingDown,
+            ProjectFailureKind::ProjectShuttingDown,
             DiagnosticRecoveryOnTheWire::RetryTheLoad,
         ),
         (
-            StreamFailureKind::GraphEditsHeldOpen,
+            ProjectFailureKind::GraphEditsHeldOpen,
             DiagnosticRecoveryOnTheWire::WaitForTheStart,
         ),
         (
-            StreamFailureKind::GpuContextNotMade,
+            ProjectFailureKind::GpuContextNotMade,
             DiagnosticRecoveryOnTheWire::WaitForTheStart,
         ),
         (
-            StreamFailureKind::StreamClockNotRunnable,
+            ProjectFailureKind::ProjectClockNotRunnable,
             DiagnosticRecoveryOnTheWire::FixTheCode,
         ),
         (
-            StreamFailureKind::StreamClockBoardNotMade,
+            ProjectFailureKind::ProjectClockBoardNotMade,
             DiagnosticRecoveryOnTheWire::WaitForTheStart,
         ),
         (
-            StreamFailureKind::GraphCompileFailed,
+            ProjectFailureKind::GraphCompileFailed,
             DiagnosticRecoveryOnTheWire::WaitForTheStart,
         ),
         (
-            StreamFailureKind::StepCoordinatorNotStarted,
+            ProjectFailureKind::StepCoordinatorNotStarted,
             DiagnosticRecoveryOnTheWire::WaitForTheStart,
         ),
     ];
@@ -160,7 +160,7 @@ fn each_kind_of_a_refused_start_names_its_recovery() {
         assert_eq!(kind.on_the_wire().recovery(), recovery, "{kind:?}");
         assert_eq!(
             kind.is_a_refused_start_the_runtime_makes_again(),
-            kind != StreamFailureKind::StreamShuttingDown,
+            kind != ProjectFailureKind::ProjectShuttingDown,
             "{kind:?}"
         );
     }

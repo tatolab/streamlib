@@ -432,21 +432,21 @@ mod tests {
     fn the_stream_an_audio_clocks_first_tick_runs_in(clock: &dyn AudioClock) -> Option<String> {
         let project_directory =
             crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-        let route = crate::core::logging::ProjectLogRouteEntry::for_a_stream_of_the_project_in(
+        let route = crate::core::logging::ProjectLogRouteEntry::for_a_comp_of_the_project_in(
             project_directory.path(),
             "RtestAudioClock",
             "ticking",
             None,
         );
-        let stream_of_the_first_tick: Arc<Mutex<Option<Option<String>>>> =
+        let project_of_the_first_tick: Arc<Mutex<Option<Option<String>>>> =
             Arc::new(Mutex::new(None));
-        let recorder = Arc::clone(&stream_of_the_first_tick);
+        let recorder = Arc::clone(&project_of_the_first_tick);
         clock.on_tick(Box::new(move |_tick: AudioTickContext| {
             let mut recorded = recorder.lock();
             if recorded.is_none() {
                 *recorded = Some(
                     crate::core::logging::the_project_log_route_entry_of_this_thread()
-                        .and_then(|route| route.stream_id().map(str::to_string)),
+                        .and_then(|route| route.project_id().map(str::to_string)),
                 );
             }
         }));
@@ -454,7 +454,7 @@ mod tests {
         route.run_entered(|| clock.start().expect("audio clock failed to start"));
         let deadline = Instant::now() + FIRST_TICK_WAIT_TIMEOUT;
         let observed = loop {
-            if let Some(stream) = stream_of_the_first_tick.lock().clone() {
+            if let Some(stream) = project_of_the_first_tick.lock().clone() {
                 break stream;
             }
             assert!(

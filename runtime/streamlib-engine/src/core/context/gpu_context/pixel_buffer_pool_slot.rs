@@ -9,7 +9,7 @@ use crate::core::context::texture_pools_and_rings::shared_pool_entry_freeing::Sh
 use crate::core::rhi::{
     PixelBuffer, PixelBufferPoolSlotId, PixelFormat, PublishedPixelBufferFrameId,
 };
-use crate::core::runtime::LoadedStreamTag;
+use crate::core::runtime::LoadedProjectTag;
 
 /// The shape a shared pixel-buffer ring holds buffers of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -29,12 +29,12 @@ pub(in crate::core::context) struct PixelBufferPoolSlot {
 impl PixelBufferPoolSlot {
     pub(super) fn allocated_for(
         buffer: PixelBuffer,
-        acquiring_stream: Option<LoadedStreamTag>,
+        acquiring_project: Option<LoadedProjectTag>,
         gpu_pool_claim_table_row: Option<GpuPoolClaimTableRowLease>,
     ) -> Self {
         Self {
             buffer,
-            freeing_record: SharedPoolEntryFreeingRecord::handed_out_to(acquiring_stream),
+            freeing_record: SharedPoolEntryFreeingRecord::handed_out_to(acquiring_project),
             gpu_pool_claim_table_row,
         }
     }

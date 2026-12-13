@@ -5,7 +5,7 @@
 
 An extension wheel: the Rust is inside this package and the two node
 classes below are the binding. Nothing here links the engine — the wheel depends
-on `tatolab-stream`, and each node runs in its own node interpreter
+on `tatolab-sdk`, and each node runs in its own node interpreter
 like any other Python node. The transport stack comes up in that
 interpreter the first time a session needs it.
 """

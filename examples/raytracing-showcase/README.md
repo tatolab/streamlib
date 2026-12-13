@@ -11,7 +11,7 @@ like a loop, and it is unmistakably running rather than pre-rendered.
 
 ## The model this example teaches
 
-**Three kernel kinds, one stream, and every one of them an object.** Each node
+**Three kernel kinds, one comp, and every one of them an object.** Each node
 lives in its own module under `nodes/` and runs in its own child interpreter.
 Each kernel is built once in the node's body, the compute kernel on the limited
 capability and the graphics and ray-tracing kernels on the full one, and used
@@ -23,7 +23,7 @@ each frame:
 | `RayTracedSceneRenderer` | ray tracing | traces it, with shadow and reflection rays |
 | `SplitScreenCompositor` | compute | cuts the two halves together and labels them |
 
-`streams/main.graph.json` links both renderers into the compositor, each
+`comps/main.comp.json` links both renderers into the compositor, each
 renderer at the same `width` and `height`.
 
 **The runtime opens no windows.** The cut is the compositor's
@@ -115,11 +115,11 @@ one bit per pixel, scales it to the frame, and draws white ink over a black
 outline sampled at eight offsets — legible over a bright sky and a dark floor
 alike.
 
-This is also the one place the stream builds a shader out of its own inputs:
+This is also the one place the comp builds a shader out of its own inputs:
 the kernel source is a function of `left_label` and `right_label`, not a module
 constant, so changing `splitscreencompositor`'s `left_label` changes the Slang the runtime
 compiles when the labels are set. It is why the project depends on nothing but
-`tatolab-stream`.
+`tatolab-sdk`.
 
 ### What the rasterized half cannot do, and why
 
@@ -146,7 +146,7 @@ a link. The compositor binds both upstream ids
 straight into its dispatch, with **no landing copy**: a kernel binding resolves
 texture-backed surfaces, and a kernel output is exactly that, whichever process
 acquired it. (A camera publishes buffer-backed frames, which is why
-`camera-compute-kernel` lands each one with a copy first and this stream does
+`camera-compute-kernel` lands each one with a copy first and this project does
 not.)
 
 The compositor is also a fan-in: two producers, each in its own child
@@ -161,7 +161,7 @@ Nothing here needs a camera, a microphone, or any other device. It needs a GPU
 with `VK_KHR_ray_tracing_pipeline` (an RTX-class or RDNA2+ card) — so Linux
 only, since MoltenVK exposes no ray tracing — and says so by refusing in
 the node's body rather than pretending. `tatolab dev` and `tatolab open` print the
-cross-floor check's warning for the three ray-tracing constructors; the stream
+cross-floor check's warning for the three ray-tracing constructors; the project
 starts anyway.
 
 ## Why the boxes do not move
@@ -200,12 +200,12 @@ With this machine's runtime running (`tatolabd`, which Tato Studio starts):
 tatolab dev
 ```
 
-The runtime makes the project's `.venv` on its first load: it installs `tatolab-stream` from PyPI — the authoring surface — and
+The runtime makes the project's `.venv` on its first load: it installs `tatolab-sdk` from PyPI — the authoring surface — and
 needs nothing built. The runtime itself is not on pip.
 
 `tatolab dev` follows the project's log and loads the project again on every
 saved edit; `tatolab open` queues the open and returns, and `tatolab reload` re-reads a project that already runs. Ctrl-C ends `tatolab dev`
-and leaves the stream running; `tatolab close` stops it.
+and leaves the project running; `tatolab close` stops it.
 
 Then watch `splitscreencompositor`'s `split_screen_frame_to_downstream` in Tato
 Studio's viewer.
@@ -213,7 +213,7 @@ Studio's viewer.
 ## Editing it
 
 Everything is a Python string the runtime compiles as the node is set up; save a file
-while `tatolab dev` runs and the stream loads again with it.
+while `tatolab dev` runs and the project loads again with it.
 
 - **The scene** is `SHOWCASE_BOXES` in `nodes/showcase_box_scene.py`. Add a
   box, change a color, move the ring — both halves follow, because both read
@@ -240,8 +240,8 @@ is built, so the refusal lands in the node's body, before a single frame.
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -250,9 +250,9 @@ The nodes are `rasterizedscenerenderer`, `raytracedscenerenderer` and
 
 ## Knobs
 
-Each knob is an input of its node, stored in `streams/main.graph.json`. Change it in Tato
+Each knob is an input of its node, stored in `comps/main.comp.json`. Change it in Tato
 Studio's inspector, which records the edit in the project's history and applies it to the
-running stream. `split_fraction` and the extents are read on every frame; a new label builds the
+running project. `split_fraction` and the extents are read on every frame; a new label builds the
 compositor's kernel again.
 
 | Knob | Node | Effect |

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Node references under config keys, links to other streams, wide integers, interface and variable nodes, labeled groups and config-field inputs.
+//! Node references under config keys, links to other comps, wide integers, interface and variable nodes, labeled groups and config-field inputs.
 
 use super::*;
 use crate::core::descriptors::{PinDeclaration, PinType};
@@ -31,11 +31,11 @@ fn an_input_holding_a_node_reference(
     )
 }
 
-/// A stream that described a gateway type, a track type whose input `gateway` takes a reference
+/// A comp that described a gateway type, a track type whose input `gateway` takes a reference
 /// to a gateway, and a send type whose input `track` takes a reference to a track no other send
 /// names.
-fn node_types_with_a_track_naming_its_gateway_by_reference() -> NodeTypesOneStreamResolves {
-    let node_types = NodeTypesOneStreamResolves::new();
+fn node_types_with_a_track_naming_its_gateway_by_reference() -> NodeTypesOneProjectResolves {
+    let node_types = NodeTypesOneProjectResolves::new();
     let descriptor_of = |short_name: &str, import_path: &str| {
         crate::core::descriptors::NodeDescriptor::new(
             crate::core::descriptors::NodeClassShortName::new(short_name).unwrap(),
@@ -57,13 +57,13 @@ fn node_types_with_a_track_naming_its_gateway_by_reference() -> NodeTypesOneStre
         ),
     ] {
         node_types
-            .register_a_type_described_in_this_streams_node_interpreter(
+            .register_a_type_described_in_this_projects_node_interpreter(
                 descriptor,
                 crate::core::nodes::HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                     Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
                 ),
             )
-            .expect("the type is described into the stream");
+            .expect("the type is described into the project");
     }
     node_types
 }
@@ -182,7 +182,7 @@ fn a_setter_no_get_reads_still_holds_a_node_the_graph_holds() {
             {"name": "cloudflare", "type": GATEWAY_CLASS_FOR_THE_REFERENCE_TESTS},
             {
                 "name": "set-gateway",
-                "type": "tatolab.stream:SetVariable",
+                "type": "tatolab.sdk:SetVariable",
                 "input_values": {"variable": "gateway", "node_reference": {"node": "nowhere"}}
             }
         ]
@@ -215,11 +215,11 @@ fn a_node_object_under_a_key_no_input_holds_a_reference_under_is_plain_config() 
         .expect("a key no input holds a reference under is never read as a reference");
 }
 
-/// A link's ends are both in the stream that loads the graph, so an end
-/// naming a stream — this one or another — or a machine is refused naming
-/// the key and `MoqTrackReceive` as how a stream reads a port outside it.
+/// A link's ends are both in the comp that loads the graph, so an end
+/// naming a project — this one or another — or a machine is refused naming
+/// the key and `MoqTrackReceive` as how a project reads a port outside it.
 #[test]
-fn a_link_end_naming_a_stream_or_a_machine_is_refused_naming_the_track_receive() {
+fn a_link_end_naming_a_project_or_a_machine_is_refused_naming_the_track_receive() {
     for (source, target, the_end_and_what_it_names) in [
         (
             serde_json::json!({"stream": "camera-rig", "node": "camerasource", "port": "video"}),
@@ -251,23 +251,23 @@ fn a_link_end_naming_a_stream_or_a_machine_is_refused_naming_the_track_receive()
             "nodes": [{"name": "camera", "type": a_registered_camera_class()}],
             "links": [{"source": source, "target": target}]
         }))
-        .expect_err("a link end naming a stream or a machine is refused at load")
+        .expect_err("a link end naming a project or a machine is refused at load")
         .to_string();
         assert_eq!(
             refusal,
             format!(
-                "Stream graph error: {the_end_and_what_it_names}: \
-                 {TRACK_RECEIVE_READS_ANOTHER_STREAMS_PORT}"
+                "Comp graph error: {the_end_and_what_it_names}: \
+                 {TRACK_RECEIVE_READS_ANOTHER_PROJECTS_PORT}"
             )
         );
     }
 }
 
-/// A graph an older runtime rendered, holding a link to another stream in
+/// A graph an older runtime rendered, holding a link to another comp in
 /// the state that runtime gave it, is refused naming how to read that
-/// stream's port, not for the key it rendered on the link.
+/// project's port, not for the key it rendered on the link.
 #[test]
-fn a_link_to_another_stream_as_an_older_runtime_rendered_it_is_refused_naming_the_track_receive() {
+fn a_link_to_another_project_as_an_older_runtime_rendered_it_is_refused_naming_the_track_receive() {
     let refusal = GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [{"name": "camera", "type": a_registered_camera_class()}],
         "links": [{
@@ -277,7 +277,7 @@ fn a_link_to_another_stream_as_an_older_runtime_rendered_it_is_refused_naming_th
             "awaiting_remote_reason": "the stream `camera-rig` is not loaded on this machine",
         }]
     }))
-    .expect_err("a link to another stream is refused at load")
+    .expect_err("a link to another project is refused at load")
     .to_string();
     assert!(
         refusal.contains("names the stream `camera-rig`")
@@ -312,7 +312,7 @@ fn a_link_end_carrying_a_key_it_is_not_written_with_is_refused_naming_the_keys_o
 fn an_empty_graph_is_valid() {
     let graph = GraphSnapshot::from_json_str(r#"{"nodes": []}"#).unwrap();
 
-    assert!(graph.validate(&NodeTypesOneStreamResolves::new()).is_ok());
+    assert!(graph.validate(&NodeTypesOneProjectResolves::new()).is_ok());
     assert!(graph.links.is_empty());
 }
 
@@ -362,9 +362,9 @@ const IMAGE_SOURCE_CLASS_FOR_THE_INTERFACE_TESTS: &str = "graph_snapshot_tests:I
 
 const PACKETS_SINK_CLASS_FOR_THE_INTERFACE_TESTS: &str = "graph_snapshot_tests:PacketsSink";
 
-fn node_types_with_an_image_source_and_a_packets_sink() -> NodeTypesOneStreamResolves {
+fn node_types_with_an_image_source_and_a_packets_sink() -> NodeTypesOneProjectResolves {
     use crate::core::descriptors::PortDescriptor;
-    let node_types = NodeTypesOneStreamResolves::new();
+    let node_types = NodeTypesOneProjectResolves::new();
     for (short_name, import_path, port) in [
         (
             "ImageSource",
@@ -400,13 +400,13 @@ fn node_types_with_an_image_source_and_a_packets_sink() -> NodeTypesOneStreamRes
             descriptor.with_input(port)
         };
         node_types
-            .register_a_type_described_in_this_streams_node_interpreter(
+            .register_a_type_described_in_this_projects_node_interpreter(
                 descriptor,
                 crate::core::nodes::HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                     Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
                 ),
             )
-            .expect("the type is described into the stream");
+            .expect("the type is described into the project");
     }
     node_types
 }
@@ -418,9 +418,9 @@ fn a_graph_offering_the_source_and_feeding_the_sink(
     GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [
             {"name": "source", "type": IMAGE_SOURCE_CLASS_FOR_THE_INTERFACE_TESTS},
-            {"name": "video", "type": "tatolab.stream:GraphOutput",
+            {"name": "video", "type": "tatolab.sdk:GraphOutput",
              "input_values": {"port": "video", "pin_type": {"type": output_pin_type}}},
-            {"name": "encoded", "type": "tatolab.stream:GraphInput",
+            {"name": "encoded", "type": "tatolab.sdk:GraphInput",
              "input_values": {"port": "encoded", "pin_type": {"type": input_pin_type}}},
             {"name": "sink", "type": PACKETS_SINK_CLASS_FOR_THE_INTERFACE_TESTS},
         ],
@@ -490,11 +490,11 @@ fn an_interface_node_linked_to_a_port_its_node_does_not_have_is_refused_naming_t
 fn a_variable_set_from_a_graph_input_validates() {
     let graph = GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [
-            {"name": "encoded", "type": "tatolab.stream:GraphInput",
+            {"name": "encoded", "type": "tatolab.sdk:GraphInput",
              "input_values": {"port": "encoded", "pin_type": {"type": "encoded_video"}}},
-            {"name": "set-encoded", "type": "tatolab.stream:SetVariable",
+            {"name": "set-encoded", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "encoded"}},
-            {"name": "get-encoded", "type": "tatolab.stream:GetVariable",
+            {"name": "get-encoded", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "encoded"}},
             {"name": "sink", "type": PACKETS_SINK_CLASS_FOR_THE_INTERFACE_TESTS},
         ],
@@ -515,11 +515,11 @@ fn a_variable_set_from(held_node: &str, held_port: &str) -> GraphSnapshot {
     GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [
             {"name": "source", "type": IMAGE_SOURCE_CLASS_FOR_THE_INTERFACE_TESTS},
-            {"name": "video", "type": "tatolab.stream:GraphOutput",
+            {"name": "video", "type": "tatolab.sdk:GraphOutput",
              "input_values": {"port": "video", "pin_type": {"type": "texture"}}},
-            {"name": "encoded", "type": "tatolab.stream:GraphInput",
+            {"name": "encoded", "type": "tatolab.sdk:GraphInput",
              "input_values": {"port": "encoded", "pin_type": {"type": "encoded_video"}}},
-            {"name": "set-unread", "type": "tatolab.stream:SetVariable",
+            {"name": "set-unread", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "unread"}},
         ],
         "links": [
@@ -554,7 +554,7 @@ fn a_variable_set_from_an_interface_port_other_than_a_graph_inputs_value_is_refu
 #[test]
 fn removing_a_node_a_link_to_an_interface_or_variable_node_names_is_refused_naming_the_link() {
     let resolution = a_variable_set_from("encoded", "value")
-        .with_graph_only_nodes_resolved(&NodeTypesOneStreamResolves::new())
+        .with_graph_only_nodes_resolved(&NodeTypesOneProjectResolves::new())
         .expect("resolves");
     let graph_only_nodes = &resolution.graph_only_nodes_as_drawn;
     let refusal = graph_only_nodes
@@ -610,10 +610,10 @@ fn a_graph_with_groups_compiles_to_the_graph_it_compiles_to_without_them() {
             .unwrap();
 
     let grouped_resolved = grouped
-        .with_graph_only_nodes_resolved(&NodeTypesOneStreamResolves::new())
+        .with_graph_only_nodes_resolved(&NodeTypesOneProjectResolves::new())
         .unwrap();
     let ungrouped_resolved = ungrouped
-        .with_graph_only_nodes_resolved(&NodeTypesOneStreamResolves::new())
+        .with_graph_only_nodes_resolved(&NodeTypesOneProjectResolves::new())
         .unwrap();
 
     assert_eq!(
@@ -679,7 +679,7 @@ fn a_node_of_a_type_taking_no_config_opens_exposing_none_of_the_fields_it_was_sa
         "nodes": [
             {"id": Uuid::new_v4(), "name": "mixer", "type": typed.as_str(),
              "exposed_config_fields": ["gain", "alpha"]},
-            {"id": Uuid::new_v4(), "name": "level", "type": "tatolab.stream:GraphInput",
+            {"id": Uuid::new_v4(), "name": "level", "type": "tatolab.sdk:GraphInput",
              "input_values": {"port": "level", "pin_type": {"type": "float"}, "range": [0, 1]}},
         ],
         "links": [
@@ -688,7 +688,7 @@ fn a_node_of_a_type_taking_no_config_opens_exposing_none_of_the_fields_it_was_sa
         ]
     }))
     .unwrap();
-    let node_types = NodeTypesOneStreamResolves::new();
+    let node_types = NodeTypesOneProjectResolves::new();
 
     graph
         .validate(&node_types)

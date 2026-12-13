@@ -90,6 +90,27 @@ fn a_node_is_ready_only_while_the_runtime_reports_it_healthy() {
     assert_eq!(first_node_not_ready(&stateless).unwrap(), None);
 }
 
+/// A project's root lists its comp as a node holding the comp's nodes, each of which is waited
+/// on.
+///
+/// Mental-revert: reading only the root's own nodes finds the placing node, which keeps no
+/// state, and calls a comp whose node is still starting ready.
+#[test]
+fn a_node_of_a_comp_the_project_places_is_waited_on() {
+    let project_root = serde_json::json!({ "nodes": [{
+        "name": "main",
+        "components": {},
+        "fragment": graph_of_one_node(serde_json::json!({
+            "state": "Pending", "failed_because": null, "process_raising_because": null,
+            "not_ready_because": null, "health": "healthy",
+        })),
+    }] });
+    assert!(matches!(
+        first_node_not_ready(&project_root).unwrap(),
+        Some(NodeNotReady::StillStarting(_))
+    ));
+}
+
 #[test]
 fn the_runtime_runs_with_its_logs_never_rolling_over() {
     let environment = runtime_environment(Path::new("/root-of-a-test"), 4321);

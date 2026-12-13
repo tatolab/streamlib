@@ -82,9 +82,9 @@ fn the_machine_runtime_lock_holders_answer_is_its_pid_alone() {
     );
 }
 
-/// Each stream-action result in the order and spelling the runtime writes its keys.
+/// Each project-action result in the order and spelling the runtime writes its keys.
 #[test]
-fn every_stream_action_result_serializes_its_keys_in_wire_order() {
+fn every_project_action_result_serializes_its_keys_in_wire_order() {
     fn wire_text(result: &impl Serialize) -> String {
         serde_json::to_string(result).unwrap()
     }
@@ -97,25 +97,25 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
         r#"{"action":"R-9","project_directory":"/srv/project"}"#
     );
     assert_eq!(
-        wire_text(&ListStreamsToolResult {
-            streams: vec![
-                ListStreamsToolResultStream {
-                    stream: "cam-main-0a1b2c".to_owned(),
+        wire_text(&ListOpenProjectsToolResult {
+            projects: vec![
+                ListOpenProjectsToolResultProject {
+                    project_id: "cam-main-0a1b2c".to_owned(),
                     display_name: "Desk camera".to_owned(),
-                    location: Some(StreamLocationOnTheWire {
+                    location: Some(ProjectLocationOnTheWire {
                         project_directory: PathBuf::from("/srv/cam"),
                         project: uuid::Uuid::from_u128(1),
-                        stream_asset: uuid::Uuid::from_u128(2),
                     }),
-                    state: ListedStreamState::Running,
-                    condition: Some(StreamConditionOnTheWire {
-                        load: StreamLoadOnTheWire::Loaded,
-                        health: StreamHealthOnTheWire::Degraded,
+                    state: ListedProjectState::Running,
+                    condition: Some(ProjectConditionOnTheWire {
+                        load: ProjectLoadOnTheWire::Loaded,
+                        health: ProjectHealthOnTheWire::Degraded,
                         diagnostics: vec![DiagnosticOnTheWire::of(
                             DiagnosticKindOnTheWire::NodeNotReady,
                             DiagnosticPlaceOnTheWire::Node {
                                 node_id: "n-1".to_owned(),
                                 node_name: "camera".to_owned(),
+                                comp: None,
                             },
                             "waiting for its first frame".to_owned(),
                         )],
@@ -130,17 +130,17 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
                     step: None,
                     time_held: true,
                 },
-                ListStreamsToolResultStream {
-                    stream: "main".to_owned(),
+                ListOpenProjectsToolResultProject {
+                    project_id: "main".to_owned(),
                     display_name: "main".to_owned(),
                     location: None,
-                    state: ListedStreamState::Failed,
-                    condition: Some(StreamConditionOnTheWire {
-                        load: StreamLoadOnTheWire::NotLoaded,
-                        health: StreamHealthOnTheWire::Failed,
+                    state: ListedProjectState::Failed,
+                    condition: Some(ProjectConditionOnTheWire {
+                        load: ProjectLoadOnTheWire::NotLoaded,
+                        health: ProjectHealthOnTheWire::Failed,
                         diagnostics: vec![DiagnosticOnTheWire::of(
                             DiagnosticKindOnTheWire::RecordedByAnEarlierRuntime,
-                            DiagnosticPlaceOnTheWire::Stream,
+                            DiagnosticPlaceOnTheWire::Project,
                             "an earlier runtime recorded it".to_owned(),
                         )],
                     }),
@@ -151,33 +151,32 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
                     step: None,
                     time_held: false,
                 },
-                ListStreamsToolResultStream {
-                    stream: "desk-0a1b2c".to_owned(),
+                ListOpenProjectsToolResultProject {
+                    project_id: "desk-0a1b2c".to_owned(),
                     display_name: "desk".to_owned(),
-                    location: Some(StreamLocationOnTheWire {
+                    location: Some(ProjectLocationOnTheWire {
                         project_directory: PathBuf::from("/srv/desk"),
                         project: uuid::Uuid::from_u128(3),
-                        stream_asset: uuid::Uuid::from_u128(4),
                     }),
-                    state: ListedStreamState::Preparing,
-                    condition: Some(StreamConditionOnTheWire {
-                        load: StreamLoadOnTheWire::Loading,
-                        health: StreamHealthOnTheWire::Healthy,
+                    state: ListedProjectState::Preparing,
+                    condition: Some(ProjectConditionOnTheWire {
+                        load: ProjectLoadOnTheWire::Loading,
+                        health: ProjectHealthOnTheWire::Healthy,
                         diagnostics: Vec::new(),
                     }),
                     node_count: None,
                     failed_because: None,
                     capture_devices_whose_access_was_never_asked_for: Vec::new(),
                     action: Some("Rabc-3".to_owned()),
-                    step: Some(StreamActionStepOnTheWire::MakingTheVenv),
+                    step: Some(ProjectActionStepOnTheWire::MakingTheVenv),
                     time_held: false,
                 },
             ],
         }),
-        r#"{"streams":[{"stream":"cam-main-0a1b2c","display_name":"Desk camera","location":{"project_directory":"/srv/cam","project":"00000000-0000-0000-0000-000000000001","stream_asset":"00000000-0000-0000-0000-000000000002"},"state":"running","condition":{"load":"loaded","health":"degraded","diagnostics":[{"kind":"node_not_ready","place":{"on":"node","node_id":"n-1","node_name":"camera"},"words":"waiting for its first frame","recovery":"wait_for_the_node"}]},"node_count":4,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":["camera","microphone"],"action":null,"step":null,"time_held":true},{"stream":"main","display_name":"main","location":null,"state":"failed","condition":{"load":"not_loaded","health":"failed","diagnostics":[{"kind":"recorded_by_an_earlier_runtime","place":{"on":"stream"},"words":"an earlier runtime recorded it","recovery":"remove_the_stream"}]},"node_count":null,"failed_because":"an earlier runtime recorded it","capture_devices_whose_access_was_never_asked_for":[],"action":null,"step":null,"time_held":false},{"stream":"desk-0a1b2c","display_name":"desk","location":{"project_directory":"/srv/desk","project":"00000000-0000-0000-0000-000000000003","stream_asset":"00000000-0000-0000-0000-000000000004"},"state":"preparing","condition":{"load":"loading","health":"healthy","diagnostics":[]},"node_count":null,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":[],"action":"Rabc-3","step":"making_the_venv","time_held":false}]}"#
+        r#"{"projects":[{"project_id":"cam-main-0a1b2c","display_name":"Desk camera","location":{"project_directory":"/srv/cam","project":"00000000-0000-0000-0000-000000000001"},"state":"running","condition":{"load":"loaded","health":"degraded","diagnostics":[{"kind":"node_not_ready","place":{"on":"node","node_id":"n-1","node_name":"camera"},"words":"waiting for its first frame","recovery":"wait_for_the_node"}]},"node_count":4,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":["camera","microphone"],"action":null,"step":null,"time_held":true},{"project_id":"main","display_name":"main","location":null,"state":"failed","condition":{"load":"not_loaded","health":"failed","diagnostics":[{"kind":"recorded_by_an_earlier_runtime","place":{"on":"project"},"words":"an earlier runtime recorded it","recovery":"remove_the_project"}]},"node_count":null,"failed_because":"an earlier runtime recorded it","capture_devices_whose_access_was_never_asked_for":[],"action":null,"step":null,"time_held":false},{"project_id":"desk-0a1b2c","display_name":"desk","location":{"project_directory":"/srv/desk","project":"00000000-0000-0000-0000-000000000003"},"state":"preparing","condition":{"load":"loading","health":"healthy","diagnostics":[]},"node_count":null,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":[],"action":"Rabc-3","step":"making_the_venv","time_held":false}]}"#
     );
     assert_eq!(
-        wire_text(&ProjectStreamActionQueuedToolResult {
+        wire_text(&ProjectActionQueuedToolResult {
             action: "Rabc-3".to_owned(),
             project_directory: PathBuf::from("/srv/desk"),
         }),
@@ -186,10 +185,10 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
     assert_eq!(
         wire_text(&CreateProjectToolResult {
             action: "Rabc-4".to_owned(),
-            stream: "brisk-otter-main-0a1b2c".to_owned(),
-            project_directory: PathBuf::from("/home/me/streams/brisk-otter"),
+            project_id: "brisk-otter-main-0a1b2c".to_owned(),
+            project_directory: PathBuf::from("/home/me/tatolab-projects/brisk-otter"),
         }),
-        r#"{"action":"Rabc-4","stream":"brisk-otter-main-0a1b2c","project_directory":"/home/me/streams/brisk-otter"}"#
+        r#"{"action":"Rabc-4","project_id":"brisk-otter-main-0a1b2c","project_directory":"/home/me/tatolab-projects/brisk-otter"}"#
     );
     assert_eq!(
         wire_text(&ListSamplesToolResult {
@@ -202,21 +201,21 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
         r#"{"samples":[{"name":"camera-halftone","title":"Camera halftone","summary":"Your webcam printed as newsprint."}]}"#
     );
     assert_eq!(
-        wire_text(&DescribeStreamActionToolResult {
+        wire_text(&DescribeProjectActionToolResult {
             action: "Rabc-3".to_owned(),
             project_directory: PathBuf::from("/srv/desk"),
-            kind: StreamActionKindOnTheWire::Load,
-            state: StreamActionStateOnTheWire::InProgress,
-            step: Some(StreamActionStepOnTheWire::Starting),
+            kind: ProjectActionKindOnTheWire::Load,
+            state: ProjectActionStateOnTheWire::InProgress,
+            step: Some(ProjectActionStepOnTheWire::Starting),
             venv_sync: None,
-            streams: vec![DescribeStreamActionToolResultStream {
-                stream: "desk-main-0a1b2c".to_owned(),
+            projects: vec![DescribeProjectActionToolResultProject {
+                project_id: "desk-main-0a1b2c".to_owned(),
                 display_name: "main".to_owned(),
                 state: None,
             }],
             failed_because: None,
         }),
-        r#"{"action":"Rabc-3","project_directory":"/srv/desk","kind":"load","state":"in_progress","step":"starting","venv_sync":null,"streams":[{"stream":"desk-main-0a1b2c","display_name":"main","state":null}],"failed_because":null}"#
+        r#"{"action":"Rabc-3","project_directory":"/srv/desk","kind":"load","state":"in_progress","step":"starting","venv_sync":null,"projects":[{"project_id":"desk-main-0a1b2c","display_name":"main","state":null}],"failed_because":null}"#
     );
     assert_eq!(
         wire_text(&ProjectVenvSyncOnTheWire {
@@ -246,9 +245,9 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
         r#"{"phase":"downloading","packages_resolved":8,"packages_prepared":null,"packages_installed":null,"downloads_started":2,"downloads_done":1,"packages":[{"name":"numpy","version":null,"kind":"distribution","state":"downloading","download_size_bytes":16672358},{"name":"cpython-3.12.15-macos-aarch64-none","version":null,"kind":"python_interpreter","state":"downloaded","download_size_bytes":34288435}]}"#
     );
     assert_eq!(
-        wire_text(&CancelStreamActionToolResult {
+        wire_text(&CancelProjectActionToolResult {
             action: "Rabc-3".to_owned(),
-            state: StreamActionStateOnTheWire::Canceled,
+            state: ProjectActionStateOnTheWire::Canceled,
         }),
         r#"{"action":"Rabc-3","state":"canceled"}"#
     );
@@ -267,11 +266,11 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
 #[test]
 fn each_state_displays_as_the_wire_spells_it() {
     for state in [
-        ListedStreamState::Running,
-        ListedStreamState::Closed,
-        ListedStreamState::Failed,
-        ListedStreamState::Preparing,
-        ListedStreamState::Closing,
+        ListedProjectState::Running,
+        ListedProjectState::Closed,
+        ListedProjectState::Failed,
+        ListedProjectState::Preparing,
+        ListedProjectState::Closing,
     ] {
         assert_eq!(
             serde_json::to_value(state).unwrap(),
@@ -381,7 +380,7 @@ fn a_refusal_carries_its_code_and_leaves_out_every_place_it_does_not_name() {
     let refusal = ControlOperationRefusalOnTheWire::of_the_action(
         "transact",
         ControlOperationRefusalCode::ParamsDoNotMatchSchema,
-        "missing field `stream`",
+        "missing field `comp`",
     );
 
     assert_eq!(
@@ -389,7 +388,7 @@ fn a_refusal_carries_its_code_and_leaves_out_every_place_it_does_not_name() {
         serde_json::json!({
             "refusal_code": "params_do_not_match_schema",
             "action": "transact",
-            "runtime_words": "missing field `stream`",
+            "runtime_words": "missing field `comp`",
         })
     );
 }
@@ -422,7 +421,7 @@ fn a_refusal_from_a_runtime_that_sends_no_code_reads_as_refused() {
 #[test]
 fn a_refusal_names_a_file_place_and_a_suggested_call_as_the_wire_spells_them() {
     let refusal = ControlOperationRefusalOnTheWire {
-        refused_params_pointer: Some("/operations/0/stream".to_owned()),
+        refused_params_pointer: Some("/operations/0/comp".to_owned()),
         refused_file: Some(ProjectFilePlaceOnTheWire {
             path: "nodes/blur.py".to_owned(),
             line: Some(4),
@@ -444,10 +443,7 @@ fn a_refusal_names_a_file_place_and_a_suggested_call_as_the_wire_spells_them() {
 
     let on_the_wire = serde_json::to_value(&refusal).unwrap();
 
-    assert_eq!(
-        on_the_wire["refused_params_pointer"],
-        "/operations/0/stream"
-    );
+    assert_eq!(on_the_wire["refused_params_pointer"], "/operations/0/comp");
     assert_eq!(
         on_the_wire["refused_file"],
         serde_json::json!({"path": "nodes/blur.py", "line": 4})
@@ -463,12 +459,12 @@ fn a_refusal_names_a_file_place_and_a_suggested_call_as_the_wire_spells_them() {
 }
 
 #[test]
-fn a_graph_answer_reads_as_one_stream_or_every_stream_and_writes_back_as_it_was_read() {
-    let one_stream = serde_json::json!({
-        "stream": "rig-main-7bd4ff",
+fn a_graph_answer_reads_as_one_comp_or_every_comp_and_writes_back_as_it_was_read() {
+    let one_project = serde_json::json!({
+        "project_id": "rig-main-7bd4ff",
         "nodes": [{
             "id": "1c1c1c1c-1c1c-4c1c-8c1c-1c1c1c1c1c1c",
-            "type": "tatolab.stream:Mixer",
+            "type": "tatolab.sdk:Mixer",
             "kind": "process",
             "name": "mixer",
             "ports": {
@@ -519,11 +515,11 @@ fn a_graph_answer_reads_as_one_stream_or_every_stream_and_writes_back_as_it_was_
         "clock": {"mode": "stepped", "step_ns": 1000, "pace": null, "stop_after_steps": 3},
         "machine": "rig",
     });
-    let every_stream = serde_json::json!({ "machine": "rig", "streams": [one_stream.clone()] });
+    let every_project = serde_json::json!({ "machine": "rig", "projects": [one_project.clone()] });
 
-    let read_one: GraphToolResult = serde_json::from_value(one_stream.clone()).unwrap();
-    let GraphToolResult::OneStream(graph) = &read_one else {
-        panic!("one stream's graph reads as one stream: {read_one:?}");
+    let read_one: GraphToolResult = serde_json::from_value(one_project.clone()).unwrap();
+    let GraphToolResult::OneComp(graph) = &read_one else {
+        panic!("one project's graph reads as one project: {read_one:?}");
     };
     let inputs = &graph.nodes[0].ports.inputs;
     let comes_from: Vec<Option<InputValueComesFromOnTheWire>> = inputs
@@ -617,20 +613,20 @@ fn a_graph_answer_reads_as_one_stream_or_every_stream_and_writes_back_as_it_was_
         graph.nodes[0].components.state,
         Some(NodeStateOnTheWire::Running)
     );
-    assert_eq!(serde_json::to_value(&read_one).unwrap(), one_stream);
+    assert_eq!(serde_json::to_value(&read_one).unwrap(), one_project);
 
-    let read_every: GraphToolResult = serde_json::from_value(every_stream.clone()).unwrap();
+    let read_every: GraphToolResult = serde_json::from_value(every_project.clone()).unwrap();
     assert!(
-        matches!(read_every, GraphToolResult::EveryStream(_)),
-        "every stream's graph reads as every stream: {read_every:?}"
+        matches!(read_every, GraphToolResult::EveryProject(_)),
+        "every project's graph reads as every project: {read_every:?}"
     );
-    assert_eq!(serde_json::to_value(&read_every).unwrap(), every_stream);
+    assert_eq!(serde_json::to_value(&read_every).unwrap(), every_project);
 }
 
 /// A link not wired is recovered on the link: the runtime wires it again by itself, and a
 /// reconnect tries again at once.
 ///
-/// Mental-revert: mapping it to another recovery sends the person away from the link the stream
+/// Mental-revert: mapping it to another recovery sends the person away from the link the project
 /// recovers in by itself.
 #[test]
 fn a_link_not_wired_is_spelled_as_the_wire_carries_it_and_recovered_on_the_link() {
@@ -641,6 +637,7 @@ fn a_link_not_wired_is_spelled_as_the_wire_carries_it_and_recovered_on_the_link(
             from_port: "video".to_owned(),
             to_node: "Blur".to_owned(),
             to_port: "video".to_owned(),
+            comp: None,
         },
         "its input `video` reads nothing: the link into it is not wired".to_owned(),
     );
@@ -691,6 +688,7 @@ fn each_computed_value_kind_is_spelled_as_the_wire_carries_it_with_its_own_recov
             DiagnosticPlaceOnTheWire::Node {
                 node_id: "n-1".to_owned(),
                 node_name: "blur".to_owned(),
+                comp: None,
             },
             "its words".to_owned(),
         );
@@ -720,10 +718,10 @@ fn each_node_kind_and_language_is_named_as_it_is_written() {
 #[test]
 fn a_node_inserted_for_a_reason_this_client_does_not_know_still_reads_as_inserted() {
     let added: GraphTransactionAddedNode = serde_json::from_value(serde_json::json!({
-        "stream": "main-1a2b3c",
+        "project_id": "main-1a2b3c",
         "node": "7f3e2d1c-0000-4000-8000-000000000001",
         "name": "splitbundle",
-        "node_type": "tatolab.stream:SplitBundle",
+        "node_type": "tatolab.sdk:SplitBundle",
         "inserted_because": "splits_a_bundle",
     }))
     .unwrap();
@@ -731,7 +729,7 @@ fn a_node_inserted_for_a_reason_this_client_does_not_know_still_reads_as_inserte
     assert_eq!(
         added.inserted,
         Some(InsertedNodeOnTheWire {
-            node_type: "tatolab.stream:SplitBundle".to_owned(),
+            node_type: "tatolab.sdk:SplitBundle".to_owned(),
             inserted_because: GraphTransactionNodeInsertedBecause::ForAnotherReason,
         })
     );
@@ -739,19 +737,19 @@ fn a_node_inserted_for_a_reason_this_client_does_not_know_still_reads_as_inserte
 
 #[test]
 fn a_condition_value_this_client_does_not_know_reads_as_its_sets_fallback() {
-    let read: StreamConditionOnTheWire = serde_json::from_value(serde_json::json!({
+    let read: ProjectConditionOnTheWire = serde_json::from_value(serde_json::json!({
         "load": "resident",
         "health": "wobbly",
         "diagnostics": [{
             "kind": "gpu_lost",
-            "place": { "on": "stream" },
+            "place": { "on": "project" },
             "words": "the GPU was lost",
             "recovery": "replace_the_gpu",
         }],
     }))
     .unwrap();
-    assert_eq!(read.load, StreamLoadOnTheWire::NotLoaded);
-    assert_eq!(read.health, StreamHealthOnTheWire::Failed);
+    assert_eq!(read.load, ProjectLoadOnTheWire::NotLoaded);
+    assert_eq!(read.health, ProjectHealthOnTheWire::Failed);
     assert_eq!(read.diagnostics[0].kind, DiagnosticKindOnTheWire::Other);
     assert_eq!(read.diagnostics[0].words, "the GPU was lost");
     assert_eq!(
@@ -789,8 +787,8 @@ fn an_audio_capture_device_kind_this_client_does_not_know_reads_as_other() {
 
 #[test]
 fn a_listing_from_a_runtime_before_conditions_reads_with_none() {
-    let listed: ListStreamsToolResultStream = serde_json::from_value(serde_json::json!({
-        "stream": "main", "display_name": "main", "location": null, "state": "running",
+    let listed: ListOpenProjectsToolResultProject = serde_json::from_value(serde_json::json!({
+        "project_id": "main", "display_name": "main", "location": null, "state": "running",
         "node_count": 1, "failed_because": null,
         "capture_devices_whose_access_was_never_asked_for": [], "action": null, "step": null,
     }))
@@ -883,7 +881,7 @@ fn an_open_viewer_answer_names_the_ports_pin_type_and_a_port_with_none_answers_a
 
     let untyped = OpenViewerToolResult {
         viewer: "main/1c1c1c1c-1c1c-4c1c-8c1c-1c1c1c1c1c1c/audio".to_string(),
-        stream: "main".to_string(),
+        project_id: "main".to_string(),
         node_id: "1c1c1c1c-1c1c-4c1c-8c1c-1c1c1c1c1c1c".to_string(),
         node_name: "tone".to_string(),
         port: "audio".to_string(),
@@ -919,7 +917,7 @@ fn an_open_viewer_answer_names_the_ports_pin_type_and_a_port_with_none_answers_a
 fn an_open_viewer_answer_names_the_display_view_it_was_taken_through_and_one_with_none_omits_it() {
     let through_the_view = OpenViewerToolResult {
         viewer: "main/1c1c1c1c-1c1c-4c1c-8c1c-1c1c1c1c1c1c/scene_linear".to_string(),
-        stream: "main".to_string(),
+        project_id: "main".to_string(),
         node_id: "1c1c1c1c-1c1c-4c1c-8c1c-1c1c1c1c1c1c".to_string(),
         node_name: "render".to_string(),
         port: "scene_linear".to_string(),

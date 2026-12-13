@@ -492,11 +492,11 @@ fn is_a_source_into_the_imports_folder(source: &Item) -> bool {
 
 /// The Tatolab SDK's distribution, which a project requires from an index whatever modules it
 /// imports: it is no module.
-const TATOLAB_SDK_DISTRIBUTION: &str = "tatolab-stream";
+const TATOLAB_SDK_DISTRIBUTION: &str = "tatolab-sdk";
 
 /// Each `tatolab-*` module the `pyproject.toml` in `pyproject_text` requires from an index, by
 /// its normalized distribution name, in the order it lists them: a requirement of a project made
-/// before a module import was the one way a project gets a Tatolab module. `tatolab-stream`, the
+/// before a module import was the one way a project gets a Tatolab module. `tatolab-sdk`, the
 /// SDK, is none, nor is a requirement naming its own URL, `tatolab-camera @ https://…`, or one the
 /// manifest gives a uv source of its own, such as a module the runtime carries or one an import
 /// brings. None when the manifest does not parse.

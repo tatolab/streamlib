@@ -4,7 +4,7 @@
 use super::*;
 
 #[test]
-fn a_stream_given_up_stops_once_and_runs_nothing_after() {
+fn a_project_given_up_stops_once_and_runs_nothing_after() {
     let on_a_device = AudioStreamOnADevice::opened_on(Some("hw:1".to_owned()), Box::new(0_u32));
 
     on_a_device.give_its_device_up(|stops| *stops += 1);

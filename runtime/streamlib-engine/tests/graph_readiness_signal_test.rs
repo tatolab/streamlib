@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::time::{Duration, Instant};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use serial_test::serial;
@@ -13,17 +13,17 @@ use streamlib::sdk::descriptors::{
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
 use streamlib::sdk::runtime::Runner;
 
-/// An empty stream loaded into `runner`, its project in `project_directory`.
-fn an_empty_stream_loaded_into(
+/// An empty project loaded into `runner`, its project in `project_directory`.
+fn an_empty_project_loaded_into(
     runner: &Runner,
     project_directory: &std::path::Path,
-) -> std::sync::Arc<streamlib::sdk::runtime::LoadedStreamInThisRuntime> {
+) -> std::sync::Arc<streamlib::sdk::runtime::LoadedProjectInThisRuntime> {
     runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory,
             "main",
         ))
-        .expect("an empty stream loads")
+        .expect("an empty project loads")
 }
 
 /// Short enough that a test waiting it out stays quick, long enough that
@@ -64,9 +64,9 @@ fn a_graph_with_no_nodes_has_nothing_to_wait_for() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
 
-    stream
+    project
         .wait_until_every_node_is_running(SHORT_TIMEOUT)
         .expect("an empty graph is up by definition");
 }
@@ -77,15 +77,15 @@ fn a_graph_that_was_never_started_is_not_reported_as_running() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
-    let node_run_id = stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
+    let node_run_id = project
         .add_node(NodeSpec::new(
             register_test_type("NeverStarted"),
             serde_json::json!({}),
         ))
         .expect("a registered type adds cleanly");
 
-    let failure = stream
+    let failure = project
         .wait_until_every_node_is_running(SHORT_TIMEOUT)
         .expect_err("a graph that never started must not report itself running");
 
@@ -106,20 +106,20 @@ fn a_failure_behind_a_node_that_never_starts_is_still_reported() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
-    stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
+    project
         .add_node(NodeSpec::new(
             register_test_type("StaysPending"),
             serde_json::json!({}),
         ))
         .expect("a registered type adds cleanly");
     // A registry miss lands the node in `Error` without spawning anything.
-    let _ = stream.add_node(NodeSpec::new(
+    let _ = project.add_node(NodeSpec::new(
         NodeClassImportPath::new("ghost_package::BehindTheSlowOne").unwrap(),
         serde_json::json!({}),
     ));
 
-    let reported = stream
+    let reported = project
         .wait_until_every_node_is_running(SHORT_TIMEOUT)
         .expect_err("a graph holding a failed node is not running")
         .to_string();
@@ -137,14 +137,14 @@ fn a_node_that_failed_ends_the_wait_without_burning_the_timeout() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
-    let _ = stream.add_node(NodeSpec::new(
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
+    let _ = project.add_node(NodeSpec::new(
         NodeClassImportPath::new("ghost_package::NotRegistered").unwrap(),
         serde_json::json!({}),
     ));
 
     let began_waiting = Instant::now();
-    let failure = stream
+    let failure = project
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect_err("a graph holding a failed node is not running");
     let waited = began_waiting.elapsed();

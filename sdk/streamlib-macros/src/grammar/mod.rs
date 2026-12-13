@@ -308,7 +308,7 @@ pub(crate) struct ParsedValueInput {
     /// The value it holds until it is set, as `default = …` states it.
     pub default: syn::Expr,
     /// What its value is chosen from: any value of its type, the names `options = […]` lists, or
-    /// the bundles its stream declares, as `among_the_bundles_its_stream_declares = true` states.
+    /// the bundles its project declares, as `among_the_bundles_its_project_declares = true` states.
     pub chosen_from: ValueInputChosenFrom,
 }
 
@@ -324,7 +324,7 @@ pub(crate) struct ParsedNodeAttr {
     pub execution: NodeSchemaExecution,
     pub scheduling: Option<ThreadPriority>,
     /// Whether this is one of the runtime's built-in nodes, typed
-    /// `tatolab.stream:<node name>` rather than by its module path.
+    /// `tatolab.sdk:<node name>` rather than by its module path.
     pub built_in_node: bool,
     pub paced_by_real_time: bool,
     pub inputs: Vec<ParsedPort>,

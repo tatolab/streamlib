@@ -23,7 +23,7 @@ pub(super) mod env {
     /// Bytes after which the active JSONL segment rotates; `0` never rotates.
     pub(crate) const ROTATE_BYTES: &str =
         streamlib_runtime_client_contract::runtime_log_file_paths::LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE;
-    /// JSONL segments kept per stream log, the active one included; `0` keeps every one.
+    /// JSONL segments kept per project log, the active one included; `0` keeps every one.
     pub(crate) const RETAIN_SEGMENTS: &str = "STREAMLIB_LOG_RETAIN_SEGMENTS";
 }
 
@@ -65,7 +65,7 @@ pub enum PrettyLogMirrorStandardStream {
 }
 
 impl PrettyLogMirrorStandardStream {
-    /// Whichever of `standard_output` and `standard_error` this stream names.
+    /// Whichever of `standard_output` and `standard_error` this project names.
     pub(crate) fn pick<StandardStreamWriter>(
         self,
         standard_output: StandardStreamWriter,
@@ -89,7 +89,7 @@ pub struct LoggingTunables {
     pub fsync_on_every_batch: Option<bool>,
     /// Bytes after which the active JSONL segment rotates; `Some(0)` never rotates.
     pub rotate_bytes: Option<u64>,
-    /// JSONL segments kept per stream log, the active one included; `Some(0)` keeps every one.
+    /// JSONL segments kept per project log, the active one included; `Some(0)` keeps every one.
     pub retain_segments: Option<usize>,
 }
 
@@ -150,8 +150,8 @@ impl StreamlibLoggingConfig {
 
     /// Full config for a long-lived runtime: the pretty mirror on stdout,
     /// with fd-level stdio interception on so raw `println!` / `printf`
-    /// output is mirrored flagged as intercepted. Each loaded stream's JSONL
-    /// file is opened as the stream loads.
+    /// output is mirrored flagged as intercepted. Each loaded project's JSONL
+    /// file is opened as the project loads.
     pub fn for_runtime(service_name: impl Into<String>) -> Self {
         Self {
             service_name: service_name.into(),
@@ -161,7 +161,7 @@ impl StreamlibLoggingConfig {
         }
     }
 
-    /// The stream the pretty mirror is installed on, if any, accounting for
+    /// The project the pretty mirror is installed on, if any, accounting for
     /// `STREAMLIB_QUIET`.
     pub(crate) fn effective_pretty_log_mirror_stream(
         &self,
@@ -309,11 +309,11 @@ mod tests {
             Some(PrettyLogMirrorStandardStream::StandardError)
         );
         unsafe { std::env::set_var(env::QUIET, "1") };
-        let quiet_mirror_stream =
+        let quiet_mirror_project =
             config_mirroring_on_standard_error.effective_pretty_log_mirror_stream();
         unsafe { std::env::remove_var(env::QUIET) };
 
-        assert_eq!(quiet_mirror_stream, None);
+        assert_eq!(quiet_mirror_project, None);
     }
 
     #[test]

@@ -32,7 +32,7 @@ use neither_linux_nor_macos::{
 };
 
 /// Periodic monotonic timer, used as `with start_monotonic_timer(interval_ns) as timer:`.
-#[pyclass(name = "MonotonicTimer", module = "tatolab.stream", frozen)]
+#[pyclass(name = "MonotonicTimer", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonMonotonicTimer {
     timer_interval_ns: i64,
     #[cfg(target_os = "linux")]

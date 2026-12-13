@@ -233,10 +233,10 @@ fn the_function_node_an_island_runs_as_python_is_named_by_the_port_it_feeds() {
 #[test]
 fn an_unlinked_input_port_reads_its_pin_value_until_a_link_feeds_it() {
     let mailboxes = InputMailboxesInner::new();
-    let stream_clock_now_ns: Arc<dyn Fn() -> i64 + Send + Sync> = Arc::new(|| 1_000);
+    let project_clock_now_ns: Arc<dyn Fn() -> i64 + Send + Sync> = Arc::new(|| 1_000);
     mailboxes.read_each_unlinked_input_port_as_its_pin_value(
         HashMap::from([("level".to_string(), 0.25)]),
-        Arc::clone(&stream_clock_now_ns),
+        Arc::clone(&project_clock_now_ns),
     );
     assert!(mailboxes.has_port("level"));
     assert!(mailboxes.has_data("level"));
@@ -248,7 +248,7 @@ fn an_unlinked_input_port_reads_its_pin_value_until_a_link_feeds_it() {
 
     mailboxes.read_each_unlinked_input_port_as_its_pin_value(
         HashMap::from([("level".to_string(), 0.75)]),
-        Arc::clone(&stream_clock_now_ns),
+        Arc::clone(&project_clock_now_ns),
     );
     let message = mailboxes.read_raw("level").unwrap().unwrap();
     assert_eq!(message.payload.bytes(), 0.75f64.to_le_bytes());
@@ -277,7 +277,7 @@ fn an_unlinked_input_port_reads_its_pin_value_until_a_link_feeds_it() {
     mailboxes.remove_channel_link("L-lfo");
     assert!(mailboxes.read_raw("level").unwrap().is_some());
 
-    mailboxes.read_each_unlinked_input_port_as_its_pin_value(HashMap::new(), stream_clock_now_ns);
+    mailboxes.read_each_unlinked_input_port_as_its_pin_value(HashMap::new(), project_clock_now_ns);
     assert!(
         !mailboxes.has_port("level"),
         "a port with no pin value and no link left is not one this node reads"
@@ -285,27 +285,27 @@ fn an_unlinked_input_port_reads_its_pin_value_until_a_link_feeds_it() {
 }
 
 /// A node in this process handed its unlinked input values reads a number as itself and a bool
-/// as 1 or 0, stamped with its stream's time, at its port's cast name; a value of another kind
+/// as 1 or 0, stamped with its project's time, at its port's cast name; a value of another kind
 /// reaches no port.
 ///
 /// Mental-revert: reading a bool as no number leaves `armed` reading nothing; stamping with media
-/// time ignores the stream clock reached; holding `Wet Mix` under its raw name leaves the read of
+/// time ignores the project clock reached; holding `Wet Mix` under its raw name leaves the read of
 /// `wet-mix` with nothing.
 #[test]
-fn an_unlinked_input_reads_its_number_or_bool_value_at_stream_time() {
-    use crate::core::context::{StreamClock, StreamClockSpec};
+fn an_unlinked_input_reads_its_number_or_bool_value_at_project_time() {
+    use crate::core::context::{ProjectClock, ProjectClockSpec};
     use crate::core::media_clock::MediaClock;
 
     let mailboxes = InputMailboxesInner::new();
     let one_second_ago_ns = MediaClock::now().as_nanos() as i64 - 1_000_000_000;
-    let half_speed_since_a_second_ago = Arc::new(StreamClock::starting_at(
-        StreamClockSpec::Scaled {
+    let half_speed_since_a_second_ago = Arc::new(ProjectClock::starting_at(
+        ProjectClockSpec::Scaled {
             scale: 0.5,
             step_ns: 1_000,
         },
         one_second_ago_ns,
     ));
-    mailboxes.reach_the_stream_clock(Arc::clone(&half_speed_since_a_second_ago));
+    mailboxes.reach_the_project_clock(Arc::clone(&half_speed_since_a_second_ago));
     mailboxes.read_each_unlinked_input_as_its_value(
         serde_json::json!({"gain": 2, "armed": true, "label": "loud", "Wet Mix": 0.5, "!!": 1})
             .as_object()
@@ -337,10 +337,10 @@ fn an_unlinked_input_reads_its_number_or_bool_value_at_stream_time() {
         "an input is held at its port's cast name, which a read looks up"
     );
     assert!(
-        half_speed_since_a_second_ago.stream_time_ns_at(machine_before_ns) <= gain.timestamp_ns
+        half_speed_since_a_second_ago.project_time_ns_at(machine_before_ns) <= gain.timestamp_ns
             && gain.timestamp_ns
-                <= half_speed_since_a_second_ago.stream_time_ns_at(machine_after_ns),
-        "{} is not the stream's time across the read",
+                <= half_speed_since_a_second_ago.project_time_ns_at(machine_after_ns),
+        "{} is not the project's time across the read",
         gain.timestamp_ns
     );
 }

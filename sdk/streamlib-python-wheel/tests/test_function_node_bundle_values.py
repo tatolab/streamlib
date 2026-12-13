@@ -24,7 +24,7 @@ from tatolab.runtime._function_node_stored_values import (
     the_stored_value_of,
     the_value_a_body_takes,
 )
-from tatolab.stream import PinMeaning, node
+from tatolab.sdk import PinMeaning, node
 
 
 @dataclass(frozen=True)

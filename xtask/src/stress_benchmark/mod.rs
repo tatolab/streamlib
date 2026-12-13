@@ -1,15 +1,15 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `cargo xtask stress-benchmark` — how hard a stress stream pushes the engine on this machine.
+//! `cargo xtask stress-benchmark` — how hard a stress project pushes the engine on this machine.
 //!
-//! A stress stream is a graph document in `tests/stream-on-runtime/stress-streams`. The command
+//! A stress project is a comp document in `tests/project-on-runtime/stress-projects`. The command
 //! stages it as a project beside the virtual set's scene, runs it on the runtime unit under a
 //! machine root of its own, and once every Scene Render in it has drawn and the warm-up has
 //! passed, reads each frame Scene Render records to the project's log over the measured window.
 //! It prints, and writes as `stress-benchmark.json`, each Scene Render's frame period (median,
 //! 99th percentile and worst), the gaps longer than 1.5 times its interval, its CPU wait on the
-//! GPU per frame, and, for the stream, the GPU's busy share and the frames in flight.
+//! GPU per frame, and, for the project, the GPU's busy share and the frames in flight.
 
 pub mod inference_overlap;
 pub mod measurement;
@@ -25,9 +25,9 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 
 use self::inference_overlap::{chrome_trace, inferences_of_the_window};
-use self::measurement::{StressStreamMeasurement, each_frame_table};
+use self::measurement::{StressProjectMeasurement, each_frame_table};
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
-use self::staging::stage_the_stress_stream_project;
+use self::staging::stage_the_stress_project;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     GraphNodeComponentsOnTheWire, NodeHealthOnTheWire, NodeStateOnTheWire,
 };
@@ -36,17 +36,17 @@ use streamlib_runtime_client_contract::runtime_log_file_paths::{
     rotated_runtime_log_segment_sequences_on_disk,
 };
 
-/// Where the stress streams' graph documents are, from the repository root.
-pub const STRESS_STREAMS_DIRECTORY: &str = "tests/stream-on-runtime/stress-streams";
+/// Where the stress projects' comp documents are, from the repository root.
+pub const STRESS_PROJECTS_DIRECTORY: &str = "tests/project-on-runtime/stress-projects";
 
-/// Longest a stream may take to open, sync its venv and have every Scene Render draw a frame.
-const STREAM_DRAWS_WITHIN: Duration = Duration::from_secs(1800);
+/// Longest a project may take to open, sync its venv and have every Scene Render draw a frame.
+const PROJECT_DRAWS_WITHIN: Duration = Duration::from_secs(1800);
 
-/// The lines `tatolab streams` heads its listing with.
-const STREAMS_HEADER_LINES: usize = 1;
+/// The lines `tatolab projects` heads its listing with.
+const PROJECTS_HEADER_LINES: usize = 1;
 
-/// The column of `tatolab streams` that holds a stream's state.
-const STREAMS_STATE_COLUMN: usize = 2;
+/// The column of `tatolab projects` that holds a project's state.
+const PROJECTS_STATE_COLUMN: usize = 2;
 
 /// Where a test build of the runtime keeps the machine's directories, and the port its local API
 /// listens on; `streamlib_runtime_client_contract` names them only in a test build.
@@ -59,13 +59,13 @@ const RUNTIME_ENDS_WITHIN: Duration = Duration::from_secs(30);
 
 #[derive(Args)]
 pub struct StressBenchmarkArguments {
-    /// The stress stream to run, by its graph document's name in
-    /// `tests/stream-on-runtime/stress-streams` (`virtual-set-1080p`), or `all`.
-    stream: String,
+    /// The stress project to run, by its comp document's name in
+    /// `tests/project-on-runtime/stress-projects` (`virtual-set-1080p`), or `all`.
+    stress_project: String,
     /// Seconds measured once the warm-up has passed.
     #[arg(long, default_value_t = 10.0)]
     seconds: f64,
-    /// Seconds the stream runs after every Scene Render's first frame before measuring, so
+    /// Seconds the project runs after every Scene Render's first frame before measuring, so
     /// shaders are built, the GPU is clocked up and the first frames' setup is left out.
     #[arg(long, default_value_t = 20.0)]
     warm_up_seconds: f64,
@@ -76,7 +76,7 @@ pub struct StressBenchmarkArguments {
     /// Print each measured frame's split, as `frames.tsv` holds it, beside the summary.
     #[arg(long)]
     print_each_frame: bool,
-    /// Directory each stream's project, runtime log and `stress-benchmark.json` are written under.
+    /// Directory each stress project's project, runtime log and `stress-benchmark.json` are written under.
     #[arg(long, default_value = "target/stress-benchmark")]
     out: PathBuf,
 }
@@ -87,17 +87,17 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         .context("--warm-up-seconds must be a non-negative number of seconds")?;
     let measured_for = Duration::try_from_secs_f64(arguments.seconds)
         .context("--seconds must be a non-negative number of seconds")?;
-    let every_stream = every_stress_stream(&repository_root)?;
-    let streams = if arguments.stream == "all" {
-        every_stream
+    let every_one = every_stress_project(&repository_root)?;
+    let stress_projects = if arguments.stress_project == "all" {
+        every_one
     } else {
         anyhow::ensure!(
-            every_stream.contains(&arguments.stream),
-            "no stress stream is named {:?}; the stress streams are {}, or `all`",
-            arguments.stream,
-            every_stream.join(", ")
+            every_one.contains(&arguments.stress_project),
+            "no stress project is named {:?}; the stress projects are {}, or `all`",
+            arguments.stress_project,
+            every_one.join(", ")
         );
-        vec![arguments.stream]
+        vec![arguments.stress_project]
     };
     let runtime_unit = repository_root.join(&arguments.runtime_unit);
     for executable in [TATOLABD, TATOLAB] {
@@ -112,18 +112,18 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
     refuse_a_unit_that_would_take_the_machine_s_runtime(&runtime_unit)?;
     let out_root = repository_root.join(&arguments.out);
     let mut measured = Vec::new();
-    for stream in &streams {
-        let out = out_root.join(stream);
-        let measurement = run_one_stress_stream(
+    for stress_project in &stress_projects {
+        let out = out_root.join(stress_project);
+        let measurement = run_one_stress_project(
             &repository_root,
             &runtime_unit,
-            stream,
+            stress_project,
             &out,
             warm_up,
             measured_for,
             arguments.print_each_frame,
         )
-        .with_context(|| format!("the stress stream {stream}"))?;
+        .with_context(|| format!("the stress project {stress_project}"))?;
         println!("{}", measurement.report());
         std::fs::write(
             out.join("stress-benchmark.json"),
@@ -164,17 +164,17 @@ fn runtime_executable(runtime_unit: &Path, name: &str) -> PathBuf {
     runtime_unit.join("bin").join(name)
 }
 
-/// Every stress stream's name, sorted.
-fn every_stress_stream(repository_root: &Path) -> Result<Vec<String>> {
-    let mut streams = Vec::new();
-    for entry in std::fs::read_dir(repository_root.join(STRESS_STREAMS_DIRECTORY))? {
+/// Every stress project's name, sorted.
+fn every_stress_project(repository_root: &Path) -> Result<Vec<String>> {
+    let mut stress_projects = Vec::new();
+    for entry in std::fs::read_dir(repository_root.join(STRESS_PROJECTS_DIRECTORY))? {
         let name = entry?.file_name().to_string_lossy().into_owned();
-        if let Some(stream) = name.strip_suffix(".graph.json") {
-            streams.push(stream.to_owned());
+        if let Some(stress_project) = name.strip_suffix(".comp.json") {
+            stress_projects.push(stress_project.to_owned());
         }
     }
-    streams.sort();
-    Ok(streams)
+    stress_projects.sort();
+    Ok(stress_projects)
 }
 
 /// The environment the runtime runs in: its machine directories under `machine_root`, its local
@@ -226,7 +226,7 @@ impl RuntimeUnderItsOwnRoot {
             _machine_root: machine_root,
         };
         let started = Instant::now();
-        while !runtime.tatolab(&["streams"])?.status.success() {
+        while !runtime.tatolab(&["projects"])?.status.success() {
             if let Some(ended) = runtime.tatolabd.try_wait()? {
                 bail!(
                     "tatolabd ended before it answered ({ended}); see {}",
@@ -288,33 +288,33 @@ impl RuntimeUnderItsOwnRoot {
         })
     }
 
-    /// The `tatolab streams` line of the one stream this runtime runs.
-    fn the_stream_line(&self) -> Result<Option<String>> {
-        let listed = String::from_utf8_lossy(&self.tatolab(&["streams"])?.stdout).into_owned();
+    /// The `tatolab projects` line of the one project this runtime runs.
+    fn the_project_line(&self) -> Result<Option<String>> {
+        let listed = String::from_utf8_lossy(&self.tatolab(&["projects"])?.stdout).into_owned();
         Ok(listed
             .lines()
-            .skip(STREAMS_HEADER_LINES)
-            .find(|line| line.split_whitespace().nth(STREAMS_STATE_COLUMN).is_some())
+            .skip(PROJECTS_HEADER_LINES)
+            .find(|line| line.split_whitespace().nth(PROJECTS_STATE_COLUMN).is_some())
             .map(str::to_owned))
     }
 
-    /// The `tatolab streams` line of the stream, if it failed.
-    fn failed_stream(&self) -> Result<Option<String>> {
+    /// The `tatolab projects` line of the project, if it failed.
+    fn failed_project(&self) -> Result<Option<String>> {
         Ok(self
-            .the_stream_line()?
-            .filter(|line| line.split_whitespace().nth(STREAMS_STATE_COLUMN) == Some("failed")))
+            .the_project_line()?
+            .filter(|line| line.split_whitespace().nth(PROJECTS_STATE_COLUMN) == Some("failed")))
     }
 
-    /// The first node of the stream that is not running, ready and healthy, as `tatolab graph`
+    /// The first node of the project that is not running, ready and healthy, as `tatolab graph`
     /// shows it, or `None` once every node is.
     fn a_node_not_ready(&self) -> Result<Option<NodeNotReady>> {
-        let Some(line) = self.the_stream_line()? else {
+        let Some(line) = self.the_project_line()? else {
             return Ok(Some(NodeNotReady::StillStarting(
-                "the stream is not listed yet".to_owned(),
+                "the project is not listed yet".to_owned(),
             )));
         };
-        let stream_id = line.split_whitespace().next().unwrap_or_default();
-        let answered = self.tatolab(&["graph", "--stream", stream_id])?;
+        let project_id = line.split_whitespace().next().unwrap_or_default();
+        let answered = self.tatolab(&["graph", "--project", project_id])?;
         if !answered.status.success() {
             return Ok(Some(NodeNotReady::StillStarting(format!(
                 "its graph is not answered yet: {}",
@@ -343,16 +343,30 @@ impl std::fmt::Display for NodeNotReady {
     }
 }
 
-/// The first node of `graph`, as `tatolab graph` answers it, that is not both running and
-/// reported healthy by the runtime; a node that keeps no state has neither and is left out.
-fn first_node_not_ready(graph: &serde_json::Value) -> Result<Option<NodeNotReady>> {
-    use serde::Deserialize as _;
-    let nodes: Vec<&serde_json::Value> = match &graph["nodes"] {
+/// The nodes `graph` lists, as `tatolab graph` answers it, each comp's among them: a project's
+/// root lists each comp it places as a node holding the comp's own nodes in its `fragment`.
+fn every_node_of(graph: &serde_json::Value) -> Result<Vec<&serde_json::Value>> {
+    let listed: Vec<&serde_json::Value> = match &graph["nodes"] {
         serde_json::Value::Object(by_id) => by_id.values().collect(),
         serde_json::Value::Array(listed) => listed.iter().collect(),
         _ => bail!("tatolab graph listed no nodes"),
     };
-    for node in nodes {
+    let mut nodes = Vec::new();
+    for node in listed {
+        if node["fragment"].is_object() {
+            nodes.extend(every_node_of(&node["fragment"])?);
+        } else {
+            nodes.push(node);
+        }
+    }
+    Ok(nodes)
+}
+
+/// The first node of `graph`, as `tatolab graph` answers it, that is not both running and
+/// reported healthy by the runtime; a node that keeps no state has neither and is left out.
+fn first_node_not_ready(graph: &serde_json::Value) -> Result<Option<NodeNotReady>> {
+    use serde::Deserialize as _;
+    for node in every_node_of(graph)? {
         let name = node["name"].as_str().unwrap_or("a node");
         let components = GraphNodeComponentsOnTheWire::deserialize(&node["components"])
             .with_context(|| format!("{name}'s components in tatolab graph's answer"))?;
@@ -417,21 +431,21 @@ impl Drop for RuntimeUnderItsOwnRoot {
     }
 }
 
-fn run_one_stress_stream(
+fn run_one_stress_project(
     repository_root: &Path,
     runtime_unit: &Path,
-    stream: &str,
+    stress_project: &str,
     out: &Path,
     warm_up: Duration,
     measured_for: Duration,
     print_each_frame: bool,
-) -> Result<StressStreamMeasurement> {
+) -> Result<StressProjectMeasurement> {
     if out.exists() {
         std::fs::remove_dir_all(out)?;
     }
     std::fs::create_dir_all(out)?;
     let project = out.join("project");
-    let staged = stage_the_stress_stream_project(repository_root, stream, &project)?;
+    let staged = stage_the_stress_project(repository_root, stress_project, &project)?;
     let runtime = RuntimeUnderItsOwnRoot::start(runtime_unit, &out.join("tatolabd.log"))?;
     let project_argument = project.display().to_string();
     let opened = runtime.tatolab(&["open", "--dir", &project_argument])?;
@@ -443,7 +457,7 @@ fn run_one_stress_stream(
 
     let log = project.join(".tatolab/logs/project.jsonl");
     println!(
-        "{stream}: waiting for its {} Scene Render(s) to draw",
+        "{stress_project}: waiting for its {} Scene Render(s) to draw",
         staged.scene_render_count
     );
     let opened_at = Instant::now();
@@ -456,15 +470,15 @@ fn run_one_stress_stream(
         if drawing >= staged.scene_render_count {
             break;
         }
-        if let Some(failed) = runtime.failed_stream()? {
+        if let Some(failed) = runtime.failed_project()? {
             bail!(
-                "the stream failed: {failed}; see {}",
+                "the project failed: {failed}; see {}",
                 project.join(".tatolab/logs").display()
             );
         }
         anyhow::ensure!(
-            opened_at.elapsed() < STREAM_DRAWS_WITHIN,
-            "{drawing} of {} Scene Render(s) drew within {STREAM_DRAWS_WITHIN:?}",
+            opened_at.elapsed() < PROJECT_DRAWS_WITHIN,
+            "{drawing} of {} Scene Render(s) drew within {PROJECT_DRAWS_WITHIN:?}",
             staged.scene_render_count
         );
         std::thread::sleep(Duration::from_secs(2));
@@ -476,14 +490,14 @@ fn run_one_stress_stream(
             None => break,
             Some(NodeNotReady::Unhealthy(why)) => bail!("a node is unhealthy: {why}"),
             Some(NodeNotReady::StillStarting(why)) => anyhow::ensure!(
-                opened_at.elapsed() < STREAM_DRAWS_WITHIN,
-                "not every node ran within {STREAM_DRAWS_WITHIN:?}: {why}"
+                opened_at.elapsed() < PROJECT_DRAWS_WITHIN,
+                "not every node ran within {PROJECT_DRAWS_WITHIN:?}: {why}"
             ),
         }
         std::thread::sleep(Duration::from_secs(2));
     }
     println!(
-        "{stream}: every node running after {:.0} s; warming up for {warm_up:?}",
+        "{stress_project}: every node running after {:.0} s; warming up for {warm_up:?}",
         opened_at.elapsed().as_secs_f64()
     );
     std::thread::sleep(warm_up);
@@ -503,9 +517,9 @@ fn run_one_stress_stream(
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    if let Some(failed) = runtime.failed_stream()? {
+    if let Some(failed) = runtime.failed_project()? {
         bail!(
-            "the stream failed while it was measured: {failed}; see {}",
+            "the project failed while it was measured: {failed}; see {}",
             project.join(".tatolab/logs").display()
         );
     }
@@ -515,7 +529,7 @@ fn run_one_stress_stream(
     let removed = runtime.tatolab(&["rm", "--dir", &project_argument])?;
     if !removed.status.success() {
         eprintln!(
-            "tatolab rm refused, so tatolabd is interrupted with the stream still open: {}",
+            "tatolab rm refused, so tatolabd is interrupted with the project still open: {}",
             String::from_utf8_lossy(&removed.stderr)
         );
     }
@@ -531,8 +545,8 @@ fn run_one_stress_stream(
         &frames_in_the_window,
         &inferences_of_the_window(&window, &frames_in_the_window, &inferences),
     )?;
-    StressStreamMeasurement::of(
-        stream,
+    StressProjectMeasurement::of(
+        stress_project,
         selected_device_in(&std::fs::read_to_string(out.join("tatolabd.log"))?),
         &records,
         &inferences,

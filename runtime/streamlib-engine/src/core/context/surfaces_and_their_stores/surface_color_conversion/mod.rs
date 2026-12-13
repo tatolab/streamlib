@@ -3,7 +3,7 @@
 
 //! The engine's color converter run on surfaces named by id: a YCbCr pixel
 //! buffer — a camera's imported DMA-BUF, a decoder's output — converted into
-//! an RGBA texture a stream publishes; on Linux an RGBA texture converted into
+//! an RGBA texture a project publishes; on Linux an RGBA texture converted into
 //! a YUYV pixel buffer the CPU hands a V4L2 device; and on macOS an RGBA
 //! texture converted into an adopted NV12 IOSurface an encoder reads.
 

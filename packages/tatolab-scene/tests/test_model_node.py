@@ -14,7 +14,7 @@ from typing import Any
 from tatolab.scene.model import Model, ScenePrims, missing_part, scene_with_the_object_added
 from tatolab.scene.scene_render_opened_stage import OpenedStage
 from tatolab.scene.scene_state import AddedObject, SceneState
-from tatolab.stream import Asset, Transform
+from tatolab.sdk import Asset, Transform
 from test_scene_node import ProjectContext, RecordingOutputPin, ValueInput
 
 SHARD = """#usda 1.0

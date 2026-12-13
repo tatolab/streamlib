@@ -26,11 +26,11 @@ import types
 import typing
 from typing import Any, Callable, Optional
 
-from tatolab.stream._function_node_declaration import (
+from tatolab.sdk._function_node_declaration import (
     NODE_DECLARATION_FUNCTION_SIGNATURE_STAMP,
     FunctionNode,
 )
-from tatolab.stream._rust_function_node_declaration import (
+from tatolab.sdk._rust_function_node_declaration import (
     RustFunctionNode,
     RustFunctionNodeDeclaration,
 )
@@ -127,7 +127,7 @@ def compile_function_node_to_its_evaluate_entry(
     except ImportError as numba_missing:
         raise FunctionNodeDoesNotCompile(
             f"{import_path} is a function node, and Numba, which compiles function nodes, is "
-            f"not installed in this stream's environment. To compile it: install `numba`."
+            f"not installed in this project's environment. To compile it: install `numba`."
         ) from numba_missing
 
     constructor_by_dataclass = {

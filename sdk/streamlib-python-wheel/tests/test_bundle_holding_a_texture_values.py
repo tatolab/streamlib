@@ -17,7 +17,7 @@ from tatolab.runtime._bundle_holding_a_texture import (
     the_bundle_a_frame_read_builds,
     the_small_members_and_textures_of,
 )
-from tatolab.stream import Rectangle
+from tatolab.sdk import Rectangle
 
 FRAMED: "dict[str, Any]" = {
     "type": "bundle",

@@ -16,18 +16,18 @@ pub struct ImageStreamFrameRate {
     pub denominator: u32,
 }
 
-/// An HDR stream's content light level, in cd/m² (CTA-861.3, the H.265
+/// An HDR project's content light level, in cd/m² (CTA-861.3, the H.265
 /// `content_light_level_info` SEI).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImageStreamContentLightLevel {
-    /// MaxCLL: the brightest pixel of the stream.
+    /// MaxCLL: the brightest pixel of the project.
     pub max_content_light_level: u16,
     /// MaxFALL: the brightest frame's average.
     pub max_frame_average_light_level: u16,
 }
 
-/// The mastering display an HDR stream was graded on (SMPTE ST 2086), in the
+/// The mastering display an HDR project was graded on (SMPTE ST 2086), in the
 /// H.265 `mastering_display_colour_volume` SEI's units: chromaticity in steps
 /// of 0.00002, luminance in steps of 0.0001 cd/m².
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

@@ -484,9 +484,9 @@ fn decode_sessions_share_the_video_codec_hosts_decode_device(codec: Codec) {
                         access_units.iter().enumerate()
                     {
                         let group_start = is_keyframe.then_some(if index == 0 {
-                            VideoDecodeGroupStart::EnteringTheStream
+                            VideoDecodeGroupStart::EnteringTheProject
                         } else {
-                            VideoDecodeGroupStart::ContinuingTheStream
+                            VideoDecodeGroupStart::ContinuingTheProject
                         });
                         node.send(&VideoCodecHostRequest::DecodeAccessUnit(
                             VideoAccessUnitToDecode {

@@ -131,7 +131,7 @@ pub(super) fn create_compute_pipeline_with_cache(
     entry_point: &std::ffi::CStr,
     specialization_constants: &[ShaderSpecializationConstant],
     label: &str,
-    pipeline_cache_directory_of_its_stream: Option<&Path>,
+    pipeline_cache_directory_of_its_project: Option<&Path>,
 ) -> Result<vk::Pipeline> {
     let specialization_data = ShaderSpecializationData::of_the_constants(specialization_constants);
     let specialization_map_entries = specialization_data
@@ -156,7 +156,7 @@ pub(super) fn create_compute_pipeline_with_cache(
         spv,
         entry_point,
         &specialization_data,
-        pipeline_cache_directory_of_its_stream,
+        pipeline_cache_directory_of_its_project,
     );
     let initial_data = read_cache_blob(PipelineCacheKernelKind::Compute, &cache_path);
     tracing::debug!(
@@ -229,7 +229,7 @@ pub(super) fn pipeline_cache_file_path(
     spv: &[u8],
     entry_point: &CStr,
     specialization_data: &ShaderSpecializationData,
-    pipeline_cache_directory_of_its_stream: Option<&Path>,
+    pipeline_cache_directory_of_its_project: Option<&Path>,
 ) -> PathBuf {
     let mut hasher = Sha256::new();
     hasher.update(spv);
@@ -250,7 +250,7 @@ pub(super) fn pipeline_cache_file_path(
     pipeline_cache_file_path_keyed_by(
         PipelineCacheKernelKind::Compute,
         &format!("{:x}", hasher.finalize()),
-        pipeline_cache_directory_of_its_stream,
+        pipeline_cache_directory_of_its_project,
     )
 }
 

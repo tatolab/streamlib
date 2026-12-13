@@ -15,7 +15,7 @@ pub use channel_trust_tier_label::ChannelTrustTierLabel;
 pub use device_memory_heap_description::{DeviceMemoryHeapBudgetSource, DeviceMemoryHeapLocality};
 use node_and_port_refusal_details::node_types_listed_for_a_refusal;
 pub use node_and_port_refusal_details::{
-    OutputPortNotExposedToTheReader, PortDirection, WhyANodeOfAStreamIsNotRunning,
+    OutputPortNotExposedToTheReader, PortDirection, WhyANodeOfAProjectIsNotRunning,
 };
 pub use privacy_gated_capture_device::PrivacyGatedCaptureDevice;
 use streamlib_node_schema::pin_type::PinLinkRefusal;
@@ -28,10 +28,10 @@ pub enum Error {
     #[error("GPU operation failed: {0}")]
     GpuError(String),
 
-    /// The engine could not give a starting stream what every stream's start
-    /// needs — the GPU context — a refusal no stream owns.
-    #[error("the engine could not give the stream its GPU context: {0}")]
-    EngineResourceRefusedAtAStreamsStart(String),
+    /// The engine could not give a starting project what every project's start
+    /// needs — the GPU context — a refusal no project owns.
+    #[error("the engine could not give the project its GPU context: {0}")]
+    EngineResourceRefusedAtAProjectsStart(String),
 
     #[error("Shader compilation failed: {0}")]
     ShaderCompilation(String),
@@ -39,7 +39,7 @@ pub enum Error {
     #[error("Texture operation failed: {0}")]
     TextureError(String),
 
-    #[error("Stream graph error: {0}")]
+    #[error("Comp graph error: {0}")]
     GraphError(String),
 
     #[error("Port error: {0}")]
@@ -125,7 +125,7 @@ pub enum Error {
 
     #[error(
         "`{node_type}` is no longer a built-in node: it is `{module_node_type}`, a node \
-         `pip install {module_distribution}` gives the stream"
+         `pip install {module_distribution}` gives the project"
     )]
     BuiltInNodeTypeMovedToAModule {
         node_type: NodeClassImportPath,
@@ -165,14 +165,14 @@ pub enum Error {
     #[error(transparent)]
     StreamFactsOfAnotherPinType(#[from] streamlib_node_schema::StreamFactsOfAnotherPinType),
 
-    /// A node named in a stream has no output port of the name given.
+    /// A node named in a project has no output port of the name given.
     #[error(
-        "node `{node}` in stream `{stream}` has no output port `{port}`. Its output ports are: \
+        "node `{node}` in project `{project}` has no output port `{port}`. Its output ports are: \
          {output_ports_the_node_has}"
     )]
-    NodeInAStreamHasNoOutputPortNamed {
-        /// The stream that holds the node.
-        stream: String,
+    NodeInACompHasNoOutputPortNamed {
+        /// The id of the project that holds the node.
+        project: String,
         /// The node's name.
         node: String,
         /// The output port name as it was given.
@@ -186,29 +186,29 @@ pub enum Error {
     #[error("{0}")]
     PortHasNoMemberNamed(Box<AMemberTheLinkEndDoesNotHold>),
 
-    /// A node of a stream that a caller reached for does not run.
+    /// A node of a project that a caller reached for does not run.
     #[error("{runtime_words}")]
-    NodeOfAStreamIsNotRunning {
+    NodeOfAProjectIsNotRunning {
         /// Why the node does not run.
-        not_running_because: WhyANodeOfAStreamIsNotRunning,
+        not_running_because: WhyANodeOfAProjectIsNotRunning,
         /// The runtime's words for it, never rewritten.
         runtime_words: String,
     },
 
-    /// A stream has no input of the name given: none of its top-level `GraphInput`s declares it.
+    /// A comp has no input of the name given: none of its top-level `GraphInput`s declares it.
     #[error(
-        "the stream `{stream}` has no input `{input}`; its inputs are {}, each the port a \
+        "the project `{project}` has no input `{input}`; its inputs are {}, each the port a \
          top-level `GraphInput` of a type that holds a value, a Tensor or Audio declares. To fix: \
          name one of them. To set an input of a node, name the node",
-        names_in_backticks_or_none(.inputs_the_stream_has)
+        names_in_backticks_or_none(.inputs_the_project_has)
     )]
-    StreamHasNoInputNamed {
-        /// The stream.
-        stream: String,
+    CompHasNoInputNamed {
+        /// The project's id.
+        project: String,
         /// The input's name as it was given.
         input: String,
-        /// The stream's inputs, sorted.
-        inputs_the_stream_has: Vec<String>,
+        /// The project's inputs, sorted.
+        inputs_the_project_has: Vec<String>,
     },
 
     #[error("Node '{node_run_id}' has no {direction} port named '{port_name}'")]
@@ -342,7 +342,7 @@ pub enum Error {
     },
 
     /// The fused group of shader nodes `evaluated_by` one shader node cannot be built into the
-    /// one island that node evaluates: a stream holding it does not start, and a live edit
+    /// one island that node evaluates: a project holding it does not start, and a live edit
     /// leaving it is refused whole while a group already running goes on running as it was.
     #[error("the fused group of shader nodes evaluated by `{evaluated_by}` does not build: {why}")]
     ShaderNodeFusedGroupNotBuilt { evaluated_by: String, why: String },
@@ -357,7 +357,7 @@ pub enum Error {
     ComputedValueBuildThreadNotStarted { node: String, why: std::io::Error },
 
     /// A node refused a privacy-gated capture device whose access nobody has
-    /// asked the user for, because nobody acted on its stream.
+    /// asked the user for, because nobody acted on its project.
     #[error("{refusal}")]
     CaptureDeviceAccessNeverAskedFor {
         device: PrivacyGatedCaptureDevice,
@@ -407,7 +407,7 @@ pub enum Error {
         "payload of {payload_bytes} bytes on channel '{channel}' is past the \
          {largest_admitted_frame_bytes} bytes its {chunk_ceiling_bytes}-byte \
          per-channel ceiling admits ({tier} tier) — the sample was refused and \
-         counted, the stream continues; split the payload, or raise this tier's \
+         counted, the project continues; split the payload, or raise this tier's \
          max_payload_bytes_per_channel above {chunk_ceiling_bytes}"
     )]
     PayloadExceedsChannelCeiling {

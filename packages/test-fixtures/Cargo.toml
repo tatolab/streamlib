@@ -19,7 +19,7 @@ crate-type = ["rlib"]
 streamlib = { path = "../../sdk/streamlib-sdk", version = "0.68.82" }
 
 [dev-dependencies]
-# A stream the lifecycle tests run a fixture in, on the engine's test project.
+# A project the lifecycle tests run a fixture in, on the engine's test project.
 streamlib = { path = "../../sdk/streamlib-sdk", version = "0.68.82", features = ["test-support"] }
 # The diagnostic a failed build reports.
 streamlib-runtime-client-contract = { path = "../../runtime/streamlib-runtime-client-contract", version = "0.68.82" }
@@ -27,7 +27,7 @@ tempfile.workspace = true
 serial_test = "3.2"
 
 [features]
-# Tier 2: the lifecycle tests start a stream, which creates the engine's GPU context.
+# Tier 2: the lifecycle tests start a project, which creates the engine's GPU context.
 hardware-tests = ["streamlib/hardware-tests"]
 
 [build-dependencies]

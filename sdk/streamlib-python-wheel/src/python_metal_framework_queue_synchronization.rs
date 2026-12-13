@@ -12,7 +12,7 @@
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-/// Drain torch's MPS queue — every MPS stream — when this process imported
+/// Drain torch's MPS queue — every MPS project — when this process imported
 /// torch.
 ///
 /// MLX is not drained: `mx.synchronize()` holds the GIL while it waits, and

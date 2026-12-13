@@ -38,7 +38,7 @@ pub(super) enum SharedNativeServiceStateTheParentAnswered {
 struct SharedNativeServiceLeaseHeldByNativeCode {
     lease_id: String,
     endpoint_socket_path: Box<str>,
-    tenant_stream_id: Box<str>,
+    tenant_project_id: Box<str>,
 }
 
 /// One node's shared native service leases, by the handle the table hands out.
@@ -90,14 +90,14 @@ impl SharedNativeServiceLeasesHeldByNativeCode {
         let lease_held = SharedNativeServiceLeaseHeldByNativeCode {
             lease_id: text_field("handle_id")?,
             endpoint_socket_path: text_field("endpoint_socket_path")?.into_boxed_str(),
-            tenant_stream_id: text_field("tenant_stream_id")?.into_boxed_str(),
+            tenant_project_id: text_field("tenant_project_id")?.into_boxed_str(),
         };
         let granted_lease = ModuleHostTableSharedNativeServiceLease {
             lease: ModuleHostTableSharedNativeServiceLeaseHandle {
                 value: self.next_handle_value.fetch_add(1, Ordering::Relaxed),
             },
             endpoint_socket_path: ModuleHostTableUtf8::of(&lease_held.endpoint_socket_path),
-            tenant_stream_id: ModuleHostTableUtf8::of(&lease_held.tenant_stream_id),
+            tenant_project_id: ModuleHostTableUtf8::of(&lease_held.tenant_project_id),
         };
         self.leases_by_handle_value
             .lock()
@@ -243,7 +243,7 @@ mod tests {
                 serde_json::json!({
                     "handle_id": "browser-host-1",
                     "endpoint_socket_path": "/run/user/1000/streamlib/services/browser-host.sock",
-                    "tenant_stream_id": "lower-third",
+                    "tenant_project_id": "lower-third",
                     "shared_native_service_state": "running",
                 }),
             );
@@ -278,7 +278,7 @@ mod tests {
                 granted.endpoint_socket_path.as_str().unwrap(),
                 "/run/user/1000/streamlib/services/browser-host.sock"
             );
-            assert_eq!(granted.tenant_stream_id.as_str().unwrap(), "lower-third");
+            assert_eq!(granted.tenant_project_id.as_str().unwrap(), "lower-third");
         }
         assert_eq!(
             leases.state(granted.lease),

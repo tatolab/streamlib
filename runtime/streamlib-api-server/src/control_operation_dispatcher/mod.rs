@@ -9,44 +9,46 @@ use std::sync::{Arc, Weak};
 
 use serde::Serialize;
 use serde_json::Value;
-use streamlib::sdk::runtime::{OperationsOnTheStreamsLoadedInThisRuntime, StreamActionQueued};
+use streamlib::sdk::runtime::{OperationsOnTheProjectsLoadedInThisRuntime, ProjectActionQueued};
 use streamlib_control_contract::{
     ControlContractVersionMismatch, ControlOperationCall, DescribeRuntimeRequest, DiscoverRequest,
     DiscoverResult, GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest,
-    ListStreamsRequest, ListVideoCaptureDevicesRequest, OneProjectByItsDirectoryRequest,
+    ListOpenProjectsRequest, ListVideoCaptureDevicesRequest, OneProjectByItsDirectoryRequest,
     ProjectTransactionAuthorArgument, ProjectTransactionAuthorKindArgument,
-    SubscribeInputValueChangesRequest, SubscribeInputValueChangesResult,
-    SubscribeProjectChangesRequest, SubscribeProjectChangesResult,
-    SubscribeProjectLogRecordsRequest, SubscribeProjectLogRecordsResult,
-    SubscribeStreamActionChangesRequest, SubscribeStreamActionChangesResult,
-    SubscribeStreamGraphChangesRequest, SubscribeStreamGraphChangesResult,
+    SubscribeGraphChangesRequest, SubscribeGraphChangesResult, SubscribeInputValueChangesRequest,
+    SubscribeInputValueChangesResult, SubscribeProjectActionChangesRequest,
+    SubscribeProjectActionChangesResult, SubscribeProjectChangesRequest,
+    SubscribeProjectChangesResult, SubscribeProjectLogRecordsRequest,
+    SubscribeProjectLogRecordsResult,
 };
 use streamlib_project_repository::{
-    GraphEditStream, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
+    CompGraphAction, GraphEditComp, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
     ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
-    StreamGraphAction,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AssetTransactionToolResult, CancelStreamActionToolResult, CloseViewerToolResult,
+    AssetTransactionToolResult, CancelProjectActionToolResult, CloseViewerToolResult,
     ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, CreateNodeFileToolResult,
     CreateNodeUiElementToolResult, CreateProjectToolResult, DeleteProjectToolResult,
     DependencyTransactionToolResult, DescribeAssetToolResult, DescribeNodeTypesToolResult,
-    DescribeRuntimeToolResult, DescribeStreamActionToolResult, DuplicateProjectToolResult,
+    DescribeProjectActionToolResult, DescribeRuntimeToolResult, DuplicateProjectToolResult,
     GraphTransactionToolResult, ImportProjectToolResult, LinkCandidatesCheckResult,
     LinkCheckResult, ListAssetsToolResult, ListAudioCaptureDevicesToolResult,
-    ListColorSpacesToolResult, ListDependenciesToolResult, ListNodeTypesToolResult,
-    ListPinTypesToolResult, ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult,
-    ListProjectViewsToolResult, ListSamplesToolResult, ListStreamsToolResult,
-    ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
-    ProjectCodeCheckResult, ProjectFileTransactionToolResult, ProjectSettingsTransactionToolResult,
-    ProjectStreamActionQueuedToolResult, ProjectTransactionOnTheWire,
+    ListColorSpacesToolResult, ListCompsToolResult, ListDependenciesToolResult,
+    ListNodeTypesToolResult, ListOpenProjectsToolResult, ListPinTypesToolResult,
+    ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
+    ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
+    ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
+    ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
     ProjectTransactionsResourceContents, ReadAssetPreviewToolResult, ReadProjectFileToolResult,
-    RemoveProjectToolResult, SetNodeTypeGroupToolResult, SetStreamClockScaleToolResult,
-    SetStreamTimeHeldToolResult, UpdateDependencyToolResult,
+    RemoveProjectToolResult, SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult,
+    SetProjectTimeHeldToolResult, UpdateDependencyToolResult,
 };
 
 use crate::asset_media_facts_reads::AssetMediaFactsReadsInThisRuntime;
-use crate::control_operations_on_loaded_streams::ViewersOneConnectionHoldsOpen;
+use crate::comp_graph_transaction_executor::{
+    CompGraphTransactionExecutor, GraphTransactionRefusal,
+};
+use crate::control_operations_on_loaded_projects::ViewersOneConnectionHoldsOpen;
 use crate::control_operations_on_project_assets::the_idempotency_key_a_caller_sent;
 use crate::control_subscriptions_of_one_connection::ControlSubscriptionsOfOneConnection;
 use crate::mcp_project_change_feed::{
@@ -54,20 +56,17 @@ use crate::mcp_project_change_feed::{
 };
 use crate::project_node_types_followed_for_changes::ProjectNodeTypesLastListed;
 use crate::refusal_code_and_place::RefusalCodeAndPlace;
-use crate::stream_graph_transaction_executor::{
-    GraphTransactionRefusal, StreamGraphTransactionExecutor,
-};
 
 mod contract_a_client_names;
 mod discovery_and_subscription_operation_answers;
 mod graph_edit_operation_answers;
+mod project_action_operation_answers;
 mod project_lifecycle_operation_answers;
-mod stream_action_operation_answers;
-mod stream_listing_on_the_wire;
+mod project_listing_on_the_wire;
 
-use stream_listing_on_the_wire::capture_device_on_the_wire;
-pub(crate) use stream_listing_on_the_wire::{
-    listed_stream_state_on_the_wire, stream_action_step_on_the_wire, stream_location_on_the_wire,
+use project_listing_on_the_wire::capture_device_on_the_wire;
+pub(crate) use project_listing_on_the_wire::{
+    listed_project_state_on_the_wire, project_action_step_on_the_wire, project_location_on_the_wire,
 };
 
 pub(crate) use contract_a_client_names::ContractAClientNames;
@@ -100,21 +99,21 @@ pub(crate) enum ControlOperationAnswer {
     SubscribeProjectChanges(SubscribeProjectChangesResult),
     /// `subscribe_project_log_records`'.
     SubscribeProjectLogRecords(SubscribeProjectLogRecordsResult),
-    /// `subscribe_stream_graph_changes`'.
-    SubscribeStreamGraphChanges(SubscribeStreamGraphChangesResult),
+    /// `subscribe_graph_changes`'.
+    SubscribeGraphChanges(SubscribeGraphChangesResult),
     /// `subscribe_input_value_changes`'.
     SubscribeInputValueChanges(SubscribeInputValueChangesResult),
-    /// `subscribe_stream_action_changes`'.
-    SubscribeStreamActionChanges(SubscribeStreamActionChangesResult),
+    /// `subscribe_project_action_changes`'.
+    SubscribeProjectActionChanges(SubscribeProjectActionChangesResult),
     /// `describe_runtime`'s.
     DescribeRuntime(DescribeRuntimeToolResult),
     /// `list_audio_capture_devices`'.
     ListAudioCaptureDevices(ListAudioCaptureDevicesToolResult),
     /// `list_video_capture_devices`'.
     ListVideoCaptureDevices(ListVideoCaptureDevicesToolResult),
-    /// `list_streams`'s.
-    ListStreams(ListStreamsToolResult),
-    /// `graph`'s: one stream's graph, or every loaded stream's.
+    /// `list_open_projects`'s.
+    ListOpenProjects(ListOpenProjectsToolResult),
+    /// `graph`'s: one comp's graph, or every loaded comp's.
     Graph(Value),
     /// A graph edit's: the transaction it applied.
     GraphTransaction(GraphTransactionToolResult),
@@ -122,14 +121,14 @@ pub(crate) enum ControlOperationAnswer {
     CheckLink(LinkCheckResult),
     /// `check_link_candidates`': what `check_link` would answer for each candidate.
     CheckLinkCandidates(LinkCandidatesCheckResult),
-    /// A queued project stream action's: its id and its project.
-    ProjectStreamActionQueued(ProjectStreamActionQueuedToolResult),
+    /// A queued project project action's: its id and its project.
+    ProjectProjectActionQueued(ProjectActionQueuedToolResult),
     /// `remove_project`'s.
     RemoveProject(RemoveProjectToolResult),
-    /// `describe_stream_action`'s.
-    DescribeStreamAction(DescribeStreamActionToolResult),
-    /// `cancel_stream_action`'s.
-    CancelStreamAction(CancelStreamActionToolResult),
+    /// `describe_project_action`'s.
+    DescribeProjectAction(DescribeProjectActionToolResult),
+    /// `cancel_project_action`'s.
+    CancelProjectAction(CancelProjectActionToolResult),
     /// A project settings change's: the transaction it applied and how people see the project.
     ProjectSettingsTransaction(ProjectSettingsTransactionToolResult),
     /// `duplicate_project`'s.
@@ -138,6 +137,8 @@ pub(crate) enum ControlOperationAnswer {
     DeleteProject(DeleteProjectToolResult),
     /// `list_assets`'s.
     ListAssets(ListAssetsToolResult),
+    /// `list_comps`'.
+    ListComps(ListCompsToolResult),
     /// `read_project_changes`'.
     ReadProjectChanges(ProjectTransactionsResourceContents),
     /// `describe_asset`'s.
@@ -184,10 +185,10 @@ pub(crate) enum ControlOperationAnswer {
     OpenViewer(OpenViewerToolResult),
     /// `close_viewer`'s.
     CloseViewer(CloseViewerToolResult),
-    /// `set_stream_clock_scale`'s.
-    SetStreamClockScale(SetStreamClockScaleToolResult),
-    /// `set_stream_time_held`'s.
-    SetStreamTimeHeld(SetStreamTimeHeldToolResult),
+    /// `set_project_clock_scale`'s.
+    SetProjectClockScale(SetProjectClockScaleToolResult),
+    /// `set_project_time_held`'s.
+    SetProjectTimeHeld(SetProjectTimeHeldToolResult),
     /// `list_color_spaces`'s.
     ListColorSpaces(ListColorSpacesToolResult),
     /// `create_project`'s.
@@ -346,7 +347,8 @@ impl From<ProjectRepositoryRefusal> for ControlOperationRefusal {
 /// The runtime's services every operation reaches.
 #[derive(Clone)]
 pub(crate) struct ControlOperationDispatcher {
-    pub(crate) operations_on_the_loaded_streams: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    pub(crate) operations_on_the_loaded_projects:
+        Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     pub(crate) project_repositories: Arc<ProjectRepositoriesOpenInThisRuntime>,
     pub(crate) project_actions_refused: Arc<ProjectActionsRefusedSinceTheRuntimeStarted>,
     pub(crate) asset_media_facts_reads: Arc<AssetMediaFactsReadsInThisRuntime>,
@@ -357,7 +359,7 @@ pub(crate) struct ControlOperationDispatcher {
 /// handler.
 #[derive(Clone)]
 pub(crate) struct ControlOperationDispatcherHeldWeakly {
-    operations_on_the_loaded_streams: Weak<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    operations_on_the_loaded_projects: Weak<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     project_repositories: Weak<ProjectRepositoriesOpenInThisRuntime>,
     project_actions_refused: Weak<ProjectActionsRefusedSinceTheRuntimeStarted>,
     asset_media_facts_reads: Weak<AssetMediaFactsReadsInThisRuntime>,
@@ -368,7 +370,7 @@ impl ControlOperationDispatcherHeldWeakly {
     /// The dispatcher again, while every one of its services is still alive.
     pub(crate) fn upgrade(&self) -> Option<ControlOperationDispatcher> {
         Some(ControlOperationDispatcher {
-            operations_on_the_loaded_streams: self.operations_on_the_loaded_streams.upgrade()?,
+            operations_on_the_loaded_projects: self.operations_on_the_loaded_projects.upgrade()?,
             project_repositories: self.project_repositories.upgrade()?,
             project_actions_refused: self.project_actions_refused.upgrade()?,
             asset_media_facts_reads: self.asset_media_facts_reads.upgrade()?,
@@ -381,8 +383,8 @@ impl ControlOperationDispatcher {
     /// This dispatcher, held without keeping its services alive.
     pub(crate) fn held_weakly(&self) -> ControlOperationDispatcherHeldWeakly {
         ControlOperationDispatcherHeldWeakly {
-            operations_on_the_loaded_streams: Arc::downgrade(
-                &self.operations_on_the_loaded_streams,
+            operations_on_the_loaded_projects: Arc::downgrade(
+                &self.operations_on_the_loaded_projects,
             ),
             project_repositories: Arc::downgrade(&self.project_repositories),
             project_actions_refused: Arc::downgrade(&self.project_actions_refused),
@@ -418,27 +420,29 @@ impl ControlOperationDispatcher {
                 },
             ) => subscribe_to_project_log_records(project_directories, request_origin)
                 .map(ControlOperationAnswer::SubscribeProjectLogRecords),
-            ControlOperationCall::SubscribeStreamGraphChanges(
-                SubscribeStreamGraphChangesRequest { streams },
-            ) => self
-                .subscribe_to_stream_graph_changes(streams, request_origin)
+            ControlOperationCall::SubscribeGraphChanges(SubscribeGraphChangesRequest {
+                projects: loaded_projects,
+            }) => self
+                .subscribe_to_comp_graph_changes(loaded_projects, request_origin)
                 .await
-                .map(ControlOperationAnswer::SubscribeStreamGraphChanges),
+                .map(ControlOperationAnswer::SubscribeGraphChanges),
             ControlOperationCall::SubscribeInputValueChanges(
-                SubscribeInputValueChangesRequest { streams },
+                SubscribeInputValueChangesRequest {
+                    projects: loaded_projects,
+                },
             ) => self
-                .subscribe_to_input_value_changes(streams, request_origin)
+                .subscribe_to_input_value_changes(loaded_projects, request_origin)
                 .await
                 .map(ControlOperationAnswer::SubscribeInputValueChanges),
-            ControlOperationCall::SubscribeStreamActionChanges(
-                SubscribeStreamActionChangesRequest {},
+            ControlOperationCall::SubscribeProjectActionChanges(
+                SubscribeProjectActionChangesRequest {},
             ) => self
-                .subscribe_to_stream_action_changes(request_origin)
+                .subscribe_to_project_action_changes(request_origin)
                 .await
-                .map(ControlOperationAnswer::SubscribeStreamActionChanges),
+                .map(ControlOperationAnswer::SubscribeProjectActionChanges),
             ControlOperationCall::DescribeRuntime(DescribeRuntimeRequest {}) => {
                 Ok(ControlOperationAnswer::DescribeRuntime(
-                    self.operations_on_the_loaded_streams
+                    self.operations_on_the_loaded_projects
                         .describe_this_runtime(),
                 ))
             }
@@ -452,13 +456,16 @@ impl ControlOperationDispatcher {
                     .await
                     .map(ControlOperationAnswer::ListVideoCaptureDevices)
             }
-            ControlOperationCall::ListStreams(ListStreamsRequest {}) => self
-                .list_streams()
+            ControlOperationCall::ListOpenProjects(ListOpenProjectsRequest {}) => self
+                .list_open_projects()
                 .await
-                .map(ControlOperationAnswer::ListStreams),
-            ControlOperationCall::Graph(GraphRequest { stream }) => {
-                self.graph(stream).await.map(ControlOperationAnswer::Graph)
-            }
+                .map(ControlOperationAnswer::ListOpenProjects),
+            ControlOperationCall::Graph(GraphRequest {
+                comp: loaded_project,
+            }) => self
+                .graph(loaded_project)
+                .await
+                .map(ControlOperationAnswer::Graph),
             ControlOperationCall::Transact(request) => {
                 self.answer_transact(request, request_origin).await
             }
@@ -529,11 +536,11 @@ impl ControlOperationDispatcher {
             ControlOperationCall::RemoveProject(request) => {
                 self.answer_remove_project(request).await
             }
-            ControlOperationCall::DescribeStreamAction(request) => {
-                self.answer_describe_stream_action(request).await
+            ControlOperationCall::DescribeProjectAction(request) => {
+                self.answer_describe_project_action(request).await
             }
-            ControlOperationCall::CancelStreamAction(request) => {
-                self.answer_cancel_stream_action(request).await
+            ControlOperationCall::CancelProjectAction(request) => {
+                self.answer_cancel_project_action(request).await
             }
             ControlOperationCall::RenameProject(request) => self
                 .rename_project(request, request_origin)
@@ -567,6 +574,10 @@ impl ControlOperationDispatcher {
                 .list_assets(request)
                 .await
                 .map(ControlOperationAnswer::ListAssets),
+            ControlOperationCall::ListComps(request) => self
+                .list_comps(request)
+                .await
+                .map(ControlOperationAnswer::ListComps),
             ControlOperationCall::ReadProjectChanges(OneProjectByItsDirectoryRequest {
                 project_directory,
             }) => self
@@ -601,16 +612,16 @@ impl ControlOperationDispatcher {
                 .replace_asset(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::AssetTransaction),
-            ControlOperationCall::CreateStream(request) => self
-                .create_stream(request, request_origin)
+            ControlOperationCall::CreateComp(request) => self
+                .create_comp(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::AssetTransaction),
-            ControlOperationCall::DeleteStream(request) => self
-                .delete_stream(request, request_origin)
+            ControlOperationCall::DeleteComp(request) => self
+                .delete_comp(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::AssetTransaction),
-            ControlOperationCall::SetStreamDisplayName(request) => self
-                .set_stream_display_name(request, request_origin)
+            ControlOperationCall::SetCompDisplayName(request) => self
+                .set_comp_display_name(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::AssetTransaction),
             ControlOperationCall::AddDependency(request) => self
@@ -629,8 +640,8 @@ impl ControlOperationDispatcher {
                 .remove_dependency(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::DependencyTransaction),
-            ControlOperationCall::UseDependencyStream(request) => self
-                .use_dependency_stream(request, request_origin)
+            ControlOperationCall::UseDependencyComp(request) => self
+                .use_dependency_comp(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::GraphTransaction),
             ControlOperationCall::ListProjectFiles(request) => self
@@ -696,14 +707,14 @@ impl ControlOperationDispatcher {
                 .close_viewer(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::CloseViewer),
-            ControlOperationCall::SetStreamClockScale(request) => self
-                .set_stream_clock_scale(request)
+            ControlOperationCall::SetProjectClockScale(request) => self
+                .set_project_clock_scale(request)
                 .await
-                .map(ControlOperationAnswer::SetStreamClockScale),
-            ControlOperationCall::SetStreamTimeHeld(request) => self
-                .set_stream_time_held(request)
+                .map(ControlOperationAnswer::SetProjectClockScale),
+            ControlOperationCall::SetProjectTimeHeld(request) => self
+                .set_project_time_held(request)
                 .await
-                .map(ControlOperationAnswer::SetStreamTimeHeld),
+                .map(ControlOperationAnswer::SetProjectTimeHeld),
             ControlOperationCall::CreateProject(request) => self
                 .create_project(request)
                 .await
@@ -760,35 +771,35 @@ impl ControlOperationDispatcher {
         })
     }
 
-    /// The operations on the stream `method_name`'s call names, or the refusal naming the loaded
-    /// streams.
-    pub(crate) fn the_stream_a_call_names(
+    /// The operations on the project `method_name`'s call names, or the refusal naming the loaded
+    /// projects.
+    pub(crate) fn the_comp_a_call_names(
         &self,
         method_name: &str,
-        stream: &str,
+        loaded_project: &str,
     ) -> Result<Arc<dyn streamlib::sdk::runtime::RuntimeOperations>, ControlOperationRefusal> {
-        self.operations_on_the_loaded_streams
-            .runtime_operations_of_the_stream_a_call_names(stream)
+        self.operations_on_the_loaded_projects
+            .runtime_operations_of_the_project_a_call_names(loaded_project)
             .map_err(|refusal| ControlOperationRefusal::of_an_engine_error(method_name, &refusal))
     }
 
-    /// Run the blocking stream action `action` over the runtime's streams on a blocking task; a
+    /// Run the blocking project action `action` over the runtime's comps on a blocking task; a
     /// refusal is the engine's own words.
-    pub(crate) async fn a_stream_action_off_the_async_runtime<
-        StreamActionOutcome: Send + 'static,
+    pub(crate) async fn a_project_action_off_the_async_runtime<
+        ProjectActionOutcome: Send + 'static,
     >(
         &self,
         action: impl FnOnce(
-            &dyn OperationsOnTheStreamsLoadedInThisRuntime,
-        ) -> streamlib::sdk::error::Result<StreamActionOutcome>
+            &dyn OperationsOnTheProjectsLoadedInThisRuntime,
+        ) -> streamlib::sdk::error::Result<ProjectActionOutcome>
         + Send
         + 'static,
-    ) -> Result<StreamActionOutcome, ControlOperationRefusal> {
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
-        tokio::task::spawn_blocking(move || action(operations_on_the_loaded_streams.as_ref()))
+    ) -> Result<ProjectActionOutcome, ControlOperationRefusal> {
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
+        tokio::task::spawn_blocking(move || action(operations_on_the_loaded_projects.as_ref()))
             .await
             .map_err(ControlOperationRefusal::the_task_did_not_finish(
-                "the stream action",
+                "the project action",
             ))?
             .map_err(|refusal| {
                 ControlOperationRefusal::coded(
@@ -798,20 +809,20 @@ impl ControlOperationDispatcher {
             })
     }
 
-    async fn a_project_stream_action_queued_by(
+    async fn a_project_action_queued_by(
         &self,
         project_directory: PathBuf,
         queue_the_action: impl FnOnce(
-            &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+            &dyn OperationsOnTheProjectsLoadedInThisRuntime,
             PathBuf,
-        ) -> streamlib::sdk::error::Result<StreamActionQueued>
+        ) -> streamlib::sdk::error::Result<ProjectActionQueued>
         + Send
         + 'static,
-    ) -> Result<StreamActionQueued, ControlOperationRefusal> {
+    ) -> Result<ProjectActionQueued, ControlOperationRefusal> {
         refuse_a_relative_project_directory(&project_directory)
             .map_err(ControlOperationRefusal::failed)?;
-        self.a_stream_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
-            queue_the_action(operations_on_the_loaded_streams, project_directory)
+        self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
+            queue_the_action(operations_on_the_loaded_projects, project_directory)
         })
         .await
     }
@@ -821,7 +832,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn apply_a_graph_transaction(
         &self,
         action_name: &'static str,
-        operations: Vec<StreamGraphAction<GraphEditStream>>,
+        operations: Vec<CompGraphAction<GraphEditComp>>,
         mode: Option<GraphEditMode>,
         author: Option<ProjectTransactionAuthorArgument>,
         idempotency_key: Option<String>,
@@ -829,13 +840,13 @@ impl ControlOperationDispatcher {
     ) -> Result<GraphTransactionToolResult, ControlOperationRefusal> {
         let author = the_author_of_a_change(author, request_origin);
         let mode = mode.unwrap_or_default();
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         let project_repositories = Arc::clone(&self.project_repositories);
         let project_actions_refused = Arc::clone(&self.project_actions_refused);
         let async_runtime = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || {
-            let executor = StreamGraphTransactionExecutor {
-                operations_on_the_loaded_streams: operations_on_the_loaded_streams.as_ref(),
+            let executor = CompGraphTransactionExecutor {
+                operations_on_the_loaded_projects: operations_on_the_loaded_projects.as_ref(),
                 project_repositories: &project_repositories,
                 async_runtime: &async_runtime,
             };
@@ -843,7 +854,7 @@ impl ControlOperationDispatcher {
                 .iter()
                 .map(|operation| serde_json::to_value(operation).unwrap_or_default())
                 .collect();
-            let stream_assets_named = executor.the_stream_assets_the_operations_name(&operations);
+            let comp_assets_named = executor.the_comp_assets_the_operations_name(&operations);
             let (idempotency_key, applied) =
                 match the_idempotency_key_a_caller_sent(idempotency_key) {
                     Ok(idempotency_key) => {
@@ -856,7 +867,7 @@ impl ControlOperationDispatcher {
             applied.map_err(|refusal| {
                 let refusal = refusal.into_the_refusal_on_the_wire(action_name);
                 if let Some(project) =
-                    executor.the_project_of_the_first_stream_asset_of(&stream_assets_named)
+                    executor.the_project_of_the_first_comp_asset_of(&comp_assets_named)
                 {
                     project_actions_refused.keep_and_announce(
                         &project_repositories,
@@ -920,7 +931,7 @@ pub(crate) fn the_author_of_a_change(
     }
 }
 
-/// Why a reach for a node of a stream was refused: refused as an action, naming
+/// Why a reach for a node of a project was refused: refused as an action, naming
 /// `not_running_because`, when the node does not run, and otherwise coded and placed by the
 /// engine's error.
 pub(crate) fn the_refusal_of_a_reach_for_a_node(
@@ -928,7 +939,7 @@ pub(crate) fn the_refusal_of_a_reach_for_a_node(
     refusal: streamlib::sdk::error::Error,
 ) -> ControlOperationRefusal {
     match &refusal {
-        streamlib::sdk::error::Error::NodeOfAStreamIsNotRunning { runtime_words, .. } => {
+        streamlib::sdk::error::Error::NodeOfAProjectIsNotRunning { runtime_words, .. } => {
             ControlOperationRefusal::RefusedAction(Box::new(
                 RefusalCodeAndPlace::of_an_engine_error(&refusal)
                     .on_the_refusal_of(method_name, runtime_words.clone()),

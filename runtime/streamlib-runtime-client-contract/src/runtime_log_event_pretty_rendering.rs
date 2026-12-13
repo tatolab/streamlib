@@ -26,8 +26,8 @@ pub fn format_event_pretty(event: &RuntimeLogEvent, out: &mut String) {
     if !event.runtime_id.is_empty() {
         let _ = write!(out, "{}/", event.runtime_id);
     }
-    if let Some(stream) = &event.stream {
-        let _ = write!(out, "{}/", stream);
+    if let Some(project) = &event.project_id {
+        let _ = write!(out, "{}/", project);
     }
     let _ = write!(
         out,
@@ -73,7 +73,7 @@ mod tests {
             schema_version: 2,
             host_ts: 1_786_136_667_573_387_556,
             runtime_id: "Rabc".to_string(),
-            stream: None,
+            project_id: None,
             action: None,
             source: Source::Rust,
             level: LogLevel::Info,
@@ -134,9 +134,9 @@ mod tests {
     }
 
     #[test]
-    fn a_streams_record_names_its_stream_between_the_runtime_and_the_source() {
+    fn a_projects_record_names_its_project_between_the_runtime_and_the_source() {
         let mut event = a_rust_info_record_of_runtime_rabc("tatolabd", "Creating Runner");
-        event.stream = Some("main".to_string());
+        event.project_id = Some("main".to_string());
 
         let mut rendered = String::new();
         format_event_pretty(&event, &mut rendered);

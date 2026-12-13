@@ -3,7 +3,7 @@
 
 //! Unified logging pathway: `tracing` → bounded lossy channel → drain
 //! worker → line-buffered pretty mirror + the batched JSONL log of the
-//! project whose stream or stream action emitted each record.
+//! project whose comp or project action emitted each record.
 //!
 //! The JSONL schema is `RuntimeLogEvent` in `streamlib-runtime-client-contract`.
 
@@ -47,6 +47,6 @@ mod worker;
 mod writer;
 
 #[cfg(test)]
-pub(crate) mod one_stream_log_file_written_on_a_test_thread;
+pub(crate) mod one_project_log_file_written_on_a_test_thread;
 #[cfg(test)]
 mod tests;

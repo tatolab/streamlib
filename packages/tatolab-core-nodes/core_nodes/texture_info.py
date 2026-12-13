@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Callable, NamedTuple
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     InputPin,
     OutputPin,
@@ -17,7 +17,7 @@ from tatolab.stream import (
     Vector2,
     node,
 )
-from tatolab.stream.stream_facts import ImageStreamFacts
+from tatolab.sdk.stream_facts import ImageStreamFacts
 
 
 class _TextureInfoValues(NamedTuple):
@@ -61,7 +61,7 @@ def TextureInfo(
         if frame is None:
             return
         values = _TextureInfoValues(
-            frame.width, frame.height, frame.format, _frame_rate_the_stream_states(picture)
+            frame.width, frame.height, frame.format, _frame_rate_the_project_states(picture)
         )
         written = values_written
 
@@ -80,7 +80,7 @@ def TextureInfo(
     return each_frame
 
 
-def _frame_rate_the_stream_states(picture: Any) -> "float | None":
+def _frame_rate_the_project_states(picture: Any) -> "float | None":
     stream_facts = picture.upstream_stream_facts()
     if not isinstance(stream_facts, ImageStreamFacts) or stream_facts.frame_rate is None:
         return None

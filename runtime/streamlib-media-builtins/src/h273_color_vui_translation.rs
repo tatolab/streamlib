@@ -36,7 +36,7 @@ pub fn color_info_to_h273_color_vui(color_info: &ColorInfo) -> H273ColorVui {
 /// Translate a decoder's parsed SPS VUI back into the bag vocabulary's
 /// [`ColorInfo`]. `None` when the bitstream described no axis at all —
 /// which is how "this stream said nothing about its color" is spelled, and
-/// is distinct from a stream that described one axis and left the rest
+/// is distinct from a project that described one axis and left the rest
 /// unspecified.
 pub fn h273_color_vui_to_color_info(color_vui: &H273ColorVui) -> Option<ColorInfo> {
     let color_info = ColorInfo {

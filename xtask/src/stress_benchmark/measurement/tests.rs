@@ -34,7 +34,7 @@ fn the_window_s_frame_periods_gaps_and_gpu_share_are_measured_per_scene_render()
     records.push(frame("A", 5_000, 999.0, 5.0));
 
     let measured =
-        StressStreamMeasurement::of("a stress", None, &records, &[], &window(1_000, 2_600), 2)
+        StressProjectMeasurement::of("a stress", None, &records, &[], &window(1_000, 2_600), 2)
             .unwrap();
 
     assert_eq!(measured.scene_renders.len(), 2);
@@ -65,7 +65,7 @@ fn each_part_of_the_submissions_the_records_name_is_spread_in_the_parts_order() 
         .collect();
 
     let measured =
-        StressStreamMeasurement::of("a stress", None, &records, &[], &window(0, 170), 1).unwrap();
+        StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 170), 1).unwrap();
 
     let parts: Vec<(&str, f64)> = measured.scene_renders[0]
         .submission_split
@@ -91,7 +91,7 @@ fn a_part_holding_a_time_that_is_no_time_refuses_the_measurement_by_name() {
         },
         ..frame("A", 10, 16.0, 8.0)
     }];
-    let refusal = StressStreamMeasurement::of("a stress", None, &records, &[], &window(0, 20), 1)
+    let refusal = StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 20), 1)
         .unwrap_err();
     assert!(
         format!("{refusal:#}").contains("wire and hand-off"),
@@ -105,7 +105,7 @@ fn a_scene_render_that_stopped_drawing_before_the_window_ended_has_a_gap_to_its_
         .map(|index| frame("A", 10 + index * 16, 16.0, 8.0))
         .collect();
     let measured =
-        StressStreamMeasurement::of("a stress", None, &records, &[], &window(0, 500), 1).unwrap();
+        StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 500), 1).unwrap();
     let a = &measured.scene_renders[0];
     assert_eq!(
         a.gaps, 1,
@@ -117,11 +117,11 @@ fn a_scene_render_that_stopped_drawing_before_the_window_ended_has_a_gap_to_its_
 #[test]
 fn a_scene_render_that_drew_nothing_in_the_window_is_refused_by_count() {
     let records = vec![frame("A", 10, 16.0, 8.0), frame("A", 26, 16.0, 8.0)];
-    let refusal = StressStreamMeasurement::of("a stress", None, &records, &[], &window(0, 100), 2)
+    let refusal = StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 100), 2)
         .unwrap_err()
         .to_string();
     assert!(
-        refusal.contains("1 of the stream's 2 Scene Render(s)"),
+        refusal.contains("1 of the project's 2 Scene Render(s)"),
         "{refusal}"
     );
 }

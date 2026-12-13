@@ -90,7 +90,7 @@ struct ReadingThreadNotRunning;
 
 /// What the runtime has of one asset's media facts now.
 pub(crate) enum AssetMediaFactsNow {
-    /// A stream asset, whose graph `graph` serves; no facts are read for it.
+    /// A comp asset, whose graph `graph` serves; no facts are read for it.
     NotRead,
     /// Its bytes are being read.
     Reading,
@@ -124,7 +124,7 @@ impl AssetMediaFactsReadsInThisRuntime {
         project_directory: &Path,
         asset: &ProjectAsset,
     ) -> AssetMediaFactsNow {
-        if asset.kind == ProjectAssetKind::Stream {
+        if asset.kind == ProjectAssetKind::Comp {
             return AssetMediaFactsNow::NotRead;
         }
         let asset_file_path = asset.path.on_disk_under(project_directory);

@@ -14,7 +14,7 @@ use crate::core::graph::{
     Graph, GraphNodePorts, GraphNodeWithComponents, GraphWeight, InputLinkPortRef, Link,
     LinkUniqueId, OutOfProcessLinkWiringComponent, OutputLinkPortRef,
 };
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 
 use super::super::shader_node_island::is_a_shader_node;
 use super::{
@@ -91,7 +91,7 @@ pub(crate) fn refuse_the_links_through_a_node_not_yet_added(
     let node_not_yet_added = NodeRunId::new();
     let into_it = InputLinkPortRef::new(node_not_yet_added.clone(), input_port);
     let out_of_it = OutputLinkPortRef::new(node_not_yet_added, &conversion.output_port_name);
-    let node_types = graph.node_types_this_stream_resolves();
+    let node_types = graph.node_types_this_project_resolves();
     if runs_inside_the_read_of_each_node_it_feeds(graph, from.node_run_id()) {
         if runs_each_of_its_nodes_in_the_app_process(node_types, node_type) {
             return Err(the_refusal_of_an_island_fed_into_the_app_process(
@@ -119,9 +119,9 @@ fn is_another_link(link: &Link, held_as: Option<&LinkUniqueId>) -> bool {
 }
 
 /// Refuse a link from `from` into `to`, before it is made, when it would feed a function node
-/// island into a node of a type that runs in the app process and the stream's function node
+/// island into a node of a type that runs in the app process and the project's function node
 /// pool does not evaluate it, in the words the wiring of such a link refuses it in; a stopped
-/// stream wires nothing, so this is what keeps the link out of the graph it saves.
+/// comp wires nothing, so this is what keeps the link out of the graph it saves.
 pub(crate) fn refuse_a_link_feeding_an_island_into_the_app_process(
     graph: &Graph,
     from: &OutputLinkPortRef,
@@ -137,7 +137,7 @@ pub(crate) fn refuse_a_link_feeding_an_island_into_the_app_process(
         return Ok(());
     };
     if !runs_each_of_its_nodes_in_the_app_process(
-        graph.node_types_this_stream_resolves(),
+        graph.node_types_this_project_resolves(),
         reader.node_type(),
     ) || the_function_node_pool_evaluates_an_island_from_into(graph, from.node_run_id(), to)
     {
@@ -150,18 +150,18 @@ pub(crate) fn refuse_a_link_feeding_an_island_into_the_app_process(
 }
 
 /// Whether every node of `node_type` runs in the app process: a natively compiled type, or a
-/// view the stream's project brings. A type the stream's node code describes runs in a helper
+/// view the comp's project brings. A type the comp's node code describes runs in a helper
 /// process, a shader node on whichever evaluator its island has, and a type held as a
 /// placeholder runs nowhere, so none of them is.
 fn runs_each_of_its_nodes_in_the_app_process(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,
 ) -> bool {
     node_types
         .placeholder_of_the_node_type_not_described(node_type)
         .is_none()
         && (node_types.is_a_natively_compiled_node_type(node_type)
-            || node_types.is_a_view_type_of_this_streams_project(node_type))
+            || node_types.is_a_view_type_of_this_comps_project(node_type))
 }
 
 /// The refusal of `link_named`, a link feeding a function node island into `reader`, which
@@ -222,12 +222,12 @@ fn refuse_a_link_closing_a_cycle_of_function_nodes(
             {
                 continue;
             }
-            let downstream_id = downstream_link.to_port().node_run_id();
-            if runs_inside_the_read_of_each_node_it_feeds(graph, downstream_id)
-                && !is_a_previous_value_node(graph, downstream_id)
+            let downproject_id = downstream_link.to_port().node_run_id();
+            if runs_inside_the_read_of_each_node_it_feeds(graph, downproject_id)
+                && !is_a_previous_value_node(graph, downproject_id)
             {
                 let mut longer_path = path.clone();
-                longer_path.push(downstream_id.clone());
+                longer_path.push(downproject_id.clone());
                 paths_to_follow.push(longer_path);
             }
         }
@@ -489,7 +489,7 @@ fn runs_reactively(graph: &Graph, reader_id: &NodeRunId) -> bool {
         .map(|component| component.0.far_side_process_execution())
         .or_else(|| {
             graph
-                .node_types_this_stream_resolves()
+                .node_types_this_project_resolves()
                 .the_execution_a_described_class_declares(reader.node_type())
         });
     execution == Some(ProcessExecution::Reactive)

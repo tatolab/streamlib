@@ -205,9 +205,9 @@ fn assert_refused_by_either_registration(
 
     let constructor: DynamicNodeConstructorFn =
         Box::new(|_node| Err(Error::Configuration("unreachable".into())));
-    let node_types_one_stream_resolves = crate::core::nodes::NodeTypesOneStreamResolves::new();
-    let refusal = node_types_one_stream_resolves
-        .register_a_type_described_in_this_streams_node_interpreter(
+    let node_types_one_project_resolves = crate::core::nodes::NodeTypesOneProjectResolves::new();
+    let refusal = node_types_one_project_resolves
+        .register_a_type_described_in_this_projects_node_interpreter(
             descriptor,
             crate::core::nodes::HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                 constructor,
@@ -218,8 +218,8 @@ fn assert_refused_by_either_registration(
 
     assert!(factory.descriptor(&path).is_none());
     assert!(factory.port_info(&path).is_none());
-    assert!(node_types_one_stream_resolves.descriptor(&path).is_none());
-    assert!(node_types_one_stream_resolves.port_info(&path).is_none());
+    assert!(node_types_one_project_resolves.descriptor(&path).is_none());
+    assert!(node_types_one_project_resolves.port_info(&path).is_none());
 }
 
 #[test]
@@ -436,7 +436,7 @@ fn a_registered_type_refuses_an_input_value_naming_none_of_its_inputs_and_a_pyth
 #[test]
 fn a_built_in_that_moved_to_a_module_is_refused_naming_the_module_to_install() {
     let factory = NodeInstanceFactory::new();
-    let moved_out = class_import_path("tatolab.stream:MovedOut");
+    let moved_out = class_import_path("tatolab.sdk:MovedOut");
     let module_node_type = class_import_path("tatolab.moved:MovedOut");
     factory.register_built_in_node_type_moved_to_a_module(
         moved_out.clone(),

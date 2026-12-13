@@ -25,8 +25,8 @@ mod node;
 mod output;
 mod payload;
 mod posix_shared_memory_headroom;
+mod project_clock_board;
 mod read_mode;
-mod stream_clock_board;
 
 #[cfg(test)]
 pub(crate) use audio_window::channels_block_of_one_window;
@@ -122,8 +122,8 @@ pub use payload::{
     data_channel_payload_cache_lines_for,
 };
 pub use posix_shared_memory_headroom::warn_when_posix_shared_memory_is_short_for_a_runtime;
-pub use read_mode::ReadMode;
-pub use stream_clock_board::{
-    StreamClockBoard, StreamClockBoardPublishListener, StreamClockBoardReader,
+pub use project_clock_board::{
+    ProjectClockBoard, ProjectClockBoardPublishListener, ProjectClockBoardReader,
 };
-pub use streamlib_ipc_types::StreamClockBoardEntry;
+pub use read_mode::ReadMode;
+pub use streamlib_ipc_types::ProjectClockBoardEntry;

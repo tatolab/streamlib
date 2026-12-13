@@ -25,7 +25,7 @@ use tatolab_module_sdk::module_host_table_abi::{
 };
 
 use super::audio_stream_on_a_device::{
-    AudioStreamOnADevice, refusal_of_a_stream_taken_over, take_the_device_over_from,
+    AudioStreamOnADevice, refusal_of_a_project_taken_over, take_the_device_over_from,
     the_liveness_of_an_audio_stream,
 };
 use super::{node_host_of, refuse, refuse_as_the_engine_refused, refused_while_a_frame_runs};
@@ -34,7 +34,7 @@ use super::{node_host_of, refuse, refuse_as_the_engine_refused, refused_while_a_
 pub(super) struct AudioCaptureStreamsOpenedForOneNode {
     /// Slot `n` is handle `n + 1`; a closed slot stays empty, so a stale handle
     /// names nothing rather than a later stream.
-    opened_streams: Mutex<Vec<Option<Arc<AudioCaptureStreamOpenedForAModule>>>>,
+    opened_projects: Mutex<Vec<Option<Arc<AudioCaptureStreamOpenedForAModule>>>>,
     capture_device_access_prompting: CaptureDeviceAccessPrompting,
 }
 
@@ -79,7 +79,7 @@ pub(super) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl AudioCaptureStreamsOpenedForOneNode {
     pub(super) fn under(capture_device_access_prompting: CaptureDeviceAccessPrompting) -> Self {
         Self {
-            opened_streams: Mutex::new(Vec::new()),
+            opened_projects: Mutex::new(Vec::new()),
             capture_device_access_prompting,
         }
     }
@@ -93,7 +93,7 @@ impl AudioCaptureStreamsOpenedForOneNode {
         requested_stream_format: RequestedAudioStreamFormat,
     ) -> Result<(ModuleHostTableAudioStreamHandle, AudioStreamFormat), Error> {
         take_the_device_over_from(
-            &self.opened_streams,
+            &self.opened_projects,
             device_id.as_deref(),
             |opened| &opened.capture_stream,
             stop_delivering_and_log_a_failure,
@@ -119,29 +119,29 @@ impl AudioCaptureStreamsOpenedForOneNode {
             sample_format = ?stream_format.sample_format,
             "a module opened an audio capture stream"
         );
-        let opened_stream = Arc::new(AudioCaptureStreamOpenedForAModule {
+        let opened_project = Arc::new(AudioCaptureStreamOpenedForAModule {
             liveness_report: capture_stream.liveness_report(),
             capture_stream: AudioStreamOnADevice::opened_on(device_id, capture_stream),
             deviceless_pacing_clock,
         });
-        let mut opened_streams = locked(&self.opened_streams);
-        opened_streams.push(Some(opened_stream));
+        let mut opened_projects = locked(&self.opened_projects);
+        opened_projects.push(Some(opened_project));
         Ok((
             ModuleHostTableAudioStreamHandle {
-                value: opened_streams.len() as u64,
+                value: opened_projects.len() as u64,
             },
             stream_format,
         ))
     }
 
-    pub(super) fn opened_stream(
+    pub(super) fn opened_project(
         &self,
         stream: ModuleHostTableAudioStreamHandle,
     ) -> Result<Arc<AudioCaptureStreamOpenedForAModule>, String> {
         usize::try_from(stream.value)
             .ok()
             .and_then(|value| value.checked_sub(1))
-            .and_then(|slot| locked(&self.opened_streams).get(slot).cloned().flatten())
+            .and_then(|slot| locked(&self.opened_projects).get(slot).cloned().flatten())
             .ok_or_else(|| {
                 format!(
                     "audio stream handle {} names no capture stream this table has open",
@@ -151,16 +151,16 @@ impl AudioCaptureStreamsOpenedForOneNode {
     }
 
     pub(super) fn close(&self, stream: ModuleHostTableAudioStreamHandle) {
-        let closed_stream = usize::try_from(stream.value)
+        let closed_project = usize::try_from(stream.value)
             .ok()
             .and_then(|value| value.checked_sub(1))
             .and_then(|slot| {
-                locked(&self.opened_streams)
+                locked(&self.opened_projects)
                     .get_mut(slot)
                     .and_then(Option::take)
             });
-        if let Some(closed_stream) = closed_stream {
-            closed_stream.stop_delivering_and_log_a_failure();
+        if let Some(closed_project) = closed_project {
+            closed_project.stop_delivering_and_log_a_failure();
         }
     }
 }
@@ -226,7 +226,7 @@ pub(super) fn module_host_table_audio_stream_format_of(
 pub(super) unsafe extern "C" fn audio_capture_stream_open(
     node_host: *mut c_void,
     request: *const ModuleHostTableAudioCaptureStreamRequest,
-    opened_stream: *mut ModuleHostTableAudioStreamHandle,
+    opened_project: *mut ModuleHostTableAudioStreamHandle,
     opened_format: *mut ModuleHostTableAudioStreamFormat,
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
@@ -242,10 +242,10 @@ pub(super) unsafe extern "C" fn audio_capture_stream_open(
     }
     let node_host = unsafe { node_host_of(node_host) };
     // SAFETY: the SDK hands a request and slots live for the call, or null.
-    let (Some(request), Some(opened_stream), Some(opened_format)) = (unsafe {
+    let (Some(request), Some(opened_project), Some(opened_format)) = (unsafe {
         (
             request.as_ref(),
-            opened_stream.as_mut(),
+            opened_project.as_mut(),
             opened_format.as_mut(),
         )
     }) else {
@@ -274,7 +274,7 @@ pub(super) unsafe extern "C" fn audio_capture_stream_open(
         requested_stream_format,
     ) {
         Ok((handle, stream_format)) => {
-            *opened_stream = handle;
+            *opened_project = handle;
             *opened_format = module_host_table_audio_stream_format_of(stream_format);
             MODULE_HOST_TABLE_STATUS_OK
         }
@@ -290,15 +290,15 @@ pub(super) unsafe extern "C" fn audio_capture_stream_start(
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
     let node_host = unsafe { node_host_of(node_host) };
-    let opened_stream = match node_host.audio_capture_streams.opened_stream(stream) {
-        Ok(opened_stream) => opened_stream,
+    let opened_project = match node_host.audio_capture_streams.opened_project(stream) {
+        Ok(opened_project) => opened_project,
         Err(refusal) => return unsafe { refuse(error_message, &refusal) },
     };
     let module_callback = ModuleCapturedAudioBlockCallback {
         block_callback,
         callback_context,
     };
-    let started = opened_stream
+    let started = opened_project
         .capture_stream
         .while_it_holds_its_device(|capture_stream| {
             // Stopped first, so the callback being replaced is never called once this
@@ -312,7 +312,7 @@ pub(super) unsafe extern "C" fn audio_capture_stream_start(
     match started {
         Some(Ok(())) => MODULE_HOST_TABLE_STATUS_OK,
         Some(Err(start_failure)) => unsafe { refuse(error_message, &start_failure.to_string()) },
-        None => unsafe { refuse(error_message, &refusal_of_a_stream_taken_over("capture")) },
+        None => unsafe { refuse(error_message, &refusal_of_a_project_taken_over("capture")) },
     }
 }
 
@@ -324,9 +324,9 @@ pub(super) unsafe extern "C" fn audio_capture_stream_stop(
     let node_host = unsafe { node_host_of(node_host) };
     let stopped = node_host
         .audio_capture_streams
-        .opened_stream(stream)
-        .and_then(|opened_stream| {
-            opened_stream
+        .opened_project(stream)
+        .and_then(|opened_project| {
+            opened_project
                 .capture_stream
                 .while_it_holds_its_device(|capture_stream| capture_stream.stop_delivering())
                 // A stream taken over is stopped already.
@@ -345,13 +345,13 @@ pub(super) unsafe extern "C" fn audio_capture_stream_liveness(
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
     let node_host = unsafe { node_host_of(node_host) };
-    match node_host.audio_capture_streams.opened_stream(stream) {
+    match node_host.audio_capture_streams.opened_project(stream) {
         // SAFETY: the SDK hands a buffer live for the call, or null.
-        Ok(opened_stream) => unsafe {
+        Ok(opened_project) => unsafe {
             the_liveness_of_an_audio_stream(
                 "capture",
-                opened_stream.capture_stream.is_taken_over(),
-                opened_stream
+                opened_project.capture_stream.is_taken_over(),
+                opened_project
                     .liveness_report
                     .failure_that_ended_the_stream(),
                 error_message,

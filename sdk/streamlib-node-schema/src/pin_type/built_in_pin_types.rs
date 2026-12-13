@@ -151,9 +151,9 @@ use PinAnnotationName::{
     Step, Unit,
 };
 
-const VALUE_THEN_STREAM: &[PinFlow] = &[PinFlow::Value, PinFlow::Stream];
-const STREAM_THEN_VALUE: &[PinFlow] = &[PinFlow::Stream, PinFlow::Value];
-const STREAM_ONLY: &[PinFlow] = &[PinFlow::Stream];
+const VALUE_THEN_PROJECT: &[PinFlow] = &[PinFlow::Value, PinFlow::Stream];
+const PROJECT_THEN_VALUE: &[PinFlow] = &[PinFlow::Stream, PinFlow::Value];
+const PROJECT_ONLY: &[PinFlow] = &[PinFlow::Stream];
 const VALUE_ONLY: &[PinFlow] = &[PinFlow::Value];
 const TRIGGER_ONLY: &[PinFlow] = &[PinFlow::Trigger];
 
@@ -191,7 +191,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Boolean => row(
             "Boolean",
             "True or false.",
-            VALUE_THEN_STREAM,
+            VALUE_THEN_PROJECT,
             SWITCHED_VALUE_ANNOTATIONS,
             &["bool"],
             "\"boolean\"",
@@ -199,7 +199,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Integer => row(
             "Integer",
             "A whole number, exact to 2^53, or within the exact size the type states.",
-            VALUE_THEN_STREAM,
+            VALUE_THEN_PROJECT,
             NUMBER_ANNOTATIONS,
             &[
                 "int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64",
@@ -209,7 +209,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Float => row(
             "Float",
             "A number, held as a 64-bit float unless the type states a size.",
-            VALUE_THEN_STREAM,
+            VALUE_THEN_PROJECT,
             NUMBER_ANNOTATIONS,
             &["float", "Float32", "Float64"],
             "\"float\"",
@@ -217,7 +217,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::String => row(
             "String",
             "Text.",
-            VALUE_THEN_STREAM,
+            VALUE_THEN_PROJECT,
             STRING_ANNOTATIONS,
             &["str"],
             "\"string\"",
@@ -225,7 +225,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Menu => row(
             "Menu",
             "One of a fixed list of option names.",
-            VALUE_THEN_STREAM,
+            VALUE_THEN_PROJECT,
             SWITCHED_VALUE_ANNOTATIONS,
             &["Literal"],
             "\"menu\"",
@@ -233,7 +233,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Color => row(
             "Color",
             "An sRGB color with alpha, four numbers from 0 to 1.",
-            VALUE_THEN_STREAM,
+            VALUE_THEN_PROJECT,
             VALUE_ANNOTATIONS,
             &["Color"],
             "\"color\"",
@@ -241,7 +241,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Vector => row(
             "Vector",
             "Two, three or four numbers, named x, y, z and w.",
-            VALUE_THEN_STREAM,
+            VALUE_THEN_PROJECT,
             VALUE_ANNOTATIONS,
             &["Vector2", "Vector3", "Vector4"],
             "\"vector\"",
@@ -249,7 +249,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Rectangle => row(
             "Rectangle",
             "A rectangle by its left and top edges, width and height.",
-            VALUE_THEN_STREAM,
+            VALUE_THEN_PROJECT,
             VALUE_ANNOTATIONS,
             &["Rectangle"],
             "\"rectangle\"",
@@ -257,7 +257,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Transform => row(
             "Transform",
             "A 4 by 4 matrix, row by row.",
-            VALUE_THEN_STREAM,
+            VALUE_THEN_PROJECT,
             VALUE_ANNOTATIONS,
             &["Transform"],
             "\"transform\"",
@@ -265,7 +265,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Texture => row(
             "Texture",
             "A GPU picture, in one of the pixel formats the type states.",
-            STREAM_THEN_VALUE,
+            PROJECT_THEN_VALUE,
             &[FrameRate, Meaning, Control],
             &["Texture"],
             "\"texture\"",
@@ -273,7 +273,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Audio => row(
             "Audio",
             "A stream of audio samples.",
-            STREAM_ONLY,
+            PROJECT_ONLY,
             &[SampleRate, SampleType, Meaning, Control],
             &["Audio"],
             "\"audio\"",
@@ -281,7 +281,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::EncodedVideo => row(
             "Encoded video",
             "Encoded video, one access unit per message, in one of the codecs the type states.",
-            STREAM_ONLY,
+            PROJECT_ONLY,
             MEANING_ONLY,
             &["EncodedVideo"],
             "\"encoded_video\"",
@@ -289,7 +289,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::EncodedAudio => row(
             "Encoded audio",
             "Encoded audio, one packet per message, in one of the codecs the type states.",
-            STREAM_ONLY,
+            PROJECT_ONLY,
             MEANING_ONLY,
             &["EncodedAudio"],
             "\"encoded_audio\"",
@@ -297,7 +297,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Tensor => row(
             "Tensor",
             "An array of numbers with a shape.",
-            STREAM_THEN_VALUE,
+            PROJECT_THEN_VALUE,
             &[Residency, Meaning],
             &["Tensor"],
             "\"tensor\"",
@@ -305,7 +305,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Asset => row(
             "Asset",
             "One of the project's assets, of the media the type states.",
-            VALUE_THEN_STREAM,
+            VALUE_THEN_PROJECT,
             VALUE_ANNOTATIONS,
             &["Asset"],
             "\"asset\"",
@@ -321,7 +321,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::ListOf => row(
             "List",
             "A list of values of the one type it names.",
-            VALUE_THEN_STREAM,
+            VALUE_THEN_PROJECT,
             VALUE_ANNOTATIONS,
             &["list"],
             "\"list_of\"",
@@ -330,7 +330,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
             "Bundle",
             "Named members, each of its own type, carried as one message. It has no name of its \
              own: two bundles with the same members are one type.",
-            VALUE_THEN_STREAM,
+            VALUE_THEN_PROJECT,
             MEANING_ONLY,
             &["dataclass"],
             "\"bundle\"",
@@ -338,7 +338,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         BuiltInPinTypeName::Named => row(
             "Named type",
             "A type a module declares by its class, carried as the bytes that class packs.",
-            STREAM_THEN_VALUE,
+            PROJECT_THEN_VALUE,
             MEANING_ONLY,
             &["named_pin_type"],
             "\"named\"",

@@ -47,10 +47,10 @@ pub enum WhatALiveConnectMakesOfALink {
     /// The link reaches a node that runs as no node of its own, such as a fragment, so the live
     /// graph judges it only as it is reconciled to a document holding it.
     JudgesItOnlyAsItIsMade,
-    /// The link, at a level of a placed stream, reaches a node of that level that is not built
+    /// The link, at a level of a placed comp, reaches a node of that level that is not built
     /// to judge it, such as one whose type is not described.
     ReachesANodeNotBuilt(ANodeNotBuilt),
-    /// The link reaches a port of a node type the stream has not described yet, which only an
+    /// The link reaches a port of a node type the project has not described yet, which only an
     /// add of a node of the type describes, so it is judged only once one is placed.
     JudgesItOnlyOnceItsNodeTypeIsDescribed,
 }
@@ -78,7 +78,7 @@ impl WhatALiveConnectMakesOfALink {
     }
 }
 
-/// A node of a placed stream's level that is not built to judge a link reaching it.
+/// A node of a placed comp's level that is not built to judge a link reaching it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ANodeNotBuilt {
     /// The node's name, as the level names it.
@@ -108,29 +108,29 @@ pub struct ANodeTypesPort<'a> {
     pub member: Option<&'a str>,
 }
 
-/// One writer's batch of graph edits on one stream, from
+/// One writer's batch of graph edits on one project, from
 /// [`RuntimeOperations::open_a_graph_edit_batch`]. It is used on the thread that opened it: a
-/// start or a stop of the stream on that thread is refused while it is open, since
+/// start or a stop of the project on that thread is refused while it is open, since
 /// each waits for it to close.
 #[must_use = "a batch of graph edits is closed, or taken back when it is dropped"]
 pub trait GraphEditBatch: Send {
-    /// Apply `graph_operation` to the stream's live graph inside the batch, as
-    /// [`RuntimeOperations::apply_a_stream_graph_operation_live`] applies it on its own, the rule
+    /// Apply `graph_operation` to the comp's live graph inside the batch, as
+    /// [`RuntimeOperations::apply_a_comp_graph_operation_live`] applies it on its own, the rule
     /// a reactive reader sets left to the close.
-    fn apply_a_stream_graph_operation_live(
+    fn apply_a_comp_graph_operation_live(
         &self,
-        graph_operation: streamlib_project_repository::StreamGraphOperation,
-    ) -> BoxFuture<'_, Result<streamlib_project_repository::StreamGraphOperation>>;
+        graph_operation: streamlib_project_repository::CompGraphOperation,
+    ) -> BoxFuture<'_, Result<streamlib_project_repository::CompGraphOperation>>;
 
-    /// Bring the stream's live graph, inside the batch, to `graph_document`, its graph document
+    /// Bring the comp's live graph, inside the batch, to `graph_document`, its graph document
     /// as an edit staged it, or, with none, to itself as drawn, as a load of it would make it:
-    /// each stream fragment placing a stream `stream_documents_an_edit_staged` holds places it
+    /// each comp fragment placing a comp `comp_documents_an_edit_staged` holds places it
     /// as the edit staged it, and any other as its document, or its import's, is on disk now.
     /// Refused, the batch left to be taken back, as the reconcile refuses.
-    fn reconcile_the_live_graph_to_the_streams_an_edit_staged<'batch>(
+    fn reconcile_the_live_graph_to_the_comps_an_edit_staged<'batch>(
         &'batch self,
         graph_document: Option<serde_json::Value>,
-        stream_documents_an_edit_staged: &'batch streamlib_project_repository::StreamDocumentsAnEditStaged,
+        comp_documents_an_edit_staged: &'batch streamlib_project_repository::CompDocumentsAnEditStaged,
     ) -> BoxFuture<'batch, Result<()>>;
 
     /// Close the batch: refused, and taken back, when the graph it leaves holds a reader that
@@ -148,9 +148,9 @@ pub trait GraphEditBatch: Send {
 /// How far a batch of graph edits whose close was refused was taken back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HowFarARefusedBatchWasTakenBack {
-    /// Every edit: the stream is as it was before the batch opened.
+    /// Every edit: the project is as it was before the batch opened.
     Whole,
-    /// Its one commit failed after it took something out of the running stream or built into
+    /// Its one commit failed after it took something out of the running project or built into
     /// it, so only what nothing built or wired holds was taken back: the caller reverses each
     /// edit it applied, as it would edits each committed on its own.
     AsFarAsNothingBuiltOrWiredHoldsIt,
@@ -196,33 +196,33 @@ pub trait RuntimeOperations: Send + Sync {
     /// Note: No `#[must_use]` - callers may intentionally ignore the result in fire-and-forget scenarios.
     fn disconnect_async(&self, link_id: LinkUniqueId) -> BoxFuture<'_, Result<()>>;
 
-    /// Apply `graph_operation` to this stream's live graph, each node by its UUID, answering
+    /// Apply `graph_operation` to this comp's live graph, each node by its UUID, answering
     /// it as applied: an added node under the name it took. A running node it sets a value on is
     /// handed that value.
-    fn apply_a_stream_graph_operation_live(
+    fn apply_a_comp_graph_operation_live(
         &self,
-        graph_operation: streamlib_project_repository::StreamGraphOperation,
-    ) -> BoxFuture<'_, Result<streamlib_project_repository::StreamGraphOperation>>;
+        graph_operation: streamlib_project_repository::CompGraphOperation,
+    ) -> BoxFuture<'_, Result<streamlib_project_repository::CompGraphOperation>>;
 
-    /// What a live connect of `link`, each node by its UUID, would make of it on this stream's
-    /// live graph, judged as [`Self::apply_a_stream_graph_operation_live`] judges a connect and
+    /// What a live connect of `link`, each node by its UUID, would make of it on this project's
+    /// live graph, judged as [`Self::apply_a_comp_graph_operation_live`] judges a connect and
     /// made nowhere; refused as the connect is refused, but for a link that connects through a
     /// convert node, which answers the verdict naming it.
     fn what_a_live_connect_makes_of_the_link(
         &self,
-        link: &streamlib_project_repository::StreamGraphDocumentLink,
+        link: &streamlib_project_repository::CompGraphDocumentLink,
     ) -> Result<WhatALiveConnectMakesOfALink>;
 
-    /// The verdict of `link`, between two nodes this stream's live graph runs, each by its UUID,
+    /// The verdict of `link`, between two nodes this comp's live graph runs, each by its UUID,
     /// by its two typed ends, whether the graph holds the link or not; `None` when either end is
     /// no typed port of a node that runs.
     fn the_verdict_of_a_link_between_two_running_nodes(
         &self,
-        link: &streamlib_project_repository::StreamGraphDocumentLink,
+        link: &streamlib_project_repository::CompGraphDocumentLink,
     ) -> Option<crate::core::descriptors::PinLinkVerdict>;
 
     /// The verdict of a link from the output `from` names to the input `to` names, judged by the
-    /// ports this stream resolves each node type to declare, among the conversions it resolves,
+    /// ports this project resolves each node type to declare, among the conversions it resolves,
     /// before either node runs; `None` when either port is untyped or not declared.
     fn the_verdict_of_a_link_between_two_node_types(
         &self,
@@ -230,35 +230,42 @@ pub trait RuntimeOperations: Send + Sync {
         to: PortOfANodeOfAType<'_>,
     ) -> Option<crate::core::descriptors::PinLinkVerdict>;
 
-    /// What a live connect would make of each link between `held`, an end of this stream's
+    /// What a live connect would make of each link between `held`, an end of this project's
     /// live graph by its node's UUID and of `held_direction`, and one of `node_types_ports`, in
     /// their order, were a node of the type placed as an add with no input values places it:
     /// judged as [`Self::what_a_live_connect_makes_of_the_link`] judges a link, the port by what
     /// it declares, and made nowhere; each refused as its connect would be refused. Nothing is
-    /// described: a node type the stream has not described yet is answered
+    /// described: a node type the project has not described yet is answered
     /// [`WhatALiveConnectMakesOfALink::JudgesItOnlyOnceItsNodeTypeIsDescribed`]. The judgment
-    /// runs in this stream's log route, so what it logs reaches the stream's log.
+    /// runs in this project's log route, so what it logs reaches the project's log.
     fn what_a_live_connect_makes_of_links_with_node_types_ports<'a>(
         &'a self,
-        held: &'a streamlib_project_repository::StreamGraphDocumentLinkEnd,
+        held: &'a streamlib_project_repository::CompGraphDocumentLinkEnd,
         held_direction: crate::core::PortDirection,
         node_types_ports: &'a [ANodeTypesPort<'a>],
     ) -> BoxFuture<'a, Result<Vec<Result<WhatALiveConnectMakesOfALink>>>>;
 
     /// What a connect made now would make of each of `links`, in their order, at `level`, a
-    /// level of a placed stream as its graph document holds it, each node by its UUID there,
-    /// made nowhere: judged among that level's nodes, by their types as this stream resolves
+    /// level of a placed comp as its graph document holds it, each node by its UUID there,
+    /// made nowhere: judged among that level's nodes, by their types as this project resolves
     /// them and the conversions it registers, as [`Self::what_a_live_connect_makes_of_the_link`]
     /// judges a link of the live graph, each link among the ones before it that connect made;
     /// each refused as its connect is refused.
     fn what_a_connect_makes_of_each_link_at_a_placed_level(
         &self,
-        level: &streamlib_project_repository::StreamGraphDocument,
-        links: &[streamlib_project_repository::StreamGraphDocumentLink],
+        level: &streamlib_project_repository::CompGraphDocument,
+        links: &[streamlib_project_repository::CompGraphDocumentLink],
     ) -> Vec<Result<WhatALiveConnectMakesOfALink>>;
 
+    /// Whether this comp's live graph takes `graph_operation` only by drawing it first, its
+    /// live graph then reconciled to the graph as drawn, rather than straight from the operation.
+    fn the_live_graph_takes_the_operation_only_as_drawn(
+        &self,
+        graph_operation: &streamlib_project_repository::CompGraphOperation,
+    ) -> bool;
+
     /// The name a node of type `node_type` added with none takes at a level whose nodes are
-    /// named `names_at_the_level`, as this stream resolves the type.
+    /// named `names_at_the_level`, as this project resolves the type.
     fn the_name_a_node_added_with_none_takes(
         &self,
         node_type: &str,
@@ -266,7 +273,7 @@ pub trait RuntimeOperations: Send + Sync {
     ) -> Result<String>;
 
     /// Refuse a node of type `node_type` named `node_name` holding `input_values` that a live
-    /// add to this stream would refuse: a type it does not resolve once described, or a value
+    /// add to this project would refuse: a type it does not resolve once described, or a value
     /// naming a node the graph does not hold.
     fn refuse_a_node_a_live_add_would_refuse(
         &self,
@@ -275,7 +282,7 @@ pub trait RuntimeOperations: Send + Sync {
         input_values: &serde_json::Map<String, serde_json::Value>,
     ) -> BoxFuture<'_, Result<()>>;
 
-    /// The ports a node of type `node_type` has, as this stream resolves the type: the way in,
+    /// The ports a node of type `node_type` has, as this project resolves the type: the way in,
     /// from outside the engine, to the one lookup of a port by its current name or a name it
     /// had, and to the one order a value held under several of its names is read in.
     fn the_ports_a_node_type_declares(
@@ -283,7 +290,7 @@ pub trait RuntimeOperations: Send + Sync {
         node_type: &str,
     ) -> Option<crate::core::GraphNodePorts>;
 
-    /// The pin groups a node of type `node_type` repeats, as this stream resolves the type; none
+    /// The pin groups a node of type `node_type` repeats, as this project resolves the type; none
     /// for a type it does not resolve.
     fn the_pin_groups_a_node_type_declares(
         &self,
@@ -292,7 +299,7 @@ pub trait RuntimeOperations: Send + Sync {
 
     /// Refuse `value`, set on input `input` of the node named `node_name` of type `node_type`,
     /// or on its member `member` when one is named, and held on the graph, with `None` taking it
-    /// off, when the input does not take it, as this stream resolves the type: among them a value
+    /// off, when the input does not take it, as this project resolves the type: among them a value
     /// on the input of an output a panel writes, which holds no saved value;
     /// `input_values_after_the_set` are every input value the node holds once it is made.
     fn refuse_an_input_value_its_input_does_not_take(
@@ -315,7 +322,7 @@ pub trait RuntimeOperations: Send + Sync {
         sets: &[InputValueToSetLive],
     ) -> std::result::Result<InputValuesSetLive, LiveInputValueSetRefusal>;
 
-    /// Ask `node` of this stream, running, to edit what it holds inside it as `edit` says, such
+    /// Ask `node` of this project, running, to edit what it holds inside it as `edit` says, such
     /// as moving a prim of a scene, answering the new value of each of its inputs it keeps the
     /// edit in, by input; the caller sets those as any input value is set, so the edit is kept,
     /// undone and saved as one. Blocks until the node answers or a few seconds pass. Refused for
@@ -326,9 +333,9 @@ pub trait RuntimeOperations: Send + Sync {
         edit: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<serde_json::Map<String, serde_json::Value>>;
 
-    /// Bring each stream fragment of this stream's live graph to the stream it references, as
-    /// that stream's graph document, or its import's, is on disk now.
-    fn reconcile_each_stream_fragment_to_the_stream_it_references_live(
+    /// Bring each comp fragment of this comp's live graph to the comp it references, as
+    /// that comp's graph document, or its import's, is on disk now.
+    fn reconcile_each_comp_fragment_to_the_comp_it_references_live(
         &self,
     ) -> BoxFuture<'_, Result<()>>;
 
@@ -355,7 +362,7 @@ pub trait RuntimeOperations: Send + Sync {
     /// `display_view` names, of the project's OCIO config: as an Output
     /// transform node on the port hands it on, or as written where the frame names no color
     /// space or is already display color. The runtime runs a display view for the viewer that
-    /// neither `graph` nor the stream's document holds, until what this answers drops. Refused as
+    /// neither `graph` nor the comp's document holds, until what this answers drops. Refused as
     /// [`Self::open_a_viewer_of_an_output_port`] is, for a port carrying no Texture, and for a
     /// display or view the config does not hold.
     fn open_a_viewer_of_an_output_port_through_a_display_view(
@@ -369,7 +376,7 @@ pub trait RuntimeOperations: Send + Sync {
     /// The UUID of the running view node whose UUID, as `graph` lists it under `id`, is
     /// `node_id`, and one of whose outputs a panel writes `value` onto, as `port_name`: the node
     /// whose input of that output's name the write sets, live, which it publishes on the output.
-    /// Refused while the stream is stopped; for a node not of a view type, not running, or with
+    /// Refused while the project is stopped; for a node not of a view type, not running, or with
     /// no such output; and for a value no panel writes there: any onto an Image or Packets
     /// output, and `null`.
     fn the_running_view_node_a_panel_writes(
@@ -379,14 +386,16 @@ pub trait RuntimeOperations: Send + Sync {
         value: serde_json::Value,
     ) -> BoxFuture<'_, Result<uuid::Uuid>>;
 
-    /// The top-level `GraphInput` declaring the stream's input `input_name`, whose `value` input
-    /// a set naming no node sets, and why its node does not run while the stream is not held
-    /// from its document. Refused for a name no top-level `GraphInput` declares, naming the stream's
-    /// inputs.
+    /// The top-level `GraphInput` declaring the comp's input `input_name`, whose `value` input
+    /// a set naming no node sets, and why its node does not run while the project is not held
+    /// from its document. Refused for a name no top-level `GraphInput` declares, naming the comp's
+    /// inputs. In an open project, `comp` names the comp, by the name its root places it under,
+    /// whose own `GraphInput`s declare the inputs.
     fn the_top_level_graph_input_declaring(
         &self,
         input_name: String,
-    ) -> BoxFuture<'_, Result<crate::core::runtime::TopLevelGraphInputDeclaringAStreamInput>>;
+        comp: Option<String>,
+    ) -> BoxFuture<'_, Result<crate::core::runtime::TopLevelGraphInputDeclaringACompInput>>;
 
     // =========================================================================
     // Sync Methods (convenience wrappers - NOT safe from tokio tasks)
@@ -412,11 +421,11 @@ pub trait RuntimeOperations: Send + Sync {
     /// from within a tokio task - use the async variant instead.
     fn disconnect(&self, link_id: &LinkUniqueId) -> Result<()>;
 
-    /// Open a batch of graph edits on this stream for one writer, once no other writer's are
+    /// Open a batch of graph edits on this project for one writer, once no other writer's are
     /// open on it: each operation applied through it is logged into one compiler transaction,
     /// and closing it judges the graph the batch leaves and compiles it in one commit. Dropped
     /// open, the batch is taken back as far as nothing built or wired holds it. A start or a stop
-    /// of the stream waits for the batch to close.
+    /// of the project waits for the batch to close.
     ///
     /// # Panics
     ///
@@ -428,17 +437,17 @@ pub trait RuntimeOperations: Send + Sync {
     // Lifecycle
     // =========================================================================
 
-    /// Ask for this stream's shutdown, with a human-readable `reason` logged
-    /// for attribution. Every other stream in the runtime keeps running.
+    /// Ask for this project's shutdown, with a human-readable `reason` logged
+    /// for attribution. Every other project in the runtime keeps running.
     ///
-    /// A *request*, not a teardown: the stream's level moves to graceful and
-    /// the stream is stopped and unloaded off the caller's thread. Idempotent
+    /// A *request*, not a teardown: the project's level moves to graceful and
+    /// the project is stopped and unloaded off the caller's thread. Idempotent
     /// — requesting twice is not an error and escalates nothing.
     ///
     /// Fire-and-forget with no completion payload, so unlike every other sync
     /// method on this trait it never `block_on`s and therefore cannot deadlock
     /// when called from inside a tokio task.
-    fn request_this_streams_shutdown(&self, reason: &str) -> Result<()>;
+    fn request_this_projects_shutdown(&self, reason: &str) -> Result<()>;
 
     /// Ask that function node `function_node_id`, whose call crashed or stalled
     /// the helper of `reader_id`, move with every function node downstream of

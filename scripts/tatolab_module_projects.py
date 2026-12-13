@@ -6,14 +6,14 @@
 A module project is a first-party module in `packages/<directory>/` that holds a
 `tatolab-project.json`. Its archive, `modules/<distribution>-<version>.zip`, is a project an
 import copies whole into `imports/<folder>/`: the project file, the module's README and
-license files, its top-level streams, and every wheel the release built for it under `wheels/`, which its
+license files, its top-level comps, and every wheel the release built for it under `wheels/`, which its
 `pyproject.toml` declares as uv path sources, one per platform, so a project importing it
 syncs with no Rust toolchain and no index serving the module. The catalog,
-`catalog/v1.json`, lists each archive with its SHA-256, the `@node`s and `@stream`s it
-brings, read by the `tatolab.stream` listing the runtime runs, never by parsing source here,
+`catalog/v1.json`, lists each archive with its SHA-256, the `@node`s and `@project`s it
+brings, read by the `tatolab.sdk` listing the runtime runs, never by parsing source here,
 under `platforms` each machine a wheel of it installs on, left out when its one wheel is
 pure, so an app can say a module brings nothing on a machine its wheels leave out, and under
-`lowest_runtime_version` the lowest `tatolab-stream` its wheels require, which is the lowest
+`lowest_runtime_version` the lowest `tatolab-sdk` its wheels require, which is the lowest
 runtime that can resolve it, so an app can say a module needs a newer runtime before adding it.
 
 What a storefront shows before a module is added, each from what the module project declares:
@@ -39,7 +39,7 @@ What a storefront shows before a module is added, each from what the module proj
 Stdlib only, beside the uv that makes each listing's venv.
 Commands:
   `assemble <workspace root> <wheels directory> <release version> <output root>`
-  `write-catalog <output root> <uv> <tatolab-stream wheel> [<catalog it replaces>]`
+  `write-catalog <output root> <uv> <tatolab-sdk wheel> [<catalog it replaces>]`
 """
 
 import email.parser
@@ -82,18 +82,18 @@ MODULES_DIRECTORY_NAME = "modules"
 CATALOG_RELATIVE_PATH = Path("catalog") / "v1.json"
 CATALOG_VERSION = 1
 ARCHIVE_WHEELS_DIRECTORY_NAME = "wheels"
-STREAMS_DIRECTORY_NAME = "streams"
-STREAM_DOCUMENT_SUFFIX = ".graph.json"
+COMPS_DIRECTORY_NAME = "comps"
+COMP_DOCUMENT_SUFFIX = ".comp.json"
 ARCHIVE_SHA256_SIDECAR_SUFFIX = ".sha256"
 ARCHIVE_LISTING_SIDECAR_SUFFIX = ".entry.json"
 FILES_A_MODULE_PROJECT_CARRIES_BESIDE_ITS_PROJECT_FILE = ("README.md", "LICENSE", "THIRD-PARTY-NOTICES.md")
 GET_TATOLAB_COM_URL = "https://get.tatolab.com"
 MODULE_SOURCE_URL_PREFIX = "https://github.com/tatolab/streamlib/tree/main/packages"
-PROJECT_NODE_TYPE_LISTING_ENTRY_MODULE = "tatolab.stream._project_node_type_listing_entry"
+PROJECT_NODE_TYPE_LISTING_ENTRY_MODULE = "tatolab.sdk._project_node_type_listing_entry"
 INSTALLED_DISTRIBUTION_SOURCE = "installed_distribution"
 # Every archive member's timestamp, so an archive of the same files is the same bytes.
 ARCHIVE_MEMBER_TIMESTAMP = (2025, 1, 1, 0, 0, 0)
-THE_RUNTIMES_DISTRIBUTION_NAME = "tatolab-stream"
+THE_RUNTIMES_DISTRIBUTION_NAME = "tatolab-sdk"
 # A requirement's name and its `>=` or `==` version, bare or in parentheses, before any further
 # comma-joined bound or marker.
 REQUIREMENT_FLOOR = re.compile(r"^\s*(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)\s*\(?\s*(?:>=|==)\s*(?P<version>[0-9][0-9A-Za-z.+!-]*)")
@@ -145,7 +145,7 @@ def toml_basic_string(text):
 
 
 def lowest_runtime_version_the_wheel_requires(wheel_path):
-    """The `tatolab-stream` version the wheel at `wheel_path` requires at the lowest, as its `METADATA` names it."""
+    """The `tatolab-sdk` version the wheel at `wheel_path` requires at the lowest, as its `METADATA` names it."""
     wheel_path = Path(wheel_path)
     with zipfile.ZipFile(wheel_path) as wheel_archive:
         metadata_names = [name for name in wheel_archive.namelist() if re.fullmatch(r"[^/]+\.dist-info/METADATA", name)]
@@ -165,7 +165,7 @@ def lowest_runtime_version_the_wheel_requires(wheel_path):
 
 
 def lowest_runtime_version_the_wheels_require(wheel_paths):
-    """The one lowest `tatolab-stream` version every wheel of a module requires; a module whose wheels differ is refused."""
+    """The one lowest `tatolab-sdk` version every wheel of a module requires; a module whose wheels differ is refused."""
     versions = {lowest_runtime_version_the_wheel_requires(wheel_path) for wheel_path in wheel_paths}
     if len(versions) != 1:
         raise ModuleProjectNotAssembled(
@@ -354,8 +354,8 @@ def assemble_one_module_project(module_project_directory, wheels_directory, vers
         carried_file = module_project_directory / carried_file_name
         if carried_file.is_file():
             member_bytes_by_name[carried_file_name] = carried_file.read_bytes()
-    for stream_document in sorted((module_project_directory / STREAMS_DIRECTORY_NAME).glob(f"*{STREAM_DOCUMENT_SUFFIX}")):
-        member_bytes_by_name[f"{STREAMS_DIRECTORY_NAME}/{stream_document.name}"] = stream_document.read_bytes()
+    for comp_document in sorted((module_project_directory / COMPS_DIRECTORY_NAME).glob(f"*{COMP_DOCUMENT_SUFFIX}")):
+        member_bytes_by_name[f"{COMPS_DIRECTORY_NAME}/{comp_document.name}"] = comp_document.read_bytes()
     views_directory = module_project_directory / VIEWS_DIRECTORY_NAME
     if views_directory.is_dir():
         for relative_path in files_under_the_folder_an_import_carries(views_directory):
@@ -414,14 +414,14 @@ def assemble_every_module_project(workspace_root, wheels_directory, version, out
     return assembled
 
 
-def stream_members_of_the_archive(archive):
-    """Each stream the archive's `streams/*.graph.json` holds, as a catalog member names it: its name, its asset UUID."""
+def comp_members_of_the_archive(archive):
+    """Each comp the archive's `comps/*.comp.json` holds, as a catalog member names it: its name, its asset UUID."""
     members = []
     for member_name in sorted(archive.namelist()):
-        if not re.fullmatch(rf"{STREAMS_DIRECTORY_NAME}/[^/]+{re.escape(STREAM_DOCUMENT_SUFFIX)}", member_name):
+        if not re.fullmatch(rf"{COMPS_DIRECTORY_NAME}/[^/]+{re.escape(COMP_DOCUMENT_SUFFIX)}", member_name):
             continue
         graph_document = json.loads(archive.read(member_name))
-        file_stem = Path(member_name).name[: -len(STREAM_DOCUMENT_SUFFIX)]
+        file_stem = Path(member_name).name[: -len(COMP_DOCUMENT_SUFFIX)]
         members.append({"name": graph_document.get("display_name") or file_stem, "import_path": graph_document["asset"], "summary": ""})
     return members
 
@@ -508,8 +508,8 @@ def node_members_the_listing_names(listing_document, distribution_name):
     return members
 
 
-def run_the_runtime_listing_over_the_archive(archive_path, uv, tatolab_stream_wheel):
-    """The listing document `tatolab.stream` prints for a venv holding the archive's Linux x86-64 wheel."""
+def run_the_runtime_listing_over_the_archive(archive_path, uv, tatolab_sdk_wheel):
+    """The listing document `tatolab.sdk` prints for a venv holding the archive's Linux x86-64 wheel."""
     with tempfile.TemporaryDirectory() as listing_directory:
         listing_directory = Path(listing_directory)
         with zipfile.ZipFile(archive_path) as archive:
@@ -524,7 +524,7 @@ def run_the_runtime_listing_over_the_archive(archive_path, uv, tatolab_stream_wh
         venv = listing_directory / "venv"
         subprocess.run([uv, "venv", "--quiet", "--python", "3.12", str(venv)], check=True)
         python = venv / "bin" / "python"
-        subprocess.run([uv, "pip", "install", "--quiet", "--no-deps", "--python", str(python), str(tatolab_stream_wheel), *map(str, wheels)], check=True)
+        subprocess.run([uv, "pip", "install", "--quiet", "--no-deps", "--python", str(python), str(tatolab_sdk_wheel), *map(str, wheels)], check=True)
         listed = subprocess.run(
             [str(python), "-I", "-m", PROJECT_NODE_TYPE_LISTING_ENTRY_MODULE],
             cwd=listing_directory / "project",
@@ -538,14 +538,14 @@ def run_the_runtime_listing_over_the_archive(archive_path, uv, tatolab_stream_wh
         return json.loads(listed.stdout)
 
 
-def catalog_entry_of_the_archive(archive_path, uv, tatolab_stream_wheel):
-    """The archive's catalog entry, its nodes and streams read by the runtime's own listing."""
+def catalog_entry_of_the_archive(archive_path, uv, tatolab_sdk_wheel):
+    """The archive's catalog entry, its nodes and projects read by the runtime's own listing."""
     archive_path = Path(archive_path)
     entry = json.loads(Path(str(archive_path) + ARCHIVE_LISTING_SIDECAR_SUFFIX).read_text())
-    listing_document = run_the_runtime_listing_over_the_archive(archive_path, uv, tatolab_stream_wheel)
+    listing_document = run_the_runtime_listing_over_the_archive(archive_path, uv, tatolab_sdk_wheel)
     entry["nodes"] = node_members_the_listing_names(listing_document, entry["name"])
     with zipfile.ZipFile(archive_path) as archive:
-        entry["streams"] = stream_members_of_the_archive(archive)
+        entry["comps"] = comp_members_of_the_archive(archive)
         entry["views"] = view_members_of_the_archive(archive)
     return entry
 
@@ -577,11 +577,11 @@ def catalog_with_these_entries(entries, catalog_it_replaces):
     }
 
 
-def write_the_catalog(output_root, uv, tatolab_stream_wheel, catalog_it_replaces_path=None):
+def write_the_catalog(output_root, uv, tatolab_sdk_wheel, catalog_it_replaces_path=None):
     """Write `catalog/v1.json` from every archive under `output_root/modules/`; raises on one that does not describe."""
     output_root = Path(output_root)
     entries = [
-        catalog_entry_of_the_archive(archive_path, uv, tatolab_stream_wheel)
+        catalog_entry_of_the_archive(archive_path, uv, tatolab_sdk_wheel)
         for archive_path in sorted((output_root / MODULES_DIRECTORY_NAME).glob("*.zip"))
     ]
     catalog_it_replaces = None

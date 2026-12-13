@@ -12,7 +12,7 @@ from typing import Any, Callable
 import pytest
 
 from tatolab.runtime._node_function_running import NodeFunctionNotRunningAFrame, NodeFunctionRunning
-from tatolab.stream import Input, computed, node
+from tatolab.sdk import Input, computed, node
 
 # The function `ReadsItsGainWhenAsked` names to read its gain outside its frames.
 READ_THE_GAIN: "list[Callable[[], float]]" = []

@@ -14,10 +14,10 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 use streamlib_project_repository::{
-    PROJECT_TRANSACTION_COMMIT_TRAILER, ProjectAction, ProjectHistoryRepository, ProjectOperation,
-    ProjectRepository, ProjectRepositoryRefusal, ProjectTransactionAuthor,
-    ProjectTransactionAuthorKind, ProjectTransactionUndoState, StreamGraphAction,
-    StreamGraphOperation, StreamGraphOperationOnAStream,
+    CompGraphAction, CompGraphOperation, GraphOperationOnAComp, PROJECT_TRANSACTION_COMMIT_TRAILER,
+    ProjectAction, ProjectHistoryRepository, ProjectOperation, ProjectRepository,
+    ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
+    ProjectTransactionUndoState,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
@@ -38,7 +38,7 @@ const HISTORY_RECORDED_IN_FORMAT_3: &str = include_str!(
     "fixtures/history/add_node_with_config_set_exposed_config_fields_and_set_node_config_recorded_in_format_3.json"
 );
 
-const STREAM: &str = "860fdbd6-8fe2-592b-8ebc-faae672abefa";
+const COMP: &str = "860fdbd6-8fe2-592b-8ebc-faae672abefa";
 const MIXER: &str = "6b6b6b6b-6b6b-4b6b-8b6b-6b6b6b6b6b6b";
 
 /// A project directory under `root` whose history holds the commits `recording` records, in
@@ -86,8 +86,8 @@ fn alice() -> ProjectTransactionAuthor {
     }
 }
 
-fn stream() -> Uuid {
-    Uuid::parse_str(STREAM).unwrap()
+fn comp_asset() -> Uuid {
+    Uuid::parse_str(COMP).unwrap()
 }
 
 fn mixer() -> Uuid {
@@ -97,7 +97,7 @@ fn mixer() -> Uuid {
 fn the_input_values_of_the_mixer(project: &ProjectRepository) -> Value {
     Value::Object(
         project
-            .stream_graph_document(stream())
+            .comp_graph_document(comp_asset())
             .unwrap()
             .node(mixer())
             .unwrap()
@@ -106,9 +106,9 @@ fn the_input_values_of_the_mixer(project: &ProjectRepository) -> Value {
 }
 
 fn set_of_the_mixer(input: &str, from: Option<Value>, to: Option<Value>) -> ProjectOperation {
-    ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-        stream: stream(),
-        graph_operation: StreamGraphOperation::SetNodeInputValue {
+    ProjectOperation::CompGraph(GraphOperationOnAComp {
+        comp: comp_asset(),
+        graph_operation: CompGraphOperation::SetNodeInputValue {
             member: None,
             node: mixer(),
             input: input.to_owned(),
@@ -154,8 +154,8 @@ fn each_sets_one_input_value(operations: &[ProjectOperation]) -> bool {
         && operations.iter().all(|operation| {
             matches!(
                 operation,
-                ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-                    graph_operation: StreamGraphOperation::SetNodeInputValue { .. },
+                ProjectOperation::CompGraph(GraphOperationOnAComp {
+                    graph_operation: CompGraphOperation::SetNodeInputValue { .. },
                     ..
                 })
             )
@@ -207,10 +207,10 @@ fn each_recorded_edit_is_listed_as_the_input_value_sets_it_stands_for() {
 
     assert_eq!(
         listed[2].transaction.actions,
-        vec![ProjectAction::StreamGraph(
-            StreamGraphAction::SetNodeInputValue {
+        vec![ProjectAction::CompGraph(
+            CompGraphAction::SetNodeInputValue {
                 member: None,
-                stream: stream(),
+                comp: comp_asset(),
                 level: Vec::new(),
                 node: MIXER.to_owned(),
                 input: "gain".to_owned(),
@@ -230,9 +230,9 @@ fn each_recorded_edit_is_listed_as_the_input_value_sets_it_stands_for() {
 }
 
 fn a_set_of_the_mixer_sent(input: &str, value: Value) -> ProjectAction {
-    ProjectAction::StreamGraph(StreamGraphAction::SetNodeInputValue {
+    ProjectAction::CompGraph(CompGraphAction::SetNodeInputValue {
         member: None,
-        stream: stream(),
+        comp: comp_asset(),
         level: Vec::new(),
         node: MIXER.to_owned(),
         input: input.to_owned(),
@@ -240,9 +240,9 @@ fn a_set_of_the_mixer_sent(input: &str, value: Value) -> ProjectAction {
     })
 }
 
-fn the_node_names_in_the_stream(project: &ProjectRepository) -> Vec<String> {
+fn the_node_names_in_the_comp(project: &ProjectRepository) -> Vec<String> {
     project
-        .stream_graph_document(stream())
+        .comp_graph_document(comp_asset())
         .unwrap()
         .nodes()
         .into_iter()
@@ -268,7 +268,7 @@ fn a_project_recorded_in_format_3_lists_each_edit_in_the_current_forms() {
     assert!(
         matches!(
             listed[0].transaction.actions.as_slice(),
-            [ProjectAction::StreamGraph(StreamGraphAction::AddNode { name: Some(name), .. })]
+            [ProjectAction::CompGraph(CompGraphAction::AddNode { name: Some(name), .. })]
                 if name == "tone"
         ),
         "an `add_node` sent with a config reads without it: {:?}",
@@ -282,8 +282,8 @@ fn a_project_recorded_in_format_3_lists_each_edit_in_the_current_forms() {
     assert!(
         matches!(
             listed[1].transaction.operations.as_slice(),
-            [ProjectOperation::StreamGraph(StreamGraphOperationOnAStream {
-                graph_operation: StreamGraphOperation::SetNodeConfig { from, to, .. },
+            [ProjectOperation::CompGraph(GraphOperationOnAComp {
+                graph_operation: CompGraphOperation::SetNodeConfig { from, to, .. },
                 ..
             })] if *from == json!({}) && *to == json!({})
         ),
@@ -334,17 +334,22 @@ fn a_project_recorded_in_format_3_takes_an_edit_then_undoes_and_redoes_back_thro
         the_input_values_of_the_mixer(&project),
         json!({ "gain": 0.25, "frame_width": 640 })
     );
-    let document_before_the_change_of_nothing =
-        project.stream_graph_document(stream()).unwrap().to_value();
+    let document_before_the_change_of_nothing = project
+        .comp_graph_document(comp_asset())
+        .unwrap()
+        .to_value();
     assert_eq!(undo(&mut project).len(), 1);
     assert_eq!(
-        project.stream_graph_document(stream()).unwrap().to_value(),
+        project
+            .comp_graph_document(comp_asset())
+            .unwrap()
+            .to_value(),
         document_before_the_change_of_nothing,
         "the older `set_exposed_config_fields` undoes as a change of nothing"
     );
-    assert_eq!(the_node_names_in_the_stream(&project), ["mixer", "tone"]);
+    assert_eq!(the_node_names_in_the_comp(&project), ["mixer", "tone"]);
     undo(&mut project);
-    assert_eq!(the_node_names_in_the_stream(&project), ["mixer"]);
+    assert_eq!(the_node_names_in_the_comp(&project), ["mixer"]);
     assert!(matches!(
         project.undo_by(&alice()),
         Err(ProjectRepositoryRefusal::NothingToUndo { .. })
@@ -353,7 +358,7 @@ fn a_project_recorded_in_format_3_takes_an_edit_then_undoes_and_redoes_back_thro
     for _ in 0..4 {
         redo(&mut project);
     }
-    assert_eq!(the_node_names_in_the_stream(&project), ["mixer", "tone"]);
+    assert_eq!(the_node_names_in_the_comp(&project), ["mixer", "tone"]);
     assert_eq!(
         the_input_values_of_the_mixer(&project),
         json!({ "gain": 1.0, "frame_width": 1280 })
@@ -429,18 +434,16 @@ fn a_recorded_set_node_config_naming_no_value_undoes_and_redoes() {
     assert!(
         matches!(
             recorded_edit.transaction.operations.as_slice(),
-            [ProjectOperation::StreamGraph(
-                StreamGraphOperationOnAStream {
-                    graph_operation: StreamGraphOperation::SetNodeConfig { .. },
-                    ..
-                }
-            )]
+            [ProjectOperation::CompGraph(GraphOperationOnAComp {
+                graph_operation: CompGraphOperation::SetNodeConfig { .. },
+                ..
+            })]
         ),
         "{:?}",
         recorded_edit.transaction.operations
     );
     let document_before = project
-        .stream_graph_document(recorded_stream_of(&project))
+        .comp_graph_document(recorded_project_of(&project))
         .unwrap()
         .to_value();
 
@@ -448,7 +451,7 @@ fn a_recorded_set_node_config_naming_no_value_undoes_and_redoes() {
     assert_eq!(redo(&mut project).len(), 1);
     assert_eq!(
         project
-            .stream_graph_document(recorded_stream_of(&project))
+            .comp_graph_document(recorded_project_of(&project))
             .unwrap()
             .to_value(),
         document_before
@@ -456,11 +459,13 @@ fn a_recorded_set_node_config_naming_no_value_undoes_and_redoes() {
     assert_eq!(undo(&mut project).len(), 1, "the redo undoes in turn");
 }
 
-/// The stream the newest recorded edit changed.
-fn recorded_stream_of(project: &ProjectRepository) -> Uuid {
+/// The project the newest recorded edit changed.
+fn recorded_project_of(project: &ProjectRepository) -> Uuid {
     let newest = &project.applied_transactions_newest_first(1).unwrap()[0];
     match &newest.transaction.operations[0] {
-        ProjectOperation::StreamGraph(StreamGraphOperationOnAStream { stream, .. }) => *stream,
+        ProjectOperation::CompGraph(GraphOperationOnAComp {
+            comp: comp_asset, ..
+        }) => *comp_asset,
         operation => panic!("no graph edit: {operation:?}"),
     }
 }

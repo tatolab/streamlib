@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
-from tatolab.stream import (
+from tatolab.sdk import (
     ColorInfo,
     Description,
     Input,

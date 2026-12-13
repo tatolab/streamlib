@@ -7,12 +7,12 @@ use crate::core::graph::{
     ShutdownChannelComponent, StateComponent, StepProgressOfOneNodeComponent,
 };
 use crate::core::nodes::NodeState;
-use crate::core::pubsub::LoadedStreamIdentity;
+use crate::core::pubsub::LoadedProjectIdentity;
 
 pub(crate) fn prepare_node(
     graph: &mut Graph,
     proc_id: &NodeRunId,
-    the_stream_the_node_belongs_to: &LoadedStreamIdentity,
+    the_project_the_node_belongs_to: &LoadedProjectIdentity,
 ) -> Result<NodeReadyBarrierHandle> {
     let node_mut = graph
         .traversal_mut()
@@ -32,7 +32,7 @@ pub(crate) fn prepare_node(
     if let Some(state) = node_mut.get::<StateComponent>() {
         state.publish_each_change_as_a_node_of(
             proc_id.clone(),
-            the_stream_the_node_belongs_to.clone(),
+            the_project_the_node_belongs_to.clone(),
         );
         state.transition_to(NodeState::Idle);
     }

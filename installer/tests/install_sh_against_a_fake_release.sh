@@ -326,13 +326,13 @@ pass "on macOS the installer refuses, pointing at Tato Studio"
 
 # --- --uninstall leaves the state directory --------------------------------
 
-mkdir -p "$test_user_home/.local/state/tatolab/streams"
-touch "$test_user_home/.local/state/tatolab/streams/a-recorded-stream"
+mkdir -p "$test_user_home/.local/state/tatolab/projects"
+touch "$test_user_home/.local/state/tatolab/projects/a-recorded-project"
 run_the_installer --uninstall
 [ ! -e "$test_user_home/.local/share/tatolab" ] || fail "--uninstall left the installed releases"
 for executable_name in tatolab tatolabd; do
 	[ ! -L "$test_user_home/.local/bin/$executable_name" ] || fail "--uninstall left $test_user_home/.local/bin/$executable_name"
 done
-[ -e "$test_user_home/.local/state/tatolab/streams/a-recorded-stream" ] ||
+[ -e "$test_user_home/.local/state/tatolab/projects/a-recorded-project" ] ||
 	fail "--uninstall removed the state directory"
 pass "--uninstall removes the files and leaves the state directory"

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from tatolab.stream import Color, Vector4
+from tatolab.sdk import Color, Vector4
 
 from core_nodes.combine_and_separate import (
     ColorComponents,

@@ -13,7 +13,7 @@ fn pyproject_of(node_types: &[&str]) -> toml::Table {
 }
 
 #[test]
-fn a_stream_s_pyproject_takes_each_distribution_its_nodes_name_from_the_checkout() {
+fn a_stress_project_s_pyproject_takes_each_distribution_its_nodes_name_from_the_checkout() {
     let pyproject = pyproject_of(&[
         "tatolab.scene:Scene",
         "tatolab.scene.scene_render:SceneRender",
@@ -29,7 +29,7 @@ fn a_stream_s_pyproject_takes_each_distribution_its_nodes_name_from_the_checkout
     assert_eq!(
         dependencies,
         [
-            "tatolab-stream",
+            "tatolab-sdk",
             "tatolab-scene",
             "tatolab-ai",
             "tatolab-testpattern"
@@ -37,10 +37,10 @@ fn a_stream_s_pyproject_takes_each_distribution_its_nodes_name_from_the_checkout
     );
     let sources = &pyproject["tool"]["uv"]["sources"];
     assert_eq!(
-        sources["tatolab-stream"]["path"].as_str(),
-        Some("/checkout/sdk/tatolab-stream")
+        sources["tatolab-sdk"]["path"].as_str(),
+        Some("/checkout/sdk/tatolab-sdk")
     );
-    assert_eq!(sources["tatolab-stream"]["editable"].as_bool(), Some(true));
+    assert_eq!(sources["tatolab-sdk"]["editable"].as_bool(), Some(true));
     assert_eq!(
         sources["tatolab-ai"]["path"].as_str(),
         Some("/checkout/packages/tatolab-ai")
@@ -58,7 +58,7 @@ fn a_stream_s_pyproject_takes_each_distribution_its_nodes_name_from_the_checkout
 }
 
 #[test]
-fn a_stream_without_a_model_node_leaves_the_model_distribution_out() {
+fn a_stress_project_without_a_model_node_leaves_the_model_distribution_out() {
     let pyproject = pyproject_of(&[
         "tatolab.scene:Scene",
         "tatolab.scene.scene_render:SceneRender",
@@ -81,24 +81,24 @@ fn a_node_belongs_to_its_module_and_its_submodules_but_not_a_module_sharing_its_
 }
 
 #[test]
-fn a_stream_s_project_uuid_is_the_same_on_every_run_and_differs_by_stream() {
+fn a_stress_project_s_project_uuid_is_the_same_on_every_run_and_differs_by_stress_project() {
     assert_eq!(project_uuid_of("a"), project_uuid_of("a"));
     assert_ne!(project_uuid_of("a"), project_uuid_of("b"));
 }
 
 #[test]
-fn every_stress_stream_stages_with_its_scene_renders_counted() {
+fn every_stress_project_stages_with_its_scene_renders_counted() {
     let repository_root = crate::workspace_root().expect("the repository root");
     let scratch = tempfile::tempdir().unwrap();
-    for (stream, scene_renders) in [("virtual-set-1080p", 1), ("two-scene-renders", 2)] {
-        let project = scratch.path().join(stream);
-        let staged = stage_the_stress_stream_project(&repository_root, stream, &project).unwrap();
-        assert_eq!(staged.scene_render_count, scene_renders, "{stream}");
-        assert!(project.join("streams/main.graph.json").is_file());
+    for (stress_project, scene_renders) in [("virtual-set-1080p", 1), ("two-scene-renders", 2)] {
+        let project = scratch.path().join(stress_project);
+        let staged = stage_the_stress_project(&repository_root, stress_project, &project).unwrap();
+        assert_eq!(staged.scene_render_count, scene_renders, "{stress_project}");
+        assert!(project.join("comps/main.comp.json").is_file());
         let project_file: TatolabProjectFile =
             serde_json::from_slice(&std::fs::read(project.join(PROJECT_FILE_NAME)).unwrap())
                 .unwrap();
-        assert_eq!(project_file.project, project_uuid_of(stream));
+        assert_eq!(project_file.project, project_uuid_of(stress_project));
         let sidecar: ProjectAssetSidecar = serde_json::from_slice(
             &std::fs::read(
                 project.join("scenes/props/ceramic_vase_02/ceramic_vase_02.usda.asset.json"),

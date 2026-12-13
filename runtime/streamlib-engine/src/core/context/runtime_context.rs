@@ -10,44 +10,44 @@ use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRun
 
 use super::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess,
-    OneOffAcquisitionsCountedForOneNativeNode, SharedAudioClock, StreamClock,
+    OneOffAcquisitionsCountedForOneNativeNode, ProjectClock, SharedAudioClock,
 };
 use crate::core::graph::{BuildsOfItsComputedValues, NodeRunId};
 use crate::core::logging::ProjectLogRouteEntry;
-use crate::core::pubsub::LoadedStreamIdentity;
+use crate::core::pubsub::LoadedProjectIdentity;
 use crate::core::runtime::{
-    LoadedStreamTag, RuntimeOperations, RuntimeUniqueId, ShutdownEscalationOfOneStream,
-    TeardownProgressNoteOfOneStream,
+    LoadedProjectTag, RuntimeOperations, RuntimeUniqueId, ShutdownEscalationOfOneProject,
+    TeardownProgressNoteOfOneProject,
 };
 use crate::iceoryx2::Iceoryx2Node;
 
-/// The loaded stream a [`RuntimeContext`] serves: its identity, its project
+/// The loaded comp a [`RuntimeContext`] serves: its identity, its project
 /// directory, its own shutdown escalation, its teardown's progress note and
 /// its log route.
 #[derive(Debug)]
-pub(crate) struct LoadedStreamARuntimeContextBelongsTo {
-    /// The runtime id, stream id and tag the stream's events carry.
-    pub(crate) identity: LoadedStreamIdentity,
-    /// The directory the stream's project lives in.
+pub(crate) struct LoadedProjectARuntimeContextBelongsTo {
+    /// The runtime id, project id and tag the project's events carry.
+    pub(crate) identity: LoadedProjectIdentity,
+    /// The directory the project's project lives in.
     pub(crate) project_directory: Arc<std::path::Path>,
-    /// How far the stream's own shutdown has gone.
-    pub(crate) shutdown_escalation: ShutdownEscalationOfOneStream,
-    /// What the stream's teardown is waiting on, read by its watchdog.
-    pub(crate) teardown_progress_note: TeardownProgressNoteOfOneStream,
-    /// Where the records the stream's threads emit go.
+    /// How far the project's own shutdown has gone.
+    pub(crate) shutdown_escalation: ShutdownEscalationOfOneProject,
+    /// What the project's teardown is waiting on, read by its watchdog.
+    pub(crate) teardown_progress_note: TeardownProgressNoteOfOneProject,
+    /// Where the records the project's threads emit go.
     pub(crate) log_route: Arc<ProjectLogRouteEntry>,
-    /// Whether the stream's capture devices may ask the user for access
+    /// Whether the project's capture devices may ask the user for access
     /// nobody has answered yet.
     pub(crate) capture_device_access_prompting: super::CaptureDeviceAccessPrompting,
-    /// The state of each of the stream's stateful function nodes, carried
+    /// The state of each of the project's stateful function nodes, carried
     /// across its helpers and its loads.
     pub(crate) function_node_states:
-        Arc<crate::core::runtime::FunctionNodeStatesCarriedForOneStream>,
-    /// The project store of every project this runtime opened, the stream's own among them.
+        Arc<crate::core::runtime::FunctionNodeStatesCarriedForOneProject>,
+    /// The project store of every project this runtime opened, the comp's own among them.
     pub(crate) project_stores: Arc<super::ProjectStoresOpenInThisRuntime>,
 }
 
-/// One node's keys of its stream's project store, opened each time they are used.
+/// One node's keys of its comp's project store, opened each time they are used.
 #[derive(Clone, Debug)]
 pub(crate) struct StoreOfOneNodeOpenedOnFirstUse {
     pub(crate) project_stores: Arc<super::ProjectStoresOpenInThisRuntime>,
@@ -76,8 +76,8 @@ impl StoreOfOneNodeOpenedOnFirstUse {
 #[derive(Clone)]
 pub struct RuntimeContext {
     pub(crate) gpu: GpuContext,
-    /// The clock this context's stream runs on; `now_ns` is stream time.
-    pub stream_clock: Arc<StreamClock>,
+    /// The clock this context's project runs on; `now_ns` is project time.
+    pub project_clock: Arc<ProjectClock>,
     /// Unique identifier for this runtime instance.
     runtime_id: Arc<RuntimeUniqueId>,
     node_run_id: Option<NodeRunId>,
@@ -115,14 +115,14 @@ pub struct RuntimeContext {
     /// The native services the runtime's host offered every node.
     shared_native_services:
         Arc<crate::core::shared_native_services::SharedNativeServicesOfTheEngine>,
-    /// The loaded stream this context serves.
-    loaded_stream: Arc<LoadedStreamARuntimeContextBelongsTo>,
+    /// The loaded project this context serves.
+    loaded_project: Arc<LoadedProjectARuntimeContextBelongsTo>,
 }
 
 impl RuntimeContext {
     pub(crate) fn new(
         gpu: GpuContext,
-        stream_clock: Arc<StreamClock>,
+        project_clock: Arc<ProjectClock>,
         runtime_id: Arc<RuntimeUniqueId>,
         runtime_ops: Arc<dyn RuntimeOperations>,
         tokio_handle: tokio::runtime::Handle,
@@ -135,11 +135,11 @@ impl RuntimeContext {
         shared_native_services: Arc<
             crate::core::shared_native_services::SharedNativeServicesOfTheEngine,
         >,
-        loaded_stream: Arc<LoadedStreamARuntimeContextBelongsTo>,
+        loaded_project: Arc<LoadedProjectARuntimeContextBelongsTo>,
     ) -> Self {
         Self {
             gpu,
-            stream_clock,
+            project_clock,
             runtime_id,
             node_run_id: None,
             one_off_acquisitions_of_the_node: None,
@@ -157,7 +157,7 @@ impl RuntimeContext {
             #[cfg(target_os = "macos")]
             surface_share_mach_service_rendezvous,
             shared_native_services,
-            loaded_stream,
+            loaded_project,
         }
     }
 
@@ -206,17 +206,17 @@ impl RuntimeContext {
         &self.runtime_directory
     }
 
-    /// The id of the stream this context serves.
-    pub fn stream_id(&self) -> &str {
-        &self.loaded_stream.identity.stream_id
+    /// The id of the project this context serves.
+    pub fn project_id(&self) -> &str {
+        &self.loaded_project.identity.project_id
     }
 
-    /// The project directory of the stream this context serves.
-    pub fn stream_project_directory(&self) -> &std::path::Path {
-        &self.loaded_stream.project_directory
+    /// The project directory of the project this context serves.
+    pub fn comp_project_directory(&self) -> &std::path::Path {
+        &self.loaded_project.project_directory
     }
 
-    /// Where the bytes of the asset `asset` sit — the stream's project's own, or with
+    /// Where the bytes of the asset `asset` sit — the project's own, or with
     /// `from_project` the file of that import's asset inside its folder, as a config's
     /// `{"asset", "from"}` names it: a file to open and read, never to write. Refused when no
     /// such asset is held there or its file is missing.
@@ -227,11 +227,11 @@ impl RuntimeContext {
     ) -> crate::core::Result<std::path::PathBuf> {
         match from_project {
             None => streamlib_project_repository::the_file_of_an_asset(
-                self.stream_project_directory(),
+                self.comp_project_directory(),
                 asset,
             ),
             Some(from_project) => streamlib_project_repository::the_file_of_an_imported_asset(
-                self.stream_project_directory(),
+                self.comp_project_directory(),
                 from_project,
                 asset,
             ),
@@ -239,45 +239,45 @@ impl RuntimeContext {
         .map_err(|refusal| crate::core::Error::Configuration(refusal.to_string()))
     }
 
-    /// The process-unique tag of the stream this context serves.
-    pub fn stream_tag(&self) -> LoadedStreamTag {
-        self.loaded_stream.identity.stream_tag
+    /// The process-unique tag of the project this context serves.
+    pub fn project_tag(&self) -> LoadedProjectTag {
+        self.loaded_project.identity.project_tag
     }
 
-    /// The runtime id and stream name this context's stream publishes its events under.
-    pub fn loaded_stream_identity(&self) -> &LoadedStreamIdentity {
-        &self.loaded_stream.identity
+    /// The runtime id and project name this context's project publishes its events under.
+    pub fn loaded_project_identity(&self) -> &LoadedProjectIdentity {
+        &self.loaded_project.identity
     }
 
-    /// How far the shutdown of the stream this context serves has gone.
-    pub fn this_streams_shutdown_escalation(&self) -> &ShutdownEscalationOfOneStream {
-        &self.loaded_stream.shutdown_escalation
+    /// How far the shutdown of the project this context serves has gone.
+    pub fn this_projects_shutdown_escalation(&self) -> &ShutdownEscalationOfOneProject {
+        &self.loaded_project.shutdown_escalation
     }
 
-    /// What the teardown of the stream this context serves is waiting on.
-    pub fn this_streams_teardown_progress_note(&self) -> &TeardownProgressNoteOfOneStream {
-        &self.loaded_stream.teardown_progress_note
+    /// What the teardown of the project this context serves is waiting on.
+    pub fn this_projects_teardown_progress_note(&self) -> &TeardownProgressNoteOfOneProject {
+        &self.loaded_project.teardown_progress_note
     }
 
-    /// Where the records the threads of the stream this context serves emit go.
-    pub fn this_streams_log_route(&self) -> &Arc<ProjectLogRouteEntry> {
-        &self.loaded_stream.log_route
+    /// Where the records the threads of the project this context serves emit go.
+    pub fn this_projects_log_route(&self) -> &Arc<ProjectLogRouteEntry> {
+        &self.loaded_project.log_route
     }
 
-    /// Whether the capture devices of the stream this context serves may ask
+    /// Whether the capture devices of the project this context serves may ask
     /// the user for access nobody has answered yet.
     pub fn this_streams_capture_device_access_prompting(
         &self,
     ) -> super::CaptureDeviceAccessPrompting {
-        self.loaded_stream.capture_device_access_prompting
+        self.loaded_project.capture_device_access_prompting
     }
 
-    /// The state of each stateful function node of the stream this context
+    /// The state of each stateful function node of the project this context
     /// serves, carried across its helpers and its loads.
-    pub(crate) fn this_streams_function_node_states(
+    pub(crate) fn this_projects_function_node_states(
         &self,
-    ) -> &Arc<crate::core::runtime::FunctionNodeStatesCarriedForOneStream> {
-        &self.loaded_stream.function_node_states
+    ) -> &Arc<crate::core::runtime::FunctionNodeStatesCarriedForOneProject> {
+        &self.loaded_project.function_node_states
     }
 
     /// Per-runtime surface-sharing Unix socket path. Polyglot subprocess
@@ -333,7 +333,7 @@ impl RuntimeContext {
     pub fn with_node_run_id(&self, node_run_id: NodeRunId) -> Self {
         Self {
             gpu: self.gpu.clone(),
-            stream_clock: Arc::clone(&self.stream_clock),
+            project_clock: Arc::clone(&self.project_clock),
             runtime_id: Arc::clone(&self.runtime_id),
             node_run_id: Some(node_run_id),
             one_off_acquisitions_of_the_node: Some(OneOffAcquisitionsCountedForOneNativeNode::new()),
@@ -353,7 +353,7 @@ impl RuntimeContext {
                 .surface_share_mach_service_rendezvous
                 .clone(),
             shared_native_services: Arc::clone(&self.shared_native_services),
-            loaded_stream: Arc::clone(&self.loaded_stream),
+            loaded_project: Arc::clone(&self.loaded_project),
         }
     }
 
@@ -436,8 +436,8 @@ impl RuntimeContext {
     /// The node's store, left unopened until something reads or writes it.
     pub(crate) fn store_of_this_node_opened_on_first_use(&self) -> StoreOfOneNodeOpenedOnFirstUse {
         StoreOfOneNodeOpenedOnFirstUse {
-            project_stores: Arc::clone(&self.loaded_stream.project_stores),
-            project_directory: Arc::clone(&self.loaded_stream.project_directory),
+            project_stores: Arc::clone(&self.loaded_project.project_stores),
+            project_directory: Arc::clone(&self.loaded_project.project_directory),
             node_uuid: self.node_uuid,
         }
     }
@@ -550,7 +550,7 @@ impl<'a> RuntimeContextFullAccess<'a> {
     }
 
     /// Report the node running but not ready, in `reason`'s words — a setting
-    /// left unset, a file that is missing — in place of failing it: the stream
+    /// left unset, a file that is missing — in place of failing it: the comp
     /// keeps running and the graph shows `reason` on the node until
     /// [`Self::report_ready`]. An in-process node keeps its own outputs
     /// flowing meanwhile; the runtime sends transparent frames only for a node
@@ -629,12 +629,12 @@ impl<'a> RuntimeContextFullAccess<'a> {
         self.host_base().runtime_directory()
     }
 
-    pub fn stream_id(&self) -> &str {
-        self.host_base().stream_id()
+    pub fn project_id(&self) -> &str {
+        self.host_base().project_id()
     }
 
-    pub fn stream_project_directory(&self) -> &std::path::Path {
-        self.host_base().stream_project_directory()
+    pub fn comp_project_directory(&self) -> &std::path::Path {
+        self.host_base().comp_project_directory()
     }
 
     /// See [`RuntimeContext::store`].
@@ -721,12 +721,12 @@ impl<'a> RuntimeContextLimitedAccess<'a> {
 
     // ------------ Engine-internal host accessors ------------
 
-    pub fn stream_id(&self) -> &str {
-        self.host_base().stream_id()
+    pub fn project_id(&self) -> &str {
+        self.host_base().project_id()
     }
 
-    pub fn stream_project_directory(&self) -> &std::path::Path {
-        self.host_base().stream_project_directory()
+    pub fn comp_project_directory(&self) -> &std::path::Path {
+        self.host_base().comp_project_directory()
     }
 
     /// See [`RuntimeContext::store`].
@@ -777,7 +777,7 @@ mod _assert_capability_views_are_not_clone {
 
 #[cfg(test)]
 mod one_off_acquisition_counting_tests {
-    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
     use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
     use std::sync::Arc;
 
@@ -788,9 +788,9 @@ mod one_off_acquisition_counting_tests {
     use crate::core::rhi::TensorStorageBufferLayout;
     use crate::core::runtime::Runner;
 
-    /// Run `body` against a started empty stream's shared context, skipping
+    /// Run `body` against a started empty project's shared context, skipping
     /// only where there is no GPU device.
-    fn with_a_started_streams_shared_context(body: impl FnOnce(&Arc<RuntimeContext>)) {
+    fn with_a_started_projects_shared_context(body: impl FnOnce(&Arc<RuntimeContext>)) {
         if crate::core::context::GpuContext::init_for_platform().is_err() {
             println!("Skipping - no GPU device available");
             return;
@@ -798,19 +798,19 @@ mod one_off_acquisition_counting_tests {
         let project_directory =
             a_temporary_directory_at_owner_only_mode().expect("a project directory");
         let runner = Runner::new().expect("a runner boots without a graph");
-        let stream = runner
-            .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        let project = runner
+            .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
                 project_directory.path(),
                 "main",
             ))
-            .expect("an empty stream loads");
-        stream.start().expect("the stream starts");
+            .expect("an empty project loads");
+        project.start().expect("the project starts");
         body(
-            &stream
+            &project
                 .runtime_context_while_started()
-                .expect("a started stream carries its runtime context"),
+                .expect("a started project carries its runtime context"),
         );
-        stream.stop().expect("the stream stops");
+        project.stop().expect("the project stops");
     }
 
     fn a_256_byte_storage_buffer() -> TensorStorageBufferLayout {
@@ -827,7 +827,7 @@ mod one_off_acquisition_counting_tests {
     #[test]
     #[serial_test::serial]
     fn a_nodes_one_offs_count_across_its_lifecycle_calls_while_another_node_counts_its_own() {
-        with_a_started_streams_shared_context(|shared_context| {
+        with_a_started_projects_shared_context(|shared_context| {
             let node_context = shared_context.with_node_run_id(NodeRunId::from("Pcounted"));
             let another_node_context = shared_context.with_node_run_id(NodeRunId::from("Panother"));
             let layout = a_256_byte_storage_buffer();
@@ -873,7 +873,7 @@ mod one_off_acquisition_counting_tests {
         });
     }
 
-    /// The stream's shared context belongs to no node, so it counts no
+    /// The project's shared context belongs to no node, so it counts no
     /// one-offs and refuses none by count.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[cfg_attr(
@@ -883,7 +883,7 @@ mod one_off_acquisition_counting_tests {
     #[test]
     #[serial_test::serial]
     fn the_shared_context_counts_no_one_offs() {
-        with_a_started_streams_shared_context(|shared_context| {
+        with_a_started_projects_shared_context(|shared_context| {
             let layout = a_256_byte_storage_buffer();
             let shared_view = RuntimeContextLimitedAccess::new(shared_context);
             let _held_by_no_node: Vec<_> = (0..17)

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The media facts an imported asset is read for once, announced on the feed
-//! and described with, and the stream asset that carries none.
+//! and described with, and the comp asset that carries none.
 
 use super::*;
 
@@ -158,21 +158,21 @@ async fn a_stream_asset_carries_no_media_facts_and_has_no_preview() {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     served
         .answered(
-            "create_stream",
-            json!({ "path": "streams/main.graph.json", "display_name": "Main" }),
+            "create_comp",
+            json!({ "path": "comps/main.comp.json", "display_name": "Main" }),
         )
         .await;
     let listed = served
-        .answered("list_assets", json!({ "kind": "stream" }))
+        .answered("list_assets", json!({ "kind": "comp" }))
         .await;
     let main = &listed["assets"][0];
-    assert_eq!(main["kind"], "stream", "{listed}");
+    assert_eq!(main["kind"], "comp", "{listed}");
     assert_eq!(main["media_facts_state"], Value::Null);
     let refused = served
         .tool_call("read_asset_preview", json!({ "asset": main["asset"] }))
         .await;
     assert!(
-        the_error_text_of(&refused).contains("is a stream, which has no preview"),
+        the_error_text_of(&refused).contains("is a comp, which has no preview"),
         "{refused}"
     );
 }

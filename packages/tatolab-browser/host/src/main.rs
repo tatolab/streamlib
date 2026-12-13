@@ -5,7 +5,7 @@
 //! kept running by the runtime while any `BrowserSource` holds a lease on it.
 //!
 //! It listens on the socket the runtime names, and every connection is one
-//! node's tab. CEF runs on this process's main thread; each stream's tabs share
+//! node's tab. CEF runs on this process's main thread; each project's tabs share
 //! one profile under the state directory. `SIGTERM` closes every page and ends
 //! the host.
 
@@ -31,7 +31,7 @@ use browser_host_cef_thread::{
 const LISTEN_SOCKET_SWITCH: &str = "--listen-socket";
 
 /// The switch naming the directory the host keeps CEF's cache and every
-/// stream's profile in.
+/// project's profile in.
 const STATE_DIRECTORY_SWITCH: &str = "--state-directory";
 
 /// CEF's root cache, under the state directory.

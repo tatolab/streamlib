@@ -186,7 +186,7 @@ pub(super) fn create_graphics_pipeline_with_cache(
     pipeline_layout: vk::PipelineLayout,
     state: &GraphicsPipelineState,
     label: &str,
-    pipeline_cache_directory_of_its_stream: Option<&Path>,
+    pipeline_cache_directory_of_its_project: Option<&Path>,
 ) -> Result<vk::Pipeline> {
     // Reject NV12 as a color attachment (planar-format output is not a
     // graphics-pipeline target).
@@ -216,7 +216,7 @@ pub(super) fn create_graphics_pipeline_with_cache(
     let cache_path = pipeline_cache_file_path_keyed_by(
         PipelineCacheKernelKind::Graphics,
         &cache_key,
-        pipeline_cache_directory_of_its_stream,
+        pipeline_cache_directory_of_its_project,
     );
     let initial_data = read_cache_blob(PipelineCacheKernelKind::Graphics, &cache_path);
     tracing::debug!(

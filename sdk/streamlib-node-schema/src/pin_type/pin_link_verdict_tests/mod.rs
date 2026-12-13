@@ -395,7 +395,7 @@ fn a_value_wire_into_an_input_handed_to_its_node_connects_as_its_types_do() {
 }
 
 #[test]
-fn a_stream_or_a_trigger_into_an_input_handed_to_its_node_is_refused_naming_the_sampling_fix() {
+fn a_project_or_a_trigger_into_an_input_handed_to_its_node_is_refused_naming_the_sampling_fix() {
     for (output_flow, pin_type) in [
         (PinFlow::Stream, float()),
         (PinFlow::Trigger, PinType::Trigger {}),
@@ -411,14 +411,14 @@ fn a_stream_or_a_trigger_into_an_input_handed_to_its_node_is_refused_naming_the_
         let PinLinkOutcome::Refused(refusal) = verdict.outcome else {
             panic!("a setting takes a Value wire only: {verdict:?}");
         };
-        let PinLinkRefusal::StreamIntoAValueOnlyInput {
+        let PinLinkRefusal::ProjectIntoAValueOnlyInput {
             output_flow: refused_flow,
             node_name,
             input_name,
             ..
         } = refusal.as_ref()
         else {
-            panic!("refused as a stream into a setting: {refusal:?}");
+            panic!("refused as a project into a setting: {refusal:?}");
         };
         assert_eq!(
             (*refused_flow, node_name.as_str(), input_name.as_str()),
@@ -435,7 +435,7 @@ fn a_stream_or_a_trigger_into_an_input_handed_to_its_node_is_refused_naming_the_
 }
 
 #[test]
-fn a_stream_into_an_input_read_each_run_connects_as_its_types_do() {
+fn a_project_into_an_input_read_each_run_connects_as_its_types_do() {
     let verdict = pin_link_verdict(
         PinLinkEnd {
             flow: Some(PinFlow::Stream),
@@ -631,7 +631,7 @@ fn a_link_one_built_in_conversion_bridges_goes_through_its_node() {
     assert!(
         refusal
             .to_string()
-            .contains("place a `tatolab.stream:TextureToTensor` node between them"),
+            .contains("place a `tatolab.sdk:TextureToTensor` node between them"),
         "{refusal}"
     );
 }

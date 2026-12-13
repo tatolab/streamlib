@@ -30,8 +30,8 @@ from tatolab.h265.nodes import (
 from tatolab.runtime._node_function_running import NodeFunctionRunning
 from tatolab.runtime._node_the_wheel_hosts import link_input_data_reader_of, link_output_data_writer_of
 from tatolab.runtime import _engine
-from tatolab.stream import log
-from tatolab.stream._node_declaration import (
+from tatolab.sdk import log
+from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_INPUT_PORTS_STAMP,
     NODE_DECLARATION_OUTPUT_PORTS_STAMP,
 )

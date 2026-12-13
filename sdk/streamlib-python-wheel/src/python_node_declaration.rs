@@ -80,12 +80,12 @@ mod tests {
 
     // ---- the window contract, declared in both languages ----
 
-    /// The stream distribution's source root, put on `sys.path` because a
-    /// `cargo test` run has no installed `tatolab-stream`.
-    const STREAM_DISTRIBUTION_SOURCE_ROOT_DIRECTORY: &str =
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-stream");
+    /// The project distribution's source root, put on `sys.path` because a
+    /// `cargo test` run has no installed `tatolab-sdk`.
+    const PROJECT_DISTRIBUTION_SOURCE_ROOT_DIRECTORY: &str =
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-sdk");
 
-    /// A fresh copy of the real `tatolab.stream._node_declaration` module's
+    /// A fresh copy of the real `tatolab.sdk._node_declaration` module's
     /// namespace, so a test reads a marker the real decorator built rather than
     /// one it hand-wrote.
     fn declaration_module_namespace(python: Python<'_>) -> Bound<'_, PyDict> {
@@ -97,15 +97,15 @@ mod tests {
             .cast_into::<PyList>()
             .unwrap();
         if !sys_path
-            .contains(STREAM_DISTRIBUTION_SOURCE_ROOT_DIRECTORY)
+            .contains(PROJECT_DISTRIBUTION_SOURCE_ROOT_DIRECTORY)
             .unwrap()
         {
             sys_path
-                .insert(0, STREAM_DISTRIBUTION_SOURCE_ROOT_DIRECTORY)
+                .insert(0, PROJECT_DISTRIBUTION_SOURCE_ROOT_DIRECTORY)
                 .unwrap();
         }
         let namespace = python
-            .import("tatolab.stream._node_declaration")
+            .import("tatolab.sdk._node_declaration")
             .expect("the decorator module imports")
             .dict()
             .copy()
@@ -113,7 +113,7 @@ mod tests {
         namespace
             .update(
                 python
-                    .import("tatolab.stream")
+                    .import("tatolab.sdk")
                     .expect("the package imports")
                     .dict()
                     .as_mapping(),

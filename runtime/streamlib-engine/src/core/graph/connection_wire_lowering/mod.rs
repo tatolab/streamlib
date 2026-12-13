@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Connection wires: a wire into an input of a `Connection` type brings the node it comes from,
-//! and carries nothing while the stream runs. The graph the runtime runs holds no such wire: its
+//! and carries nothing while the comp runs. The graph the runtime runs holds no such wire: its
 //! input holds `{"node": "<the node>"}`, a node reference, which every check of a reference reads
 //! and the referring node is handed. `graph` renders the wire back as drawn.
 
@@ -21,7 +21,7 @@ use crate::core::graph::graph_snapshot::{
 };
 use crate::core::graph::{GraphNodePorts, PortInfo, cast_exposed_name_to_url_safe};
 use crate::core::json_schema::{GraphResponse, LinkOutput, LinkPortRefOutput};
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 use crate::core::{Error, PortDirection, Result};
 
 #[cfg(test)]
@@ -47,7 +47,7 @@ impl GraphSnapshot {
     /// its output is no port of its node, and when a second wire ends at the same input.
     pub fn with_connection_wires_lowered(
         &self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<(GraphSnapshot, ConnectionWiresAsDrawn)> {
         let mut ports_of_each_node_by_cast: HashMap<String, (Vec<PortInfo>, Vec<PortInfo>)> =
             HashMap::new();
@@ -63,8 +63,10 @@ impl GraphSnapshot {
         let mut lowered = GraphSnapshot {
             asset: self.asset,
             display_name: self.display_name.clone(),
-            stream: self.stream.clone(),
+            project_id: self.project_id.clone(),
             clock: self.clock,
+            project_root: self.project_root,
+            comps_that_do_not_read: self.comps_that_do_not_read.clone(),
             nodes: self.nodes.clone(),
             links: Vec::with_capacity(self.links.len()),
             groups: self.groups.clone(),
@@ -151,7 +153,7 @@ impl GraphSnapshot {
     /// node: as a link of a graph document naming a port its node does not have is refused.
     fn the_refusal_of_a_wire_from_no_output(
         &self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
         link: &GraphSnapshotLink,
     ) -> Error {
         let no_output = || {

@@ -10,7 +10,7 @@ export type ChannelsReading = Extract<PortViewerMessageReading, { message: "chan
 // reaches the view late still plays on time.
 const LEAD_SECONDS = 0.08;
 // A queue that falls behind the clock, or runs further ahead than this, as the
-// stream's clock and the sound card's drift apart, starts again from the lead.
+// project's clock and the sound card's drift apart, starts again from the lead.
 const MOST_LEAD_SECONDS = 0.4;
 
 /**

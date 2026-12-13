@@ -8,7 +8,7 @@ use crate::core::descriptors::NodeKind;
 use crate::core::error::{Error, Result};
 use crate::core::graph::{Graph, GraphNode};
 use crate::core::nodes::{
-    NodeTypesOneStreamResolves, chooses_among_the_bundles_its_stream_declares,
+    NodeTypesOneProjectResolves, chooses_among_the_bundles_its_project_declares,
 };
 use serde_json::Value as JsonValue;
 
@@ -50,10 +50,10 @@ pub(crate) fn the_inputs_a_function_node_has_no_value_for(
         .collect()
 }
 
-/// Refuse a pin value set on an input of `node`, a node of a stream resolving `node_types`, that
+/// Refuse a pin value set on an input of `node`, a node of a project resolving `node_types`, that
 /// the input does not take, as [`refuse_a_value_the_input_port_does_not_take`] decides.
 pub(crate) fn refuse_a_pin_value_a_process_node_cannot_read(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node: &GraphNode,
     input: &str,
     pin_value: &JsonValue,
@@ -62,7 +62,7 @@ pub(crate) fn refuse_a_pin_value_a_process_node_cannot_read(
         return Ok(());
     };
     let mut port = port.typed_by_its_setting_in(&node.ports.inputs, &node.input_values);
-    if chooses_among_the_bundles_its_stream_declares(&port) {
+    if chooses_among_the_bundles_its_project_declares(&port) {
         node_types.list_the_bundles_its_node_types_declare_on(std::slice::from_mut(port.to_mut()));
     }
     refuse_a_value_the_input_port_does_not_take(
@@ -87,7 +87,7 @@ pub(crate) mod tests {
     use crate::core::execution::ProcessExecution;
     use crate::core::graph::{GraphNodeWithComponents, OutOfProcessLinkWiringComponent};
     use crate::core::nodes::{
-        HowANodeOfADescribedTypeRuns, NodeSpec, NodeTypesOneStreamResolves,
+        HowANodeOfADescribedTypeRuns, NodeSpec, NodeTypesOneProjectResolves,
         OutOfProcessLinkWiringEnvelope,
     };
 
@@ -127,9 +127,9 @@ pub(crate) mod tests {
             true,
             PinDeclaration::exactly(PinType::String {}),
         ));
-        let node_types = NodeTypesOneStreamResolves::new();
+        let node_types = NodeTypesOneProjectResolves::new();
         node_types
-            .register_a_type_described_in_this_streams_node_interpreter(
+            .register_a_type_described_in_this_projects_node_interpreter(
                 descriptor,
                 HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(Box::new(|node| {
                     Err(Error::Configuration(format!(
@@ -200,7 +200,7 @@ pub(crate) mod tests {
         let level_meter = a_level_meter_in_a_helper(&mut graph);
         let node = graph.traversal().v(&level_meter).first().unwrap();
         let refusal = refuse_a_pin_value_a_process_node_cannot_read(
-            graph.node_types_this_stream_resolves(),
+            graph.node_types_this_project_resolves(),
             node,
             "frames",
             &serde_json::json!(1.0),
@@ -209,7 +209,7 @@ pub(crate) mod tests {
         .to_string();
         assert!(refusal.contains("`frames`"), "got {refusal}");
         let refusal = refuse_a_pin_value_a_process_node_cannot_read(
-            graph.node_types_this_stream_resolves(),
+            graph.node_types_this_project_resolves(),
             node,
             "gain",
             &serde_json::json!("loud"),
@@ -221,7 +221,7 @@ pub(crate) mod tests {
             "got {refusal}"
         );
         refuse_a_pin_value_a_process_node_cannot_read(
-            graph.node_types_this_stream_resolves(),
+            graph.node_types_this_project_resolves(),
             node,
             "gain",
             &serde_json::json!(0.25),
@@ -257,7 +257,7 @@ pub(crate) mod tests {
     }
 
     /// A function node input with no link, pin or default is named as one its node waits on,
-    /// which the graph shows on the node; a stream holding it plays, the node holding until the
+    /// which the graph shows on the node; a project holding it plays, the node holding until the
     /// input has a value.
     #[test]
     fn a_function_node_input_with_no_link_pin_or_default_is_named_as_one_its_node_waits_on() {

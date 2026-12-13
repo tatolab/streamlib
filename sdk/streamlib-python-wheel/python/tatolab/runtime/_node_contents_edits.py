@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
-from tatolab.stream import RuntimeContextFullAccess
+from tatolab.sdk import RuntimeContextFullAccess
 
 from tatolab.runtime._engine import contents_editor_on_runtime_context
 

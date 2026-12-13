@@ -14,7 +14,7 @@ use crate::grammar::{
 
 enum FunctionNodeParameterRole {
     InputPin { input_index: usize },
-    StreamTime,
+    ProjectTime,
     State,
     Config,
 }
@@ -39,7 +39,7 @@ pub(crate) fn expand_function_node(
 
     let mut parameter_roles: Vec<FunctionNodeParameterRole> = Vec::new();
     let mut input_pins: Vec<FunctionNodeInputPinDeclared> = Vec::new();
-    let mut stream_time_parameter: Option<String> = None;
+    let mut project_time_parameter: Option<String> = None;
     let mut state_parameter: Option<String> = None;
     let mut config_parameter: Option<String> = None;
     let mut state_record: Option<Type> = None;
@@ -63,14 +63,14 @@ pub(crate) fn expand_function_node(
         let parameter_type = typed_parameter.ty.as_ref().clone();
 
         let role = if is_the_bare_type_named(&parameter_type, "Time") {
-            if stream_time_parameter.is_some() {
+            if project_time_parameter.is_some() {
                 return Err(syn::Error::new(
                     parameter_type.span(),
                     "a function node takes `Time` once",
                 ));
             }
-            stream_time_parameter = Some(parameter_name.clone());
-            FunctionNodeParameterRole::StreamTime
+            project_time_parameter = Some(parameter_name.clone());
+            FunctionNodeParameterRole::ProjectTime
         } else if let Some(record) = the_one_type_argument_of(&parameter_type, "State") {
             if state_record.is_some() {
                 return Err(syn::Error::new(
@@ -122,7 +122,7 @@ pub(crate) fn expand_function_node(
             )
             }
         }
-        FunctionNodeParameterRole::StreamTime => quote! { tatolab_function_node_now_ns },
+        FunctionNodeParameterRole::ProjectTime => quote! { tatolab_function_node_now_ns },
         FunctionNodeParameterRole::State => {
             let record = state_record.as_ref().map(ToTokens::to_token_stream);
             quote! {
@@ -236,7 +236,7 @@ pub(crate) fn expand_function_node(
             <#value_type as ::tatolab_module_sdk::function_node::FunctionNodeInputPinValue>::VALUE_TYPE
         }
     });
-    let stream_time_parameter = optional_parameter_name(stream_time_parameter);
+    let project_time_parameter = optional_parameter_name(project_time_parameter);
     let state_parameter = optional_parameter_name(state_parameter);
     let config_parameter = optional_parameter_name(config_parameter);
     let config_fields = record_fields_with_their_defaults(&config_record);
@@ -293,7 +293,7 @@ pub(crate) fn expand_function_node(
                     <#output_type as ::tatolab_module_sdk::function_node::FunctionNodeOutput>::OUTPUT_PORTS.to_vec(),
                 config_fields: #config_fields,
                 state_fields: #state_fields,
-                stream_time_parameter: #stream_time_parameter,
+                project_time_parameter: #project_time_parameter,
                 state_parameter: #state_parameter,
                 config_parameter: #config_parameter,
                 evaluate_entry,

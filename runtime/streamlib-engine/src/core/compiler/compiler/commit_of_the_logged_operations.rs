@@ -11,7 +11,7 @@ use crate::core::context::RuntimeContext;
 use crate::core::error::{Error, Result};
 
 /// A commit that failed, and whether it failed after its compile took something out of the
-/// running stream or built into it, so a take-back of what it was asked to do leaves the stream
+/// running project or built into it, so a take-back of what it was asked to do leaves the project
 /// changed.
 #[derive(Debug)]
 pub(crate) struct ACommitFailed {
@@ -31,7 +31,7 @@ enum TheHoldForOneCommit {
 pub(crate) enum WhatTheHeldCommitFound {
     /// The hold, released as it compiled every operation logged.
     TheHold,
-    /// No hold: a stop took the edits back first, as the stream's shutdown was forced, so it
+    /// No hold: a stop took the edits back first, as the project's shutdown was forced, so it
     /// compiled nothing.
     TheHoldTakenBack,
 }
@@ -63,7 +63,7 @@ impl Compiler {
     ) -> std::result::Result<WhatTheHeldCommitFound, ACommitFailed> {
         #[cfg(any(test, feature = "test-support"))]
         crate::core::runtime::graph_renders_and_commits_counted_for_a_test::count_a_commit_begun_of(
-            runtime_ctx.loaded_stream_identity(),
+            runtime_ctx.loaded_project_identity(),
         );
         let _one_commit_at_a_time = self.one_commit_at_a_time.lock();
         let held_since = match the_hold {

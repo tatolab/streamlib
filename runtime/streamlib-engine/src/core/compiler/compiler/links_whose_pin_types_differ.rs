@@ -42,7 +42,7 @@ pub(super) fn judge_the_links_each_type_choice_reaches(graph: &Graph, plan: &mut
         } else if wired {
             tracing::warn!(
                 "{link_id} no longer connects its two ends, and is a call inside an island, \
-                 which keeps running until the stream starts again"
+                 which keeps running until the project starts again"
             );
         }
     }

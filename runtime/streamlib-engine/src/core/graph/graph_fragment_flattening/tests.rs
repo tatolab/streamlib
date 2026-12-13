@@ -15,9 +15,9 @@ const TINT_UUID: &str = "6f0a1c52-3d0e-4c1b-9a43-6a0c1f8f0a04";
 
 const TINT_NODE_TYPE: &str = "looks.nodes:Tint";
 
-/// A stream that described `Tint`, whose `reads_radius_of` input alone holds a node reference.
-fn node_types_describing_a_tint_that_reads_a_radius_by_reference() -> NodeTypesOneStreamResolves {
-    let node_types = NodeTypesOneStreamResolves::new();
+/// A project that described `Tint`, whose `reads_radius_of` input alone holds a node reference.
+fn node_types_describing_a_tint_that_reads_a_radius_by_reference() -> NodeTypesOneProjectResolves {
+    let node_types = NodeTypesOneProjectResolves::new();
     let descriptor = crate::core::descriptors::NodeDescriptor::new(
         crate::core::descriptors::NodeClassShortName::new("Tint").unwrap(),
         crate::core::descriptors::NodeClassImportPath::new(TINT_NODE_TYPE).unwrap(),
@@ -47,13 +47,13 @@ fn node_types_describing_a_tint_that_reads_a_radius_by_reference() -> NodeTypesO
         .with_input_mode(crate::core::descriptors::NodeInputMode::WireOrValue),
     );
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             descriptor,
             crate::core::nodes::HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                 Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
             ),
         )
-        .expect("the type is described into the stream");
+        .expect("the type is described into the project");
     node_types
 }
 
@@ -348,8 +348,10 @@ fn a_render_of(graph: &GraphSnapshot) -> GraphResponse {
     GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
+        project_root: false,
+        comps_that_do_not_read: Vec::new(),
         condition: None,
         nodes: graph.nodes.iter().map(rendered_as_running).collect(),
         links: graph
@@ -685,14 +687,14 @@ fn a_drawn_link_into_a_fragment_says_what_any_running_link_it_stands_for_convert
     );
 }
 
-/// Mental-revert: rendering a placed stream with only the Inputs its stream declares, as before,
-/// lists no `stream` input, so the stream it places reads no value on it.
+/// Mental-revert: rendering a placed comp with only the Inputs its comp declares, as before,
+/// lists no `project` input, so the project it places reads no value on it.
 #[test]
-fn a_placed_stream_renders_its_stream_setting_as_an_input_reading_the_asset_it_places() {
+fn a_placed_comp_renders_its_comp_setting_as_an_input_reading_the_asset_it_places() {
     let placed_asset = serde_json::json!({"asset": "0b8f6f2e-9a51-4d3c-8f0e-2f6b4c1d7a10"});
     let mut graph = a_camera_through_look_holding_soft_into_a_display();
-    graph["nodes"][1]["type"] = serde_json::json!(STREAM_FRAGMENT_NODE_TYPE);
-    graph["nodes"][1]["input_values"] = serde_json::json!({"stream": placed_asset});
+    graph["nodes"][1]["type"] = serde_json::json!(COMP_NODE_TYPE);
+    graph["nodes"][1]["input_values"] = serde_json::json!({"comp": placed_asset});
     let flattening = flattened(graph).expect("flattens");
     let mut render = a_render_of(&flattening.graph_the_runtime_runs);
     flattening.fragments_as_drawn.render_into(&mut render);
@@ -704,52 +706,52 @@ fn a_placed_stream_renders_its_stream_setting_as_an_input_reading_the_asset_it_p
         .iter()
         .map(|input| input.name.as_str())
         .collect();
-    assert_eq!(input_names, ["stream", "video"]);
-    let stream = &placed.ports.inputs[0];
+    assert_eq!(input_names, ["comp", "video"]);
+    let project = &placed.ports.inputs[0];
     assert_eq!(
-        stream.pin.as_ref().map(|pin| &pin.pin_type),
+        project.pin.as_ref().map(|pin| &pin.pin_type),
         Some(&crate::core::descriptors::PinType::Asset {
-            media: vec![crate::core::descriptors::ProjectAssetMedia::Stream],
+            media: vec![crate::core::descriptors::ProjectAssetMedia::Comp],
         })
     );
     assert_eq!(
-        stream
+        project
             .value_read
             .as_ref()
             .and_then(|read| read.value.clone()),
         Some(placed_asset.clone())
     );
     assert_eq!(
-        placed.input_values["stream"], placed_asset,
+        placed.input_values["comp"], placed_asset,
         "the input values `graph` serves keep their keys"
     );
 }
 
-/// `look` as a placed stream whose own `GraphInput` declares its Input as `input_port`.
+/// `look` as a placed comp whose own `GraphInput` declares its Input as `input_port`.
 fn a_placed_look_whose_input_is_named(input_port: &str) -> serde_json::Value {
     let mut graph = a_camera_through_look_holding_soft_into_a_display();
-    graph["nodes"][1]["type"] = serde_json::json!(STREAM_FRAGMENT_NODE_TYPE);
+    graph["nodes"][1]["type"] = serde_json::json!(COMP_NODE_TYPE);
     graph["nodes"][1]["input_values"] =
-        serde_json::json!({"stream": {"asset": "0b8f6f2e-9a51-4d3c-8f0e-2f6b4c1d7a10"}});
+        serde_json::json!({"comp": {"asset": "0b8f6f2e-9a51-4d3c-8f0e-2f6b4c1d7a10"}});
     graph["nodes"][1]["fragment"]["nodes"][0]["input_values"]["port"] =
         serde_json::json!(input_port);
     graph["links"][0]["target"]["port"] = serde_json::json!(input_port);
     graph
 }
 
-/// Mental-revert: without the refusal the placed stream flattens, and a link into its Input
-/// `stream` also marks its `stream` setting as fed by that link.
+/// Mental-revert: without the refusal the placed comp flattens, and a link into its Input
+/// `comp` also marks its `comp` setting as fed by that link.
 #[test]
-fn a_placed_stream_whose_input_is_named_like_its_stream_setting_is_refused_naming_both() {
-    for input_port in ["stream", "Stream"] {
+fn a_placed_comp_whose_input_is_named_like_its_comp_setting_is_refused_naming_both() {
+    for input_port in ["comp", "Comp"] {
         let refusal = flattened(a_placed_look_whose_input_is_named(input_port))
-            .expect_err("an Input named like the placed stream's setting is refused")
+            .expect_err("an Input named like the placed comp's setting is refused")
             .to_string();
         for named in [
-            "placed stream `look`".to_string(),
+            "placed comp `look`".to_string(),
             format!("the Input `{input_port}`"),
             "Graph Input `source`".to_string(),
-            "own setting `stream`".to_string(),
+            "own setting `comp`".to_string(),
         ] {
             assert!(refusal.contains(&named), "{named} in {refusal}");
         }
@@ -757,8 +759,8 @@ fn a_placed_stream_whose_input_is_named_like_its_stream_setting_is_refused_namin
 }
 
 #[test]
-fn a_generated_fragment_may_name_its_input_stream() {
-    let mut graph = a_placed_look_whose_input_is_named("stream");
+fn a_generated_fragment_may_name_its_input_comp() {
+    let mut graph = a_placed_look_whose_input_is_named("comp");
     graph["nodes"][1]["type"] = serde_json::json!("looks.generators:look");
-    flattened(graph).expect("only a placed stream has a `stream` setting to collide with");
+    flattened(graph).expect("only a placed comp has a `comp` setting to collide with");
 }

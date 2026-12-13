@@ -377,7 +377,7 @@ impl InputMailboxesInner {
 
     /// The next message on `port`, its payload untouched, or `None` when the
     /// mailbox is empty. A fire queued on an unlinked Trigger input is read as the Trigger
-    /// message a link would deliver, stamped with the stream time it was fired at.
+    /// message a link would deliver, stamped with the project time it was fired at.
     pub fn read_raw(&self, port: &str) -> Result<Option<MessageReadFromInputPort>> {
         match self.take_a_queued_trigger_fire(port) {
             QueuedTriggerFire::Taken(fire) => return Ok(Some(fire)),

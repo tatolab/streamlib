@@ -14,7 +14,7 @@ use crate::core::graph::graph_variable_resolution::{
 };
 use crate::core::graph::{cast_exposed_name_to_url_safe, node_names_listed_for_a_refusal};
 use crate::core::json_schema::{GraphResponse, LabeledNodeGroup, LinkPortRefOutput};
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 use crate::core::{Error, PortDirection, Result};
 
 use super::{
@@ -22,7 +22,7 @@ use super::{
 };
 
 /// What the graph holds that runs nothing, as drawn: fragments, variables, interface nodes and
-/// the stream level's labeled groups and canvas notes, so `graph` renders them back.
+/// the comp level's labeled groups and canvas notes, so `graph` renders them back.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GraphOnlyNodesAsDrawn {
     pub fragments_as_drawn: GraphFragmentsAsDrawn,
@@ -35,8 +35,8 @@ pub struct GraphOnlyNodesAsDrawn {
 }
 
 /// A link of a graph document held as drawn and never wired, because the graph's validation
-/// refuses it or the engine cannot wire it, so the stream's graph still reads and edits and the
-/// stream plays without it.
+/// refuses it or the engine cannot wire it, so the comp's graph still reads and edits and the
+/// project plays without it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LinkSetAside {
     /// The link as the document draws it.
@@ -186,10 +186,27 @@ impl GraphOnlyNodesAsDrawn {
     /// the runtime runs, in the reverse of the order they were resolved: the
     /// interface, then the variables, then each fragment as a container.
     pub fn render_into(&self, graph_response: &mut GraphResponse) {
+        self.render_into_knowing_the_comp_of_each_node(graph_response, &Default::default());
+    }
+
+    /// [`Self::render_into`], with the comp each running node runs in, by the name it runs
+    /// under, as the graph holds it.
+    pub fn render_into_knowing_the_comp_of_each_node(
+        &self,
+        graph_response: &mut GraphResponse,
+        comp_of_each_node_the_graph_holds: &std::collections::HashMap<
+            String,
+            crate::core::graph::graph_fragment_flattening::RunningNodeOfAComp,
+        >,
+    ) {
         self.interface_as_drawn.render_into(graph_response);
         self.connection_wires_as_drawn.render_into(graph_response);
         self.variables_as_drawn.render_into(graph_response);
-        self.fragments_as_drawn.render_into(graph_response);
+        self.fragments_as_drawn
+            .render_into_knowing_the_comp_of_each_node(
+                graph_response,
+                comp_of_each_node_the_graph_holds,
+            );
         graph_response.groups = self.groups_as_drawn.clone();
         graph_response.studio = self.studio_as_drawn.clone();
         let cast = |name: &str| {
@@ -235,7 +252,7 @@ impl GraphSnapshotWithGraphOnlyNodesResolved {
     /// refused as `validate` refuses it when the graph holding none of its links does not pass.
     pub fn validated_setting_aside_each_link_it_refuses(
         mut self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<Self> {
         let Err(refusal) = self.validate(node_types) else {
             return Ok(self);
@@ -262,7 +279,7 @@ impl GraphSnapshotWithGraphOnlyNodesResolved {
     /// of that graph, or an output port one of its nodes has, whether or not
     /// a get reads it, and that each interface port is linked to ports of its
     /// type.
-    pub fn validate(&self, node_types: &NodeTypesOneStreamResolves) -> Result<()> {
+    pub fn validate(&self, node_types: &NodeTypesOneProjectResolves) -> Result<()> {
         let graph = &self.graph_the_runtime_runs;
         graph.validate_a_graph_holding_no_graph_only_node(node_types)?;
         self.graph_only_nodes_as_drawn

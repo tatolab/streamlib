@@ -1,22 +1,22 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A link connected between an output port and an input port of one stream's graph, judged
+//! A link connected between an output port and an input port of one comp's graph, judged
 //! before any channel exists, and the same judgment of a link made nowhere: between two ends
 //! the graph holds, between one it holds and a port of a node type no node has yet, or among the
-//! nodes of a placed stream's level.
+//! nodes of a placed comp's level.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use streamlib_project_repository::{
-    StreamGraphDocument, StreamGraphDocumentLink, StreamGraphDocumentNode,
+    CompGraphDocument, CompGraphDocumentLink, CompGraphDocumentNode,
 };
 
 use super::link_ends_this_graph_cannot_take::{
     refuse_a_destination_this_graph_cannot_take, refuse_a_source_this_graph_cannot_take,
 };
-use super::{LiveGraphChangeOnOneStream, announce_or_hold, commit_live_graph_change};
+use super::{LiveGraphChangeOnOneComp, announce_or_hold, commit_live_graph_change};
 use crate::core::compiler::compiler_ops::function_node_island::{
     link_in, refuse_a_link_an_island_cannot_take,
     refuse_a_link_feeding_an_island_into_the_app_process,
@@ -34,9 +34,9 @@ use crate::core::graph::{
     cast_exposed_name_to_url_safe, refuse_a_link_its_pin_types_refuse,
     the_verdict_on_a_link_between_typed_ends,
 };
-use crate::core::nodes::{NodeSpec, NodeTypesOneStreamResolves};
+use crate::core::nodes::{NodeSpec, NodeTypesOneProjectResolves};
 use crate::core::pubsub::RuntimeEvent;
-use crate::core::runtime::streams_loaded_in_this_runtime::stream_graph_operation_applied_live::runs_as_no_node_of_its_own;
+use crate::core::runtime::projects_loaded_in_this_runtime::comp_graph_operation_applied_live::runs_as_no_node_of_its_own;
 use crate::core::runtime::{ANodeNotBuilt, WhatALiveConnectMakesOfALink};
 use crate::core::{Error, InputLinkPortRef, OutputLinkPortRef, PortDirection, Result};
 use crate::iceoryx2::ChannelName;
@@ -88,21 +88,21 @@ impl ALinkConnectedOrSetAside {
 /// link from an output of any type, which its graph never types, is made as it is. A link the engine cannot wire is refused or set aside, as
 /// `when_the_engine_cannot_wire_it` says.
 #[tracing::instrument(
-    name = "stream.connect",
+    name = "project.connect",
     skip(live_graph_change),
     fields(from = %from, to = %to),
 )]
 pub(in crate::core::runtime) async fn connect_impl(
-    live_graph_change: LiveGraphChangeOnOneStream,
+    live_graph_change: LiveGraphChangeOnOneComp,
     from: OutputLinkPortRef,
     to: InputLinkPortRef,
     a_link_connected: ALinkConnected,
     when_the_engine_cannot_wire_it: WhenTheEngineCannotWireALink,
 ) -> Result<ALinkConnectedOrSetAside> {
-    let LiveGraphChangeOnOneStream {
+    let LiveGraphChangeOnOneComp {
         compiler,
         live,
-        stream,
+        project,
         held_for_one_commit,
         one_input_value_change_at_a_time,
     } = live_graph_change;
@@ -123,7 +123,7 @@ pub(in crate::core::runtime) async fn connect_impl(
         set_aside @ ALinkConnectedOrSetAside::SetAside(_) => return Ok(set_aside),
     };
     announce_or_hold(
-        &stream,
+        &project,
         held_for_one_commit.as_deref(),
         Some(&link_id),
         RuntimeEvent::RuntimeWillConnect {
@@ -135,7 +135,7 @@ pub(in crate::core::runtime) async fn connect_impl(
     commit_live_graph_change(&compiler, live).await?;
 
     announce_or_hold(
-        &stream,
+        &project,
         held_for_one_commit.as_deref(),
         Some(&link_id),
         RuntimeEvent::RuntimeDidConnect {
@@ -145,7 +145,7 @@ pub(in crate::core::runtime) async fn connect_impl(
         },
     );
     announce_or_hold(
-        &stream,
+        &project,
         held_for_one_commit.as_deref(),
         None,
         RuntimeEvent::GraphDidChange,
@@ -209,7 +209,7 @@ pub(in crate::core::runtime) fn the_verdict_connect_takes_on_a_link(
 
 /// The verdict a connect made now takes on a link from `from` to `to` in `graph`, as
 /// [`the_verdict_connect_takes_on_a_link`] takes it in the graph a compiler holds and
-/// [`what_a_connect_makes_of_each_link_at_a_placed_level`] among the nodes of a placed stream's
+/// [`what_a_connect_makes_of_each_link_at_a_placed_level`] among the nodes of a placed comp's
 /// level; the link is left out of `graph`.
 fn the_verdict_connect_takes_in(
     graph: &mut Graph,
@@ -233,7 +233,7 @@ fn the_verdict_of_ends_held_in(
     match the_verdict_a_connect_made_now_takes(graph, from.clone(), to.clone()) {
         Ok(verdict) => Ok(verdict),
         Err(refusal @ Error::PinLinkRefused(_)) => {
-            let conversions = graph.node_types_this_stream_resolves().pin_conversions();
+            let conversions = graph.node_types_this_project_resolves().pin_conversions();
             let Some(verdict) =
                 the_verdict_on_a_link_between_typed_ends(graph, &from, &to, &conversions)
             else {
@@ -389,7 +389,7 @@ impl ALinkEndTheGraphHolds {
     }
 }
 
-/// Refuse `link`, which `graph` holds, when the engine cannot wire it as the stream plays: one
+/// Refuse `link`, which `graph` holds, when the engine cannot wire it as the comp plays: one
 /// feeding a function node island into a node in the app process, one an island cannot take, or
 /// one a channel cannot carry. The rule a reactive reader sets is judged apart, with the link or
 /// by a sweep once every link is made.
@@ -402,7 +402,7 @@ pub(in crate::core::runtime) fn refuse_a_held_link_the_engine_cannot_wire(
     refuse_a_link_a_channel_cannot_carry(graph, link)
 }
 
-/// A port of a node type the stream has described, as the other end of a link to judge: the spec
+/// A port of a node type the project has described, as the other end of a link to judge: the spec
 /// an add with no input values places a node of the type by, and what the type's ports of the
 /// port's direction declare, both read before the graph's lock is taken; the port's declaration
 /// is found among them under the current name the placed node gives the port.
@@ -655,17 +655,17 @@ impl Drop for NodeHeldForOneJudgment<'_> {
 }
 
 /// What a connect made now would make of each of `links`, in their order, at `level`, a level of
-/// a placed stream as its graph document holds it, each node by its UUID there, made nowhere:
+/// a placed comp as its graph document holds it, each node by its UUID there, made nowhere:
 /// the verdict [`the_verdict_connect_takes_in`] takes among the level's nodes, built from the
 /// node types `node_types` resolves, as a load builds them, with the links it holds and each of
 /// `links` before it that the connect would make. Only the level is built, so a check reaching
-/// across the placed stream's ports does not judge the link. A link reaching a node that runs
+/// across the placed comp's ports does not judge the link. A link reaching a node that runs
 /// as no node of its own, or one that is not built, such as one whose type is not described, is
 /// judged only as it is made; one reaching a node the level does not hold is refused.
 pub(in crate::core::runtime) fn what_a_connect_makes_of_each_link_at_a_placed_level(
-    node_types: &Arc<NodeTypesOneStreamResolves>,
-    level: &StreamGraphDocument,
-    links: &[StreamGraphDocumentLink],
+    node_types: &Arc<NodeTypesOneProjectResolves>,
+    level: &CompGraphDocument,
+    links: &[CompGraphDocumentLink],
 ) -> Vec<Result<WhatALiveConnectMakesOfALink>> {
     let (mut graph, node_of_each_node) = the_graph_a_placed_level_runs_as(node_types, level);
     let end = |node: uuid::Uuid| match node_of_each_node.get(&node) {
@@ -700,7 +700,7 @@ pub(in crate::core::runtime) fn what_a_connect_makes_of_each_link_at_a_placed_le
         .collect()
 }
 
-/// What one node of a placed stream's level is in the graph that level runs as.
+/// What one node of a placed comp's level is in the graph that level runs as.
 enum NodeOfAPlacedLevel {
     /// It is built, under this id.
     Built(NodeRunId),
@@ -720,13 +720,13 @@ impl NodeOfAPlacedLevel {
     }
 }
 
-/// The graph `level`, a level of a placed stream as its graph document holds it, runs as, made
+/// The graph `level`, a level of a placed comp as its graph document holds it, runs as, made
 /// nowhere, and what each of its nodes is in it, by its UUID: each node that runs as a node of
 /// its own and whose type `node_types` describes, built, and each link of the level between two
 /// built nodes, as a saved graph holds it.
 fn the_graph_a_placed_level_runs_as(
-    node_types: &Arc<NodeTypesOneStreamResolves>,
-    level: &StreamGraphDocument,
+    node_types: &Arc<NodeTypesOneProjectResolves>,
+    level: &CompGraphDocument,
 ) -> (Graph, HashMap<uuid::Uuid, NodeOfAPlacedLevel>) {
     let mut graph = Graph::new_resolving_node_types_through(Arc::clone(node_types));
     let mut node_of_each_node = HashMap::new();
@@ -758,12 +758,12 @@ fn the_graph_a_placed_level_runs_as(
     (graph, node_of_each_node)
 }
 
-/// The id `node`, a node of a placed stream's level, is built under in `graph`; refused when its
+/// The id `node`, a node of a placed comp's level, is built under in `graph`; refused when its
 /// type is not described or a load would not add it.
 fn the_node_a_placed_level_builds(
     graph: &mut Graph,
-    node_types: &NodeTypesOneStreamResolves,
-    node: &StreamGraphDocumentNode,
+    node_types: &NodeTypesOneProjectResolves,
+    node: &CompGraphDocumentNode,
 ) -> std::result::Result<NodeRunId, ANodeNotBuilt> {
     let not_built = |why: String| ANodeNotBuilt {
         node_name: node.name.clone(),

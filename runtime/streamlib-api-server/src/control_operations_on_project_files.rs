@@ -167,7 +167,7 @@ impl ControlOperationDispatcher {
                 commit,
             });
         }
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         let template_project_directory = project_directory.clone();
         let template_element = element.clone();
         let NodeUiElementTemplateRendered {
@@ -175,7 +175,7 @@ impl ControlOperationDispatcher {
             content,
         } = tokio::task::spawn_blocking(move || {
             the_node_ui_element_template_rendered(
-                operations_on_the_loaded_streams.as_ref(),
+                operations_on_the_loaded_projects.as_ref(),
                 &template_project_directory,
                 &template_element,
             )

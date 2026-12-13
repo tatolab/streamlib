@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 
 use _native::moq_gateway::MoqGatewayThread;
 use _native::moq_gateway_relay_settings::MoqGatewayRelaySettings;
-use _native::moq_node_ipc::{MoqNodeIpc, MoqStreamServiceNames};
+use _native::moq_node_ipc::{MoqNodeIpc, MoqProjectServiceNames};
 use _native::moq_track_receive::{
     MoqReceivedTrackOutput, MoqTrackReceiveAsked, MoqTrackReceiveThread,
 };
 use _native::moq_track_send::{MoqTrackDeclarationThread, MoqTrackDeclared, MoqTrackSendPublisher};
 
-/// Every object arrives at the output's one fixed stream time, so a re-based
+/// Every object arrives at the output's one fixed project time, so a re-based
 /// stamp leads it by at most the receive's own bound.
 const A_REBASED_STAMP_LEADS_THE_FIXED_ARRIVAL_BY_AT_MOST_NS: i64 = 100_000_000;
 
@@ -60,7 +60,7 @@ impl MoqReceivedTrackOutput for RecordedReceiveOutput {
             .push(packets_stream_facts.clone());
     }
 
-    fn stream_time_now_ns(&self) -> i64 {
+    fn project_time_now_ns(&self) -> i64 {
         10_000_000_000
     }
 }
@@ -135,7 +135,7 @@ fn a_track_written_by_a_send_reaches_a_receive_through_the_relay_in_group_order(
         .unwrap();
     let ipc = MoqNodeIpc::open_under_the_domain_root(
         domain_root.path(),
-        MoqStreamServiceNames::of_the_stream("run", "studio"),
+        MoqProjectServiceNames::of_the_project("run", "studio"),
     )
     .expect("the iceoryx2 node opens");
 
@@ -382,7 +382,7 @@ fn a_track_renamed_and_its_gateways_moved_to_another_relay_carry_the_send_on_unr
         .unwrap();
     let ipc = MoqNodeIpc::open_under_the_domain_root(
         domain_root.path(),
-        MoqStreamServiceNames::of_the_stream("run", "studio-edited-live"),
+        MoqProjectServiceNames::of_the_project("run", "studio-edited-live"),
     )
     .expect("the iceoryx2 node opens");
 
@@ -442,7 +442,7 @@ fn a_track_renamed_keeps_the_entry_its_stream_facts_built_and_its_objects_wrappe
         .unwrap();
     let ipc = MoqNodeIpc::open_under_the_domain_root(
         domain_root.path(),
-        MoqStreamServiceNames::of_the_stream("run", "studio-encoded-renamed"),
+        MoqProjectServiceNames::of_the_project("run", "studio-encoded-renamed"),
     )
     .expect("the iceoryx2 node opens");
 

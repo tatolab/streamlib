@@ -380,14 +380,14 @@ fn add_the_member_after_every_member_it_reads(
         .first()
         .ok_or_else(|| Error::NodeNotFound(node_id.to_string()))?;
     let program = graph
-        .node_types_this_stream_resolves()
+        .node_types_this_project_resolves()
         .shader_node_program_of(&node.node_type)
         .ok_or_else(|| {
             the_refusal_of_a_fused_group_not_built(
                 graph,
                 host_id,
                 format!(
-                    "shader node `{}` is of type `{}`, which this stream holds no shader \
+                    "shader node `{}` is of type `{}`, which this project holds no shader \
                      program for",
                     node.display_name, node.node_type
                 ),
@@ -467,7 +467,7 @@ pub(crate) struct ShaderNodesPlacedOnTheirIslands {
 /// nodes a compile adds, and the running ones a live edit places anew. A host already placed
 /// keeps where its running evaluator takes the island placed on it now. A shader node reading
 /// its own Image through the shader nodes it feeds is failed with why on its node, rather than
-/// the compile refused, so the rest of the stream plays.
+/// the compile refused, so the rest of the project plays.
 pub(crate) fn place_each_shader_node_island_on_its_host(
     graph: &mut Graph,
     nodes_to_place: &[NodeRunId],

@@ -1,7 +1,7 @@
 # tatolab-compositor
 
 Video compositing nodes, built the way a third party builds one: an ordinary
-Python package that depends on `tatolab-stream` and on no engine crate. Its GPU
+Python package that depends on `tatolab-sdk` and on no engine crate. Its GPU
 work is one compute kernel built through `create_compute_kernel`, the surface
 every node is handed.
 
@@ -22,30 +22,30 @@ A lower third over a camera is three nodes:
 ```python
 from tatolab.compositor import AlphaOverCompositor
 
-compositor = stream_builder.add(
+compositor = comp_builder.add(
     AlphaOverCompositor,
     config={"width": 1920, "height": 1080, "layers": [{}, {"x": 80, "y": 860}]},
 )
-stream_builder.connect(camera.output("video"), compositor.input("layer_0"))
-stream_builder.connect(lower_third.output("video"), compositor.input("layer_1"))
+comp_builder.connect(camera.output("video"), compositor.input("layer_0"))
+comp_builder.connect(lower_third.output("video"), compositor.input("layer_1"))
 ```
 
 ## Run it
 
-`streams/camera-with-two-overlays` is a camera with two test-pattern overlays,
+`examples/camera-with-two-overlays` is a camera with two test-pattern overlays,
 seen in a viewer, with the camera wheel's latency probe after the compositor
 reporting the composite's frame rate. With this machine's runtime running and a
 camera attached:
 
 ```bash
-cd streams/camera-with-two-overlays
+cd examples/camera-with-two-overlays
 tatolab dev
 ```
 
 ## Check it
 
 ```bash
-uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install ../../sdk/tatolab-stream -e . pytest
+uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install ../../sdk/tatolab-sdk -e . pytest
 .venv/bin/pytest tests && uvx pyright@1.1.411
 ```
 

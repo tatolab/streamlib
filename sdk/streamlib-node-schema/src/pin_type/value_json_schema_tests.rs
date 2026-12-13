@@ -304,12 +304,12 @@ fn a_vectors_unused_components_may_be_null_as_its_check_reads_them() {
 }
 
 /// A pin type choice among types takes each whole, as the contract writes it, not its tag alone;
-/// one among any takes a built-in tag alone, and one among the bundles its stream declares takes
+/// one among any takes a built-in tag alone, and one among the bundles its project declares takes
 /// the bundle tag alone, listed or not, since the runtime matches a bundle to one it lists.
 #[test]
 fn a_pin_type_choice_takes_each_type_it_names_whole() {
     let among = PinType::PinTypeChoice {
-        among_the_bundles_its_stream_declares: false,
+        among_the_bundles_its_project_declares: false,
         among: vec![
             PinType::Integer {
                 exact_size: Some(IntegerSize::UInt8),
@@ -338,10 +338,10 @@ fn a_pin_type_choice_takes_each_type_it_names_whole() {
             name: Some("Reading".into()),
             members: Vec::new(),
         }],
-        among_the_bundles_its_stream_declares: true,
+        among_the_bundles_its_project_declares: true,
     };
     for among_the_bundles in [
-        PinType::a_choice_among_the_bundles_its_stream_declares(),
+        PinType::a_choice_among_the_bundles_its_project_declares(),
         listed,
     ] {
         assert_eq!(

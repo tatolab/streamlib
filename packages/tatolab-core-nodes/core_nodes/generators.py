@@ -9,7 +9,7 @@ of its pixels; a `SolidColor` is the usual one.
 
 from __future__ import annotations
 
-from tatolab.stream import Color, Texture, Vector2, node
+from tatolab.sdk import Color, Texture, Vector2, node
 
 
 @node.meta(

@@ -202,7 +202,7 @@ fn no_example_calls_or_suggests_a_replaced_or_removed_operation() {
 /// `call_operation`.
 fn the_operations_the_agent_loops_call() -> BTreeSet<String> {
     let scripts = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/stream-on-runtime/agent_loop_scripts");
+        .join("../../tests/project-on-runtime/agent_loop_scripts");
     let mut operations = BTreeSet::new();
     for script in [
         "build_a_graph",

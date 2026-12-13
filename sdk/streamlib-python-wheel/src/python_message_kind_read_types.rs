@@ -25,7 +25,7 @@ use crate::python_port_payload::refuse_a_dlpack_request_a_cpu_payload_cannot_mee
 
 /// The `Audio` an Audio read returned, one Channels block: `channel_count` runs of
 /// `samples_per_channel` samples, borrowed in place.
-#[pyclass(name = "Audio", module = "tatolab.stream", frozen)]
+#[pyclass(name = "Audio", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonAudio {
     borrowed_payload: Arc<parking_lot::Mutex<InputPortMessagePayload>>,
     payload_base_address: usize,
@@ -110,7 +110,7 @@ impl PythonAudio {
         channels_sample_type_wire_name(self.sample_type)
     }
 
-    /// The stream time the block was stamped with, in nanoseconds.
+    /// The project time the block was stamped with, in nanoseconds.
     #[getter]
     fn timestamp_ns(&self) -> i64 {
         self.timestamp_ns
@@ -157,7 +157,7 @@ impl PythonAudio {
 
 /// A `TensorCpuAttribute`, one CPU-resident attribute of an Array frame a read returned: a
 /// contiguous row-major tensor borrowed in the sample it arrived in.
-#[pyclass(name = "TensorCpuAttribute", module = "tatolab.stream", frozen)]
+#[pyclass(name = "TensorCpuAttribute", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonTensorCpuAttribute {
     borrowed_payload: Arc<parking_lot::Mutex<InputPortMessagePayload>>,
     attribute_base_address: usize,
@@ -260,7 +260,7 @@ impl PythonTensorCpuAttribute {
 /// The `EncodedMedia` an encoded media read returned, one Packets unit: its
 /// bytes borrowed in the sample they arrived in, with its presentation stamp,
 /// whether a decoder may enter at it, and its codec.
-#[pyclass(name = "EncodedMedia", module = "tatolab.stream", frozen)]
+#[pyclass(name = "EncodedMedia", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonEncodedMedia {
     pub(crate) payload: Py<crate::python_port_payload::PythonPortPayloadBorrow>,
     pub(crate) pts: i64,
@@ -279,7 +279,7 @@ impl PythonEncodedMedia {
         self.payload.clone_ref(python)
     }
 
-    /// The presentation stamp, in stream nanoseconds.
+    /// The presentation stamp, in project nanoseconds.
     #[getter]
     fn pts(&self) -> i64 {
         self.pts

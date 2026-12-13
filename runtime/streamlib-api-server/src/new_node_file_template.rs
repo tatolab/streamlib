@@ -4,9 +4,9 @@
 //! A new node file's starting content, rendered from the template the SDK carries beside the
 //! new project scaffold.
 
-/// The node file template, a node written as one function in the current `tatolab.stream` idiom.
+/// The node file template, a node written as one function in the current `tatolab.sdk` idiom.
 const NEW_NODE_FILE_TEMPLATE: &str =
-    include_str!("../../../sdk/tatolab-stream/node_file_template/new_node.py");
+    include_str!("../../../sdk/tatolab-sdk/node_file_template/new_node.py");
 
 /// The template's function statement, its node renamed on render after the file's name.
 const NEW_NODE_FILE_TEMPLATE_FUNCTION_STATEMENT: &str = "def NewNode[Frame: Texture](";

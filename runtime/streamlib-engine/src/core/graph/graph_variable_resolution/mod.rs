@@ -28,7 +28,7 @@ use crate::core::json_schema::{
     the_values_held_on_no_input_of,
 };
 use crate::core::nodes::{
-    NodeTypesOneStreamResolves, refuse_a_link_into_a_setting_of_a_node_of_the_graph_itself,
+    NodeTypesOneProjectResolves, refuse_a_link_into_a_setting_of_a_node_of_the_graph_itself,
     the_settings_of_a_get_variable_offering, the_settings_of_a_node_type_of_the_graph_itself,
     the_value_port_of_a_graph_variable_node,
 };
@@ -411,13 +411,13 @@ impl GraphSnapshot {
     /// and a get read as the kind of value its variable does not hold. A setter
     /// holding neither, and a get nothing reads, are drawn as placed, so either
     /// is placed before what it holds or reads. A variable is set on the level
-    /// of its setter, the stream or one of `fragments_flattened`, and a get
+    /// of its setter, the comp or one of `fragments_flattened`, and a get
     /// reads the setter on its own level or else the nearest enclosing one. A
     /// graph with no variable node resolves to itself.
     pub fn with_graph_variables_resolved(
         &self,
         fragments_flattened: &GraphFragmentsAsDrawn,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<GraphSnapshotWithVariablesResolved> {
         let variable_nodes: Vec<&GraphSnapshotNode> = self
             .nodes
@@ -740,8 +740,10 @@ impl GraphSnapshot {
             graph_the_runtime_runs: GraphSnapshot {
                 asset: self.asset,
                 display_name: self.display_name.clone(),
-                stream: self.stream.clone(),
+                project_id: self.project_id.clone(),
                 clock: self.clock,
+                project_root: self.project_root,
+                comps_that_do_not_read: self.comps_that_do_not_read.clone(),
                 nodes: runtime_nodes,
                 links: runtime_links,
                 groups: self.groups.clone(),

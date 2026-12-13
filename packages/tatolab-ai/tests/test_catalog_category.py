@@ -9,7 +9,7 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-from tatolab.stream._node_type_source_reader import (
+from tatolab.sdk._node_type_source_reader import (
     read_node_types_and_graph_generators_from_module_sources,
 )
 

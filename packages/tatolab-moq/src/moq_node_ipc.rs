@@ -1,12 +1,12 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! How a stream's MoQ nodes reach one another: each runs in its own helper
+//! How a project's MoQ nodes reach one another: each runs in its own helper
 //! process, and the gateway holds the one relay session, so the track, send and
 //! receive nodes reach it over iceoryx2 shared memory in a domain of this
 //! module's own, beside the engine's.
 //!
-//! Every service is named under `tatolab-moq/<runtime id>/<stream id>/`:
+//! Every service is named under `tatolab-moq/<runtime id>/<project id>/`:
 //! `gateway/<node>/control` carries the track declarations and receive requests
 //! a gateway is sent, and `gateway/<node>/wake` wakes it; `track/<node>/description`
 //! names a track's gateway to its send node, and `track/<node>/content` carries
@@ -52,26 +52,26 @@ const CONTROL_SUBSCRIBER_BUFFER_SAMPLES: usize = 256;
 /// crash left behind.
 const NODES_A_GATEWAY_ADMITS: usize = 256;
 
-/// The services of one stream's MoQ nodes, under one runtime run.
+/// The services of one project's MoQ nodes, under one runtime run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MoqStreamServiceNames {
+pub struct MoqProjectServiceNames {
     runtime_id: String,
-    stream_id: String,
+    project_id: String,
 }
 
-impl MoqStreamServiceNames {
-    /// The services of the stream `stream_id` while the runtime `runtime_id` runs it.
-    pub fn of_the_stream(runtime_id: &str, stream_id: &str) -> Self {
+impl MoqProjectServiceNames {
+    /// The services of the project `project_id` while the runtime `runtime_id` runs it.
+    pub fn of_the_project(runtime_id: &str, project_id: &str) -> Self {
         Self {
             runtime_id: runtime_id.to_string(),
-            stream_id: stream_id.to_string(),
+            project_id: project_id.to_string(),
         }
     }
 
     fn named(&self, role: &str, node: &str, service: &str) -> String {
         format!(
             "tatolab-moq/{}/{}/{role}/{node}/{service}",
-            self.runtime_id, self.stream_id
+            self.runtime_id, self.project_id
         )
     }
 
@@ -126,7 +126,7 @@ pub struct MoqTrackContentSentToTheGatewayHeader {
     pub sequence_number: u64,
     /// Messages the send node's input reported lost before this one.
     pub lost_since_last_read: u64,
-    /// The message's stamp on the writing stream's clock.
+    /// The message's stamp on the writing project's clock.
     pub timestamp_ns: i64,
     /// A [`MoqTrackContentSampleKind`].
     pub kind: u32,
@@ -204,7 +204,7 @@ pub type MoqNodeSliceSubscriber<H> = Subscriber<ipc_threadsafe::Service, [u8], H
 #[derive(Clone)]
 pub struct MoqNodeIpc {
     node: Arc<Node<ipc_threadsafe::Service>>,
-    pub service_names: MoqStreamServiceNames,
+    pub service_names: MoqProjectServiceNames,
 }
 
 impl std::fmt::Debug for MoqNodeIpc {
@@ -218,9 +218,9 @@ impl std::fmt::Debug for MoqNodeIpc {
 
 impl MoqNodeIpc {
     /// Open this process's node in the domain under the root the runtime
-    /// handed its helper, for the stream `service_names` names.
+    /// handed its helper, for the project `service_names` names.
     pub fn open_under_the_runtimes_domain_root(
-        service_names: MoqStreamServiceNames,
+        service_names: MoqProjectServiceNames,
     ) -> Result<Self> {
         let domain_root =
             std::env::var_os(ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE).ok_or_else(|| {
@@ -237,7 +237,7 @@ impl MoqNodeIpc {
     /// Open this process's node in the domain under `domain_root`.
     pub fn open_under_the_domain_root(
         domain_root: &Path,
-        service_names: MoqStreamServiceNames,
+        service_names: MoqProjectServiceNames,
     ) -> Result<Self> {
         set_log_level(LogLevel::Error);
         let config = moq_module_iceoryx2_config(domain_root)?;
@@ -571,8 +571,8 @@ mod layout_regression_tests {
     }
 
     #[test]
-    fn every_service_of_a_stream_is_named_under_its_run_and_stream() {
-        let names = MoqStreamServiceNames::of_the_stream("run-1", "desk-1a2b");
+    fn every_service_of_a_project_is_named_under_its_run_and_project() {
+        let names = MoqProjectServiceNames::of_the_project("run-1", "desk-1a2b");
         assert_eq!(
             names.gateway_control("cloudflare"),
             "tatolab-moq/run-1/desk-1a2b/gateway/cloudflare/control"

@@ -182,7 +182,7 @@ impl VulkanVideoDecoder {
             frames_discarded_awaiting_a_group_start = self
                 .group_entry_gate
                 .media_frames_discarded_awaiting_a_group_start(),
-            stream_entries = self.group_entry_gate.group_starts_entered_at(),
+            project_entries = self.group_entry_gate.group_starts_entered_at(),
             "{}: stopped",
             self.node.node_type_name
         );
@@ -197,9 +197,9 @@ impl VulkanVideoDecoder {
         let node_type_name = self.node.node_type_name;
         let group_start = media_frame.starts_group().then_some(match disposition {
             EncodedVideoGroupEntryDisposition::EnterAtThisGroupStart => {
-                VideoDecodeGroupStart::EnteringTheStream
+                VideoDecodeGroupStart::EnteringTheProject
             }
-            _ => VideoDecodeGroupStart::ContinuingTheStream,
+            _ => VideoDecodeGroupStart::ContinuingTheProject,
         });
         let request = VideoCodecHostRequest::DecodeAccessUnit(VideoAccessUnitToDecode {
             annex_b_access_unit: media_frame.payload().to_vec(),

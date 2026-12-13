@@ -16,7 +16,7 @@ import pytest
 from tatolab.runtime import _engine
 from tatolab.runtime._function_node_carried_values import FunctionNodeDoesNotCompile
 from tatolab.runtime._function_node_compilation import feed_each_input_port_from_its_function_node_island
-from tatolab.stream import named_pin_type, node
+from tatolab.sdk import named_pin_type, node
 
 pytestmark = pytest.mark.usefixtures(
     "private_iceoryx2_domain_for_this_test_process",

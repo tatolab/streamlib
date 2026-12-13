@@ -4,7 +4,7 @@
 """CRT tube simulation and film grain, as one fullscreen pass.
 
 Every dial is a value input read each frame, so dragging `barrel_curve` to 0.0 in the
-Studio flattens the tube while the stream plays, without touching the shader.
+Studio flattens the tube while the project plays, without touching the shader.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from __future__ import annotations
 import struct
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     Input,
     NumberRange,

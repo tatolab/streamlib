@@ -20,7 +20,7 @@ use streamlib_engine::apple_coreaudio_audio_tier::CoreAudioStreamDirection;
 mod audio_arm_timestamp_contract;
 use audio_arm_timestamp_contract::{
     assert_a_live_capture_stream_reports_no_failure_and_neither_does_a_stopped_one,
-    assert_a_stopped_stream_is_silent_and_a_restart_replaces_the_hand_off,
+    assert_a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off,
     assert_the_timestamp_contract_holds_on,
 };
 
@@ -52,14 +52,14 @@ fn a_real_input_device_stamps_its_blocks_with_the_devices_own_timing() {
     not(feature = "hardware-tests"),
     ignore = "audio tier — needs a Mac with an input device and microphone access allowed. Run with --features streamlib/hardware-tests"
 )]
-fn a_stopped_stream_is_silent_and_a_restart_replaces_the_hand_off() {
+fn a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off() {
     let Some(backend) =
         the_coreaudio_arm_with_a_default_device_for(CoreAudioStreamDirection::Capture)
     else {
         return;
     };
     the_microphone_must_be_allowed();
-    assert_a_stopped_stream_is_silent_and_a_restart_replaces_the_hand_off(backend.as_ref(), None);
+    assert_a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off(backend.as_ref(), None);
 }
 
 /// A device that is delivering has not failed, and neither has one its owner

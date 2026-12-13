@@ -12,7 +12,7 @@ alpha.
 
 from __future__ import annotations
 
-from tatolab.stream import Texture, node
+from tatolab.sdk import Texture, node
 
 
 @node.meta(

@@ -4,7 +4,7 @@
     "table": "workspace.package"
   },
   {
-    "path": "sdk/tatolab-stream/pyproject.toml",
+    "path": "sdk/tatolab-sdk/pyproject.toml",
     "table": "project"
   },
   {

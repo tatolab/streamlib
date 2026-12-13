@@ -9,7 +9,7 @@ use super::*;
 pub(super) unsafe extern "C" fn audio_capture_stream_open(
     node_host: *mut c_void,
     request: *const ModuleHostTableAudioCaptureStreamRequest,
-    opened_stream: *mut ModuleHostTableAudioStreamHandle,
+    opened_project: *mut ModuleHostTableAudioStreamHandle,
     opened_format: *mut ModuleHostTableAudioStreamFormat,
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
@@ -32,7 +32,7 @@ pub(super) unsafe extern "C" fn audio_capture_stream_open(
         request.requested_format.sample_format,
     ));
     unsafe {
-        (*opened_stream).value = STOOD_UP_AUDIO_STREAM_HANDLE;
+        (*opened_project).value = STOOD_UP_AUDIO_STREAM_HANDLE;
         *opened_format = ModuleHostTableAudioStreamFormat {
             sample_rate: 48_000,
             channels: 2,
@@ -60,7 +60,7 @@ pub(super) unsafe extern "C" fn audio_capture_stream_start(
 
 pub(super) unsafe extern "C" fn audio_capture_stream_stop(
     node_host: *mut c_void,
-    _stream: ModuleHostTableAudioStreamHandle,
+    _project: ModuleHostTableAudioStreamHandle,
     _error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
     node_host_of(node_host)
@@ -73,7 +73,7 @@ pub(super) unsafe extern "C" fn audio_capture_stream_stop(
 
 pub(super) unsafe extern "C" fn audio_capture_stream_liveness(
     node_host: *mut c_void,
-    _stream: ModuleHostTableAudioStreamHandle,
+    _project: ModuleHostTableAudioStreamHandle,
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
     match &node_host_of(node_host)
@@ -92,7 +92,7 @@ pub(super) unsafe extern "C" fn audio_capture_stream_liveness(
 
 pub(super) unsafe extern "C" fn audio_capture_stream_close(
     node_host: *mut c_void,
-    _stream: ModuleHostTableAudioStreamHandle,
+    _project: ModuleHostTableAudioStreamHandle,
 ) {
     let mut audio_capture = node_host_of(node_host).audio_capture.lock().unwrap();
     audio_capture.installed_callback = None;
@@ -102,7 +102,7 @@ pub(super) unsafe extern "C" fn audio_capture_stream_close(
 pub(super) unsafe extern "C" fn audio_playback_stream_open(
     node_host: *mut c_void,
     request: *const ModuleHostTableAudioPlaybackStreamRequest,
-    opened_stream: *mut ModuleHostTableAudioStreamHandle,
+    opened_project: *mut ModuleHostTableAudioStreamHandle,
     opened_playback_stream: *mut ModuleHostTableOpenedAudioPlaybackStream,
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
@@ -125,7 +125,7 @@ pub(super) unsafe extern "C" fn audio_playback_stream_open(
         requested => requested,
     };
     unsafe {
-        (*opened_stream).value = STOOD_UP_AUDIO_STREAM_HANDLE;
+        (*opened_project).value = STOOD_UP_AUDIO_STREAM_HANDLE;
         *opened_playback_stream = ModuleHostTableOpenedAudioPlaybackStream {
             stream_format: ModuleHostTableAudioStreamFormat {
                 sample_rate: request.requested_format.sample_rate.max(44_100),
@@ -160,7 +160,7 @@ pub(super) unsafe extern "C" fn audio_playback_stream_start(
 
 pub(super) unsafe extern "C" fn audio_playback_stream_stop(
     node_host: *mut c_void,
-    _stream: ModuleHostTableAudioStreamHandle,
+    _project: ModuleHostTableAudioStreamHandle,
     _error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
     node_host_of(node_host)
@@ -173,7 +173,7 @@ pub(super) unsafe extern "C" fn audio_playback_stream_stop(
 
 pub(super) unsafe extern "C" fn audio_playback_stream_liveness(
     node_host: *mut c_void,
-    _stream: ModuleHostTableAudioStreamHandle,
+    _project: ModuleHostTableAudioStreamHandle,
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
     match &node_host_of(node_host)
@@ -192,7 +192,7 @@ pub(super) unsafe extern "C" fn audio_playback_stream_liveness(
 
 pub(super) unsafe extern "C" fn audio_playback_stream_close(
     node_host: *mut c_void,
-    _stream: ModuleHostTableAudioStreamHandle,
+    _project: ModuleHostTableAudioStreamHandle,
 ) {
     let mut audio_playback = node_host_of(node_host).audio_playback.lock().unwrap();
     audio_playback.installed_callback = None;

@@ -27,7 +27,7 @@ mod audio_arm_playback_contract;
 mod rig_only_capability_skip;
 use audio_arm_playback_contract::{
     assert_a_live_playback_stream_reports_no_failure_and_neither_does_a_stopped_one,
-    assert_a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off,
+    assert_a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off,
     assert_the_device_asks_for_whole_periods_of_its_own_format,
 };
 use rig_only_capability_skip::{RigOnlyCapability, skip_because_this_machine_lacks};
@@ -39,7 +39,7 @@ use rig_only_capability_skip::{RigOnlyCapability, skip_because_this_machine_lack
 /// shared suite's `expect`. Playback is probed here instead, and a host that
 /// has none skips: it genuinely cannot answer the question these tests ask,
 /// and an `expect` that aborts is not a more honest answer than saying so.
-/// A failure *after* the suite has a stream is left to propagate, which is
+/// A failure *after* the suite has a project is left to propagate, which is
 /// where a real defect shows up.
 fn alsa_arm() -> Option<AlsaAudioDeviceBackend> {
     let backend = AlsaAudioDeviceBackend::load_and_open().ok()?;
@@ -80,18 +80,18 @@ fn the_default_device_asks_for_whole_periods_of_the_format_it_negotiated() {
 }
 
 /// The two request clauses the seam states, on the arm that has a device behind
-/// them — and the restart path, where a stream that left its PCM running would
+/// them — and the restart path, where a project that left its PCM running would
 /// surface as `EBUSY`.
 #[test]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "audio tier — needs /dev/snd and a playback device ALSA can open. Run with --features streamlib/hardware-tests"
 )]
-fn a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off() {
+fn a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off() {
     let Some(backend) = alsa_arm_or_skip() else {
         return;
     };
-    assert_a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off(&backend, None);
+    assert_a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off(&backend, None);
 }
 
 /// A device that is playing has not failed, and neither has one its owner

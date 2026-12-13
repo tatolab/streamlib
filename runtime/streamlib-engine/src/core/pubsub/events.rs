@@ -4,22 +4,22 @@
 use crate::core::descriptors::NodeClassImportPath;
 use crate::core::error::Result;
 use crate::core::graph::{InputLinkPortRef, NodeRunId, OutputLinkPortRef};
-use crate::core::runtime::LoadedStreamTag;
+use crate::core::runtime::LoadedProjectTag;
 use serde::{Deserialize, Serialize};
 
 use super::PUBSUB;
 
 /// Common topic constants for system events
 pub mod topics {
-    use super::LoadedStreamIdentity;
+    use super::LoadedProjectIdentity;
 
     /// Wildcard topic - receives ALL events from any topic
     pub const ALL: &str = "*";
 
-    /// The topic one loaded stream's events publish on:
-    /// `stream:<runtime id>/<stream name>#<stream tag>`.
-    pub fn loaded_stream(stream: &LoadedStreamIdentity) -> String {
-        format!("stream:{stream}")
+    /// The topic one loaded project's events publish on:
+    /// `project:<runtime id>/<project id>#<project tag>`.
+    pub fn loaded_project(project: &LoadedProjectIdentity) -> String {
+        format!("project:{project}")
     }
 
     /// Keyboard input events
@@ -46,46 +46,46 @@ pub trait EventListener: Send {
     fn on_events_lost(&mut self, lost_event_count: u64) -> Result<()>;
 }
 
-/// The loaded stream an event belongs to: the runtime that loaded it, its
-/// stream id, and its process-unique tag, which tells apart two streams loaded
+/// The loaded project an event belongs to: the runtime that loaded it, its
+/// project id, and its process-unique tag, which tells apart two projects loaded
 /// under one id — one abandoned by its watchdog and the one loaded after it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct LoadedStreamIdentity {
-    /// The id of the runtime the stream is loaded in.
+pub struct LoadedProjectIdentity {
+    /// The id of the runtime the project is loaded in.
     pub runtime_id: String,
-    /// The stream's id.
-    pub stream_id: String,
-    /// The stream's process-unique tag, never reused in one process.
-    pub stream_tag: LoadedStreamTag,
+    /// The project's id.
+    pub project_id: String,
+    /// The project's process-unique tag, never reused in one process.
+    pub project_tag: LoadedProjectTag,
 }
 
-impl LoadedStreamIdentity {
-    /// Publish `event` on this stream's topic.
-    pub fn publish_on_this_streams_topic(&self, event: RuntimeEvent) {
-        let event = Event::OfALoadedStream {
-            stream: self.clone(),
+impl LoadedProjectIdentity {
+    /// Publish `event` on this project's topic.
+    pub fn publish_on_this_projects_topic(&self, event: RuntimeEvent) {
+        let event = Event::OfALoadedProject {
+            project: self.clone(),
             event,
         };
         PUBSUB.publish(&event.topic(), &event);
     }
 }
 
-/// `<runtime id>/<stream id>#<stream tag>`, unique in the process.
-impl std::fmt::Display for LoadedStreamIdentity {
+/// `<runtime id>/<project id>#<project tag>`, unique in the process.
+impl std::fmt::Display for LoadedProjectIdentity {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
             "{}/{}#{}",
-            self.runtime_id, self.stream_id, self.stream_tag
+            self.runtime_id, self.project_id, self.project_tag
         )
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Event {
-    /// An event of one loaded stream, published on its topic.
-    OfALoadedStream {
-        stream: LoadedStreamIdentity,
+    /// An event of one loaded project, published on its topic.
+    OfALoadedProject {
+        project: LoadedProjectIdentity,
         event: RuntimeEvent,
     },
     /// Keyboard, mouse and window input, published on the input topics.
@@ -107,7 +107,7 @@ impl Event {
     /// You can still use custom topic strings directly.
     pub fn topic(&self) -> String {
         match self {
-            Event::OfALoadedStream { stream, .. } => topics::loaded_stream(stream),
+            Event::OfALoadedProject { project, .. } => topics::loaded_project(project),
             Event::KeyboardMouseOrWindowInput(input_event) => match input_event {
                 KeyboardMouseOrWindowInputEvent::KeyboardInput { .. } => {
                     topics::KEYBOARD.to_string()
@@ -159,11 +159,15 @@ impl Event {
     }
 
     /// Returns a readable log name like
-    /// `OfALoadedStream.GraphDidChange (<runtime id>/main#1)`.
+    /// `OfALoadedProject.GraphDidChange (<runtime id>/main#1)`.
     pub fn log_name(&self) -> String {
         match self {
-            Event::OfALoadedStream { stream, event } => {
-                format!("OfALoadedStream.{} ({})", debug_variant_name(event), stream)
+            Event::OfALoadedProject { project, event } => {
+                format!(
+                    "OfALoadedProject.{} ({})",
+                    debug_variant_name(event),
+                    project
+                )
             }
             Event::KeyboardMouseOrWindowInput(inner) => {
                 format!("KeyboardMouseOrWindowInput.{}", debug_variant_name(inner))
@@ -208,7 +212,7 @@ pub enum RuntimeEvent {
     RuntimeStopFailed {
         error: String,
     },
-    /// Emitted when this stream's shutdown is requested.
+    /// Emitted when this project's shutdown is requested.
     RuntimeShutdown,
 
     // ===== Runtime Errors =====
@@ -581,23 +585,23 @@ pub enum WindowEventType {
 mod tests {
     use super::*;
 
-    fn a_loaded_stream_identity() -> LoadedStreamIdentity {
-        LoadedStreamIdentity {
+    fn a_loaded_project_identity() -> LoadedProjectIdentity {
+        LoadedProjectIdentity {
             runtime_id: "Rtest".to_string(),
-            stream_id: "main".to_string(),
-            stream_tag: LoadedStreamTag::numbered_for_a_test(7),
+            project_id: "main".to_string(),
+            project_tag: LoadedProjectTag::numbered_for_a_test(7),
         }
     }
 
     #[test]
     fn test_event_topic_routing() {
-        let stream = a_loaded_stream_identity();
-        let event = Event::OfALoadedStream {
-            stream: stream.clone(),
+        let project = a_loaded_project_identity();
+        let event = Event::OfALoadedProject {
+            project: project.clone(),
             event: RuntimeEvent::RuntimeStarted,
         };
-        assert_eq!(event.topic(), topics::loaded_stream(&stream));
-        assert_eq!(event.topic(), "stream:Rtest/main#7");
+        assert_eq!(event.topic(), topics::loaded_project(&project));
+        assert_eq!(event.topic(), "project:Rtest/main#7");
 
         // Keyboard input → KEYBOARD
         let kb = Event::keyboard(KeyCode::A, Modifiers::default(), KeyState::Pressed);
@@ -650,15 +654,15 @@ mod tests {
 
     #[test]
     fn each_log_name_names_its_variant_without_its_fields() {
-        let of_a_loaded_stream = Event::OfALoadedStream {
-            stream: a_loaded_stream_identity(),
+        let of_a_loaded_project = Event::OfALoadedProject {
+            project: a_loaded_project_identity(),
             event: RuntimeEvent::RuntimeStartFailed {
                 error: "no device".to_string(),
             },
         };
         assert_eq!(
-            of_a_loaded_stream.log_name(),
-            "OfALoadedStream.RuntimeStartFailed (Rtest/main#7)"
+            of_a_loaded_project.log_name(),
+            "OfALoadedProject.RuntimeStartFailed (Rtest/main#7)"
         );
         assert_eq!(
             Event::window(WindowEventType::Closed).log_name(),
@@ -723,12 +727,12 @@ mod tests {
     #[test]
     fn test_event_serialization_roundtrip() {
         let events = vec![
-            Event::OfALoadedStream {
-                stream: a_loaded_stream_identity(),
+            Event::OfALoadedProject {
+                project: a_loaded_project_identity(),
                 event: RuntimeEvent::RuntimeStarted,
             },
-            Event::OfALoadedStream {
-                stream: a_loaded_stream_identity(),
+            Event::OfALoadedProject {
+                project: a_loaded_project_identity(),
                 event: RuntimeEvent::GraphDidChange,
             },
             Event::node("test-proc", NodeEvent::Started),
@@ -739,8 +743,8 @@ mod tests {
                 width: 1920,
                 height: 1080,
             }),
-            Event::OfALoadedStream {
-                stream: a_loaded_stream_identity(),
+            Event::OfALoadedProject {
+                project: a_loaded_project_identity(),
                 event: RuntimeEvent::RuntimeWillConnect {
                     from: OutputLinkPortRef::new("Pcam", "video_out"),
                     to: InputLinkPortRef::new("Pdisplay", "video_in"),

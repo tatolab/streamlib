@@ -316,7 +316,7 @@ pub fn fail_the_setup_of_the_source(node: Uuid) {
     SOURCES_WHOSE_SETUP_FAILS.lock().push(node);
 }
 
-/// Write `value` on the output of the source node `node`, set up in a running stream.
+/// Write `value` on the output of the source node `node`, set up in a running project.
 pub fn write_from_the_source(node: Uuid, value: i64) -> Result<()> {
     let output = SOURCE_OUTPUTS
         .lock()

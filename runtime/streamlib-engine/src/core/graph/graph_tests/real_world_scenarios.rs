@@ -33,7 +33,7 @@ fn test_compiler_create_phase_pattern() {
 fn test_compiler_wire_phase_pattern() {
     let mut graph = test_graph();
 
-    let upstream_id = graph
+    let upproject_id = graph
         .traversal_mut()
         .add_v(MockOutputOnlyNode::Node::node(Default::default()))
         .expect("the node is named")
@@ -41,7 +41,7 @@ fn test_compiler_wire_phase_pattern() {
         .expect("should create node")
         .id
         .to_string();
-    let downstream_id = graph
+    let downproject_id = graph
         .traversal_mut()
         .add_v(MockInputOnlyNode::Node::node(Default::default()))
         .expect("the node is named")
@@ -52,8 +52,8 @@ fn test_compiler_wire_phase_pattern() {
     let link_id = graph
         .traversal_mut()
         .add_e(
-            OutputLinkPortRef::new(&upstream_id, "out1"),
-            InputLinkPortRef::new(&downstream_id, "in1"),
+            OutputLinkPortRef::new(&upproject_id, "out1"),
+            InputLinkPortRef::new(&downproject_id, "in1"),
         )
         .first()
         .expect("link should be created")
@@ -134,7 +134,7 @@ fn test_runtime_status_pattern() {
 fn test_pipeline_topology() {
     let mut graph = test_graph();
 
-    let upstream_id = graph
+    let upproject_id = graph
         .traversal_mut()
         .add_v(MockOutputOnlyNode::Node::node(Default::default()))
         .expect("the node is named")
@@ -150,7 +150,7 @@ fn test_pipeline_topology() {
         .expect("should create node")
         .id
         .to_string();
-    let downstream_id = graph
+    let downproject_id = graph
         .traversal_mut()
         .add_v(MockInputOnlyNode::Node::node(Default::default()))
         .expect("the node is named")
@@ -160,12 +160,12 @@ fn test_pipeline_topology() {
         .to_string();
 
     graph.traversal_mut().add_e(
-        OutputLinkPortRef::new(&upstream_id, "out1"),
+        OutputLinkPortRef::new(&upproject_id, "out1"),
         InputLinkPortRef::new(&middle_id, "in1"),
     );
     graph.traversal_mut().add_e(
         OutputLinkPortRef::new(&middle_id, "out1"),
-        InputLinkPortRef::new(&downstream_id, "in1"),
+        InputLinkPortRef::new(&downproject_id, "in1"),
     );
 
     assert_eq!(graph.traversal().v(()).ids().len(), 3);

@@ -133,7 +133,7 @@ class FunctionNodeBodyRunAsPython:
         return answered
 
     def state_values(self) -> "list[float]":
-        """The node's state as the f64s its stream carries, one per field of a state record of numbers and bools."""
+        """The node's state as the f64s its project carries, one per field of a state record of numbers and bools."""
         return self._the_state_values_of(self._state)
 
     def _the_state_values_of(self, state: Any) -> "list[float]":
@@ -143,7 +143,7 @@ class FunctionNodeBodyRunAsPython:
         ]
 
     def resume_from_state_values(self, state_values: "list[float]") -> None:
-        """Resume from the state its stream carries, as `state_values` gives it."""
+        """Resume from the state its project carries, as `state_values` gives it."""
         state_record_class = self._run_as_python.state_record_class
         assert state_record_class is not None
         self._state = state_record_class(

@@ -4,7 +4,7 @@
 //! A graph's fragments: each node holding a `fragment` places a graph generator's stored output.
 //!
 //! A fragment runs nothing itself. The graph the runtime runs holds its nodes instead, each
-//! named by its path of names from the stream (`look/soft/blur`), with each link into one of
+//! named by its path of names from the project (`look/soft/blur`), with each link into one of
 //! the fragment's ports carried to the nodes its `GraphInput` feeds and each link out of one
 //! carried from the port its `GraphOutput` reads. What was drawn is kept beside it, so `graph`
 //! renders each fragment back as one container.
@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use streamlib_node_schema::{
     ConfigKeyHoldingANodeReference, NODE_REFERENCE_NODE_KEY, node_name_a_config_value_references,
 };
-use streamlib_project_repository::STREAM_FRAGMENT_NODE_TYPE;
+use streamlib_project_repository::COMP_NODE_TYPE;
 
 use crate::core::compiler::compiler_ops::python_node_declaration::read_the_settings_a_graph_generator_promotes;
 use crate::core::descriptors::PortDescriptor;
@@ -38,8 +38,7 @@ use crate::core::json_schema::{
     PinLinkMarksOnTheWire, redraw_a_node_over_the_values_its_inputs_hold,
 };
 use crate::core::nodes::{
-    NodeTypesOneStreamResolves, the_setting_of_a_placed_stream_named,
-    the_settings_of_a_placed_stream,
+    NodeTypesOneProjectResolves, the_setting_of_a_placed_comp_named, the_settings_of_a_placed_comp,
 };
 use crate::core::{Error, Result};
 
@@ -62,13 +61,56 @@ pub enum WhatAnOutputOfAFragmentReads {
     },
 }
 
+/// A running node of a comp an open project's root places: the comp's name, as the root
+/// places it, and the node's own name in the comp.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningNodeOfAComp {
+    /// The name the root places the comp under.
+    pub comp: String,
+    /// The node's name in the comp.
+    pub own_name: String,
+}
+
+impl RunningNodeOfAComp {
+    /// The comp of `comps`, by the names the root places them under, that the running node
+    /// named `running_name` runs in, and its own name there: a comp's node runs under
+    /// `<comp>/<name>`, or the cast of it, the longest comp it starts with taken. A cast cut
+    /// to the bound names its comp only as given. `None` for a node of no comp.
+    pub fn of_the_running_name(running_name: &str, comps: &HashSet<&str>) -> Option<Self> {
+        comps
+            .iter()
+            .filter_map(|comp| {
+                let own_name = running_name
+                    .strip_prefix(*comp)
+                    .and_then(|rest| rest.strip_prefix(GRAPH_FRAGMENT_NODE_PATH_SEPARATOR))
+                    .or_else(|| {
+                        let comp_cast = cast_exposed_name_to_url_safe(comp).ok()?;
+                        let own_name = running_name
+                            .strip_prefix(comp_cast.as_ref())?
+                            .strip_prefix(super::EXPOSED_NAME_REPLACEMENT_CHARACTER)?;
+                        // A cast cut to the bound keeps no own name to read back.
+                        let runs_as =
+                            format!("{comp}{GRAPH_FRAGMENT_NODE_PATH_SEPARATOR}{own_name}");
+                        cast_exposed_name_to_url_safe(&runs_as)
+                            .is_ok_and(|cast| cast == running_name)
+                            .then_some(own_name)
+                    })?;
+                (!own_name.is_empty()).then(|| Self {
+                    comp: (*comp).to_owned(),
+                    own_name: own_name.to_owned(),
+                })
+            })
+            .max_by_key(|running| running.comp.len())
+    }
+}
+
 /// One fragment as drawn, with what its interface declares, so `graph` renders it back.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphFragmentAsDrawn {
     /// The fragment node as the document holds it, its stored output included.
     pub node: GraphSnapshotNode,
     /// The name the fragment's nodes run under, each followed by its own: its path of names
-    /// from the stream.
+    /// from the project.
     pub path_of_names: String,
     /// Where the fragment sat among its level's nodes.
     pub position_among_its_levels_nodes: usize,
@@ -79,6 +121,9 @@ pub struct GraphFragmentAsDrawn {
     pub fragments_it_holds: Vec<GraphFragmentAsDrawn>,
     /// Each of its own links with an end on a fragment it holds.
     pub links_touching_a_fragment_it_holds: Vec<LinkTouchingAFragmentAsDrawn>,
+    /// Whether an open project's root places it, a comp whose `GraphInput` and `GraphOutput`
+    /// nodes run as a top level's.
+    pub placed_by_a_projects_root: bool,
 }
 
 /// One link of a level with an end on a fragment the level holds, as drawn.
@@ -95,9 +140,21 @@ pub struct LinkTouchingAFragmentAsDrawn {
 /// What a graph's fragments flattened from, so `graph` renders each back as a container.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GraphFragmentsAsDrawn {
-    /// Every fragment of the stream's own level, in the order the graph drew them.
+    /// Every fragment of the comp's own level, in the order the graph drew them.
     pub fragments: Vec<GraphFragmentAsDrawn>,
     pub links_touching_a_fragment: Vec<LinkTouchingAFragmentAsDrawn>,
+}
+
+impl GraphFragmentsAsDrawn {
+    /// The name an open project's root places each of its comps under; none for any other
+    /// graph's fragments.
+    pub fn the_comps_a_projects_root_places(&self) -> HashSet<String> {
+        self.fragments
+            .iter()
+            .filter(|fragment| fragment.placed_by_a_projects_root)
+            .map(|fragment| fragment.node.name.clone())
+            .collect()
+    }
 }
 
 /// A graph with its fragments flattened into it.
@@ -114,7 +171,7 @@ impl GraphSnapshot {
     /// type, as `node_types` resolves it, declares as node references.
     pub fn with_graph_fragments_flattened(
         &self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<GraphSnapshotWithFragmentsFlattened> {
         if self.nodes.iter().all(|node| node.fragment.is_none()) {
             return Ok(GraphSnapshotWithFragmentsFlattened {
@@ -122,13 +179,21 @@ impl GraphSnapshot {
                 fragments_as_drawn: GraphFragmentsAsDrawn::default(),
             });
         }
-        let level = flatten_one_level(None, &self.nodes, &self.links, node_types)?;
+        let level = flatten_one_level(
+            None,
+            &self.nodes,
+            &self.links,
+            node_types,
+            self.project_root,
+        )?;
         Ok(GraphSnapshotWithFragmentsFlattened {
             graph_the_runtime_runs: GraphSnapshot {
                 asset: self.asset,
                 display_name: self.display_name.clone(),
-                stream: self.stream.clone(),
+                project_id: self.project_id.clone(),
                 clock: self.clock,
+                project_root: self.project_root,
+                comps_that_do_not_read: self.comps_that_do_not_read.clone(),
                 nodes: level.nodes,
                 links: level.links,
                 groups: self.groups.clone(),
@@ -142,7 +207,7 @@ impl GraphSnapshot {
     }
 }
 
-/// One level of a graph — the stream's, or a fragment's — with the fragments it holds
+/// One level of a graph — the comp's, or a fragment's — with the fragments it holds
 /// flattened into it.
 struct OneLevelFlattened {
     /// The level's own nodes, then every node of each fragment it holds.
@@ -154,11 +219,14 @@ struct OneLevelFlattened {
     links_touching_a_fragment: Vec<LinkTouchingAFragmentAsDrawn>,
 }
 
+/// `is_a_projects_root` keeps the interface nodes of each comp the level places running, as a
+/// top level's run, rather than resolving them as a fragment's.
 fn flatten_one_level(
     path_of_names: Option<&str>,
     nodes: &[GraphSnapshotNode],
     links: &[GraphSnapshotLink],
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
+    is_a_projects_root: bool,
 ) -> Result<OneLevelFlattened> {
     let name_on_this_level = |name: &str| match path_of_names {
         Some(path_of_names) => format!("{path_of_names}{GRAPH_FRAGMENT_NODE_PATH_SEPARATOR}{name}"),
@@ -209,12 +277,30 @@ fn flatten_one_level(
             &fragment.nodes,
             &fragment.links,
             node_types,
+            false,
         )?;
+        if is_a_projects_root && node.node_type.as_str() == COMP_NODE_TYPE {
+            nodes_of_the_fragments_held.extend(inner.nodes);
+            links_of_the_fragments_held.extend(inner.links);
+            fragment_by_cast_name.insert(cast_of(&node.name)?, fragments.len());
+            fragments.push(GraphFragmentAsDrawn {
+                node: node.clone(),
+                path_of_names: fragment_path_of_names,
+                position_among_its_levels_nodes: node_position,
+                interface_as_drawn: GraphInterfaceAsDrawn::default(),
+                fragments_it_holds: inner.fragments,
+                links_touching_a_fragment_it_holds: inner.links_touching_a_fragment,
+                placed_by_a_projects_root: true,
+            });
+            continue;
+        }
         let fragment_level = GraphSnapshot {
             asset: None,
             display_name: None,
-            stream: None,
+            project_id: None,
             clock: Default::default(),
+            project_root: false,
+            comps_that_do_not_read: Vec::new(),
             nodes: inner.nodes,
             links: inner.links,
             groups: Vec::new(),
@@ -238,8 +324,8 @@ fn flatten_one_level(
                     "fragment `{fragment_path_of_names}` does not flatten: {refusal}"
                 )),
             })?;
-        if node.node_type.as_str() == STREAM_FRAGMENT_NODE_TYPE {
-            refuse_an_input_named_like_a_setting_of_the_placed_stream(
+        if node.node_type.as_str() == COMP_NODE_TYPE {
+            refuse_an_input_named_like_a_setting_of_the_placed_comp(
                 &fragment_path_of_names,
                 &interface.interface_as_drawn,
             )?;
@@ -254,6 +340,7 @@ fn flatten_one_level(
             interface_as_drawn: interface.interface_as_drawn,
             fragments_it_holds: inner.fragments,
             links_touching_a_fragment_it_holds: inner.links_touching_a_fragment,
+            placed_by_a_projects_root: false,
         });
     }
 
@@ -325,7 +412,7 @@ fn end_on_this_level(
 /// The keys of `node` holding a node reference, as its type declares them.
 fn config_keys_holding_a_node_reference_of(
     node: &GraphSnapshotNode,
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
 ) -> Vec<String> {
     config_keys_of_a_node_type_holding_a_node_reference(node_types, &node.node_type)
         .into_iter()
@@ -419,7 +506,10 @@ impl GraphFragmentAsDrawn {
             return;
         };
         for node in &fragment.nodes {
-            if node.fragment.is_some() || is_a_graph_interface_node_type(node.node_type.as_str()) {
+            if node.fragment.is_some()
+                || (!self.placed_by_a_projects_root
+                    && is_a_graph_interface_node_type(node.node_type.as_str()))
+            {
                 continue;
             }
             names.insert(cast_or_as_written(
@@ -530,11 +620,11 @@ impl GraphFragmentAsDrawn {
                 GraphInterfacePortDirection::Output => outputs.push(port),
             }
         }
-        if self.node.node_type.as_str() == STREAM_FRAGMENT_NODE_TYPE {
+        if self.node.node_type.as_str() == COMP_NODE_TYPE {
             inputs.splice(
                 0..0,
                 the_settings_rendered_reading_the_values_held(
-                    the_settings_of_a_placed_stream(),
+                    the_settings_of_a_placed_comp(),
                     &self.node.input_values,
                     TakesAWireRendered::LeftOut,
                 ),
@@ -567,6 +657,7 @@ impl GraphFragmentAsDrawn {
                 nodes,
                 links,
                 groups: stored.groups.clone(),
+                studio: stored.studio.clone(),
             }),
         }
     }
@@ -612,7 +703,7 @@ impl GraphFragmentAsDrawn {
     fn validate(
         &self,
         graph_the_runtime_runs: &GraphSnapshot,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<()> {
         self.interface_as_drawn
             .validate(graph_the_runtime_runs, node_types)
@@ -630,169 +721,6 @@ impl GraphFragmentAsDrawn {
         for held in &self.fragments_it_holds {
             held.path_of_names_cast_of_it_and_each_it_holds(names);
         }
-    }
-}
-
-impl GraphFragmentsAsDrawn {
-    /// What the Output `port` of the fragment whose node UUID is `fragment_node_id` reads, at
-    /// any level: the port its `GraphOutput` reads, named as the graph the runtime runs names
-    /// it, which is where each link out of that Output is carried from, or the Outputs it does
-    /// declare. `None` when no fragment has that UUID.
-    pub fn what_an_output_of_a_fragment_reads(
-        &self,
-        fragment_node_id: &str,
-        port: &str,
-    ) -> Option<Result<WhatAnOutputOfAFragmentReads>> {
-        fn find_in<'drawn>(
-            fragments: &'drawn [GraphFragmentAsDrawn],
-            fragment_node_id: &str,
-        ) -> Option<&'drawn GraphFragmentAsDrawn> {
-            fragments.iter().find_map(|fragment| {
-                if fragment
-                    .node
-                    .id
-                    .is_some_and(|id| id.to_string() == fragment_node_id)
-                {
-                    return Some(fragment);
-                }
-                find_in(&fragment.fragments_it_holds, fragment_node_id)
-            })
-        }
-        let fragment = find_in(&self.fragments, fragment_node_id)?;
-        let fragment_path_of_names = fragment.path_of_names.clone();
-        let outputs_it_declares: Vec<String> = fragment
-            .interface_as_drawn
-            .declared_ports()
-            .filter(|declared| declared.direction == GraphInterfacePortDirection::Output)
-            .map(|declared| declared.port.clone())
-            .collect();
-        let declares_it = cast_of(port).is_ok_and(|port_cast| {
-            outputs_it_declares
-                .iter()
-                .any(|output| cast_of(output).is_ok_and(|cast| cast == port_cast))
-        });
-        Some(if declares_it {
-            fragment
-                .the_running_port_its_output_reads(port)
-                .map(
-                    |running_port| WhatAnOutputOfAFragmentReads::TheRunningPort {
-                        fragment_path_of_names,
-                        running_port,
-                    },
-                )
-        } else {
-            Ok(WhatAnOutputOfAFragmentReads::NothingItDeclares {
-                fragment_path_of_names,
-                outputs_it_declares,
-            })
-        })
-    }
-
-    /// The path of names of the fragment holding the running node whose cast name is
-    /// `node_name_cast`, if a fragment holds it.
-    pub fn fragment_holding_the_running_node(&self, node_name_cast: &str) -> Option<&str> {
-        fn find_in<'drawn>(
-            fragments: &'drawn [GraphFragmentAsDrawn],
-            node_name_cast: &str,
-        ) -> Option<&'drawn str> {
-            for fragment in fragments {
-                if let Some(holder) = find_in(&fragment.fragments_it_holds, node_name_cast) {
-                    return Some(holder);
-                }
-                let mut names = HashSet::new();
-                fragment.running_node_names_cast(&mut names);
-                if names.contains(node_name_cast) {
-                    return Some(&fragment.path_of_names);
-                }
-            }
-            None
-        }
-        find_in(&self.fragments, node_name_cast)
-    }
-
-    /// The path of names of every fragment at every level, cast: names no node of the stream
-    /// may take while the fragment stands.
-    pub fn fragment_names_flattened_and_cast(&self) -> HashSet<String> {
-        let mut names = HashSet::new();
-        for fragment in &self.fragments {
-            fragment.path_of_names_cast_of_it_and_each_it_holds(&mut names);
-        }
-        names
-    }
-
-    /// Refuse a port a fragment's interface declares, at any level, that the link rules
-    /// refuse between it and the port of `graph_the_runtime_runs` linked to it.
-    pub fn validate(
-        &self,
-        graph_the_runtime_runs: &GraphSnapshot,
-        node_types: &NodeTypesOneStreamResolves,
-    ) -> Result<()> {
-        for fragment in &self.fragments {
-            fragment.validate(graph_the_runtime_runs, node_types)?;
-        }
-        Ok(())
-    }
-
-    /// Render each fragment into `graph_response`, a render of the graph the runtime runs: its
-    /// nodes and every link with an end on one taken out, and the fragment put back where it
-    /// was drawn as one container holding them, with each drawn link to it.
-    pub fn render_into(&self, graph_response: &mut GraphResponse) {
-        if self.fragments.is_empty() {
-            return;
-        }
-        let mut running_node_names_cast = HashSet::new();
-        for fragment in &self.fragments {
-            fragment.running_node_names_cast(&mut running_node_names_cast);
-        }
-        let mut running_nodes_by_cast_name = HashMap::new();
-        graph_response.nodes.retain(|node| {
-            if running_node_names_cast.contains(&node.name) {
-                running_nodes_by_cast_name.insert(node.name.clone(), node.clone());
-                return false;
-            }
-            true
-        });
-        let mut running_links = Vec::new();
-        graph_response.links.retain(|link| {
-            if running_node_names_cast.contains(&link.source.node)
-                || running_node_names_cast.contains(&link.target.node)
-            {
-                running_links.push(link.clone());
-                return false;
-            }
-            true
-        });
-        for fragment in &self.fragments {
-            let container =
-                fragment.rendered_as_a_container(&mut running_nodes_by_cast_name, &running_links);
-            let position = fragment
-                .position_among_its_levels_nodes
-                .min(graph_response.nodes.len());
-            graph_response.nodes.insert(position, container);
-        }
-        for drawn in &self.links_touching_a_fragment {
-            let position = drawn
-                .position_among_the_graphs_links
-                .min(graph_response.links.len());
-            let running_links_it_stands_for: Vec<&LinkOutput> = drawn
-                .links_it_is_carried_to
-                .iter()
-                .flat_map(|carried| {
-                    running_links.iter().filter(move |running| {
-                        ends_match(&running.source, &carried.source)
-                            && ends_match(&running.target, &carried.target)
-                    })
-                })
-                .collect();
-            graph_response.links.insert(
-                position,
-                rendered_with_the_live_keys_of(&drawn.link, &running_links_it_stands_for),
-            );
-        }
-        mark_each_fragment_input_a_link_feeds_as_read_from_a_wire(
-            &mut graph_response.nodes,
-            &graph_response.links,
-        );
     }
 }
 
@@ -918,9 +846,9 @@ fn rendered_as_drawn(link: &GraphSnapshotLink) -> LinkOutput {
     }
 }
 
-/// Refuse the placed stream at `path_of_names` when an Input the stream it places declares takes
-/// the name, as `graph` casts it, of one of the placed stream's own settings.
-fn refuse_an_input_named_like_a_setting_of_the_placed_stream(
+/// Refuse the placed comp at `path_of_names` when an Input the comp it places declares takes
+/// the name, as `graph` casts it, of one of the placed comp's own settings.
+fn refuse_an_input_named_like_a_setting_of_the_placed_comp(
     path_of_names: &str,
     interface_as_drawn: &GraphInterfaceAsDrawn,
 ) -> Result<()> {
@@ -929,17 +857,17 @@ fn refuse_an_input_named_like_a_setting_of_the_placed_stream(
             continue;
         }
         if let Some(setting) =
-            the_setting_of_a_placed_stream_named(&cast_or_as_written(&declared.port))
+            the_setting_of_a_placed_comp_named(&cast_or_as_written(&declared.port))
         {
-            let interface_node_as_the_stream_names_it = declared
+            let interface_node_as_the_comp_names_it = declared
                 .interface_node
                 .strip_prefix(path_of_names)
                 .and_then(|name| name.strip_prefix(GRAPH_FRAGMENT_NODE_PATH_SEPARATOR))
                 .unwrap_or(&declared.interface_node);
             return Err(Error::GraphError(format!(
-                "placed stream `{path_of_names}`: the stream it places declares the Input `{}` on \
-                 its Graph Input `{interface_node_as_the_stream_names_it}`, the name of the placed stream's own setting `{}`, so a link \
-                 into that Input would also feed the setting; rename the Input in the stream it \
+                "placed comp `{path_of_names}`: the comp it places declares the Input `{}` on \
+                 its Graph Input `{interface_node_as_the_comp_names_it}`, the name of the placed comp's own setting `{}`, so a link \
+                 into that Input would also feed the setting; rename the Input in the project it \
                  places",
                 declared.port, setting.name
             )));
@@ -959,6 +887,9 @@ pub(crate) fn cast_or_as_written(name: &str) -> String {
         .map(std::borrow::Cow::into_owned)
         .unwrap_or_else(|_| name.to_string())
 }
+
+mod fragments_as_drawn;
+mod what_a_comp_runs_now;
 
 #[cfg(test)]
 mod tests;

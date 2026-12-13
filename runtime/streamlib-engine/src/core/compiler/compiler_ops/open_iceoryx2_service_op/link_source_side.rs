@@ -10,7 +10,7 @@ use crate::core::error::{Error, Result};
 use crate::core::graph::{
     Graph, GraphEdgeWithComponents, Iceoryx2ServicesHeldOpenForLinkComponent, Link, LinkState,
     LinkStateComponent, LinkUniqueId, NodeLossCounts, OutOfProcessLinkWireRepliesComponent,
-    OutputLinkPortRef, SourceSideHeldOpenForAReaderOutsideItsStream, SourceSideOfALinkWiredOn,
+    OutputLinkPortRef, SourceSideHeldOpenForAReaderOutsideItsProject, SourceSideOfALinkWiredOn,
 };
 use crate::core::nodes::{NodeInstance, OutOfProcessLinkWireReply, OutOfProcessLinkWiringEnvelope};
 use crate::core::output_port_stream_facts::StreamFactsOfOutputPorts;
@@ -277,7 +277,7 @@ pub(crate) struct SourceSideHeldOpenForAReaderOnTheReservedSlot {
     /// Where a helper source answers whether it opened its port; `None` for a
     /// source with nothing to answer.
     pub(crate) wire_reply_awaited_from_the_source: Option<Arc<OutOfProcessLinkWireReply>>,
-    _source_side: SourceSideHeldOpenForAReaderOutsideItsStream,
+    _source_side: SourceSideHeldOpenForAReaderOutsideItsProject,
     _services: Iceoryx2ServicesHeldOpenForLinkComponent,
 }
 
@@ -321,7 +321,7 @@ pub(crate) fn open_the_source_side_for_a_reader_on_the_reserved_slot(
              publishes nothing"
         ))
     })?;
-    let source_side = SourceSideHeldOpenForAReaderOutsideItsStream::released_when_dropped(
+    let source_side = SourceSideHeldOpenForAReaderOutsideItsProject::released_when_dropped(
         wired_on,
         source.port_name(),
         &link_id,

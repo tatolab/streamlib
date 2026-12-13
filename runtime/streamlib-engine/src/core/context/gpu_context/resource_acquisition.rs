@@ -38,7 +38,7 @@ impl GpuContext {
             "GpuContext::acquire_texture"
         );
         self.texture_pool
-            .acquire(desc, self.loaded_stream_this_view_serves)
+            .acquire(desc, self.loaded_project_this_view_serves)
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -230,7 +230,7 @@ impl GpuContext {
             "GpuContext::create_texture_readback"
         );
         let vulkan_device = &self.device.inner;
-        let handle = crate::vulkan::rhi::VulkanTextureReadback::new_into_stream_error(
+        let handle = crate::vulkan::rhi::VulkanTextureReadback::new_into_project_error(
             vulkan_device,
             descriptor,
         )?;

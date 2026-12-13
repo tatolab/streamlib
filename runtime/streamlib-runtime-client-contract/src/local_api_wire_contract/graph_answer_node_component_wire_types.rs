@@ -49,7 +49,7 @@ pub struct GraphNodeComponentsOnTheWire {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<DiagnosticOnTheWire>,
     /// On a node in a helper process of its own, the helper processes started for it since its
-    /// stream loaded.
+    /// project loaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub helper_process_restarts: Option<HelperProcessRestartsOnTheWire>,
     /// The node's counters: the bags lost on its inbound links and refused and sent on its
@@ -81,10 +81,10 @@ pub struct GraphNodeComponentsOnTheWire {
     /// The shader nodes evaluated with this one as one island.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fused_group: Option<ShaderNodeFusedGroupOnTheWire>,
-    /// On a stateful function node, each field of the state its stream carries now, by field.
+    /// On a stateful function node, each field of the state its project carries now, by field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub function_node_state: Option<Map<String, Value>>,
-    /// On a graph interface node, the port of the stream it declares.
+    /// On a graph interface node, the port of the comp it declares.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_interface: Option<GraphInterfacePortOnTheWire>,
     /// On a graph variable's node, the variable.
@@ -153,11 +153,11 @@ pub enum NodeStateOnTheWire {
     Restarting,
 }
 
-/// The helper processes started for a node since its stream loaded.
+/// The helper processes started for a node since its project loaded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct HelperProcessRestartsOnTheWire {
-    /// New helper processes started since the stream loaded.
+    /// New helper processes started since the project loaded.
     pub restart_count: u32,
     /// The last death's exit and the end of its standard error; null before the first.
     pub last_exit_reason: Option<String>,

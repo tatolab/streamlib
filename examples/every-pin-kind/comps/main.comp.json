@@ -1,0 +1,250 @@
+{
+  "asset": "f0b00b1e-b952-44c8-81e5-6d44602e7fb4",
+  "links": [
+    {
+      "source": {
+        "node": "b4718d71-0ebb-419d-af06-d7347d65ede1",
+        "port": "video"
+      },
+      "target": {
+        "node": "070e58f6-394d-4c38-8872-d4be5dcec5dd",
+        "port": "image"
+      }
+    },
+    {
+      "source": {
+        "node": "9019522b-3430-40db-9a66-4f763eb3feb7",
+        "port": "value"
+      },
+      "target": {
+        "node": "2f44fe9c-94cb-4bf0-af2c-b91345adc7c9",
+        "port": "level"
+      }
+    },
+    {
+      "source": {
+        "node": "2f44fe9c-94cb-4bf0-af2c-b91345adc7c9",
+        "port": "glow"
+      },
+      "target": {
+        "node": "070e58f6-394d-4c38-8872-d4be5dcec5dd",
+        "port": "glow"
+      }
+    },
+    {
+      "source": {
+        "node": "2f44fe9c-94cb-4bf0-af2c-b91345adc7c9",
+        "port": "count"
+      },
+      "target": {
+        "node": "01ccd74d-f7e1-4fa5-a400-5c42ad278f19",
+        "port": "count"
+      }
+    },
+    {
+      "source": {
+        "node": "2f44fe9c-94cb-4bf0-af2c-b91345adc7c9",
+        "port": "accented"
+      },
+      "target": {
+        "node": "01ccd74d-f7e1-4fa5-a400-5c42ad278f19",
+        "port": "accented"
+      }
+    },
+    {
+      "source": {
+        "node": "01ccd74d-f7e1-4fa5-a400-5c42ad278f19",
+        "port": "result"
+      },
+      "target": {
+        "node": "070e58f6-394d-4c38-8872-d4be5dcec5dd",
+        "port": "warmth"
+      }
+    },
+    {
+      "source": {
+        "node": "070e58f6-394d-4c38-8872-d4be5dcec5dd",
+        "port": "result"
+      },
+      "target": {
+        "node": "f511b25f-7028-4320-b538-a152f38695f8",
+        "port": "picture"
+      }
+    },
+    {
+      "source": {
+        "node": "3e8b1c47-9d2a-4f60-b5e8-1a7c4d9f2e36",
+        "port": "result"
+      },
+      "target": {
+        "node": "7b5d2e91-4c3f-4a8e-9b1d-6f0e2c8a5d47",
+        "port": "sweep"
+      }
+    },
+    {
+      "source": {
+        "node": "5c0d7e2a-8b14-4f39-a6e1-3d92b07c4f58",
+        "port": "value"
+      },
+      "target": {
+        "node": "01ccd74d-f7e1-4fa5-a400-5c42ad278f19",
+        "port": "base"
+      }
+    },
+    {
+      "source": {
+        "node": "e3a91c5f-62d8-4b7e-9f14-8c0b5d2a7e63",
+        "port": "value"
+      },
+      "target": {
+        "node": "c4f7a2d0-5b1e-4c3a-9f86-2e7d1b0a9c53",
+        "port": "lines"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "b4718d71-0ebb-419d-af06-d7347d65ede1",
+      "input_values": {
+        "height": 180,
+        "width": 320
+      },
+      "name": "testpattern",
+      "type": "tatolab.testpattern:TestPatternSource"
+    },
+    {
+      "id": "9019522b-3430-40db-9a66-4f763eb3feb7",
+      "input_values": {
+        "default": 0.5,
+        "pin_type": {
+          "type": "float"
+        },
+        "port": "brightness",
+        "range": [
+          0.0,
+          1.0
+        ]
+      },
+      "name": "brightness",
+      "type": "tatolab.sdk:GraphInput"
+    },
+    {
+      "id": "5c0d7e2a-8b14-4f39-a6e1-3d92b07c4f58",
+      "input_values": {
+        "pin_type": {
+          "type": "float"
+        },
+        "port": "warmth_base",
+        "range": [
+          0.0,
+          1.0
+        ],
+        "value": 0.1
+      },
+      "name": "warmth_base",
+      "type": "tatolab.sdk:GraphInput"
+    },
+    {
+      "id": "e3a91c5f-62d8-4b7e-9f14-8c0b5d2a7e63",
+      "input_values": {
+        "control": "dial",
+        "pin_type": {
+          "type": "integer"
+        },
+        "port": "caption_lines",
+        "range": [
+          1.0,
+          8.0
+        ],
+        "value": 2
+      },
+      "name": "caption_lines",
+      "type": "tatolab.sdk:GraphInput"
+    },
+    {
+      "id": "2f44fe9c-94cb-4bf0-af2c-b91345adc7c9",
+      "input_values": {
+        "beats_per_minute": 120.0
+      },
+      "name": "beat",
+      "type": "nodes.beat:Beat"
+    },
+    {
+      "id": "01ccd74d-f7e1-4fa5-a400-5c42ad278f19",
+      "name": "warmth",
+      "type": "nodes.beat:Warmth"
+    },
+    {
+      "id": "070e58f6-394d-4c38-8872-d4be5dcec5dd",
+      "name": "glow",
+      "type": "nodes.glow:Glow"
+    },
+    {
+      "id": "f511b25f-7028-4320-b538-a152f38695f8",
+      "input_values": {
+        "report_every_frames": 20
+      },
+      "name": "tally",
+      "type": "nodes.frame_tally:FrameTally"
+    },
+    {
+      "id": "c4f7a2d0-5b1e-4c3a-9f86-2e7d1b0a9c53",
+      "name": "caption",
+      "type": "nodes.caption:Caption"
+    },
+    {
+      "id": "6a3e9f12-8b4c-4d71-a5e0-3c9b2f7d1e84",
+      "name": "bars",
+      "type": "nodes.color_bars:BgraColorBars"
+    },
+    {
+      "id": "9d2c5b70-1f8e-4a36-b4c9-7e0a6d3f2b15",
+      "name": "bars_check",
+      "type": "nodes.color_bars:ColorBarsCheck"
+    },
+    {
+      "id": "3e8b1c47-9d2a-4f60-b5e8-1a7c4d9f2e36",
+      "name": "sweep",
+      "type": "nodes.sweep:SweepAt"
+    },
+    {
+      "id": "7b5d2e91-4c3f-4a8e-9b1d-6f0e2c8a5d47",
+      "name": "sweep_position",
+      "type": "nodes.sweep:SweepPosition"
+    },
+    {
+      "id": "9e2c4b71-3a5d-4f86-b0c9-7d1e5a8f2b34",
+      "input_values": {
+        "pin_type": {
+          "type": "float"
+        },
+        "port": "level_saved",
+        "value": 0.1
+      },
+      "name": "level_saved",
+      "type": "tatolab.sdk:GraphInput"
+    },
+    {
+      "id": "4a7f1d38-c26e-4b95-8e03-1f6b9d2c7a50",
+      "name": "level_as_percent",
+      "type": "nodes.level_as_percent:LevelAsPercent"
+    },
+    {
+      "id": "c81b5e2f-7d49-4a63-9f1e-2b0d8c6a4e95",
+      "input_values": {
+        "pin_type": {
+          "type": "boolean"
+        },
+        "port": "accent_saved",
+        "value": true
+      },
+      "name": "accent_saved",
+      "type": "tatolab.sdk:GraphInput"
+    },
+    {
+      "id": "6d3e9a15-b84c-4f27-a1d6-5c8f0e3b9a72",
+      "name": "accent_at_the_moment",
+      "type": "nodes.accent_at_the_moment:AccentAtTheMoment"
+    }
+  ]
+}

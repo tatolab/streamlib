@@ -39,7 +39,7 @@ def test_pulse_is_on_for_the_first_width_of_each_cycle():
     assert on is True
 
 
-def test_speed_sums_its_rate_over_stream_time_and_reset_sends_it_back():
+def test_speed_sums_its_rate_over_project_time_and_reset_sends_it_back():
     position, state = Speed(2.0, now=5 * ONE_SECOND_NS, previous=SpeedPosition())
     assert position == 0.0
     position, state = Speed(2.0, now=8 * ONE_SECOND_NS, previous=state)

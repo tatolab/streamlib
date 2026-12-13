@@ -17,7 +17,7 @@ from __future__ import annotations
 import sys
 from typing import Annotated
 
-from tatolab.stream import (
+from tatolab.sdk import (
     FormerlyNamed,
     Description,
     Input,
@@ -126,7 +126,7 @@ def CameraSource(
     """A camera, published as RGBA pictures.
 
     The open camera is a computed value: a change to any input closes the capture it has and
-    opens the camera again while the stream runs, so two captures never publish on `video` at
+    opens the camera again while the project runs, so two captures never publish on `video` at
     once. A camera that fails to open, or stops serving the node after it opened, shows on the
     node, and the runtime opens it again with doubling waits until it is back.
 

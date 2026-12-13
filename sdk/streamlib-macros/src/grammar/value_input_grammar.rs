@@ -14,9 +14,9 @@ pub(crate) enum ValueInputChosenFrom {
     AnyValueOfItsType,
     /// One of the names `options = ["…", …]` lists, for a String.
     Options(Vec<LitStr>),
-    /// One of the bundles its stream's node types declare, as
-    /// `among_the_bundles_its_stream_declares = true` states, for an `Option<PinType>`.
-    TheBundlesItsStreamDeclares,
+    /// One of the bundles its project's node types declare, as
+    /// `among_the_bundles_its_project_declares = true` states, for an `Option<PinType>`.
+    TheBundlesItsProjectDeclares,
 }
 
 /// The keys only a value input states.
@@ -26,7 +26,7 @@ const VALUE_INPUT_KEYS: [&str; 6] = [
     "value",
     "default",
     "options",
-    "among_the_bundles_its_stream_declares",
+    "among_the_bundles_its_project_declares",
 ];
 
 /// Note `key` in `first_port_key` when it is the first stated that a port takes and a value
@@ -85,7 +85,7 @@ pub(super) fn value_input_type_and_default(
                 "value input `{name}` declares `{key}`, which a port takes — a value input \
                  states its `value = <type>`, its `default = …`, its `description`, and what \
                  its value is chosen from, `options = [\"…\", …]` or \
-                 `among_the_bundles_its_stream_declares = true`, and nothing else"
+                 `among_the_bundles_its_project_declares = true`, and nothing else"
             ),
         ));
     }
@@ -102,19 +102,19 @@ pub(super) fn value_input_type_and_default(
 }
 
 /// What the value input `{name}` is chosen from, as `options` and
-/// `among_the_bundles_its_stream_declares` state it; refused when it states both, or a list of no
+/// `among_the_bundles_its_project_declares` state it; refused when it states both, or a list of no
 /// options.
 pub(super) fn value_input_chosen_from(
     name: &str,
     options: Option<(proc_macro2::Span, Vec<LitStr>)>,
-    among_the_bundles_its_stream_declares: Option<proc_macro2::Span>,
+    among_the_bundles_its_project_declares: Option<proc_macro2::Span>,
 ) -> syn::Result<ValueInputChosenFrom> {
-    match (options, among_the_bundles_its_stream_declares) {
+    match (options, among_the_bundles_its_project_declares) {
         (Some(_), Some(marker)) => Err(syn::Error::new(
             marker,
             format!(
                 "value input `{name}` is chosen from `options = […]` or among the bundles its \
-                 stream declares, not both"
+                 project declares, not both"
             ),
         )),
         (Some((span, options)), None) if options.is_empty() => Err(syn::Error::new(
@@ -124,7 +124,7 @@ pub(super) fn value_input_chosen_from(
             ),
         )),
         (Some((_, options)), None) => Ok(ValueInputChosenFrom::Options(options)),
-        (None, Some(_)) => Ok(ValueInputChosenFrom::TheBundlesItsStreamDeclares),
+        (None, Some(_)) => Ok(ValueInputChosenFrom::TheBundlesItsProjectDeclares),
         (None, None) => Ok(ValueInputChosenFrom::AnyValueOfItsType),
     }
 }

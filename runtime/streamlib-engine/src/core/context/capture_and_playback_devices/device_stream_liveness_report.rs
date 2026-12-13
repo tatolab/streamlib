@@ -86,7 +86,7 @@ impl DeviceStreamLivenessReport {
     /// pair this with. Its own constructor rather than a recorder whose failure branch
     /// is unreachable, because "never dies" is part of that arm's design and
     /// deserves to be stated.
-    pub fn of_a_stream_that_cannot_fail() -> Self {
+    pub fn of_a_project_that_cannot_fail() -> Self {
         Self {
             failure_that_ended_the_stream: Arc::new(OnceLock::new()),
         }
@@ -143,7 +143,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_stream_nothing_has_gone_wrong_with_reports_no_failure() {
+    fn a_project_nothing_has_gone_wrong_with_reports_no_failure() {
         let (_recorder, report) = DeviceStreamFailureRecorder::recording_into_a_new_report();
         assert!(
             report.failure_that_ended_the_stream().is_none(),
@@ -155,9 +155,9 @@ mod tests {
     /// The arm that cannot lose a device answers the same question, so an
     /// owner writes one piece of code and it means the same thing everywhere.
     #[test]
-    fn a_stream_that_cannot_fail_reports_no_failure() {
+    fn a_project_that_cannot_fail_reports_no_failure() {
         assert!(
-            DeviceStreamLivenessReport::of_a_stream_that_cannot_fail()
+            DeviceStreamLivenessReport::of_a_project_that_cannot_fail()
                 .failure_that_ended_the_stream()
                 .is_none()
         );

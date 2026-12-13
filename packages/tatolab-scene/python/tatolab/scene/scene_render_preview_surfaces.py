@@ -21,7 +21,7 @@ from typing import Any, Callable
 
 import numpy
 
-from tatolab.stream import log
+from tatolab.sdk import log
 
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings, scene_render_fragment
 from .preview_surface_materialx import (

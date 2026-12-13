@@ -12,7 +12,7 @@ description = "A fixture module of Rust function nodes, built the way a third pa
 requires-python = ">=3.12"
 license = { text = "GPL-3.0-only" }
 authors = [{ name = "Tatolab LLC", email = "hello@tatolab.com" }]
-dependencies = ["tatolab-stream>=0.68.34"]
+dependencies = ["tatolab-sdk>=0.68.34"]
 
 [project.entry-points."tatolab.nodes"]
 ScaleAndOffset = "rust_function_node_fixture:ScaleAndOffset"

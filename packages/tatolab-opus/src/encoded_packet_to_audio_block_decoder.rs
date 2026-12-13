@@ -43,7 +43,7 @@ use crate::opus_stream_layout::OpusStreamLayoutForSourceChannelCount;
 /// The node's class name, which every refusal and notice names itself by.
 pub const OPUS_DECODER_NODE_NAME: &str = "OpusDecoder";
 
-/// One message off the decoder's input link: a `tatolab.stream.Message`'s
+/// One message off the decoder's input link: a `tatolab.sdk.Message`'s
 /// fields, borrowed.
 #[derive(Debug, Clone, Copy)]
 pub struct ArrivingEncodedAudioMessage<'payload> {
@@ -432,7 +432,7 @@ fn mint_decoder_for_stream_format(
     let layout = OpusStreamLayoutForSourceChannelCount::resolve(stream_format.channels).map_err(
         |refusal| {
             OpusCodecRefusal(format!(
-                "{OPUS_DECODER_NODE_NAME}: this stream cannot be decoded — {refusal}"
+                "{OPUS_DECODER_NODE_NAME}: this project cannot be decoded — {refusal}"
             ))
         },
     )?;

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Asset,
     Description,
     NumberRange,
@@ -54,7 +54,7 @@ def Caption(
     ] = 1.0,
     words: Annotated[
         str, PinControl("multiline"), Description("The caption's words.")
-    ] = ("Every pin kind\nin one stream"),
+    ] = ("Every pin kind\nin one project"),
     style: Annotated[
         str, PinControl("code"), Description("How the caption is drawn.")
     ] = ("weight: 600;\nshadow: soft;"),

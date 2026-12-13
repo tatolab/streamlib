@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from tatolab.stream import log, monotonic_now_ns
+from tatolab.sdk import log, monotonic_now_ns
 
 #: What a model node's `record_each_inference` input does.
 RECORD_EACH_INFERENCE_DESCRIPTION = (

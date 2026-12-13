@@ -29,7 +29,7 @@ members = [
     "runtime/streamlib-runtime-client-contract", # engine-free: the contract a running runtime offers the clients on its machine — STREAMLIB_HOME, the runtime directory, the node registry, the JSONL runtime log, and its local API's wire names and tool result shapes
     "runtime/streamlib-control-contract", # engine-free: every control operation declared once, and the versioned contract file every adapter, SDK and reference page is generated from
     "runtime/streamlib-api-server", # The one control plane — HTTP + WebSocket + MCP. crate-type rlib, statically linked into `tatolabd`
-    "runtime/tatolabd", # `tatolabd` — the runtime process: hosts one stream in the foreground, engine and built-ins, no Python in its process
+    "runtime/tatolabd", # `tatolabd` — the runtime process: hosts the machine's open projects in the foreground, engine and built-ins, no Python in its process
     "runtime/tatolab-cli", # `tatolab` — the native CLI, linking no engine: `new`; `run`/`dev`, which compile in the project's venv and start `tatolabd` attached; `graph`, `logs` and `mcp`, which observe running runtimes through their local API sockets and their log files; `enable-virtual-camera`
     "runtime/tatolab-video-poster-frame", # the runtime unit's poster frame helper: one video access unit decoded on the machine's hardware decoder, out of the runtime's process
     "runtime/tatolab-video-codec-host", # the runtime unit's video codec host: one Vulkan Video device per GPU and direction, shared by every H.264 and H.265 encoder and decoder node on it, run once for the machine as a shared native service

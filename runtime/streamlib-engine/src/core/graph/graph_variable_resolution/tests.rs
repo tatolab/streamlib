@@ -9,7 +9,7 @@ pub(super) fn resolved(graph: serde_json::Value) -> Result<GraphSnapshotWithVari
         .expect("the graph parses")
         .with_graph_variables_resolved(
             &GraphFragmentsAsDrawn::default(),
-            &NodeTypesOneStreamResolves::new(),
+            &NodeTypesOneProjectResolves::new(),
         )
 }
 
@@ -38,11 +38,11 @@ pub(super) fn a_camera_variable_read_by_two_displays() -> serde_json::Value {
     serde_json::json!({
         "nodes": [
             {"name": "camera", "type": "rig:Camera"},
-            {"name": "set-camera", "type": "tatolab.stream:SetVariable",
+            {"name": "set-camera", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "camera"}},
-            {"name": "get-camera", "type": "tatolab.stream:GetVariable",
+            {"name": "get-camera", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "camera"}},
-            {"name": "get-camera-2", "type": "tatolab.stream:GetVariable",
+            {"name": "get-camera-2", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "camera"}},
             {"name": "front", "type": "rig:Display"},
             {"name": "back", "type": "rig:Display"}
@@ -114,13 +114,13 @@ pub(super) fn resolved_once_flattened(
 ) -> Result<GraphSnapshotWithVariablesResolved> {
     let flattening = GraphSnapshot::from_graph_document(graph)
         .expect("the graph parses")
-        .with_graph_fragments_flattened(&crate::core::nodes::NodeTypesOneStreamResolves::new())
+        .with_graph_fragments_flattened(&crate::core::nodes::NodeTypesOneProjectResolves::new())
         .expect("the fragments flatten");
     flattening
         .graph_the_runtime_runs
         .with_graph_variables_resolved(
             &flattening.fragments_as_drawn,
-            &NodeTypesOneStreamResolves::new(),
+            &NodeTypesOneProjectResolves::new(),
         )
 }
 
@@ -129,12 +129,12 @@ pub(super) fn a_fragment_whose_tint_reads_the_variable_shade(
     links_beside_the_tints: serde_json::Value,
 ) -> serde_json::Value {
     let mut nodes = vec![
-        serde_json::json!({"name": "source", "type": "tatolab.stream:GraphInput",
+        serde_json::json!({"name": "source", "type": "tatolab.sdk:GraphInput",
                                "input_values": {"port": "video", "pin_type": {"type": "texture"}}}),
-        serde_json::json!({"name": "get-shade", "type": "tatolab.stream:GetVariable",
+        serde_json::json!({"name": "get-shade", "type": "tatolab.sdk:GetVariable",
                                "input_values": {"variable": "shade"}}),
         serde_json::json!({"name": "tint", "type": "rig:Tint"}),
-        serde_json::json!({"name": "out", "type": "tatolab.stream:GraphOutput",
+        serde_json::json!({"name": "out", "type": "tatolab.sdk:GraphOutput",
                                "input_values": {"port": "video", "pin_type": {"type": "texture"}}}),
     ];
     nodes.extend(nodes_beside_the_tint.as_array().unwrap().iter().cloned());
@@ -154,7 +154,7 @@ pub(super) fn a_shade_set_inside() -> serde_json::Value {
     a_fragment_whose_tint_reads_the_variable_shade(
         serde_json::json!([
             {"name": "palette", "type": "rig:Palette"},
-            {"name": "set-shade", "type": "tatolab.stream:SetVariable",
+            {"name": "set-shade", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "shade"}},
         ]),
         serde_json::json!([
@@ -221,7 +221,7 @@ fn a_get_inside_a_fragment_with_no_setter_on_its_level_reads_the_enclosing_one()
         )],
         serde_json::json!([
             {"name": "palette", "type": "rig:Palette"},
-            {"name": "set-shade", "type": "tatolab.stream:SetVariable",
+            {"name": "set-shade", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "shade"}},
         ]),
         serde_json::json!([
@@ -229,7 +229,7 @@ fn a_get_inside_a_fragment_with_no_setter_on_its_level_reads_the_enclosing_one()
              "target": {"node": "set-shade", "port": "value"}},
         ]),
     ))
-    .expect("the get reads the stream's `shade`");
+    .expect("the get reads the project's `shade`");
     assert!(
         resolution
             .graph_the_runtime_runs
@@ -244,9 +244,9 @@ fn a_setter_inside_a_fragment_shadows_the_enclosing_one_for_its_own_level_only()
         &[("look", a_shade_set_inside())],
         serde_json::json!([
             {"name": "gray", "type": "rig:Palette"},
-            {"name": "set-shade", "type": "tatolab.stream:SetVariable",
+            {"name": "set-shade", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "shade"}},
-            {"name": "get-shade", "type": "tatolab.stream:GetVariable",
+            {"name": "get-shade", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "shade"}},
             {"name": "swatch", "type": "rig:Display"},
         ]),
@@ -268,7 +268,7 @@ fn a_get_outside_a_fragment_never_reads_a_variable_set_inside_it() {
     let refusal = resolved_once_flattened(a_camera_through(
         &[("look", a_shade_set_inside())],
         serde_json::json!([
-            {"name": "get-shade", "type": "tatolab.stream:GetVariable",
+            {"name": "get-shade", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "shade"}},
             {"name": "swatch", "type": "rig:Display"},
         ]),
@@ -277,7 +277,7 @@ fn a_get_outside_a_fragment_never_reads_a_variable_set_inside_it() {
              "target": {"node": "swatch", "port": "video_in"}},
         ]),
     ))
-    .expect_err("the stream sets no `shade`")
+    .expect_err("the project sets no `shade`")
     .to_string();
     assert!(
         refusal.contains(
@@ -293,11 +293,11 @@ fn a_variable_set_inside_a_fragment_leaves_it_through_a_graph_output() {
     let fragment_handing_out_its_shade = a_fragment_whose_tint_reads_the_variable_shade(
         serde_json::json!([
             {"name": "palette", "type": "rig:Palette"},
-            {"name": "set-shade", "type": "tatolab.stream:SetVariable",
+            {"name": "set-shade", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "shade"}},
-            {"name": "get-shade-out", "type": "tatolab.stream:GetVariable",
+            {"name": "get-shade-out", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "shade"}},
-            {"name": "shade-out", "type": "tatolab.stream:GraphOutput",
+            {"name": "shade-out", "type": "tatolab.sdk:GraphOutput",
              "input_values": {"port": "shade", "pin_type": {"type": "texture"}}},
         ]),
         serde_json::json!([
@@ -315,7 +315,7 @@ fn a_variable_set_inside_a_fragment_leaves_it_through_a_graph_output() {
              "target": {"node": "swatch", "port": "video_in"}},
         ]),
     ))
-    .expect("the stream reads the fragment's `shade` through its Output");
+    .expect("the comp reads the fragment's `shade` through its Output");
     assert!(
         resolution
             .graph_the_runtime_runs
@@ -331,7 +331,7 @@ fn two_setters_of_one_variable_are_refused_naming_both() {
         .as_array_mut()
         .unwrap()
         .push(serde_json::json!(
-            {"name": "set-camera-2", "type": "tatolab.stream:SetVariable",
+            {"name": "set-camera-2", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "camera", "node_reference": {"node": "front"}}}
         ));
     let refusal = refusal_of(graph);
@@ -346,9 +346,9 @@ fn two_setters_of_one_variable_are_refused_naming_both() {
 fn a_setter_holding_nothing_is_placed_and_a_link_reading_it_is_refused_naming_it() {
     let placed_alone = serde_json::json!({
         "nodes": [
-            {"name": "set-camera", "type": "tatolab.stream:SetVariable",
+            {"name": "set-camera", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "camera"}},
-            {"name": "get-camera", "type": "tatolab.stream:GetVariable",
+            {"name": "get-camera", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "camera"}}
         ],
         "links": []
@@ -387,9 +387,9 @@ fn a_gateway_variable_read_by_a_tracks_config() -> serde_json::Value {
     serde_json::json!({
         "nodes": [
             {"name": "cloudflare", "type": "rig:Gateway"},
-            {"name": "set-connection", "type": "tatolab.stream:SetVariable",
+            {"name": "set-connection", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "connection", "node_reference": {"node": "cloudflare"}}},
-            {"name": "get-connection", "type": "tatolab.stream:GetVariable",
+            {"name": "get-connection", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "connection"}},
             {"name": "camera-track", "type": "rig:Track",
              "input_values": {"gateway": {"node": "get-connection"}, "track": "camera"}}
@@ -436,10 +436,10 @@ fn a_get_read_as_the_kind_of_value_its_variable_does_not_hold_is_refused() {
     );
 }
 
-/// A stream that described `rig:Display`, which has an input `source`.
-fn node_types_describing_a_display_with_an_input_named_source() -> NodeTypesOneStreamResolves {
+/// A project that described `rig:Display`, which has an input `source`.
+fn node_types_describing_a_display_with_an_input_named_source() -> NodeTypesOneProjectResolves {
     use crate::core::descriptors::{NodeClassShortName, NodeDescriptor, PortDescriptor};
-    let node_types = NodeTypesOneStreamResolves::new();
+    let node_types = NodeTypesOneProjectResolves::new();
     let descriptor = NodeDescriptor::new(
         NodeClassShortName::new("Display").unwrap(),
         NodeClassImportPath::new("rig:Display").unwrap(),
@@ -452,13 +452,13 @@ fn node_types_describing_a_display_with_an_input_named_source() -> NodeTypesOneS
         PinDeclaration::exactly(PinType::String {}),
     ));
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             descriptor,
             crate::core::nodes::HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                 Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
             ),
         )
-        .expect("the type is described into the stream");
+        .expect("the type is described into the project");
     node_types
 }
 
@@ -531,7 +531,7 @@ fn a_get_nothing_reads_is_placed_with_no_setter_and_one_linked_is_refused() {
         .as_array_mut()
         .unwrap()
         .push(serde_json::json!(
-            {"name": "get-camra", "type": "tatolab.stream:GetVariable",
+            {"name": "get-camra", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "camra"}}
         ));
     let resolution = resolved(placed.clone()).expect("a get nothing reads is placed");
@@ -576,7 +576,7 @@ fn a_setter_holding_another_variable_node_is_refused() {
         .as_array_mut()
         .unwrap()
         .push(serde_json::json!(
-            {"name": "set-alias", "type": "tatolab.stream:SetVariable",
+            {"name": "set-alias", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "alias", "node_reference": {"node": "get-connection"}}}
         ));
     assert!(refusal_of(graph).contains("holds variable node `get-connection`"));
@@ -586,8 +586,10 @@ pub(super) fn a_graph_response_of(nodes: Vec<GraphNodeOutput>) -> GraphResponse 
     GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
+        project_root: false,
+        comps_that_do_not_read: Vec::new(),
         condition: None,
         nodes,
         links: Vec::new(),
@@ -661,8 +663,10 @@ fn the_render_matches_a_runtime_link_whose_ports_the_runtime_cast() {
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
+        project_root: false,
+        comps_that_do_not_read: Vec::new(),
         condition: None,
         nodes: vec![a_rendered_node("camera"), a_rendered_node("back")],
         links: vec![a_rendered_link(
@@ -694,8 +698,10 @@ fn the_render_carries_each_runtime_links_id_and_drops_a_drawn_link_whose_reader_
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
+        project_root: false,
+        comps_that_do_not_read: Vec::new(),
         condition: None,
         nodes: vec![a_rendered_node("camera"), a_rendered_node("back")],
         links: vec![a_rendered_link(
@@ -760,8 +766,10 @@ fn the_render_lists_each_setting_of_a_variable_node_as_an_input_reading_its_valu
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
+        project_root: false,
+        comps_that_do_not_read: Vec::new(),
         condition: None,
         nodes: vec![a_rendered_node("camera"), a_rendered_node("back")],
         links: Vec::new(),
@@ -831,8 +839,10 @@ fn a_drawn_link_read_through_a_variable_says_what_its_running_link_converts_and_
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
+        project_root: false,
+        comps_that_do_not_read: Vec::new(),
         condition: None,
         nodes: vec![a_rendered_node("camera"), a_rendered_node("back")],
         links: vec![warned_running_link],
@@ -864,11 +874,11 @@ fn a_gets_variable_renders_as_a_menu_of_the_variables_it_may_read_and_its_value_
     let graph = serde_json::json!({
         "nodes": [
             {"name": "level", "type": "rig:Meter"},
-            {"name": "set-level", "type": "tatolab.stream:SetVariable",
+            {"name": "set-level", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "level"}},
-            {"name": "set-gain", "type": "tatolab.stream:SetVariable",
+            {"name": "set-gain", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "gain"}},
-            {"name": "get-level", "type": "tatolab.stream:GetVariable",
+            {"name": "get-level", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "level"}},
             {"name": "display", "type": "rig:Display"}
         ],
@@ -890,8 +900,10 @@ fn a_gets_variable_renders_as_a_menu_of_the_variables_it_may_read_and_its_value_
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
+        project_root: false,
+        comps_that_do_not_read: Vec::new(),
         condition: None,
         nodes: vec![level, a_rendered_node("display")],
         links: Vec::new(),
@@ -947,9 +959,9 @@ fn a_get_whose_setter_holds_a_node_renders_its_value_of_any_type() {
     let graph = serde_json::json!({
         "nodes": [
             {"name": "connection", "type": "rig:Connection"},
-            {"name": "set-connection", "type": "tatolab.stream:SetVariable",
+            {"name": "set-connection", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "connection", "node_reference": {"node": "connection"}}},
-            {"name": "get-connection", "type": "tatolab.stream:GetVariable",
+            {"name": "get-connection", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "connection"}}
         ],
         "links": []
@@ -958,8 +970,10 @@ fn a_get_whose_setter_holds_a_node_renders_its_value_of_any_type() {
     let mut graph_response = GraphResponse {
         asset: None,
         display_name: None,
-        stream: None,
+        project_id: None,
         clock: Default::default(),
+        project_root: false,
+        comps_that_do_not_read: Vec::new(),
         condition: None,
         nodes: vec![a_rendered_node("connection")],
         links: Vec::new(),

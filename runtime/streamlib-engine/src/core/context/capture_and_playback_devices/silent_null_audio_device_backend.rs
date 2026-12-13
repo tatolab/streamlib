@@ -46,7 +46,7 @@ impl AudioDeviceBackend for SilentNullAudioDeviceBackend {
         &self,
         request: &AudioDeviceStreamRequest,
     ) -> Result<Box<dyn AudioCaptureStream>> {
-        let sample_rate = pacing_rate_a_stream_can_open_on(request)?;
+        let sample_rate = pacing_rate_a_project_can_open_on(request)?;
         Ok(Box::new(SilentNullAudioCaptureStream::opened_on(
             Arc::clone(&request.deviceless_pacing_clock),
             sample_rate,
@@ -57,7 +57,7 @@ impl AudioDeviceBackend for SilentNullAudioDeviceBackend {
         &self,
         request: &AudioDeviceStreamRequest,
     ) -> Result<Box<dyn AudioPlaybackStream>> {
-        let sample_rate = pacing_rate_a_stream_can_open_on(request)?;
+        let sample_rate = pacing_rate_a_project_can_open_on(request)?;
         let silent_null_format = silent_null_stream_format(sample_rate);
         Ok(Box::new(SilentNullAudioPlaybackStream::opened_on(
             Arc::clone(&request.deviceless_pacing_clock),
@@ -82,7 +82,7 @@ impl AudioDeviceBackend for SilentNullAudioDeviceBackend {
 /// supported environment and a wrong device id is a wiring error, and that
 /// distinction must not be able to hold for capture while drifting for
 /// playback.
-fn pacing_rate_a_stream_can_open_on(request: &AudioDeviceStreamRequest) -> Result<NonZeroU32> {
+fn pacing_rate_a_project_can_open_on(request: &AudioDeviceStreamRequest) -> Result<NonZeroU32> {
     if let Some(device_id) = &request.device_id {
         return Err(DeviceRefusal::new(
             WhyTheDeviceRefused::Missing,
@@ -169,7 +169,7 @@ impl SilentNullAudioCaptureStream {
         Self {
             pacing_clock,
             capture_stream_format,
-            liveness_report: DeviceStreamLivenessReport::of_a_stream_that_cannot_fail(),
+            liveness_report: DeviceStreamLivenessReport::of_a_project_that_cannot_fail(),
             pacing,
         }
     }
@@ -313,7 +313,7 @@ impl SilentNullAudioPlaybackStream {
         Self {
             pacing_clock,
             playback_stream_format,
-            liveness_report: DeviceStreamLivenessReport::of_a_stream_that_cannot_fail(),
+            liveness_report: DeviceStreamLivenessReport::of_a_project_that_cannot_fail(),
             pacing,
         }
     }
@@ -554,7 +554,7 @@ mod tests {
     }
 
     #[test]
-    fn the_stream_takes_its_rate_and_quantum_from_the_clock_that_paces_it() {
+    fn the_project_takes_its_rate_and_quantum_from_the_clock_that_paces_it() {
         let clock = test_clock();
         let stream = open_capture_stream_on(&clock);
         assert_eq!(
@@ -570,7 +570,7 @@ mod tests {
     /// The narrowed clock role, at the seam: nothing starts the timer until
     /// something actually paces on it.
     #[test]
-    fn opening_a_stream_leaves_the_clock_stopped_and_delivering_starts_it() {
+    fn opening_a_project_leaves_the_clock_stopped_and_delivering_starts_it() {
         let clock = test_clock();
         let mut stream = open_capture_stream_on(&clock);
         assert!(
@@ -670,7 +670,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stopped_stream_delivers_nothing_more() {
+    fn a_stopped_project_delivers_nothing_more() {
         let clock = test_clock();
         let mut stream = open_capture_stream_on(&clock);
         let (delivered, hand_off) = recording_hand_off();
@@ -781,7 +781,7 @@ mod tests {
     /// A whole quantum is asked for every tick, in the stream's own format —
     /// the property a caller sizes a period against.
     #[test]
-    fn every_tick_asks_for_a_full_quantum_in_the_streams_format() {
+    fn every_tick_asks_for_a_full_quantum_in_the_projects_format() {
         let clock = test_clock();
         let mut stream = open_playback_stream_on(&clock);
         let stream_format = stream.stream_format();
@@ -839,7 +839,7 @@ mod tests {
     /// An `AudioClock` never unregisters a callback, so the one a dropped
     /// stream left behind has to go inert on its own.
     #[test]
-    fn a_dropped_stream_leaves_an_inert_callback_behind() {
+    fn a_dropped_project_leaves_an_inert_callback_behind() {
         let clock = test_clock();
         let (delivered, hand_off) = recording_hand_off();
         {

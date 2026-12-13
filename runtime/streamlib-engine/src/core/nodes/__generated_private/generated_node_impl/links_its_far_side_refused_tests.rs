@@ -78,7 +78,7 @@ fn an_envelope_holds_a_refused_link_or_island_until_it_forgets_it_and_no_other_c
 /// held as a refusal of the far side that runs on, so it is wired again.
 ///
 /// Mental-revert: refusing it without keeping its answer leaves a far side that runs on holding
-/// no refused link, so nothing retries it until the stream starts again.
+/// no refused link, so nothing retries it until the project starts again.
 #[test]
 fn a_link_whose_handover_after_the_setup_command_fails_is_held_as_refused() {
     let envelope =

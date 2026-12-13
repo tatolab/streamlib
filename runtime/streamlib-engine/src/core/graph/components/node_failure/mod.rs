@@ -27,7 +27,7 @@ pub enum NodeFailureCause {
     HelperProcessKeepsDying,
     /// Its helper process died, and too many times in a row a new one could not be started.
     HelperProcessNotRestarted,
-    /// It paces its own callbacks in a stream whose clock steps.
+    /// It paces its own callbacks in a project whose clock steps.
     PacesItselfInASteppedClock,
     /// Its `setup()` returned an error.
     SetupRefused,
@@ -35,7 +35,7 @@ pub enum NodeFailureCause {
     CaptureDeviceAccessNeverAskedFor(PrivacyGatedCaptureDevice),
     /// Its `setup()` was refused by its device, for this reason.
     DeviceRefused(WhyTheDeviceRefused),
-    /// An input port that takes its format from its device's stream had none once every
+    /// An input port that takes its format from its device's project had none once every
     /// computed value of its node had its first value.
     DeviceStreamFormatNeverSettled,
     /// Its isolation tier gives no full access, which its in-process setup or start needs.

@@ -1,14 +1,14 @@
 # tatolab-scene
 
-A Scene node for [Tatolab](https://tatolab.com) streams, as an extension wheel: a USD stage in
+A Scene node for [Tatolab](https://tatolab.com) projects, as an extension wheel: a USD stage in
 Rust inside, one ordinary `@node` as the binding.
 
-> **New to Tatolab? Install the Tatolab app first.** This package adds a node to a stream
+> **New to Tatolab? Install the Tatolab app first.** This package adds a node to a Tatolab
 > project; the Tatolab runtime, which comes with the app, is what runs it. See
 > [Install Tatolab](https://tatolab.com/docs/install) and the
 > [Quickstart](https://tatolab.com/docs/quickstart).
 
-In a stream project:
+In a Tatolab project:
 
 ```bash
 uv add tatolab-scene

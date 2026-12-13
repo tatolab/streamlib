@@ -3,7 +3,7 @@
 
 //! `tatolab`'s MCP client of the machine's runtime: `rmcp`'s client over the runtime's local API
 //! socket, at the latest revision — one request per call over `POST /mcp`, or a connection of its
-//! own over the `/mcp/stdio` upgrade, which `dev` holds for as long as it follows a stream.
+//! own over the `/mcp/stdio` upgrade, which `dev` holds for as long as it follows a project.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -32,7 +32,7 @@ const CALL_OPERATION_TOOL_NAME: &str = "call_operation";
 /// address.
 const LOCAL_API_MCP_URI_AUTHORITY: &str = "localhost";
 
-/// Bounds every one-shot verb's tool call and connect: none waits for a stream action to run.
+/// Bounds every one-shot verb's tool call and connect: none waits for a project action to run.
 pub(crate) const ONE_SHOT_VERB_TOOL_CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long `tatolab check` waits for the runtime's answer: past the 60 seconds a check may run
@@ -159,7 +159,7 @@ impl LocalApiMcpToolClient {
     ) -> Result<Self, LocalApiMcpToolClientFailure> {
         let local_api_socket_path_text = local_api_socket_path.display().to_string();
         let UpgradedLocalApiMcpStdioStream {
-            local_api_stream,
+            local_api_project,
             bytes_streamed_behind_the_response_head,
         } = match tokio::time::timeout(
             request_timeout,
@@ -185,11 +185,11 @@ impl LocalApiMcpToolClient {
                 ));
             }
         };
-        let (local_api_stream_read_half, local_api_stream_write_half) =
-            local_api_stream.into_split();
+        let (local_api_project_read_half, local_api_stream_write_half) =
+            local_api_project.into_split();
         // What hyper read past the `101`'s head comes before anything read from the socket.
         let local_api_stream_reader = std::io::Cursor::new(bytes_streamed_behind_the_response_head)
-            .chain(local_api_stream_read_half);
+            .chain(local_api_project_read_half);
         let connected = tokio::time::timeout(
             request_timeout,
             ().serve_with_lifecycle(
@@ -580,7 +580,7 @@ mod tests {
                     .await
                     .unwrap();
                 let second = local_api_mcp_tool_client
-                    .call_tool("logs", json_object(json!({"stream": "s", "after": 0})))
+                    .call_tool("logs", json_object(json!({"project_id": "s", "after": 0})))
                     .await
                     .unwrap();
                 local_api_mcp_tool_client.close().await;
@@ -606,7 +606,7 @@ mod tests {
                 },
                 RecordedToolCall {
                     tool_name: "logs".to_owned(),
-                    tool_arguments: json!({"stream": "s", "after": 0}),
+                    tool_arguments: json!({"project_id": "s", "after": 0}),
                     tool_call_transport: StubToolCallTransport::McpStdioConnection,
                 },
             ]
@@ -621,12 +621,12 @@ mod tests {
             &stub_local_api_server.local_api_socket_path,
             async |local_api_mcp_tool_client| {
                 local_api_mcp_tool_client
-                    .call_tool("list_streams", serde_json::Map::new())
+                    .call_tool("list_open_projects", serde_json::Map::new())
                     .await
                     .unwrap();
                 stub_local_api_server.close_every_mcp_stdio_connection();
                 let mut closed_call_outcome = local_api_mcp_tool_client
-                    .call_tool("list_streams", serde_json::Map::new())
+                    .call_tool("list_open_projects", serde_json::Map::new())
                     .await;
                 // The close lands on the stub's own runtime; a call that raced it is retried.
                 for _ in 0..50 {
@@ -635,7 +635,7 @@ mod tests {
                     }
                     tokio::time::sleep(Duration::from_millis(20)).await;
                     closed_call_outcome = local_api_mcp_tool_client
-                        .call_tool("list_streams", serde_json::Map::new())
+                        .call_tool("list_open_projects", serde_json::Map::new())
                         .await;
                 }
                 closed_call_outcome.unwrap_err()
@@ -689,7 +689,7 @@ mod tests {
         let tool_result_text = call_one_local_api_tool(
             &stub_local_api_server.local_api_socket_path,
             "graph",
-            json_object(json!({"stream": "camera"})),
+            json_object(json!({"comp": "camera"})),
             ONE_SHOT_VERB_TOOL_CALL_TIMEOUT,
         )
         .unwrap();
@@ -699,7 +699,7 @@ mod tests {
             stub_local_api_server.recorded_tool_calls(),
             [RecordedToolCall {
                 tool_name: "graph".to_owned(),
-                tool_arguments: json!({"stream": "camera"}),
+                tool_arguments: json!({"comp": "camera"}),
                 tool_call_transport: StubToolCallTransport::StreamableHttpPost,
             }]
         );
@@ -737,13 +737,13 @@ mod tests {
     #[test]
     fn a_tool_level_error_is_raised_not_returned_as_a_result() {
         let stub_local_api_server = StubLocalApiServer::serve_answering_every_tool_call_with(
-            StubToolAnswer::tool_failure("no stream named `nope` is loaded"),
+            StubToolAnswer::tool_failure("no comp named `nope` is loaded"),
         );
 
         let tool_failure = call_one_local_api_tool(
             &stub_local_api_server.local_api_socket_path,
             "graph",
-            json_object(json!({"stream": "nope"})),
+            json_object(json!({"comp": "nope"})),
             ONE_SHOT_VERB_TOOL_CALL_TIMEOUT,
         )
         .unwrap_err();
@@ -751,7 +751,7 @@ mod tests {
         assert_eq!(
             tool_failure,
             LocalApiMcpToolClientFailure::tool_call_failed(
-                "graph failed: no stream named `nope` is loaded".to_owned()
+                "graph failed: no comp named `nope` is loaded".to_owned()
             )
         );
     }
@@ -807,8 +807,8 @@ mod tests {
         let refusal = serde_json::json!({
             "refusal_code": "refused",
             "action": "graph",
-            "suggested_call": { "operation": "list_streams", "params": {} },
-            "runtime_words": "no stream named \"nope\" is loaded",
+            "suggested_call": { "operation": "list_open_projects", "params": {} },
+            "runtime_words": "no comp named \"nope\" is loaded",
         });
         assert_eq!(
             first_text_block_of_tool_result(
@@ -818,7 +818,7 @@ mod tests {
                 )])
             ),
             Err(LocalApiMcpToolClientFailure::tool_call_failed(
-                "graph failed: no stream named \"nope\" is loaded".to_owned()
+                "graph failed: no comp named \"nope\" is loaded".to_owned()
             ))
         );
         assert_eq!(

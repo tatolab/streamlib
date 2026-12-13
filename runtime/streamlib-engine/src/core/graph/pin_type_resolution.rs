@@ -42,7 +42,7 @@ impl PinTypeInItsGraph {
 }
 
 /// The pin `port`, a port of `node` at `direction`, resolves to in `graph`, as `graph` serves
-/// it: the pin it declares exactly, a choice among the bundles its stream declares listing
+/// it: the pin it declares exactly, a choice among the bundles its project declares listing
 /// them, else its one type and its flow; `None` while it is one of several, any or untyped.
 pub(crate) fn the_pin_a_port_resolves_to(
     graph: &Graph,
@@ -53,7 +53,7 @@ pub(crate) fn the_pin_a_port_resolves_to(
     if declares_its_type_exactly(port) {
         return port.pin.clone().map(|mut pin| {
             graph
-                .node_types_this_stream_resolves()
+                .node_types_this_project_resolves()
                 .list_the_bundles_its_node_types_declare_in(&mut pin.pin_type);
             pin
         });
@@ -134,14 +134,14 @@ fn the_pin_type_followed_upstream<'graph>(
 }
 
 /// The conversion `output_port` of `node` is the output of when `node` is a node of a
-/// conversion whose output follows a setting, among those `graph`'s stream resolves.
+/// conversion whose output follows a setting, among those `graph`'s comp resolves.
 pub(crate) fn the_conversion_whose_output_follows_a_setting(
     graph: &Graph,
     node: &GraphNode,
     output_port: &PortInfo,
 ) -> Option<PinConversion> {
     graph
-        .node_types_this_stream_resolves()
+        .node_types_this_project_resolves()
         .pin_conversions()
         .iter()
         .find(|conversion| {

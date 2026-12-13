@@ -10,7 +10,7 @@ sweeping the panel. Four clusters: the N54 lower third (bottom-left), a
 scrolling news ticker (bottom edge), a REC/status HUD (top-left, clear of the
 picture-in-picture), and the circuit-trace CL tag (bottom-right).
 
-Kept clear of `tatolab.stream` on purpose: this is ordinary 2D drawing code
+Kept clear of `tatolab.sdk` on purpose: this is ordinary 2D drawing code
 with a canvas and a clock, so it runs — and is tested — without a GPU, a
 runtime, or a graph. `nodes/neon_overlay_source.py` is the part that knows
 where the pixels go.

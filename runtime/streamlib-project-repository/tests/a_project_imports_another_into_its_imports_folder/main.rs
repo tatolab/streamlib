@@ -7,17 +7,17 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 use streamlib_project_repository::{
-    ProjectAssetAction, ProjectAssetImportSource, ProjectOperation, ProjectRelativeAssetPath,
-    ProjectRepositoriesOpenInThisRuntime, ProjectRepository, ProjectRepositoryRefusal,
-    ProjectStreamDocumentOperation, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
-    ProjectTransactionLineage, STREAM_FRAGMENT_NODE_TYPE, StreamGraphDocumentNode,
-    StreamGraphOperation, StreamGraphOperationOnAStream, graph_document_as_its_project_reads_it,
+    COMP_NODE_TYPE, CompGraphDocumentNode, CompGraphOperation, GraphOperationOnAComp,
+    ProjectAssetAction, ProjectAssetImportSource, ProjectCompDocumentOperation, ProjectOperation,
+    ProjectRelativeAssetPath, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
+    ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
+    ProjectTransactionLineage, graph_document_as_its_project_reads_it,
     the_file_of_an_imported_asset,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
-mod assets_streams_and_node_types_inside_imports_tests;
+mod assets_comps_and_node_types_inside_imports_tests;
 mod importing_updating_and_removing_tests;
 mod python_requirements_and_core_nodes_tests;
 
@@ -28,13 +28,13 @@ fn a_person() -> ProjectTransactionAuthor {
     }
 }
 
-/// A project of one stream, `streams/main.graph.json`.
-struct ProjectWithOneStream {
+/// A project of one comp, `comps/main.comp.json`.
+struct ProjectWithOneComp {
     repository: ProjectRepository,
-    stream: Uuid,
+    comp_asset: Uuid,
 }
 
-impl ProjectWithOneStream {
+impl ProjectWithOneComp {
     fn created_in(root: &Path, name: &str) -> Self {
         let project_directory = root.join(name);
         ProjectRepository::create(
@@ -43,19 +43,19 @@ impl ProjectWithOneStream {
             &ProjectTransactionAuthor::the_runtime(),
         )
         .unwrap();
-        let stream = Uuid::new_v4();
+        let comp_asset = Uuid::new_v4();
         create_directory_and_its_missing_parents_at_the_process_umask(
-            project_directory.join("streams"),
+            project_directory.join("comps"),
         )
         .unwrap();
         std::fs::write(
-            project_directory.join("streams/main.graph.json"),
-            json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),
+            project_directory.join("comps/main.comp.json"),
+            json!({ "asset": comp_asset, "nodes": [], "links": [] }).to_string(),
         )
         .unwrap();
         Self {
             repository: ProjectRepository::open(&project_directory).unwrap(),
-            stream,
+            comp_asset,
         }
     }
 
@@ -77,23 +77,21 @@ impl ProjectWithOneStream {
                 &a_person(),
                 None,
                 Vec::new(),
-                vec![ProjectOperation::StreamGraph(
-                    StreamGraphOperationOnAStream {
-                        stream: self.stream,
-                        graph_operation: StreamGraphOperation::AddNode {
-                            node: StreamGraphDocumentNode {
-                                id: node,
-                                name: name.to_owned(),
-                                node_type: node_type.to_owned(),
-                                input_values,
-                                exposed_config_fields: Vec::new(),
-                                studio: Default::default(),
-                                fragment: None,
-                            },
-                            links: Vec::new(),
+                vec![ProjectOperation::CompGraph(GraphOperationOnAComp {
+                    comp: self.comp_asset,
+                    graph_operation: CompGraphOperation::AddNode {
+                        node: CompGraphDocumentNode {
+                            id: node,
+                            name: name.to_owned(),
+                            node_type: node_type.to_owned(),
+                            input_values,
+                            exposed_config_fields: Vec::new(),
+                            studio: Default::default(),
+                            fragment: None,
                         },
+                        links: Vec::new(),
                     },
-                )],
+                })],
                 ProjectTransactionLineage::NewEdit,
             )
             .unwrap()
@@ -158,7 +156,7 @@ impl ProjectWithOneStream {
 
     fn main_document(&self) -> Value {
         serde_json::from_slice(
-            &std::fs::read(self.directory().join("streams/main.graph.json")).unwrap(),
+            &std::fs::read(self.directory().join("comps/main.comp.json")).unwrap(),
         )
         .unwrap()
     }
@@ -197,26 +195,26 @@ fn zip_the_folder(directory: &Path, archive: &Path, top_folder: Option<&str>) {
     writer.finish().unwrap();
 }
 
-/// An arm module holding a stream of one node that reads its own LUT, and a cell that imports
+/// An arm module holding a project of one node that reads its own LUT, and a cell that imports
 /// it.
 struct CellImportingArm {
     root: tempfile::TempDir,
-    arm: ProjectWithOneStream,
+    arm: ProjectWithOneComp,
     arm_lut: Uuid,
-    cell: ProjectWithOneStream,
+    cell: ProjectWithOneComp,
 }
 
 impl CellImportingArm {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
-        let mut arm = ProjectWithOneStream::created_in(root.path(), "robot-arm");
+        let mut arm = ProjectWithOneComp::created_in(root.path(), "robot-arm");
         let arm_lut = arm.import_a_lut(b"LUT 1");
         arm.add_a_node(
             "grade",
             "nodes.arm:Grade",
             json!({ "lut": { "asset": arm_lut } }),
         );
-        let cell = ProjectWithOneStream::created_in(root.path(), "cell");
+        let cell = ProjectWithOneComp::created_in(root.path(), "cell");
         Self {
             root,
             arm,
@@ -234,11 +232,11 @@ impl CellImportingArm {
             .into_applied_transaction();
     }
 
-    fn place_the_arms_stream_as_a_fragment(&mut self) -> Uuid {
+    fn place_the_arms_comp_as_a_fragment(&mut self) -> Uuid {
         self.cell.add_a_node(
             "arm",
-            STREAM_FRAGMENT_NODE_TYPE,
-            json!({ "stream": { "asset": self.arm.stream, "from": self.arm.project() } }),
+            COMP_NODE_TYPE,
+            json!({ "comp": { "asset": self.arm.comp_asset, "from": self.arm.project() } }),
         )
     }
 }

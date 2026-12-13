@@ -21,7 +21,7 @@ anybody states is the one the reverb wants:
 The rate and channel count in the last row come off the playback stream;
 the 480 is `SpeakerSink`'s own 10 ms window, which is what it settles
 `match_device` to where the backend has not told it a period. Both numbers vary
-by machine, and neither appears in this stream.
+by machine, and neither appears in this project.
 
 ```python
 REVERB_WINDOW = AudioWindowContract(
@@ -43,7 +43,7 @@ input declares `match_device`, so the same stage duplicates the reverb's mono to
 stereo and reframes it into 480-sample windows. Both conversions are engine
 stages that run before anyone's frame does.
 
-`tatolab graph --stream main` reports each input port as an object carrying its
+`tatolab graph --project <project>` reports each input port as an object carrying its
 `audio_window`, and the `resolved_from` field is where the two halves show up —
 `"declaration"` on the reverb's port, `"device"` on the speaker's:
 
@@ -106,7 +106,7 @@ tatolab dev
 
 Speak into your microphone and you should hear yourself, wet.
 
-The runtime makes the project's `.venv` on its first load: it installs `tatolab-stream` and `numpy` from PyPI — `tatolab-stream` is
+The runtime makes the project's `.venv` on its first load: it installs `tatolab-sdk` and `numpy` from PyPI — `tatolab-sdk` is
 the authoring surface — and builds `tatolab-microphone` and `tatolab-speaker` from this checkout, as editable path dependencies
 (`[tool.uv.sources]` in `pyproject.toml`); each module is a maturin project,
 so the build needs a Rust toolchain. The
@@ -114,7 +114,7 @@ runtime itself is not on pip.
 
 `tatolab dev` follows the project's log and loads the project again on every
 saved edit; `tatolab open` queues the open and returns, and `tatolab reload` re-reads a project that already runs. Ctrl-C ends `tatolab dev`
-and leaves the stream running; `tatolab close` stops it.
+and leaves the project running; `tatolab close` stops it.
 
 **No audio hardware?** It still runs. The backend chain demotes to a null
 backend under which `MicrophoneSource` publishes silence and `SpeakerSink`
@@ -126,8 +126,8 @@ exercised in a headless container, silently.
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -144,9 +144,9 @@ closed on a machine with no audio hardware attached. Set `microphonesource`'s
 
 ## Knobs
 
-Each knob is an input of its node, stored in `streams/main.graph.json`. Change it in Tato
+Each knob is an input of its node, stored in `comps/main.comp.json`. Change it in Tato
 Studio's inspector, which records the edit in the project's history and applies it to the
-running stream. The four reverb dials are read on every window, so a change is heard at once.
+running project. The four reverb dials are read on every window, so a change is heard at once.
 
 | Knob | Node | Effect |
 | --- | --- | --- |

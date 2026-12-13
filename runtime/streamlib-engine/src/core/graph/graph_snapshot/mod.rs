@@ -3,14 +3,15 @@
 
 //! The graph as data: the spec a runtime loads.
 //!
-//! A [`GraphSnapshot`] is the spec keys of a `graph` document — `stream`, `clock`,
+//! A [`GraphSnapshot`] is the spec keys of a `graph` document — `clock`,
 //! `nodes[].name` / `type` / `input_values` and `links[].source` / `target` — and
 //! nothing else. A document is upgraded to the current shape before it is read, so
 //! `graph`'s own output, which still renders a node's `config` and `pins`, reads into
 //! one with its live keys skipped, and any other key is refused by name. Loading one is
-//! [`Runner::load_stream_from_graph_snapshot`](crate::core::runtime::Runner::load_stream_from_graph_snapshot);
+//! [`Runner::load_comp_from_graph_snapshot`](crate::core::runtime::Runner::load_comp_from_graph_snapshot);
 //! there is no saver, because the render is the export.
 
+mod comps_left_out_for_a_type_not_described;
 mod graph_document_refusals_and_link_end_naming;
 mod graph_only_nodes_as_drawn;
 
@@ -34,7 +35,7 @@ use std::collections::hash_map::Entry;
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
-use crate::core::context::StreamClockSpec;
+use crate::core::context::ProjectClockSpec;
 use crate::core::descriptors::NodeClassImportPath;
 use crate::core::graph::GraphNodePorts;
 use crate::core::graph::graph_interface_resolution::{
@@ -49,8 +50,9 @@ use crate::core::graph::{
     refuse_a_second_referrer_of_a_node_that_takes_one,
 };
 use crate::core::json_schema::{LabeledNodeGroup, LinkPortRefOutput};
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 use crate::core::{Error, PortDirection, Result};
+use streamlib_project_repository::CompThatDoesNotRead;
 
 /// A graph a runtime runs: its nodes by class import path, config and name,
 /// and the links between their ports.
@@ -59,22 +61,32 @@ use crate::core::{Error, PortDirection, Result};
 /// which refuse a key the runtime does not read.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct GraphSnapshot {
-    /// The stream asset whose graph document this graph is. Absent on a graph no document holds.
+    /// The comp asset whose graph document this graph is. Absent on a graph no document holds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asset: Option<Uuid>,
 
-    /// The name the stream asset is shown under, written in its graph document; absent shows
+    /// The name the comp asset is shown under, written in its graph document; absent shows
     /// it under its document's file name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
 
-    /// The stream this graph is. Absent on a graph no stream was loaded as.
+    /// The open project this graph runs in. Absent on a graph no project was loaded as.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub stream: Option<String>,
+    pub project_id: Option<String>,
 
-    /// The clock the stream runs on. Absent reads as real time.
-    #[serde(skip_serializing_if = "StreamClockSpec::is_real")]
-    pub clock: StreamClockSpec,
+    /// The clock the project runs on. Absent reads as real time.
+    #[serde(skip_serializing_if = "ProjectClockSpec::is_real")]
+    pub clock: ProjectClockSpec,
+
+    /// Whether this graph is an open project's root: one node placing each of its top-level
+    /// comps, whose `GraphInput` and `GraphOutput` nodes run as a top level's do.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project_root: bool,
+
+    /// Each top-level comp an open project's root leaves out, since its document does not
+    /// read, so the project's other comps still run.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub comps_that_do_not_read: Vec<CompThatDoesNotRead>,
 
     /// Every node, each under the name links name it by.
     pub nodes: Vec<GraphSnapshotNode>,
@@ -82,7 +94,7 @@ pub struct GraphSnapshot {
     /// Every link, each end a node's port.
     pub links: Vec<GraphSnapshotLink>,
 
-    /// Every labeled group of the stream's own level, which nothing that runs reads.
+    /// Every labeled group of the project's own level, which nothing that runs reads.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<LabeledNodeGroup>,
 
@@ -100,9 +112,13 @@ struct GraphSnapshotAsWritten {
     #[serde(default)]
     display_name: Option<String>,
     #[serde(default)]
-    stream: Option<String>,
+    project_id: Option<String>,
     #[serde(default)]
-    clock: StreamClockSpec,
+    clock: ProjectClockSpec,
+    #[serde(default)]
+    project_root: bool,
+    #[serde(default)]
+    comps_that_do_not_read: Vec<CompThatDoesNotRead>,
     nodes: Vec<GraphSnapshotNode>,
     #[serde(default)]
     links: Vec<GraphSnapshotLink>,
@@ -132,14 +148,17 @@ const GRAPH_DOCUMENT_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
     spec_keys: &[
         "asset",
         "display_name",
-        "stream",
+        "project_id",
         "clock",
+        "project_root",
+        "comps_that_do_not_read",
         "nodes",
         "links",
         "groups",
         "studio",
     ],
-    // `runtime_name` stays so the graphs recorded while `graph` rendered it still load.
+    // `runtime_name` stays so the graphs recorded while `graph` rendered it still load, and
+    // `project`, the id an earlier runtime rendered a graph's running unit under.
     live_keys: &[
         "condition",
         "extensions",
@@ -147,6 +166,7 @@ const GRAPH_DOCUMENT_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
         "machine",
         "references",
         "runtime_name",
+        "stream",
     ],
 };
 
@@ -169,7 +189,7 @@ const GRAPH_NODE_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
 
 const GRAPH_FRAGMENT_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
     object_kind: "a fragment",
-    spec_keys: &["nodes", "links", "groups", "settings"],
+    spec_keys: &["nodes", "links", "groups", "settings", "studio"],
     live_keys: &[],
 };
 
@@ -194,14 +214,14 @@ const GRAPH_LINK_END_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
     live_keys: &[],
 };
 
-/// The keys a link end naming another stream's or another machine's port
-/// would carry, each refused naming [`TRACK_RECEIVE_READS_ANOTHER_STREAMS_PORT`].
-const LINK_END_KEYS_NAMING_A_PORT_OUTSIDE_THIS_STREAM: [&str; 2] = ["machine", "stream"];
+/// The keys a link end naming another project's or another machine's port
+/// would carry, each refused naming [`TRACK_RECEIVE_READS_ANOTHER_PROJECTS_PORT`].
+const LINK_END_KEYS_NAMING_A_PORT_OUTSIDE_THIS_PROJECT: [&str; 2] = ["machine", "stream"];
 
-/// How a stream reads a port outside it, as a refusal of a link end naming
+/// How a comp reads a port outside it, as a refusal of a link end naming
 /// one says.
-const TRACK_RECEIVE_READS_ANOTHER_STREAMS_PORT: &str = "a link's ends are both in this \
-     stream; read another stream's track at a relay, on this machine or another, through a \
+const TRACK_RECEIVE_READS_ANOTHER_PROJECTS_PORT: &str = "a link's ends are both in this \
+     comp; read another project's track at a relay, on this machine or another, through a \
      `MoqTrackReceive` node";
 
 /// One node of a [`GraphSnapshot`].
@@ -277,6 +297,11 @@ pub struct GraphFragment {
     /// node, in the form a node type's described input takes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<serde_json::Value>,
+
+    /// What Tato Studio draws beside the fragment's nodes, its canvas notes: the canvas of the
+    /// comp it places; nothing that runs reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio: Option<serde_json::Value>,
 }
 
 /// A node's `id` as a UUID; a string that is no UUID reads as none.
@@ -312,13 +337,15 @@ impl GraphSnapshot {
     /// this one's, its live keys skipped and any other key refused by name.
     pub fn from_graph_document(graph_document: serde_json::Value) -> Result<Self> {
         let graph_document =
-            streamlib_project_repository::stream_document_in_the_current_shape(graph_document);
+            streamlib_project_repository::comp_document_in_the_current_shape(graph_document);
         refuse_a_key_this_runtime_does_not_read(&graph_document)?;
         let GraphSnapshotAsWritten {
             asset,
             display_name,
-            stream,
+            project_id,
             clock,
+            project_root,
+            comps_that_do_not_read,
             nodes,
             links,
             groups,
@@ -328,8 +355,10 @@ impl GraphSnapshot {
         let mut graph = Self {
             asset,
             display_name,
-            stream,
+            project_id,
             clock,
+            project_root,
+            comps_that_do_not_read,
             nodes,
             links,
             groups,
@@ -350,19 +379,19 @@ impl GraphSnapshot {
         )
     }
 
-    /// This graph as its stream asset's graph document: canonical JSON, keys sorted, two-space
-    /// indent and one trailing newline, each link end naming its node by UUID, and no `stream`,
+    /// This graph as its comp asset's graph document: canonical JSON, keys sorted, two-space
+    /// indent and one trailing newline, each link end naming its node by UUID, and no `project_id`,
     /// which the runtime computes. Refused for a graph with no `asset` or with a node without a UUID.
     pub fn graph_document_bytes(&self) -> Result<Vec<u8>> {
         if self.asset.is_none() {
             return Err(Error::GraphError(
-                "a graph document holds its stream asset's UUID as `asset`, and this graph \
+                "a graph document holds its comp asset's UUID as `asset`, and this graph \
                  holds none"
                     .to_string(),
             ));
         }
         let mut document = Self {
-            stream: None,
+            project_id: None,
             ..self.clone()
         };
         name_each_link_end_of_one_level_by_its_nodes_uuid(
@@ -373,7 +402,7 @@ impl GraphSnapshot {
             .map_err(|e| Error::GraphError(format!("the graph document does not serialize: {e}")))
     }
 
-    /// Every node at every level, each under its path of names from the stream, depth first:
+    /// Every node at every level, each under its path of names from the project, depth first:
     /// a fragment's nodes come just before the fragment node itself.
     pub fn nodes_at_every_level(&self) -> Vec<(String, &GraphSnapshotNode)> {
         fn push_each_node_of_one_level<'graph>(
@@ -419,7 +448,7 @@ impl GraphSnapshot {
             .map_err(|e| Error::GraphError(format!("the graph does not serialize: {e}")))
     }
 
-    /// Check the graph without loading it: every `type` one the stream
+    /// Check the graph without loading it: every `type` one the comp
     /// resolves on this floor, every config one its type takes, names unique
     /// once cast, every link end a port of the right direction on a node the
     /// graph holds, and every reference edge a node of the type its config key
@@ -428,7 +457,7 @@ impl GraphSnapshot {
     /// Its variables and interface nodes are resolved first: the graph the
     /// runtime would run is checked, and each setter's value and each
     /// interface port with it.
-    pub fn validate(&self, node_types: &NodeTypesOneStreamResolves) -> Result<()> {
+    pub fn validate(&self, node_types: &NodeTypesOneProjectResolves) -> Result<()> {
         self.with_graph_only_nodes_resolved(node_types)?
             .validate(node_types)
     }
@@ -450,7 +479,7 @@ impl GraphSnapshot {
     /// inside a fragment that hold a node reference.
     pub fn with_graph_only_nodes_resolved(
         &self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<GraphSnapshotWithGraphOnlyNodesResolved> {
         let fragments = Self {
             groups: Vec::new(),
@@ -467,7 +496,7 @@ impl GraphSnapshot {
             .with_connection_wires_lowered(node_types)?;
         let top_level = &top_level;
         let interface = top_level.with_graph_interface_resolved(
-            GraphInterfaceLevel::TheStreamsTopLevel,
+            GraphInterfaceLevel::TheCompsTopLevel,
             &|linked_port, direction| {
                 the_pin_type_a_port_linked_to_an_interface_node_carries(
                     node_types,
@@ -498,7 +527,7 @@ impl GraphSnapshot {
     /// fragment's interface and the variables included, knows only the current names.
     fn with_each_port_under_its_current_name(
         mut self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Self {
         each_port_of_one_level_under_its_current_name(&mut self.nodes, &mut self.links, node_types);
         self
@@ -508,11 +537,11 @@ impl GraphSnapshot {
     /// already resolved.
     pub fn validate_a_graph_holding_no_graph_only_node(
         &self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<()> {
         let mut nodes_by_cast_name: HashMap<String, &GraphSnapshotNode> = HashMap::new();
         for node in &self.nodes {
-            node_types.refuse_a_node_this_stream_cannot_add(
+            node_types.refuse_a_node_this_project_cannot_add(
                 &node.name,
                 &node.node_type,
                 &node.input_values,
@@ -602,7 +631,7 @@ mod tests;
 fn each_port_of_one_level_under_its_current_name(
     nodes: &mut [GraphSnapshotNode],
     links: &mut Vec<GraphSnapshotLink>,
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
 ) {
     let mut ports_of_each_node: HashMap<String, GraphNodePorts> = HashMap::new();
     for node in nodes.iter_mut() {

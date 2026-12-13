@@ -93,7 +93,7 @@ pub struct RuntimeLogEvent {
     pub schema_version: u32,
 
     /// Host receipt wall-clock timestamp, nanoseconds since the UNIX epoch.
-    /// Authoritative sort key across the merged stream.
+    /// Authoritative sort key across the merged project.
     ///
     /// Wall clock, not monotonic: a log record's job is correlating StreamLib
     /// with the outside world and with other hosts' logs, which monotonic time
@@ -102,18 +102,18 @@ pub struct RuntimeLogEvent {
     pub host_ts: u64,
 
     /// The `RuntimeUniqueId` of the runtime that emitted the record, verbatim: one of its
-    /// streams or stream actions, into the project's log, or the runtime itself, into its own
+    /// comps or project actions, into the project's log, or the runtime itself, into its own
     /// log. Empty for a record no runtime emitted, which reaches only the pretty mirror.
     pub runtime_id: String,
 
-    /// The id of the loaded stream that emitted the record. `None` for a
-    /// record no stream emitted.
+    /// The id of the loaded project that emitted the record. `None` for a
+    /// record no project emitted.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub stream: Option<String>,
+    pub project_id: Option<String>,
 
-    /// The id of the stream action the record belongs to — a running stream's records carry
-    /// the action that loaded it. `None` where no stream action is entered: the runtime's own
-    /// log, a stream its host loaded, and a schema-1 record.
+    /// The id of the project action the record belongs to — a running comp's records carry
+    /// the action that loaded it. `None` where no project action is entered: the runtime's own
+    /// log, a project its host loaded, and a schema-1 record.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub action: Option<String>,
 
@@ -125,7 +125,7 @@ pub struct RuntimeLogEvent {
 
     /// Primary human-readable message. Corresponds to the `message` field
     /// of a `tracing::*!()` call, or the first positional argument of a
-    /// polyglot `tatolab.stream.log.*` call.
+    /// polyglot `tatolab.sdk.log.*` call.
     pub message: String,
 
     /// `tracing` target (module path, typically).
@@ -184,7 +184,7 @@ mod tests {
             schema_version: SCHEMA_VERSION,
             host_ts: 1_700_000_000_000_000_000,
             runtime_id: "Rabc".into(),
-            stream: Some("main".into()),
+            project_id: Some("main".into()),
             action: Some("Rabc-1".into()),
             source: Source::Rust,
             level: LogLevel::Info,
@@ -203,7 +203,7 @@ mod tests {
         let back: RuntimeLogEvent = serde_json::from_str(&line).unwrap();
         assert_eq!(back.schema_version, SCHEMA_VERSION);
         assert_eq!(back.runtime_id, "Rabc");
-        assert_eq!(back.stream.as_deref(), Some("main"));
+        assert_eq!(back.project_id.as_deref(), Some("main"));
         assert_eq!(back.action.as_deref(), Some("Rabc-1"));
         assert_eq!(back.source, Source::Rust);
         assert_eq!(back.message, "hi");
@@ -259,11 +259,11 @@ mod tests {
     /// Parses one example JSONL line end to end.
     #[test]
     fn docs_example_line_parses() {
-        let line = r#"{"schema_version":3,"host_ts":1700000000000000000,"runtime_id":"Rabc123","stream":"main","action":"Rabc123-4","source":"rust","level":"info","message":"node started","target":"streamlib_media_builtins::camera_source","pipeline_id":"pl-42","node_run_id":"camera-1","rhi_op":null,"intercepted":false,"attrs":{"device":"/dev/video0"}}"#;
+        let line = r#"{"schema_version":3,"host_ts":1700000000000000000,"runtime_id":"Rabc123","project_id":"main","action":"Rabc123-4","source":"rust","level":"info","message":"node started","target":"streamlib_media_builtins::camera_source","pipeline_id":"pl-42","node_run_id":"camera-1","rhi_op":null,"intercepted":false,"attrs":{"device":"/dev/video0"}}"#;
         let ev: RuntimeLogEvent = serde_json::from_str(line).expect("docs example must parse");
         assert_eq!(ev.schema_version, SCHEMA_VERSION);
         assert_eq!(ev.runtime_id, "Rabc123");
-        assert_eq!(ev.stream.as_deref(), Some("main"));
+        assert_eq!(ev.project_id.as_deref(), Some("main"));
         assert_eq!(ev.action.as_deref(), Some("Rabc123-4"));
         assert_eq!(ev.source, Source::Rust);
         assert_eq!(ev.level, LogLevel::Info);
@@ -277,18 +277,20 @@ mod tests {
         );
     }
 
-    /// `stream` is additive: a record written before it existed still parses, as
-    /// one no stream emitted.
+    /// `project` is additive: a record written before it existed still parses, as
+    /// one no project emitted.
     #[test]
-    fn a_record_carrying_no_stream_parses_as_one_no_stream_emitted() {
+    fn a_record_carrying_no_project_parses_as_one_no_project_emitted() {
         let line = r#"{"schema_version":1,"host_ts":1,"runtime_id":"Rabc","source":"rust","level":"info","message":"m","target":"t","intercepted":false}"#;
         let ev: RuntimeLogEvent =
-            serde_json::from_str(line).expect("a record without a stream parses");
-        assert_eq!(ev.stream, None);
+            serde_json::from_str(line).expect("a record without a project parses");
+        assert_eq!(ev.project_id, None);
         assert_eq!(ev.action, None, "a schema-1 record carries no action");
         assert!(
-            !serde_json::to_string(&ev).unwrap().contains("\"stream\""),
-            "a record no stream emitted carries no stream key"
+            !serde_json::to_string(&ev)
+                .unwrap()
+                .contains("\"project_id\""),
+            "a record no project emitted carries no project key"
         );
     }
 }

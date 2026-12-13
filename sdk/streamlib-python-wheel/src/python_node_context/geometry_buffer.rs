@@ -20,7 +20,7 @@ use crate::python_node_context::kernel_wire_encoding::geometry_buffer_usage_to_w
 /// Defined on every platform so the stub's surface is honest everywhere; off
 /// Linux and macOS it is unconstructible, because `create_geometry_buffer`
 /// refuses before reaching it.
-#[pyclass(name = "GeometryBuffer", module = "tatolab.stream", frozen)]
+#[pyclass(name = "GeometryBuffer", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonGeometryBuffer {
     #[cfg_attr(
         not(any(target_os = "linux", target_os = "macos")),

@@ -7,7 +7,7 @@ and the cue the click track plays.
 `Beat` turns the seconds a `Timer` counts into a pulse that falls away across each beat, the
 beat's count and whether it opens a bar. `Follow` eases toward its target by a share of the
 gap each evaluation; its `previous` is linked from a `PreviousValue` of its own result, so the
-stream closes a loop of function nodes. `ClickCue` packs a beat into the `BeatCue` bundle
+project closes a loop of function nodes. `ClickCue` packs a beat into the `BeatCue` bundle
 `ClickTrack` reads.
 """
 
@@ -17,7 +17,7 @@ import math
 from dataclasses import dataclass
 from typing import Annotated, NamedTuple
 
-from tatolab.stream import Description, NumberRange, NumberStep, node
+from tatolab.sdk import Description, NumberRange, NumberStep, node
 
 SECONDS_PER_MINUTE = 60.0
 
@@ -44,7 +44,7 @@ class BeatCue:
 )
 @node
 def Beat(
-    seconds: Annotated[float, Description("The stream's clock, in seconds.")] = 0.0,
+    seconds: Annotated[float, Description("The project's clock, in seconds.")] = 0.0,
     beats_per_minute: Annotated[
         float,
         NumberRange(minimum=30.0, maximum=240.0),

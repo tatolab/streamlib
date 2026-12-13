@@ -33,7 +33,7 @@ let tatoStudioCameraName = "Tato Studio Camera"
 /// carrying that name; selector `tsad`, the engine's `TATO_STUDIO_CAMERA_ADD_DEVICE_PROPERTY`.
 let addDeviceProperty = CMIOExtensionProperty(rawValue: "4cc_tsad_glob_0000")
 
-/// How long an added device stays once nothing feeds it, so a stream that stops and plays
+/// How long an added device stays once nothing feeds it, so a project that stops and plays
 /// again finds its camera where applications left it.
 let unfedDeviceRemovedAfter: DispatchTimeInterval = .seconds(30)
 

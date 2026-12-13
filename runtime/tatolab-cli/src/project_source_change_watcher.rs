@@ -16,7 +16,7 @@ type ProjectSourceSnapshot = BTreeMap<PathBuf, (Option<SystemTime>, u64)>;
 
 fn is_watched_project_source_file(file_name: &str) -> bool {
     file_name.ends_with(".py")
-        || file_name.ends_with(".graph.json")
+        || file_name.ends_with(".comp.json")
         || file_name == "pyproject.toml"
         || file_name == "tatolab-project.json"
 }
@@ -91,7 +91,7 @@ impl ProjectSourceWatchHold {
 fn is_a_graph_document(path: &Path) -> bool {
     path.file_name()
         .and_then(|file_name| file_name.to_str())
-        .is_some_and(|file_name| file_name.ends_with(".graph.json"))
+        .is_some_and(|file_name| file_name.ends_with(".comp.json"))
 }
 
 /// `snapshot` with each graph document as `graph_documents` holds them, every other file as it

@@ -3,7 +3,7 @@
 
 """Rust function nodes, declared from the module's native half."""
 
-from tatolab.stream import node
+from tatolab.sdk import node
 
 from rust_function_node_fixture import _native
 

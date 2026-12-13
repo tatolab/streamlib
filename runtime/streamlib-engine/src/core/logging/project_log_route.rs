@@ -1,10 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Where the records a project's streams and stream actions emit go: the
+//! Where the records a project's comps and project actions emit go: the
 //! project's one JSONL log, `<project>/.tatolab/logs/project.jsonl`, each
-//! record stamped with its runtime's id, the stream that emitted it and the
-//! stream action it belongs to.
+//! record stamped with its runtime's id, the project that emitted it and the
+//! project action it belongs to.
 //!
 //! A thread carries an entry of a route from the moment it is entered until
 //! the entry drops; the logging layer reads the entry of the thread an event
@@ -30,7 +30,7 @@ use streamlib_runtime_client_contract::runtime_log_file_paths::{
 use crate::core::logging::layer::JsonlSinkLayer;
 use crate::core::logging::worker::DrainWorkerRecordQueue;
 use crate::core::logging::writer::JsonlBatchedWriter;
-use crate::core::runtime::{StreamThisThreadWorksFor, mark_this_thread_as_working_for};
+use crate::core::runtime::{ProjectThisThreadWorksFor, mark_this_thread_as_working_for};
 
 /// How long a flush of a project's log for one emitter waits for the drain
 /// worker to write the records queued before it.
@@ -49,10 +49,10 @@ pub const RUNTIME_OWN_LOG_INSTANCE_NAME: &str = "tatolabd";
 /// Whose records a log route carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ProjectLogRouteOwner {
-    /// One project, by its directory: every stream loaded from it and every
-    /// stream action of it.
+    /// One project, by its directory: every comp loaded from it and every
+    /// project action of it.
     Project(PathBuf),
-    /// The runtime itself: the records no project's stream or action emitted.
+    /// The runtime itself: the records no project's comp or action emitted.
     TheRuntimeItself,
 }
 
@@ -93,7 +93,7 @@ pub fn listen_for_each_project_log_written() -> tokio::sync::broadcast::Receiver
 }
 
 /// The route of each project a route is open for in this process, so every
-/// stream and action of one project shares one file.
+/// project and action of one project shares one file.
 fn project_log_routes_open_in_this_process()
 -> &'static Mutex<HashMap<PathBuf, Weak<ProjectLogRoute>>> {
     static PROJECT_LOG_ROUTES: OnceLock<Mutex<HashMap<PathBuf, Weak<ProjectLogRoute>>>> =
@@ -101,7 +101,7 @@ fn project_log_routes_open_in_this_process()
     PROJECT_LOG_ROUTES.get_or_init(Mutex::default)
 }
 
-/// One project's JSONL log, shared by every stream and stream action of it;
+/// One project's JSONL log, shared by every comp and project action of it;
 /// the runtime's own log is a route of no project.
 pub struct ProjectLogRoute {
     owner: ProjectLogRouteOwner,
@@ -154,7 +154,7 @@ impl ProjectLogRoute {
         route
     }
 
-    /// The route of the records of the runtime that no project's stream or
+    /// The route of the records of the runtime that no project's comp or
     /// action emitted, its JSONL file opened as
     /// `<runtime_own_log_directory>/tatolabd-<started_at_millis>.jsonl`.
     pub(crate) fn of_the_runtime_itself_in(runtime_own_log_directory: &Path) -> Arc<Self> {
@@ -331,17 +331,17 @@ impl Drop for ProjectLogRoute {
     }
 }
 
-/// One emitter's way into a [`ProjectLogRoute`]: the runtime's id, the stream
-/// that emits and the stream action it emits for, stamped on each record a
+/// One emitter's way into a [`ProjectLogRoute`]: the runtime's id, the project
+/// that emits and the project action it emits for, stamped on each record a
 /// thread carrying the entry emits.
 pub struct ProjectLogRouteEntry {
     route: Arc<ProjectLogRoute>,
     runtime_id: String,
-    emitting_stream_id: Option<String>,
+    emitting_project_id: Option<String>,
     emitting_action_id: Option<String>,
-    /// The stream a thread carrying this entry works for, so a crash on it is
-    /// pinned on the stream.
-    stream_a_thread_carrying_it_works_for: StreamThisThreadWorksFor,
+    /// The project a thread carrying this entry works for, so a crash on it is
+    /// pinned on the project.
+    project_a_thread_carrying_it_works_for: ProjectThisThreadWorksFor,
     /// This emitter's records a full queue dropped since the drain worker
     /// last reported them.
     records_dropped_from_a_full_queue: AtomicU64,
@@ -354,32 +354,32 @@ impl std::fmt::Debug for ProjectLogRouteEntry {
         f.debug_struct("ProjectLogRouteEntry")
             .field("route", &self.route)
             .field("runtime_id", &self.runtime_id)
-            .field("emitting_stream_id", &self.emitting_stream_id)
+            .field("emitting_project_id", &self.emitting_project_id)
             .field("emitting_action_id", &self.emitting_action_id)
             .finish()
     }
 }
 
 impl ProjectLogRouteEntry {
-    /// The entry the stream `stream_id` of the runtime `runtime_id` emits
-    /// through into its project's log, for the stream action `action_id`
+    /// The entry the project `project_id` of the runtime `runtime_id` emits
+    /// through into its project's log, for the project action `action_id`
     /// that loaded it, when one did.
-    pub fn for_a_stream_of_the_project_in(
+    pub fn for_a_comp_of_the_project_in(
         project_directory: &Path,
         runtime_id: &str,
-        stream_id: &str,
+        project_id: &str,
         action_id: Option<&str>,
     ) -> Arc<Self> {
         Self::through(
             ProjectLogRoute::of_the_project_in(project_directory),
             runtime_id,
-            Some(stream_id),
+            Some(project_id),
             action_id,
         )
     }
 
     /// The entry the runtime `runtime_id` emits through into the project's
-    /// log under no stream while it loads the project, for the stream action
+    /// log under no project while it loads the project, for the project action
     /// `action_id` when one loads it.
     pub fn for_the_project_in(
         project_directory: &Path,
@@ -405,17 +405,17 @@ impl ProjectLogRouteEntry {
     fn through(
         route: Arc<ProjectLogRoute>,
         runtime_id: &str,
-        emitting_stream_id: Option<&str>,
+        emitting_project_id: Option<&str>,
         emitting_action_id: Option<&str>,
     ) -> Arc<Self> {
         Arc::new(Self {
             route,
             runtime_id: runtime_id.to_string(),
-            stream_a_thread_carrying_it_works_for: match emitting_stream_id {
-                Some(stream_id) => StreamThisThreadWorksFor::of_the_stream_id(stream_id),
-                None => StreamThisThreadWorksFor::NONE,
+            project_a_thread_carrying_it_works_for: match emitting_project_id {
+                Some(project_id) => ProjectThisThreadWorksFor::of_the_project_id(project_id),
+                None => ProjectThisThreadWorksFor::NONE,
             },
-            emitting_stream_id: emitting_stream_id.map(str::to_string),
+            emitting_project_id: emitting_project_id.map(str::to_string),
             emitting_action_id: emitting_action_id.map(str::to_string),
             records_dropped_from_a_full_queue: AtomicU64::new(0),
             helper_pipe_readers_still_reading: Mutex::new(0),
@@ -433,14 +433,14 @@ impl ProjectLogRouteEntry {
         &self.runtime_id
     }
 
-    /// The emitting stream's id; `None` for a load's own records and the
+    /// The emitting project's id; `None` for a load's own records and the
     /// runtime's own log.
-    pub fn stream_id(&self) -> Option<&str> {
-        self.emitting_stream_id.as_deref()
+    pub fn project_id(&self) -> Option<&str> {
+        self.emitting_project_id.as_deref()
     }
 
-    /// The id of the stream action the emitter's records belong to; `None`
-    /// for a stream no action loaded and the runtime's own log.
+    /// The id of the project action the emitter's records belong to; `None`
+    /// for a project no action loaded and the runtime's own log.
     pub fn action_id(&self) -> Option<&str> {
         self.emitting_action_id.as_deref()
     }
@@ -451,18 +451,18 @@ impl ProjectLogRouteEntry {
     }
 
     /// Route every record this thread emits through this entry, and pin a
-    /// crash on it on the emitting stream, until the returned entry drops,
+    /// crash on it on the emitting project, until the returned entry drops,
     /// when the entry the thread carried before is back.
     pub fn enter_on_this_thread(self: &Arc<Self>) -> ProjectLogRouteEntryEnteredOnThisThread {
         let entry_carried_before = PROJECT_LOG_ROUTE_ENTRY_OF_THIS_THREAD
             .try_with(|entry| entry.borrow_mut().replace(Arc::clone(self)))
             .ok()
             .flatten();
-        let stream_worked_for_before =
-            mark_this_thread_as_working_for(self.stream_a_thread_carrying_it_works_for);
+        let project_worked_for_before =
+            mark_this_thread_as_working_for(self.project_a_thread_carrying_it_works_for);
         ProjectLogRouteEntryEnteredOnThisThread {
             entry_carried_before,
-            stream_worked_for_before,
+            project_worked_for_before,
             entered_on_this_thread_only: PhantomData,
         }
     }
@@ -506,9 +506,9 @@ impl ProjectLogRouteEntry {
 
     /// What this entry writes, as a warning names it.
     fn what_this_entry_writes(&self) -> String {
-        match &self.emitting_stream_id {
-            Some(stream_id) => format!(
-                "the stream `{stream_id}`'s part of the log of {}",
+        match &self.emitting_project_id {
+            Some(project_id) => format!(
+                "the project `{project_id}`'s part of the log of {}",
                 self.route.what_this_log_holds()
             ),
             None => format!("the log of {}", self.route.what_this_log_holds()),
@@ -531,7 +531,7 @@ impl ProjectLogRouteEntry {
     }
 }
 
-/// The runtime's own log, written every record no project's stream or action
+/// The runtime's own log, written every record no project's comp or action
 /// emits while the engine that opened it lives.
 pub(crate) struct TheRuntimesOwnLogWhileItsEngineLives {
     entry: Arc<ProjectLogRouteEntry>,
@@ -584,13 +584,13 @@ impl Drop for TheRuntimesOwnLogWhileItsEngineLives {
 /// entry the thread carried before.
 pub struct ProjectLogRouteEntryEnteredOnThisThread {
     entry_carried_before: Option<Arc<ProjectLogRouteEntry>>,
-    stream_worked_for_before: StreamThisThreadWorksFor,
+    project_worked_for_before: ProjectThisThreadWorksFor,
     entered_on_this_thread_only: PhantomData<*const ()>,
 }
 
 impl Drop for ProjectLogRouteEntryEnteredOnThisThread {
     fn drop(&mut self) {
-        mark_this_thread_as_working_for(self.stream_worked_for_before);
+        mark_this_thread_as_working_for(self.project_worked_for_before);
         let entry_carried_before = self.entry_carried_before.take();
         let _ = PROJECT_LOG_ROUTE_ENTRY_OF_THIS_THREAD
             .try_with(|entry| *entry.borrow_mut() = entry_carried_before);
@@ -607,7 +607,7 @@ pub fn the_project_log_route_entry_of_this_thread() -> Option<Arc<ProjectLogRout
 }
 
 /// `work`, made to run in the entry the calling thread carries now — for a
-/// thread or a blocking task this thread spawns on a stream's behalf.
+/// thread or a blocking task this thread spawns on a project's behalf.
 pub fn carrying_this_threads_project_log_route_entry<R>(
     work: impl FnOnce() -> R,
 ) -> impl FnOnce() -> R {
@@ -666,7 +666,7 @@ impl Drop for HelperPipeReaderOfOneEmitterStillReading {
 }
 
 /// Run `work` with `entry` entered when there is one — for a callback an OS
-/// queue runs on a thread the stream did not spawn.
+/// queue runs on a thread the project did not spawn.
 pub fn run_in_the_project_log_route_entry_when_there_is_one<R>(
     entry: Option<&Arc<ProjectLogRouteEntry>>,
     work: impl FnOnce() -> R,
@@ -714,7 +714,7 @@ mod tests {
         let first_project = a_temporary_directory_at_owner_only_mode().unwrap();
         let second_project = a_temporary_directory_at_owner_only_mode().unwrap();
 
-        let camera = ProjectLogRouteEntry::for_a_stream_of_the_project_in(
+        let camera = ProjectLogRouteEntry::for_a_comp_of_the_project_in(
             first_project.path(),
             "R-test",
             "camera",
@@ -732,13 +732,13 @@ mod tests {
             &the_same_project_spelled_through_a_symlink,
         )
         .unwrap();
-        let spelled_otherwise = ProjectLogRouteEntry::for_a_stream_of_the_project_in(
+        let spelled_otherwise = ProjectLogRouteEntry::for_a_comp_of_the_project_in(
             &the_same_project_spelled_through_a_symlink,
             "R-test",
             "preview",
             None,
         );
-        let elsewhere = ProjectLogRouteEntry::for_a_stream_of_the_project_in(
+        let elsewhere = ProjectLogRouteEntry::for_a_comp_of_the_project_in(
             second_project.path(),
             "R-test",
             "camera",
@@ -747,9 +747,9 @@ mod tests {
 
         // A project is keyed by its resolved directory; macOS's temporary directory is under a symlink.
         let first_project_directory = std::fs::canonicalize(first_project.path()).unwrap();
-        assert_eq!(camera.stream_id(), Some("camera"));
+        assert_eq!(camera.project_id(), Some("camera"));
         assert_eq!(camera.action_id(), Some("R-test-1"));
-        assert_eq!(the_load.stream_id(), None);
+        assert_eq!(the_load.project_id(), None);
         assert_eq!(
             spelled_otherwise.route().project_directory(),
             Some(first_project_directory.as_path()),

@@ -47,7 +47,7 @@ struct ReadTrackArguments {
     /// relay serves. `-` reads it from stdin, for a URL carrying a credential,
     /// which is then named by its scheme, host and port alone.
     relay_url: String,
-    /// The broadcast's path at the relay, e.g. `<machine>/<stream id>.hang`.
+    /// The broadcast's path at the relay, e.g. `<machine>/<project id>.hang`.
     broadcast: String,
     /// The track's name in the broadcast, e.g. `<node>/<port>`.
     track: String,

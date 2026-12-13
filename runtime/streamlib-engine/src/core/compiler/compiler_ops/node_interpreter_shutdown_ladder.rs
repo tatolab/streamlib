@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::subprocess_bridge::HelperProcessShutdownCommand;
 use crate::core::child_process_lifetime::a_child_process_has_exited_without_being_reaped;
-use crate::core::runtime::ShutdownEscalationOfOneStream;
+use crate::core::runtime::ShutdownEscalationOfOneProject;
 
 pub const CALLBACK_RETURN_BUDGET: Duration = Duration::from_secs(1);
 
@@ -90,21 +90,21 @@ enum CooperativeRungEnded {
 pub(crate) struct HelperProcessShutdownLadder {
     node_display_name: String,
     child: Child,
-    shutdown_escalation_of_its_stream: ShutdownEscalationOfOneStream,
+    shutdown_escalation_of_its_project: ShutdownEscalationOfOneProject,
 }
 
 impl HelperProcessShutdownLadder {
     /// Take over `child`, skipping to terminating its group once
-    /// `shutdown_escalation_of_its_stream` is forced.
+    /// `shutdown_escalation_of_its_project` is forced.
     pub(crate) fn taking_over(
         node_display_name: String,
         child: Child,
-        shutdown_escalation_of_its_stream: ShutdownEscalationOfOneStream,
+        shutdown_escalation_of_its_project: ShutdownEscalationOfOneProject,
     ) -> Self {
         Self {
             node_display_name,
             child,
-            shutdown_escalation_of_its_stream,
+            shutdown_escalation_of_its_project,
         }
     }
 
@@ -225,7 +225,7 @@ impl HelperProcessShutdownLadder {
         let deadline = Instant::now() + budget;
         let mut answered_out_of_step = false;
         loop {
-            if self.shutdown_escalation_of_its_stream.is_forced() {
+            if self.shutdown_escalation_of_its_project.is_forced() {
                 return CooperativeRungEnded::ShutdownForced;
             }
             if a_child_process_has_exited_without_being_reaped(self.child.id()) {
@@ -273,7 +273,7 @@ impl HelperProcessShutdownLadder {
     /// a reaped leader's pid, and the group id equal to it, are free for reuse
     /// the moment it returns.
     fn end_the_process_group_and_reap(&mut self) -> HelperProcessShutdownOutcome {
-        if !self.shutdown_escalation_of_its_stream.is_forced() {
+        if !self.shutdown_escalation_of_its_project.is_forced() {
             let _ =
                 wait_for_a_child_to_become_collectable_within(&self.child, CHILD_SELF_EXIT_GRACE);
         }
@@ -443,21 +443,21 @@ mod tests {
         }
 
         fn into_ladder(self, node_display_name: &str) -> HelperProcessShutdownLadder {
-            self.into_ladder_of_a_stream_whose_shutdown_escalation_is(
+            self.into_ladder_of_a_project_whose_shutdown_escalation_is(
                 node_display_name,
-                ShutdownEscalationOfOneStream::default(),
+                ShutdownEscalationOfOneProject::default(),
             )
         }
 
-        fn into_ladder_of_a_stream_whose_shutdown_escalation_is(
+        fn into_ladder_of_a_project_whose_shutdown_escalation_is(
             self,
             node_display_name: &str,
-            shutdown_escalation_of_its_stream: ShutdownEscalationOfOneStream,
+            shutdown_escalation_of_its_project: ShutdownEscalationOfOneProject,
         ) -> HelperProcessShutdownLadder {
             HelperProcessShutdownLadder::taking_over(
                 node_display_name.to_string(),
                 self.child,
-                shutdown_escalation_of_its_stream,
+                shutdown_escalation_of_its_project,
             )
         }
     }
@@ -754,10 +754,10 @@ time.sleep(120)
         let mut stub = a_stub_parking_after(LEAVES_THROUGH_THE_INTERRUPT);
         assert_eq!(stub.next_reported_line(), "ready");
 
-        let forced_stream = ShutdownEscalationOfOneStream::default();
-        forced_stream.raise_to_forced();
-        let ladder =
-            stub.into_ladder_of_a_stream_whose_shutdown_escalation_is("ForcedProbe", forced_stream);
+        let forced_project = ShutdownEscalationOfOneProject::default();
+        forced_project.raise_to_forced();
+        let ladder = stub
+            .into_ladder_of_a_project_whose_shutdown_escalation_is("ForcedProbe", forced_project);
         let started = Instant::now();
         let outcome = ladder.walk_every_rung(never_answers);
 
@@ -780,14 +780,14 @@ time.sleep(120)
         let mut stub = a_stub_parking_after("signal.signal(signal.SIGINT, signal.SIG_IGN)");
         assert_eq!(stub.next_reported_line(), "ready");
 
-        let shutdown_escalation_of_its_stream = ShutdownEscalationOfOneStream::default();
-        let ladder = stub.into_ladder_of_a_stream_whose_shutdown_escalation_is(
+        let shutdown_escalation_of_its_project = ShutdownEscalationOfOneProject::default();
+        let ladder = stub.into_ladder_of_a_project_whose_shutdown_escalation_is(
             "TeardownForcedProbe",
-            shutdown_escalation_of_its_stream.clone(),
+            shutdown_escalation_of_its_project.clone(),
         );
         let forced_during_teardown = std::thread::spawn(move || {
             std::thread::sleep(CALLBACK_RETURN_BUDGET + Duration::from_millis(500));
-            shutdown_escalation_of_its_stream.raise_to_forced();
+            shutdown_escalation_of_its_project.raise_to_forced();
         });
         let started = Instant::now();
         let outcome = ladder.walk_every_rung(never_answers);

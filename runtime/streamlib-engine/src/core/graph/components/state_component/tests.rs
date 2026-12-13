@@ -53,6 +53,7 @@ fn a_nodes_health_answers_its_failure_raise_or_readiness_as_one_diagnostic_at_it
     let place = DiagnosticPlaceOnTheWire::Node {
         node_id: "n-1".to_owned(),
         node_name: "blur".to_owned(),
+        comp: None,
     };
     let diagnostic =
         |kind, words: &str| DiagnosticOnTheWire::of(kind, place.clone(), words.to_owned());
@@ -272,7 +273,7 @@ fn a_setup_refusing_a_capture_device_never_asked_for_keeps_the_device() {
         refused_otherwise.capture_device_access_never_asked_for(),
         None
     );
-    let place = DiagnosticPlaceOnTheWire::Stream;
+    let place = DiagnosticPlaceOnTheWire::Project;
     assert_eq!(
         [&waiting_for_the_camera, &refused_otherwise]
             .map(|state| state.the_health_of_the_node(&place).1[0].kind),
@@ -310,6 +311,7 @@ fn each_cause_that_fails_a_node_reads_as_a_kind_of_its_own() {
     let place = DiagnosticPlaceOnTheWire::Node {
         node_id: "n-1".to_owned(),
         node_name: "camera".to_owned(),
+        comp: None,
     };
     let mut kinds_read = std::collections::HashSet::new();
     for cause in NodeFailureCause::EVERY {
@@ -489,7 +491,7 @@ struct EveryStateChangeHeardOnOneTopic(std::sync::mpsc::Sender<(NodeRunId, NodeS
 
 impl crate::core::pubsub::EventListener for EveryStateChangeHeardOnOneTopic {
     fn on_event(&mut self, event: &crate::core::pubsub::Event) -> crate::core::error::Result<()> {
-        if let crate::core::pubsub::Event::OfALoadedStream {
+        if let crate::core::pubsub::Event::OfALoadedProject {
             event:
                 RuntimeEvent::NodeStateDidChange {
                     node_run_id,
@@ -509,31 +511,31 @@ impl crate::core::pubsub::EventListener for EveryStateChangeHeardOnOneTopic {
     }
 }
 
-/// Every write that changes a published state publishes it on its stream's topic, in order,
+/// Every write that changes a published state publishes it on its project's topic, in order,
 /// and a write that leaves the state as it was, or one before publication starts, publishes
 /// nothing.
 ///
 /// Mental-revert: drop the publish from any one write path and its change is missing below.
 #[test]
-fn each_write_that_changes_a_published_state_is_published_on_its_streams_topic() {
-    let stream = LoadedStreamIdentity {
+fn each_write_that_changes_a_published_state_is_published_on_its_projects_topic() {
+    let project = LoadedProjectIdentity {
         runtime_id: "node-state-publication-test".to_string(),
-        stream_id: "main".to_string(),
-        stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(7),
+        project_id: "main".to_string(),
+        project_tag: crate::core::runtime::LoadedProjectTag::numbered_for_a_test(7),
     };
     let (heard, received) = std::sync::mpsc::channel();
     let listener: Arc<Mutex<dyn crate::core::pubsub::EventListener>> =
         Arc::new(Mutex::new(EveryStateChangeHeardOnOneTopic(heard)));
     crate::core::pubsub::PUBSUB
         .subscribe(
-            &crate::core::pubsub::topics::loaded_stream(&stream),
+            &crate::core::pubsub::topics::loaded_project(&project),
             Arc::clone(&listener),
         )
         .expect("subscribe");
     let node_run_id = NodeRunId::from("camera");
     let state = ObservableNodeState::new(NodeState::Pending);
     state.transition_to(NodeState::Pending);
-    state.publish_each_change_as_a_node_of(node_run_id.clone(), stream);
+    state.publish_each_change_as_a_node_of(node_run_id.clone(), project);
 
     state.transition_to(NodeState::Idle);
     state.transition_to(NodeState::Idle);

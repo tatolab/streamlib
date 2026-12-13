@@ -35,7 +35,7 @@ use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::{
     run_a_child_process_to_its_exit_within,
 };
 use crate::core::error::Error;
-use crate::core::runtime::streams_loaded_in_this_runtime::project_stream_action_queue::StreamActionVenvSyncReport;
+use crate::core::runtime::projects_loaded_in_this_runtime::each_projects_action_queue::ProjectActionVenvSyncReport;
 use crate::core::runtime::what_interrupted_a_load;
 use packages_declared_in_the_projects_pyproject::{
     declare_each_first_party_module_in_the_project, declare_the_carried_wheels_in_the_project,
@@ -90,7 +90,7 @@ impl PackagesTheRuntimeUnitCarries {
     }
 }
 
-/// The interpreter a project's streams run in: `<project>/.venv/bin/python`,
+/// The interpreter a project's comps run in: `<project>/.venv/bin/python`,
 /// taken as it is spelled, never resolved through its symlink.
 pub(crate) fn the_projects_venv_interpreter(project_directory: &Path) -> PathBuf {
     project_directory.join(".venv").join("bin").join("python")
@@ -152,7 +152,7 @@ pub(crate) enum ProjectVenvNotMade {
     /// Refused for the directory the caller gave, or cut short by the
     /// runtime's shutdown: nothing is recorded for it.
     Refused(Error),
-    /// The venv could not be made; the stream is recorded failed for this.
+    /// The venv could not be made; the project is recorded failed for this.
     Failed {
         /// uv's own words, or why uv never ran.
         failed_because: String,
@@ -186,7 +186,7 @@ pub(crate) fn make_the_projects_venv_current_with_the_runtime_unit_uv(
     runtime_unit_uv: Option<&Path>,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
     is_interrupted_by_the_host: &dyn Fn() -> bool,
-    report_of_the_venv_sync: Option<StreamActionVenvSyncReport>,
+    report_of_the_venv_sync: Option<ProjectActionVenvSyncReport>,
 ) -> Result<(), ProjectVenvNotMade> {
     refuse_a_project_directory_no_venv_is_made_in(project_directory)?;
     declare_what_the_runtime_unit_carries_in_the_project(
@@ -211,7 +211,7 @@ pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
     runtime_unit_uv: Option<&Path>,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
     is_interrupted_by_the_host: &dyn Fn() -> bool,
-    report_of_the_venv_sync: Option<StreamActionVenvSyncReport>,
+    report_of_the_venv_sync: Option<ProjectActionVenvSyncReport>,
 ) -> Result<(), ProjectVenvNotMade> {
     let first_party_module_wheels = &packages_the_runtime_unit_carries.first_party_module_wheels;
     let project = project_directory.display();
@@ -350,7 +350,7 @@ pub(crate) fn make_the_declared_projects_venv_from_scratch_with_the_runtime_unit
     runtime_unit_uv: Option<&Path>,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
     is_interrupted_by_the_host: &dyn Fn() -> bool,
-    report_of_the_venv_sync: Option<StreamActionVenvSyncReport>,
+    report_of_the_venv_sync: Option<ProjectActionVenvSyncReport>,
 ) -> Result<(), ProjectVenvNotMade> {
     remove_what_stands_at(&project_directory.join(".venv"))?;
     make_the_declared_projects_venv_current_with_the_runtime_unit_uv(

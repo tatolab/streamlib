@@ -19,7 +19,7 @@ from collections.abc import Buffer
 from dataclasses import dataclass
 from typing import Annotated, Self
 
-from tatolab.stream import Description, NumberRange, NumberStep, named_pin_type, node
+from tatolab.sdk import Description, NumberRange, NumberStep, named_pin_type, node
 
 #: A `Sweep` as bytes: its position and its width, each a little-endian f64.
 SWEEP_PACKING = struct.Struct("<2d")

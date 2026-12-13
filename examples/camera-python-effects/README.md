@@ -14,7 +14,7 @@ CameraSource ─┬─ CameraFrameToTexture ─ CyberpunkGlitch ─ CrtFilmGrain
 
 ## The model this example teaches
 
-**A stream with many nodes is still one graph asset.** `streams/main.graph.json`
+**A comp with many nodes is still one graph asset.** `comps/main.comp.json`
 holds the seven nodes, their input values and their links; the nodes, the code they
 share and their shaders live in an ordinary installable package,
 `src/camera_python_effects/`.
@@ -28,12 +28,12 @@ share and their shaders live in an ordinary installable package,
   allows never slows the effect chain down.
 - A node is named by its class's import path —
   `camera_python_effects.nodes.crt_film_grain:CrtFilmGrain` — and the child
-  imports it by that name from the stream's venv. That is why the nodes are a
+  imports it by that name from the project's venv. That is why the nodes are a
   package: the runtime installs it, editable, into the project's `.venv`, and the shared
   modules (`avatar_rig`, `gpu_surface_conventions`, the shaders) come along
   under one import root. The `tatolab new` scaffold's `nodes/` directory is the
   same idea for a project small enough to need no package.
-- **The runtime opens no windows.** Any port of the running stream, the
+- **The runtime opens no windows.** Any port of the running project, the
   composited picture among them, is seen in Tato Studio's viewer.
 
 ## Run it
@@ -44,7 +44,7 @@ With this machine's runtime running (`tatolabd`, which Tato Studio starts):
 tatolab dev
 ```
 
-The runtime makes the project's `.venv` on its first load: it installs `tatolab-stream` from PyPI — the authoring surface — beside
+The runtime makes the project's `.venv` on its first load: it installs `tatolab-sdk` from PyPI — the authoring surface — beside
 numpy, skia-python, MediaPipe, ModernGL and this project's own package, and
 builds `tatolab-camera` from this checkout, as an editable path dependency
 (`[tool.uv.sources]` in `pyproject.toml`); the module is a maturin project,
@@ -60,7 +60,7 @@ the runtime compiles them when each node's body builds its kernel.
 
 `tatolab dev` follows the project's log and loads the project again on every
 saved edit; `tatolab open` queues the open and returns, and `tatolab reload` re-reads a project that already runs. Ctrl-C ends `tatolab dev`
-and leaves the stream running; `tatolab close` stops it.
+and leaves the project running; `tatolab close` stops it.
 
 ## The pieces
 
@@ -79,7 +79,7 @@ any `.py` file (or restart `tatolab dev`) to load it.
 
 Each node's value inputs are `Input[...]` parameters of its function with
 ordinary Python defaults, and each shows as a row in Tato Studio — dragging `crtfilmgrain`'s
-`barrel_curve` slider to `0.0` flattens the tube while the stream plays.
+`barrel_curve` slider to `0.0` flattens the tube while the project plays.
 `CrtFilmGrain` takes every CRT parameter that way; `CyberpunkAvatar` takes
 `scene_width`, `scene_height`, `detection_confidence` and `pose_model_path` (a
 local `.task` file, which skips the download). The detector's inputs are read by the
@@ -114,7 +114,7 @@ back with no new surface at all. That is the cheaper door whenever an effect
 does not need a shader; these effects do.
 
 **Output textures come from a ring, not a per-frame acquire.** Every node
-here publishes from a `tatolab.stream.NodeOutputTextureRing`: each frame asks
+here publishes from a `tatolab.sdk.NodeOutputTextureRing`: each frame asks
 the engine's node output pool for its next slot, and a slot a downstream node
 still holds is skipped, never rewritten — so the compositor holding the
 avatar's last stage frame keeps seeing its pixels. A one-off
@@ -158,8 +158,8 @@ running, and the composite keeps publishing.
 From another terminal, in this folder:
 
 ```bash
-tatolab streams                  # the streams this machine's runtime holds, `main` among them
-tatolab graph --stream <stream>  # nodes, ports, links and counters, as JSON
+tatolab projects                 # the projects this machine's runtime holds, this one among them
+tatolab graph --project <project> # nodes, ports, links and counters, as JSON
 tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
@@ -169,9 +169,9 @@ The nodes are `camerasource`, `cameraframetotexture`, `cyberpunkglitch`,
 
 ## Knobs
 
-Each knob is a node's setting in `streams/main.graph.json`. Change it in its row
+Each knob is a node's setting in `comps/main.comp.json`. Change it in its row
 in Tato Studio, which records the edit in the project's history and applies it
-to the running stream.
+to the running project.
 
 | Knob | Node | Effect |
 | --- | --- | --- |

@@ -15,7 +15,7 @@ import pytest
 
 from tatolab.scene.instances import Instances, copies_numbers, scene_with_the_copies, values_of
 from tatolab.scene.scene_state import NUMBERS_PER_COPY, AddedObject, ObjectCopies, SceneState
-from tatolab.stream import Asset, Tensor
+from tatolab.sdk import Asset, Tensor
 from test_model_node import SHARD, ArrivingScenes, NamedProjectContext
 from test_scene_node import RecordingOutputPin, ValueInput
 

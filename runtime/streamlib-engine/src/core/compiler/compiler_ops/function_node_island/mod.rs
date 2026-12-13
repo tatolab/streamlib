@@ -136,7 +136,7 @@ pub(crate) fn the_state_fields_of_a_function_node(
     node_type: &crate::core::descriptors::NodeClassImportPath,
 ) -> Vec<String> {
     graph
-        .node_types_this_stream_resolves()
+        .node_types_this_project_resolves()
         .descriptor(node_type)
         .map(|descriptor| descriptor.function_node_state_fields)
         .unwrap_or_default()
@@ -432,10 +432,10 @@ fn the_function_nodes_upstream_of(graph: &Graph, node_id: &NodeRunId) -> Vec<Nod
             if link.to_port().node_run_id() != &following_id || !graph.stands(link) {
                 continue;
             }
-            let upstream_id = link.source().node_run_id();
-            if runs_inside_the_read_of_each_node_it_feeds(graph, upstream_id) {
-                function_nodes_upstream.push(upstream_id.clone());
-                nodes_to_follow.push(upstream_id.clone());
+            let upproject_id = link.source().node_run_id();
+            if runs_inside_the_read_of_each_node_it_feeds(graph, upproject_id) {
+                function_nodes_upstream.push(upproject_id.clone());
+                nodes_to_follow.push(upproject_id.clone());
             }
         }
     }

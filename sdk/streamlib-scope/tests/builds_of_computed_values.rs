@@ -300,7 +300,7 @@ fn a_value_its_device_ends_after_its_build_landed_is_built_again_on_its_own() {
 /// times out on the frame that reads the second build; resetting the wait on each build reopens a
 /// stream the runtime keeps ending every second, and the second wait comes in under two seconds.
 #[test]
-fn a_value_whose_stream_the_runtime_ends_is_built_again_on_its_own_with_doubling_waits() {
+fn a_value_whose_project_the_runtime_ends_is_built_again_on_its_own_with_doubling_waits() {
     let ends: Arc<Mutex<Vec<EndOfABuiltValue>>> = Arc::default();
     let builds_run = Arc::new(AtomicUsize::new(0));
     let mut declared = ScopeBeingDeclared::new();

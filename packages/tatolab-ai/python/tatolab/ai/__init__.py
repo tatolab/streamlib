@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Model nodes for Tatolab streams: one node per model, each loading its own weights."""
+"""Model nodes for Tatolab projects: one node per model, each loading its own weights."""
 
 from .estimate_depth import EstimateDepth as EstimateDepth
 from .face_landmarks import FaceLandmarks as FaceLandmarks
