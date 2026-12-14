@@ -97,31 +97,60 @@ fn run_with_invalid_push_constants_hex_returns_err() {
     }
 }
 
-/// Whether each color target is kept is said once per target, and a depth
-/// target is kept only where the draw names one; anything else is refused
-/// before the kernel is looked up.
+/// A target's clear value is the target's own kind, four values for a color
+/// target, and is named only where the target is cleared; anything else is
+/// refused by name before anything is recorded.
 #[test]
-fn a_draw_whose_keep_flags_do_not_match_its_targets_is_refused() {
+fn a_target_cleared_to_a_value_of_another_kind_or_loaded_with_one_is_refused() {
+    use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+        EscalateRequestPass, EscalateRequestTargetLoadOp,
+    };
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_draw_whose_keep_flags_do_not_match_its_targets: no GPU — skipping");
+        println!("a_target_cleared_to_a_value_of_another_kind: no GPU — skipping");
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let mut two_targets_one_flag = make_run_req("req-targets", "kernel-x", "surface-y");
-    two_targets_one_flag.color_target_uuids = vec!["a".to_string(), "b".to_string()];
-    let message = refusal_message(draw(&sandbox, &registry, two_targets_one_flag));
+    let kernel_id = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang("reg-clear-value", &frame_number_fragment_slang(1)),
+    )
+    .handle_id;
+    let held =
+        super::graphics_draw_rendering_and_synchronization_tests::registered_draw_source_and_target(
+            &sandbox,
+            "clear-source",
+            "clear-target",
+        );
+    let refusal_of = |load, clear_value: Option<Vec<f32>>| {
+        let mut request = batch_of_one(make_run_req("req-clear", &kernel_id, "clear-target"));
+        if let EscalateRequest::RunPasses(list) = &mut request
+            && let EscalateRequestPass::Draw(draw) = &mut list.passes[0]
+        {
+            draw.color_targets[0].load = load;
+            draw.color_targets[0].clear_value = clear_value;
+        }
+        refusal_message(
+            handle_escalate_op(
+                &sandbox,
+                &registry,
+                &WhatAHelperPlacedNodeReaches::default(),
+                request,
+            )
+            .expect("must produce a response"),
+        )
+    };
+    let message = refusal_of(EscalateRequestTargetLoadOp::Clear, Some(vec![1.0]));
     assert!(
-        message.contains("keep_color_targets has 1 entries for 2 color targets"),
+        message.contains("color target 0 is cleared to 1 values"),
         "got: {message}"
     );
-
-    let mut kept_depth_with_none = make_run_req("req-depth", "kernel-x", "surface-y");
-    kept_depth_with_none.keep_depth_target = true;
-    let message = refusal_message(draw(&sandbox, &registry, kept_depth_with_none));
+    let message = refusal_of(EscalateRequestTargetLoadOp::Load, Some(vec![0.0; 4]));
     assert!(
-        message.contains("no depth target to keep"),
+        message.contains("color target 0 names a clear value and is not cleared"),
         "got: {message}"
     );
+    drop(held);
 }
 
 #[test]
@@ -355,7 +384,7 @@ fn a_draw_binding_its_own_color_target_is_refused() {
         .expect("one texture to name twice");
 
     let mut run = make_run_req("run-alias", &kernel_id, "alias-surface");
-    run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+    run.bindings = vec![DrawBindingUnderTest {
         element: 0,
         kind: EscalateGraphicsBindingKind::SampledTexture,
         name: "source_image".to_string(),

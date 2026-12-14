@@ -41,7 +41,7 @@ fn torn_down_while_its_batch_is_held_back(
     let gate = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
     );
-    host.hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+    host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     std::thread::scope(|scope| {
         // Dropped before the scope joins the teardown's thread, a panic included.
         let mut gpu = GpuLetGoOnDrop {

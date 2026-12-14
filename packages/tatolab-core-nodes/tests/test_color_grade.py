@@ -156,19 +156,19 @@ class HostTexture:
         return self.name
 
 
-class RecordingBatch:
-    """A frame's draws recorded together, timed at 0.25 ms each, its times arriving with the next
-    batch's reply as the engine's do."""
+class RecordingPassList:
+    """A frame's passes recorded together, each timed at 0.25 ms by name, its times arriving with
+    the next list's reply as the engine's do."""
 
     def __init__(self, gpu: "RecordingGpu") -> None:
         self._gpu = gpu
         self._draws = gpu.draws
-        self._copies = gpu.copies_before_the_draws
-        self._count = 0
+        self._copies = gpu.copies
+        self._pass_names: "list[str]" = []
         self.batch_number: "int | None" = None
         self.gpu_times_of_completed_batches: "list[SimpleNamespace]" = []
 
-    def __enter__(self) -> "RecordingBatch":
+    def __enter__(self) -> "RecordingPassList":
         return self
 
     def __exit__(self, *_: Any) -> bool:
@@ -178,33 +178,36 @@ class RecordingBatch:
             [
                 SimpleNamespace(
                     batch_number=self.batch_number,
-                    gpu_time_of_each_draw_ms=[0.25] * self._count,
-                    gpu_execution_ms=0.25 * self._count,
+                    gpu_time_of_each_pass=[(name, 0.25) for name in self._pass_names],
+                    gpu_execution_ms=0.25 * len(self._pass_names),
                 )
             ],
         )
         return False
 
-    def copy_before_the_draws(self, source: Any, destination: Any) -> None:
-        assert self._count == 0, "a copy before the draws is added ahead of them"
+    def copy(self, source: Any, destination: Any, name: "str | None" = None) -> None:
+        assert not self._draws[self._gpu.draws_before_this_list :], "the copy is added ahead of the draws"
+        self._pass_names.append(name or "copy")
         self._copies.append((source, destination))
 
-    def draw(self, kernel: RecordingKernel, **arguments: Any) -> None:
-        self._count += 1
+    def draw(self, kernel: RecordingKernel, name: "str | None" = None, **arguments: Any) -> None:
+        self._pass_names.append(name or "draw")
         self._draws.append((kernel.label, arguments))
 
 
 class RecordingGpu:
     def __init__(self) -> None:
         self.draws: "list[tuple[str, dict[str, Any]]]" = []
-        self.copies_before_the_draws: "list[tuple[Any, Any]]" = []
+        self.copies: "list[tuple[Any, Any]]" = []
+        self.draws_before_this_list = 0
         self.acquired: "list[HostTexture]" = []
         self.batches = 0
         self.times_no_reply_carried: "list[SimpleNamespace]" = []
 
-    def graphics_draw_batch(self) -> RecordingBatch:
+    def pass_list(self) -> RecordingPassList:
         self.batches += 1
-        return RecordingBatch(self)
+        self.draws_before_this_list = len(self.draws)
+        return RecordingPassList(self)
 
     def create_graphics_kernel(self, **arguments: Any) -> RecordingKernel:
         return RecordingKernel(arguments["label"], self.draws)
@@ -338,7 +341,7 @@ def test_the_picture_is_copied_into_a_texture_ahead_of_the_draws_that_sample_it(
     running_node.controls["exposure"].value = 1.0
     running_node.one_frame()
 
-    assert running_node.gpu.copies_before_the_draws == [("camera-1", "landed-64x36")]
+    assert running_node.gpu.copies == [("camera-1", "landed-64x36")]
     assert running_node.gpu.batches == 1
     (_, first_picture, _), _ = drawn(running_node)
     assert first_picture == "landed-64x36"
@@ -371,10 +374,13 @@ def test_every_pass_draws_in_turn_through_the_textures_between_passes(running_no
     for (_, _, target), (_, picture, _) in zip(steps, steps[1:]):
         assert picture is target, "each pass reads what the one before it drew"
     assert steps[0][2] is not steps[1][2]
-    assert running_node.gpu.batches == 1, "the frame's passes go to the GPU as one batch"
-    assert running_node.timings == [], "a frame's GPU times arrive with a later batch"
+    assert running_node.gpu.batches == 1, "the frame's passes go to the GPU as one list"
+    assert running_node.timings == [], "a frame's GPU times arrive with a later list"
     running_node.one_frame()
-    assert running_node.timings == [("grade", pytest.approx(1.0))], "the first frame's four passes"
+    assert running_node.timings == [
+        ("landing copy", pytest.approx(0.25)),
+        ("grade", pytest.approx(1.0)),
+    ], "the first frame's copy, then its four draws"
     _, look_draw = frame_draws(running_node)[2]
     assert struct.unpack_from("<f", look_draw["push_constants"], len(look_draw["push_constants"]) - 4)[0] == pytest.approx(0.4)
 

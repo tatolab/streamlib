@@ -54,7 +54,7 @@ fn a_raw_handle_export_waits_for_the_textures_writes_and_every_later_batch_writi
         let gate = Arc::new(
             HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
         );
-        host.hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
         gate
     };
     let gate = hold_the_next_batch();
@@ -131,14 +131,14 @@ fn a_raw_handle_export_landing_as_a_batch_drawing_the_texture_submits_has_the_ba
             .completion_timeline()
             .expect("the texture is registered with a completion timeline"),
     );
-    host.run_once_the_next_graphics_batch_is_submitted(move || {
+    host.run_once_the_next_pass_list_is_submitted(move || {
         completion_timeline.note_it_was_exported_as_a_raw_handle();
     });
 
     let gate = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
     );
-    host.hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+    host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let mut gpu = GpuLetGoOnDrop {
         host_device: &host_device,
         timeline: &gate,

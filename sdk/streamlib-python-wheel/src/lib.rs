@@ -103,7 +103,7 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
             .get_type::<python_node_context::ComputeKernelReleased>(),
     )?;
     module.add_class::<python_node_context::PythonGraphicsKernel>()?;
-    module.add_class::<python_node_context::PythonGraphicsBatchGpuTimes>()?;
+    module.add_class::<python_node_context::PythonPassListGpuTimes>()?;
     module.add(
         "FrameDroppedAtTheFramesInFlightBudget",
         module
@@ -126,8 +126,7 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<python_node_context::PythonRayTracingKernel>()?;
     module.add_class::<python_node_context::PythonAccelerationStructureHandle>()?;
     module.add_class::<python_node_context::PythonGeometryBuffer>()?;
-    module.add_class::<python_node_context::PythonKernelDispatchBatch>()?;
-    module.add_class::<python_node_context::PythonGraphicsDrawBatch>()?;
+    module.add_class::<python_node_context::PythonPassList>()?;
     module.add_class::<python_node_context::PythonLinkInputDataReader>()?;
     module.add_class::<python_node_context::PythonLinkOutputDataWriter>()?;
     module.add_class::<python_node_context::PythonStoreScopedToThisNode>()?;

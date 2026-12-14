@@ -43,7 +43,7 @@ pub(crate) use gpu_context::StorageBufferAllocationFlavor;
 pub(crate) use gpu_context::pass_declaration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_context::{
-    BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, GraphicsBatchTimes,
+    BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, PassListTimes,
     RayTracingKernelHeldForOneTrace, SurfaceBoundKernelBindingResource,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -53,12 +53,12 @@ pub(crate) use gpu_context::{
 pub use gpu_context::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess, OutputTextureRegisteredUntilDropped,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) use gpu_context::{
-    GraphicsBatchCompletionRead, GraphicsBatchGpuTimes, GraphicsBatchHandedOff, PassListInFlight,
-};
 pub(crate) use gpu_context::{
     GraphicsFrameAdmission, GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use gpu_context::{
+    PassListCompletionRead, PassListGpuTimes, PassListHandedOff, PassListInFlight,
 };
 #[cfg(target_os = "linux")]
 pub use gpu_context::{StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency};

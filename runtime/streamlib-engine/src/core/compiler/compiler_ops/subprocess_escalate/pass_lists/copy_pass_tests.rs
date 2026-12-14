@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `copy_surface_to_surface` driven through `handle_escalate_op` over a real
+//! A `run_passes` list of one copy driven through `handle_escalate_op` over a real
 //! device: one test per backing pair, and one per refusal. GPU-gated: each
 //! skips when no device is present.
 
@@ -9,9 +9,9 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture
 use super::super::handle_escalate_op;
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedNodeReaches;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestCopySurfaceToSurface;
+use super::one_pass_lists_for_tests::a_copy_of;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::{
-    EscalateRequest, EscalateResponse,
+    EscalateResponse,
 };
 use crate::core::context::{GpuContext, GpuContextLimitedAccess, TextureRegistration};
 use crate::core::rhi::{
@@ -164,13 +164,9 @@ fn copy_through_the_escalate_op(
         &GpuContextLimitedAccess::new(gpu.clone()),
         &EscalateHandleRegistry::new(),
         &WhatAHelperPlacedNodeReaches::default(),
-        EscalateRequest::CopySurfaceToSurface(EscalateRequestCopySurfaceToSurface {
-            request_id: "copy-1".into(),
-            source_surface_id: source_surface_id.into(),
-            destination_surface_id: destination_surface_id.into(),
-        }),
+        a_copy_of("copy-1", source_surface_id, destination_surface_id),
     )
-    .expect("copy_surface_to_surface is request/response");
+    .expect("run_passes is request/response");
     match response {
         EscalateResponse::Ok(ok) => {
             assert_eq!(ok.request_id, "copy-1");

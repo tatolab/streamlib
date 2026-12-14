@@ -70,8 +70,8 @@ def FloatPictureDrawingSource(
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         gpu = frame_ctx.gpu_limited_access
         slot = ring.next_texture_for_this_frame(gpu, PICTURE_WIDTH, PICTURE_HEIGHT)
-        with gpu.graphics_draw_batch() as batch:
-            batch.draw(kernel, bindings={}, color_targets=[slot], extent=(PICTURE_WIDTH, PICTURE_HEIGHT), vertex_count=3)
+        with gpu.pass_list() as frame_passes:
+            frame_passes.draw(kernel, bindings={}, color_targets=[slot], extent=(PICTURE_WIDTH, PICTURE_HEIGHT), vertex_count=3)
         picture.write(TextureToWrite.of_texture(slot, ColorInfo(space="Linear Rec.709 (sRGB)")))
 
     return each_frame

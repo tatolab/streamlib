@@ -38,7 +38,7 @@ fn a_waited_batchs_reply_carries_the_times_of_a_batch_handed_off_before_it_first
     let gate = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
     );
-    host.hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+    host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let (handed_off, waited_on) = std::thread::scope(|scope| {
         // Dropped before the scope joins the letting-go thread, a panic included.
         let mut gpu = GpuLetGoOnDrop {
@@ -55,18 +55,18 @@ fn a_waited_batchs_reply_carries_the_times_of_a_batch_handed_off_before_it_first
             std::thread::sleep(Duration::from_millis(200));
             gate.signal_host(1).expect("the GPU is let go");
         });
-        let mut copying_into_a_pixel_buffer = batch_of(
+        let mut copying_into_a_pixel_buffer = batch_under_test_of(
             "waited-on",
             vec![drawing_into("waited-on", &frames[1], "timed-in-order")],
         );
-        if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut copying_into_a_pixel_buffer {
-            batch
-                .copies_after_the_draws
-                .push(EscalateRequestGraphicsBatchCopy {
-                    source_surface_id: "timed-in-order".to_string(),
-                    destination_surface_id: pixel_buffer_frame_id.to_string(),
-                });
+        {
+            let batch = &mut copying_into_a_pixel_buffer;
+            batch.copies_after_the_draws.push(CopyUnderTest {
+                source_surface_id: "timed-in-order".to_string(),
+                destination_surface_id: pixel_buffer_frame_id.to_string(),
+            });
         }
+        let copying_into_a_pixel_buffer = run_passes_of(copying_into_a_pixel_buffer);
         let waited_on = answered(&sandbox, &registry, copying_into_a_pixel_buffer);
         letting_go.join().expect("the letting-go thread");
         gpu.let_go = true;

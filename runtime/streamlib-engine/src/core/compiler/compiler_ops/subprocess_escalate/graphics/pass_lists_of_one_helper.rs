@@ -10,10 +10,12 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use super::super::milliseconds_of;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseGpuTimesOfACompletedBatch;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
+    EscalateResponseGpuTimeOfOnePass, EscalateResponseGpuTimesOfACompletedBatch,
+};
 use crate::core::context::{
-    GpuContext, GraphicsBatchCompletionRead, GraphicsBatchGpuTimes, GraphicsFrameAdmission,
-    GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode, PassListInFlight,
+    GpuContext, GraphicsFrameAdmission, GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode,
+    PassListCompletionRead, PassListGpuTimes, PassListInFlight,
 };
 use crate::core::error::{Error, Result};
 
@@ -25,7 +27,7 @@ struct GraphicsBatchHandedOffAtItsSubmit {
 
 /// What one helper's batches of graphics draws keep between its requests.
 #[derive(Default)]
-pub(crate) struct GraphicsBatchesOfOneHelper {
+pub(crate) struct PassListsOfOneHelper {
     next_batch_number: u64,
     handed_off_at_their_submit: VecDeque<GraphicsBatchHandedOffAtItsSubmit>,
     gpu_times_no_reply_carried_yet: Vec<EscalateResponseGpuTimesOfACompletedBatch>,
@@ -34,7 +36,7 @@ pub(crate) struct GraphicsBatchesOfOneHelper {
 
 /// Whether a batch may submit: admitted, with its frame's reservation where it
 /// names a frame, or dropped with its frame.
-pub(crate) enum GraphicsBatchAdmission {
+pub(crate) enum PassListAdmission {
     Admitted(Option<GraphicsFrameReservation>),
     DroppedAtTheFramesInFlightBudget { frames_in_flight: usize },
 }
@@ -42,12 +44,12 @@ pub(crate) enum GraphicsBatchAdmission {
 /// A batch number taken for one request, and the frame of its node it is
 /// counted in; `None` for a batch that names no frame, which is not counted.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct GraphicsBatchNumbered {
+pub(crate) struct PassListNumbered {
     pub(crate) batch_number: u64,
     pub(crate) frame_number: Option<u64>,
 }
 
-impl GraphicsBatchesOfOneHelper {
+impl PassListsOfOneHelper {
     /// Read, without blocking, whether each batch handed off at its submit
     /// has completed, keeping the GPU times of each that has for the next
     /// reply. A read that fails, as on a lost device, is refused naming the
@@ -62,11 +64,11 @@ impl GraphicsBatchesOfOneHelper {
             in_flight,
         }) = self.handed_off_at_their_submit.pop_front()
         {
-            match gpu.read_the_completion_of_a_graphics_batch(in_flight) {
-                Ok(GraphicsBatchCompletionRead::Completed(gpu_times)) => {
+            match gpu.read_the_completion_of_a_pass_list(in_flight) {
+                Ok(PassListCompletionRead::Completed(gpu_times)) => {
                     self.keep_for_the_next_reply(batch_number, gpu_times);
                 }
-                Ok(GraphicsBatchCompletionRead::StillRunning(in_flight)) => {
+                Ok(PassListCompletionRead::StillRunning(in_flight)) => {
                     still_running.push_back(GraphicsBatchHandedOffAtItsSubmit {
                         batch_number,
                         in_flight,
@@ -87,13 +89,10 @@ impl GraphicsBatchesOfOneHelper {
     }
 
     /// Number the next batch, counted in `frame_number`.
-    pub(crate) fn number_the_next_batch(
-        &mut self,
-        frame_number: Option<u64>,
-    ) -> GraphicsBatchNumbered {
+    pub(crate) fn number_the_next_batch(&mut self, frame_number: Option<u64>) -> PassListNumbered {
         let batch_number = self.next_batch_number;
         self.next_batch_number += 1;
-        GraphicsBatchNumbered {
+        PassListNumbered {
             batch_number,
             frame_number,
         }
@@ -105,10 +104,10 @@ impl GraphicsBatchesOfOneHelper {
     pub(crate) fn admit(
         &mut self,
         gpu: &GpuContext,
-        numbered: GraphicsBatchNumbered,
-    ) -> Result<GraphicsBatchAdmission> {
+        numbered: PassListNumbered,
+    ) -> Result<PassListAdmission> {
         let Some(frame_number) = numbered.frame_number else {
-            return Ok(GraphicsBatchAdmission::Admitted(None));
+            return Ok(PassListAdmission::Admitted(None));
         };
         let frames_of_this_node = Arc::clone(self.frames_of_this_node(gpu));
         Ok(
@@ -119,10 +118,10 @@ impl GraphicsBatchesOfOneHelper {
                 gpu.longest_a_wait_on_a_batchs_submission(),
             )? {
                 GraphicsFrameAdmission::Admitted(reservation) => {
-                    GraphicsBatchAdmission::Admitted(Some(reservation))
+                    PassListAdmission::Admitted(Some(reservation))
                 }
                 GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget { frames_in_flight } => {
-                    GraphicsBatchAdmission::DroppedAtTheFramesInFlightBudget { frames_in_flight }
+                    PassListAdmission::DroppedAtTheFramesInFlightBudget { frames_in_flight }
                 }
             },
         )
@@ -154,14 +153,20 @@ impl GraphicsBatchesOfOneHelper {
     pub(crate) fn keep_for_the_next_reply(
         &mut self,
         batch_number: u64,
-        gpu_times: GraphicsBatchGpuTimes,
+        gpu_times: PassListGpuTimes,
     ) {
         self.gpu_times_no_reply_carried_yet
             .push(EscalateResponseGpuTimesOfACompletedBatch {
                 batch_number,
-                gpu_time_of_each_draw_ms: gpu_times
-                    .gpu_time_of_each_draw
-                    .map(|draw_times| draw_times.into_iter().map(milliseconds_of).collect()),
+                gpu_time_of_each_pass: gpu_times.gpu_time_of_each_pass.map(|pass_times| {
+                    pass_times
+                        .into_iter()
+                        .map(|(name, time)| EscalateResponseGpuTimeOfOnePass {
+                            name,
+                            ms: milliseconds_of(time),
+                        })
+                        .collect()
+                }),
                 gpu_execution_ms: gpu_times.gpu_execution.map(milliseconds_of),
             });
     }

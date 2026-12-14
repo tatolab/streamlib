@@ -6,26 +6,26 @@ use super::*;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::pass_lowering::LoweredPassNamed;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use super::pass_recording::{GpuTimestampMarksOfAPassList, PassRecorder};
+use super::pass_recording::PassRecorder;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
 };
 
-/// How long one batch of draws took on the CPU up to its submit, and how long
-/// its reply then waited on the GPU. The GPU's own times on the batch are
-/// [`GraphicsBatchGpuTimes`](super::GraphicsBatchGpuTimes), read once its
-/// submission completes.
+/// How long one pass list took on the CPU up to its submit, and how long its
+/// reply then waited on the GPU. The GPU's own times on its passes are
+/// [`PassListGpuTimes`](super::PassListGpuTimes), read once its submission
+/// completes.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, PartialEq)]
-pub struct GraphicsBatchTimes {
-    /// The CPU's time from the start of the batch's recording until it hands
+pub struct PassListTimes {
+    /// The CPU's time from the start of the list's recording until it hands
     /// the recording to the queue, which the wire carries as
     /// `cpu_ms_through_the_submit`.
     pub cpu_time_until_the_submit: std::time::Duration,
-    /// The CPU's time from just before the submit call until the batch is
+    /// The CPU's time from just before the submit call until the list is
     /// answered, on both paths: the submit itself, the layouts published and,
-    /// for a batch handed off at its submit, nothing more; for one waited on,
+    /// for a list handed off at its submit, nothing more; for one waited on,
     /// the GPU's own execution too, whatever the queue held ahead of it and
     /// waking this thread.
     pub gpu_wait: std::time::Duration,
@@ -64,7 +64,6 @@ impl GpuContext {
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         passes: &[LoweredPassNamed],
     ) -> Result<PassListSubmitted> {
-        let marks = GpuTimestampMarksOfAPassList::of(passes);
         // Begun outside the shared lock. A pooled recorder's submission has
         // completed, so the fence begin() retires is already signaled: one
         // whose wait failed is held until its submission completes, never
@@ -78,15 +77,14 @@ impl GpuContext {
                 |latest_submissions| self.free_slot_for_each_pass(latest_submissions, passes),
             )
             .and_then(|(locked, slots)| {
-                let recorded = PassRecorder::record(recorder, passes, &slots, &marks)?;
+                let recorded = PassRecorder::record(recorder, passes, &slots)?;
                 Ok((locked, slots, recorded))
             })
             .inspect_err(|_| recorder.abort_recording())?;
         // Taken under the lock every batch submits under, so each surface's
         // values rise in the queue's submission order.
-        let writes =
-            super::graphics_batches_in_flight::SurfacesAPassListWrites::of_the_passes(passes)
-                .inspect_err(|_| recorder.abort_recording())?;
+        let writes = super::pass_lists_in_flight::SurfacesAPassListWrites::of_the_passes(passes)
+            .inspect_err(|_| recorder.abort_recording())?;
         // One boundary before the submit: the GPU may start on the recording
         // before the submit returns, so all of its execution falls after it.
         let submitting = std::time::Instant::now();
@@ -97,7 +95,7 @@ impl GpuContext {
             hold_readers_back_while_submitting(&writes.completions_signaled);
         self.submit_the_recorded_pass_list(recorder, passes, &writes.completions_signaled)?;
         #[cfg(all(test, target_os = "linux"))]
-        if let Some(run_once_submitted) = self.graphics_batch_submitted_hook.lock().take() {
+        if let Some(run_once_submitted) = self.pass_list_submitted_hook.lock().take() {
             run_once_submitted();
         }
         let this_submission = recorder.latest_submission();
@@ -127,11 +125,7 @@ impl GpuContext {
                 }
             }
         });
-        Ok(PassListSubmitted {
-            submitting,
-            copies_before_are_timed_apart: marks.after_the_leading_copies,
-            writes,
-        })
+        Ok(PassListSubmitted { submitting, writes })
     }
 
     /// A slot of each raster or compute pass's kernel's ring for each such
@@ -222,7 +216,7 @@ impl GpuContext {
                 value: held_back.value,
             }),
             _ if runs_a_compute_pass => None,
-            _ => self.graphics_batch_held_back_until.lock().take(),
+            _ => self.pass_list_held_back_until.lock().take(),
         };
         #[cfg(all(test, target_os = "linux"))]
         let wait = held_back
@@ -249,7 +243,8 @@ impl GpuContext {
         submitted
     }
 
-    /// How many batches of graphics draws this context has submitted.
+    /// How many pass lists running no compute pass this context has
+    /// submitted: lists of draws, copies and mip-chain fills.
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn graphics_batches_submitted(&self) -> usize {
         self.graphics_batches_submitted
@@ -268,12 +263,12 @@ impl GpuContext {
     /// reaches `value`: it is submitted as any batch is, and runs once the
     /// test signals the timeline.
     #[cfg(all(test, target_os = "linux"))]
-    pub(crate) fn hold_the_next_graphics_batch_back_until(
+    pub(crate) fn hold_the_next_pass_list_back_until(
         &self,
         timeline: Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
         value: u64,
     ) {
-        *self.graphics_batch_held_back_until.lock() =
+        *self.pass_list_held_back_until.lock() =
             Some(super::BatchHeldBackUntil { timeline, value });
     }
 
@@ -291,12 +286,10 @@ impl GpuContext {
     }
 }
 
-/// When a batch of passes was handed to the queue, and whether its
-/// copies before the draws hold a GPU timing of their own.
+/// When a pass list was handed to the queue, and what it writes.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) struct PassListSubmitted {
     pub(super) submitting: std::time::Instant,
-    pub(super) copies_before_are_timed_apart: bool,
     /// The surfaces the batch writes, and the completion each signals.
-    pub(super) writes: super::graphics_batches_in_flight::SurfacesAPassListWrites,
+    pub(super) writes: super::pass_lists_in_flight::SurfacesAPassListWrites,
 }

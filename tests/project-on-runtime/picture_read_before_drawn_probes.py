@@ -178,9 +178,9 @@ def FrameNumberBehindASlowPass(
         gpu = frame_ctx.gpu_limited_access
         slot = ring.next_texture_for_this_frame(gpu, PICTURE_SIDE, PICTURE_SIDE)
         extent = (PICTURE_SIDE, PICTURE_SIDE)
-        with gpu.graphics_draw_batch() as batch:
-            batch.draw(slow_kernel, bindings={}, color_targets=[slow_picture], extent=extent, vertex_count=3)
-            batch.draw(
+        with gpu.pass_list() as frame_passes:
+            frame_passes.draw(slow_kernel, bindings={}, color_targets=[slow_picture], extent=extent, vertex_count=3)
+            frame_passes.draw(
                 frame_number_kernel,
                 bindings={SLOW_PICTURE_BINDING: slow_picture},
                 color_targets=[slot],
@@ -246,8 +246,8 @@ def RedrawsFramesOnTheGpu(
             return
         gpu = frame_ctx.gpu_limited_access
         slot = ring.next_texture_for_this_frame(gpu, PICTURE_SIDE, PICTURE_SIDE)
-        with gpu.graphics_draw_batch() as batch:
-            batch.draw(
+        with gpu.pass_list() as frame_passes:
+            frame_passes.draw(
                 kernel,
                 bindings={FRAME_PICTURE_BINDING: frame.surface_id},
                 color_targets=[slot],

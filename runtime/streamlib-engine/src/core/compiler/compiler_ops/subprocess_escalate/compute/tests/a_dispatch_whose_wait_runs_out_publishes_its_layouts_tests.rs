@@ -90,11 +90,11 @@ fn a_dispatch_whose_wait_runs_out_publishes_the_layout_it_leaves_its_surface_in(
         let_go: false,
     };
     host.wait_on_a_batchs_submission_at_most(Some(A_DISPATCH_WAITS_AT_MOST_WHILE_HELD_BACK));
-    let dispatched = handle_run_compute_kernel(
+    let dispatched = run_one_dispatch(
         &sandbox,
         "written-while-held-back".to_string(),
-        EscalateRequestRunComputeKernel {
-            bindings: vec![EscalateRequestRunComputeKernelBinding {
+        OneDispatchUnderTest {
+            bindings: vec![DispatchBindingUnderTest {
                 kind: EscalateComputeBindingKind::StorageImage,
                 name: "written_image".to_string(),
                 target_id: SURFACE_ID.to_string(),

@@ -33,10 +33,10 @@ fn a_later_pass_in_a_batch_reads_what_an_earlier_pass_wrote() {
         ["chain-seed", "chain-brightened", "chain-doubled"],
     );
 
-    let response = handle_run_compute_kernel_batch(
+    let response = run_a_dispatch_batch(
         &sandbox,
         "chain".to_string(),
-        EscalateRequestRunComputeKernelBatch {
+        DispatchBatchUnderTest {
             dispatches: vec![
                 batched_dispatch(
                     &brighten,
@@ -115,7 +115,7 @@ fn a_later_pass_in_a_batch_reads_what_an_earlier_pass_wrote() {
 
 /// The reason the op exists, counted rather than timed: N passes
 /// batched cost one submission and one stall, where N separate
-/// `run_compute_kernel` ops cost one of each per pass.
+/// lists of one dispatch cost one of each per pass.
 ///
 /// Both arms run the same dispatches on the same device in the same
 /// test, so the comparison is against the path this op replaces —
@@ -154,10 +154,10 @@ fn a_batch_costs_one_submission_and_one_stall_where_separate_dispatches_cost_n()
     for run in 0..2 {
         let submissions_before = sandbox.host_inner().queue_submission_count();
         let stalls_before = sandbox.host_inner().counted_host_waits_on_gpu_work_count();
-        let response = handle_run_compute_kernel_batch(
+        let response = run_a_dispatch_batch(
             &sandbox,
             format!("counted-{run}"),
-            EscalateRequestRunComputeKernelBatch {
+            DispatchBatchUnderTest {
                 dispatches: dispatches.clone(),
                 request_id: format!("counted-{run}"),
             },
@@ -181,10 +181,10 @@ fn a_batch_costs_one_submission_and_one_stall_where_separate_dispatches_cost_n()
     let submissions_before = sandbox.host_inner().queue_submission_count();
     let stalls_before = sandbox.host_inner().counted_host_waits_on_gpu_work_count();
     for dispatch in &dispatches {
-        let response = handle_run_compute_kernel(
+        let response = run_one_dispatch(
             &sandbox,
             "separate".to_string(),
-            EscalateRequestRunComputeKernel {
+            OneDispatchUnderTest {
                 bindings: dispatch.bindings.clone(),
                 group_count_x: dispatch.group_count_x,
                 group_count_y: dispatch.group_count_y,

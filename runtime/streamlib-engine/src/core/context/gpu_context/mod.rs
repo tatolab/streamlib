@@ -55,9 +55,6 @@ mod full_access;
 mod full_access_dma_buf_and_opaque_fd_acquisition;
 #[cfg(target_os = "macos")]
 mod full_access_iosurface_acquisition;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-mod graphics_batches_in_flight;
-mod graphics_draw_batches;
 mod graphics_frames_in_flight_budget;
 #[cfg(target_os = "macos")]
 mod iosurface_acquisition;
@@ -66,6 +63,9 @@ mod iosurface_check_in_and_out;
 mod kernels;
 mod limited_access;
 pub(crate) mod pass_declaration;
+mod pass_list_submission;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod pass_lists_in_flight;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lowering;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -88,12 +88,6 @@ pub use compute_dispatch_batches::{
     SurfaceBoundKernelBindingResource,
 };
 pub use full_access::GpuContextFullAccess;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) use graphics_batches_in_flight::{
-    GraphicsBatchCompletionRead, GraphicsBatchGpuTimes, GraphicsBatchHandedOff, PassListInFlight,
-};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use graphics_draw_batches::GraphicsBatchTimes;
 pub(crate) use graphics_frames_in_flight_budget::{
     GraphicsFrameAdmission, GraphicsFrameReservation, GraphicsFramesInFlightBudgetOfOneProject,
     GraphicsFramesInFlightOfOneNode,
@@ -101,6 +95,12 @@ pub(crate) use graphics_frames_in_flight_budget::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use kernels::RayTracingKernelHeldForOneTrace;
 pub use limited_access::GpuContextLimitedAccess;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use pass_list_submission::PassListTimes;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use pass_lists_in_flight::{
+    PassListCompletionRead, PassListGpuTimes, PassListHandedOff, PassListInFlight,
+};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pass_lowering::{
     BoundKernel, BoundResource, LoweredPassNamed, PassListBoundForOneSubmission,
@@ -277,16 +277,6 @@ pub struct GpuContext {
     /// compilation, that one spares the pipeline.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     slang_shader_source_compiler: Arc<crate::core::rhi::SlangShaderSourceCompiler>,
-    /// The recorder every surface-to-surface copy reuses, built on first use;
-    /// its lock is what serializes two copies.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) surface_to_surface_copy_recorder:
-        Arc<parking_lot::Mutex<Option<crate::vulkan::rhi::RhiCommandRecorder>>>,
-    /// The recorder every mip chain fill reuses, built on first use; its lock
-    /// is what serializes two fills.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) mip_chain_fill_recorder:
-        Arc<parking_lot::Mutex<Option<crate::vulkan::rhi::RhiCommandRecorder>>>,
     /// Graphics kernels built for the `register_graphics_kernel` escalate op,
     /// keyed the same way `compute_kernel_cache` is and with the same
     /// lifetime.
@@ -325,14 +315,14 @@ pub struct GpuContext {
     /// What each batch of passes reads, held until its submission has
     /// completed.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pass_list_holds: Arc<graphics_batches_in_flight::PassListHolds>,
+    pass_list_holds: Arc<pass_lists_in_flight::PassListHolds>,
     /// The timeline value the next batch of graphics draws waits on before the GPU runs it, set
     /// by a test that holds the GPU back to see who reads a batch's pictures before it has drawn
     /// them.
     #[cfg(all(test, target_os = "linux"))]
-    graphics_batch_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
-    /// The batches of graphics draws this context has submitted, for a test that watches its
-    /// own batches reach the queue of a device other tests in its process share.
+    pass_list_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
+    /// The pass lists running no compute pass this context has submitted, for a test that
+    /// watches its own lists reach the queue of a device other tests in its process share.
     #[cfg(all(test, target_os = "linux"))]
     graphics_batches_submitted: Arc<std::sync::atomic::AtomicUsize>,
     /// The times a batch of graphics draws of this context found a kernel it draws with no free
@@ -342,11 +332,11 @@ pub struct GpuContext {
     /// Set by a test that has the next read of a graphics batch's completion
     /// fail, as a lost device fails it.
     #[cfg(all(test, target_os = "linux"))]
-    the_next_graphics_batch_completion_read_fails: Arc<std::sync::atomic::AtomicBool>,
+    the_next_pass_list_completion_read_fails: Arc<std::sync::atomic::AtomicBool>,
     /// What a test runs on the submitting thread once the next batch of
     /// passes is submitted, before it records its completion values.
     #[cfg(all(test, target_os = "linux"))]
-    graphics_batch_submitted_hook: Arc<parking_lot::Mutex<Option<Box<dyn FnOnce() + Send>>>>,
+    pass_list_submitted_hook: Arc<parking_lot::Mutex<Option<Box<dyn FnOnce() + Send>>>>,
     /// The bound a test sets in place of the one every wait on a batch's
     /// submission takes, to see a wait it holds the GPU back from refused.
     #[cfg(all(test, target_os = "linux"))]
@@ -391,9 +381,7 @@ impl GpuContext {
             Arc::new(LeaseAwarePoolMintedFrameGenerations::default());
         let buffer_texture_cache = Arc::new(Mutex::new(HashMap::new()));
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let pass_list_holds = Arc::new(graphics_batches_in_flight::pass_list_holds(Arc::clone(
-            &device,
-        )));
+        let pass_list_holds = Arc::new(pass_lists_in_flight::pass_list_holds(Arc::clone(&device)));
         Self {
             pixel_buffer_pool_manager: Arc::new(PixelBufferPoolManager::new(
                 Arc::clone(&device),
@@ -431,10 +419,6 @@ impl GpuContext {
                 crate::core::rhi::SlangShaderSourceCompiler::new(),
             ),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            surface_to_surface_copy_recorder: Arc::new(parking_lot::Mutex::new(None)),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            mip_chain_fill_recorder: Arc::new(parking_lot::Mutex::new(None)),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             graphics_kernel_cache: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             ray_tracing_kernel_cache: Arc::new(Mutex::new(HashMap::new())),
@@ -447,7 +431,7 @@ impl GpuContext {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             pass_list_holds,
             #[cfg(all(test, target_os = "linux"))]
-            graphics_batch_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
+            pass_list_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             graphics_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]
@@ -455,11 +439,11 @@ impl GpuContext {
                 std::sync::atomic::AtomicUsize::new(0),
             ),
             #[cfg(all(test, target_os = "linux"))]
-            the_next_graphics_batch_completion_read_fails: Arc::new(
-                std::sync::atomic::AtomicBool::new(false),
-            ),
+            the_next_pass_list_completion_read_fails: Arc::new(std::sync::atomic::AtomicBool::new(
+                false,
+            )),
             #[cfg(all(test, target_os = "linux"))]
-            graphics_batch_submitted_hook: Arc::new(parking_lot::Mutex::new(None)),
+            pass_list_submitted_hook: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             longest_a_wait_on_a_batchs_submission_a_test_set: Arc::new(parking_lot::Mutex::new(
                 None,

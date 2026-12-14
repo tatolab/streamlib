@@ -6,12 +6,14 @@
 
 use super::*;
 
+/// A texture of one level holds no chain below it to fill.
+///
+/// Mental-revert: lowering the fill of a one-level texture records a blit
+/// into a level the texture does not hold.
 #[test]
-fn a_mip_chain_fill_is_refused_by_name_as_not_yet_from_a_pass_list() {
+fn a_mip_chain_fill_of_a_texture_of_one_level_is_refused_by_name() {
     let Some(gpu) = a_device() else {
-        println!(
-            "a_mip_chain_fill_is_refused_by_name_as_not_yet_from_a_pass_list: no GPU, skipping"
-        );
+        println!("a_mip_chain_fill_of_a_texture_of_one_level_is_refused_by_name: no GPU, skipping");
         return;
     };
     let (_held, registration) = a_color_target(&gpu);
@@ -37,10 +39,8 @@ fn a_mip_chain_fill_is_refused_by_name_as_not_yet_from_a_pass_list() {
 
     assert!(
         refusal.contains("downsample: ")
-            && refusal.contains(
-                "a mip-chain fill is recorded by its own escalate op, and not yet from a pass list"
-            ),
-        "the refusal names the pass and its kind: {refusal}"
+            && refusal.contains("surface chained has one mip level, so it has no chain to fill"),
+        "the refusal names the pass and the surface: {refusal}"
     );
 }
 

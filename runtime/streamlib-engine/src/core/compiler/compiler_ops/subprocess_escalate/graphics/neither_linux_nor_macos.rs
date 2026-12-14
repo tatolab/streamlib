@@ -6,7 +6,7 @@ use super::super::handle_lifecycle::EscalateHandleRegistry;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestCreateGeometryBuffer, EscalateRequestRefillGeometryBuffer,
-    EscalateRequestRegisterGraphicsKernel, EscalateRequestRunGraphicsDrawBatch,
+    EscalateRequestRegisterGraphicsKernel,
 };
 use crate::core::context::GpuContextLimitedAccess;
 
@@ -16,15 +16,6 @@ pub(in super::super) fn handle_register_graphics_kernel(
     _request: EscalateRequestRegisterGraphicsKernel,
 ) -> EscalateResponse {
     escalate_op_unavailable_on_this_platform(request_id, "register_graphics_kernel")
-}
-
-pub(in super::super) fn handle_run_graphics_draw_batch(
-    _sandbox: &GpuContextLimitedAccess,
-    _registry: &EscalateHandleRegistry,
-    request_id: String,
-    _request: EscalateRequestRunGraphicsDrawBatch,
-) -> EscalateResponse {
-    escalate_op_unavailable_on_this_platform(request_id, "run_graphics_draw_batch")
 }
 
 pub(in super::super) fn handle_create_geometry_buffer(

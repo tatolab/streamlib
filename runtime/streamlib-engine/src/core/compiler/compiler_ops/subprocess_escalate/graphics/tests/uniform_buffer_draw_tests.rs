@@ -8,7 +8,7 @@
 
 use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
 use super::*;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestRunGraphicsDrawUniformBuffer;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestDrawPassUniformBuffer;
 
 /// Reads a `cbuffer` of mixed members, laid out as std140 places them: the
 /// matrix over bytes 0..64, `strength` at 64, `tint` at 80, `count` at 92 and
@@ -44,8 +44,8 @@ fn the_values_bytes() -> Vec<u8> {
     bytes
 }
 
-fn values_filled_with(bytes: &[u8]) -> Vec<EscalateRequestRunGraphicsDrawUniformBuffer> {
-    vec![EscalateRequestRunGraphicsDrawUniformBuffer {
+fn values_filled_with(bytes: &[u8]) -> Vec<EscalateRequestDrawPassUniformBuffer> {
+    vec![EscalateRequestDrawPassUniformBuffer {
         name: "values".to_string(),
         bytes_hex: hex_of(bytes),
     }]
@@ -126,7 +126,7 @@ fn a_draw_that_leaves_out_misnames_or_underfills_a_uniform_buffer_is_refused_nam
         register_from_slang("reg-uniform-refusals", UNIFORM_VALUES_FRAGMENT_SLANG),
     )
     .handle_id;
-    let refusal_of = |uniform_buffers: Vec<EscalateRequestRunGraphicsDrawUniformBuffer>| {
+    let refusal_of = |uniform_buffers: Vec<EscalateRequestDrawPassUniformBuffer>| {
         let mut run = make_run_req("run-uniform-refusal", &kernel_id, "never-drawn");
         run.uniform_buffers = uniform_buffers;
         match draw(&sandbox, &registry, run) {
@@ -142,7 +142,7 @@ fn a_draw_that_leaves_out_misnames_or_underfills_a_uniform_buffer_is_refused_nam
     );
 
     let mut misnamed = values_filled_with(&the_values_bytes());
-    misnamed.push(EscalateRequestRunGraphicsDrawUniformBuffer {
+    misnamed.push(EscalateRequestDrawPassUniformBuffer {
         name: "lights".to_string(),
         bytes_hex: hex_of(&[0; 16]),
     });

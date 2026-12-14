@@ -21,12 +21,12 @@ use crate::python_node_context::PythonGraphicsKernelRequest;
 use crate::python_node_context::format_vocabulary::parse_pixel_format_name;
 use crate::python_node_context::gpu_surface_check_out_lease::PythonGpuSurfaceCheckOutLease;
 use crate::python_node_context::gpu_surface_handle::PythonGpuSurfaceHandle;
-use crate::python_node_context::graphics_draws::PythonGraphicsDrawBatch;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_node_context::kernel_wire_encoding::{
     declared_compute_bindings_to_wire, encode_lowercase_hex, kernel_samplers_to_wire,
 };
 use crate::python_node_context::kernels::PythonComputeKernel;
+use crate::python_node_context::pass_list::PythonPassList;
 use crate::python_node_context::{
     PythonGeometryBuffer, create_geometry_buffer_through_the_helper_process_exchange,
     escalate_scope_cannot_cross_the_process_boundary_error,
@@ -490,21 +490,17 @@ impl PythonGpuContextLimitedAccess {
         Err(gpu_unreachable_from_a_helper_process_error())
     }
 
-    /// Open a scope that records a frame's draws and runs them as one.
+    /// Open a scope that records a frame's GPU work as one pass list.
     ///
-    /// `kernel.draw()` sends one pass; `frame.draw(kernel, ...)` inside this
-    /// scope records one, and leaving the scope sends them all as a single
-    /// request: one round trip and one submission for the frame, returning
-    /// once the engine's GPU queue has it, every reader of a target ordered
-    /// after its writes complete.
-    fn graphics_draw_batch(&self) -> PythonGraphicsDrawBatch {
-        PythonGraphicsDrawBatch {
-            helper_process_exchange_client: self
-                .helper_process_exchange_client
-                .as_ref()
-                .map(Arc::clone),
-            recording: parking_lot::Mutex::default(),
-        }
+    /// `kernel.draw()` and `kernel.dispatch()` each send one pass;
+    /// `frame.draw(kernel, ...)`, `frame.dispatch(kernel, ...)`,
+    /// `frame.copy(...)` and `frame.fill_mip_chain(...)` inside this scope
+    /// record one each, in call order, and leaving the scope sends them all as
+    /// a single request: one round trip and one submission for the frame. A
+    /// list holding a draw returns once the engine's queue has it; any other
+    /// once its work is done.
+    fn pass_list(&self) -> PythonPassList {
+        PythonPassList::new(self.helper_process_exchange_client.as_ref().map(Arc::clone))
     }
 
     /// Run `privileged_callback` with a temporary full-access GPU capability.
@@ -620,6 +616,11 @@ impl PythonGpuContextLimitedAccess {
     /// Each level is the linearly filtered half of the one above it. A texture of
     /// one level, one never written, and a retired frame each raise naming
     /// the reason.
+    ///
+    /// A fill is a pass list of one: called inside the node's per-frame
+    /// function it belongs to that call's frame, so a frame past the project's
+    /// budget of frames on the GPU raises
+    /// `FrameDroppedAtTheFramesInFlightBudget` and nothing of it is submitted.
     fn fill_mip_chain(&self, python: Python<'_>, texture: &PythonGpuSurfaceHandle) -> PyResult<()> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
@@ -636,6 +637,11 @@ impl PythonGpuContextLimitedAccess {
     /// The engine picks the copy the two backings need and converts nothing:
     /// a format or extent mismatch, a retired frame, and a destination that
     /// cannot take a write-back each raise naming the reason.
+    ///
+    /// A copy is a pass list of one: called inside the node's per-frame
+    /// function it belongs to that call's frame, so a frame past the project's
+    /// budget of frames on the GPU raises
+    /// `FrameDroppedAtTheFramesInFlightBudget` and nothing of it is submitted.
     fn copy_surface_to_surface(
         &self,
         python: Python<'_>,

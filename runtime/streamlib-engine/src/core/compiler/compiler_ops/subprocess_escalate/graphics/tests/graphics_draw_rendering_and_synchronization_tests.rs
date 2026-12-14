@@ -90,7 +90,7 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
         .expect("a seeded source and a color target");
 
     let mut run = make_run_req("run-draw", &kernel_id, "draw-target");
-    run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+    run.bindings = vec![DrawBindingUnderTest {
         element: 0,
         kind: EscalateGraphicsBindingKind::SampledTexture,
         name: "source_image".to_string(),
@@ -110,7 +110,7 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
             assert_eq!(ok.request_id, "run-draw");
             assert!(
                 ok.timeline_value.is_none(),
-                "run_graphics_draw_batch responses carry no timeline"
+                "run_passes responses carry no timeline"
             );
         }
         other => panic!("the draw failed: {other:?}"),
@@ -236,7 +236,7 @@ fn the_pixels_a_draw_does_not_cover_read_transparent_black() {
         .expect("a seeded source and a seeded color target");
 
     let mut run = make_run_req("run-scissored", &kernel_id, "scissored-target");
-    run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+    run.bindings = vec![DrawBindingUnderTest {
         element: 0,
         kind: EscalateGraphicsBindingKind::SampledTexture,
         name: "source_image".to_string(),
@@ -244,7 +244,7 @@ fn the_pixels_a_draw_does_not_cover_read_transparent_black() {
     }];
     run.extent_width = 64;
     run.extent_height = 64;
-    run.scissor = Some(EscalateRequestRunGraphicsDrawScissor {
+    run.scissor = Some(EscalateRequestDrawPassScissor {
         x: 0,
         y: 0,
         width: 32,
@@ -334,7 +334,7 @@ pub(super) fn sampled_pass_draw_req(
     target_surface_id: &str,
 ) -> DrawRequest {
     let mut run = make_run_req(request_id, kernel_id, target_surface_id);
-    run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+    run.bindings = vec![DrawBindingUnderTest {
         element: 0,
         kind: EscalateGraphicsBindingKind::SampledTexture,
         name: "source_image".to_string(),

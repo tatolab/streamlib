@@ -299,7 +299,7 @@ class FinishedLight:
 @dataclass(frozen=True)
 class FramePass:
     """One pass of a frame: the timing it reports under, its kernel, and what it draws with,
-    as `GraphicsDrawBatch.draw` takes it after the kernel."""
+    as `PassList.draw` takes it after the kernel."""
 
     name: str
     kernel: Any
@@ -400,41 +400,41 @@ class PassesDrawn:
     opened_at: "float | None" = None
 
 
-#: The most submissions a `PassTimesArrivingLater` names its passes for while their GPU times
-#: have not arrived.
+#: The most submissions a `PassTimesArrivingLater` awaits the GPU times of.
 MOST_SUBMISSIONS_AWAITING_THEIR_GPU_TIMES = 16
+
+#: The name of the copy landing a card's video ahead of the frame's passes, and of the copy
+#: carrying a frame's picture out after them, each timed as a pass of its own.
+CARD_LANDING_COPY = "card landing"
+COPY_OUT = "copy out"
 
 
 class PassTimesArrivingLater:
-    """The names of the passes of each submission whose GPU times are reported, by its batch
-    number, until a later submission's reply carries its times; and the latest times arrived
+    """The batch numbers of the submissions whose GPU times are reported, until a later
+    submission's reply carries their times, each pass's by its name; and the latest times arrived
     since they were last taken. A batch's GPU times arrive with a later batch's reply, which may
     be one whose own passes are not reported, so every submission of a node hands over what
     arrived with it."""
 
     def __init__(self) -> None:
-        self._pass_names_by_batch_number: "dict[int, list[str]]" = {}
+        self._awaiting: "set[int]" = set()
         self._arrived: "tuple[list[tuple[str, float]], float | None] | None" = None
 
-    def hand_over(self, frame: Any, pass_names: "list[str] | None") -> None:
-        """Note `frame`'s own `pass_names` to name its times by, `None` for a submission whose
-        times are not reported, then keep the times `frame`'s reply carries for a submission of
-        reported passes: a submission the engine waited on carries its own times in its own
-        reply. At most `MOST_SUBMISSIONS_AWAITING_THEIR_GPU_TIMES` are named, the oldest let go of
-        first, as one whose times never arrive."""
-        if pass_names is not None and frame.batch_number is not None:
-            self._pass_names_by_batch_number[frame.batch_number] = pass_names
-        while len(self._pass_names_by_batch_number) > MOST_SUBMISSIONS_AWAITING_THEIR_GPU_TIMES:
-            del self._pass_names_by_batch_number[min(self._pass_names_by_batch_number)]
+    def hand_over(self, frame: Any, reported: bool) -> None:
+        """Await `frame`'s own times where they are `reported`, then keep the times `frame`'s
+        reply carries for a submission of reported passes: a submission the engine waited on
+        carries its own times in its own reply. At most `MOST_SUBMISSIONS_AWAITING_THEIR_GPU_TIMES`
+        are awaited, the oldest let go of first, as one whose times never arrive."""
+        if reported and frame.batch_number is not None:
+            self._awaiting.add(frame.batch_number)
+        while len(self._awaiting) > MOST_SUBMISSIONS_AWAITING_THEIR_GPU_TIMES:
+            self._awaiting.discard(min(self._awaiting))
         for completed in frame.gpu_times_of_completed_batches:
-            names = self._pass_names_by_batch_number.pop(completed.batch_number, None)
-            if names is None:
+            if completed.batch_number not in self._awaiting:
                 continue
-            times = completed.gpu_time_of_each_draw_ms
-            self._arrived = (
-                [] if times is None else list(zip(names, times)),
-                completed.gpu_execution_ms,
-            )
+            self._awaiting.discard(completed.batch_number)
+            times = completed.gpu_time_of_each_pass
+            self._arrived = ([] if times is None else list(times), completed.gpu_execution_ms)
 
     def take_the_arrived(self) -> "tuple[list[tuple[str, float]], float | None]":
         """The GPU's time on each pass of the latest submission of reported passes whose times
@@ -453,23 +453,23 @@ def draw_the_passes(
     *,
     times_reported: bool = True,
 ) -> PassesDrawn:
-    """Draw `passes` in order as one submission, with each `(source, destination)` of
-    `copies_before` copied ahead of them and of `copies_after` after them, handing back how it
-    went. The GPU times its reply carries are handed over to `pass_times`, and its own are
-    named by its passes there; unless `times_reported` is false, it hands back the times of
-    reported passes arrived so far."""
+    """Draw `passes` in order as one pass list, with each `(source, destination)` of
+    `copies_before` copied ahead of them as `CARD_LANDING_COPY` and of `copies_after` after them
+    as `COPY_OUT`, handing back how it went. The GPU times its reply carries, each pass's by its
+    name, are handed over to `pass_times`; unless `times_reported` is false, it hands back the
+    times of reported passes arrived so far."""
     opened_at = time.perf_counter()
-    with gpu.graphics_draw_batch() as frame:
+    with gpu.pass_list() as frame:
         for source, destination in copies_before:
-            frame.copy_before_the_draws(source, destination)
+            frame.copy(source, destination, name=CARD_LANDING_COPY)
         for each in passes:
-            frame.draw(each.kernel, **each.arguments)
+            frame.draw(each.kernel, **each.arguments, name=each.name)
         for source, destination in copies_after:
-            frame.copy_after_the_draws(source, destination)
+            frame.copy(source, destination, name=COPY_OUT)
     gpu_time_of_each_pass: "list[tuple[str, float]]" = []
     gpu_execution_ms: "float | None" = None
     if pass_times is not None:
-        pass_times.hand_over(frame, [each.name for each in passes] if times_reported else None)
+        pass_times.hand_over(frame, times_reported)
         if times_reported:
             gpu_time_of_each_pass, gpu_execution_ms = pass_times.take_the_arrived()
     return PassesDrawn(

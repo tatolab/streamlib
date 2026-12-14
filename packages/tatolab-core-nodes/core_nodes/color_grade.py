@@ -10,12 +10,13 @@ moving a control changes a value in the next frame's draw and builds no shader:
 2. the tone curve's shadows, midtones and highlights;
 3. a look-up table file as the look, mixed with the picture by its strength.
 
-The frame's passes go to the GPU as one batch, and the node reports their GPU time as its
-`grade` timing. The batch first copies the picture into a texture of the node's own, because a
-picture may arrive as a pixel buffer, as a shader node writes it, and a draw samples only a
-texture. A pass whose controls are all neutral is not drawn, so a grade left at neutral hands the picture
-on unchanged, pixel for pixel. Between passes the picture is held in 16-bit float, so one pass's
-rounding does not band the next.
+The frame's passes go to the GPU as one pass list. The list first copies the picture into a
+texture of the node's own, because a picture may arrive as a pixel buffer, as a shader node writes
+it, and a draw samples only a texture. The node reports the GPU's time on that copy as its
+`landing copy` timing, and on the draws after it as its `grade` timing. A pass whose controls are
+all neutral is not drawn, so a grade left at neutral hands the picture on unchanged, pixel for
+pixel. Between passes the picture is held in 16-bit float, so one pass's rounding does not band
+the next.
 
 Pictures between nodes are 8-bit sRGB, so the grade is display-referred, in OCIO's video style.
 """
@@ -59,6 +60,10 @@ PICTURE_FORMAT = "rgba8_unorm"
 BETWEEN_PASSES_FORMAT = "rgba16_float"
 _DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
 _SAMPLED_USAGE = ["texture_binding"]
+#: The name of the copy landing the picture ahead of the frame's draws, and of the timing that
+#: reports the GPU's time on it; the time on the draws after it is reported as `GRADE_TIMING`.
+LANDING_COPY = "landing copy"
+GRADE_TIMING = "grade"
 
 #: Each control's lowest and highest setting: within what OCIO's grading transforms accept, and
 #: short of where one stops acting, as Gain at 0 does.
@@ -403,10 +408,10 @@ def ColorGrade(
     look_pass = computed(build_look)
     between_passes = _BetweenPasses()
     output_ring = NodeOutputTextureRing(PICTURE_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
-    # Read only inside the frame's batch; the next frame's batch, on the engine's one queue, lands
+    # Read only inside the frame's pass list; the next frame's list, on the engine's one queue, lands
     # the next frame only once the GPU has read this one.
     landing_ring = NodeOutputTextureRing(PICTURE_FORMAT, _SAMPLED_USAGE, depth=1)
-    # The grade's batches whose GPU times have not arrived yet: those of its lone draws are not
+    # The grade's pass lists whose GPU times have not arrived yet: those of its lone draws are not
     # the grade's.
     grade_batches = ocio_gpu.BatchesAwaitingTheirGpuTimes()
 
@@ -446,16 +451,23 @@ def ColorGrade(
         textures = between_passes.textures(gpu, extent) if passes else []
         output = output_ring.next_texture_for_this_frame(gpu, frame.width, frame.height)
         # One submission for the frame's copy and passes: one round trip, however many.
-        with gpu.graphics_draw_batch() as batch:
-            batch.copy_before_the_draws(frame.surface_id, landed)
+        with gpu.pass_list() as frame_passes:
+            frame_passes.copy(frame.surface_id, landed, name=LANDING_COPY)
             for index, (transform, strength) in enumerate(passes):
                 target = textures[index % 2]
                 arguments = transform.draw_arguments(picture, target, extent, strength)
-                batch.draw(transform.kernel, **arguments)
+                frame_passes.draw(transform.kernel, **arguments, name="grade")
                 picture = target
-            batch.draw(hand_on, bindings={"picture": picture}, color_targets=[output], extent=extent, vertex_count=3)
-        for milliseconds in grade_batches.gpu_milliseconds_arrived_with(batch):
-            frame_ctx.report_timing("grade", milliseconds)
+            frame_passes.draw(
+                hand_on, bindings={"picture": picture}, color_targets=[output], extent=extent, vertex_count=3, name="hand on"
+            )
+        for passes in grade_batches.gpu_times_of_each_pass_arrived_with(frame_passes):
+            landing = [milliseconds for name, milliseconds in passes if name == LANDING_COPY]
+            if landing:
+                frame_ctx.report_timing(LANDING_COPY, sum(landing))
+            frame_ctx.report_timing(
+                GRADE_TIMING, sum(milliseconds for name, milliseconds in passes if name != LANDING_COPY)
+            )
         graded.write(TextureToWrite.of_texture(output, frame.color), timestamp_ns=frame.timestamp_ns)
 
     return grade_one_frame

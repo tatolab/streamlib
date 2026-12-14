@@ -22,7 +22,7 @@ from tatolab.sdk import (
     GpuContextFullAccess,
     GpuContextLimitedAccess,
     GpuSurfaceHandle,
-    KernelDispatchBatch,
+    PassList,
     RuntimeContextFullAccess,
     log,
     node,
@@ -408,7 +408,7 @@ class _TwoPassProbeBase:
 
         _report(observe)
 
-    def brighten_then_double(self, batch: KernelDispatchBatch) -> None:
+    def brighten_then_double(self, batch: PassList) -> None:
         """The two passes, in order, into whatever batch is handed in."""
         batch.dispatch(
             self._brighten,
@@ -433,7 +433,7 @@ class _TwoPassProbeBase:
 
 class _TwoPassBatchProbe(_TwoPassProbeBase):
     def observe(self) -> dict:
-        with self._gpu_full_access.kernel_dispatch_batch() as batch:
+        with self._gpu_full_access.pass_list() as batch:
             self.brighten_then_double(batch)
         first_scope_returned = True
 
@@ -442,7 +442,7 @@ class _TwoPassBatchProbe(_TwoPassProbeBase):
         # this is where `begin()` refuses.
         second_scope_error = None
         try:
-            with self._gpu_full_access.kernel_dispatch_batch() as second:
+            with self._gpu_full_access.pass_list() as second:
                 self.brighten_then_double(second)
         except Exception as refused:  # noqa: BLE001 — reported, then asserted on
             second_scope_error = str(refused)
@@ -471,7 +471,7 @@ class _BatchExceptionProbe(_TwoPassProbeBase):
 
         propagated = None
         try:
-            with self._gpu_full_access.kernel_dispatch_batch() as batch:
+            with self._gpu_full_access.pass_list() as batch:
                 self.brighten_then_double(batch)
                 raise TheProbesOwnFailure("the block did not finish")
         except TheProbesOwnFailure as raised:
@@ -479,7 +479,7 @@ class _BatchExceptionProbe(_TwoPassProbeBase):
 
         # The capability is unharmed: a fresh batch runs after the discarded
         # one, which is what a stranded recorder in the parent would refuse.
-        with self._gpu_full_access.kernel_dispatch_batch() as batch:
+        with self._gpu_full_access.pass_list() as batch:
             self.brighten_then_double(batch)
 
         return {
@@ -499,7 +499,7 @@ def BatchExceptionProbe(*, ctx: RuntimeContextFullAccess) -> None:
 
 class _BatchRefusalProbe(_TwoPassProbeBase):
     def observe(self) -> dict:
-        with self._gpu_full_access.kernel_dispatch_batch() as batch:
+        with self._gpu_full_access.pass_list() as batch:
             unknown = _refusal_of(
                 lambda: batch.dispatch(
                     self._brighten,
@@ -530,7 +530,7 @@ class _BatchRefusalProbe(_TwoPassProbeBase):
             closed_batch = batch
 
         def run_one_kernel_past_its_descriptor_ring() -> None:
-            with self._gpu_full_access.kernel_dispatch_batch() as batch:
+            with self._gpu_full_access.pass_list() as batch:
                 for _ in range(3):
                     batch.dispatch(
                         self._brighten,
@@ -557,7 +557,7 @@ class _BatchRefusalProbe(_TwoPassProbeBase):
         # Never entered: nothing would ever send what it collected, so it
         # refuses rather than swallowing the work.
         never_entered = _refusal_of(
-            lambda: self._gpu_full_access.kernel_dispatch_batch().dispatch(
+            lambda: self._gpu_full_access.pass_list().dispatch(
                 self._double,
                 bindings={
                     "brightened_image": self._intermediate,

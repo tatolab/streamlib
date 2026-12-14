@@ -167,9 +167,9 @@ class GeometryBufferStandIn:
         return numpy.frombuffer(bytes(self.data), dtype="<f4").tolist()
 
 
-class GraphicsDrawBatchStandIn:
-    """A batch that runs its draws, in order, when its `with` block ends without raising, and
-    records the kernels it drew; then each draw took the GPU `DRAW_MS` and the whole submission
+class PassListStandIn:
+    """A pass list that runs its copies and draws, in order, when its `with` block ends without
+    raising, and records the kernels it drew; then each pass took the GPU `DRAW_MS` and the whole submission
     `GPU_EXECUTION_MS`, which arrive with the next batch's reply as the engine's do, the engine's
     CPU took `THROUGH_THE_SUBMIT_MS` up to the submission and waited `GPU_WAIT_MS` on the GPU,
     and the rest of the split took the times below."""
@@ -193,8 +193,9 @@ class GraphicsDrawBatchStandIn:
         self.gpu = gpu
         self.batches = gpu.batches
         self.recorded: "list[tuple[Any, dict[str, Any]]]" = []
-        self.copies_before: "list[tuple[Any, Any]]" = []
-        self.copies_after: "list[tuple[Any, Any]]" = []
+        # Each pass in call order: a draw's kernel and arguments, or a copy's source and
+        # destination, by the name it was given.
+        self.passes: "list[tuple[str, Any, Any, str | None]]" = []
         self.batch_number: "int | None" = None
         self.gpu_times_of_completed_batches: "list[SimpleNamespace]" = []
         self.cpu_ms_through_the_submit: "float | None" = None
@@ -207,46 +208,45 @@ class GraphicsDrawBatchStandIn:
         self.sent_ns: "int | None" = None
         self.returned_ns: "int | None" = None
 
-    def __enter__(self) -> "GraphicsDrawBatchStandIn":
+    def __enter__(self) -> "PassListStandIn":
         return self
 
-    def gpu_time_of_each_draw(self, draws: int) -> "list[float] | None":
-        """The GPU's time on each of `draws` draws, as a later batch's reply carries it."""
-        return [self.DRAW_MS] * draws
+    def gpu_time_of_each_pass(self, names: "list[str]") -> "list[tuple[str, float]] | None":
+        """The GPU's time on each pass of `names`, by name, as a later list's reply carries it."""
+        return [(name, self.DRAW_MS) for name in names]
 
-    def draw(self, kernel: Any, **arguments: Any) -> None:
+    def draw(self, kernel: Any, name: "str | None" = None, **arguments: Any) -> None:
         drawn_before = sum(kernel is drawn for drawn, _ in self.recorded)
-        assert drawn_before < self.DRAWS_OF_ONE_KERNEL, "one kernel drawn more often than a batch holds"
+        assert drawn_before < self.DRAWS_OF_ONE_KERNEL, "one kernel drawn more often than a list holds"
         self.recorded.append((kernel, arguments))
+        self.passes.append(("draw", kernel, arguments, name))
 
-    def copy_before_the_draws(self, source: Any, destination: Any) -> None:
-        self.copies_before.append((source, destination))
-
-    def copy_after_the_draws(self, source: Any, destination: Any) -> None:
-        self.copies_after.append((source, destination))
+    def copy(self, source: Any, destination: Any, name: "str | None" = None) -> None:
+        self.passes.append(("copy", source, destination, name))
 
     def __exit__(self, exception_type: Any, *rest: Any) -> None:
         if exception_type is not None:
             return
         # As the engine, every copy is checked before anything is recorded: a refused one, or a
         # refused batch, runs no draw and no copy.
-        copies = self.copies_before or self.copies_after
+        copies = any(kind == "copy" for kind, *_ in self.passes)
         if self.gpu.refusing == "batch" or (self.gpu.refusing == "copy" and copies):
             refused, self.gpu.refusing = self.gpu.refusing, None
             raise RuntimeError(f"the GPU refused the {refused}")
-        for source, destination in self.copies_before:
-            self.gpu.copy_surface_to_surface(getattr(source, "surface_id", source), destination)
-        for kernel, arguments in self.recorded:
-            kernel.draw(**arguments)
-        for source, destination in self.copies_after:
-            self.gpu.copy_surface_to_surface(getattr(source, "surface_id", source), destination)
+        for kind, first, second, _ in self.passes:
+            if kind == "copy":
+                self.gpu.copy_surface_to_surface(getattr(first, "surface_id", first), second)
+            else:
+                first.draw(**second)
         self.batches.append([kernel for kernel, _ in self.recorded])
         self.batch_number = len(self.batches)
         self.gpu_times_of_completed_batches = self.gpu.times_no_reply_carried
         self.gpu.times_no_reply_carried = [
             SimpleNamespace(
                 batch_number=self.batch_number,
-                gpu_time_of_each_draw_ms=self.gpu_time_of_each_draw(len(self.recorded)),
+                gpu_time_of_each_pass=self.gpu_time_of_each_pass(
+                    [name or f"{kind} {index} of this batch" for index, (kind, _, _, name) in enumerate(self.passes)]
+                ),
                 gpu_execution_ms=self.GPU_EXECUTION_MS,
             )
         ]
@@ -281,8 +281,8 @@ class GpuStandIn:
         # Each kernel asked for off the frame.
         self.requested: "list[RequestedKernelStandIn]" = []
 
-    def graphics_draw_batch(self) -> "GraphicsDrawBatchStandIn":
-        return GraphicsDrawBatchStandIn(self)
+    def pass_list(self) -> "PassListStandIn":
+        return PassListStandIn(self)
 
     def request_graphics_kernel(self, **arguments: Any) -> "RequestedKernelStandIn":
         """A kernel asked for off the frame: pending until a test builds it, as the engine

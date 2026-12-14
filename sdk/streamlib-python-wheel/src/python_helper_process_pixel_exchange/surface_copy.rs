@@ -2,32 +2,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
 
-use super::{HelperProcessGpuExchangeClient, escalate_round_trip_to_parent};
+use super::HelperProcessGpuExchangeClient;
 
 impl HelperProcessGpuExchangeClient {
-    /// Have the engine copy one surface's pixels into another.
+    /// Have the engine copy one surface's pixels into another, as a pass list
+    /// of the copy alone.
     ///
-    /// Returns once the parent's copy has retired: the parent records,
-    /// submits and waits before it answers, so the destination's next reader
-    /// sees the copied pixels and no timeline value crosses back.
+    /// Returns once the parent's copy has retired: a list holding no draw is
+    /// answered once its work is done, so the destination's next reader sees
+    /// the copied pixels.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn copy_surface_to_surface(
         &self,
         python: Python<'_>,
         source_surface_id: &str,
         destination_surface_id: &str,
     ) -> PyResult<()> {
-        let op = PyDict::new(python);
-        op.set_item("op", "copy_surface_to_surface")?;
-        op.set_item("source_surface_id", source_surface_id)?;
-        op.set_item("destination_surface_id", destination_surface_id)?;
-        let settled_response =
-            escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        self.note_the_texture_layouts_a_run_left(&settled_response);
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let _ = settled_response;
-        Ok(())
+        let copy =
+            super::copy_pass_wire_entry(python, source_surface_id, destination_surface_id, None)?;
+        self.run_one_pass(python, &copy)
     }
 }

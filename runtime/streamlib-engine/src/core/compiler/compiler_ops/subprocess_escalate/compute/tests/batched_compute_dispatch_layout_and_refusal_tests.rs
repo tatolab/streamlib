@@ -117,10 +117,10 @@ fn a_kernel_dispatched_more_times_than_its_sets_hold_is_refused_naming_the_dispa
             .collect::<Vec<_>>()
     };
 
-    let twice = handle_run_compute_kernel_batch(
+    let twice = run_a_dispatch_batch(
         &sandbox,
         "twice".to_string(),
-        EscalateRequestRunComputeKernelBatch {
+        DispatchBatchUnderTest {
             dispatches: chain(&[
                 ("past-sets-seed", "past-sets-first"),
                 ("past-sets-first", "past-sets-second"),
@@ -134,10 +134,10 @@ fn a_kernel_dispatched_more_times_than_its_sets_hold_is_refused_naming_the_dispa
     );
 
     let submissions_before = sandbox.host_inner().queue_submission_count();
-    let thrice = handle_run_compute_kernel_batch(
+    let thrice = run_a_dispatch_batch(
         &sandbox,
         "thrice".to_string(),
-        EscalateRequestRunComputeKernelBatch {
+        DispatchBatchUnderTest {
             dispatches: chain(&[
                 ("past-sets-seed", "past-sets-first"),
                 ("past-sets-first", "past-sets-second"),
@@ -189,10 +189,10 @@ fn a_refused_batch_submits_nothing_and_leaves_the_recorder_usable() {
     // The intermediate starts undefined; one batch establishes it, so
     // the assertion below is against known content rather than
     // whatever the allocator handed over.
-    let established = handle_run_compute_kernel_batch(
+    let established = run_a_dispatch_batch(
         &sandbox,
         "establish".to_string(),
-        EscalateRequestRunComputeKernelBatch {
+        DispatchBatchUnderTest {
             dispatches: vec![batched_dispatch(
                 &brighten,
                 ("unbrightened_image", "refused-seed"),
@@ -207,10 +207,10 @@ fn a_refused_batch_submits_nothing_and_leaves_the_recorder_usable() {
     );
 
     let submissions_before = sandbox.host_inner().queue_submission_count();
-    let refused = handle_run_compute_kernel_batch(
+    let refused = run_a_dispatch_batch(
         &sandbox,
         "refused".to_string(),
-        EscalateRequestRunComputeKernelBatch {
+        DispatchBatchUnderTest {
             dispatches: vec![
                 batched_dispatch(
                     &brighten,
@@ -257,10 +257,10 @@ fn a_refused_batch_submits_nothing_and_leaves_the_recorder_usable() {
 
     // The recorder survived: a fresh batch runs, which begin() would
     // refuse outright if the refusal above had left a recording open.
-    let after = handle_run_compute_kernel_batch(
+    let after = run_a_dispatch_batch(
         &sandbox,
         "after".to_string(),
-        EscalateRequestRunComputeKernelBatch {
+        DispatchBatchUnderTest {
             dispatches: vec![batched_dispatch(
                 &double,
                 ("brightened_image", "refused-brightened"),
@@ -310,11 +310,11 @@ fn a_batch_failing_inside_the_recording_aborts_it_and_the_recorder_survives() {
     let held = seeded_chain_textures(&sandbox, ["aborted-seed", "aborted-middle", "aborted-out"]);
 
     let submissions_before = sandbox.host_inner().queue_submission_count();
-    let response = handle_run_compute_kernel_batch(
+    let response = run_a_dispatch_batch(
         &sandbox,
         "aborted".to_string(),
-        EscalateRequestRunComputeKernelBatch {
-            dispatches: vec![EscalateRequestRunComputeKernelBatchDispatch {
+        DispatchBatchUnderTest {
+            dispatches: vec![BatchedDispatchUnderTest {
                 bindings: supplied(&[
                     (
                         "source_image",
@@ -354,10 +354,10 @@ fn a_batch_failing_inside_the_recording_aborts_it_and_the_recorder_survives() {
     // The assertion this test exists for: the recorder took the next
     // batch. Without the abort it is still in `Recording`, and
     // `begin()` refuses a recording already in progress.
-    let after = handle_run_compute_kernel_batch(
+    let after = run_a_dispatch_batch(
         &sandbox,
         "after-abort".to_string(),
-        EscalateRequestRunComputeKernelBatch {
+        DispatchBatchUnderTest {
             dispatches: vec![batched_dispatch(
                 &brighten,
                 ("unbrightened_image", "aborted-seed"),
@@ -415,10 +415,10 @@ fn one_surface_bound_as_two_kinds_in_one_dispatch_is_refused() {
     ]);
 
     // Refused on the single-dispatch path...
-    let single = handle_run_compute_kernel(
+    let single = run_one_dispatch(
         &sandbox,
         "both-single".to_string(),
-        EscalateRequestRunComputeKernel {
+        OneDispatchUnderTest {
             bindings: read_and_written.clone(),
             group_count_x: 8,
             group_count_y: 8,
@@ -438,11 +438,11 @@ fn one_surface_bound_as_two_kinds_in_one_dispatch_is_refused() {
 
     // ...and on the batch path, which shares the resolver.
     let submissions_before = sandbox.host_inner().queue_submission_count();
-    let batched = handle_run_compute_kernel_batch(
+    let batched = run_a_dispatch_batch(
         &sandbox,
         "both-batched".to_string(),
-        EscalateRequestRunComputeKernelBatch {
-            dispatches: vec![EscalateRequestRunComputeKernelBatchDispatch {
+        DispatchBatchUnderTest {
+            dispatches: vec![BatchedDispatchUnderTest {
                 bindings: read_and_written,
                 group_count_x: 8,
                 group_count_y: 8,
@@ -467,10 +467,10 @@ fn one_surface_bound_as_two_kinds_in_one_dispatch_is_refused() {
     // its pool slot's cache entry, so `both-seed` and `both-seed#3` are
     // the same image — and comparing the ids as strings would let this
     // pair through to the dispatch the arms above refuse.
-    let two_spellings = handle_run_compute_kernel(
+    let two_spellings = run_one_dispatch(
         &sandbox,
         "both-spellings".to_string(),
-        EscalateRequestRunComputeKernel {
+        OneDispatchUnderTest {
             bindings: supplied(&[
                 (
                     "source_image",
@@ -510,10 +510,10 @@ fn an_empty_batch_submits_nothing_and_is_not_an_error() {
         return;
     };
     let submissions_before = sandbox.host_inner().queue_submission_count();
-    let response = handle_run_compute_kernel_batch(
+    let response = run_a_dispatch_batch(
         &sandbox,
         "empty".to_string(),
-        EscalateRequestRunComputeKernelBatch {
+        DispatchBatchUnderTest {
             dispatches: Vec::new(),
             request_id: "empty".to_string(),
         },

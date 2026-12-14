@@ -307,8 +307,8 @@ fn a_draw_binds_each_geometry_buffer_only_in_a_role_it_was_created_for() {
     // A buffer created for vertices only, named as the index buffer.
     let mut vertices_as_indices =
         indexed_quad_draw_req(&kernel_id, "roles-target", &vertex_only, &vertex_only, 3);
-    vertices_as_indices.index_buffer = Some(EscalateRequestRunGraphicsDrawIndexBuffer {
-        index_type: EscalateRequestRunGraphicsDrawIndexBufferIndexType::Uint16,
+    vertices_as_indices.index_buffer = Some(IndexBufferUnderTest {
+        index_type: EscalateRequestDrawPassIndexType::Uint16,
         offset: "0".to_string(),
         surface_uuid: vertex_only.clone(),
     });
@@ -331,7 +331,7 @@ fn a_draw_binds_each_geometry_buffer_only_in_a_role_it_was_created_for() {
     // An index buffer on a non-indexed draw would be ignored, so it is refused.
     let mut index_buffer_on_a_plain_draw =
         indexed_quad_draw_req(&kernel_id, "roles-target", &vertex_only, &vertex_only, 3);
-    index_buffer_on_a_plain_draw.draw.kind = EscalateRequestRunGraphicsDrawDrawKind::Draw;
+    index_buffer_on_a_plain_draw.draw.kind = EscalateRequestDrawPassDrawKind::Draw;
     index_buffer_on_a_plain_draw.draw.vertex_count = 3;
     let message = refusal_message(draw(&sandbox, &registry, index_buffer_on_a_plain_draw));
     assert!(message.contains("non-indexed draw"), "{message}");
@@ -340,7 +340,7 @@ fn a_draw_binds_each_geometry_buffer_only_in_a_role_it_was_created_for() {
     let mut plain_overrun = make_run_req("run-overrun", &kernel_id, "roles-target");
     plain_overrun.extent_width = TARGET_SIDE;
     plain_overrun.extent_height = TARGET_SIDE;
-    plain_overrun.vertex_buffers = vec![EscalateRequestRunGraphicsDrawVertexBuffer {
+    plain_overrun.vertex_buffers = vec![VertexBufferUnderTest {
         binding: 0,
         offset: "0".to_string(),
         surface_uuid: vertex_only.clone(),
@@ -915,7 +915,7 @@ fn an_instance_rate_binding_refuses_a_draw_reading_instances_past_its_end() {
     let mut run = make_run_req("run-instanced", &kernel_id, "instanced-target");
     run.extent_width = TARGET_SIDE;
     run.extent_height = TARGET_SIDE;
-    run.vertex_buffers = vec![EscalateRequestRunGraphicsDrawVertexBuffer {
+    run.vertex_buffers = vec![VertexBufferUnderTest {
         binding: 0,
         offset: "0".to_string(),
         surface_uuid: per_instance,

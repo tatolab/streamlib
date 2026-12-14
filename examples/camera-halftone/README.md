@@ -103,8 +103,8 @@ self.halftone_kernel.dispatch(
   producing a wrong picture. Every dispatch supplies every binding, and an
   unknown or omitted name raises before any GPU work is submitted.
 - **Dispatch is synchronous.** It returns when the work has retired and the
-  writes are visible. This effect is one pass, so it needs no
-  `kernel_dispatch_batch()` scope.
+  writes are visible. This effect is one pass, so it needs no `pass_list()`
+  scope.
 - **The kernel's output is an engine-owned texture named by surface id.** The
   node writes it with `TextureToWrite.of_texture(texture, frame.color)`, so
   the frame downstream carries that id, an extent, the camera's color and its

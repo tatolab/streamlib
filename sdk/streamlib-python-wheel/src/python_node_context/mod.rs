@@ -12,9 +12,6 @@ mod gpu_context;
 mod gpu_surface_check_out_lease;
 mod gpu_surface_device_tensor_scope;
 mod gpu_surface_handle;
-mod graphics_batch_gpu_times;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-mod graphics_draw_batch_tests;
 mod graphics_draws;
 mod graphics_kernel_request;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
@@ -23,6 +20,10 @@ mod graphics_kernel_request_tests;
 mod kernel_wire_encoding;
 mod kernels;
 mod link_data_access;
+mod pass_list;
+mod pass_list_gpu_times;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod pass_list_tests;
 mod runtime_context;
 mod store_scoped_to_this_node;
 
@@ -43,13 +44,6 @@ pub(crate) use gpu_surface_check_out_lease::{
 };
 pub(crate) use gpu_surface_device_tensor_scope::PythonGpuSurfaceDeviceTensorScope;
 pub(crate) use gpu_surface_handle::PythonGpuSurfaceHandle;
-pub(crate) use graphics_batch_gpu_times::{
-    FrameDroppedAtTheFramesInFlightBudget, PythonGraphicsBatchGpuTimes,
-    gpu_times_of_completed_batches_in, raised_for_a_dropped_batch,
-};
-pub(crate) use graphics_draws::{
-    ExchangedNs, GraphicsBatchTimesTheParentReplied, PythonGraphicsDrawBatch,
-};
 pub(crate) use graphics_kernel_request::{
     GraphicsKernelNotReady, GraphicsKernelRefused, PythonGraphicsKernelRequest,
 };
@@ -57,11 +51,16 @@ pub(crate) use graphics_kernel_request::{
 pub(crate) use kernels::ReflectedKernelBinding;
 pub(crate) use kernels::{
     ComputeKernelReleased, PythonAccelerationStructureHandle, PythonComputeKernel,
-    PythonGraphicsKernel, PythonKernelDispatchBatch, PythonRayTracingKernel,
+    PythonGraphicsKernel, PythonRayTracingKernel,
 };
 pub(crate) use link_data_access::{
     PythonLinkInputDataReader, PythonLinkOutputDataWriter, read_the_bundle_frame_at_an_input_port,
     write_the_bundle_frame_on_an_output_port,
+};
+pub(crate) use pass_list::{ExchangedNs, PassListTimesTheParentReplied, PythonPassList};
+pub(crate) use pass_list_gpu_times::{
+    FrameDroppedAtTheFramesInFlightBudget, PythonPassListGpuTimes,
+    gpu_times_of_completed_batches_in, raised_for_a_dropped_batch,
 };
 pub(crate) use runtime_context::{
     PythonRuntimeContextFullAccess, PythonRuntimeContextLimitedAccess,

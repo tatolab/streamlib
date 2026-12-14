@@ -7,7 +7,6 @@
 use crate::python_helper_process_pixel_exchange::AcquiredTextureShape;
 use std::sync::Arc;
 
-use parking_lot::Mutex;
 use pyo3::prelude::*;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -17,7 +16,7 @@ use crate::python_helper_process_pixel_exchange::{
 };
 use crate::python_node_context::format_vocabulary::parse_pixel_format_name;
 use crate::python_node_context::gpu_surface_handle::PythonGpuSurfaceHandle;
-use crate::python_node_context::kernels::PythonKernelDispatchBatch;
+use crate::python_node_context::pass_list::PythonPassList;
 use crate::python_node_context::{
     escalate_scope_cannot_cross_the_process_boundary_error,
     gpu_unreachable_from_a_helper_process_error,
@@ -235,6 +234,11 @@ impl PythonGpuContextFullAccess {
     /// Each level is the linearly filtered half of the one above it. A texture of
     /// one level, one never written, and a retired frame each raise naming
     /// the reason.
+    ///
+    /// A fill is a pass list of one: called inside the node's per-frame
+    /// function it belongs to that call's frame, so a frame past the project's
+    /// budget of frames on the GPU raises
+    /// `FrameDroppedAtTheFramesInFlightBudget` and nothing of it is submitted.
     fn fill_mip_chain(&self, python: Python<'_>, texture: &PythonGpuSurfaceHandle) -> PyResult<()> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
@@ -251,6 +255,11 @@ impl PythonGpuContextFullAccess {
     /// The engine picks the copy the two backings need and converts nothing:
     /// a format or extent mismatch, a retired frame, and a destination that
     /// cannot take a write-back each raise naming the reason.
+    ///
+    /// A copy is a pass list of one: called inside the node's per-frame
+    /// function it belongs to that call's frame, so a frame past the project's
+    /// budget of frames on the GPU raises
+    /// `FrameDroppedAtTheFramesInFlightBudget` and nothing of it is submitted.
     fn copy_surface_to_surface(
         &self,
         python: Python<'_>,
@@ -269,21 +278,12 @@ impl PythonGpuContextFullAccess {
         Err(gpu_unreachable_from_a_helper_process_error())
     }
 
-    /// Open a scope that records several dispatches and runs them as one.
-    ///
-    /// The Python equivalent of the engine's command-recorder flow, and the
-    /// reason dispatch has two entry points in both languages: `kernel.dispatch()`
-    /// for a single pass, this for several. Multi-pass work costs one round
-    /// trip, one submission and one stall instead of N of each; leaving the
-    /// scope returns with every write visible, same as a single dispatch.
-    fn kernel_dispatch_batch(&self) -> PythonKernelDispatchBatch {
-        PythonKernelDispatchBatch {
-            helper_process_exchange_client: self
-                .helper_process_exchange_client
-                .as_ref()
-                .map(Arc::clone),
-            recording: Mutex::default(),
-        }
+    /// Open a scope that records GPU work as one pass list, as
+    /// `ctx.gpu_limited_access.pass_list()` does: several dispatches cost one
+    /// round trip, one submission and one stall instead of N of each, and a
+    /// list holding no draw returns with every write visible.
+    fn pass_list(&self) -> PythonPassList {
+        PythonPassList::new(self.helper_process_exchange_client.as_ref().map(Arc::clone))
     }
 
     #[expect(

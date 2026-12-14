@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy
 from scene_render_stand_ins import (
-    GraphicsDrawBatchStandIn,
+    PassListStandIn,
     ValueInput,
     a_scene_render,
     kernel_labeled,
@@ -223,8 +223,8 @@ def test_each_finishing_pass_reports_its_time_the_bloom_chain_as_one(tmp_path: P
     each_frame(ctx)
 
     timed = dict(ctx.timings)
-    assert timed["anti-aliasing"] == GraphicsDrawBatchStandIn.DRAW_MS
-    assert math.isclose(timed["bloom"], (2 * BLOOM_LEVELS - 1) * GraphicsDrawBatchStandIn.DRAW_MS)
+    assert timed["anti-aliasing"] == PassListStandIn.DRAW_MS
+    assert math.isclose(timed["bloom"], (2 * BLOOM_LEVELS - 1) * PassListStandIn.DRAW_MS)
     assert [name for name, _ in ctx.timings].count("bloom") == 1
 
 
@@ -322,13 +322,13 @@ def assert_the_last_drawn_is_read(draws: "list[dict[str, Any]]") -> None:
 
 def test_a_frame_whose_batch_is_refused_leaves_the_next_reading_the_last_one_drawn(tmp_path: Path, monkeypatch: Any):
     def refuse(ctx: Any) -> None:
-        batch = ctx.gpu_limited_access.graphics_draw_batch
+        batch = ctx.gpu_limited_access.pass_list
 
         def refused_once() -> Any:
-            monkeypatch.setattr(ctx.gpu_limited_access, "graphics_draw_batch", batch)
+            monkeypatch.setattr(ctx.gpu_limited_access, "pass_list", batch)
             raise RuntimeError("the GPU refused the batch")
 
-        monkeypatch.setattr(ctx.gpu_limited_access, "graphics_draw_batch", refused_once)
+        monkeypatch.setattr(ctx.gpu_limited_access, "pass_list", refused_once)
 
     assert_the_last_drawn_is_read(a_frame_refused_once(tmp_path, monkeypatch, refuse))
 

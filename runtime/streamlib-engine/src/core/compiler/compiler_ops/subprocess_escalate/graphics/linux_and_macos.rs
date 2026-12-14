@@ -7,36 +7,31 @@ use super::super::handle_lifecycle::{EscalateHandleRegistry, IndexBytesKeptOnThe
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_sampler_choice::kernel_sampler_choices_from_wire;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
-use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning, TexturesResolvedOnce,
-    plan_supplied_surface_bound_kernel_bindings, publish_bound_surface_layouts_to_surface_share,
-    reflected_kernel_binding_response, resolve_planned_surface_bound_kernel_bindings,
+    plan_supplied_surface_bound_kernel_bindings, reflected_kernel_binding_response,
+    resolve_planned_surface_bound_kernel_bindings,
 };
 use super::geometry_buffers::resolve_and_check_the_geometry_of_one_draw;
-use super::graphics_batches_of_one_helper::GraphicsBatchAdmission;
 use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateGraphicsBindingKind, EscalateRequestGraphicsBatchCopy,
-    EscalateRequestRegisterGraphicsKernel, EscalateRequestRunGraphicsDraw,
-    EscalateRequestRunGraphicsDrawBatch, EscalateRequestRunGraphicsDrawDrawKind,
-    EscalateRequestRunGraphicsDrawUniformBuffer,
+    EscalateGraphicsBindingKind, EscalateRequestDrawPass, EscalateRequestDrawPassDrawKind,
+    EscalateRequestDrawPassUniformBuffer, EscalateRequestPassTarget,
+    EscalateRequestRegisterGraphicsKernel, EscalateRequestTargetLoadOp,
+    EscalateRequestTargetStoreOp,
 };
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
 };
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
-    PassStages, RasterDraw, RasterPass, ResourceAccess, StorageAccess, SubresourceRange,
+    PassStages, RasterDraw, RasterPass, ResourceAccess, StorageAccess, StoreOp, SubresourceRange,
     UniformBufferFill,
 };
-use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
-use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::core::context::{
-    BoundKernel, BoundResource, GpuContextLimitedAccess, GraphicsBatchHandedOff, LoweredPassNamed,
-    PassListBoundForOneSubmission, SurfaceBoundKernelBindingResource,
+    BoundKernel, BoundResource, GpuContextLimitedAccess, PassListBoundForOneSubmission,
+    SurfaceBoundKernelBindingResource,
 };
 use crate::core::rhi::{ShaderCompilationTargetStage, SurfaceBoundKernelBindingKind};
 use crate::host_rhi::HostTextureExt as _;
@@ -73,7 +68,7 @@ pub(super) fn graphics_binding_kind_to_wire(
 fn uniform_buffers_of_one_draw(
     kernel: &crate::vulkan::rhi::VulkanGraphicsKernel,
     declared_specs: &[crate::core::rhi::GraphicsBindingSpec],
-    supplied: &[EscalateRequestRunGraphicsDrawUniformBuffer],
+    supplied: &[EscalateRequestDrawPassUniformBuffer],
 ) -> crate::core::error::Result<Vec<UniformBufferFill>> {
     use crate::core::error::Error;
     use crate::core::rhi::GraphicsBindingKind;
@@ -320,297 +315,6 @@ pub(in super::super) fn handle_register_graphics_kernel(
     }
 }
 
-/// Draw a batch of offscreen passes: every draw resolved and checked, then all
-/// of them recorded into one command buffer and submitted once, answered once
-/// the queue has it. A single draw is a batch of one. The exception is a
-/// surface imported from another process in a layout other than UNDEFINED:
-/// resolving it takes ownership of it from the other queue family, which adds
-/// one submission and one wait before the batch's own.
-///
-/// The reply carries the batch's number and the GPU times of the helper's
-/// earlier batches found complete since its last reply that drew. A batch
-/// whose frame is past the project's budget of frames in flight is dropped
-/// whole, and its reply says so; the GPU times wait for the next. An earlier
-/// batch found failed on the GPU, or still running past the longest a batch's
-/// submission may run, fails the node, and this batch is refused naming it.
-///
-/// Every refusal — a decode, an unknown kernel, a binding that does not match
-/// the shaders, a surface this graph cannot resolve, geometry out of bounds,
-/// one kernel drawn in more passes than its descriptor ring holds slots —
-/// raises before the recording opens or aborts it, so a batch either runs
-/// whole or submits nothing.
-pub(in super::super) fn handle_run_graphics_draw_batch(
-    sandbox: &GpuContextLimitedAccess,
-    registry: &EscalateHandleRegistry,
-    rid: String,
-    req: EscalateRequestRunGraphicsDrawBatch,
-) -> EscalateResponse {
-    match draw_the_graphics_batch(sandbox.host_inner(), registry, &req) {
-        Ok(GraphicsBatchAnswered::Drawn(GraphicsBatchDrawn {
-            texture_layouts_after_the_run,
-            binding_resolution,
-            times,
-            batch_number,
-        })) => EscalateResponse::Ok(EscalateResponseOk {
-            request_id: rid,
-            texture_layouts_after_the_run: Some(texture_layouts_after_the_run),
-            batch_number: Some(batch_number),
-            gpu_times_of_completed_batches: Some(
-                registry
-                    .graphics_batches_of_the_helper()
-                    .take_the_gpu_times_for_a_reply(),
-            ),
-            cpu_ms_through_the_submit: Some(milliseconds_of(times.cpu_time_until_the_submit)),
-            gpu_wait_ms: Some(milliseconds_of(times.gpu_wait)),
-            binding_resolution_ms: Some(milliseconds_of(binding_resolution)),
-            ..Default::default()
-        }),
-        Ok(GraphicsBatchAnswered::DroppedAtTheFramesInFlightBudget { batch_number }) => {
-            EscalateResponse::Ok(EscalateResponseOk {
-                request_id: rid,
-                batch_number: Some(batch_number),
-                dropped_at_the_frames_in_flight_budget: Some(true),
-                ..Default::default()
-            })
-        }
-        Err(e) => EscalateResponse::Err(EscalateResponseErr {
-            request_id: rid,
-            message: format!("run_graphics_draw_batch failed: {e}"),
-        }),
-    }
-}
-
-/// How a batch was answered: drawn, or dropped before anything of it was
-/// submitted.
-enum GraphicsBatchAnswered {
-    Drawn(GraphicsBatchDrawn),
-    DroppedAtTheFramesInFlightBudget { batch_number: u64 },
-}
-
-/// What a batch drawn hands back: the layout each surface it names landed in,
-/// how long it took on the CPU and waited on the GPU, and its number.
-struct GraphicsBatchDrawn {
-    texture_layouts_after_the_run: Vec<EscalateResponseTextureLayoutAfterTheRun>,
-    /// The CPU's time resolving the batch before it was recorded.
-    binding_resolution: std::time::Duration,
-    times: crate::core::context::GraphicsBatchTimes,
-    batch_number: u64,
-}
-
-/// Everything a batch of graphics draws reads on the GPU, held until its
-/// submission completes.
-#[allow(
-    dead_code,
-    reason = "held only so its textures and buffers outlive the GPU's reads of them"
-)]
-struct WhatAGraphicsBatchReads {
-    passes: Vec<LoweredPassNamed>,
-    bound: PassListBoundForOneSubmission,
-    textures_resolved: TexturesResolvedOnce,
-}
-
-/// Resolve every copy and draw of the batch into one pass list, the copies
-/// before the draws at its front and those after at its back, lower it,
-/// record it as one submission, and publish the layout each surface it names
-/// landed in once it is submitted, so a refused batch leaves the published
-/// layouts as they arrived. The reply names, for each surface the batch writes
-/// with a `produce_done` timeline, the value its submission signals there,
-/// which a reader on another device waits for.
-///
-/// The helper's geometry buffers are held from the first draw's check through
-/// the submit, and the submission is noted as one reading them, which a refill
-/// waits for. They are taken before the context's lock over batches of graphics
-/// draws, and nothing takes that lock before a geometry hold, so the order
-/// cannot deadlock. The lock over the helper's batches is taken alone, before
-/// the geometry hold, and after it is let go, never around either lock. What
-/// the batch reads is handed to it once submitted, and held until its
-/// submission completes; the frame it is counted in is reserved before it
-/// resolves anything, and let go of unless it is submitted.
-fn draw_the_graphics_batch(
-    host_gpu_context: &crate::core::context::GpuContext,
-    registry: &EscalateHandleRegistry,
-    req: &EscalateRequestRunGraphicsDrawBatch,
-) -> crate::core::error::Result<GraphicsBatchAnswered> {
-    use crate::core::error::Error;
-
-    registry.read_the_completion_of_each_graphics_batch_handed_off(host_gpu_context)?;
-    let (numbered, admission) = {
-        let mut graphics_batches = registry.graphics_batches_of_the_helper();
-        let numbered = graphics_batches.number_the_next_batch(req.frame_number);
-        (numbered, graphics_batches.admit(host_gpu_context, numbered))
-    };
-    let frame_reservation = match admission
-        .inspect_err(|gpu_failure| registry.fail_the_node(gpu_failure.to_string()))?
-    {
-        GraphicsBatchAdmission::Admitted(frame_reservation) => frame_reservation,
-        GraphicsBatchAdmission::DroppedAtTheFramesInFlightBudget { frames_in_flight } => {
-            tracing::debug!(
-                batch_number = numbered.batch_number,
-                frames_in_flight,
-                frames_the_project_dropped = host_gpu_context
-                    .graphics_frames_in_flight_budget()
-                    .frames_dropped(),
-                "a batch of graphics draws is dropped: its frame is past the project's budget"
-            );
-            return Ok(GraphicsBatchAnswered::DroppedAtTheFramesInFlightBudget {
-                batch_number: numbered.batch_number,
-            });
-        }
-    };
-    let resolution_started = std::time::Instant::now();
-    let mut geometry_buffers = registry.hold_the_geometry_buffers();
-    let mut bound = PassListBoundForOneSubmission::default();
-    let mut textures_resolved = TexturesResolvedOnce::default();
-    // Every copy is resolved before any draw, so a copy's refusal is the
-    // batch's whatever the draws hold.
-    let copies_before = resolve_the_batchs_copies(
-        host_gpu_context,
-        &mut textures_resolved,
-        &req.copies_before_the_draws,
-        "before this batch's draws",
-    )?;
-    let copies_after = resolve_the_batchs_copies(
-        host_gpu_context,
-        &mut textures_resolved,
-        &req.copies_after_the_draws,
-        "after this batch's draws",
-    )?;
-    for (name, copy) in copies_before {
-        declare_a_copy(&mut bound, name, copy)?;
-    }
-    for (index, draw) in req.draws.iter().enumerate() {
-        // A batch's only draw is named by nothing, so its refusals name no
-        // draw of a batch its caller never wrote.
-        let name = if req.draws.len() == 1 {
-            String::new()
-        } else {
-            format!("draw {index} of this batch")
-        };
-        let in_this_batch = |e: Error| {
-            if name.is_empty() {
-                e
-            } else {
-                Error::GpuError(format!("{name}: {e}"))
-            }
-        };
-        let declared = declare_one_graphics_draw(
-            host_gpu_context,
-            registry,
-            geometry_buffers.index_bytes_kept_on_the_host(),
-            draw,
-            &name,
-            &mut textures_resolved,
-            &mut bound,
-        )
-        .map_err(in_this_batch)?;
-        bound.push(declared)?;
-    }
-    for (name, copy) in copies_after {
-        declare_a_copy(&mut bound, name, copy)?;
-    }
-    let passes = host_gpu_context.lower_the_pass_list(&bound)?;
-    let binding_resolution = resolution_started.elapsed();
-    let in_flight = host_gpu_context.submit_the_lowered_passes(&passes)?;
-    if let Some(submission) = in_flight.submission() {
-        if let Some(frame_reservation) = frame_reservation {
-            frame_reservation.note_the_submission(submission);
-        }
-        if passes
-            .iter()
-            .any(|named| named.pass.reads_geometry_buffers())
-        {
-            geometry_buffers.read_by(submission);
-        }
-    }
-    drop(geometry_buffers);
-    let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(
-        host_gpu_context.surface_store(),
-        &bound.textures_left_in_a_layout_to_publish(),
-        |registration| in_flight.completion_value_signaled_for(registration),
-    );
-    in_flight.hold_until_its_submission_completes(Box::new(WhatAGraphicsBatchReads {
-        passes,
-        bound,
-        textures_resolved,
-    }));
-    let times = match host_gpu_context.hand_off_the_graphics_batch(in_flight)? {
-        GraphicsBatchHandedOff::AtItsSubmit { times, in_flight } => {
-            registry
-                .graphics_batches_of_the_helper()
-                .keep_until_it_completes(numbered.batch_number, in_flight);
-            times
-        }
-        GraphicsBatchHandedOff::OnceItsSubmissionCompleted { times, gpu_times } => {
-            // Every batch handed off before this one went to the one queue
-            // ahead of it, so has completed too: read them first, so their
-            // GPU times are carried with this batch's rather than after them.
-            registry.read_the_completion_of_each_graphics_batch_handed_off(host_gpu_context)?;
-            registry
-                .graphics_batches_of_the_helper()
-                .keep_for_the_next_reply(numbered.batch_number, gpu_times);
-            times
-        }
-    };
-    Ok(GraphicsBatchAnswered::Drawn(GraphicsBatchDrawn {
-        texture_layouts_after_the_run,
-        binding_resolution,
-        times,
-        batch_number: numbered.batch_number,
-    }))
-}
-
-/// Resolve each of `copies`, its textures through `textures_resolved`, which
-/// the batch's draws resolve theirs through too, each with the name its pass
-/// is refused under; a refusal names the copy and `where_` it runs.
-fn resolve_the_batchs_copies(
-    host_gpu_context: &crate::core::context::GpuContext,
-    textures_resolved: &mut TexturesResolvedOnce,
-    copies: &[EscalateRequestGraphicsBatchCopy],
-    where_: &str,
-) -> crate::core::error::Result<Vec<(String, ResolvedSurfaceCopy)>> {
-    let mut resolved_copies = Vec::with_capacity(copies.len());
-    for (index, copy) in copies.iter().enumerate() {
-        let name = format!("copy {index} {where_}");
-        let in_this_batch = |e: crate::core::error::Error| {
-            crate::core::error::Error::GpuError(format!("{name}: {e}"))
-        };
-        let mut resolved = host_gpu_context
-            .resolve_a_surface_copy(&copy.source_surface_id, &copy.destination_surface_id)
-            .map_err(in_this_batch)?;
-        resolved
-            .share_texture_registrations(|surface_id| {
-                textures_resolved.resolve(host_gpu_context, surface_id)
-            })
-            .map_err(in_this_batch)?;
-        resolved_copies.push((name, resolved));
-    }
-    Ok(resolved_copies)
-}
-
-/// Declare `copy` as the copy pass `name` of `bound`'s list, each side bound
-/// to the backing it resolved to.
-fn declare_a_copy(
-    bound: &mut PassListBoundForOneSubmission,
-    name: String,
-    copy: ResolvedSurfaceCopy,
-) -> crate::core::error::Result<()> {
-    let [source, destination] = copy.into_surface_ids_and_backings();
-    let mut side = |(surface_id, backing): (String, ResolvedSurfaceBacking), usage| {
-        let resource = bound.resource_of_the_surface(&surface_id, backing.into());
-        ResourceAccess::of(resource, usage, PassStages::TRANSFER)
-    };
-    let accesses = vec![
-        side(source, AccessUsage::TransferSource),
-        side(destination, AccessUsage::TransferDestination),
-    ];
-    bound.push(PassDeclaration {
-        name,
-        kind: PassKind::Copy,
-        accesses,
-    })?;
-    Ok(())
-}
-
 /// The pipeline stages a graphics binding's stage flags name.
 fn pass_stages_of(stages: crate::core::rhi::GraphicsShaderStageFlags) -> PassStages {
     use crate::core::rhi::GraphicsShaderStageFlags;
@@ -642,11 +346,12 @@ fn every_subresource_of(texture: &crate::core::rhi::Texture) -> SubresourceRange
 ///
 /// Nothing is staged on the kernel here: each draw stages its own bindings
 /// as the list is lowered.
-fn declare_one_graphics_draw(
+pub(in super::super) fn declare_one_graphics_draw<'list>(
     host_gpu_context: &crate::core::context::GpuContext,
     registry: &EscalateHandleRegistry,
     index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,
-    req: &EscalateRequestRunGraphicsDraw,
+    req: &EscalateRequestDrawPass,
+    surface_id_of: &dyn Fn(u32) -> crate::core::error::Result<&'list str>,
     name: &str,
     textures_resolved: &mut TexturesResolvedOnce,
     bound: &mut PassListBoundForOneSubmission,
@@ -654,50 +359,6 @@ fn declare_one_graphics_draw(
     use crate::core::error::Error;
     use crate::core::rhi::{DrawCall, DrawIndexedCall, ScissorRect, Viewport};
 
-    if req.keep_color_targets.len() != req.color_target_uuids.len() {
-        return Err(Error::GpuError(format!(
-            "keep_color_targets has {} entries for {} color targets; it says, for each target in \
-             order, whether the draw keeps what it holds",
-            req.keep_color_targets.len(),
-            req.color_target_uuids.len()
-        )));
-    }
-    if !req.color_target_mip_levels.is_empty()
-        && req.color_target_mip_levels.len() != req.color_target_uuids.len()
-    {
-        return Err(Error::GpuError(format!(
-            "color_target_mip_levels has {} entries for {} color targets; it names, for each \
-             target in order, the mip level drawn into, or is empty to draw every level 0",
-            req.color_target_mip_levels.len(),
-            req.color_target_uuids.len()
-        )));
-    }
-    if !req.color_target_array_layers.is_empty()
-        && req.color_target_array_layers.len() != req.color_target_uuids.len()
-    {
-        return Err(Error::GpuError(format!(
-            "color_target_array_layers has {} entries for {} color targets; it names, for each \
-             target in order, the cube face drawn into, or is empty to draw every layer 0",
-            req.color_target_array_layers.len(),
-            req.color_target_uuids.len()
-        )));
-    }
-    for (field, entries) in [
-        ("color_target_mip_levels", &req.color_target_mip_levels),
-        ("color_target_array_layers", &req.color_target_array_layers),
-    ] {
-        if let Some(index) = entries.iter().position(|entry| *entry == u32::MAX) {
-            return Err(Error::GpuError(format!(
-                "{field} names {} for color target {index}, which no texture holds",
-                u32::MAX
-            )));
-        }
-    }
-    if req.keep_depth_target && req.depth_target_uuid.is_none() {
-        return Err(Error::GpuError(
-            "keep_depth_target is set and the draw names no depth target to keep".to_string(),
-        ));
-    }
     let push_constants = decode_hex(&req.push_constants_hex)
         .map_err(|e| Error::GpuError(format!("push_constants_hex decode: {e}")))?;
     let kernel = host_gpu_context
@@ -728,19 +389,22 @@ fn declare_one_graphics_draw(
     let supplied: Vec<SuppliedKernelBindingUnderPlanning<'_>> = req
         .bindings
         .iter()
-        .map(|wire| SuppliedKernelBindingUnderPlanning {
-            name: wire.name.as_str(),
-            target_id: wire.surface_uuid.as_str(),
-            kind_wire_name: wire.kind.wire_name(),
-            element: wire.element,
+        .map(|wire| {
+            Ok(SuppliedKernelBindingUnderPlanning {
+                name: wire.name.as_str(),
+                target_id: surface_id_of(wire.resource)?,
+                kind_wire_name: wire.kind.wire_name(),
+                element: wire.element,
+            })
         })
-        .collect();
+        .collect::<crate::core::error::Result<_>>()?;
     let planned = plan_supplied_surface_bound_kernel_bindings("draw", &supplied, &declared)?;
     let geometry = resolve_and_check_the_geometry_of_one_draw(
         registry,
         index_bytes_kept_on_the_host,
         kernel.vertex_input(),
         req,
+        surface_id_of,
     )?;
     let bound_inputs = resolve_planned_surface_bound_kernel_bindings(
         host_gpu_context,
@@ -794,17 +458,42 @@ fn declare_one_graphics_draw(
         }
         Ok(registration)
     };
-    let mut color_targets = Vec::with_capacity(req.color_target_uuids.len());
-    for (index, surface_id) in req.color_target_uuids.iter().enumerate() {
-        color_targets.push(resolve_attachment_target(
-            surface_id,
-            &format!("color target {index}"),
-        )?);
+    let every_target = req
+        .color_targets
+        .iter()
+        .enumerate()
+        .map(|(index, target)| (format!("color target {index}"), target))
+        .chain(
+            req.depth_target
+                .iter()
+                .map(|target| ("the depth target".to_string(), target)),
+        );
+    for (role, target) in every_target {
+        for (field, value) in [
+            ("mip_level", target.mip_level),
+            ("array_layer", target.array_layer),
+        ] {
+            if value == u32::MAX {
+                return Err(Error::GpuError(format!(
+                    "{role} names {field} {value}, which no texture holds"
+                )));
+            }
+        }
+    }
+    let mut color_targets = Vec::with_capacity(req.color_targets.len());
+    for (index, target) in req.color_targets.iter().enumerate() {
+        let surface_id = surface_id_of(target.resource)?;
+        let registration = resolve_attachment_target(surface_id, &format!("color target {index}"))?;
+        color_targets.push((surface_id, registration, target));
     }
     let depth_target = req
-        .depth_target_uuid
-        .as_deref()
-        .map(|surface_id| resolve_attachment_target(surface_id, "depth target"))
+        .depth_target
+        .as_ref()
+        .map(|target| {
+            let surface_id = surface_id_of(target.resource)?;
+            resolve_attachment_target(surface_id, "depth target")
+                .map(|registration| (surface_id, registration, target))
+        })
         .transpose()?;
 
     let mut accesses = Vec::new();
@@ -881,52 +570,60 @@ fn declare_one_graphics_draw(
             PassStages::VERTEX_INPUT,
         ));
     }
-    for (index, ((surface_id, registration), keeps_what_it_holds)) in req
-        .color_target_uuids
-        .iter()
-        .zip(&color_targets)
-        .zip(&req.keep_color_targets)
-        .enumerate()
-    {
+    for (index, (surface_id, registration, target)) in color_targets.iter().enumerate() {
         let resource =
             bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()));
-        let load = if *keeps_what_it_holds {
-            LoadOp::Load
-        } else {
-            LoadOp::Clear(ClearValue::Color([0.0; 4]))
-        };
         let location = u32::try_from(index).map_err(|_| {
             Error::GpuError("a draw names more color targets than a u32 counts".to_string())
         })?;
+        let load = target_load_op(
+            target,
+            &format!("color target {index}"),
+            |values| match values {
+                [red, green, blue, alpha] => Some(ClearValue::Color([*red, *green, *blue, *alpha])),
+                _ => None,
+            },
+            ClearValue::Color([0.0; 4]),
+        )?;
         accesses.push(
-            ResourceAccess::target(resource, AccessUsage::ColorTarget { location }, load)
-                .of_subresources(SubresourceRange::level_of_layer(
-                    req.color_target_mip_levels.get(index).copied().unwrap_or(0),
-                    req.color_target_array_layers
-                        .get(index)
-                        .copied()
-                        .unwrap_or(0),
-                )),
+            ResourceAccess {
+                store: Some(target_store_op(target)),
+                ..ResourceAccess::target(resource, AccessUsage::ColorTarget { location }, load)
+            }
+            .of_subresources(SubresourceRange::level_of_layer(
+                target.mip_level,
+                target.array_layer,
+            )),
         );
     }
-    if let (Some(surface_id), Some(registration)) = (&req.depth_target_uuid, &depth_target) {
+    if let Some((surface_id, registration, target)) = &depth_target {
         let resource =
             bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()));
-        // A kernel with no depth test refuses the target as it records.
-        let load = if req.keep_depth_target {
-            LoadOp::Load
-        } else {
-            LoadOp::Clear(ClearValue::Depth(
-                kernel
-                    .depth_stencil()
-                    .depth_a_never_written_target_clears_to(),
-            ))
-        };
-        accesses.push(ResourceAccess::target(
-            resource,
-            AccessUsage::DepthTarget,
-            load,
-        ));
+        // Cleared, where the draw names no depth, to the depth the kernel's own
+        // test lets every first fragment pass against; a kernel with no test
+        // refuses the target as it records.
+        let clear_depth = kernel
+            .depth_stencil()
+            .depth_a_never_written_target_clears_to();
+        let load = target_load_op(
+            target,
+            "the depth target",
+            |values| match values {
+                [depth] => Some(ClearValue::Depth(*depth)),
+                _ => None,
+            },
+            ClearValue::Depth(clear_depth),
+        )?;
+        accesses.push(
+            ResourceAccess {
+                store: Some(target_store_op(target)),
+                ..ResourceAccess::target(resource, AccessUsage::DepthTarget, load)
+            }
+            .of_subresources(SubresourceRange::level_of_layer(
+                target.mip_level,
+                target.array_layer,
+            )),
+        );
     }
 
     let viewport = req.viewport.as_ref().map(|v| Viewport {
@@ -944,7 +641,7 @@ fn declare_one_graphics_draw(
         height: s.height,
     });
     let draw = match req.draw.kind {
-        EscalateRequestRunGraphicsDrawDrawKind::Draw => RasterDraw::Draw(DrawCall {
+        EscalateRequestDrawPassDrawKind::Draw => RasterDraw::Draw(DrawCall {
             vertex_count: req.draw.vertex_count,
             instance_count: req.draw.instance_count,
             first_vertex: req.draw.first_vertex,
@@ -952,17 +649,15 @@ fn declare_one_graphics_draw(
             viewport,
             scissor,
         }),
-        EscalateRequestRunGraphicsDrawDrawKind::DrawIndexed => {
-            RasterDraw::DrawIndexed(DrawIndexedCall {
-                index_count: req.draw.index_count,
-                instance_count: req.draw.instance_count,
-                first_index: req.draw.first_index,
-                vertex_offset: req.draw.vertex_offset,
-                first_instance: req.draw.first_instance,
-                viewport,
-                scissor,
-            })
-        }
+        EscalateRequestDrawPassDrawKind::DrawIndexed => RasterDraw::DrawIndexed(DrawIndexedCall {
+            index_count: req.draw.index_count,
+            instance_count: req.draw.instance_count,
+            first_index: req.draw.first_index,
+            vertex_offset: req.draw.vertex_offset,
+            first_instance: req.draw.first_instance,
+            viewport,
+            scissor,
+        }),
     };
     Ok(PassDeclaration {
         name: name.to_owned(),
@@ -980,4 +675,45 @@ fn declare_one_graphics_draw(
         }),
         accesses,
     })
+}
+
+/// The load op `target`, the draw's `role`, starts from: its clear value
+/// read by `clear_value_of`, else `cleared_to_where_it_names_none`.
+fn target_load_op(
+    target: &EscalateRequestPassTarget,
+    role: &str,
+    clear_value_of: impl Fn(&[f32]) -> Option<ClearValue>,
+    cleared_to_where_it_names_none: ClearValue,
+) -> crate::core::error::Result<LoadOp> {
+    use crate::core::error::Error;
+    match (target.load, &target.clear_value) {
+        (EscalateRequestTargetLoadOp::Clear, None) => {
+            Ok(LoadOp::Clear(cleared_to_where_it_names_none))
+        }
+        (EscalateRequestTargetLoadOp::Clear, Some(values)) => {
+            clear_value_of(values).map(LoadOp::Clear).ok_or_else(|| {
+                Error::GpuError(format!(
+                    "{role} is cleared to {} values; a color target clears to four, red, \
+                     green, blue and alpha, and a depth target to one",
+                    values.len()
+                ))
+            })
+        }
+        (EscalateRequestTargetLoadOp::Load, None) => Ok(LoadOp::Load),
+        (EscalateRequestTargetLoadOp::DontCare, None) => Ok(LoadOp::DontCare),
+        (EscalateRequestTargetLoadOp::Load | EscalateRequestTargetLoadOp::DontCare, Some(_)) => {
+            Err(Error::GpuError(format!(
+                "{role} names a clear value and is not cleared; only a target whose load is \
+                 `clear` takes one"
+            )))
+        }
+    }
+}
+
+/// The store op `target` names.
+fn target_store_op(target: &EscalateRequestPassTarget) -> StoreOp {
+    match target.store {
+        EscalateRequestTargetStoreOp::Store => StoreOp::Store,
+        EscalateRequestTargetStoreOp::Discard => StoreOp::Discard,
+    }
 }

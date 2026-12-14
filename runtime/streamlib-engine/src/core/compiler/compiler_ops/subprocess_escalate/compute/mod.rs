@@ -11,10 +11,6 @@ mod neither_linux_nor_macos;
 mod tests;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) use linux_and_macos::{
-    handle_register_compute_kernel, handle_run_compute_kernel, handle_run_compute_kernel_batch,
-};
+pub(super) use linux_and_macos::{declare_one_dispatch, handle_register_compute_kernel};
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) use neither_linux_nor_macos::{
-    handle_register_compute_kernel, handle_run_compute_kernel, handle_run_compute_kernel_batch,
-};
+pub(super) use neither_linux_nor_macos::handle_register_compute_kernel;

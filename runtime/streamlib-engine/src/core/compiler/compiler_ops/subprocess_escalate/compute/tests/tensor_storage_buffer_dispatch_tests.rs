@@ -194,11 +194,11 @@ fn write_index_pattern_into(
     kernel_id: &str,
     surface_id: &str,
 ) -> EscalateResponse {
-    handle_run_compute_kernel(
+    run_one_dispatch(
         sandbox,
         "run-tensor".to_string(),
-        EscalateRequestRunComputeKernel {
-            bindings: vec![EscalateRequestRunComputeKernelBinding {
+        OneDispatchUnderTest {
+            bindings: vec![DispatchBindingUnderTest {
                 kind: EscalateComputeBindingKind::StorageBuffer,
                 name: "index_pattern_tensor".to_string(),
                 target_id: surface_id.to_string(),
@@ -397,10 +397,10 @@ fn a_request_binds_one_tensor_surface_at_two_bindings() {
     }
     let sum_tensor = registered_sentinel_filled_tensor(&sandbox, &sum_surface_id);
 
-    let response = handle_run_compute_kernel(
+    let response = run_one_dispatch(
         &sandbox,
         "run-read-twice".to_string(),
-        EscalateRequestRunComputeKernel {
+        OneDispatchUnderTest {
             bindings: supplied(&[
                 (
                     "first_read_of_the_tensor",

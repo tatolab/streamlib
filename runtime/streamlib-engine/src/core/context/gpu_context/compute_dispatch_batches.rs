@@ -228,32 +228,13 @@ impl GpuContext {
         &self,
         batch: &[BatchedComputeKernelDispatch],
     ) -> Result<()> {
-        self.dispatch_compute_kernel_batch_answering_its_submission(batch)?
-            .waited_for_its_completion
-    }
-
-    /// [`Self::dispatch_compute_kernel_batch`], answering the submission the
-    /// queue accepted apart from how the wait for it went: `Err` only for a
-    /// batch refused before anything was submitted, and an accepted
-    /// submission whose wait failed answered with that failure inside, so a
-    /// caller still learns the layouts and completion values the submission
-    /// leaves behind.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    #[tracing::instrument(level = "trace", skip_all, fields(dispatches = batch.len()))]
-    pub(crate) fn dispatch_compute_kernel_batch_answering_its_submission(
-        &self,
-        batch: &[BatchedComputeKernelDispatch],
-    ) -> Result<ComputeBatchSubmitted> {
         use super::pass_declaration::{
             ComputePass, DeclaredKernel, KernelInterface, PassDeclaration, PassKind,
         };
         use super::pass_lowering::{BoundKernel, PassListBoundForOneSubmission};
 
         if batch.is_empty() {
-            return Ok(ComputeBatchSubmitted {
-                completions: CompletionsAComputeBatchSignaled::default(),
-                waited_for_its_completion: Ok(()),
-            });
+            return Ok(());
         }
         let mut bound = PassListBoundForOneSubmission::default();
         for (index, dispatch) in batch.iter().enumerate() {
@@ -299,20 +280,13 @@ impl GpuContext {
             passes,
             bound,
         }));
-        let completions_signaled = in_flight.completions_signaled();
-        let waited_for_its_completion = self.wait_for_the_pass_list(in_flight).map(drop);
+        self.wait_for_the_pass_list(in_flight)?;
         tracing::debug!(
             rhi_op = "dispatch_compute_kernel_batch",
             dispatches = batch.len(),
-            waited = waited_for_its_completion.is_ok(),
             "GpuContext::dispatch_compute_kernel_batch — one submission, one wait"
         );
-        Ok(ComputeBatchSubmitted {
-            completions: CompletionsAComputeBatchSignaled {
-                completions_signaled,
-            },
-            waited_for_its_completion,
-        })
+        Ok(())
     }
 
     /// How many batches running a compute pass this context has submitted.
@@ -333,45 +307,6 @@ impl GpuContext {
     ) {
         *self.compute_batches_held_back_until.lock() =
             Some(super::BatchHeldBackUntil { timeline, value });
-    }
-}
-
-/// A batch of compute dispatches the queue accepted, and how the wait for its
-/// submission went.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) struct ComputeBatchSubmitted {
-    /// The value the submission signals on each written texture's completion
-    /// timeline.
-    pub(crate) completions: CompletionsAComputeBatchSignaled,
-    /// `Err` when the wait for the submission failed or ran out: the
-    /// submission still runs, and leaves each texture it binds in the layout
-    /// its recording left it in.
-    pub(crate) waited_for_its_completion: Result<()>,
-}
-
-/// The value a batch of compute dispatches signals on each written texture's
-/// completion timeline.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[derive(Default)]
-pub(crate) struct CompletionsAComputeBatchSignaled {
-    completions_signaled: Vec<
-        crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionSignaled,
-    >,
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl CompletionsAComputeBatchSignaled {
-    /// The value the batch signaled on `registration`'s completion timeline;
-    /// `None` for a texture it did not write, or one with no completion
-    /// timeline.
-    pub(crate) fn completion_value_signaled_for(
-        &self,
-        registration: &TextureRegistration,
-    ) -> Option<u64> {
-        super::graphics_batches_in_flight::completion_value_among(
-            &self.completions_signaled,
-            registration,
-        )
     }
 }
 

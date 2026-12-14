@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 import tatolab.scene.scene_render_timings
-from scene_render_stand_ins import A_ROOM_WITH_A_FLOOR_USDA, GraphicsDrawBatchStandIn, ValueInput, a_scene_render
+from scene_render_stand_ins import A_ROOM_WITH_A_FLOOR_USDA, PassListStandIn, ValueInput, a_scene_render
 from tatolab.scene import SceneState
 
 A_CAMERA_PANNING_OVER_THREE_TIME_CODES = """
@@ -148,19 +148,19 @@ def test_asked_to_record_each_frame_a_still_camera_records_its_period_wait_earli
         "the first frame's GPU times arrive with the next frame's submission"
     )
     for record in later:
-        assert record["gpu_ms"] > 0.0 and record["gpu_ms"] % GraphicsDrawBatchStandIn.DRAW_MS == 0.0
-        assert record["gpu_execution_ms"] == GraphicsDrawBatchStandIn.GPU_EXECUTION_MS
+        assert record["gpu_ms"] > 0.0 and record["gpu_ms"] % PassListStandIn.DRAW_MS == 0.0
+        assert record["gpu_execution_ms"] == PassListStandIn.GPU_EXECUTION_MS
     for record in frames_logged:
         assert "time_code" not in record, "no camera plays"
         assert record["whole_frame_ms"] >= 0.0
-        assert record["gpu_wait_ms"] == GraphicsDrawBatchStandIn.GPU_WAIT_MS
-        assert record["cpu_ms_through_the_submit"] == GraphicsDrawBatchStandIn.THROUGH_THE_SUBMIT_MS
-        assert record["recording_ms"] == GraphicsDrawBatchStandIn.THROUGH_THE_SUBMIT_MS
-        assert record["wire_ms"] == GraphicsDrawBatchStandIn.WIRE_MS
-        assert record["parent_decode_ms"] == GraphicsDrawBatchStandIn.PARENT_DECODE_MS
-        assert record["binding_resolution_ms"] == GraphicsDrawBatchStandIn.BINDING_RESOLUTION_MS
-        assert record["parent_other_ms"] == GraphicsDrawBatchStandIn.PARENT_OTHER_MS
+        assert record["gpu_wait_ms"] == PassListStandIn.GPU_WAIT_MS
+        assert record["cpu_ms_through_the_submit"] == PassListStandIn.THROUGH_THE_SUBMIT_MS
+        assert record["recording_ms"] == PassListStandIn.THROUGH_THE_SUBMIT_MS
+        assert record["wire_ms"] == PassListStandIn.WIRE_MS
+        assert record["parent_decode_ms"] == PassListStandIn.PARENT_DECODE_MS
+        assert record["binding_resolution_ms"] == PassListStandIn.BINDING_RESOLUTION_MS
+        assert record["parent_other_ms"] == PassListStandIn.PARENT_OTHER_MS
         assert "queue_wait_ms" not in record, "a submission returns at its submit, queued for nothing"
-        assert record["pass_building_ms"] >= GraphicsDrawBatchStandIn.BUILDING_MS, "the list's time and the batch's"
-        assert record["submission_began_ns"] == GraphicsDrawBatchStandIn.SENT_NS
-        assert record["submission_ended_ns"] == GraphicsDrawBatchStandIn.RETURNED_NS
+        assert record["pass_building_ms"] >= PassListStandIn.BUILDING_MS, "the list's time and the batch's"
+        assert record["submission_began_ns"] == PassListStandIn.SENT_NS
+        assert record["submission_ended_ns"] == PassListStandIn.RETURNED_NS

@@ -11,7 +11,13 @@ from typing import Iterator
 
 from tatolab.sdk import RuntimeContextLimitedAccess, log
 
-from .scene_render_frame_passes import GPU_WAIT_TIMING, PassesDrawn, PassTimesArrivingLater
+from .scene_render_frame_passes import (
+    CARD_LANDING_COPY,
+    COPY_OUT,
+    GPU_WAIT_TIMING,
+    PassesDrawn,
+    PassTimesArrivingLater,
+)
 
 
 SCENE_RENDER_TIMED_PARTS = (
@@ -31,6 +37,8 @@ SCENE_RENDER_TIMED_PARTS = (
     "tone map",
     "editor view",
     "materialx",
+    CARD_LANDING_COPY,
+    COPY_OUT,
     GPU_WAIT_TIMING,
 )
 """The parts of a frame Scene Render reports a timing for, beside `whole frame`: taking up a
@@ -38,8 +46,9 @@ changed scene, taking up the cards' pictures, placing the instanced objects' cop
 out the view and its index buffer and taking this frame's targets, drawing the frame's passes in
 one submission as the CPU waits on it, the
 time the GPU spent on each of those passes by its name (the shadows only in a frame that draws
-them again, and each pass's draws of the instanced objects' copies with it), and drawing the
-editor view, the MaterialX pass's GPU time, and how long the frame's submission waited on the
+them again, and each pass's draws of the instanced objects' copies with it) and on the copies
+landing the cards' pictures ahead of them and carrying the frame's pictures out after them, and
+drawing the editor view, the MaterialX pass's GPU time, and how long the frame's submission waited on the
 GPU. A node reports at most 24 named timings, `whole frame` among them."""
 
 

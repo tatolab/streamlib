@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestRunGraphicsDrawUniformBuffer;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestDrawPassUniformBuffer;
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 64;
@@ -55,17 +55,14 @@ fn registered_color_targets<const COUNT: usize>(
         .expect("the color targets")
 }
 
-/// One `SIDE`² draw of `kernel_id`, numbered draw `frame_index` of it in its batch, into
-/// `surface_id`, as a helper sends it.
+/// One `SIDE`² draw of `kernel_id` into `surface_id`, as a helper sends it.
 fn drawing_into(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     kernel_id: &str,
-    frame_index: u32,
     surface_id: &str,
 ) -> EscalateResponse {
     let mut run = make_run_req(surface_id, kernel_id, surface_id);
-    run.wire_draw.frame_index = frame_index;
     run.wire_draw.extent_width = SIDE;
     run.wire_draw.extent_height = SIDE;
     draw(sandbox, registry, run)
@@ -133,7 +130,7 @@ fn the_second_batch_while_the_first_is_held_back(
         Arc::new(HostVulkanTimelineSemaphore::new(device.device(), 0).expect("a host timeline"));
     sandbox
         .host_inner()
-        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let batches_before = sandbox.host_inner().graphics_batches_submitted();
     let waits_for_a_slot_before = sandbox
         .host_inner()
@@ -229,22 +226,14 @@ fn a_second_helpers_batch_is_submitted_while_the_firsts_is_still_on_the_gpu() {
         (&first_helper, &first_kernel, "in-flight-first"),
         (&second_helper, &second_kernel, "in-flight-second"),
     ] {
-        let warm_up = drawing_into(&sandbox, helper, kernel_id, 0, surface_id);
+        let warm_up = drawing_into(&sandbox, helper, kernel_id, surface_id);
         assert!(matches!(warm_up, EscalateResponse::Ok(_)), "{warm_up:?}");
     }
 
     the_second_batch_while_the_first_is_held_back(
         &sandbox,
-        || drawing_into(&sandbox, &first_helper, &first_kernel, 0, "in-flight-first"),
-        || {
-            drawing_into(
-                &sandbox,
-                &second_helper,
-                &second_kernel,
-                0,
-                "in-flight-second",
-            )
-        },
+        || drawing_into(&sandbox, &first_helper, &first_kernel, "in-flight-first"),
+        || drawing_into(&sandbox, &second_helper, &second_kernel, "in-flight-second"),
         TheSecondBatch::ReachesTheQueueMeanwhile,
     );
     for (target, red) in targets.iter().zip([40, 200]) {
@@ -269,19 +258,17 @@ float4 main(float4 position : SV_Position) : SV_Target {
 }
 ";
 
-/// One `SIDE`² draw of the uniform-shaded kernel `kernel_id` as draw
-/// `frame_index` of its batch into `surface_id`, its `shade` holding `red`/255
-/// in red.
-fn shaded_draw(kernel_id: &str, frame_index: u32, surface_id: &str, red: u8) -> DrawRequest {
+/// One `SIDE`² draw of the uniform-shaded kernel `kernel_id` into
+/// `surface_id`, its `shade` holding `red`/255 in red.
+fn shaded_draw(kernel_id: &str, surface_id: &str, red: u8) -> DrawRequest {
     let mut run = make_run_req(surface_id, kernel_id, surface_id);
-    run.wire_draw.frame_index = frame_index;
     run.wire_draw.extent_width = SIDE;
     run.wire_draw.extent_height = SIDE;
     let color: Vec<u8> = [f32::from(red) / 255.0, 0.0, 0.0, 1.0]
         .iter()
         .flat_map(|component| component.to_le_bytes())
         .collect();
-    run.wire_draw.uniform_buffers = vec![EscalateRequestRunGraphicsDrawUniformBuffer {
+    run.wire_draw.uniform_buffers = vec![EscalateRequestDrawPassUniformBuffer {
         name: "shade".to_string(),
         bytes_hex: hex_of(&color),
     }];
@@ -340,7 +327,7 @@ fn two_helpers_drawing_one_kernel_as_their_first_draw_are_in_flight_at_once() {
         let warm_up = drawing_the_batch(
             &sandbox,
             helper,
-            vec![shaded_draw(kernel_id, 0, surface_id, 0)],
+            vec![shaded_draw(kernel_id, surface_id, 0)],
         );
         assert!(matches!(warm_up, EscalateResponse::Ok(_)), "{warm_up:?}");
     }
@@ -351,14 +338,14 @@ fn two_helpers_drawing_one_kernel_as_their_first_draw_are_in_flight_at_once() {
             drawing_the_batch(
                 &sandbox,
                 &first_helper,
-                vec![shaded_draw(&first_kernel, 0, "shaded-first", 60)],
+                vec![shaded_draw(&first_kernel, "shaded-first", 60)],
             )
         },
         || {
             drawing_the_batch(
                 &sandbox,
                 &second_helper,
-                vec![shaded_draw(&second_kernel, 0, "shaded-second", 220)],
+                vec![shaded_draw(&second_kernel, "shaded-second", 220)],
             )
         },
         TheSecondBatch::ReachesTheQueueMeanwhile,
@@ -401,7 +388,7 @@ fn a_batch_whose_kernel_has_every_slot_in_use_waits_for_one() {
         let warm_up = drawing_the_batch(
             &sandbox,
             helper,
-            vec![shaded_draw(kernel_id, 0, surface_id, 0)],
+            vec![shaded_draw(kernel_id, surface_id, 0)],
         );
         assert!(matches!(warm_up, EscalateResponse::Ok(_)), "{warm_up:?}");
     }
@@ -413,8 +400,8 @@ fn a_batch_whose_kernel_has_every_slot_in_use_waits_for_one() {
                 &sandbox,
                 &first_helper,
                 vec![
-                    shaded_draw(&first_kernel, 0, "every-slot-first", 30),
-                    shaded_draw(&first_kernel, 1, "every-slot-again", 100),
+                    shaded_draw(&first_kernel, "every-slot-first", 30),
+                    shaded_draw(&first_kernel, "every-slot-again", 100),
                 ],
             )
         },
@@ -422,7 +409,7 @@ fn a_batch_whose_kernel_has_every_slot_in_use_waits_for_one() {
             drawing_the_batch(
                 &sandbox,
                 &second_helper,
-                vec![shaded_draw(&second_kernel, 0, "every-slot-second", 180)],
+                vec![shaded_draw(&second_kernel, "every-slot-second", 180)],
             )
         },
         TheSecondBatch::WaitsForTheFirst,
