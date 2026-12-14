@@ -78,6 +78,27 @@ impl GpuContext {
         Ok(looked_over)
     }
 
+    /// The longest a wait on a batch's submission lasts:
+    /// [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`], or the bound a test set.
+    pub(crate) fn longest_a_wait_on_a_batchs_submission(&self) -> std::time::Duration {
+        #[cfg(all(test, target_os = "linux"))]
+        if let Some(longest_wait) = *self.longest_a_wait_on_a_batchs_submission_a_test_set.lock() {
+            return longest_wait;
+        }
+        LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION
+    }
+
+    /// Have every later wait on a batch's submission last at most
+    /// `longest_wait`, or [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`] again for
+    /// `None`.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn wait_on_a_batchs_submission_at_most(
+        &self,
+        longest_wait: Option<std::time::Duration>,
+    ) {
+        *self.longest_a_wait_on_a_batchs_submission_a_test_set.lock() = longest_wait;
+    }
+
     /// Block until every queue submission `submission` names has completed,
     /// counted as a stall, or until [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`]
     /// after `waiting_since`, when the caller began waiting: a wait that
@@ -88,8 +109,9 @@ impl GpuContext {
         what_waited: &str,
         waiting_since: std::time::Instant,
     ) -> Result<()> {
-        let left = (waiting_since + LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION)
-            .saturating_duration_since(std::time::Instant::now());
+        let longest_wait = self.longest_a_wait_on_a_batchs_submission();
+        let left =
+            (waiting_since + longest_wait).saturating_duration_since(std::time::Instant::now());
         let completed = !left.is_zero()
             && self
                 .device
@@ -103,7 +125,7 @@ impl GpuContext {
             return Ok(());
         }
         Err(Error::GpuError(format!(
-            "{what_waited} waited {LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION:?} for GPU work it \
+            "{what_waited} waited {longest_wait:?} for GPU work it \
              depends on, which had not completed by then; the GPU is taken for hung"
         )))
     }

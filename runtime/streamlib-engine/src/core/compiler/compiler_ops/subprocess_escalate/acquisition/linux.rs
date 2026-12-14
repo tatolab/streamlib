@@ -95,7 +95,7 @@ pub(super) fn allocate_registered_texture_for_helper(
         &handle_id,
         texture.texture_clone(),
         produce_done.clone(),
-    )?;
+    );
     Ok((
         handle_id,
         RegisteredHandle::Texture {

@@ -184,7 +184,7 @@ impl GpuContextFullAccess {
         id: &str,
         texture: Texture,
         produce_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
-    ) -> Result<()> {
+    ) {
         self.host_inner()
             .register_texture_with_completion_timeline(id, texture, produce_done)
     }

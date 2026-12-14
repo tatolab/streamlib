@@ -92,20 +92,15 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_import_pool_s
             Vec::new(),
         );
     }
-    let Some(checkout) = state.get_surface_planes(pool_slot_key) else {
-        return (
-            serde_json::json!({"error": "surface not found"}),
-            Vec::new(),
-        );
-    };
-    let reply_fds = match duplicate_the_handles_of_a_check_out(&checkout) {
-        Ok(duplicated_fds) => duplicated_fds,
-        Err(refusal) => return (refusal, Vec::new()),
-    };
+    let (checkout, duplicated_handles) =
+        match state.check_out_one_registration(pool_slot_key, None, true) {
+            Ok(checked_out) => checked_out,
+            Err(refusal) => return (refusal_of_a_check_out(refusal), Vec::new()),
+        };
     pool_slot_keys_handed_memory.remember(pool_slot_key);
     (
         surface_share_check_out_metadata(state, pool_slot_key, checkout),
-        reply_fds,
+        reply_fds_of(duplicated_handles),
     )
 }
 
@@ -177,15 +172,6 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_import_viewed
             );
         }
     };
-    let Some(checkout) = state.get_surface_planes(&import_id) else {
-        return (
-            serde_json::json!({"error": format!(
-                "the engine named {import_id:?} for frame {frame_id:?}, which surface-share does \
-                 not hold"
-            )}),
-            Vec::new(),
-        );
-    };
     let the_viewer_holds_the_import = request
         .get(SURFACE_SHARE_VIEWED_FRAME_IMPORTS_HELD_FIELD)
         .and_then(serde_json::Value::as_array)
@@ -193,17 +179,23 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_import_viewed
             held.iter()
                 .any(|held_id| held_id.as_str() == Some(&import_id))
         });
-    let reply_fds = if the_viewer_holds_the_import {
-        Vec::new()
-    } else {
-        match duplicate_the_handles_of_a_check_out(&checkout) {
-            Ok(duplicated_fds) => duplicated_fds,
-            Err(refusal) => return (refusal, Vec::new()),
-        }
-    };
+    let (checkout, duplicated_handles) =
+        match state.check_out_one_registration(&import_id, None, !the_viewer_holds_the_import) {
+            Ok(checked_out) => checked_out,
+            Err(SurfaceCheckOutOfARegistrationRefusal::NotRegistered) => {
+                return (
+                    serde_json::json!({"error": format!(
+                        "the engine named {import_id:?} for frame {frame_id:?}, which \
+                         surface-share does not hold"
+                    )}),
+                    Vec::new(),
+                );
+            }
+            Err(refusal) => return (refusal_of_a_check_out(refusal), Vec::new()),
+        };
     pool_slot_keys_handed_memory.remember(&import_id);
     (
         surface_share_check_out_metadata(state, &import_id, checkout),
-        reply_fds,
+        reply_fds_of(duplicated_handles),
     )
 }

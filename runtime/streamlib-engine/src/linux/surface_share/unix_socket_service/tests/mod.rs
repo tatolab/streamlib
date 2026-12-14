@@ -11,6 +11,7 @@ use std::os::unix::io::FromRawFd;
 use streamlib_surface_client::{connect_to_surface_share_socket, send_request_with_fds};
 use tempfile::TempDir;
 
+mod a_checkout_waiting_on_the_engine_gpu_tests;
 mod check_in_check_out_and_lease_tests;
 mod fd_and_plane_wire_tests;
 mod pool_slot_claim_table_and_viewed_frame_tests;

@@ -57,6 +57,8 @@ mod a_checkout_is_answered_once_its_surface_is_written_tests;
 mod a_picture_handed_off_at_its_submit_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_read_before_the_gpu_draws_it_tests;
+#[cfg(target_os = "linux")]
+mod a_write_being_submitted_is_read_with_its_layout_tests;
 mod binding_planner_tests;
 #[cfg(target_os = "linux")]
 mod concurrent_helper_draw_batch_tests;

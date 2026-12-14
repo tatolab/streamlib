@@ -13,6 +13,12 @@ use super::*;
 /// refusal answers first, and a lease that cannot be recorded refuses the
 /// checkout outright: handing a consumer memory the pool believes is free is
 /// exactly the silent wrongness the lease exists to remove.
+///
+/// The checkout is answered once the engine has waited for every write of the
+/// surface submitted before it, with the layout the latest of them left the
+/// surface in. Its handles are taken only after that wait, from the very
+/// registration it began on, so a release or a registration made anew while
+/// it waits refuses it rather than handing out a closed or reused fd.
 pub(in crate::linux::surface_share::unix_socket_service) fn handle_check_out(
     state: &SurfaceShareState,
     request: &serde_json::Value,
@@ -28,22 +34,29 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_check_out(
     if let Some(refusal) = refusal_of_a_retired_frame_id(state.check_out_leases(), surface_id) {
         return (refusal, Vec::new());
     }
-    let Some(checkout) = state.get_surface_planes(surface_id) else {
+    let Some(registration_number) = state.registration_number_of(surface_id) else {
         return (
             serde_json::json!({"error": "surface not found"}),
             Vec::new(),
         );
     };
-    if let Some(engine_gpu) = state.engine_gpu()
-        && let Err(unwritten) = engine_gpu.wait_for_every_write_submitted_to_the_surface(surface_id)
-    {
-        return (
-            serde_json::json!({"error": format!(
-                "surface {surface_id:?} is not handed out before its writes complete: {unwritten}"
-            )}),
-            Vec::new(),
-        );
-    }
+    let layout_the_latest_write_left = match state.engine_gpu() {
+        Some(engine_gpu) => {
+            match engine_gpu.wait_for_every_write_submitted_to_the_surface(surface_id) {
+                Ok(layout_the_latest_write_left) => layout_the_latest_write_left,
+                Err(unwritten) => {
+                    return (
+                        serde_json::json!({"error": format!(
+                            "surface {surface_id:?} is not handed out before its writes complete: \
+                             {unwritten}"
+                        )}),
+                        Vec::new(),
+                    );
+                }
+            }
+        }
+        None => None,
+    };
     let published_pool_slot = pool_slot_of_a_published_frame_id(surface_id);
     let peer_holds_the_pool_slot_import = published_pool_slot.is_some()
         && request
@@ -51,21 +64,21 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_check_out(
             .and_then(|value| value.as_bool())
             .unwrap_or(false);
 
-    let reply_fds = if peer_holds_the_pool_slot_import {
-        Vec::new()
-    } else {
-        match duplicate_the_handles_of_a_check_out(&checkout) {
-            Ok(duplicated_fds) => duplicated_fds,
-            Err(refusal) => return (refusal, Vec::new()),
-        }
+    let (mut checkout, duplicated_handles) = match state.check_out_one_registration(
+        surface_id,
+        Some(registration_number),
+        !peer_holds_the_pool_slot_import,
+    ) {
+        Ok(checked_out) => checked_out,
+        Err(refusal) => return (refusal_of_a_check_out(refusal), Vec::new()),
     };
+    if let Some(layout_the_latest_write_left) = layout_the_latest_write_left {
+        checkout.current_image_layout = layout_the_latest_write_left.0;
+    }
 
     if let Err(refusal) =
         record_check_out_lease_or_refusal(state.check_out_leases(), surface_id, lease_holder)
     {
-        for fd in &reply_fds {
-            unsafe { libc::close(*fd) };
-        }
         return (refusal, Vec::new());
     }
 
@@ -74,7 +87,7 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_check_out(
     }
     (
         surface_share_check_out_metadata(state, surface_id, checkout),
-        reply_fds,
+        reply_fds_of(duplicated_handles),
     )
 }
 
@@ -102,17 +115,11 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_lookup(
     if let Some(refusal) = refusal_of_a_retired_frame_id(state.check_out_leases(), surface_id) {
         return (refusal, Vec::new());
     }
-    let Some(checkout) = state.get_surface_planes(surface_id) else {
-        return (
-            serde_json::json!({"error": "surface not found"}),
-            Vec::new(),
-        );
-    };
-    match duplicate_the_handles_of_a_check_out(&checkout) {
-        Ok(duplicated_fds) => (
+    match state.check_out_one_registration(surface_id, None, true) {
+        Ok((checkout, duplicated_handles)) => (
             surface_share_check_out_metadata(state, surface_id, checkout),
-            duplicated_fds,
+            reply_fds_of(duplicated_handles),
         ),
-        Err(refusal) => (refusal, Vec::new()),
+        Err(refusal) => (refusal_of_a_check_out(refusal), Vec::new()),
     }
 }

@@ -535,7 +535,8 @@ impl HelperProcessGpuExchangeClient {
     /// One frame over a texture pool slot's import, starting from the layout
     /// its producer left it in, once the slot's `produce_done` timeline has
     /// reached `produce_done_value`, as
-    /// [`streamlib_consumer_rhi::wait_for_the_producers_write`] waits: the GPU
+    /// [`streamlib_consumer_rhi::wait_for_the_producers_write`] waits, at most
+    /// [`Self::longest_a_read_waits_for_its_producers_write`]: the GPU
     /// has finished the write the frame's descriptor names. A frame reached
     /// through a checkout rather than its descriptor passes 0: the engine's
     /// answer to the checkout waited for every write of the surface
@@ -548,9 +549,10 @@ impl HelperProcessGpuExchangeClient {
         texture_pool_slot_import: Arc<HelperTexturePoolSlotImport>,
         held_against_producer_reuse: HelperSurfaceHeldAgainstProducerReuse,
     ) -> PyResult<HelperCheckedOutTextureSurface> {
-        streamlib_consumer_rhi::wait_for_the_producers_write(
+        streamlib_consumer_rhi::wait_for_the_producers_write_at_most(
             texture_pool_slot_import.produce_done_timeline.as_ref(),
             produce_done_value,
+            self.longest_a_read_waits_for_its_producers_write(),
         )
         .map_err(|unwaited| {
             PyRuntimeError::new_err(format!("texture {surface_id:?}: {unwaited}"))

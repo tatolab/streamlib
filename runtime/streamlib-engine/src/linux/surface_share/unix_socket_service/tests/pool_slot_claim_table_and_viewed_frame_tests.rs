@@ -468,8 +468,8 @@ impl EngineGpuOfTheSurfaces for EngineGpuOfTheSurfacesAnsweringOneRegistration {
     fn wait_for_every_write_submitted_to_the_surface(
         &self,
         _surface_id: &str,
-    ) -> crate::core::error::Result<()> {
-        Ok(())
+    ) -> crate::core::error::Result<Option<streamlib_consumer_rhi::VulkanLayout>> {
+        Ok(None)
     }
 
     fn surface_share_id_a_viewer_reads_the_frame_through(

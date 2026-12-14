@@ -63,9 +63,11 @@ pub(super) struct SurfacesAGraphicsBatchWrites {
     pub(super) completions_signaled: Vec<SurfaceCompletionSignaled>,
     /// Whether the batch writes a surface another process may import whose
     /// readers learn no completion value from the frames they receive: a
-    /// texture with no completion timeline, or whose frames cross without the
-    /// GPU pool slot descriptor that names the value, or a storage buffer,
-    /// which carries none. Nothing but the batch's own wait then tells a
+    /// texture that may cross a process with no completion timeline, or whose
+    /// frames cross without the GPU pool slot descriptor that names the value;
+    /// a storage buffer a draw binds that may cross a process; or any pixel
+    /// buffer a copy fills, a pool frame whose readers learn no value. None of
+    /// the buffers carries a completion timeline. Nothing but the batch's own wait then tells a
     /// reader there when the write is done.
     pub(super) a_surface_another_process_reads_names_its_readers_no_completion_value: bool,
 }
@@ -107,10 +109,16 @@ impl SurfacesAGraphicsBatchWrites {
                     .is_some_and(crate::core::rhi::Buffer::may_cross_a_process)
             })
         });
+        // A copy's destination that is no texture is a pixel buffer: a copy
+        // refuses a storage buffer on either side when it is resolved.
+        let copies_into_a_pixel_buffer = copies_before
+            .iter()
+            .chain(copies_after)
+            .any(|copy| copy.destination_texture().is_none());
         let mut writes = Self {
             completions_signaled: Vec::new(),
             a_surface_another_process_reads_names_its_readers_no_completion_value:
-                writes_a_storage_buffer_another_process_reads,
+                writes_a_storage_buffer_another_process_reads || copies_into_a_pixel_buffer,
         };
         for registration in written_by_the_draws.chain(written_by_the_copies) {
             match registration.completion_timeline() {
@@ -433,6 +441,17 @@ impl GpuContext {
         }
         #[cfg(not(all(test, target_os = "linux")))]
         false
+    }
+
+    /// Run `run_once_submitted` on the submitting thread once the next batch
+    /// of graphics draws is submitted, before it records its completion
+    /// values and the layouts it leaves.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn run_once_the_next_graphics_batch_is_submitted(
+        &self,
+        run_once_submitted: impl FnOnce() + Send + 'static,
+    ) {
+        *self.graphics_batch_submitted_hook.lock() = Some(Box::new(run_once_submitted));
     }
 
     /// Have every later batch of graphics draws hand its pictures off at its

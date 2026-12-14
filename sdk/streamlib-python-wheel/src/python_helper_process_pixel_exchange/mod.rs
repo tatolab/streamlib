@@ -244,6 +244,10 @@ pub(crate) struct HelperProcessGpuExchangeClient {
     /// first refill and kept, out of its cell while a refill uses it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     geometry_buffer_staging: Mutex<Option<HelperCheckedOutPixelSurface>>,
+    /// The bound a test sets in place of the one a frame read waits for its
+    /// producer's write, to see the read refused while the write is undone.
+    #[cfg(all(test, target_os = "linux"))]
+    longest_a_read_waits_for_its_producers_write_a_test_set: Mutex<Option<std::time::Duration>>,
 }
 
 impl HelperProcessGpuExchangeClient {
@@ -290,12 +294,40 @@ impl HelperProcessGpuExchangeClient {
             ),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             geometry_buffer_staging: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            longest_a_read_waits_for_its_producers_write_a_test_set: Mutex::new(None),
         }
     }
 }
 
 #[cfg(target_os = "linux")]
 impl HelperProcessGpuExchangeClient {
+    /// The longest a frame read waits for its producer's write:
+    /// [`streamlib_consumer_rhi::LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE`],
+    /// or the bound a test set.
+    pub(crate) fn longest_a_read_waits_for_its_producers_write(&self) -> std::time::Duration {
+        #[cfg(test)]
+        if let Some(longest_wait) = *self
+            .longest_a_read_waits_for_its_producers_write_a_test_set
+            .lock()
+        {
+            return longest_wait;
+        }
+        streamlib_consumer_rhi::LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE
+    }
+
+    /// Have every later frame read wait at most `longest_wait` for its
+    /// producer's write, or the bound it waits by default again for `None`.
+    #[cfg(test)]
+    pub(crate) fn read_waits_for_its_producers_write_at_most(
+        &self,
+        longest_wait: Option<std::time::Duration>,
+    ) {
+        *self
+            .longest_a_read_waits_for_its_producers_write_a_test_set
+            .lock() = longest_wait;
+    }
+
     /// The pool slots whose staging holds an edit a handle has not
     /// published yet.
     pub(crate) fn pool_slots_holding_a_staged_edit(

@@ -7,7 +7,7 @@
 //! CPU readback of it waits for the GPU and reads the new pixels.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::concurrent_helper_draw_batch_tests::{
     A_BATCH_REACHES_THE_QUEUE_WITHIN, wait_for_the_batch_count_to_reach,
@@ -21,9 +21,10 @@ use crate::host_rhi::HostTextureExt as _;
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 64;
-/// How long a reader is watched while the GPU stays held back, before the test
-/// lets it go.
-const HELD_BACK_FOR: Duration = Duration::from_millis(100);
+/// The bound on every wait of the engine on a batch's submission while the GPU
+/// is held back, so a reader or a batch that waits on the GPU is seen refused
+/// before the test lets the GPU go.
+const A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER: Duration = Duration::from_millis(200);
 
 /// The pixel at the fragment's position of `source_image`.
 const SAMPLED_INPUT_FRAGMENT_SLANG: &str = "\
@@ -60,7 +61,7 @@ fn picture_whose_writes_signal(
                 surface_id,
                 picture.texture().clone(),
                 Some(Arc::clone(&completion_timeline)),
-            )?;
+            );
             note_each_frame_names_its_completion_value(full.host_inner(), surface_id);
             Ok((picture, completion_timeline))
         })
@@ -217,8 +218,8 @@ fn a_gpu_node_reading_a_picture_handed_off_at_its_submit_is_ordered_after_its_ba
 
 /// A batch drawing frame 2 over frame 1 is held back on the GPU and hands the
 /// picture off at its submit. A CPU readback of the picture then waits for the
-/// GPU, not for the batch: it is still waiting while the GPU is held, and once
-/// let go it reads frame 2 in every pixel.
+/// GPU, not for the batch: its copy reaches the queue while the GPU is held and
+/// has not completed by then, and once let go it reads frame 2 in every pixel.
 #[test]
 fn a_cpu_readback_of_a_picture_handed_off_at_its_submit_waits_for_the_gpu_and_reads_the_new_pixels()
 {
@@ -241,6 +242,11 @@ fn a_cpu_readback_of_a_picture_handed_off_at_its_submit_waits_for_the_gpu_and_re
         ),
         EscalateResponse::Ok(_)
     ));
+    let readback = sandbox
+        .escalate(|full| {
+            full.create_texture_readback("picture-read-back", SIDE, SIDE, TextureFormat::Rgba8Unorm)
+        })
+        .expect("a readback of the picture");
 
     let gate = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
@@ -248,42 +254,52 @@ fn a_cpu_readback_of_a_picture_handed_off_at_its_submit_waits_for_the_gpu_and_re
     sandbox
         .host_inner()
         .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
-    let (read_while_held, red_read) = std::thread::scope(|scope| {
-        // Dropped before the scope joins the readback's thread, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
-        let frame_2 = draw(
-            &sandbox,
-            &registry,
-            drawing_into("frame-2", &frames[1], "picture-read-back"),
-        );
-        let frame_2_value = completion_value_the_reply_names(&frame_2, "picture-read-back")
-            .expect("the reply names the picture's completion value");
-        assert!(
-            completion_timeline.current_value().expect("its value") < frame_2_value,
-            "the picture's completion timeline reached frame 2's value while its batch is held \
-             back on the GPU"
-        );
-        let readback = scope.spawn(|| red_of_every_pixel(&sandbox, picture.texture()));
-        let held_since = Instant::now();
-        while !readback.is_finished() && held_since.elapsed() < HELD_BACK_FOR {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let read_while_held = readback.is_finished();
-        gpu.let_go();
-        let red_read = readback.join().expect("the readback's thread");
-        completion_timeline
-            .wait(
-                frame_2_value,
-                A_BATCH_REACHES_THE_QUEUE_WITHIN.as_nanos() as u64,
-            )
-            .expect("the picture's completion timeline reaches frame 2's value once let go");
-        (read_while_held, red_read)
-    });
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    let frame_2 = draw(
+        &sandbox,
+        &registry,
+        drawing_into("frame-2", &frames[1], "picture-read-back"),
+    );
+    let frame_2_value = completion_value_the_reply_names(&frame_2, "picture-read-back")
+        .expect("the reply names the picture's completion value");
+    assert!(
+        completion_timeline.current_value().expect("its value") < frame_2_value,
+        "the picture's completion timeline reached frame 2's value while its batch is held \
+         back on the GPU"
+    );
+    let copy = readback
+        .submit(
+            picture.texture(),
+            crate::core::rhi::TextureSourceLayout::ColorAttachment,
+        )
+        .expect("the readback's copy reaches the queue while the GPU is held back");
+    let read_while_held = readback
+        .try_read_copy(copy)
+        .expect("the readback's copy is polled");
+    gpu.let_go();
+    let red_read: Vec<u8> = readback
+        .wait_and_copy(copy, A_TEST_READBACK_WAITS_AT_MOST_NS)
+        .expect("the readback's copy completes once the GPU is let go")
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|pixel| pixel[0])
+        .collect();
+    completion_timeline
+        .wait(
+            frame_2_value,
+            A_BATCH_REACHES_THE_QUEUE_WITHIN.as_nanos() as u64,
+        )
+        .expect("the picture's completion timeline reaches frame 2's value once let go");
 
+    assert!(
+        read_while_held.is_none(),
+        "the readback's copy completed while the GPU was held back from drawing what it reads"
+    );
     let pixels_not_frame_2 = red_read.iter().filter(|&&red| red != 2).count();
     assert_eq!(
         pixels_not_frame_2,
@@ -291,10 +307,6 @@ fn a_cpu_readback_of_a_picture_handed_off_at_its_submit_waits_for_the_gpu_and_re
         "{pixels_not_frame_2} of {} pixels read back are not frame 2 (first reads {})",
         SIDE * SIDE,
         red_read[0]
-    );
-    assert!(
-        !read_while_held,
-        "the readback finished while the GPU was held back from drawing what it reads"
     );
 }
 
@@ -326,7 +338,7 @@ fn a_picture_whose_frames_name_no_completion_value_is_handed_off_only_once_drawn
                 "a-one-off-picture",
                 picture.texture().clone(),
                 Some(Arc::clone(&completion_timeline)),
-            )?;
+            );
             Ok((picture, completion_timeline))
         })
         .expect("a picture whose frames name no completion value");
@@ -339,47 +351,69 @@ fn a_picture_whose_frames_name_no_completion_value_is_handed_off_only_once_drawn
     sandbox
         .host_inner()
         .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
-    let (returned_while_held_back, response) = std::thread::scope(|scope| {
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
-        let batch = scope.spawn(|| {
-            draw(
-                &sandbox,
-                &registry,
-                drawing_into("frame-1", &frames[0], "a-one-off-picture"),
-            )
-        });
-        let held_since = Instant::now();
-        while !batch.is_finished() && held_since.elapsed() < HELD_BACK_FOR {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let returned_while_held_back = batch.is_finished();
-        gpu.let_go();
-        (
-            returned_while_held_back,
-            batch.join().expect("the batch's thread"),
-        )
-    });
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let while_held_back = draw(
+        &sandbox,
+        &registry,
+        drawing_into("frame-1", &frames[0], "a-one-off-picture"),
+    );
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    gpu.drain();
+    let once_let_go = draw(
+        &sandbox,
+        &registry,
+        drawing_into("frame-1-again", &frames[0], "a-one-off-picture"),
+    );
 
-    assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
-    assert!(
-        !returned_while_held_back,
+    assert_the_batch_waited_on_the_gpu_while_held_back(
+        while_held_back,
         "the batch handed off a picture whose readers learn no completion value before the GPU \
-         drew it"
+         drew it",
     );
     assert!(
-        completion_timeline.current_value().expect("its value") >= 1,
+        matches!(once_let_go, EscalateResponse::Ok(_)),
+        "{once_let_go:?}"
+    );
+    assert!(
+        completion_timeline.current_value().expect("its value") >= 2,
         "the batch returned before the picture's write completed"
     );
+}
+
+/// Refuse `response` unless it is the refusal of a batch whose wait on the
+/// GPU ran out while the GPU was held back: a batch that handed off at its
+/// submit instead answers Ok, and `what_handing_off_did` says what that broke.
+fn assert_the_batch_waited_on_the_gpu_while_held_back(
+    response: EscalateResponse,
+    what_handing_off_did: &str,
+) {
+    match response {
+        EscalateResponse::Err(refusal) => assert!(
+            refusal.message.contains("for GPU work it depends on"),
+            "the batch held back was refused for another reason: {}",
+            refusal.message
+        ),
+        handed_off => panic!("{what_handing_off_did}: {handed_off:?}"),
+    }
 }
 
 /// A viewer importing a frame for a display reads the frame's own pool slot
 /// when it is a tiled DMA-BUF image, with nothing it can wait on. A batch
 /// drawing the slot is held back on the GPU and hands it off at its submit:
-/// the engine's answer naming the slot waits until the GPU has drawn it.
+/// the engine's answer naming the slot is refused once its wait for the slot's
+/// writes runs out while the GPU is held, and names the slot once let go.
+/// Skipped only on a device with no tiled DMA-BUF render-target modifier for
+/// the slot's format.
 #[test]
 fn a_viewer_importing_a_frame_for_a_display_is_answered_once_the_gpu_has_drawn_it() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -390,37 +424,47 @@ fn a_viewer_importing_a_frame_for_a_display_is_answered_once_the_gpu_has_drawn_i
         .host_inner()
         .let_graphics_batches_hand_off_at_their_submit();
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
-    let mut render_target_refused = None;
-    let slot = match sandbox.escalate(|full| {
-        full.host_inner()
-            .acquire_render_target_dma_buf_image(SIDE, SIDE, TextureFormat::Rgba8Unorm)
-            .inspect_err(|refusal| render_target_refused = Some(refusal.to_string()))
-    }) {
-        Ok(slot)
-            if slot
-                .vulkan_inner()
-                .is_a_dma_buf_image_with_a_tiled_drm_format_modifier() =>
-        {
-            slot
-        }
-        Ok(_) => {
-            skip_because_this_machine_lacks_naming_the_refusal(
-                RigOnlyCapability::DmaBufModifiers,
-                "this device allocates render targets only LINEAR",
-            );
-            return;
-        }
-        Err(failed) => {
-            let refusal = render_target_refused.unwrap_or_else(|| {
-                panic!("acquiring the slot failed past its render target: {failed}")
-            });
-            skip_because_this_machine_lacks_naming_the_refusal(
-                RigOnlyCapability::DmaBufModifiers,
-                format!("no DMA-BUF render target on this device: {refusal}"),
-            );
-            return;
-        }
-    };
+    let tiled_render_target_modifiers: Vec<u64> =
+        crate::vulkan::rhi::device::drm_modifier_probe::fourcc::drm_fourcc_for_texture_format(
+            TextureFormat::Rgba8Unorm,
+        )
+        .filter(|_| host_device.supports_dma_buf_export())
+        .map(|fourcc| {
+            const DRM_FORMAT_MOD_LINEAR: u64 = 0;
+            host_device
+                .drm_modifier_table()
+                .rt_modifiers(fourcc)
+                .iter()
+                .copied()
+                .filter(|&modifier| modifier != DRM_FORMAT_MOD_LINEAR)
+                .collect()
+        })
+        .unwrap_or_default();
+    if tiled_render_target_modifiers.is_empty() {
+        skip_because_this_machine_lacks_naming_the_refusal(
+            RigOnlyCapability::DmaBufModifiers,
+            format!(
+                "{} exports no DMA-BUF render target of rgba8_unorm under a tiled modifier",
+                host_device.name()
+            ),
+        );
+        return;
+    }
+    let slot = sandbox
+        .escalate(|full| {
+            full.host_inner().acquire_render_target_dma_buf_image(
+                SIDE,
+                SIDE,
+                TextureFormat::Rgba8Unorm,
+            )
+        })
+        .expect("a DMA-BUF render target on a device stating tiled modifiers for it");
+    assert!(
+        slot.vulkan_inner()
+            .is_a_dma_buf_image_with_a_tiled_drm_format_modifier(),
+        "the render target is not tiled, though the device states tiled modifiers \
+         {tiled_render_target_modifiers:?} for it"
+    );
     let completion_timeline = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a completion timeline"),
     );
@@ -430,7 +474,7 @@ fn a_viewer_importing_a_frame_for_a_display_is_answered_once_the_gpu_has_drawn_i
                 "viewed-slot",
                 slot.clone(),
                 Some(Arc::clone(&completion_timeline)),
-            )?;
+            );
             note_each_frame_names_its_completion_value(full.host_inner(), "viewed-slot");
             Ok(())
         })
@@ -452,47 +496,49 @@ fn a_viewer_importing_a_frame_for_a_display_is_answered_once_the_gpu_has_drawn_i
     sandbox
         .host_inner()
         .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
-    let (answered_while_held_back, answer) = std::thread::scope(|scope| {
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
-        let frame_2 = draw(
-            &sandbox,
-            &registry,
-            drawing_into("frame-2", &frames[1], "viewed-slot"),
-        );
-        assert!(matches!(frame_2, EscalateResponse::Ok(_)), "{frame_2:?}");
-        let viewer = scope.spawn(|| {
-            sandbox
-                .host_inner()
-                .surface_share_id_a_viewer_reads_the_frame_through(
-                    "viewed-slot#2",
-                    streamlib_surface_client::ViewedFrameReadBy::DisplayImport,
-                    None,
-                )
-        });
-        let held_since = Instant::now();
-        while !viewer.is_finished() && held_since.elapsed() < HELD_BACK_FOR {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let answered_while_held_back = viewer.is_finished();
-        gpu.let_go();
-        let answer = viewer.join().expect("the viewer's thread");
-        gpu.drain();
-        (answered_while_held_back, answer)
-    });
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    let frame_2 = draw(
+        &sandbox,
+        &registry,
+        drawing_into("frame-2", &frames[1], "viewed-slot"),
+    );
+    assert!(matches!(frame_2, EscalateResponse::Ok(_)), "{frame_2:?}");
+    let asking_the_engine = || {
+        sandbox
+            .host_inner()
+            .surface_share_id_a_viewer_reads_the_frame_through(
+                "viewed-slot#2",
+                streamlib_surface_client::ViewedFrameReadBy::DisplayImport,
+                None,
+            )
+    };
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let while_held_back = asking_the_engine();
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    let once_let_go = asking_the_engine();
+    gpu.drain();
 
-    assert_eq!(
-        answer.expect("the viewer is answered"),
-        "viewed-slot",
-        "a display reads a tiled DMA-BUF slot itself"
+    let refusal = while_held_back.expect_err(
+        "the viewer was handed the slot for a display while the GPU was held back from drawing \
+         it: the display would show the frame before",
     );
     assert!(
-        !answered_while_held_back,
-        "the viewer was handed the slot for a display while the GPU was held back from drawing \
-         it: the display would show the frame before"
+        refusal.to_string().contains("did not complete within"),
+        "the viewer held back was refused for another reason: {refusal}"
+    );
+    assert_eq!(
+        once_let_go.expect("the viewer is answered once the GPU is let go"),
+        "viewed-slot",
+        "a display reads a tiled DMA-BUF slot itself"
     );
     let pixels_not_frame_2 = red_of_every_pixel(&sandbox, &slot)
         .iter()
@@ -544,13 +590,16 @@ fn a_batch_binding_a_storage_buffer_another_process_reads_is_handed_off_only_onc
         register_from_slang("reading-a-tensor", STORAGE_BUFFER_READ_FRAGMENT_SLANG),
     )
     .handle_id;
-    let mut drawing = drawing_into("frame-1", &kernel_id, "picture-beside-a-tensor");
-    drawing.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
-        element: 0,
-        kind: EscalateGraphicsBindingKind::StorageBuffer,
-        name: "scores".to_string(),
-        surface_uuid: storage.handle_id.clone(),
-    }];
+    let drawing = |request_id: &str| {
+        let mut drawing = drawing_into(request_id, &kernel_id, "picture-beside-a-tensor");
+        drawing.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+            element: 0,
+            kind: EscalateGraphicsBindingKind::StorageBuffer,
+            name: "scores".to_string(),
+            surface_uuid: storage.handle_id.clone(),
+        }];
+        drawing
+    };
 
     let gate = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
@@ -558,28 +607,98 @@ fn a_batch_binding_a_storage_buffer_another_process_reads_is_handed_off_only_onc
     sandbox
         .host_inner()
         .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
-    let (returned_while_held_back, response) = std::thread::scope(|scope| {
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
-        let batch = scope.spawn(|| draw(&sandbox, &registry, drawing));
-        let held_since = Instant::now();
-        while !batch.is_finished() && held_since.elapsed() < HELD_BACK_FOR {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let returned_while_held_back = batch.is_finished();
-        gpu.let_go();
-        let response = batch.join().expect("the batch's thread");
-        gpu.drain();
-        (returned_while_held_back, response)
-    });
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let while_held_back = draw(&sandbox, &registry, drawing("frame-1"));
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    gpu.drain();
+    let once_let_go = draw(&sandbox, &registry, drawing("frame-1-again"));
 
-    assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
-    assert!(
-        !returned_while_held_back,
+    assert_the_batch_waited_on_the_gpu_while_held_back(
+        while_held_back,
         "the batch handed off a tensor storage buffer another process reads before the GPU ran \
-         it"
+         it",
+    );
+    assert!(
+        matches!(once_let_go, EscalateResponse::Ok(_)),
+        "{once_let_go:?}"
+    );
+}
+
+/// A batch copying its picture into a pixel buffer, which carries no
+/// completion value a reader in another process could wait on, waits on the
+/// GPU before its reply, even where batches hand off at their submit and the
+/// picture it draws names its own.
+#[test]
+fn a_batch_copying_into_a_pixel_buffer_is_handed_off_only_once_drawn() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    sandbox
+        .host_inner()
+        .let_graphics_batches_hand_off_at_their_submit();
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-copied-out");
+    let (pixel_buffer_frame_id, _pixel_buffer) = sandbox
+        .host_inner()
+        .acquire_pixel_buffer(SIDE, SIDE, PixelFormat::Rgba32)
+        .expect("a pixel buffer the picture is copied into");
+    let registry = EscalateHandleRegistry::new();
+    let frames = kernels_drawing_frames(&sandbox, &registry, &[1]);
+    let drawing_and_copying = |request_id: &str| {
+        let mut request = batch_of(
+            request_id,
+            vec![drawing_into(request_id, &frames[0], "picture-copied-out")],
+        );
+        if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut request {
+            batch
+                .copies_after_the_draws
+                .push(EscalateRequestGraphicsBatchCopy {
+                    source_surface_id: "picture-copied-out".to_string(),
+                    destination_surface_id: pixel_buffer_frame_id.to_string(),
+                });
+        }
+        answered(&sandbox, &registry, request)
+    };
+
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    sandbox
+        .host_inner()
+        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let while_held_back = drawing_and_copying("frame-1");
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    gpu.drain();
+    let once_let_go = drawing_and_copying("frame-1-again");
+
+    assert_the_batch_waited_on_the_gpu_while_held_back(
+        while_held_back,
+        "the batch handed off a pixel buffer another process reads before the GPU copied into it",
+    );
+    assert!(
+        matches!(once_let_go, EscalateResponse::Ok(_)),
+        "{once_let_go:?}"
     );
 }

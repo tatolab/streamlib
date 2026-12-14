@@ -43,17 +43,15 @@ impl GpuContext {
         id: &str,
         texture: Texture,
         produce_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
-    ) -> Result<()> {
+    ) {
         use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
         let registration = TextureRegistration::with_completion_timeline(
             texture,
             VulkanLayout::UNDEFINED,
             produce_done
-                .map(|produce_done| SurfaceCompletionTimeline::over(produce_done).map(Arc::new))
-                .transpose()?,
+                .map(|produce_done| Arc::new(SurfaceCompletionTimeline::over(produce_done))),
         );
         self.cache_the_registration(id, registration);
-        Ok(())
     }
 
     /// Hold `registration` in the same-process texture cache, keyed by the
@@ -192,24 +190,49 @@ impl GpuContext {
     /// [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`](super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION),
     /// until every write of the texture registered under `surface_id`
     /// submitted so far has completed, for a reader handed the texture with
-    /// no value of its own to wait for; refused by name past it. A surface
-    /// with no completion timeline, or none registered here, waits on
-    /// nothing.
+    /// no value of its own to wait for; refused by name past it. Answers the
+    /// layout the texture was left in by the latest write waited for, read in
+    /// the same moment as its value, or `None` where no write was waited for:
+    /// a surface with no completion timeline, none registered here, or none
+    /// written yet.
+    ///
+    /// Refused when the texture registered under `surface_id` is removed or
+    /// replaced while the wait runs: what was waited for is not what a reader
+    /// would be handed.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn wait_for_every_write_submitted_to_the_surface(
         &self,
         surface_id: &str,
-    ) -> Result<()> {
+    ) -> Result<Option<VulkanLayout>> {
         let Some(registration) = self.producer_registered_texture_for_surface_id(surface_id) else {
-            return Ok(());
+            return Ok(None);
         };
-        match registration.completion_timeline() {
-            Some(completion_timeline) => completion_timeline
-                .wait_for_every_submitted_write_at_most(
-                    super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION,
-                ),
-            None => Ok(()),
+        let Some(completion_timeline) = registration.completion_timeline() else {
+            return Ok(None);
+        };
+        let (Some(value), layout_the_write_left) =
+            completion_timeline.latest_submitted_write_and(|| registration.current_layout())
+        else {
+            return Ok(None);
+        };
+        completion_timeline.wait_for_the_write_signaling_at_most(
+            value,
+            self.longest_a_wait_on_a_batchs_submission(),
+        )?;
+        let still_registered = self
+            .producer_registered_texture_for_surface_id(surface_id)
+            .is_some_and(|registered_now| {
+                registered_now
+                    .completion_timeline()
+                    .is_some_and(|registered_now| Arc::ptr_eq(registered_now, completion_timeline))
+            });
+        if !still_registered {
+            return Err(Error::NotFound(format!(
+                "the texture registered under surface id {surface_id:?} was removed or replaced \
+                 while a reader waited for its writes"
+            )));
         }
+        Ok(Some(layout_the_write_left))
     }
 
     /// The pooled allocation this process holds for `surface_id`, if any

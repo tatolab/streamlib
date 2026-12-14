@@ -6,7 +6,7 @@
 //! every write of the surface submitted before the checkout has completed.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::a_picture_handed_off_at_its_submit_tests::note_each_frame_names_its_completion_value;
 use super::*;
@@ -18,16 +18,19 @@ use crate::linux::surface_share::{SurfaceShareState, UnixSocketSurfaceService};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 64;
-/// How long the test watches the checkout while the GPU stays held back.
-const HELD_BACK_FOR: Duration = Duration::from_millis(100);
+/// The bound on the engine's wait for the picture's writes while the GPU is
+/// held back from drawing it, so the checkout is seen refused before the test
+/// lets the GPU go.
+const A_CHECKOUT_WAITS_AT_MOST_WHILE_HELD_BACK: Duration = Duration::from_millis(200);
 const SURFACE_ID: &str = "checked-out-picture";
 
 /// A picture registered with a completion timeline and with the surface-share
 /// service answering from this engine's GPU context; a batch drawing frame 2
 /// over frame 1 is held back on the GPU and hands it off at its submit. A
 /// reader checking the picture out over the socket, as a helper whose claim
-/// table read failed does, is still waiting while the GPU is held, and is
-/// answered once it is let go, with frame 2 drawn.
+/// table read failed does, is refused once the engine's wait for frame 2 runs
+/// out while the GPU is held, and is answered once it is let go, with frame 2
+/// drawn and the layout frame 2 left the picture in.
 #[test]
 fn a_checkout_of_a_picture_whose_write_is_held_back_is_answered_once_it_is_drawn() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -55,7 +58,7 @@ fn a_checkout_of_a_picture_whose_write_is_held_back_is_answered_once_it_is_drawn
                 SURFACE_ID,
                 picture.clone(),
                 Some(Arc::clone(&completion_timeline)),
-            )?;
+            );
             note_each_frame_names_its_completion_value(full.host_inner(), SURFACE_ID);
             Ok(())
         })
@@ -117,37 +120,61 @@ fn a_checkout_of_a_picture_whose_write_is_held_back_is_answered_once_it_is_drawn
     sandbox
         .host_inner()
         .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
-    let (answered_while_held_back, answered) = std::thread::scope(|scope| {
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
-        let frame_2_drawn = drawing("frame-2", &frame_2);
-        assert!(
-            matches!(frame_2_drawn, EscalateResponse::Ok(_)),
-            "{frame_2_drawn:?}"
-        );
-        let checkout = scope.spawn(|| {
-            streamlib_surface_client::check_out_surface_on_surface_share(&reader, SURFACE_ID)
-                .map(|_| ())
-        });
-        let held_since = Instant::now();
-        while !checkout.is_finished() && held_since.elapsed() < HELD_BACK_FOR {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let answered_while_held_back = checkout.is_finished();
-        gpu.let_go();
-        let answered = checkout.join().expect("the checkout's thread");
-        gpu.drain();
-        (answered_while_held_back, answered)
-    });
-
-    answered.expect("the checkout is answered");
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    let frame_2_drawn = drawing("frame-2", &frame_2);
     assert!(
-        !answered_while_held_back,
-        "the checkout was answered while the GPU was held back from drawing the picture: its \
-         reader would read the frame before"
+        matches!(frame_2_drawn, EscalateResponse::Ok(_)),
+        "{frame_2_drawn:?}"
+    );
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(A_CHECKOUT_WAITS_AT_MOST_WHILE_HELD_BACK));
+    let checked_out_while_held_back =
+        streamlib_surface_client::check_out_surface_on_surface_share(&reader, SURFACE_ID)
+            .map(|_| ());
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    let (answer, answered_fds) = streamlib_surface_client::send_request_with_fds(
+        &reader,
+        &serde_json::json!({"op": "check_out", "surface_id": SURFACE_ID}),
+        &[],
+        streamlib_surface_client::MAX_SCM_RIGHTS_FDS,
+    )
+    .expect("the checkout's round trip");
+    for fd in answered_fds {
+        unsafe { libc::close(fd) };
+    }
+    gpu.drain();
+
+    let refusal = checked_out_while_held_back
+        .expect_err("the checkout was answered while the GPU was held back from drawing the picture: its reader would read the frame before");
+    assert!(
+        refusal.contains("is not handed out before its writes complete"),
+        "the checkout held back was refused for another reason: {refusal}"
+    );
+    assert!(answer.get("error").is_none(), "{answer:?}");
+    let layout_frame_2_left = sandbox
+        .host_inner()
+        .producer_registered_texture_for_surface_id(SURFACE_ID)
+        .expect("the picture is registered")
+        .current_layout();
+    assert_ne!(
+        layout_frame_2_left,
+        streamlib_consumer_rhi::VulkanLayout::UNDEFINED
+    );
+    assert_eq!(
+        answer
+            .get("current_image_layout")
+            .and_then(|layout| layout.as_i64()),
+        Some(i64::from(layout_frame_2_left.0)),
+        "the checkout answered a layout other than the one frame 2, the write it waited for, \
+         left the picture in: {answer:?}"
     );
     let pixels_not_frame_2 = every_pixel_of(&sandbox, &picture, SIDE)
         .as_chunks::<4>()

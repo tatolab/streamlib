@@ -15,6 +15,7 @@ use streamlib_consumer_rhi::{
 };
 
 use super::a_picture_handed_off_at_its_submit_tests::note_each_frame_names_its_completion_value;
+use super::concurrent_helper_draw_batch_tests::A_BATCH_REACHES_THE_QUEUE_WITHIN;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::rhi::TextureDescriptor;
@@ -246,7 +247,7 @@ fn another_device_reading_a_picture_handed_off_at_its_submit_waits_on_its_comple
                     "handed-off-picture",
                     picture.clone(),
                     Some(Arc::clone(produce_done)),
-                )?;
+                );
                 note_each_frame_names_its_completion_value(full.host_inner(), "handed-off-picture");
                 Ok(())
             }
@@ -330,8 +331,15 @@ fn another_device_reading_a_picture_handed_off_at_its_submit_waits_on_its_comple
             let_go: false,
         };
         let batch = scope.spawn(|| drawing("frame-2", &frame_2));
+        // A batch handing off at its submit returns however late its thread
+        // starts; one that waits on the GPU is watched only briefly.
+        let watched_at_most = if produce_done.is_some() {
+            A_BATCH_REACHES_THE_QUEUE_WITHIN
+        } else {
+            HELD_BACK_FOR
+        };
         let held_back_since = Instant::now();
-        while !batch.is_finished() && held_back_since.elapsed() < HELD_BACK_FOR {
+        while !batch.is_finished() && held_back_since.elapsed() < watched_at_most {
             std::thread::sleep(Duration::from_millis(5));
         }
         let returned_while_held_back = batch.is_finished();
@@ -344,15 +352,16 @@ fn another_device_reading_a_picture_handed_off_at_its_submit_waits_on_its_comple
         }
         let response = batch.join().expect("the batch's thread");
         let frame_2_value = completion_value_the_reply_names(&response, "handed-off-picture");
-        let read_once_drawn = &read_once_drawn;
-        let read = scope.spawn(move || read_once_drawn(frame_2_value));
-        let reading_since = Instant::now();
-        while !read.is_finished() && reading_since.elapsed() < HELD_BACK_FOR {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let read_while_held_back = read.is_finished();
+        // The reader's own wait, bounded short while the GPU is held: reaching
+        // the value now would mean it was signaled before the GPU drew.
+        let read_while_held_back = match (&produce_done_on_the_reader, frame_2_value) {
+            (Some(produce_done), Some(value)) => produce_done
+                .wait(value, HELD_BACK_FOR.as_nanos() as u64)
+                .is_ok(),
+            _ => true,
+        };
         gpu.let_go();
-        let red_read = read.join().expect("the reader's thread");
+        let red_read = read_once_drawn(frame_2_value);
         // The batch returned before the GPU drew it, so its draw may still run.
         gpu.drain();
         (true, read_while_held_back, red_read)

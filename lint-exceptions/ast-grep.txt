@@ -218,7 +218,6 @@
 1 no-inline-test-module runtime/streamlib-engine/src/linux/pipewire_video_source.rs
 1 no-inline-test-module runtime/streamlib-engine/src/linux/rtkit.rs
 1 no-inline-test-module runtime/streamlib-engine/src/linux/surface_share/gpu_pool_claimant_process.rs
-1 no-inline-test-module runtime/streamlib-engine/src/linux/surface_share/state.rs
 1 no-inline-test-module runtime/streamlib-engine/src/linux/surface_share/surface_share_sockets_left_by_dead_runtimes.rs
 1 no-inline-test-module runtime/streamlib-engine/src/linux/system_memory_available_from_proc_meminfo.rs
 1 no-inline-test-module runtime/streamlib-engine/src/linux/v4l2_color.rs

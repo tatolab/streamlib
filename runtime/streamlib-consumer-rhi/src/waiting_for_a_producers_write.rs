@@ -27,6 +27,20 @@ pub fn wait_for_the_producers_write(
     produce_done: Option<&crate::ConsumerVulkanTimelineSemaphore>,
     produce_done_value: u64,
 ) -> crate::Result<()> {
+    wait_for_the_producers_write_at_most(
+        produce_done,
+        produce_done_value,
+        LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE,
+    )
+}
+
+/// [`wait_for_the_producers_write`], waiting at most `longest_wait`.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn wait_for_the_producers_write_at_most(
+    produce_done: Option<&crate::ConsumerVulkanTimelineSemaphore>,
+    produce_done_value: u64,
+    longest_wait: Duration,
+) -> crate::Result<()> {
     if produce_done_value == 0 {
         return Ok(());
     }
@@ -37,10 +51,7 @@ pub fn wait_for_the_producers_write(
         )));
     };
     produce_done
-        .wait(
-            produce_done_value,
-            LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE.as_nanos() as u64,
-        )
+        .wait(produce_done_value, longest_wait.as_nanos() as u64)
         .map_err(|wait_failure| {
             let what_the_wait_answered = match wait_failure {
                 crate::ConsumerRhiError::Gpu(answered)
@@ -48,9 +59,8 @@ pub fn wait_for_the_producers_write(
                 | crate::ConsumerRhiError::Configuration(answered) => answered,
             };
             crate::ConsumerRhiError::Gpu(format!(
-                "the wait for the write the frame names failed or ran past {} s: its \
-                 produce_done timeline did not reach {produce_done_value} ({what_the_wait_answered})",
-                LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE.as_secs()
+                "the wait for the write the frame names failed or ran past {longest_wait:?}: its \
+                 produce_done timeline did not reach {produce_done_value} ({what_the_wait_answered})"
             ))
         })
 }
