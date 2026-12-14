@@ -4,7 +4,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use parking_lot::Mutex;
 use pyo3::create_exception;
 use pyo3::exceptions::PyRuntimeError;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -19,13 +18,14 @@ use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 use super::geometry_buffer::PythonGeometryBuffer;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::gpu_surface_handle::PythonGpuSurfaceHandle;
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+use super::gpu_unreachable_from_a_helper_process_error;
 use super::graphics_draws::GraphicsDrawCall;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernel_wire_encoding::{
     WireBindingsOf, encode_lowercase_hex, require_declared_push_constant_size,
     supplied_kernel_bindings_to_wire,
 };
-use super::{gpu_unreachable_from_a_helper_process_error, left_by_a_propagating_exception};
 
 /// One binding of a registered kernel as reflection found it: the shaders'
 /// name and the wire spelling of its kind.
@@ -123,7 +123,7 @@ impl PythonComputeKernel {
     }
 
     /// Refuse a kernel whose registration was handed back.
-    fn refuse_if_released(&self) -> PyResult<()> {
+    pub(super) fn refuse_if_released(&self) -> PyResult<()> {
         if self.released.load(Ordering::Acquire) {
             return Err(ComputeKernelReleased::new_err(
                 "this compute kernel was closed, so the engine no longer holds it; dispatch the \
@@ -167,6 +167,11 @@ impl PythonComputeKernel {
     /// them: there is no implicit default and no value carried over from the
     /// previous frame. Returns when the GPU work has retired and the writes
     /// are visible.
+    ///
+    /// A dispatch is a pass list of one: called inside the node's per-frame
+    /// function it belongs to that call's frame, so a frame past the project's
+    /// budget of frames on the GPU raises
+    /// `FrameDroppedAtTheFramesInFlightBudget` and nothing of it is submitted.
     #[pyo3(signature = (bindings, group_count, push_constants = None))]
     fn dispatch(
         &self,
@@ -185,13 +190,16 @@ impl PythonComputeKernel {
                 python,
                 &bound_surface_handles(bindings),
             )?;
-            self.helper_process_exchange_client.run_compute_kernel(
+            let dispatch = crate::python_helper_process_pixel_exchange::dispatch_pass_wire_entry(
                 python,
                 &self.kernel_id,
                 wire_bindings.as_any(),
                 &push_constants_hex,
                 group_count,
-            )
+                None,
+            )?;
+            self.helper_process_exchange_client
+                .run_one_pass(python, &dispatch)
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
@@ -209,7 +217,7 @@ impl PythonComputeKernel {
     /// a batch — so a mistake is refused identically either way, in the
     /// caller's own stack rather than a round trip later.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn validated_wire_dispatch<'py>(
+    pub(super) fn validated_wire_dispatch<'py>(
         &self,
         python: Python<'py>,
         bindings: &Bound<'py, PyDict>,
@@ -221,212 +229,9 @@ impl PythonComputeKernel {
             python,
             &self.reflected_binding_kinds,
             bindings,
-            WireBindingsOf::DispatchOrTrace,
+            WireBindingsOf::Dispatch,
         )?;
         Ok((wire_bindings, encode_lowercase_hex(push_constants)))
-    }
-}
-
-/// One recorded dispatch: the wire entry to send, and the kernel it names.
-struct RecordedKernelDispatch {
-    /// Kept beside the entry rather than read back out of it, so refusing a
-    /// repeated kernel cannot drift from the entry it refuses against; held
-    /// so the kernel cannot be released by its last reference going before
-    /// the batch runs, and checked again when it runs.
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
-    kernel: Py<PythonComputeKernel>,
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
-    wire_entry: Py<PyDict>,
-    /// Ordered when the batch runs, not when it records: torch can write
-    /// between the two.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    bound_surface_handles: Vec<Py<PythonGpuSurfaceHandle>>,
-}
-
-/// What a batch has accumulated, and where its scope stands.
-#[derive(Default)]
-pub(super) struct KernelDispatchBatchRecording {
-    /// One entry per `dispatch()`, in the order they will run.
-    dispatches: Vec<RecordedKernelDispatch>,
-    /// Set by `__enter__`. Dispatching into a batch that was never entered
-    /// would accumulate work no `__exit__` will ever send — the silently
-    /// discarded GPU work the ADR rejected an explicit `publish()` over.
-    entered: bool,
-    /// Set on leaving the scope, however it was left. A batch is not
-    /// reusable: the dispatches it holds have already run.
-    closed: bool,
-}
-
-/// Several dispatches recorded as one: one submission, one stall.
-///
-/// A two-pass filter dispatching on its own pays the round trip, the
-/// submission and the fence wait twice; inside this scope it pays each once.
-/// Leaving the scope normally runs the batch — leaving it by a raise runs
-/// nothing, because half of a multi-pass filter is not what the author wrote,
-/// and publishing a half-processed frame surfaces as corrupt pixels somewhere
-/// downstream rather than at the `raise`.
-///
-/// Nothing about the synchronous contract changes: the scope returns when the
-/// GPU work has retired and the writes are visible, and no fence or timeline
-/// value reaches Python.
-#[pyclass(name = "KernelDispatchBatch", module = "tatolab.sdk", frozen)]
-pub(crate) struct PythonKernelDispatchBatch {
-    /// `None` means this helper was started without its GPU channels.
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "only the Linux and macOS builds use it")
-    )]
-    pub(super) helper_process_exchange_client: Option<Arc<HelperProcessGpuExchangeClient>>,
-    pub(super) recording: Mutex<KernelDispatchBatchRecording>,
-}
-
-#[pymethods]
-impl PythonKernelDispatchBatch {
-    fn __enter__(python_self: PyRef<'_, Self>) -> PyRef<'_, Self> {
-        python_self.recording.lock().entered = true;
-        python_self
-    }
-
-    /// Run everything recorded, unless the block was left by a raise.
-    ///
-    /// Returns `False` always: discarding the batch never suppresses the
-    /// exception that discarded it.
-    #[pyo3(signature = (exception_type = None, exception = None, traceback = None))]
-    fn __exit__(
-        &self,
-        python: Python<'_>,
-        exception_type: Option<&Bound<'_, PyAny>>,
-        exception: Option<&Bound<'_, PyAny>>,
-        traceback: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<bool> {
-        let _ = (exception, traceback);
-        let left_by_a_raise = left_by_a_propagating_exception(exception_type);
-        let recorded = {
-            let mut recording = self.recording.lock();
-            recording.closed = true;
-            std::mem::take(&mut recording.dispatches)
-        };
-        if left_by_a_raise || recorded.is_empty() {
-            return Ok(false);
-        }
-        self.run(python, recorded)?;
-        Ok(false)
-    }
-
-    /// Add a dispatch to this batch.
-    ///
-    /// The receiver is explicit because a batch dispatches several kernels;
-    /// `kernel.dispatch(...)` names its own. Bindings are checked here, so a
-    /// name the shader does not declare or a wrong push-constant size refuses
-    /// at this line rather than when the scope closes.
-    ///
-    /// One kernel may appear in a batch as many times as its descriptor ring
-    /// holds slots, each dispatch recording through a slot of its own; the
-    /// engine refuses the batch when it runs one past that, naming the
-    /// dispatch.
-    #[pyo3(signature = (kernel, bindings, group_count, push_constants = None))]
-    fn dispatch(
-        &self,
-        python: Python<'_>,
-        kernel: &Bound<'_, PythonComputeKernel>,
-        bindings: &Bound<'_, PyDict>,
-        group_count: (u32, u32, u32),
-        push_constants: Option<&[u8]>,
-    ) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            let recorded_kernel = kernel;
-            let kernel = recorded_kernel.get();
-            // Scope state first, and the lock dropped before validation: a
-            // batch nobody entered or already ran collects nothing, so a
-            // binding mistake must not mask either — and validation calls back
-            // into the interpreter over caller-supplied objects, which is not
-            // something to do holding a non-reentrant lock.
-            {
-                let recording = self.recording.lock();
-                if recording.closed {
-                    return Err(PyRuntimeError::new_err(
-                        "this batch has already run; open a new `kernel_dispatch_batch()` \
-                         scope for the next one",
-                    ));
-                }
-                if !recording.entered {
-                    return Err(PyRuntimeError::new_err(
-                        "this batch was never entered, so nothing would ever run it; use it \
-                         as `with ctx.gpu_full_access.kernel_dispatch_batch() as batch:`",
-                    ));
-                }
-            }
-
-            kernel.refuse_if_released()?;
-            let (wire_bindings, push_constants_hex) =
-                kernel.validated_wire_dispatch(python, bindings, push_constants)?;
-
-            let mut recording = self.recording.lock();
-            // Re-checked, not assumed from the first look: validating the
-            // bindings ran user code, and CPython can switch threads inside
-            // it, so another thread may have left the scope and taken the
-            // recorded dispatches meanwhile. Pushing onto a spent batch would
-            // return Ok for work that never reaches the GPU.
-            if recording.closed {
-                return Err(PyRuntimeError::new_err(
-                    "this batch has already run; open a new `kernel_dispatch_batch()` scope \
-                     for the next one",
-                ));
-            }
-            let wire_entry =
-                crate::python_helper_process_pixel_exchange::compute_dispatch_wire_entry(
-                    python,
-                    &kernel.kernel_id,
-                    wire_bindings.as_any(),
-                    &push_constants_hex,
-                    group_count,
-                )?;
-            recording.dispatches.push(RecordedKernelDispatch {
-                kernel: recorded_kernel.clone().unbind(),
-                wire_entry: wire_entry.unbind(),
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
-                bound_surface_handles: bound_surface_handles(bindings),
-            });
-            Ok(())
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = (python, kernel, bindings, group_count, push_constants);
-            Err(gpu_unreachable_from_a_helper_process_error())
-        }
-    }
-}
-
-impl PythonKernelDispatchBatch {
-    /// Send everything recorded as one op.
-    fn run(&self, python: Python<'_>, recorded: Vec<RecordedKernelDispatch>) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if let Some(exchange_client) = &self.helper_process_exchange_client {
-            for entry in &recorded {
-                entry.kernel.get().refuse_if_released()?;
-            }
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            for entry in &recorded {
-                order_tensor_device_writes_ahead_of_the_kernel(
-                    python,
-                    &entry.bound_surface_handles,
-                )?;
-            }
-            let dispatches = PyList::new(
-                python,
-                recorded.iter().map(|entry| entry.wire_entry.bind(python)),
-            )?;
-            return exchange_client.run_compute_kernel_batch(python, dispatches.as_any());
-        }
-        let _ = (python, recorded);
-        Err(gpu_unreachable_from_a_helper_process_error())
     }
 }
 
@@ -581,14 +386,9 @@ impl PythonGraphicsKernel {
                 python,
                 &bound_surface_handles(bindings),
             )?;
-            let draws = PyList::new(python, [wire_entry])?;
-            let replied = self
-                .helper_process_exchange_client
-                .run_graphics_draw_batch(python, draws.as_any(), None, None)?;
-            // A lone draw hands no times on; the next batch hands on these.
+            // A lone draw hands no times on; the next list hands on these.
             self.helper_process_exchange_client
-                .keep_the_gpu_times_for_the_next_batch(replied.gpu_times_of_completed_batches);
-            Ok(())
+                .run_one_pass(python, &wire_entry)
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
@@ -661,7 +461,7 @@ impl PythonRayTracingKernel {
                 python,
                 &self.reflected_binding_kinds,
                 bindings,
-                WireBindingsOf::DispatchOrTrace,
+                WireBindingsOf::Trace,
             )?;
             self.helper_process_exchange_client.run_ray_tracing_kernel(
                 python,

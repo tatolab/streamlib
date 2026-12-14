@@ -114,7 +114,7 @@ fn a_checkout_of_a_picture_whose_write_is_held_back_is_answered_once_it_is_drawn
     );
     sandbox
         .host_inner()
-        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let mut gpu = GpuLetGoOnDrop {
         host_device: &host_device,
         timeline: &gate,

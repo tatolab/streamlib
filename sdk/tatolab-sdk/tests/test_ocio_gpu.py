@@ -187,7 +187,11 @@ def _a_batch(batch_number: "int | None", completed: "list[tuple[int, list[float]
     return SimpleNamespace(
         batch_number=batch_number,
         gpu_times_of_completed_batches=[
-            SimpleNamespace(batch_number=number, gpu_time_of_each_draw_ms=times, gpu_execution_ms=sum(times))
+            SimpleNamespace(
+                batch_number=number,
+                gpu_time_of_each_pass=[(f"draw {index} of this batch", ms) for index, ms in enumerate(times)],
+                gpu_execution_ms=sum(times),
+            )
             for number, times in completed
         ],
     )
@@ -218,6 +222,14 @@ def test_a_batch_handed_off_then_one_waited_on_are_each_timed_whichever_reply_ca
     assert the_earlier_later.gpu_milliseconds_arrived_with(_a_batch(0, [])) == []
     assert the_earlier_later.gpu_milliseconds_arrived_with(_a_batch(1, [(1, [2.0])])) == [2.0]
     assert the_earlier_later.gpu_milliseconds_arrived_with(_a_batch(2, [(0, [0.5])])) == [0.5]
+
+
+def test_each_arrived_lists_gpu_times_are_answered_pass_by_pass_by_name():
+    awaiting = ocio_gpu.BatchesAwaitingTheirGpuTimes()
+    assert awaiting.gpu_times_of_each_pass_arrived_with(_a_batch(0, [])) == []
+    assert awaiting.gpu_times_of_each_pass_arrived_with(_a_batch(1, [(0, [0.25, 0.5]), (7, [9.0])])) == [
+        [("draw 0 of this batch", 0.25), ("draw 1 of this batch", 0.5)]
+    ]
 
 
 def test_batches_whose_times_never_arrive_are_awaited_at_most_a_bounded_number():

@@ -35,7 +35,7 @@ fn a_batch_found_failed_at_the_helpers_next_batch_fails_the_node() {
 
     sandbox
         .host_inner()
-        .fail_the_next_graphics_batch_completion_read();
+        .fail_the_next_pass_list_completion_read();
     let next = draw(
         &sandbox,
         &registry,
@@ -76,7 +76,7 @@ fn a_batch_found_failed_at_the_helpers_teardown_fails_the_node() {
 
     sandbox
         .host_inner()
-        .fail_the_next_graphics_batch_completion_read();
+        .fail_the_next_pass_list_completion_read();
     release_everything_a_torn_down_helper_held(&sandbox, &registry);
     let failure = registry
         .failure_the_node_reported_of_itself()

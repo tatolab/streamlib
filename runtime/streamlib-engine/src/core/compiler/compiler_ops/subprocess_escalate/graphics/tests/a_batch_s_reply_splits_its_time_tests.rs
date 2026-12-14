@@ -75,10 +75,10 @@ fn a_batch_s_reply_says_how_long_the_engine_took_on_each_part_of_it() {
         milliseconds("parent_handled_ms") >= parts,
         "the whole handling holds its parts: {reply}"
     );
-    // A queue that writes no timestamps times no draw and leaves the GPU's execution out. The wait
+    // A queue that writes no timestamps times no pass and leaves the GPU's execution out. The wait
     // is timed from before the submit, so all of the GPU's execution falls inside it, to within the
     // two clocks' resolution.
-    if reply["gpu_time_of_each_draw_ms"].is_array() {
+    if reply["gpu_time_of_each_pass"].is_array() {
         let execution = milliseconds("gpu_execution_ms");
         assert!(execution.is_finite() && execution >= 0.0, "{reply}");
         assert!(

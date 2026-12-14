@@ -72,10 +72,10 @@ fn three_filled_textures_and_a_target(
 
 /// The draw's entries for `textures`, one per element in `elements`, each
 /// bound to `element-<n>`.
-fn entries_for(elements: &[u32]) -> Vec<EscalateRequestRunGraphicsDrawBinding> {
+fn entries_for(elements: &[u32]) -> Vec<DrawBindingUnderTest> {
     elements
         .iter()
-        .map(|&element| EscalateRequestRunGraphicsDrawBinding {
+        .map(|&element| DrawBindingUnderTest {
             element,
             kind: EscalateGraphicsBindingKind::SampledTexture,
             name: "textures".to_string(),

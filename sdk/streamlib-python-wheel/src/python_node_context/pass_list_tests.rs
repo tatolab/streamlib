@@ -1,9 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A graphics draw batch against a parent that records each op it is sent:
-//! one op for the batch's draws in order, and nothing sent for a batch left by
-//! a raise, an empty batch, or a draw the batch refuses.
+//! A pass list against a parent that records each op it is sent: one
+//! `run_passes` op for the list's passes in call order, every surface named
+//! once in its resources, and nothing sent for a list left by a raise, an
+//! empty list, or a pass the list refuses.
 
 use std::ffi::CString;
 use std::sync::Arc;
@@ -11,8 +12,8 @@ use std::sync::Arc;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use super::graphics_draws::PythonGraphicsDrawBatch;
 use super::kernels::{PythonGraphicsKernel, ReflectedKernelBinding};
+use super::pass_list::PythonPassList;
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 
 /// The parent as the helper's exchange client reaches it: each op recorded and
@@ -40,6 +41,18 @@ def draw_into(frame, kernel, target):
         extent=(64, 64),
         vertex_count=3,
     )
+
+def surfaces_of(op):
+    return [resource["surface_id"] for resource in op["resources"]]
+
+def surface_named(op, resource):
+    return op["resources"][resource]["surface_id"]
+
+def draws_of(op):
+    return [one_pass for one_pass in op["passes"] if one_pass["kind"] == "draw"]
+
+def color_targets_of(op, draw):
+    return [surface_named(op, target["resource"]) for target in draw["color_targets"]]
 "#;
 
 /// Run `source` with the stand-in parent's names, `first` and `second`, two
@@ -70,7 +83,7 @@ fn run_against_a_stand_in_parent(source: &str) {
                 .unbind(),
             "/nonexistent/surface-share-of-a-test",
             Ok([0; 16]),
-            "helper:graphics-draw-batch-test".to_string(),
+            "helper:pass-list-test".to_string(),
         ));
         for name in ["first", "second"] {
             let kernel = Bound::new(
@@ -149,10 +162,7 @@ fn run_against_a_stand_in_parent(source: &str) {
             .map(|_| {
                 Bound::new(
                     python,
-                    PythonGraphicsDrawBatch {
-                        helper_process_exchange_client: Some(Arc::clone(&exchange_client)),
-                        recording: Default::default(),
-                    },
+                    PythonPassList::new(Some(Arc::clone(&exchange_client))),
                 )
                 .unwrap()
             })
@@ -174,10 +184,12 @@ fn a_batch_sends_its_draws_in_order_as_one_op() {
 with batch_0 as frame:
     draw_into(frame, first, "middle")
     draw_into(frame, second, "target")
-assert [op["op"] for op in sent] == ["run_graphics_draw_batch"], sent
-draws = sent[0]["draws"]
+assert [op["op"] for op in sent] == ["run_passes"], sent
+draws = draws_of(sent[0])
 assert [draw["kernel_id"] for draw in draws] == ["kernel-first", "kernel-second"], draws
-assert [draw["color_target_uuids"] for draw in draws] == [["middle"], ["target"]], draws
+assert [color_targets_of(sent[0], draw) for draw in draws] == [["middle"], ["target"]], draws
+assert surfaces_of(sent[0]) == ["source", "middle", "target"], "each surface is named once"
+assert all(draw["bindings"][0]["resource"] == 0 for draw in draws), draws
 "#,
     );
 }
@@ -207,32 +219,35 @@ assert 0 < frame.sent_ns <= frame.returned_ns, (frame.sent_ns, frame.returned_ns
 }
 
 #[test]
-fn a_batchs_copies_before_and_after_go_with_its_draws_in_the_one_op_and_a_batch_of_none_sends_none()
-{
+fn a_lists_copies_and_fills_go_with_its_draws_in_call_order_and_a_list_of_none_sends_none() {
     run_against_a_stand_in_parent(
         r#"
 with batch_0 as frame:
-    frame.copy_before_the_draws("camera-frame", "card-landing")
+    frame.copy("camera-frame", "card-landing", name="cards")
     draw_into(frame, first, "nearness")
-    frame.copy_after_the_draws("nearness", "depth-out")
+    frame.copy("nearness", "depth-out")
 with batch_1 as frame:
     draw_into(frame, second, "target")
-assert [op["op"] for op in sent] == ["run_graphics_draw_batch"] * 2, sent
-assert sent[0]["copies_before_the_draws"] == [
-    {"source_surface_id": "camera-frame", "destination_surface_id": "card-landing"}
-], sent[0]
-assert sent[0]["copies_after_the_draws"] == [
-    {"source_surface_id": "nearness", "destination_surface_id": "depth-out"}
-], sent[0]
-assert "copies_before_the_draws" not in sent[1] and "copies_after_the_draws" not in sent[1], (
-    "a batch that copies nothing sends no copies"
-)
+assert [op["op"] for op in sent] == ["run_passes"] * 2, sent
+first_list = sent[0]
+assert [one_pass["kind"] for one_pass in first_list["passes"]] == ["copy", "draw", "copy"], first_list
+copy_in, _, copy_out = first_list["passes"]
+assert copy_in["name"] == "cards" and "name" not in copy_out, first_list
+assert [surface_named(first_list, copy_in[side]) for side in ("source", "destination")] == [
+    "camera-frame",
+    "card-landing",
+], first_list
+assert [surface_named(first_list, copy_out[side]) for side in ("source", "destination")] == [
+    "nearness",
+    "depth-out",
+], first_list
+assert [one_pass["kind"] for one_pass in sent[1]["passes"]] == ["draw"], sent[1]
 try:
-    batch_0.copy_after_the_draws("a", "b")
+    batch_0.copy("a", "b")
 except RuntimeError:
     pass
 else:
-    raise AssertionError("a copy into a batch that has run was taken")
+    raise AssertionError("a copy into a list that has run was taken")
 "#,
     );
 }
@@ -274,16 +289,15 @@ with batch_1 as frame:
     draw_into(frame, first, "middle")
 refused(lambda: draw_into(batch_1, second, "target"), "already run")
 
-assert len(sent) == 1 and [d["kernel_id"] for d in sent[0]["draws"]] == ["kernel-first"], sent
+assert len(sent) == 1 and [d["kernel_id"] for d in draws_of(sent[0])] == ["kernel-first"], sent
 "#,
     );
 }
 
-/// Fail-without-fix: send every draw through set 0 and two draws of one kernel
-/// stage their bindings over each other; refuse a kernel's second draw and the
-/// batch never holds it.
+/// Fail-without-fix: refuse a kernel's second draw and the list never holds
+/// it; take a ninth and the engine refuses the list past the kernel's ring.
 #[test]
-fn one_kernel_drawn_again_in_a_batch_draws_through_its_next_descriptor_set_up_to_the_most() {
+fn one_kernel_drawn_again_in_a_list_is_taken_up_to_the_most_one_list_draws() {
     run_against_a_stand_in_parent(
         r#"
 with batch_1 as frame:
@@ -293,12 +307,12 @@ with batch_1 as frame:
     try:
         draw_into(frame, first, "one-too-many")
     except ValueError as refusal:
-        assert "already drawn 8 times in this batch" in str(refusal), refusal
+        assert "already drawn 8 times in this pass list" in str(refusal), refusal
     else:
         raise AssertionError("a ninth draw of one kernel was taken")
 
-draws = sent[0]["draws"]
-assert [d["frame_index"] for d in draws] == [0, 1, 2, 3, 4, 5, 6, 7, 0], draws
+draws = draws_of(sent[0])
+assert all("frame_index" not in d for d in draws), "the engine picks each draw's slot"
 assert [d["kernel_id"] for d in draws] == ["kernel-first"] * 8 + ["kernel-second"]
 "#,
     );
@@ -316,7 +330,7 @@ with batch_0 as frame:
     except RuntimeError as refusal:
         assert "already entered" in str(refusal), refusal
     else:
-        raise AssertionError("a batch was entered twice")
+        raise AssertionError("a list was entered twice")
     assert sent == [], "the refused inner scope ran nothing"
     try:
         frame.draw(second, bindings={}, color_targets=["target"], extent=(64, 64), vertex_count=3)
@@ -324,7 +338,7 @@ with batch_0 as frame:
         assert "source_image" in str(refusal), refusal
     else:
         raise AssertionError("a draw binding nothing to a declared binding was recorded")
-assert len(sent) == 1 and [d["kernel_id"] for d in sent[0]["draws"]] == ["kernel-first"], sent
+assert len(sent) == 1 and [d["kernel_id"] for d in draws_of(sent[0])] == ["kernel-first"], sent
 "#,
     );
 }
@@ -341,7 +355,7 @@ with batch_0 as frame:
         extent=(64, 64),
         vertex_count=3,
     )
-assert sent[0]["draws"][0]["color_target_uuids"] == ["target"], sent
+assert color_targets_of(sent[0], draws_of(sent[0])[0]) == ["target"], sent
 "#,
     );
 }
@@ -361,12 +375,13 @@ with batch_0 as frame:
         keep=["normals", "depth"],
     )
     draw_into(frame, second, "target")
-first_draw, second_draw = sent[0]["draws"]
-assert first_draw["color_target_uuids"] == ["color", "normals"], first_draw
-assert first_draw["keep_color_targets"] == [False, True], first_draw
-assert first_draw["keep_depth_target"] is True, first_draw
-assert second_draw["keep_color_targets"] == [False], second_draw
-assert second_draw["keep_depth_target"] is False, second_draw
+first_draw, second_draw = draws_of(sent[0])
+assert color_targets_of(sent[0], first_draw) == ["color", "normals"], first_draw
+assert [target["load"] for target in first_draw["color_targets"]] == ["clear", "load"], first_draw
+assert first_draw["depth_target"]["load"] == "load", first_draw
+assert surface_named(sent[0], first_draw["depth_target"]["resource"]) == "depth", first_draw
+assert [target["load"] for target in second_draw["color_targets"]] == ["clear"], second_draw
+assert "depth_target" not in second_draw, second_draw
 
 try:
     first.draw(
@@ -411,9 +426,9 @@ with batch_0 as frame:
         color_target_mip_levels=[3, 0],
     )
     draw_into(frame, second, "target")
-first_draw, second_draw = sent[0]["draws"]
-assert first_draw["color_target_mip_levels"] == [3, 0], first_draw
-assert "color_target_mip_levels" not in second_draw, second_draw
+first_draw, second_draw = draws_of(sent[0])
+assert [target["mip_level"] for target in first_draw["color_targets"]] == [3, 0], first_draw
+assert [target["mip_level"] for target in second_draw["color_targets"]] == [0], second_draw
 
 try:
     first.draw(
@@ -445,9 +460,9 @@ with batch_0 as frame:
         color_target_array_layers=[4, 0],
     )
     draw_into(frame, second, "target")
-first_draw, second_draw = sent[0]["draws"]
-assert first_draw["color_target_array_layers"] == [4, 0], first_draw
-assert "color_target_array_layers" not in second_draw, second_draw
+first_draw, second_draw = draws_of(sent[0])
+assert [target["array_layer"] for target in first_draw["color_targets"]] == [4, 0], first_draw
+assert [target["array_layer"] for target in second_draw["color_targets"]] == [0], second_draw
 
 try:
     first.draw(
@@ -472,12 +487,12 @@ fn a_draw_sends_each_uniform_buffers_bytes_by_name_and_refuses_anything_but_byte
 with batch_0 as frame:
     frame.draw(lit, bindings={"source_image": "source", "values": b"\x01\x02\xff"},
                color_targets=["target"], extent=(64, 64), vertex_count=3)
-(draw,) = sent[0]["draws"]
+(draw,) = draws_of(sent[0])
 assert draw["uniform_buffers"] == [{"name": "values", "bytes_hex": "0102ff"}], draw
 assert [binding["name"] for binding in draw["bindings"]] == ["source_image"], draw
 with batch_1 as frame:
     draw_into(frame, first, "target")
-assert "uniform_buffers" not in sent[1]["draws"][0], "a kernel with no uniform buffer sends none"
+assert "uniform_buffers" not in draws_of(sent[1])[0], "a kernel with no uniform buffer sends none"
 try:
     with batch_2 as frame:
         frame.draw(lit, bindings={"source_image": "source", "values": "a-surface"},
@@ -505,7 +520,7 @@ try:
     except Exception:
         raise AssertionError("an `except Exception` caught the drop")
 except FrameDroppedAtTheFramesInFlightBudget as dropped:
-    assert "batch 7" in str(dropped), dropped
+    assert "pass list 7" in str(dropped), dropped
 else:
     raise AssertionError("a batch the engine dropped did not raise")
 assert not ran_past_the_drop
@@ -551,7 +566,7 @@ fn the_gpu_times_a_lone_draws_reply_carries_are_handed_on_by_the_next_batch() {
 reply_times.update(
     batch_number=4,
     gpu_times_of_completed_batches=[
-        {"batch_number": 3, "gpu_time_of_each_draw_ms": [0.5], "gpu_execution_ms": 0.75}
+        {"batch_number": 3, "gpu_time_of_each_pass": [{"name": "drawn", "ms": 0.5}], "gpu_execution_ms": 0.75}
     ],
 )
 first.draw(bindings={"source_image": "source"}, color_targets=["target"], extent=(64, 64), vertex_count=3)
@@ -559,9 +574,9 @@ reply_times.update(batch_number=5, gpu_times_of_completed_batches=[])
 with batch_0 as frame:
     draw_into(frame, second, "target")
 assert frame.batch_number == 5, frame.batch_number
-handed_on = [(times.batch_number, times.gpu_time_of_each_draw_ms, times.gpu_execution_ms)
+handed_on = [(times.batch_number, times.gpu_time_of_each_pass, times.gpu_execution_ms)
              for times in frame.gpu_times_of_completed_batches]
-assert handed_on == [(3, [0.5], 0.75)], handed_on
+assert handed_on == [(3, [("drawn", 0.5)], 0.75)], handed_on
 "#,
     );
 }
@@ -574,7 +589,7 @@ for lone_draw in range(20):
     reply_times.update(
         batch_number=lone_draw,
         gpu_times_of_completed_batches=[
-            {"batch_number": lone_draw - 1, "gpu_time_of_each_draw_ms": [0.5], "gpu_execution_ms": 0.5}
+            {"batch_number": lone_draw - 1, "gpu_time_of_each_pass": [{"name": "drawn", "ms": 0.5}], "gpu_execution_ms": 0.5}
         ],
     )
     first.draw(bindings={"source_image": "source"}, color_targets=["target"], extent=(64, 64), vertex_count=3)
@@ -583,6 +598,25 @@ with batch_0 as frame:
     draw_into(frame, second, "target")
 handed_on = [times.batch_number for times in frame.gpu_times_of_completed_batches]
 assert handed_on == list(range(11, 19)), handed_on
+"#,
+    );
+}
+
+#[test]
+fn a_list_of_copies_alone_sends_them_in_call_order_each_surface_named_once() {
+    run_against_a_stand_in_parent(
+        r#"
+with batch_0 as frame:
+    frame.copy("a", "b", name="first copy")
+    frame.copy("b", "c", name="second copy")
+(op,) = sent
+assert op["op"] == "run_passes", op
+assert surfaces_of(op) == ["a", "b", "c"], op
+assert [(one_pass["kind"], one_pass["name"], one_pass["source"], one_pass["destination"])
+        for one_pass in op["passes"]] == [
+    ("copy", "first copy", 0, 1),
+    ("copy", "second copy", 1, 2),
+], op
 "#,
     );
 }

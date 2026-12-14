@@ -18,8 +18,8 @@ use super::a_picture_handed_off_at_its_submit_tests::{
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestCopySurfaceToSurface, EscalateRequestFillMipChain,
+use crate::core::compiler::compiler_ops::subprocess_escalate::pass_lists::one_pass_lists_for_tests::{
+    a_copy_of, a_mip_chain_fill_of,
 };
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
@@ -96,7 +96,7 @@ fn while_a_batch_is_held_back(
     );
     sandbox
         .host_inner()
-        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     std::thread::scope(|scope| {
         // Dropped before the scope joins the op's thread, a panic included.
         let mut gpu = GpuLetGoOnDrop {
@@ -129,11 +129,7 @@ fn while_a_batch_is_held_back(
 }
 
 fn copy(source_surface_id: &str, destination_surface_id: &str) -> EscalateRequest {
-    EscalateRequest::CopySurfaceToSurface(EscalateRequestCopySurfaceToSurface {
-        request_id: "copy".to_string(),
-        source_surface_id: source_surface_id.to_string(),
-        destination_surface_id: destination_surface_id.to_string(),
-    })
+    a_copy_of("copy", source_surface_id, destination_surface_id)
 }
 
 /// A copy out of a picture whose batch is held back reads what the batch draws:
@@ -249,10 +245,7 @@ fn a_mip_chain_fill_of_a_picture_handed_off_at_its_submit_answers_once_the_batch
         &sandbox,
         &registry,
         drawing_into("frame-2", &frames[0], "mip-chain-filled"),
-        EscalateRequest::FillMipChain(EscalateRequestFillMipChain {
-            request_id: "fill".to_string(),
-            surface_id: "mip-chain-filled".to_string(),
-        }),
+        a_mip_chain_fill_of("fill", "mip-chain-filled"),
     );
     assert!(matches!(answer, EscalateResponse::Ok(_)), "{answer:?}");
     assert!(

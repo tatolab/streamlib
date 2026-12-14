@@ -48,10 +48,10 @@ fn a_dispatch_signals_the_completion_timeline_of_a_texture_it_writes() {
         })
         .expect("a texture whose writes signal a completion timeline");
 
-    let response = handle_run_compute_kernel_batch(
+    let response = run_a_dispatch_batch(
         &sandbox,
         "signaled".to_string(),
-        EscalateRequestRunComputeKernelBatch {
+        DispatchBatchUnderTest {
             dispatches: vec![batched_dispatch(
                 &brighten,
                 ("unbrightened_image", "signaled-seed"),

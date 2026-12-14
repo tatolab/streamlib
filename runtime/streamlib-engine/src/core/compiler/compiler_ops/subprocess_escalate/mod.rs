@@ -19,10 +19,10 @@ mod hex_encoded_wire_bytes;
 mod kernel_sampler_choice;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod kernel_shader_stage_source;
-mod mip_chain_fill;
 pub(crate) mod node_contents_reports;
 pub(crate) mod node_not_ready_reports;
 mod node_store;
+mod pass_lists;
 mod port_stream_facts;
 pub(crate) mod process_raising_the_node_reports;
 mod raw_handle_export;
@@ -33,7 +33,6 @@ pub(crate) mod shared_native_service_lease;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surface_bound_kernel_binding;
 mod surface_color_conversion;
-mod surface_copy;
 #[cfg(test)]
 mod tests;
 
@@ -98,8 +97,6 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::ReadSharedNativeServiceLeaseState(p) => Some(&p.request_id),
         EscalateRequest::ReleaseSharedNativeServiceLease(p) => Some(&p.request_id),
         EscalateRequest::RunCpuReadbackCopy(p) => Some(&p.request_id),
-        EscalateRequest::CopySurfaceToSurface(p) => Some(&p.request_id),
-        EscalateRequest::FillMipChain(p) => Some(&p.request_id),
         EscalateRequest::OrderARawHandleExport(p) => Some(&p.request_id),
         EscalateRequest::CreateGeometryBuffer(p) => Some(&p.request_id),
         EscalateRequest::ConvertSurfaceInto(p) => Some(&p.request_id),
@@ -111,10 +108,8 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::RefillGeometryBuffer(p) => Some(&p.request_id),
         EscalateRequest::CopyDeviceExportStagingBackToSurface(p) => Some(&p.request_id),
         EscalateRequest::RegisterComputeKernel(p) => Some(&p.request_id),
-        EscalateRequest::RunComputeKernel(p) => Some(&p.request_id),
-        EscalateRequest::RunComputeKernelBatch(p) => Some(&p.request_id),
         EscalateRequest::RegisterGraphicsKernel(p) => Some(&p.request_id),
-        EscalateRequest::RunGraphicsDrawBatch(p) => Some(&p.request_id),
+        EscalateRequest::RunPasses(p) => Some(&p.request_id),
         EscalateRequest::RegisterAccelerationStructureBlas(p) => Some(&p.request_id),
         EscalateRequest::RegisterAccelerationStructureTlas(p) => Some(&p.request_id),
         EscalateRequest::RegisterRayTracingKernel(p) => Some(&p.request_id),
@@ -172,12 +167,6 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::RunCpuReadbackCopy(req) => Some(
             export_staging::handle_run_cpu_readback_copy(sandbox, rid, req),
         ),
-        EscalateRequest::CopySurfaceToSurface(req) => Some(
-            surface_copy::handle_copy_surface_to_surface(sandbox, rid, req),
-        ),
-        EscalateRequest::FillMipChain(req) => {
-            Some(mip_chain_fill::handle_fill_mip_chain(sandbox, rid, req))
-        }
         EscalateRequest::OrderARawHandleExport(req) => Some(
             raw_handle_export::handle_order_a_raw_handle_export(sandbox, rid, req),
         ),
@@ -282,18 +271,12 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::RegisterComputeKernel(req) => Some(
             compute::handle_register_compute_kernel(sandbox, registry, rid, req),
         ),
-        EscalateRequest::RunComputeKernel(req) => {
-            Some(compute::handle_run_compute_kernel(sandbox, rid, req))
-        }
-        EscalateRequest::RunComputeKernelBatch(req) => {
-            Some(compute::handle_run_compute_kernel_batch(sandbox, rid, req))
-        }
         EscalateRequest::RegisterGraphicsKernel(req) => {
             Some(graphics::handle_register_graphics_kernel(sandbox, rid, req))
         }
-        EscalateRequest::RunGraphicsDrawBatch(req) => Some(
-            graphics::handle_run_graphics_draw_batch(sandbox, registry, rid, req),
-        ),
+        EscalateRequest::RunPasses(req) => {
+            Some(pass_lists::handle_run_passes(sandbox, registry, rid, req))
+        }
         EscalateRequest::CreateGeometryBuffer(req) => Some(
             graphics::handle_create_geometry_buffer(sandbox, registry, rid, req),
         ),
@@ -443,7 +426,7 @@ pub(crate) fn process_bridge_message(
     let decode_started = std::time::Instant::now();
     let parsed = try_parse_escalate_request(value)?;
     let decoded = decode_started.elapsed();
-    let is_a_graphics_batch = matches!(parsed, Ok(EscalateRequest::RunGraphicsDrawBatch(_)));
+    let is_a_pass_list = matches!(parsed, Ok(EscalateRequest::RunPasses(_)));
     let mut response = match parsed {
         // Fire-and-forget ops (log) return `None` from the handler — no
         // reply is written back to the subprocess.
@@ -452,7 +435,7 @@ pub(crate) fn process_bridge_message(
     };
     // A batch's reply says how long its decode and its whole handling took, so
     // the helper can tell the parent's time from the wire's.
-    if is_a_graphics_batch && let EscalateResponse::Ok(answered) = &mut response {
+    if is_a_pass_list && let EscalateResponse::Ok(answered) = &mut response {
         answered.parent_decode_ms = Some(milliseconds_of(decoded));
         answered.parent_handled_ms = Some(milliseconds_of(decode_started.elapsed()));
     }

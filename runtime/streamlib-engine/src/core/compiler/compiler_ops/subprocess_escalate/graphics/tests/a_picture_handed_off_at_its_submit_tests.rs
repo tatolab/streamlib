@@ -145,7 +145,7 @@ fn a_gpu_node_reading_a_picture_handed_off_at_its_submit_is_ordered_after_its_ba
     )
     .handle_id;
     let mut reading_the_picture = drawing_into("read", &sampling_kernel, "what-the-gpu-node-read");
-    reading_the_picture.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+    reading_the_picture.bindings = vec![DrawBindingUnderTest {
         element: 0,
         kind: EscalateGraphicsBindingKind::SampledTexture,
         name: "source_image".to_string(),
@@ -166,7 +166,7 @@ fn a_gpu_node_reading_a_picture_handed_off_at_its_submit_is_ordered_after_its_ba
     let batches_before = sandbox.host_inner().graphics_batches_submitted();
     sandbox
         .host_inner()
-        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let mut gpu = GpuLetGoOnDrop {
         host_device: &host_device,
         timeline: &gate,
@@ -240,7 +240,7 @@ fn a_cpu_readback_of_a_picture_handed_off_at_its_submit_waits_for_the_gpu_and_re
     );
     sandbox
         .host_inner()
-        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let mut gpu = GpuLetGoOnDrop {
         host_device: &host_device,
         timeline: &gate,
@@ -320,7 +320,7 @@ fn a_one_off_picture_is_handed_off_at_its_submit_and_its_checkout_waits_for_its_
     );
     sandbox
         .host_inner()
-        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let mut gpu = GpuLetGoOnDrop {
         host_device: &host_device,
         timeline: &gate,
@@ -480,7 +480,7 @@ fn a_viewer_importing_a_frame_for_a_display_is_answered_once_the_gpu_has_drawn_i
     );
     sandbox
         .host_inner()
-        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let mut gpu = GpuLetGoOnDrop {
         host_device: &host_device,
         timeline: &gate,
@@ -574,7 +574,7 @@ fn a_batch_binding_a_storage_buffer_another_process_reads_is_handed_off_only_onc
     .handle_id;
     let drawing = |request_id: &str| {
         let mut drawing = drawing_into(request_id, &kernel_id, "picture-beside-a-tensor");
-        drawing.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+        drawing.bindings = vec![DrawBindingUnderTest {
             element: 0,
             kind: EscalateGraphicsBindingKind::StorageBuffer,
             name: "scores".to_string(),
@@ -588,7 +588,7 @@ fn a_batch_binding_a_storage_buffer_another_process_reads_is_handed_off_only_onc
     );
     sandbox
         .host_inner()
-        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let mut gpu = GpuLetGoOnDrop {
         host_device: &host_device,
         timeline: &gate,
@@ -635,18 +635,17 @@ fn a_batch_copying_into_a_pixel_buffer_is_handed_off_only_once_drawn() {
     let registry = EscalateHandleRegistry::new();
     let frames = kernels_drawing_frames(&sandbox, &registry, &[1]);
     let drawing_and_copying = |request_id: &str| {
-        let mut request = batch_of(
+        let mut batch = batch_under_test_of(
             request_id,
             vec![drawing_into(request_id, &frames[0], "picture-copied-out")],
         );
-        if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut request {
-            batch
-                .copies_after_the_draws
-                .push(EscalateRequestGraphicsBatchCopy {
-                    source_surface_id: "picture-copied-out".to_string(),
-                    destination_surface_id: pixel_buffer_frame_id.to_string(),
-                });
+        {
+            batch.copies_after_the_draws.push(CopyUnderTest {
+                source_surface_id: "picture-copied-out".to_string(),
+                destination_surface_id: pixel_buffer_frame_id.to_string(),
+            });
         }
+        let request = run_passes_of(batch);
         answered(&sandbox, &registry, request)
     };
 
@@ -655,7 +654,7 @@ fn a_batch_copying_into_a_pixel_buffer_is_handed_off_only_once_drawn() {
     );
     sandbox
         .host_inner()
-        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let mut gpu = GpuLetGoOnDrop {
         host_device: &host_device,
         timeline: &gate,

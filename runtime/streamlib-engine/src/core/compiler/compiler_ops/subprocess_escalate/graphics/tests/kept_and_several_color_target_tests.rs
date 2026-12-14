@@ -108,7 +108,7 @@ fn draw_req(
         Covering::RightHalf => (half as i32, half),
         Covering::Whole => (0, SIDE),
     };
-    run.scissor = Some(EscalateRequestRunGraphicsDrawScissor {
+    run.scissor = Some(EscalateRequestDrawPassScissor {
         x,
         y: 0,
         width,

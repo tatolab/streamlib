@@ -9,16 +9,15 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::run_frames_with_the_escalate_gate_held;
-use super::linux_and_macos::{
-    handle_register_compute_kernel, handle_run_compute_kernel, handle_run_compute_kernel_batch,
-    plan_supplied_compute_bindings,
+use super::linux_and_macos::{handle_register_compute_kernel, plan_supplied_compute_bindings};
+use dispatch_under_test::{
+    BatchedDispatchUnderTest, DispatchBatchUnderTest, DispatchBindingUnderTest,
+    OneDispatchUnderTest, run_a_dispatch_batch, run_one_dispatch, supplied_of,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateComputeBindingKind, EscalateRequestRegisterComputeKernel,
-    EscalateRequestRegisterComputeKernelBinding, EscalateRequestRunComputeKernel,
-    EscalateRequestRunComputeKernelBatch, EscalateRequestRunComputeKernelBatchDispatch,
-    EscalateRequestRunComputeKernelBinding,
+    EscalateRequestRegisterComputeKernelBinding,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseOk;
 use crate::core::context::{
@@ -40,6 +39,7 @@ mod batched_compute_dispatch_ordering_and_cost_tests;
 mod compute_kernel_registration_and_binding_plan_tests;
 mod compute_kernel_release_tests;
 mod concurrent_project_dispatch_tests;
+mod dispatch_under_test;
 mod single_compute_dispatch_tests;
 mod tensor_storage_buffer_dispatch_tests;
 
@@ -71,18 +71,14 @@ fn refusal_message(response: EscalateResponse) -> String {
     }
 }
 
-fn supplied(
-    entries: &[(&str, EscalateComputeBindingKind, &str)],
-) -> Vec<EscalateRequestRunComputeKernelBinding> {
+fn supplied(entries: &[(&str, EscalateComputeBindingKind, &str)]) -> Vec<DispatchBindingUnderTest> {
     entries
         .iter()
-        .map(
-            |(name, kind, target_id)| EscalateRequestRunComputeKernelBinding {
-                kind: *kind,
-                name: (*name).to_string(),
-                target_id: (*target_id).to_string(),
-            },
-        )
+        .map(|(name, kind, target_id)| DispatchBindingUnderTest {
+            kind: *kind,
+            name: (*name).to_string(),
+            target_id: (*target_id).to_string(),
+        })
         .collect()
 }
 
@@ -166,15 +162,15 @@ fn batched_dispatch(
     kernel_id: &str,
     source_binding: (&str, &str),
     output_binding: (&str, &str),
-) -> EscalateRequestRunComputeKernelBatchDispatch {
-    EscalateRequestRunComputeKernelBatchDispatch {
+) -> BatchedDispatchUnderTest {
+    BatchedDispatchUnderTest {
         bindings: vec![
-            EscalateRequestRunComputeKernelBinding {
+            DispatchBindingUnderTest {
                 kind: EscalateComputeBindingKind::SampledTexture,
                 name: source_binding.0.to_string(),
                 target_id: source_binding.1.to_string(),
             },
-            EscalateRequestRunComputeKernelBinding {
+            DispatchBindingUnderTest {
                 kind: EscalateComputeBindingKind::StorageImage,
                 name: output_binding.0.to_string(),
                 target_id: output_binding.1.to_string(),

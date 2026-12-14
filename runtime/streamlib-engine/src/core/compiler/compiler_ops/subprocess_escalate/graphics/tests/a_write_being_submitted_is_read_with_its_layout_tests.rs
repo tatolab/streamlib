@@ -72,7 +72,7 @@ fn a_reader_while_a_batch_is_submitted_is_answered_its_value_and_its_layout() {
     let read_by_the_reader = Arc::clone(&read);
     sandbox
         .host_inner()
-        .run_once_the_next_graphics_batch_is_submitted(move || {
+        .run_once_the_next_pass_list_is_submitted(move || {
             let reader = std::thread::spawn(move || {
                 let completion_timeline = reader_registration
                     .completion_timeline()

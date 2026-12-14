@@ -12,7 +12,7 @@ use pyo3::types::{PyDict, PyModule};
 
 use super::ComputeKernelReleased;
 use super::gpu_context::PythonGpuContextLimitedAccess;
-use super::kernels::PythonKernelDispatchBatch;
+use super::pass_list::PythonPassList;
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 use crate::python_node_scope::add_the_node_scope_to;
 
@@ -51,8 +51,8 @@ def run_frames_until(scope, done, timeout_seconds=5.0):
 "#;
 
 /// Run `source` with the node scope's names, `ComputeKernelReleased`, the stand-in parent's names,
-/// `gpu`, a limited GPU capability whose exchange client reaches that parent, and `batch`, an
-/// entered dispatch batch on the same client, in its globals.
+/// `gpu`, a limited GPU capability whose exchange client reaches that parent, and `batch`, a
+/// pass list on the same client, in its globals.
 fn run_against_a_stand_in_parent(source: &str) {
     Python::initialize();
     Python::attach(|python| {
@@ -97,14 +97,7 @@ fn run_against_a_stand_in_parent(source: &str) {
         )
         .unwrap();
         globals.set_item("gpu", gpu).unwrap();
-        let batch = Bound::new(
-            python,
-            PythonKernelDispatchBatch {
-                helper_process_exchange_client: Some(exchange_client),
-                recording: Default::default(),
-            },
-        )
-        .unwrap();
+        let batch = Bound::new(python, PythonPassList::new(Some(exchange_client))).unwrap();
         globals.set_item("batch", batch).unwrap();
         if let Err(raised) = python.run(&CString::new(source).unwrap(), Some(&globals), None) {
             raised.print(python);
@@ -169,7 +162,7 @@ assert released == [{"op": "release_handle", "handle_id": "kernel-of:dropped"}],
 }
 
 #[test]
-fn a_kernel_closed_after_a_batch_recorded_it_refuses_the_batch_as_released() {
+fn a_kernel_closed_after_a_pass_list_recorded_it_refuses_the_list_as_released() {
     run_against_a_stand_in_parent(
         r#"
 kernel = gpu.create_compute_kernel(source="unbound closed in a batch")
@@ -180,7 +173,7 @@ try:
 except ComputeKernelReleased:
     pass
 else:
-    raise AssertionError("a batch ran a kernel closed after it was recorded")
+    raise AssertionError("a pass list ran a kernel closed after it was recorded")
 assert released == [{"op": "release_handle", "handle_id": "kernel-of:unbound closed in a batch"}], released
 "#,
     );

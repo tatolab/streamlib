@@ -100,7 +100,7 @@ fn each_slice_of_a_volume_is_drawn_into_and_read_back_in_three_dimensions() {
     let (target, _depth_target) =
         registered_color_and_depth_targets(&sandbox, "volume-read", "volume-read-depth", DEPTH, 1);
     let mut run = make_run_req("read-volume", &read_id, "volume-read");
-    run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+    run.bindings = vec![DrawBindingUnderTest {
         element: 0,
         kind: EscalateGraphicsBindingKind::SampledTexture,
         name: "volume".to_string(),

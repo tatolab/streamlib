@@ -45,9 +45,8 @@ Four things fall out of that pair, and they are the whole lesson:
   an unknown or omitted name raises before any GPU work is submitted.
 - **Dispatch is synchronous.** It returns when the work has retired and the
   writes are visible. Several passes that want one submission and one stall are
-  recorded inside a `kernel_dispatch_batch()` scope instead — a scope opened on
-  the **Full** capability, the one the node's body is handed, not on the limited
-  context each frame gets. This effect is one pass, so it needs neither.
+  recorded inside a `pass_list()` scope instead, opened on the context the
+  frame gets. This effect is one pass, so it needs none.
 - **The kernel's output is an engine-owned texture named by surface id.** The
   node writes it with `TextureToWrite.of_texture(texture, frame.color)`, so
   the frame downstream carries that id, an extent, the camera's color and its

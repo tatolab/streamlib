@@ -133,7 +133,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     second = [name for name, _ in ctx.timings]
     assert second == [
         "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion",
-        "color", "tone map", "gpu wait", "whole frame",
+        "color", "tone map", "copy out", "gpu wait", "whole frame",
     ], "the scene is taken up once, and the first frame, with no frame before to reflect, is timed"
     assert set(second) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
 
@@ -141,7 +141,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     each_frame(ctx)
     assert [name for name, _ in ctx.timings] == [
         "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion",
-        "reflections", "color", "tone map", "gpu wait", "whole frame",
+        "reflections", "color", "tone map", "copy out", "gpu wait", "whole frame",
     ], "the second frame reflects the first"
 
 

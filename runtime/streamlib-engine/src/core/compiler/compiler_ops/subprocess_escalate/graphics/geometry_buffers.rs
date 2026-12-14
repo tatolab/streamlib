@@ -25,9 +25,9 @@ use super::super::handle_lifecycle::{
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateGeometryBufferUsage, EscalateRequestCreateGeometryBuffer,
-    EscalateRequestRefillGeometryBuffer, EscalateRequestRunGraphicsDraw,
-    EscalateRequestRunGraphicsDrawDrawKind, EscalateRequestRunGraphicsDrawIndexBufferIndexType,
+    EscalateGeometryBufferUsage, EscalateRequestCreateGeometryBuffer, EscalateRequestDrawPass,
+    EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexType,
+    EscalateRequestRefillGeometryBuffer,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
@@ -332,7 +332,8 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
     registry: &EscalateHandleRegistry,
     index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,
     vertex_input: &VertexInputState,
-    req: &'draw EscalateRequestRunGraphicsDraw,
+    req: &EscalateRequestDrawPass,
+    surface_id_of: &dyn Fn(u32) -> Result<&'draw str>,
 ) -> Result<GeometryBoundForOneDraw<'draw>> {
     let (declared_bindings, declared_attributes): (&[VertexInputBinding], &[VertexInputAttribute]) =
         match vertex_input {
@@ -366,12 +367,8 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
             )));
         }
         let what = format!("vertex binding {}", supplied.binding);
-        let buffer = resolve_geometry_buffer(
-            registry,
-            &what,
-            &supplied.surface_uuid,
-            BufferUsages::VERTEX,
-        )?;
+        let surface_id = surface_id_of(supplied.resource)?;
+        let buffer = resolve_geometry_buffer(registry, &what, surface_id, BufferUsages::VERTEX)?;
         // Every attribute address is the offset plus a multiple of the stride
         // plus the attribute's own offset, and registration made the last two
         // multiples of each attribute's component size, so the offset must be
@@ -384,7 +381,7 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
             .unwrap_or(1);
         let offset = parse_byte_offset_inside(&what, &supplied.offset, &buffer, alignment)?;
         vertex_buffers.push(VertexBufferBoundForOneDraw {
-            surface_id: &supplied.surface_uuid,
+            surface_id,
             binding: supplied.binding,
             buffer,
             offset,
@@ -402,20 +399,18 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
         )));
     }
 
-    let is_indexed = matches!(
-        req.draw.kind,
-        EscalateRequestRunGraphicsDrawDrawKind::DrawIndexed
-    );
+    let is_indexed = matches!(req.draw.kind, EscalateRequestDrawPassDrawKind::DrawIndexed);
     let index_buffer = match (&req.index_buffer, is_indexed) {
         (Some(supplied), true) => {
             let index_type = match supplied.index_type {
-                EscalateRequestRunGraphicsDrawIndexBufferIndexType::Uint16 => IndexType::Uint16,
-                EscalateRequestRunGraphicsDrawIndexBufferIndexType::Uint32 => IndexType::Uint32,
+                EscalateRequestDrawPassIndexType::Uint16 => IndexType::Uint16,
+                EscalateRequestDrawPassIndexType::Uint32 => IndexType::Uint32,
             };
+            let surface_id = surface_id_of(supplied.resource)?;
             let buffer = resolve_geometry_buffer(
                 registry,
                 "the index buffer",
-                &supplied.surface_uuid,
+                surface_id,
                 BufferUsages::INDEX,
             )?;
             let offset = parse_byte_offset_inside(
@@ -425,7 +420,7 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
                 index_type.byte_size(),
             )?;
             Some(IndexBufferBoundForOneDraw {
-                surface_id: &supplied.surface_uuid,
+                surface_id,
                 buffer,
                 offset,
                 index_type,
@@ -543,7 +538,7 @@ fn check_every_vertex_and_instance_the_draw_reads_is_in_bounds(
     index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,
     declared_bindings: &[VertexInputBinding],
     declared_attributes: &[VertexInputAttribute],
-    req: &EscalateRequestRunGraphicsDraw,
+    req: &EscalateRequestDrawPass,
 ) -> Result<()> {
     let draw = &req.draw;
     let instances_read_end = u64::from(draw.first_instance) + u64::from(draw.instance_count);

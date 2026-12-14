@@ -598,36 +598,44 @@ def is_a_cameras_log_space(described: Any) -> bool:
     )
 
 
-#: The most batches a `BatchesAwaitingTheirGpuTimes` awaits: past it the oldest is no longer
-#: awaited, as one whose times never arrive, a batch the engine dropped among them.
+#: The most pass lists a `BatchesAwaitingTheirGpuTimes` awaits: past it the oldest is no longer
+#: awaited, as one whose times never arrive, a list the engine dropped among them.
 MOST_BATCHES_AWAITING_THEIR_GPU_TIMES = 16
 
 
 class BatchesAwaitingTheirGpuTimes:
-    """The batches one kind of draw submitted whose GPU times have not arrived yet, by their
-    `batch_number`. A batch's GPU times arrive with a later batch's reply, which carries the times
-    of every batch of the node found complete, such as a lone draw filling a lookup table; only
-    the times of batches this kind of draw submitted are its own. At most
-    `MOST_BATCHES_AWAITING_THEIR_GPU_TIMES` are awaited, the oldest let go of first."""
+    """The pass lists one kind of work submitted whose GPU times have not arrived yet, by their
+    `batch_number`. A list's GPU times arrive, pass by pass and by name, with a later list's
+    reply, which carries the times of every list of the node found complete, such as a lone draw
+    filling a lookup table; only the times of lists this kind of work submitted are its own. At
+    most `MOST_BATCHES_AWAITING_THEIR_GPU_TIMES` are awaited, the oldest let go of first."""
 
     def __init__(self) -> None:
         self._awaiting: "set[int]" = set()
 
-    def gpu_milliseconds_arrived_with(self, batch: Any) -> "list[float]":
-        """Note `batch`, just run, as one awaiting its times, then answer the GPU's milliseconds
-        on the whole of each awaited batch whose times its reply carries, its own among them when
-        the engine waited on it."""
-        if batch.batch_number is not None:
-            self._awaiting.add(batch.batch_number)
-        arrived: "list[float]" = []
-        for completed in batch.gpu_times_of_completed_batches:
+    def gpu_times_of_each_pass_arrived_with(self, pass_list: Any) -> "list[list[tuple[str, float]]]":
+        """Note `pass_list`, just run, as one awaiting its times, then answer, for each awaited
+        list whose times its reply carries, its own among them when the engine waited on it, the
+        GPU's milliseconds on each of its passes by the pass's name."""
+        if pass_list.batch_number is not None:
+            self._awaiting.add(pass_list.batch_number)
+        arrived: "list[list[tuple[str, float]]]" = []
+        for completed in pass_list.gpu_times_of_completed_batches:
             if completed.batch_number in self._awaiting:
                 self._awaiting.discard(completed.batch_number)
-                if completed.gpu_time_of_each_draw_ms is not None:
-                    arrived.append(sum(completed.gpu_time_of_each_draw_ms))
+                if completed.gpu_time_of_each_pass is not None:
+                    arrived.append(list(completed.gpu_time_of_each_pass))
         while len(self._awaiting) > MOST_BATCHES_AWAITING_THEIR_GPU_TIMES:
             self._awaiting.discard(min(self._awaiting))
         return arrived
+
+    def gpu_milliseconds_arrived_with(self, pass_list: Any) -> "list[float]":
+        """As `gpu_times_of_each_pass_arrived_with`, each arrived list's passes summed into the
+        GPU's milliseconds on the whole list."""
+        return [
+            sum(milliseconds for _, milliseconds in passes)
+            for passes in self.gpu_times_of_each_pass_arrived_with(pass_list)
+        ]
 
 
 class TransformsDrawnFromTheFrame:
@@ -750,12 +758,14 @@ class TransformsDrawnFromTheFrame:
 
     def draw(self, frame_ctx: Any, transform: RequestedOcioTransform, frame: Any, target: Any, timing: str) -> None:
         """Draw `frame` through `transform` into `target`, reporting as `timing` the GPU's time on
-        each of these draws whose times arrived with it: a batch's times arrive with a later
-        batch's reply, or its own when the engine waited on it."""
+        each of these draws whose times arrived with it: a pass list's times arrive with a later
+        list's reply, or its own when the engine waited on it."""
         gpu = frame_ctx.gpu_limited_access
-        with gpu.graphics_draw_batch() as batch:
-            batch.draw(transform.kernel, **transform.draw_arguments(frame.surface_id, target, (frame.width, frame.height)))
-        for milliseconds in self._batches_awaiting_their_gpu_times.gpu_milliseconds_arrived_with(batch):
+        with gpu.pass_list() as frame_passes:
+            frame_passes.draw(
+                transform.kernel, **transform.draw_arguments(frame.surface_id, target, (frame.width, frame.height))
+            )
+        for milliseconds in self._batches_awaiting_their_gpu_times.gpu_milliseconds_arrived_with(frame_passes):
             frame_ctx.report_timing(timing, milliseconds)
 
     def hand_on(self, output: Any, picture: Any, color: Any, timestamp_ns: int) -> None:

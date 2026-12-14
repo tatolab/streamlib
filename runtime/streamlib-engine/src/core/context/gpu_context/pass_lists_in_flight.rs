@@ -15,7 +15,7 @@ use super::*;
 use std::time::{Duration, Instant};
 
 use super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION;
-use super::graphics_draw_batches::PassListSubmitted;
+use super::pass_list_submission::PassListSubmitted;
 use super::pass_lowering::{LoweredPass, LoweredPassNamed};
 use crate::core::context::held_until_queue_submissions_complete::{
     HeldUntilItsQueueSubmissionsComplete, HeldUntilQueueSubmissionsComplete,
@@ -24,7 +24,7 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 use crate::vulkan::rhi::RhiCommandRecorder;
 
-/// What one batch of passes holds, and the submission it waits on.
+/// What one batch of graphics draws holds, and the submission it waits on.
 pub(super) struct PassListHold {
     submission: GpuQueueSubmissionsSnapshot,
     #[allow(
@@ -132,6 +132,7 @@ impl SurfacesAPassListWrites {
                         }
                     }
                 }
+                LoweredPass::MipChainFill(fill) => written_textures.push(&fill.registration),
                 // A copy's destination that is no texture is a pixel buffer:
                 // a copy refuses a storage buffer on either side when it is
                 // resolved.
@@ -171,7 +172,7 @@ impl SurfacesAPassListWrites {
 /// The value `completions_signaled` signals on `registration`'s completion
 /// timeline; `None` for a texture with no completion timeline, or one whose
 /// timeline none of them names.
-pub(crate) fn completion_value_among(
+fn completion_value_among(
     completions_signaled: &[SurfaceCompletionSignaled],
     registration: &TextureRegistration,
 ) -> Option<u64> {
@@ -193,7 +194,7 @@ struct PassListSubmittedThroughARecorder {
 /// yet, from [`GpuContext::submit_the_lowered_passes`].
 ///
 /// [`GpuContext::wait_for_the_pass_list`] waits on it, and
-/// [`GpuContext::read_the_completion_of_a_graphics_batch`] finds it complete
+/// [`GpuContext::read_the_completion_of_a_pass_list`] finds it complete
 /// without blocking; either hands its recorder back to the pool. Let go of
 /// otherwise, its recorder is held until its submission completes, like what
 /// the batch reads.
@@ -202,7 +203,8 @@ pub(crate) struct PassListInFlight {
     /// `None` for a batch of nothing, which submits nothing.
     submitted_through: Option<PassListSubmittedThroughARecorder>,
     started: Instant,
-    draw_count: usize,
+    /// The name of each pass the list recorded, in its order.
+    pass_names: Vec<String>,
     holds: Arc<PassListHolds>,
 }
 
@@ -230,21 +232,6 @@ impl PassListInFlight {
                 .completions_signaled,
             registration,
         )
-    }
-
-    /// Each completion timeline the batch's submission signals, and the
-    /// value it signals; none for a batch of nothing.
-    pub(crate) fn completions_signaled(&self) -> Vec<SurfaceCompletionSignaled> {
-        self.submitted_through
-            .as_ref()
-            .map(|submitted_through| {
-                submitted_through
-                    .submitted
-                    .writes
-                    .completions_signaled
-                    .clone()
-            })
-            .unwrap_or_default()
     }
 
     /// The batch's submission, when a reader of every picture it writes can
@@ -296,68 +283,61 @@ impl Drop for PassListInFlight {
 }
 
 /// How a batch of graphics draws was handed to its readers, from
-/// [`GpuContext::hand_off_the_graphics_batch`].
-pub(crate) enum GraphicsBatchHandedOff {
-    /// At its submit: [`GpuContext::read_the_completion_of_a_graphics_batch`]
+/// [`GpuContext::hand_off_the_pass_list`].
+pub(crate) enum PassListHandedOff {
+    /// At its submit: [`GpuContext::read_the_completion_of_a_pass_list`]
     /// reads its GPU times off `in_flight` once its submission completes.
     AtItsSubmit {
-        times: GraphicsBatchTimes,
+        times: PassListTimes,
         in_flight: PassListInFlight,
     },
     /// Once its submission completed, waited on because a surface it writes
     /// that another process may import carries no completion timeline.
     OnceItsSubmissionCompleted {
-        times: GraphicsBatchTimes,
-        gpu_times: GraphicsBatchGpuTimes,
+        times: PassListTimes,
+        gpu_times: PassListGpuTimes,
     },
 }
 
 /// What reading a batch's completion found, from
-/// [`GpuContext::read_the_completion_of_a_graphics_batch`].
-pub(crate) enum GraphicsBatchCompletionRead {
-    Completed(GraphicsBatchGpuTimes),
+/// [`GpuContext::read_the_completion_of_a_pass_list`].
+pub(crate) enum PassListCompletionRead {
+    Completed(PassListGpuTimes),
     StillRunning(PassListInFlight),
 }
 
 /// How long the GPU spent on a completed batch of graphics draws.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct GraphicsBatchGpuTimes {
-    /// How long the GPU spent on each draw, in the batch's order, read from a
-    /// timestamp the recording writes after each: from the previous draw
-    /// finishing, or the recording starting, to this one finishing, so a
-    /// draw's barriers count as its own. `None` when the queue writes no
-    /// timestamps, or the batch holds more draws than a recording marks.
-    pub(crate) gpu_time_of_each_draw: Option<Vec<Duration>>,
+pub(crate) struct PassListGpuTimes {
+    /// How long the GPU spent on each pass, by the name its declaration gave
+    /// it and in the list's order, read from a timestamp the recording writes
+    /// after each: from the previous pass finishing, or the recording
+    /// starting, to this one finishing, so a pass's barriers count as its own.
+    /// `None` when the queue writes no timestamps, or the list holds more
+    /// passes than a recording marks.
+    pub(crate) gpu_time_of_each_pass: Option<Vec<(String, Duration)>>,
     /// How long the GPU spent on the batch's whole submission, from its
     /// recording's first timestamp to its last. `None` when the queue writes
     /// no timestamps.
     pub(crate) gpu_execution: Option<Duration>,
 }
 
-impl GraphicsBatchGpuTimes {
+impl PassListGpuTimes {
     fn of_a_batch_of_nothing() -> Self {
         Self {
-            gpu_time_of_each_draw: Some(Vec::new()),
+            gpu_time_of_each_pass: Some(Vec::new()),
             gpu_execution: Some(Duration::ZERO),
         }
     }
 
-    /// The times the completed recording of `submitted` wrote on `recorder`.
-    fn read_off_the_recorder(
-        recorder: &mut RhiCommandRecorder,
-        submitted: &PassListSubmitted,
-        draw_count: usize,
-    ) -> Self {
+    /// The times the completed recording of the passes named `pass_names`
+    /// wrote on `recorder`.
+    fn read_off_the_recorder(recorder: &mut RhiCommandRecorder, pass_names: &[String]) -> Self {
         Self {
-            gpu_time_of_each_draw: recorder
+            gpu_time_of_each_pass: recorder
                 .gpu_times_between_the_latest_submissions_marks()
-                .map(|mut times| {
-                    if submitted.copies_before_are_timed_apart && !times.is_empty() {
-                        times.remove(0);
-                    }
-                    times
-                })
-                .filter(|times| times.len() == draw_count),
+                .filter(|times| times.len() == pass_names.len())
+                .map(|times| pass_names.iter().cloned().zip(times).collect()),
             gpu_execution: recorder.gpu_time_of_the_latest_submission(),
         }
     }
@@ -395,14 +375,11 @@ impl GpuContext {
     ) -> Result<PassListInFlight> {
         self.let_go_of_pass_list_holds_whose_submission_completed();
         let started = Instant::now();
-        let raster_pass_count = passes
-            .iter()
-            .filter(|named| matches!(named.pass, LoweredPass::Raster(_)))
-            .count();
+        let pass_names: Vec<String> = passes.iter().map(|named| named.name.clone()).collect();
         let in_flight = |submitted_through| PassListInFlight {
             submitted_through,
             started,
-            draw_count: raster_pass_count,
+            pass_names: pass_names.clone(),
             holds: Arc::clone(&self.pass_list_holds),
         };
         if passes.is_empty() {
@@ -445,20 +422,20 @@ impl GpuContext {
     /// and the recorder is held until the submission completes.
     ///
     /// Answers how long the CPU took up to the submission and how long it then
-    /// waited on the GPU, as [`GraphicsBatchTimes`] says, and how long the GPU
-    /// spent on the batch, as [`GraphicsBatchGpuTimes`] says.
-    #[tracing::instrument(level = "trace", skip_all, fields(draws = in_flight.draw_count))]
+    /// waited on the GPU, as [`PassListTimes`] says, and how long the GPU
+    /// spent on the batch, as [`PassListGpuTimes`] says.
+    #[tracing::instrument(level = "trace", skip_all, fields(passes = in_flight.pass_names.len()))]
     pub(crate) fn wait_for_the_pass_list(
         &self,
         mut in_flight: PassListInFlight,
-    ) -> Result<(GraphicsBatchTimes, GraphicsBatchGpuTimes)> {
+    ) -> Result<(PassListTimes, PassListGpuTimes)> {
         let Some(submitted_through) = in_flight.submitted_through.take() else {
             return Ok((
-                GraphicsBatchTimes {
+                PassListTimes {
                     cpu_time_until_the_submit: Duration::ZERO,
                     gpu_wait: Duration::ZERO,
                 },
-                GraphicsBatchGpuTimes::of_a_batch_of_nothing(),
+                PassListGpuTimes::of_a_batch_of_nothing(),
             ));
         };
         if let Err(refusal) = self.wait_for_a_batchs_submission_before(
@@ -482,12 +459,9 @@ impl GpuContext {
         // GPU clocks down, so a short batch's execution stretches with the
         // clock and not with what it draws; a wait close to its execution is
         // that, not a stall.
-        let gpu_times = GraphicsBatchGpuTimes::read_off_the_recorder(
-            &mut recorder,
-            &submitted,
-            in_flight.draw_count,
-        );
-        let times = GraphicsBatchTimes {
+        let gpu_times =
+            PassListGpuTimes::read_off_the_recorder(&mut recorder, &in_flight.pass_names);
+        let times = PassListTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),
         };
@@ -495,7 +469,7 @@ impl GpuContext {
         self.let_go_of_pass_list_holds_whose_submission_completed();
         tracing::debug!(
             rhi_op = "wait_for_the_pass_list",
-            draws = in_flight.draw_count,
+            passes = in_flight.pass_names.len(),
             before_the_wait_ms = times.cpu_time_until_the_submit.as_secs_f64() * 1000.0,
             waited_ms = times.gpu_wait.as_secs_f64() * 1000.0,
             gpu_execution_ms = gpu_times
@@ -512,7 +486,7 @@ impl GpuContext {
     /// timeline the batch signals, this returns at the batch's submit without
     /// waiting on the GPU, and the batch's GPU times are read once its
     /// submission completes, through
-    /// [`Self::read_the_completion_of_a_graphics_batch`]; on macOS it still
+    /// [`Self::read_the_completion_of_a_pass_list`]; on macOS it still
     /// waits on the host, at most [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`], for
     /// every write submitted to each picture. A batch is waited on, as
     /// [`Self::wait_for_the_pass_list`] does, where nothing else tells its
@@ -520,17 +494,17 @@ impl GpuContext {
     /// import, copies into a pixel buffer, writes a texture another process may
     /// import that carries no completion timeline, as on a device that exports
     /// none, or writes a texture whose memory was handed out as a raw handle.
-    #[tracing::instrument(level = "trace", skip_all, fields(draws = in_flight.draw_count))]
-    pub(crate) fn hand_off_the_graphics_batch(
+    #[tracing::instrument(level = "trace", skip_all, fields(passes = in_flight.pass_names.len()))]
+    pub(crate) fn hand_off_the_pass_list(
         &self,
         in_flight: PassListInFlight,
-    ) -> Result<GraphicsBatchHandedOff> {
+    ) -> Result<PassListHandedOff> {
         let Some(submitted) = in_flight.submitted_with_every_picture_carrying_its_completion()
         else {
             return self
                 .wait_for_the_pass_list(in_flight)
                 .map(
-                    |(times, gpu_times)| GraphicsBatchHandedOff::OnceItsSubmissionCompleted {
+                    |(times, gpu_times)| PassListHandedOff::OnceItsSubmissionCompleted {
                         times,
                         gpu_times,
                     },
@@ -542,17 +516,17 @@ impl GpuContext {
                 .completion_timeline
                 .wait_for_every_submitted_write_at_most(LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION)?;
         }
-        let times = GraphicsBatchTimes {
+        let times = PassListTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),
         };
         tracing::debug!(
-            rhi_op = "hand_off_the_graphics_batch",
-            draws = in_flight.draw_count,
+            rhi_op = "hand_off_the_pass_list",
+            passes = in_flight.pass_names.len(),
             completions_signaled = submitted.writes.completions_signaled.len(),
-            "GpuContext::hand_off_the_graphics_batch — handed off at its submit"
+            "GpuContext::hand_off_the_pass_list — handed off at its submit"
         );
-        Ok(GraphicsBatchHandedOff::AtItsSubmit { times, in_flight })
+        Ok(PassListHandedOff::AtItsSubmit { times, in_flight })
     }
 
     /// Whether `in_flight`'s submission has completed, read without blocking:
@@ -562,26 +536,22 @@ impl GpuContext {
     /// submission still running [`Self::longest_a_wait_on_a_batchs_submission`]
     /// after its submit, which is taken for a hung GPU, are each refused by
     /// name, and the batch's recorder is held until its submission completes.
-    #[tracing::instrument(level = "trace", skip_all, fields(draws = in_flight.draw_count))]
-    pub(crate) fn read_the_completion_of_a_graphics_batch(
+    #[tracing::instrument(level = "trace", skip_all, fields(passes = in_flight.pass_names.len()))]
+    pub(crate) fn read_the_completion_of_a_pass_list(
         &self,
         mut in_flight: PassListInFlight,
-    ) -> Result<GraphicsBatchCompletionRead> {
+    ) -> Result<PassListCompletionRead> {
         let Some(submitted_through) = in_flight.submitted_through.take() else {
-            return Ok(GraphicsBatchCompletionRead::Completed(
-                GraphicsBatchGpuTimes::of_a_batch_of_nothing(),
+            return Ok(PassListCompletionRead::Completed(
+                PassListGpuTimes::of_a_batch_of_nothing(),
             ));
         };
-        let completed = self.whether_a_graphics_batch_completed(&submitted_through);
-        let PassListSubmittedThroughARecorder {
-            mut recorder,
-            submitted,
-            ..
-        } = match completed {
+        let completed = self.whether_a_pass_list_completed(&submitted_through);
+        let PassListSubmittedThroughARecorder { mut recorder, .. } = match completed {
             Ok(true) => submitted_through,
             Ok(false) => {
                 in_flight.submitted_through = Some(submitted_through);
-                return Ok(GraphicsBatchCompletionRead::StillRunning(in_flight));
+                return Ok(PassListCompletionRead::StillRunning(in_flight));
             }
             Err(refusal) => {
                 // Handed back, so the recorder is held until the submission completes.
@@ -589,26 +559,23 @@ impl GpuContext {
                 return Err(refusal);
             }
         };
-        let gpu_times = GraphicsBatchGpuTimes::read_off_the_recorder(
-            &mut recorder,
-            &submitted,
-            in_flight.draw_count,
-        );
+        let gpu_times =
+            PassListGpuTimes::read_off_the_recorder(&mut recorder, &in_flight.pass_names);
         self.idle_pass_list_recorders.lock().push(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();
-        Ok(GraphicsBatchCompletionRead::Completed(gpu_times))
+        Ok(PassListCompletionRead::Completed(gpu_times))
     }
 
     /// Whether the submission of `submitted_through` has completed, read
     /// without blocking; refused by name when the read fails, or when it still
     /// runs [`Self::longest_a_wait_on_a_batchs_submission`] after its submit.
-    fn whether_a_graphics_batch_completed(
+    fn whether_a_pass_list_completed(
         &self,
         submitted_through: &PassListSubmittedThroughARecorder,
     ) -> Result<bool> {
         #[cfg(all(test, target_os = "linux"))]
         if self
-            .the_next_graphics_batch_completion_read_fails
+            .the_next_pass_list_completion_read_fails
             .swap(false, std::sync::atomic::Ordering::SeqCst)
         {
             return Err(Error::GpuError(
@@ -639,18 +606,18 @@ impl GpuContext {
     /// of graphics draws is submitted, before it records its completion
     /// values and the layouts it leaves.
     #[cfg(all(test, target_os = "linux"))]
-    pub(crate) fn run_once_the_next_graphics_batch_is_submitted(
+    pub(crate) fn run_once_the_next_pass_list_is_submitted(
         &self,
         run_once_submitted: impl FnOnce() + Send + 'static,
     ) {
-        *self.graphics_batch_submitted_hook.lock() = Some(Box::new(run_once_submitted));
+        *self.pass_list_submitted_hook.lock() = Some(Box::new(run_once_submitted));
     }
 
     /// Have the next read of a graphics batch's completion fail, as a lost
     /// device fails it.
     #[cfg(all(test, target_os = "linux"))]
-    pub(crate) fn fail_the_next_graphics_batch_completion_read(&self) {
-        self.the_next_graphics_batch_completion_read_fails
+    pub(crate) fn fail_the_next_pass_list_completion_read(&self) {
+        self.the_next_pass_list_completion_read_fails
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 

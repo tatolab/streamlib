@@ -21,17 +21,16 @@ mod graphics;
 mod handle_lifecycle;
 mod helper_log_record;
 mod kernel_sampler;
-mod mip_chain;
 mod node_contents_reports;
 mod node_not_ready_reports;
 mod node_store;
+mod pass_list;
 mod port_stream_facts;
 mod process_raising_the_node_reports;
 mod raw_handle_export;
 mod ray_tracing;
 mod shared_native_service_lease;
 mod surface_color_conversion;
-mod surface_copy;
 
 pub(crate) use acquisition::*;
 pub(crate) use compute::*;
@@ -44,17 +43,16 @@ pub(crate) use graphics::*;
 pub(crate) use handle_lifecycle::*;
 pub(crate) use helper_log_record::*;
 pub(crate) use kernel_sampler::*;
-pub(crate) use mip_chain::*;
 pub(crate) use node_contents_reports::*;
 pub(crate) use node_not_ready_reports::*;
 pub(crate) use node_store::*;
+pub(crate) use pass_list::*;
 pub(crate) use port_stream_facts::*;
 pub(crate) use process_raising_the_node_reports::*;
 pub(crate) use raw_handle_export::*;
 pub(crate) use ray_tracing::*;
 pub(crate) use shared_native_service_lease::*;
 pub(crate) use surface_color_conversion::*;
-pub(crate) use surface_copy::*;
 
 /// Polyglot subprocess escalate-on-behalf request (subprocess → host)
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -81,17 +79,11 @@ pub(crate) enum EscalateRequest {
     #[serde(rename = "convert_surface_into")]
     ConvertSurfaceInto(EscalateRequestConvertSurfaceInto),
 
-    #[serde(rename = "copy_surface_to_surface")]
-    CopySurfaceToSurface(EscalateRequestCopySurfaceToSurface),
-
     #[serde(rename = "create_geometry_buffer")]
     CreateGeometryBuffer(EscalateRequestCreateGeometryBuffer),
 
     #[serde(rename = "fail_the_node")]
     FailTheNode(EscalateRequestFailTheNode),
-
-    #[serde(rename = "fill_mip_chain")]
-    FillMipChain(EscalateRequestFillMipChain),
 
     #[serde(rename = "log")]
     Log(EscalateRequestLog),
@@ -144,17 +136,11 @@ pub(crate) enum EscalateRequest {
     #[serde(rename = "remove_node_store_key")]
     RemoveNodeStoreKey(EscalateRequestRemoveNodeStoreKey),
 
-    #[serde(rename = "run_compute_kernel")]
-    RunComputeKernel(EscalateRequestRunComputeKernel),
-
-    #[serde(rename = "run_compute_kernel_batch")]
-    RunComputeKernelBatch(EscalateRequestRunComputeKernelBatch),
-
     #[serde(rename = "run_cpu_readback_copy")]
     RunCpuReadbackCopy(EscalateRequestRunCpuReadbackCopy),
 
-    #[serde(rename = "run_graphics_draw_batch")]
-    RunGraphicsDrawBatch(EscalateRequestRunGraphicsDrawBatch),
+    #[serde(rename = "run_passes")]
+    RunPasses(EscalateRequestRunPasses),
 
     #[serde(rename = "run_ray_tracing_kernel")]
     RunRayTracingKernel(EscalateRequestRunRayTracingKernel),

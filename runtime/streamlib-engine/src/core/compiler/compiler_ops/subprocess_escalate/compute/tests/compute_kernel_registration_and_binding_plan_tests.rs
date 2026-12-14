@@ -33,9 +33,9 @@ fn blur_kernel_bindings() -> Vec<ComputeBindingSpec> {
     ]
 }
 
-fn plan_error(supplied: &[EscalateRequestRunComputeKernelBinding]) -> String {
+fn plan_error(supplied: &[DispatchBindingUnderTest]) -> String {
     let declared = blur_kernel_bindings();
-    let err = plan_supplied_compute_bindings(supplied, &declared)
+    let err = plan_supplied_compute_bindings(&supplied_of(supplied), &declared)
         .expect_err("expected the plan to be refused");
     format!("{err}")
 }
@@ -181,7 +181,7 @@ fn a_complete_dispatch_resolves_every_name_to_its_slot() {
         ),
     ]);
     let declared = blur_kernel_bindings();
-    let planned = plan_supplied_compute_bindings(&entries, &declared)
+    let planned = plan_supplied_compute_bindings(&supplied_of(&entries), &declared)
         .expect("a complete, correctly-typed dispatch");
 
     // Resolution is by name, so the order the caller supplied them in
@@ -323,7 +323,7 @@ fn a_storage_buffer_binding_plans_as_a_storage_buffer() {
             "tensor-out",
         ),
     ]);
-    let planned = plan_supplied_compute_bindings(&entries, &declared)
+    let planned = plan_supplied_compute_bindings(&supplied_of(&entries), &declared)
         .expect("a storage buffer is a bindable kind");
     assert_eq!(planned[1].name, "model_input_tensor");
     assert_eq!(planned[1].binding, 1);
@@ -354,7 +354,7 @@ fn a_uniform_buffer_binding_is_refused_naming_its_kind() {
             "surface-x",
         ),
     ]);
-    let message = plan_supplied_compute_bindings(&entries, &declared)
+    let message = plan_supplied_compute_bindings(&supplied_of(&entries), &declared)
         .expect_err("a uniform buffer is refused")
         .to_string();
     assert!(
@@ -371,7 +371,8 @@ fn a_uniform_buffer_binding_is_refused_naming_its_kind() {
 /// an error, and the "missing" rule has nothing to fire on.
 #[test]
 fn a_kernel_declaring_nothing_needs_nothing_supplied() {
-    let planned = plan_supplied_compute_bindings(&[], &[]).expect("an unbound kernel dispatches");
+    let planned = plan_supplied_compute_bindings(&supplied_of(&[]), &[])
+        .expect("an unbound kernel dispatches");
     assert!(planned.is_empty());
 }
 
@@ -414,10 +415,10 @@ fn run_with_invalid_push_constants_hex_is_refused_without_escalating() {
         println!("run_with_invalid_push_constants_hex: no GPU — skipping");
         return;
     };
-    let response = handle_run_compute_kernel(
+    let response = run_one_dispatch(
         &sandbox,
         "rid-2".to_string(),
-        EscalateRequestRunComputeKernel {
+        OneDispatchUnderTest {
             bindings: Vec::new(),
             group_count_x: 1,
             group_count_y: 1,

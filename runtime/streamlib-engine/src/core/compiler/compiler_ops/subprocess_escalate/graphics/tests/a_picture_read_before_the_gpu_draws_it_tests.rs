@@ -151,7 +151,7 @@ fn another_device_reading_a_picture_as_its_batch_returns_sees_the_frame_the_batc
     );
     sandbox
         .host_inner()
-        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let (returned_while_held_back, red_read_as_it_returned) = std::thread::scope(|scope| {
         // Dropped before the scope joins the batch's thread, a panic included.
         let mut gpu = GpuLetGoOnDrop {
@@ -317,7 +317,7 @@ fn another_device_reading_a_picture_handed_off_at_its_submit_waits_on_its_comple
     );
     sandbox
         .host_inner()
-        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let (returned_while_held_back, read_while_held_back, red_read) = std::thread::scope(|scope| {
         // Dropped before the scope joins the threads, a panic included.
         let mut gpu = GpuLetGoOnDrop {

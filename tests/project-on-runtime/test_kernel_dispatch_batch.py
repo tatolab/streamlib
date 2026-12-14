@@ -6,7 +6,7 @@
 Dispatching on its own is synchronous: every call submits and blocks until the
 GPU work retires. That is the contract, and it does not change here — what
 changes is that a multi-pass filter stops paying it per pass. Two passes inside
-one `kernel_dispatch_batch()` scope cost one round trip, one submission and one
+one `pass_list()` scope cost one round trip, one submission and one
 fence wait, and the scope still returns with every write visible.
 
 What is worth breaking a build over is that the scope really is all-or-nothing:
@@ -143,7 +143,7 @@ def test_a_batch_that_has_already_run_refuses_a_further_dispatch(
 
     after = observed["after_the_scope"]
     assert "already run" in after, f"must say the batch is spent: {after}"
-    assert "kernel_dispatch_batch()" in after, (
+    assert "pass_list()" in after, (
         f"must name what to open for the next one: {after}"
     )
 
@@ -161,6 +161,6 @@ def test_a_batch_that_was_never_entered_refuses_rather_than_swallowing_the_work(
     assert "never entered" in never_entered, (
         f"must say the scope was never entered: {never_entered}"
     )
-    assert "with ctx.gpu_full_access.kernel_dispatch_batch()" in never_entered, (
+    assert "with ctx.gpu_limited_access.pass_list()" in never_entered, (
         f"must show the form that works: {never_entered}"
     )

@@ -36,82 +36,47 @@ pub(super) struct PassRecorder {
     buffers_compute_passes_touched_last: HashSet<vulkanalia::vk::Buffer>,
 }
 
-/// Where a recording of lowered passes writes its GPU timestamp marks.
-pub(super) struct GpuTimestampMarksOfAPassList {
-    /// Whether the copies ahead of the first raster pass end an interval of
-    /// their own, so the first raster pass's GPU time is its own.
-    pub(super) after_the_leading_copies: bool,
-}
-
-impl GpuTimestampMarksOfAPassList {
-    /// The marks a recording of `passes` writes: one after each raster pass,
-    /// and one after the copies ahead of the first, unless the raster passes
-    /// take every mark a recording holds.
-    pub(super) fn of(passes: &[LoweredPassNamed]) -> Self {
-        let leading_copies = passes
-            .iter()
-            .take_while(|named| matches!(named.pass, LoweredPass::Copy(_)))
-            .count();
-        let raster_passes = passes
-            .iter()
-            .filter(|named| matches!(named.pass, LoweredPass::Raster(_)))
-            .count();
-        Self {
-            after_the_leading_copies: leading_copies > 0
-                && raster_passes < crate::vulkan::rhi::MOST_GPU_TIMESTAMP_MARKS as usize,
-        }
-    }
-}
-
 impl PassRecorder {
     /// Record `passes` in order into `recorder`, each raster and compute pass
-    /// through the slot of its kernel's descriptor ring at its index in `slots`, with the
-    /// marks `marks` names. A refusal names the pass it came from.
+    /// through the slot of its kernel's descriptor ring at its index in
+    /// `slots`, with a GPU timestamp mark after every pass, so each pass's GPU
+    /// time is its own. A refusal names the pass it came from.
     pub(super) fn record(
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         passes: &[LoweredPassNamed],
         slots: &[Option<u32>],
-        marks: &GpuTimestampMarksOfAPassList,
     ) -> Result<Self> {
         let mut recorded = Self::default();
-        let mut leading_copies_ended = false;
         for (named, slot) in passes.iter().zip(slots) {
+            let in_this_pass = |refusal| named.refusal_in_this_pass(refusal);
             match (&named.pass, slot) {
                 (LoweredPass::Copy(copy), _) => {
                     recorded.forget_what_compute_passes_touched_last();
                     recorded
                         .record_one_copy(recorder, copy)
-                        .map_err(|refusal| named.refusal_in_this_pass(refusal))?;
+                        .map_err(in_this_pass)?;
                 }
-                (LoweredPass::Compute(compute), Some(set)) => {
-                    if marks.after_the_leading_copies && !leading_copies_ended {
-                        recorder.record_a_gpu_timestamp_mark();
-                    }
-                    leading_copies_ended = true;
+                (LoweredPass::MipChainFill(fill), _) => {
+                    recorded.forget_what_compute_passes_touched_last();
                     recorded
-                        .record_one_compute_pass(recorder, compute, *set)
-                        .map_err(|refusal| named.refusal_in_this_pass(refusal))?;
+                        .record_one_mip_chain_fill(recorder, fill)
+                        .map_err(in_this_pass)?;
                 }
+                (LoweredPass::Compute(compute), Some(set)) => recorded
+                    .record_one_compute_pass(recorder, compute, *set)
+                    .map_err(in_this_pass)?,
                 (LoweredPass::Raster(raster), Some(slot)) => {
-                    if marks.after_the_leading_copies && !leading_copies_ended {
-                        recorder.record_a_gpu_timestamp_mark();
-                    }
-                    leading_copies_ended = true;
                     recorded.forget_what_compute_passes_touched_last();
                     recorded
                         .record_one_raster_pass(recorder, raster, *slot)
-                        .map_err(|refusal| named.refusal_in_this_pass(refusal))?;
-                    recorder.record_a_gpu_timestamp_mark();
+                        .map_err(in_this_pass)?;
                 }
                 (LoweredPass::Raster(_) | LoweredPass::Compute(_), None) => {
-                    return Err(named.refusal_in_this_pass(Error::GpuError(
+                    return Err(in_this_pass(Error::GpuError(
                         "the pass was given no slot of its kernel's descriptor ring".into(),
                     )));
                 }
             }
-        }
-        // A list of copies alone ends their interval as one ahead of draws.
-        if marks.after_the_leading_copies && !leading_copies_ended {
             recorder.record_a_gpu_timestamp_mark();
         }
         Ok(recorded)
@@ -231,6 +196,46 @@ impl PassRecorder {
         )
     }
 
+    /// Record `fill`: every level of its texture below level 0 filled from
+    /// level 0, each a linear-filtered blit of the one before, found where
+    /// the recording has left its image so far. Refused for a texture nothing
+    /// has written, before the recording or by a pass recorded ahead of it,
+    /// whose level 0 holds nothing to fill the chain from. Every level rests in
+    /// `SHADER_READ_ONLY_OPTIMAL` after the fill, ready for a kernel to
+    /// sample, or in `GENERAL` when the texture cannot be sampled.
+    fn record_one_mip_chain_fill(
+        &mut self,
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        fill: &super::pass_lowering::LoweredMipChainFill,
+    ) -> Result<()> {
+        let texture = fill.registration.texture();
+        let (image, layout_now) = self
+            .layout_so_far(&fill.registration, || fill.registration.current_layout())
+            .ok_or_else(|| {
+                Error::GpuError(format!(
+                    "surface {} names a texture with no image, which has no chain to fill",
+                    fill.surface_id
+                ))
+            })?;
+        if layout_now == VulkanLayout::UNDEFINED {
+            return Err(Error::GpuError(format!(
+                "surface {} has never been written, so its level 0 holds nothing to fill the \
+                 chain from",
+                fill.surface_id
+            )));
+        }
+        let layout_at_rest = if texture.supports_sampled_read() {
+            VulkanLayout::SHADER_READ_ONLY_OPTIMAL
+        } else {
+            VulkanLayout::GENERAL
+        };
+        recorder.record_mip_chain_from_its_first_level(texture, layout_now, layout_at_rest)?;
+        self.layout_each_image_landed_in
+            .insert(image, layout_at_rest);
+        self.images_written.insert(image);
+        Ok(())
+    }
+
     /// Record `copy`, each texture found where the recording has left its
     /// image so far, its source refused unless written before the recording or
     /// by a pass recorded ahead of it.
@@ -241,7 +246,7 @@ impl PassRecorder {
     ) -> Result<()> {
         let layouts = &self.layout_each_image_landed_in;
         let written = &self.images_written;
-        let settled = copy.record_in_a_batch(
+        let settled = copy.record_in_a_pass_list(
             recorder,
             &|registration| {
                 let image = registration.texture().vulkan_inner().image()?;

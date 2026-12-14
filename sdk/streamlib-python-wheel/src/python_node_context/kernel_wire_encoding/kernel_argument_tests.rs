@@ -522,7 +522,7 @@ fn a_list_or_tuple_given_to_a_draw_binding_is_one_entry_per_element_in_order() {
             .unwrap();
             let entries = wire_entries(&wire);
             assert_eq!(entries.len(), 4);
-            assert_eq!(wire_text(&entries[0], "surface_uuid"), "surface-records");
+            assert_eq!(wire_text(&entries[0], "resource"), "surface-records");
             assert!(
                 entries[0].get_item("element").is_err(),
                 "one resource names no element"
@@ -532,7 +532,7 @@ fn a_list_or_tuple_given_to_a_draw_binding_is_one_entry_per_element_in_order() {
                 assert_eq!(wire_text(entry, "kind"), "sampled_texture");
                 assert_eq!(wire_number(entry, "element"), element as u32);
                 assert_eq!(
-                    wire_text(entry, "surface_uuid"),
+                    wire_text(entry, "resource"),
                     ["surface-a", "surface-b", "surface-c"][element]
                 );
             }
@@ -554,7 +554,7 @@ fn a_list_given_to_a_dispatch_binding_is_refused() {
             python,
             &reflected_texture_array_and_records(),
             &supplied,
-            WireBindingsOf::DispatchOrTrace,
+            WireBindingsOf::Trace,
         )
         .unwrap_err()
         .to_string();

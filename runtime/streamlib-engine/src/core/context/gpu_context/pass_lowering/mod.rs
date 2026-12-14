@@ -254,6 +254,14 @@ pub(crate) enum LoweredPass {
     Raster(Box<LoweredRasterPass>),
     Compute(Box<LoweredComputePass>),
     Copy(ResolvedSurfaceCopy),
+    MipChainFill(LoweredMipChainFill),
+}
+
+/// A mip-chain fill lowered: the texture whose levels below level 0 are each
+/// filled from the one before, and the surface id it was bound under.
+pub(crate) struct LoweredMipChainFill {
+    pub(crate) surface_id: String,
+    pub(crate) registration: TextureRegistration,
 }
 
 /// One binding of a lowered compute pass, and whether the pass writes it.
@@ -333,6 +341,7 @@ impl LoweredPass {
                 .chain(copy.destination_texture())
                 .map(|(_, registration)| registration)
                 .collect(),
+            Self::MipChainFill(fill) => vec![&fill.registration],
         }
     }
 
@@ -354,7 +363,7 @@ impl LoweredPass {
                     crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS as u32,
                 ))
             }
-            Self::Copy(_) => None,
+            Self::Copy(_) | Self::MipChainFill(_) => None,
         }
     }
 
@@ -398,10 +407,9 @@ impl GpuContext {
             PassKind::Compute(compute) => lower_a_compute_pass(bound, compute, &pass.accesses)
                 .map(|lowered| LoweredPass::Compute(Box::new(lowered))),
             PassKind::Copy => lower_a_copy(bound, &pass.accesses).map(LoweredPass::Copy),
-            PassKind::MipChainFill => Err(Error::GpuError(format!(
-                "{} is recorded by its own escalate op, and not yet from a pass list",
-                pass.kind.name()
-            ))),
+            PassKind::MipChainFill => {
+                lower_a_mip_chain_fill(bound, &pass.accesses).map(LoweredPass::MipChainFill)
+            }
         }
     }
 
@@ -693,6 +701,53 @@ fn lower_a_compute_pass(
         bindings,
         push_constants: compute.push_constants.clone(),
         group_count: compute.group_count,
+    })
+}
+
+/// The mip-chain fill `accesses` name: every level below level 0 of every
+/// layer of one texture, filled from level 0, refused for a texture of one
+/// level, which holds no chain to fill.
+fn lower_a_mip_chain_fill(
+    bound: &PassListBoundForOneSubmission,
+    accesses: &[ResourceAccess],
+) -> Result<LoweredMipChainFill> {
+    let source = accesses
+        .iter()
+        .find(|access| access.usage == AccessUsage::TransferSource)
+        .ok_or_else(|| Error::GpuError("the mip-chain fill names no level to fill from".into()))?;
+    let (surface_id, resource) = bound.bound(source.resource)?;
+    let BoundResource::Texture(registration) = resource else {
+        return Err(Error::GpuError(format!(
+            "surface {surface_id} is no texture, so it has no mip chain to fill"
+        )));
+    };
+    let texture = registration.texture();
+    let mip_level_count = texture.mip_level_count();
+    if mip_level_count < 2 {
+        return Err(Error::GpuError(format!(
+            "surface {surface_id} has one mip level, so it has no chain to fill; acquire it \
+             with a mip_level_count above 1"
+        )));
+    }
+    let fills_the_whole_chain = accesses.iter().all(|access| {
+        let layers_of_the_texture = 0..texture.shape().drawable_layer_count();
+        let levels = if access.usage == AccessUsage::TransferSource {
+            0..1
+        } else {
+            1..mip_level_count
+        };
+        access.subresources.mip_levels == levels
+            && access.subresources.array_layers == layers_of_the_texture
+    });
+    if !fills_the_whole_chain {
+        return Err(Error::GpuError(format!(
+            "the fill of surface {surface_id} names part of its chain; a fill reads level 0 of \
+             every layer and fills every level below it"
+        )));
+    }
+    Ok(LoweredMipChainFill {
+        surface_id: surface_id.clone(),
+        registration: registration.clone(),
     })
 }
 

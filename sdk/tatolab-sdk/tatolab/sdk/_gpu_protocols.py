@@ -10,7 +10,6 @@ implementation, held to it member for member by the wheel's conformance gate.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from types import TracebackType
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
 from ._gpu_surface_protocols import (
@@ -21,7 +20,7 @@ from ._gpu_surface_protocols import (
 )
 from ._runtime_lend import runtime_backed_protocol
 
-from ._graphics_draw_batch_protocol import GraphicsDrawBatch
+from ._pass_list_protocol import PassList
 
 if TYPE_CHECKING:
     from ._gpu_kernel_request_protocol import GraphicsKernelRequest
@@ -191,6 +190,11 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         once the chain's next sampler would see every level. A texture of one
         level, one never written, and a retired frame each raise naming the
         reason.
+
+        A fill is a pass list of one, as `PassList` says: called inside the node's
+        per-frame function it belongs to that call's frame, so a frame past the
+        project's budget of frames on the GPU raises
+        `FrameDroppedAtTheFramesInFlightBudget` and nothing of it is submitted.
         """
         ...
 
@@ -209,6 +213,11 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         The copy reads the source as it is when the copy runs: hold
         `claim_surface_against_producer_reuse` on a frame whose producer may
         recycle it, so the pixels copied are the ones its id named.
+
+        A copy is a pass list of one, as `PassList` says: called inside the node's
+        per-frame function it belongs to that call's frame, so a frame past the
+        project's budget of frames on the GPU raises
+        `FrameDroppedAtTheFramesInFlightBudget` and nothing of it is submitted.
         """
         ...
 
@@ -343,18 +352,21 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         """
         ...
 
-    def graphics_draw_batch(self) -> GraphicsDrawBatch:
-        """Open a scope that records a frame's draws and runs them as one.
+    def pass_list(self) -> PassList:
+        """Open a scope that records a frame's GPU work as one pass list.
 
-        `kernel.draw()` sends one pass; `frame.draw(kernel, ...)` inside
-        `with gpu.graphics_draw_batch() as frame:` records one, and leaving the
-        scope sends them all as a single request: one round trip and one
-        submission for the frame, returning once the engine's GPU queue has
-        it. A later draw reads what an earlier one rendered, and every reader
-        of a target is ordered after the batch's writes complete. Its GPU
-        times arrive with a later batch, and a frame past the project's budget
-        of frames on the GPU raises `FrameDroppedAtTheFramesInFlightBudget`, as
-        `GraphicsDrawBatch` says.
+        `kernel.draw()` and `kernel.dispatch()` each send one pass;
+        `frame.draw(kernel, ...)`, `frame.dispatch(kernel, ...)`,
+        `frame.copy(...)` and `frame.fill_mip_chain(...)` inside
+        `with gpu.pass_list() as frame:` record one each, in call order, and
+        leaving the scope sends them all as a single request: one round trip
+        and one submission for the frame. A later pass reads what an earlier
+        one wrote. A list holding a draw returns once the engine's GPU queue
+        has it, and every reader of what it writes is ordered after its writes
+        complete; any other returns once its work is done. Its GPU times
+        arrive with a later list, and a frame past the project's budget of
+        frames on the GPU raises `FrameDroppedAtTheFramesInFlightBudget`, as
+        `PassList` says.
         """
         ...
 
@@ -519,17 +531,12 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         """
         ...
 
-    def kernel_dispatch_batch(self) -> KernelDispatchBatch:
-        """Open a scope that records several dispatches and runs them as one.
-
-        The Python equivalent of the engine's command-recorder flow, and why
-        dispatch has two entry points: `kernel.dispatch()` for a single pass,
-        this for several. A two-pass filter costs one round trip, one
-        submission and one fence wait instead of two of each.
-
-        Leaving the scope runs the batch and returns when the GPU work has
-        retired, exactly as a single dispatch does. Leaving it by a raise runs
-        nothing.
+    def pass_list(self) -> PassList:
+        """Open a scope that records GPU work as one pass list, as
+        `GpuContextLimitedAccess.pass_list` does: several dispatches cost one
+        round trip, one submission and one fence wait instead of one of each
+        per dispatch, and a list holding no draw returns when its work has
+        retired. Leaving the scope by a raise runs nothing.
         """
         ...
 
@@ -696,6 +703,11 @@ class ComputeKernel(Protocol):
 
         Returns when the GPU work has retired and the writes are visible — a
         tensor the dispatch wrote reads back through `torch.from_dlpack`.
+
+        A dispatch is a pass list of one, as `PassList` says: called inside the node's
+        per-frame function it belongs to that call's frame, so a frame past the
+        project's budget of frames on the GPU raises
+        `FrameDroppedAtTheFramesInFlightBudget` and nothing of it is submitted.
         """
         ...
 
@@ -792,7 +804,7 @@ class GraphicsKernel(Protocol):
         draw that would read a vertex, an instance or an index past the end of
         its buffer raises naming it, before anything is submitted.
 
-        A draw is a batch of one, as `GraphicsDrawBatch` says: it returns once
+        A draw is a pass list of one, as `PassList` says: it returns once
         the engine's GPU queue has it, every reader of a target is ordered
         after its writes complete, and a frame past the project's budget of
         frames on the GPU raises `FrameDroppedAtTheFramesInFlightBudget`.
@@ -877,46 +889,4 @@ class AccelerationStructureHandle(Protocol):
     @property
     def label(self) -> str:
         """The name this structure was built under, as engine logs show it."""
-        ...
-
-
-@runtime_backed_protocol
-class KernelDispatchBatch(Protocol):
-    """Several dispatches recorded as one: one submission, one fence wait.
-
-    A two-pass filter dispatching on its own pays the round trip, the
-    submission and the stall twice; inside this scope it pays each once.
-    Leaving the scope normally runs the batch — leaving it by a raise runs
-    nothing, because half of a multi-pass filter is not what the author wrote.
-
-    Nothing about the synchronous contract changes: the scope returns when the
-    GPU work has retired and the writes are visible.
-    """
-
-    def __enter__(self) -> KernelDispatchBatch: ...
-    def __exit__(
-        self,
-        exception_type: type[BaseException] | None = None,
-        exception: BaseException | None = None,
-        traceback: TracebackType | None = None,
-    ) -> Literal[False]: ...
-    def dispatch(
-        self,
-        kernel: ComputeKernel,
-        bindings: dict[str, GpuSurfaceHandle | str],
-        group_count: tuple[int, int, int],
-        push_constants: bytes | None = None,
-    ) -> None:
-        """Add a dispatch to this batch.
-
-        The receiver is explicit because a batch dispatches several kernels;
-        `kernel.dispatch()` names its own. Bindings are checked here, so a name
-        the shader does not declare or a wrong push-constant size raises at
-        this line rather than when the scope closes.
-
-        One kernel may appear in a batch as many times as its descriptor ring
-        holds slots, each dispatch recording through a slot of its own; the
-        engine refuses the batch when it runs one past that, naming the
-        dispatch.
-        """
         ...

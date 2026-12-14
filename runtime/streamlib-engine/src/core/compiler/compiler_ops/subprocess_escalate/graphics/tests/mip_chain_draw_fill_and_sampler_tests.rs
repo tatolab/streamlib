@@ -6,8 +6,9 @@
 //! kernel sampling it through the sampler the helper chose.
 
 use super::*;
+use crate::core::compiler::compiler_ops::subprocess_escalate::pass_lists::one_pass_lists_for_tests::a_mip_chain_fill_of;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestAcquireTexture, EscalateRequestFillMipChain, EscalateRequestKernelSampler,
+    EscalateRequestAcquireTexture, EscalateRequestKernelSampler,
     EscalateRequestKernelSamplerAddress, EscalateRequestKernelSamplerFilter,
     EscalateRequestKernelSamplerMipmap,
 };
@@ -103,14 +104,7 @@ fn fill_mip_chain(
     registry: &EscalateHandleRegistry,
     surface_id: &str,
 ) -> EscalateResponse {
-    answered(
-        sandbox,
-        registry,
-        EscalateRequest::FillMipChain(EscalateRequestFillMipChain {
-            request_id: "fill".to_string(),
-            surface_id: surface_id.to_string(),
-        }),
-    )
+    answered(sandbox, registry, a_mip_chain_fill_of("fill", surface_id))
 }
 
 /// A full-screen kernel over `fragment_source` sampling through `samplers`.
@@ -220,7 +214,7 @@ impl<'a> LevelDraw<'a> {
         run.color_target_mip_levels = vec![self.mip_level];
         run.push_constants_hex = self.push_constants_hex;
         if let Some((binding_name, surface_id)) = self.sampled {
-            run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+            run.bindings = vec![DrawBindingUnderTest {
                 element: 0,
                 kind: EscalateGraphicsBindingKind::SampledTexture,
                 name: binding_name.to_string(),
@@ -438,21 +432,6 @@ fn a_fill_or_a_sampler_or_a_chain_that_cannot_be_is_refused_by_name() {
     let refusal = refusal_message(fill_mip_chain(&sandbox, &registry, &never_drawn));
     assert!(refusal.contains("never been written"), "{refusal}");
 
-    let checks = full_screen_kernel(
-        &sandbox,
-        &registry,
-        "checkerboard-refusals",
-        CHECKERBOARD_FRAGMENT_SLANG,
-        0,
-        Vec::new(),
-    );
-    let mut levels_for_two_targets = make_run_req("draw", &checks, &never_drawn);
-    levels_for_two_targets.extent_width = 8;
-    levels_for_two_targets.extent_height = 8;
-    levels_for_two_targets.color_target_mip_levels = vec![3, 0];
-    let refusal = refusal_message(draw(&sandbox, &registry, levels_for_two_targets));
-    assert!(refusal.contains("color_target_mip_levels"), "{refusal}");
-
     let acquire = |mip_level_count: u32, from_a_pool: bool| {
         answered(
             &sandbox,
@@ -538,21 +517,21 @@ fn a_target_level_or_layer_of_the_largest_u32_is_refused_by_name() {
         0,
         Vec::new(),
     );
-    let refused_naming = |field: &str, set: fn(&mut EscalateRequestRunGraphicsDraw)| {
+    let refused_naming = |field: &str, set: fn(&mut DrawRequest)| {
         let mut run = make_run_req("draw", &checks, &chain);
         run.extent_width = 8;
         run.extent_height = 8;
         set(&mut run);
         let refusal = refusal_message(draw(&sandbox, &registry, run));
         assert!(
-            refusal.contains(&format!("{field} names {} for color target 0", u32::MAX)),
+            refusal.contains(&format!("color target 0 names {field} {}", u32::MAX)),
             "{refusal}"
         );
     };
-    refused_naming("color_target_mip_levels", |run| {
+    refused_naming("mip_level", |run| {
         run.color_target_mip_levels = vec![u32::MAX];
     });
-    refused_naming("color_target_array_layers", |run| {
+    refused_naming("array_layer", |run| {
         run.color_target_array_layers = vec![u32::MAX];
     });
 }

@@ -57,14 +57,15 @@ fn drawn_in_frame(
     surface_id: &str,
     frame_number: u64,
 ) -> EscalateResponseOk {
-    let mut request = batch_of_one(drawing_into(
+    let mut batch = batch_of_one_under_test(drawing_into(
         &format!("frame-{frame_number}"),
         kernel_id,
         surface_id,
     ));
-    if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut request {
+    {
         batch.frame_number = Some(frame_number);
     }
+    let request = run_passes_of(batch);
     match handle_escalate_op(
         sandbox,
         registry,
@@ -81,7 +82,7 @@ fn drawn_in_frame(
 /// How many of the node's frames are still running on the GPU.
 fn frames_in_flight(sandbox: &GpuContextLimitedAccess, registry: &EscalateHandleRegistry) -> usize {
     registry
-        .graphics_batches_of_the_helper()
+        .pass_lists_of_the_helper()
         .frames_in_flight(sandbox.host_inner())
         .expect("the node's frames are read")
 }
@@ -121,7 +122,7 @@ fn a_node_ahead_of_a_held_gpu_has_its_frames_past_the_budget_dropped_and_waits_f
     let gate = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
     );
-    host.hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+    host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let mut gpu = GpuLetGoOnDrop {
         host_device: &host_device,
         timeline: &gate,
@@ -242,7 +243,7 @@ impl GpuHeldBackFromTheNextBatch {
         );
         sandbox
             .host_inner()
-            .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+            .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
         Self { host_device, gate }
     }
 
@@ -355,10 +356,10 @@ fn a_hung_gpu_fails_the_node_at_its_next_batch() {
     let hung = drawn_in_frame(&sandbox, &registry, &frames[0], "drawn-on-a-hung-gpu", 0);
     assert_eq!(hung.dropped_at_the_frames_in_flight_budget, None);
     std::thread::sleep(A_SUBMISSION_IS_TAKEN_FOR_HUNG_AFTER * 2);
-    let mut next = batch_of_one(drawing_into("frame-1", &frames[0], "drawn-on-a-hung-gpu"));
-    if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut next {
-        batch.frame_number = Some(1);
-    }
+    let mut next =
+        batch_of_one_under_test(drawing_into("frame-1", &frames[0], "drawn-on-a-hung-gpu"));
+    next.frame_number = Some(1);
+    let next = run_passes_of(next);
     let next = handle_escalate_op(
         &sandbox,
         &registry,

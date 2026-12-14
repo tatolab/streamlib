@@ -281,11 +281,11 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
     let right_half_corners = bytes_of_the_corners(&RIGHT_HALF_QUAD_CORNERS);
     let refill_staging = staged_in_a_pixel_buffer(&sandbox, &registry, &right_half_corners);
 
-    let mut held_batch = batch_of(
+    let mut held_batch = batch_under_test_of(
         "held-batch",
         vec![{
             let mut run = draw_into(&sampling_kernel, &drawn);
-            run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
+            run.bindings = vec![DrawBindingUnderTest {
                 element: 0,
                 kind: EscalateGraphicsBindingKind::SampledTexture,
                 name: "source_image".to_string(),
@@ -295,16 +295,16 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
             run
         }],
     );
-    if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut held_batch {
-        batch
-            .copies_after_the_draws
-            .push(EscalateRequestGraphicsBatchCopy {
-                source_surface_id: drawn.clone(),
-                destination_surface_id: witness_surface_id.clone(),
-            });
+    {
+        let batch = &mut held_batch;
+        batch.copies_after_the_draws.push(CopyUnderTest {
+            source_surface_id: drawn.clone(),
+            destination_surface_id: witness_surface_id.clone(),
+        });
     }
+    let held_batch = run_passes_of(held_batch);
     let mut next_batch = draw_into(&red_kernel, &drawn_by_the_next_batch);
-    next_batch.vertex_buffers = vec![EscalateRequestRunGraphicsDrawVertexBuffer {
+    next_batch.vertex_buffers = vec![VertexBufferUnderTest {
         binding: 0,
         offset: "0".to_string(),
         surface_uuid: vertex_buffer.clone(),
@@ -322,7 +322,7 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
         Arc::new(HostVulkanTimelineSemaphore::new(device.device(), 0).expect("a host timeline"));
     sandbox
         .host_inner()
-        .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let batches_before = sandbox.host_inner().graphics_batches_submitted();
     let (sandbox, registry) = (&sandbox, &registry);
     let producers_awaiting_their_readers = || {

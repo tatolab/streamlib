@@ -83,7 +83,7 @@ fn a_draw_and_a_copy_name_one_surface_with_both_backings(order: CopyOrder) {
         TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::COPY_SRC,
     );
 
-    let mut request = batch_of(
+    let mut batch = batch_under_test_of(
         &prefix,
         vec![sampled_pass_draw_req(
             "",
@@ -92,16 +92,15 @@ fn a_draw_and_a_copy_name_one_surface_with_both_backings(order: CopyOrder) {
             &both_backings_id,
         )],
     );
-    let copy = EscalateRequestGraphicsBatchCopy {
+    let copy = CopyUnderTest {
         source_surface_id: both_backings_id.clone(),
         destination_surface_id: copied_id.clone(),
     };
-    if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut request {
-        match order {
-            CopyOrder::BeforeTheDraws => batch.copies_before_the_draws.push(copy),
-            CopyOrder::AfterTheDraws => batch.copies_after_the_draws.push(copy),
-        }
+    match order {
+        CopyOrder::BeforeTheDraws => batch.copies_before_the_draws.push(copy),
+        CopyOrder::AfterTheDraws => batch.copies_after_the_draws.push(copy),
     }
+    let request = run_passes_of(batch);
     let response = answered(&sandbox, &registry, request);
     assert!(
         matches!(response, EscalateResponse::Ok(_)),

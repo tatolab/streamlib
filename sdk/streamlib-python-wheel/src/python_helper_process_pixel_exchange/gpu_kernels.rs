@@ -10,8 +10,8 @@ use super::{
     hand_a_release_handle_to_the_release_worker, response_field,
 };
 use crate::python_node_context::{
-    ExchangedNs, GraphicsBatchTimesTheParentReplied, PythonGraphicsBatchGpuTimes,
-    ReflectedKernelBinding, gpu_times_of_completed_batches_in, raised_for_a_dropped_batch,
+    ExchangedNs, PassListTimesTheParentReplied, PythonPassListGpuTimes, ReflectedKernelBinding,
+    gpu_times_of_completed_batches_in, raised_for_a_dropped_batch,
 };
 
 /// The binding shape a `register_*_kernel` response carries, in slot order.
@@ -53,7 +53,7 @@ pub(crate) struct HelperProcessGraphicsKernelRegistration<'a, 'py> {
     pub(crate) pipeline_state: &'a Bound<'py, PyDict>,
 }
 
-/// The most times one graphics kernel is drawn in one draw batch: a draw binds
+/// The most times one graphics kernel is drawn in one pass list: a draw binds
 /// through a descriptor set of its own.
 pub(crate) const DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH: u32 = 8;
 
@@ -131,20 +131,22 @@ pub(crate) struct HelperProcessRayTracingKernelRegistration<'a, 'py> {
     pub(crate) push_constant_size: u32,
 }
 
-/// One compute dispatch as the wire carries it.
-///
-/// The single-dispatch op and one entry of a batch are the same six fields, so
-/// they are built here once — `#[serde(deny_unknown_fields)]` host-side means a
-/// key that drifted in only one of two builders would be a hard refusal inside
-/// a helper child.
-pub(crate) fn compute_dispatch_wire_entry<'py>(
+/// One dispatch pass of a `run_passes` op, as the wire carries it, each
+/// binding naming its surface by id until the list's resources are numbered;
+/// `name` is the name it reports its GPU time under.
+pub(crate) fn dispatch_pass_wire_entry<'py>(
     python: Python<'py>,
     kernel_id: &str,
     bindings: &Bound<'_, PyAny>,
     push_constants_hex: &str,
     group_count: (u32, u32, u32),
+    name: Option<&str>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let entry = PyDict::new(python);
+    entry.set_item("kind", "dispatch")?;
+    if let Some(name) = name {
+        entry.set_item("name", name)?;
+    }
     entry.set_item("kernel_id", kernel_id)?;
     entry.set_item("bindings", bindings)?;
     entry.set_item("push_constants_hex", push_constants_hex)?;
@@ -154,8 +156,126 @@ pub(crate) fn compute_dispatch_wire_entry<'py>(
     Ok(entry)
 }
 
-/// One draw of a `run_graphics_draw_batch` op, as the wire carries it.
-pub(crate) fn graphics_draw_wire_entry<'py>(
+/// One copy pass of a `run_passes` op, its two sides named by surface id
+/// until the list's resources are numbered.
+pub(crate) fn copy_pass_wire_entry<'py>(
+    python: Python<'py>,
+    source_surface_id: &str,
+    destination_surface_id: &str,
+    name: Option<&str>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let entry = PyDict::new(python);
+    entry.set_item("kind", "copy")?;
+    if let Some(name) = name {
+        entry.set_item("name", name)?;
+    }
+    entry.set_item("source", source_surface_id)?;
+    entry.set_item("destination", destination_surface_id)?;
+    Ok(entry)
+}
+
+/// One mip-chain fill pass of a `run_passes` op, its texture named by surface
+/// id until the list's resources are numbered.
+pub(crate) fn mip_chain_fill_pass_wire_entry<'py>(
+    python: Python<'py>,
+    surface_id: &str,
+    name: Option<&str>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let entry = PyDict::new(python);
+    entry.set_item("kind", "fill_mip_chain")?;
+    if let Some(name) = name {
+        entry.set_item("name", name)?;
+    }
+    entry.set_item("resource", surface_id)?;
+    Ok(entry)
+}
+
+/// The fields of a pass entry that name a surface until the list's resources
+/// are numbered: the pass's own, and those of each binding, target and
+/// geometry buffer it names.
+const PASS_FIELDS_NAMING_A_RESOURCE: [&str; 3] = ["resource", "source", "destination"];
+
+/// `passes`, each surface they name by id replaced by its place in the
+/// resources it answers, every surface named once, in the order first named.
+pub(crate) fn passes_with_their_resources_numbered<'py>(
+    python: Python<'py>,
+    passes: &[Bound<'py, PyDict>],
+) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyList>)> {
+    let mut surface_ids: Vec<String> = Vec::new();
+    let mut number = |entry: &Bound<'py, PyDict>| -> PyResult<()> {
+        for field in PASS_FIELDS_NAMING_A_RESOURCE {
+            let Some(named) = entry.get_item(field)? else {
+                continue;
+            };
+            let Ok(surface_id) = named.extract::<String>() else {
+                continue;
+            };
+            let index = match surface_ids.iter().position(|known| *known == surface_id) {
+                Some(index) => index,
+                None => {
+                    surface_ids.push(surface_id);
+                    surface_ids.len() - 1
+                }
+            };
+            entry.set_item(field, index)?;
+        }
+        Ok(())
+    };
+    let numbered = PyList::empty(python);
+    for pass in passes {
+        let pass = pass.copy()?;
+        number(&pass)?;
+        for nested in ["bindings", "color_targets", "vertex_buffers"] {
+            if let Some(entries) = pass.get_item(nested)? {
+                let copied = PyList::empty(python);
+                for entry in entries.try_iter()? {
+                    let entry = entry?.cast_into::<PyDict>()?.copy()?;
+                    number(&entry)?;
+                    copied.append(entry)?;
+                }
+                pass.set_item(nested, copied)?;
+            }
+        }
+        for nested in ["depth_target", "index_buffer"] {
+            if let Some(entry) = pass.get_item(nested)? {
+                let entry = entry.cast_into::<PyDict>()?.copy()?;
+                number(&entry)?;
+                pass.set_item(nested, entry)?;
+            }
+        }
+        numbered.append(pass)?;
+    }
+    let resources = PyList::empty(python);
+    for surface_id in surface_ids {
+        let resource = PyDict::new(python);
+        resource.set_item("surface_id", surface_id)?;
+        resources.append(resource)?;
+    }
+    Ok((resources, numbered))
+}
+
+/// One target of a draw pass as the wire carries it, its texture named by
+/// surface id until the list's resources are numbered: kept, or cleared to
+/// its kernel's own clear value.
+fn target_wire_entry<'py>(
+    python: Python<'py>,
+    surface_id: &str,
+    mip_level: u32,
+    array_layer: u32,
+    kept: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let target = PyDict::new(python);
+    target.set_item("resource", surface_id)?;
+    target.set_item("mip_level", mip_level)?;
+    target.set_item("array_layer", array_layer)?;
+    target.set_item("load", if kept { "load" } else { "clear" })?;
+    target.set_item("store", "store")?;
+    Ok(target)
+}
+
+/// One draw pass of a `run_passes` op, as the wire carries it, each surface
+/// named by id until the list's resources are numbered.
+pub(crate) fn draw_pass_wire_entry<'py>(
     python: Python<'py>,
     draw: &HelperProcessGraphicsDraw<'_, 'py>,
 ) -> PyResult<Bound<'py, PyDict>> {
@@ -173,7 +293,7 @@ pub(crate) fn graphics_draw_wire_entry<'py>(
             draw_call.set_item("index_count", indices.index_count)?;
             draw_call.set_item("vertex_offset", indices.vertex_offset)?;
             let index_buffer = PyDict::new(python);
-            index_buffer.set_item("surface_uuid", indices.index_buffer_surface_id)?;
+            index_buffer.set_item("resource", indices.index_buffer_surface_id)?;
             index_buffer.set_item("offset", "0")?;
             index_buffer.set_item("index_type", indices.index_type)?;
             Some(index_buffer)
@@ -191,31 +311,47 @@ pub(crate) fn graphics_draw_wire_entry<'py>(
         let vertex_buffer = PyDict::new(python);
         vertex_buffer.set_item("binding", binding)?;
         vertex_buffer.set_item("offset", "0")?;
-        vertex_buffer.set_item("surface_uuid", surface_id)?;
+        vertex_buffer.set_item("resource", surface_id)?;
         vertex_buffers.append(vertex_buffer)?;
+    }
+    let color_targets = PyList::empty(python);
+    for (index, surface_id) in draw.color_target_surface_ids.iter().enumerate() {
+        let surface_id: String = surface_id.extract()?;
+        color_targets.append(target_wire_entry(
+            python,
+            &surface_id,
+            draw.color_target_mip_levels
+                .get(index)
+                .copied()
+                .unwrap_or(0),
+            draw.color_target_array_layers
+                .get(index)
+                .copied()
+                .unwrap_or(0),
+            draw.keep_color_targets.get(index).copied().unwrap_or(false),
+        )?)?;
     }
 
     let entry = PyDict::new(python);
+    entry.set_item("kind", "draw")?;
     entry.set_item("kernel_id", draw.kernel_id)?;
     entry.set_item("bindings", draw.bindings)?;
-    entry.set_item("color_target_uuids", draw.color_target_surface_ids)?;
-    if !draw.color_target_mip_levels.is_empty() {
-        entry.set_item("color_target_mip_levels", draw.color_target_mip_levels)?;
-    }
-    if !draw.color_target_array_layers.is_empty() {
-        entry.set_item("color_target_array_layers", draw.color_target_array_layers)?;
-    }
+    entry.set_item("color_targets", color_targets)?;
     if let Some(depth_target_surface_id) = draw.depth_target_surface_id {
-        entry.set_item("depth_target_uuid", depth_target_surface_id)?;
+        entry.set_item(
+            "depth_target",
+            target_wire_entry(
+                python,
+                depth_target_surface_id,
+                0,
+                0,
+                draw.keep_depth_target,
+            )?,
+        )?;
     }
     entry.set_item("draw", &draw_call)?;
     entry.set_item("extent_width", draw.extent_width)?;
     entry.set_item("extent_height", draw.extent_height)?;
-    // Which draw of its kernel in the batch this is; a batch drawing the
-    // kernel again numbers each later draw one higher.
-    entry.set_item("frame_index", 0u32)?;
-    entry.set_item("keep_color_targets", draw.keep_color_targets)?;
-    entry.set_item("keep_depth_target", draw.keep_depth_target)?;
     entry.set_item("push_constants_hex", draw.push_constants_hex)?;
     if !draw.uniform_buffers.is_empty() {
         let uniform_buffers = PyList::empty(python);
@@ -236,9 +372,11 @@ pub(crate) fn graphics_draw_wire_entry<'py>(
     Ok(entry)
 }
 
-/// The most GPU times of lone draws kept for the next batch to hand on: a
-/// node that only draws alone never takes them, so the oldest are let go of.
-pub(crate) const MOST_GPU_TIMES_KEPT_FOR_THE_NEXT_BATCH: usize = 8;
+/// The most GPU times of lone passes, each a draw, a dispatch, a copy or a
+/// mip-chain fill run as a list of its own, kept for the next `pass_list()` to
+/// hand on: a node that never records a pass list never takes them, so the
+/// oldest are let go of.
+pub(crate) const MOST_GPU_TIMES_KEPT_FOR_THE_NEXT_LIST: usize = 8;
 
 impl HelperProcessGpuExchangeClient {
     /// Build a compute kernel in the parent and take back its id plus the
@@ -284,58 +422,6 @@ impl HelperProcessGpuExchangeClient {
         }
     }
 
-    /// Dispatch a registered compute kernel with its bindings supplied by name.
-    ///
-    /// Returns when the parent's dispatch has retired: compute is synchronous
-    /// host-side, so the writes are visible on return and no timeline value
-    /// crosses back for this side to wait on.
-    pub(crate) fn run_compute_kernel(
-        &self,
-        python: Python<'_>,
-        kernel_id: &str,
-        bindings: &Bound<'_, PyAny>,
-        push_constants_hex: &str,
-        group_count: (u32, u32, u32),
-    ) -> PyResult<()> {
-        let op = compute_dispatch_wire_entry(
-            python,
-            kernel_id,
-            bindings,
-            push_constants_hex,
-            group_count,
-        )?;
-        op.set_item("op", "run_compute_kernel")?;
-        // Sent as its own op rather than a batch of one: a single dispatch's
-        // refusal names the binding, never "dispatch 0 of this batch". The
-        // host runs both ops on the same recording machinery.
-        let run_response =
-            escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
-        self.note_the_texture_layouts_a_run_left(&run_response);
-        Ok(())
-    }
-
-    /// Run several registered dispatches as one recording in the parent.
-    ///
-    /// Each entry comes from [`compute_dispatch_wire_entry`], the same builder
-    /// the single-dispatch op uses.
-    ///
-    /// One round trip, not one per dispatch: the whole point is that N passes
-    /// cost one submission and one stall, and sending them separately would
-    /// pay both N times over before the parent ever saw a batch.
-    pub(crate) fn run_compute_kernel_batch(
-        &self,
-        python: Python<'_>,
-        dispatches: &Bound<'_, PyAny>,
-    ) -> PyResult<()> {
-        let op = PyDict::new(python);
-        op.set_item("op", "run_compute_kernel_batch")?;
-        op.set_item("dispatches", dispatches)?;
-        let run_response =
-            escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
-        self.note_the_texture_layouts_a_run_left(&run_response);
-        Ok(())
-    }
-
     /// Build a graphics kernel in the parent from `op`, a registration as
     /// [`graphics_kernel_registration_op`] writes it, and take back its id plus
     /// the binding shape reflection found across both stages. Waits only the
@@ -350,41 +436,35 @@ impl HelperProcessGpuExchangeClient {
         Ok((kernel_id, reflected_kernel_bindings_in(&response)?))
     }
 
-    /// Render a batch of offscreen passes with registered graphics kernels,
-    /// each entry built by [`graphics_draw_wire_entry`]: one submission for
-    /// the lot, a single draw being a batch of one, counted in the call of the
-    /// node's per-frame function running now, where one runs.
+    /// Record `passes`, each built by one of the `*_pass_wire_entry`
+    /// builders, as one `run_passes` op in the parent: one submission for
+    /// the lot, counted in the call of the node's per-frame function running
+    /// now, where one runs.
     ///
-    /// Returns once the parent's queue has the batch. Each target it writes
-    /// that another process reads names the completion value its readers wait
-    /// for, which this side records on the frame it publishes. Hands back the
-    /// times the parent's reply carries, from its decode to its submit, the
-    /// batch's number and the GPU times of this helper's earlier batches found
-    /// complete since, and the round trip as this side timed it from when it
-    /// sent the request. A batch the parent dropped, its frame past the
-    /// project's budget of frames in flight, raises
-    /// `FrameDroppedAtTheFramesInFlightBudget`.
-    pub(crate) fn run_graphics_draw_batch(
+    /// Returns once the parent's queue has the list where it draws, and once
+    /// its work is done otherwise. Each target it writes that another process
+    /// reads names the completion value its readers wait for, which this side
+    /// records on the frame it publishes. Hands back the times the parent's
+    /// reply carries, from its decode to its submit, the list's number and the
+    /// GPU times of this helper's earlier lists found complete since, and the
+    /// round trip as this side timed it from when it sent the request. A list
+    /// the parent dropped, its frame past the project's budget of frames in
+    /// flight, raises `FrameDroppedAtTheFramesInFlightBudget`.
+    pub(crate) fn run_passes(
         &self,
         python: Python<'_>,
-        draws: &Bound<'_, PyAny>,
-        copies_before_the_draws: Option<&Bound<'_, PyList>>,
-        copies_after_the_draws: Option<&Bound<'_, PyList>>,
-    ) -> PyResult<GraphicsBatchTimesTheParentReplied> {
+        passes: &[Bound<'_, PyDict>],
+    ) -> PyResult<PassListTimesTheParentReplied> {
+        let (resources, passes) = passes_with_their_resources_numbered(python, passes)?;
         let op = PyDict::new(python);
-        op.set_item("op", "run_graphics_draw_batch")?;
+        op.set_item("op", "run_passes")?;
         if let Some(frame_number) =
             crate::python_helper_scheduling_loop::the_frame_this_helper_runs()
         {
             op.set_item("frame_number", frame_number.get())?;
         }
-        op.set_item("draws", draws)?;
-        if let Some(copies_before_the_draws) = copies_before_the_draws {
-            op.set_item("copies_before_the_draws", copies_before_the_draws)?;
-        }
-        if let Some(copies_after_the_draws) = copies_after_the_draws {
-            op.set_item("copies_after_the_draws", copies_after_the_draws)?;
-        }
+        op.set_item("resources", resources)?;
+        op.set_item("passes", passes)?;
         let sent = std::time::Instant::now();
         let sent_ns = crate::python_logging::monotonic_clock_now_ns();
         let run_response =
@@ -401,7 +481,7 @@ impl HelperProcessGpuExchangeClient {
         }
         self.note_the_texture_layouts_a_run_left(&run_response);
         let milliseconds = |name: &str| field(name).and_then(|ms| ms.extract::<f64>().ok());
-        Ok(GraphicsBatchTimesTheParentReplied {
+        Ok(PassListTimesTheParentReplied {
             batch_number,
             gpu_times_of_completed_batches: gpu_times_of_completed_batches_in(&run_response),
             cpu_ms_through_the_submit: milliseconds("cpu_ms_through_the_submit"),
@@ -418,28 +498,41 @@ impl HelperProcessGpuExchangeClient {
         })
     }
 
-    /// Keep `gpu_times`, which a reply carried to a call that hands none on,
-    /// for the next batch's reply to hand on: at most the newest
-    /// [`MOST_GPU_TIMES_KEPT_FOR_THE_NEXT_BATCH`], the oldest let go of first.
-    pub(crate) fn keep_the_gpu_times_for_the_next_batch(
+    /// Record `pass` alone as a `run_passes` op, for a call that hands no GPU
+    /// times on: the times its reply carries are kept for the next list's
+    /// reply to hand on.
+    pub(crate) fn run_one_pass(
         &self,
-        gpu_times: Vec<PythonGraphicsBatchGpuTimes>,
+        python: Python<'_>,
+        pass: &Bound<'_, PyDict>,
+    ) -> PyResult<()> {
+        let replied = self.run_passes(python, std::slice::from_ref(pass))?;
+        self.keep_the_gpu_times_for_the_next_list(replied.gpu_times_of_completed_batches);
+        Ok(())
+    }
+
+    /// Keep `gpu_times`, which a reply carried to a call that hands none on,
+    /// for the next list's reply to hand on: at most the newest
+    /// [`MOST_GPU_TIMES_KEPT_FOR_THE_NEXT_LIST`], the oldest let go of first.
+    pub(crate) fn keep_the_gpu_times_for_the_next_list(
+        &self,
+        gpu_times: Vec<PythonPassListGpuTimes>,
     ) {
-        let mut kept = self.gpu_times_no_batch_handed_on_yet.lock();
+        let mut kept = self.gpu_times_no_list_handed_on_yet.lock();
         kept.extend(gpu_times);
         let past_the_most_kept = kept
             .len()
-            .saturating_sub(MOST_GPU_TIMES_KEPT_FOR_THE_NEXT_BATCH);
+            .saturating_sub(MOST_GPU_TIMES_KEPT_FOR_THE_NEXT_LIST);
         kept.drain(..past_the_most_kept);
     }
 
-    /// The GPU times kept for the next batch, then `carried_by_its_reply`:
-    /// what a batch's reply hands on.
+    /// The GPU times kept for the next list, then `carried_by_its_reply`:
+    /// what a list's reply hands on.
     pub(crate) fn gpu_times_kept_then(
         &self,
-        carried_by_its_reply: Vec<PythonGraphicsBatchGpuTimes>,
-    ) -> Vec<PythonGraphicsBatchGpuTimes> {
-        let mut gpu_times = std::mem::take(&mut *self.gpu_times_no_batch_handed_on_yet.lock());
+        carried_by_its_reply: Vec<PythonPassListGpuTimes>,
+    ) -> Vec<PythonPassListGpuTimes> {
+        let mut gpu_times = std::mem::take(&mut *self.gpu_times_no_list_handed_on_yet.lock());
         gpu_times.extend(carried_by_its_reply);
         gpu_times
     }

@@ -94,16 +94,16 @@ def test_a_geometry_buffer_is_made_on_either_access_from_bytes_or_a_size_and_wri
     assert list(inspect.signature(GeometryBuffer.write).parameters) == ["self", "data", "offset"]
 
 
-def test_a_batched_draw_takes_the_kernel_then_what_a_draw_takes():
-    """A frame's draws are recorded into `graphics_draw_batch()` with the
-    arguments `kernel.draw()` takes, the kernel named first."""
-    from tatolab.sdk import GraphicsDrawBatch
+def test_a_draw_in_a_pass_list_takes_the_kernel_then_what_a_draw_takes_then_its_name():
+    """A frame's draws are recorded into `pass_list()` with the arguments `kernel.draw()` takes,
+    the kernel named first and the pass's name last."""
+    from tatolab.sdk import PassList
 
-    batched = list(inspect.signature(GraphicsDrawBatch.draw).parameters)
+    listed = list(inspect.signature(PassList.draw).parameters)
     alone = list(inspect.signature(GraphicsKernel.draw).parameters)
-    assert batched == ["self", "kernel", *alone[1:]], batched
-    assert hasattr(GpuContextLimitedAccess, "graphics_draw_batch")
-    assert hasattr(GraphicsDrawBatch, "batch_number")
-    assert hasattr(GraphicsDrawBatch, "gpu_times_of_completed_batches")
-    assert hasattr(GraphicsDrawBatch, "cpu_ms_through_the_submit")
-    assert hasattr(GraphicsDrawBatch, "gpu_wait_ms")
+    assert listed == ["self", "kernel", *alone[1:], "name"], listed
+    assert hasattr(GpuContextLimitedAccess, "pass_list")
+    assert hasattr(PassList, "batch_number")
+    assert hasattr(PassList, "gpu_times_of_completed_batches")
+    assert hasattr(PassList, "cpu_ms_through_the_submit")
+    assert hasattr(PassList, "gpu_wait_ms")

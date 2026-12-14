@@ -165,14 +165,19 @@ fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
                 assert!(ms.is_finite() && ms >= 0.0, "{what}: {ms} ms");
             }
             // A queue may write no timestamps, which leaves the times out.
-            if let Some(times) = &gpu_times_a_later_reply_carries_for(&sandbox, &registry, &ok)
-                .gpu_time_of_each_draw_ms
+            if let Some(times) =
+                &gpu_times_a_later_reply_carries_for(&sandbox, &registry, &ok).gpu_time_of_each_pass
             {
-                assert_eq!(times.len(), 2, "one GPU time per draw: {times:?}");
+                let names: Vec<&str> = times.iter().map(|pass| pass.name.as_str()).collect();
+                assert_eq!(
+                    names,
+                    ["draw 0 of this batch", "draw 1 of this batch"],
+                    "one GPU time per pass, by its name: {times:?}"
+                );
                 assert!(
                     times
                         .iter()
-                        .all(|ms| ms.is_finite() && *ms >= 0.0 && *ms < 1000.0),
+                        .all(|pass| pass.ms.is_finite() && pass.ms >= 0.0 && pass.ms < 1000.0),
                     "each pass takes the GPU well under a second: {times:?}"
                 );
             }
@@ -635,7 +640,7 @@ fn a_copy_after_a_batchs_draws_copies_what_they_rendered() {
         TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::COPY_SRC,
     );
 
-    let mut request = batch_of(
+    let mut batch = batch_under_test_of(
         "run-then-copy",
         vec![sampled_pass_draw_req(
             "",
@@ -644,14 +649,13 @@ fn a_copy_after_a_batchs_draws_copies_what_they_rendered() {
             "copy-batch-drawn",
         )],
     );
-    if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut request {
-        batch
-            .copies_after_the_draws
-            .push(EscalateRequestGraphicsBatchCopy {
-                source_surface_id: "copy-batch-drawn".to_string(),
-                destination_surface_id: "copy-batch-copied".to_string(),
-            });
+    {
+        batch.copies_after_the_draws.push(CopyUnderTest {
+            source_surface_id: "copy-batch-drawn".to_string(),
+            destination_surface_id: "copy-batch-copied".to_string(),
+        });
     }
+    let request = run_passes_of(batch);
     let response = handle_escalate_op(
         &sandbox,
         &registry,
@@ -661,13 +665,14 @@ fn a_copy_after_a_batchs_draws_copies_what_they_rendered() {
     .expect("must produce a response");
     match response {
         EscalateResponse::Ok(ok) => {
-            if let Some(times) = &gpu_times_a_later_reply_carries_for(&sandbox, &registry, &ok)
-                .gpu_time_of_each_draw_ms
+            if let Some(times) =
+                &gpu_times_a_later_reply_carries_for(&sandbox, &registry, &ok).gpu_time_of_each_pass
             {
+                let names: Vec<&str> = times.iter().map(|pass| pass.name.as_str()).collect();
                 assert_eq!(
-                    times.len(),
-                    1,
-                    "one GPU time per draw, none for the copy: {times:?}"
+                    names,
+                    ["draw 0 of this batch", "copy 0 after this batch's draws"],
+                    "one GPU time for the draw and one for the copy after it: {times:?}"
                 );
             }
         }
@@ -775,7 +780,7 @@ fn a_draw_in_a_batch_reads_what_a_copy_before_the_draws_wrote() {
         TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
     );
 
-    let mut request = batch_of(
+    let mut batch = batch_under_test_of(
         "copy-then-draw",
         vec![sampled_pass_draw_req(
             "",
@@ -784,14 +789,13 @@ fn a_draw_in_a_batch_reads_what_a_copy_before_the_draws_wrote() {
             "copy-before-target",
         )],
     );
-    if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut request {
-        batch
-            .copies_before_the_draws
-            .push(EscalateRequestGraphicsBatchCopy {
-                source_surface_id: "copy-before-source".to_string(),
-                destination_surface_id: "copy-before-landing".to_string(),
-            });
+    {
+        batch.copies_before_the_draws.push(CopyUnderTest {
+            source_surface_id: "copy-before-source".to_string(),
+            destination_surface_id: "copy-before-landing".to_string(),
+        });
     }
+    let request = run_passes_of(batch);
     let response = handle_escalate_op(
         &sandbox,
         &registry,
@@ -801,10 +805,15 @@ fn a_draw_in_a_batch_reads_what_a_copy_before_the_draws_wrote() {
     .expect("must produce a response");
     match &response {
         EscalateResponse::Ok(ok) => {
-            if let Some(times) = &gpu_times_a_later_reply_carries_for(&sandbox, &registry, ok)
-                .gpu_time_of_each_draw_ms
+            if let Some(times) =
+                &gpu_times_a_later_reply_carries_for(&sandbox, &registry, ok).gpu_time_of_each_pass
             {
-                assert_eq!(times.len(), 1, "one GPU time for the one draw: {times:?}");
+                let names: Vec<&str> = times.iter().map(|pass| pass.name.as_str()).collect();
+                assert_eq!(
+                    names,
+                    ["copy 0 before this batch's draws", "draw 0 of this batch"],
+                    "one GPU time for the copy and one for the draw after it: {times:?}"
+                );
             }
         }
         other => panic!("the batch failed: {other:?}"),
@@ -885,7 +894,7 @@ fn a_batch_copy_of_a_surface_nothing_wrote_is_refused() {
         "copy-unwritten-target",
     );
     // The draw samples the unwritten surface, which moves its layout and writes nothing.
-    let mut request = batch_of(
+    let mut batch = batch_under_test_of(
         "copy-nothing",
         vec![sampled_pass_draw_req(
             "",
@@ -894,14 +903,13 @@ fn a_batch_copy_of_a_surface_nothing_wrote_is_refused() {
             "copy-unwritten-target",
         )],
     );
-    if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut request {
-        batch
-            .copies_after_the_draws
-            .push(EscalateRequestGraphicsBatchCopy {
-                source_surface_id: "copy-unwritten-source".to_string(),
-                destination_surface_id: "copy-unwritten-destination".to_string(),
-            });
+    {
+        batch.copies_after_the_draws.push(CopyUnderTest {
+            source_surface_id: "copy-unwritten-source".to_string(),
+            destination_surface_id: "copy-unwritten-destination".to_string(),
+        });
     }
+    let request = run_passes_of(batch);
     let response = handle_escalate_op(
         &sandbox,
         &registry,

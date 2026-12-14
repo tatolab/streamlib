@@ -66,12 +66,8 @@ fn register_the_shaded_kernel(sandbox: &GpuContextLimitedAccess) -> String {
 /// One invocation of the shaded kernel, writing `shade` at pixel 0 of
 /// `texture_id`.
 #[cfg(target_os = "linux")]
-fn shaded_dispatch(
-    kernel_id: &str,
-    texture_id: &str,
-    shade: u8,
-) -> EscalateRequestRunComputeKernel {
-    EscalateRequestRunComputeKernel {
+fn shaded_dispatch(kernel_id: &str, texture_id: &str, shade: u8) -> OneDispatchUnderTest {
+    OneDispatchUnderTest {
         push_constants_hex: u32::from(shade)
             .to_le_bytes()
             .iter()
@@ -102,9 +98,9 @@ fn single_storage_image_dispatch(
     binding_name: &str,
     texture_id: &str,
     group_count: u32,
-) -> EscalateRequestRunComputeKernel {
-    EscalateRequestRunComputeKernel {
-        bindings: vec![EscalateRequestRunComputeKernelBinding {
+) -> OneDispatchUnderTest {
+    OneDispatchUnderTest {
+        bindings: vec![DispatchBindingUnderTest {
             kind: EscalateComputeBindingKind::StorageImage,
             name: binding_name.to_string(),
             target_id: texture_id.to_string(),
@@ -180,7 +176,7 @@ fn a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running() {
     let held = seeded_chain_textures(&sandbox, ["overlap-first", "overlap-written"]);
     let second_projects_dispatch =
         || single_storage_image_dispatch(&write_kernel_id, "written_image", "overlap-written", 8);
-    let warm_up = handle_run_compute_kernel(
+    let warm_up = run_one_dispatch(
         &sandbox,
         "second-project-warm-up".to_string(),
         second_projects_dispatch(),
@@ -197,7 +193,7 @@ fn a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running() {
             let_go: false,
         };
         let first_project = scope.spawn(|| {
-            handle_run_compute_kernel(
+            run_one_dispatch(
                 &sandbox,
                 "first-project".to_string(),
                 shaded_dispatch(&first_kernel_id, "overlap-first", 200),
@@ -209,7 +205,7 @@ fn a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running() {
             "the first project's dispatch never reached the queue",
         );
         let second_project = scope.spawn(|| {
-            handle_run_compute_kernel(
+            run_one_dispatch(
                 &sandbox,
                 "second-project".to_string(),
                 second_projects_dispatch(),
@@ -256,7 +252,7 @@ fn two_projects_dispatching_one_kernel_each_write_their_own_target() {
                 scope.spawn(move || {
                     (0..16)
                         .map(|_| {
-                            handle_run_compute_kernel(
+                            run_one_dispatch(
                                 sandbox,
                                 texture_id.to_string(),
                                 single_storage_image_dispatch(
@@ -306,7 +302,7 @@ fn a_second_projects_dispatch_of_the_same_kernel_is_submitted_while_the_firsts_i
         |texture_id: &str, shade: u8| shaded_dispatch(&kernel_id, texture_id, shade);
     // The second project's texture is bound once first; see the warm-up in
     // `a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running`.
-    let warm_up = handle_run_compute_kernel(
+    let warm_up = run_one_dispatch(
         &sandbox,
         "one-kernel-warm-up".to_string(),
         shaded_dispatch("one-kernel-second", 0),
@@ -323,7 +319,7 @@ fn a_second_projects_dispatch_of_the_same_kernel_is_submitted_while_the_firsts_i
             let_go: false,
         };
         let first_project = scope.spawn(|| {
-            handle_run_compute_kernel(
+            run_one_dispatch(
                 &sandbox,
                 "one-kernel-first".to_string(),
                 shaded_dispatch("one-kernel-first", 200),
@@ -335,7 +331,7 @@ fn a_second_projects_dispatch_of_the_same_kernel_is_submitted_while_the_firsts_i
             "the first project's dispatch never reached the queue",
         );
         let second_project = scope.spawn(|| {
-            handle_run_compute_kernel(
+            run_one_dispatch(
                 &sandbox,
                 "one-kernel-second".to_string(),
                 shaded_dispatch("one-kernel-second", 64),
@@ -393,7 +389,7 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
     // Every project's texture is bound once first; see the warm-up in
     // `a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running`.
     for (texture_id, _) in projects {
-        let warm_up = handle_run_compute_kernel(
+        let warm_up = run_one_dispatch(
             &sandbox,
             format!("{texture_id}-warm-up"),
             shaded_dispatch(&kernel_id, texture_id, 0),
@@ -415,7 +411,7 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
             let sandbox = &sandbox;
             let kernel_id = &kernel_id;
             running_projects.push(scope.spawn(move || {
-                handle_run_compute_kernel(
+                run_one_dispatch(
                     sandbox,
                     texture_id.to_string(),
                     shaded_dispatch(kernel_id, texture_id, shade),
@@ -478,10 +474,10 @@ fn a_dispatch_waits_while_another_holder_keeps_the_lock_every_pass_list_submits_
         "dispatch",
         held_lock,
         || {
-            handle_run_compute_kernel_batch(
+            run_a_dispatch_batch(
                 &sandbox,
                 "held-lock".to_string(),
-                EscalateRequestRunComputeKernelBatch {
+                DispatchBatchUnderTest {
                     dispatches: vec![batched_dispatch(
                         &brighten,
                         ("unbrightened_image", "held-lock-seed"),

@@ -204,7 +204,7 @@ pub(crate) struct EscalateHandleRegistry {
     /// yet found complete, their GPU times no reply carried yet, and its
     /// node's frames counted against its project's budget.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    graphics_batches_of_the_helper: Mutex<super::graphics::GraphicsBatchesOfOneHelper>,
+    pass_lists_of_the_helper: Mutex<super::graphics::PassListsOfOneHelper>,
     /// Where a failure of the helper's GPU work, found after the reply that
     /// answered it, fails the node.
     failure_the_node_reported_of_itself: Arc<FailureTheNodeReportedOfItself>,
@@ -278,25 +278,25 @@ impl EscalateHandleRegistry {
     /// The helper's batches of graphics draws; recovered rather than
     /// panicking when poisoned.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn graphics_batches_of_the_helper(
+    pub(crate) fn pass_lists_of_the_helper(
         &self,
-    ) -> MutexGuard<'_, super::graphics::GraphicsBatchesOfOneHelper> {
-        self.graphics_batches_of_the_helper
+    ) -> MutexGuard<'_, super::graphics::PassListsOfOneHelper> {
+        self.pass_lists_of_the_helper
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Read, without blocking, whether each batch of graphics draws the helper
     /// handed off at its submit has completed, as
-    /// [`super::graphics::GraphicsBatchesOfOneHelper::read_the_completion_of_each_batch_handed_off`]
+    /// [`super::graphics::PassListsOfOneHelper::read_the_completion_of_each_batch_handed_off`]
     /// does; one that failed on the GPU, or ran past the longest a batch's
     /// submission may run, fails the node, and is refused naming it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn read_the_completion_of_each_graphics_batch_handed_off(
+    pub(crate) fn read_the_completion_of_each_pass_list_handed_off(
         &self,
         gpu: &crate::core::context::GpuContext,
     ) -> crate::core::Result<()> {
-        self.graphics_batches_of_the_helper()
+        self.pass_lists_of_the_helper()
             .read_the_completion_of_each_batch_handed_off(gpu)
             .inspect_err(|failed_on_the_gpu| self.fail_the_node(failed_on_the_gpu.to_string()))
     }
@@ -711,10 +711,8 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
     // goes to the holds, which let it go once it completes.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        let _ =
-            registry.read_the_completion_of_each_graphics_batch_handed_off(sandbox.host_inner());
-        *registry.graphics_batches_of_the_helper() =
-            super::graphics::GraphicsBatchesOfOneHelper::default();
+        let _ = registry.read_the_completion_of_each_pass_list_handed_off(sandbox.host_inner());
+        *registry.pass_lists_of_the_helper() = super::graphics::PassListsOfOneHelper::default();
     }
     // What the helper's batches of graphics draws read is let go of as soon as
     // their submissions complete, so its slots are not kept for some later batch.

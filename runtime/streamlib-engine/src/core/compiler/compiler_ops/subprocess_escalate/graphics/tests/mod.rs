@@ -11,11 +11,15 @@ use super::super::surface_bound_kernel_binding::{
 };
 use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
 use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
+use pass_list_under_test::{
+    BatchUnderTest, CopyUnderTest, DrawBindingUnderTest, DrawUnderTest, IndexBufferUnderTest,
+    VertexBufferUnderTest, run_passes_of,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedNodeReaches;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGeometryBufferUsage, EscalateGraphicsBindingKind, EscalateRequestAcquirePixelBuffer,
     EscalateRequestAcquireStorageBuffer, EscalateRequestCreateGeometryBuffer,
-    EscalateRequestGraphicsBatchCopy, EscalateRequestRefillGeometryBuffer,
+    EscalateRequestRefillGeometryBuffer,
     EscalateRequestRegisterGraphicsKernel, EscalateRequestRegisterGraphicsKernelBinding,
     EscalateRequestRegisterGraphicsKernelPipelineState,
     EscalateRequestRegisterGraphicsKernelPipelineStateColorBlendAlphaOp,
@@ -34,11 +38,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttributeFormat,
     EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBinding,
     EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputBindingInputRate,
-    EscalateRequestRunGraphicsDraw, EscalateRequestRunGraphicsDrawBatch,
-    EscalateRequestRunGraphicsDrawBinding, EscalateRequestRunGraphicsDrawDraw,
-    EscalateRequestRunGraphicsDrawDrawKind, EscalateRequestRunGraphicsDrawIndexBuffer,
-    EscalateRequestRunGraphicsDrawIndexBufferIndexType, EscalateRequestRunGraphicsDrawScissor,
-    EscalateRequestRunGraphicsDrawVertexBuffer,
+    EscalateRequestDrawPassDraw, EscalateRequestDrawPassDrawKind,
+    EscalateRequestDrawPassIndexType, EscalateRequestDrawPassScissor,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseGpuTimesOfACompletedBatch, EscalateResponseOk,
@@ -61,6 +62,8 @@ mod a_checkout_is_answered_once_its_surface_is_written_tests;
 mod a_frame_past_the_budget_tests;
 #[cfg(target_os = "linux")]
 mod a_helper_torn_down_while_its_batch_runs_tests;
+#[cfg(target_os = "linux")]
+mod a_list_of_draws_dispatches_and_copies_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_handed_off_at_its_submit_tests;
 #[cfg(target_os = "linux")]
@@ -89,6 +92,7 @@ mod kept_and_several_color_target_tests;
 mod mip_chain_draw_fill_and_sampler_tests;
 #[cfg(target_os = "linux")]
 mod one_surface_backed_by_a_pool_frame_and_a_texture_tests;
+mod pass_list_under_test;
 mod texture_array_draw_tests;
 mod uniform_buffer_draw_tests;
 mod volume_texture_tests;
@@ -261,11 +265,11 @@ fn register_from_slang(
 /// under. Dereferences to the draw, so a test changes its fields in place.
 struct DrawRequest {
     request_id: String,
-    wire_draw: EscalateRequestRunGraphicsDraw,
+    wire_draw: DrawUnderTest,
 }
 
 impl std::ops::Deref for DrawRequest {
-    type Target = EscalateRequestRunGraphicsDraw;
+    type Target = DrawUnderTest;
 
     fn deref(&self) -> &Self::Target {
         &self.wire_draw
@@ -278,27 +282,38 @@ impl std::ops::DerefMut for DrawRequest {
     }
 }
 
-/// `run` as the `run_graphics_draw_batch` op of it alone, the way a helper's
-/// `kernel.draw()` sends it.
-fn batch_of_one(run: DrawRequest) -> EscalateRequest {
-    EscalateRequest::RunGraphicsDrawBatch(EscalateRequestRunGraphicsDrawBatch {
+/// `run` alone, a list of one draw, the way a helper's `kernel.draw()` sends
+/// it, for a test to change before it is sent.
+fn batch_of_one_under_test(run: DrawRequest) -> BatchUnderTest {
+    BatchUnderTest {
         request_id: run.request_id,
         draws: vec![run.wire_draw],
         copies_after_the_draws: Vec::new(),
         copies_before_the_draws: Vec::new(),
         frame_number: None,
-    })
+    }
 }
 
-/// Several draws as one `run_graphics_draw_batch` op under `request_id`.
-fn batch_of(request_id: &str, draws: Vec<DrawRequest>) -> EscalateRequest {
-    EscalateRequest::RunGraphicsDrawBatch(EscalateRequestRunGraphicsDrawBatch {
+/// `run` as the `run_passes` op of it alone.
+fn batch_of_one(run: DrawRequest) -> EscalateRequest {
+    run_passes_of(batch_of_one_under_test(run))
+}
+
+/// Several draws as one list under `request_id`, for a test to change before
+/// it is sent.
+fn batch_under_test_of(request_id: &str, draws: Vec<DrawRequest>) -> BatchUnderTest {
+    BatchUnderTest {
         request_id: request_id.to_string(),
         draws: draws.into_iter().map(|run| run.wire_draw).collect(),
         copies_after_the_draws: Vec::new(),
         copies_before_the_draws: Vec::new(),
         frame_number: None,
-    })
+    }
+}
+
+/// Several draws as one `run_passes` op under `request_id`.
+fn batch_of(request_id: &str, draws: Vec<DrawRequest>) -> EscalateRequest {
+    run_passes_of(batch_under_test_of(request_id, draws))
 }
 
 /// Baseline draw — vertex-fabricating (no vertex buffers, no index buffer),
@@ -307,9 +322,8 @@ fn batch_of(request_id: &str, draws: Vec<DrawRequest>) -> EscalateRequest {
 fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRequest {
     DrawRequest {
         request_id: request_id.to_string(),
-        wire_draw: EscalateRequestRunGraphicsDraw {
+        wire_draw: DrawUnderTest {
             kernel_id: kernel_id.to_string(),
-            frame_index: 0,
             bindings: Vec::new(),
             vertex_buffers: Vec::new(),
             color_target_uuids: vec![surface_uuid.to_string()],
@@ -321,8 +335,8 @@ fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRe
             extent_height: 240,
             push_constants_hex: String::new(),
             uniform_buffers: Vec::new(),
-            draw: EscalateRequestRunGraphicsDrawDraw {
-                kind: EscalateRequestRunGraphicsDrawDrawKind::Draw,
+            draw: EscalateRequestDrawPassDraw {
+                kind: EscalateRequestDrawPassDrawKind::Draw,
                 vertex_count: 3,
                 index_count: 0,
                 instance_count: 1,
@@ -628,22 +642,22 @@ fn every_pixel_of_a_texture_in(
 /// Makes `run` an indexed draw of `index_count` `u16` indices from
 /// `index_buffer` over the vertices `vertex_buffer` holds at binding 0.
 fn with_indexed_geometry(
-    run: &mut EscalateRequestRunGraphicsDraw,
+    run: &mut DrawUnderTest,
     vertex_buffer: &str,
     index_buffer: &str,
     index_count: u32,
 ) {
-    run.vertex_buffers = vec![EscalateRequestRunGraphicsDrawVertexBuffer {
+    run.vertex_buffers = vec![VertexBufferUnderTest {
         binding: 0,
         offset: "0".to_string(),
         surface_uuid: vertex_buffer.to_string(),
     }];
-    run.index_buffer = Some(EscalateRequestRunGraphicsDrawIndexBuffer {
-        index_type: EscalateRequestRunGraphicsDrawIndexBufferIndexType::Uint16,
+    run.index_buffer = Some(IndexBufferUnderTest {
+        index_type: EscalateRequestDrawPassIndexType::Uint16,
         offset: "0".to_string(),
         surface_uuid: index_buffer.to_string(),
     });
-    run.draw.kind = EscalateRequestRunGraphicsDrawDrawKind::DrawIndexed;
+    run.draw.kind = EscalateRequestDrawPassDrawKind::DrawIndexed;
     run.draw.vertex_count = 0;
     run.draw.index_count = index_count;
 }
