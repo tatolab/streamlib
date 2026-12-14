@@ -8,7 +8,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::a_picture_handed_off_at_its_submit_tests::note_each_frame_names_its_completion_value;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::context::SurfaceStore;
@@ -37,9 +36,6 @@ fn a_checkout_of_a_picture_whose_write_is_held_back_is_answered_once_it_is_drawn
         println!("no GPU — skipping");
         return;
     };
-    sandbox
-        .host_inner()
-        .let_graphics_batches_hand_off_at_their_submit();
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let descriptor = TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm).with_usage(
         TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
@@ -59,7 +55,6 @@ fn a_checkout_of_a_picture_whose_write_is_held_back_is_answered_once_it_is_drawn
                 picture.clone(),
                 Some(Arc::clone(&completion_timeline)),
             );
-            note_each_frame_names_its_completion_value(full.host_inner(), SURFACE_ID);
             Ok(())
         })
         .expect("the picture registers");

@@ -51,6 +51,14 @@ pub use gpu_context::{
 pub use gpu_context::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess, OutputTextureRegisteredUntilDropped,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use gpu_context::{
+    GraphicsBatchCompletionRead, GraphicsBatchGpuTimes, GraphicsBatchHandedOff,
+    GraphicsBatchInFlight,
+};
+pub(crate) use gpu_context::{
+    GraphicsFrameAdmission, GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode,
+};
 #[cfg(target_os = "linux")]
 pub use gpu_context::{StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency};
 pub(crate) use isolation::FullAccessGrant;

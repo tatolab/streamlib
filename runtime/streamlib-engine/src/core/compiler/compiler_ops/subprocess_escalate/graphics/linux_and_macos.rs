@@ -15,6 +15,7 @@ use super::super::surface_bound_kernel_binding::{
     resolve_planned_surface_bound_kernel_bindings,
 };
 use super::geometry_buffers::resolve_and_check_the_geometry_of_one_draw;
+use super::graphics_batches_of_one_helper::GraphicsBatchAdmission;
 use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -33,7 +34,7 @@ use crate::core::context::{
     BatchedGraphicsKernelDraw, BatchedGraphicsKernelDrawBinding,
     BatchedGraphicsKernelDrawIndexBuffer, BatchedGraphicsKernelDrawTarget,
     BatchedGraphicsKernelDrawUniformBuffer, BatchedGraphicsKernelDrawVertexBuffer,
-    GpuContextLimitedAccess, TextureRegistration,
+    GpuContextLimitedAccess, GraphicsBatchHandedOff, TextureRegistration,
 };
 use crate::core::rhi::{ShaderCompilationTargetStage, SurfaceBoundKernelBindingKind};
 use crate::host_rhi::HostTextureExt as _;
@@ -318,11 +319,18 @@ pub(in super::super) fn handle_register_graphics_kernel(
 }
 
 /// Draw a batch of offscreen passes: every draw resolved and checked, then all
-/// of them recorded into one command buffer, submitted once and waited on once.
-/// A single draw is a batch of one, and pays one submission and one wait. The
-/// exception is a surface imported from another process in a layout other
-/// than UNDEFINED: resolving it takes ownership of it from the other queue
-/// family, which adds one submission and one wait before the batch's own.
+/// of them recorded into one command buffer and submitted once, answered once
+/// the queue has it. A single draw is a batch of one. The exception is a
+/// surface imported from another process in a layout other than UNDEFINED:
+/// resolving it takes ownership of it from the other queue family, which adds
+/// one submission and one wait before the batch's own.
+///
+/// The reply carries the batch's number and the GPU times of the helper's
+/// earlier batches found complete since its last reply that drew. A batch
+/// whose frame is past the project's budget of frames in flight is dropped
+/// whole, and its reply says so; the GPU times wait for the next. An earlier
+/// batch found failed on the GPU, or still running past the longest a batch's
+/// submission may run, fails the node, and this batch is refused naming it.
 ///
 /// Every refusal — a decode, an unknown kernel, a binding that does not match
 /// the shaders, a surface this graph cannot resolve, geometry out of bounds,
@@ -335,22 +343,33 @@ pub(in super::super) fn handle_run_graphics_draw_batch(
     req: EscalateRequestRunGraphicsDrawBatch,
 ) -> EscalateResponse {
     match draw_the_graphics_batch(sandbox.host_inner(), registry, &req) {
-        Ok(GraphicsBatchDrawn {
+        Ok(GraphicsBatchAnswered::Drawn(GraphicsBatchDrawn {
             texture_layouts_after_the_run,
             binding_resolution,
             times,
-        }) => EscalateResponse::Ok(EscalateResponseOk {
+            batch_number,
+        })) => EscalateResponse::Ok(EscalateResponseOk {
             request_id: rid,
             texture_layouts_after_the_run: Some(texture_layouts_after_the_run),
-            gpu_time_of_each_draw_ms: times
-                .gpu_time_of_each_draw
-                .map(|draw_times| draw_times.into_iter().map(milliseconds_of).collect()),
+            batch_number: Some(batch_number),
+            gpu_times_of_completed_batches: Some(
+                registry
+                    .graphics_batches_of_the_helper()
+                    .take_the_gpu_times_for_a_reply(),
+            ),
             cpu_ms_through_the_submit: Some(milliseconds_of(times.cpu_time_until_the_submit)),
             gpu_wait_ms: Some(milliseconds_of(times.gpu_wait)),
-            gpu_execution_ms: times.gpu_execution.map(milliseconds_of),
             binding_resolution_ms: Some(milliseconds_of(binding_resolution)),
             ..Default::default()
         }),
+        Ok(GraphicsBatchAnswered::DroppedAtTheFramesInFlightBudget { batch_number }) => {
+            EscalateResponse::Ok(EscalateResponseOk {
+                request_id: rid,
+                batch_number: Some(batch_number),
+                dropped_at_the_frames_in_flight_budget: Some(true),
+                ..Default::default()
+            })
+        }
         Err(e) => EscalateResponse::Err(EscalateResponseErr {
             request_id: rid,
             message: format!("run_graphics_draw_batch failed: {e}"),
@@ -358,13 +377,21 @@ pub(in super::super) fn handle_run_graphics_draw_batch(
     }
 }
 
+/// How a batch was answered: drawn, or dropped before anything of it was
+/// submitted.
+enum GraphicsBatchAnswered {
+    Drawn(GraphicsBatchDrawn),
+    DroppedAtTheFramesInFlightBudget { batch_number: u64 },
+}
+
 /// What a batch drawn hands back: the layout each surface it names landed in,
-/// and how long it took on the CPU and on the GPU.
+/// how long it took on the CPU and waited on the GPU, and its number.
 struct GraphicsBatchDrawn {
     texture_layouts_after_the_run: Vec<EscalateResponseTextureLayoutAfterTheRun>,
     /// The CPU's time resolving the batch before it was recorded.
     binding_resolution: std::time::Duration,
     times: crate::core::context::GraphicsBatchTimes,
+    batch_number: u64,
 }
 
 /// Everything a batch of graphics draws reads on the GPU, held until its
@@ -390,15 +417,42 @@ struct WhatAGraphicsBatchReads {
 /// the submit, and the submission is noted as one reading them, which a refill
 /// waits for. They are taken before the context's lock over batches of graphics
 /// draws, and nothing takes that lock before a geometry hold, so the order
-/// cannot deadlock. What the batch reads is handed to it once submitted, and
-/// held until its submission completes; the wait holds none of it.
+/// cannot deadlock. The lock over the helper's batches is taken alone, before
+/// the geometry hold, and after it is let go, never around either lock. What
+/// the batch reads is handed to it once submitted, and held until its
+/// submission completes; the frame it is counted in is reserved before it
+/// resolves anything, and let go of unless it is submitted.
 fn draw_the_graphics_batch(
     host_gpu_context: &crate::core::context::GpuContext,
     registry: &EscalateHandleRegistry,
     req: &EscalateRequestRunGraphicsDrawBatch,
-) -> crate::core::error::Result<GraphicsBatchDrawn> {
+) -> crate::core::error::Result<GraphicsBatchAnswered> {
     use crate::core::error::Error;
 
+    registry.read_the_completion_of_each_graphics_batch_handed_off(host_gpu_context)?;
+    let (numbered, admission) = {
+        let mut graphics_batches = registry.graphics_batches_of_the_helper();
+        let numbered = graphics_batches.number_the_next_batch(req.frame_number);
+        (numbered, graphics_batches.admit(host_gpu_context, numbered))
+    };
+    let frame_reservation = match admission
+        .inspect_err(|gpu_failure| registry.fail_the_node(gpu_failure.to_string()))?
+    {
+        GraphicsBatchAdmission::Admitted(frame_reservation) => frame_reservation,
+        GraphicsBatchAdmission::DroppedAtTheFramesInFlightBudget { frames_in_flight } => {
+            tracing::debug!(
+                batch_number = numbered.batch_number,
+                frames_in_flight,
+                frames_the_project_dropped = host_gpu_context
+                    .graphics_frames_in_flight_budget()
+                    .frames_dropped(),
+                "a batch of graphics draws is dropped: its frame is past the project's budget"
+            );
+            return Ok(GraphicsBatchAnswered::DroppedAtTheFramesInFlightBudget {
+                batch_number: numbered.batch_number,
+            });
+        }
+    };
     let resolution_started = std::time::Instant::now();
     let mut geometry_buffers = registry.hold_the_geometry_buffers();
     let mut batch = Vec::with_capacity(req.draws.len());
@@ -441,12 +495,16 @@ fn draw_the_graphics_batch(
         &batch,
         &copies_after,
     )?;
-    if let Some(submission) = in_flight.submission()
-        && batch
+    if let Some(submission) = in_flight.submission() {
+        if let Some(frame_reservation) = frame_reservation {
+            frame_reservation.note_the_submission(submission);
+        }
+        if batch
             .iter()
             .any(BatchedGraphicsKernelDraw::reads_geometry_buffers)
-    {
-        geometry_buffers.read_by(submission);
+        {
+            geometry_buffers.read_by(submission);
+        }
     }
     drop(geometry_buffers);
     bound_surfaces.extend(
@@ -472,12 +530,26 @@ fn draw_the_graphics_batch(
         bound_surfaces,
         textures_resolved,
     }));
-    let times = host_gpu_context.hand_off_the_graphics_batch(in_flight)?;
-    Ok(GraphicsBatchDrawn {
+    let times = match host_gpu_context.hand_off_the_graphics_batch(in_flight)? {
+        GraphicsBatchHandedOff::AtItsSubmit { times, in_flight } => {
+            registry
+                .graphics_batches_of_the_helper()
+                .keep_until_it_completes(numbered.batch_number, in_flight);
+            times
+        }
+        GraphicsBatchHandedOff::OnceItsSubmissionCompleted { times, gpu_times } => {
+            registry
+                .graphics_batches_of_the_helper()
+                .keep_for_the_next_reply(numbered.batch_number, gpu_times);
+            times
+        }
+    };
+    Ok(GraphicsBatchAnswered::Drawn(GraphicsBatchDrawn {
         texture_layouts_after_the_run,
         binding_resolution,
         times,
-    })
+        batch_number: numbered.batch_number,
+    }))
 }
 
 /// Resolve each of `copies`, its textures through `textures_resolved`, which

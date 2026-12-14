@@ -547,3 +547,78 @@ fn a_compiled_node_handed_a_dict_hands_out_nothing_and_is_noted_with_why() {
         "{raises:?}"
     );
 }
+
+/// An object as the bootstrap builds one to run a body as Python, whose body
+/// hits a frame the engine dropped at its project's budget of frames on the
+/// GPU, as a body drawing through a batch does.
+fn run_as_python_hitting_a_dropped_frame() -> Py<PyAny> {
+    Python::initialize();
+    Python::attach(|python| {
+        let namespace = PyDict::new(python);
+        namespace
+            .set_item(
+                "FrameDroppedAtTheFramesInFlightBudget",
+                python
+                    .get_type::<crate::python_node_context::FrameDroppedAtTheFramesInFlightBudget>(
+                    ),
+            )
+            .unwrap();
+        crate::python_class_from_source_for_tests::class_from_source_in_namespace(
+            python,
+            "class HitsADroppedFrame:\n\
+             \x20   def evaluate(self, input_values, now_ns):\n\
+             \x20       raise FrameDroppedAtTheFramesInFlightBudget('batch 3 was dropped')\n\
+             \x20   def state_values(self):\n\
+             \x20       return [0.0]\n\
+             \x20   def resume_from_state_values(self, state_values):\n\
+             \x20       pass\n",
+            "HitsADroppedFrame",
+            &namespace,
+        )
+        .call0()
+        .unwrap()
+        .unbind()
+    })
+}
+
+#[test]
+fn a_node_run_as_python_hitting_a_dropped_frame_hands_out_nothing_and_is_not_noted_as_raising() {
+    let where_it_notes = raises_noted_in_a_record_of_its_own();
+    let raises_in_this_helper = Arc::clone(&where_it_notes.function_node_raises_in_this_helper);
+    let island =
+        FunctionNodeIslandEvaluatedInThisHelper::of_the_function_nodes_the_bootstrap_compiled(
+            vec![(
+                "drawing".to_string(),
+                5,
+                run_as_python_hitting_a_dropped_frame(),
+                vec![(None, PinValueTheBootstrapHandsOver::Number(1.0))],
+                vec![],
+                vec![0.0],
+                2,
+                vec![],
+            )],
+            (0, 1),
+            a_project_clock_the_test_sets().1,
+            None,
+            HowAFunctionNodeIslandCarriesValuesBeyondNumbers::none(),
+            where_it_notes,
+        )
+        .unwrap();
+    assert_eq!(
+        island
+            .evaluate_the_island_output_for_this_read()
+            .unwrap()
+            .value,
+        FunctionNodeIslandOutputValue::Nothing,
+        "a dropped frame hands out nothing"
+    );
+    assert!(
+        the_raises_noted_by(&island).is_empty(),
+        "a dropped frame is no raise of the node's"
+    );
+    assert_eq!(
+        raises_in_this_helper.frames_dropped_at_the_frames_in_flight_budget(),
+        1,
+        "the drop is counted"
+    );
+}

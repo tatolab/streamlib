@@ -441,7 +441,7 @@ def ColorGrade(
         picture: Any = landed
         textures = between_passes.textures(gpu, extent) if passes else []
         output = output_ring.next_texture_for_this_frame(gpu, frame.width, frame.height)
-        # One submission for the frame's copy and passes: one round trip and one wait, however many.
+        # One submission for the frame's copy and passes: one round trip, however many.
         with gpu.graphics_draw_batch() as batch:
             batch.copy_before_the_draws(frame.surface_id, landed)
             for index, (transform, strength) in enumerate(passes):
@@ -450,9 +450,10 @@ def ColorGrade(
                 batch.draw(transform.kernel, **arguments)
                 picture = target
             batch.draw(hand_on, bindings={"picture": picture}, color_targets=[output], extent=extent, vertex_count=3)
-        gpu_times = batch.gpu_time_of_each_draw_ms
-        if gpu_times is not None:
-            frame_ctx.report_timing("grade", sum(gpu_times))
+        # A batch's GPU times arrive with a later batch's reply: those of an earlier frame's grade.
+        for completed in batch.gpu_times_of_completed_batches:
+            if completed.gpu_time_of_each_draw_ms is not None:
+                frame_ctx.report_timing("grade", sum(completed.gpu_time_of_each_draw_ms))
         graded.write(TextureToWrite.of_texture(output, frame.color), timestamp_ns=frame.timestamp_ns)
 
     return grade_one_frame

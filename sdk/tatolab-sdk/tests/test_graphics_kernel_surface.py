@@ -103,6 +103,7 @@ def test_a_batched_draw_takes_the_kernel_then_what_a_draw_takes():
     alone = list(inspect.signature(GraphicsKernel.draw).parameters)
     assert batched == ["self", "kernel", *alone[1:]], batched
     assert hasattr(GpuContextLimitedAccess, "graphics_draw_batch")
-    assert hasattr(GraphicsDrawBatch, "gpu_time_of_each_draw_ms")
+    assert hasattr(GraphicsDrawBatch, "batch_number")
+    assert hasattr(GraphicsDrawBatch, "gpu_times_of_completed_batches")
     assert hasattr(GraphicsDrawBatch, "cpu_ms_through_the_submit")
     assert hasattr(GraphicsDrawBatch, "gpu_wait_ms")

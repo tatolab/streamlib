@@ -10,7 +10,8 @@ use super::{
     hand_a_release_handle_to_the_release_worker, response_field,
 };
 use crate::python_node_context::{
-    ExchangedNs, GraphicsBatchTimesTheParentReplied, ReflectedKernelBinding,
+    ExchangedNs, GraphicsBatchTimesTheParentReplied, PythonGraphicsBatchGpuTimes,
+    ReflectedKernelBinding, gpu_times_of_completed_batches_in, raised_for_a_dropped_batch,
 };
 
 /// The binding shape a `register_*_kernel` response carries, in slot order.
@@ -235,6 +236,10 @@ pub(crate) fn graphics_draw_wire_entry<'py>(
     Ok(entry)
 }
 
+/// The most GPU times of lone draws kept for the next batch to hand on: a
+/// node that only draws alone never takes them, so the oldest are let go of.
+pub(crate) const MOST_GPU_TIMES_KEPT_FOR_THE_NEXT_BATCH: usize = 8;
+
 impl HelperProcessGpuExchangeClient {
     /// Build a compute kernel in the parent and take back its id plus the
     /// binding shape reflection found.
@@ -346,15 +351,19 @@ impl HelperProcessGpuExchangeClient {
     }
 
     /// Render a batch of offscreen passes with registered graphics kernels,
-    /// each entry built by [`graphics_draw_wire_entry`]: one submission and one
-    /// wait for the lot, a single draw being a batch of one.
+    /// each entry built by [`graphics_draw_wire_entry`]: one submission for
+    /// the lot, a single draw being a batch of one, counted in the call of the
+    /// node's per-frame function running now, where one runs.
     ///
-    /// Returns when the parent's draws have retired: the batch is synchronous
-    /// host-side, so every color target's pixels are visible on return and no
-    /// timeline value crosses back for this side to wait on. Hands back the
-    /// times the parent's reply carries, from its decode to its wait on the
-    /// GPU and the GPU's time on each draw in the batch's order, and the round
-    /// trip as this side timed it from when it sent the request.
+    /// Returns once the parent's queue has the batch. Each target it writes
+    /// that another process reads names the completion value its readers wait
+    /// for, which this side records on the frame it publishes. Hands back the
+    /// times the parent's reply carries, from its decode to its submit, the
+    /// batch's number and the GPU times of this helper's earlier batches found
+    /// complete since, and the round trip as this side timed it from when it
+    /// sent the request. A batch the parent dropped, its frame past the
+    /// project's budget of frames in flight, raises
+    /// `FrameDroppedAtTheFramesInFlightBudget`.
     pub(crate) fn run_graphics_draw_batch(
         &self,
         python: Python<'_>,
@@ -364,6 +373,11 @@ impl HelperProcessGpuExchangeClient {
     ) -> PyResult<GraphicsBatchTimesTheParentReplied> {
         let op = PyDict::new(python);
         op.set_item("op", "run_graphics_draw_batch")?;
+        if let Some(frame_number) =
+            crate::python_helper_scheduling_loop::the_frame_this_helper_runs()
+        {
+            op.set_item("frame_number", frame_number.get())?;
+        }
         op.set_item("draws", draws)?;
         if let Some(copies_before_the_draws) = copies_before_the_draws {
             op.set_item("copies_before_the_draws", copies_before_the_draws)?;
@@ -377,15 +391,21 @@ impl HelperProcessGpuExchangeClient {
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
         let returned_ns = crate::python_logging::monotonic_clock_now_ns();
         let round_trip_ms = sent.elapsed().as_secs_f64() * 1000.0;
-        self.note_the_texture_layouts_a_run_left(&run_response);
         let field = |name: &str| run_response.get_item(name).ok();
+        let batch_number = field("batch_number").and_then(|number| number.extract::<u64>().ok());
+        if field("dropped_at_the_frames_in_flight_budget")
+            .and_then(|dropped| dropped.extract::<bool>().ok())
+            == Some(true)
+        {
+            return Err(raised_for_a_dropped_batch(batch_number));
+        }
+        self.note_the_texture_layouts_a_run_left(&run_response);
         let milliseconds = |name: &str| field(name).and_then(|ms| ms.extract::<f64>().ok());
         Ok(GraphicsBatchTimesTheParentReplied {
-            gpu_time_of_each_draw_ms: field("gpu_time_of_each_draw_ms")
-                .and_then(|times| times.extract::<Vec<f64>>().ok()),
+            batch_number,
+            gpu_times_of_completed_batches: gpu_times_of_completed_batches_in(&run_response),
             cpu_ms_through_the_submit: milliseconds("cpu_ms_through_the_submit"),
             gpu_wait_ms: milliseconds("gpu_wait_ms"),
-            gpu_execution_ms: milliseconds("gpu_execution_ms"),
             binding_resolution_ms: milliseconds("binding_resolution_ms"),
             parent_decode_ms: milliseconds("parent_decode_ms"),
             parent_handled_ms: milliseconds("parent_handled_ms"),
@@ -396,6 +416,32 @@ impl HelperProcessGpuExchangeClient {
                 returned: returned_ns,
             }),
         })
+    }
+
+    /// Keep `gpu_times`, which a reply carried to a call that hands none on,
+    /// for the next batch's reply to hand on: at most the newest
+    /// [`MOST_GPU_TIMES_KEPT_FOR_THE_NEXT_BATCH`], the oldest let go of first.
+    pub(crate) fn keep_the_gpu_times_for_the_next_batch(
+        &self,
+        gpu_times: Vec<PythonGraphicsBatchGpuTimes>,
+    ) {
+        let mut kept = self.gpu_times_no_batch_handed_on_yet.lock();
+        kept.extend(gpu_times);
+        let past_the_most_kept = kept
+            .len()
+            .saturating_sub(MOST_GPU_TIMES_KEPT_FOR_THE_NEXT_BATCH);
+        kept.drain(..past_the_most_kept);
+    }
+
+    /// The GPU times kept for the next batch, then `carried_by_its_reply`:
+    /// what a batch's reply hands on.
+    pub(crate) fn gpu_times_kept_then(
+        &self,
+        carried_by_its_reply: Vec<PythonGraphicsBatchGpuTimes>,
+    ) -> Vec<PythonGraphicsBatchGpuTimes> {
+        let mut gpu_times = std::mem::take(&mut *self.gpu_times_no_batch_handed_on_yet.lock());
+        gpu_times.extend(carried_by_its_reply);
+        gpu_times
     }
 
     /// Build a ray-tracing kernel in the parent and take back its id plus the

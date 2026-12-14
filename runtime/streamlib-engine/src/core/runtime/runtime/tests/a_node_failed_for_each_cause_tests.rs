@@ -44,12 +44,15 @@ enum HowTheNodeFails {
     ItSaysItFailed,
     /// It reads as failed unrecoverably, as one whose helper process stopped answering does.
     ItStopsAnswering,
+    /// It says it failed only once it is torn down, as a node whose last batch of GPU work its
+    /// teardown finds failed does.
+    ItsTeardownFindsItFailed,
     /// Nothing fails it: it runs its own callbacks, which a stepped clock refuses.
     Never,
 }
 
 impl HowTheNodeFails {
-    const EVERY: [Self; 11] = [
+    const EVERY: [Self; 12] = [
         Self::ItsSetupIsRefused,
         Self::ItsSetupNeedsACameraNeverAskedFor,
         Self::ItsCameraIsMissing,
@@ -60,6 +63,7 @@ impl HowTheNodeFails {
         Self::ItsStartPanics,
         Self::ItSaysItFailed,
         Self::ItStopsAnswering,
+        Self::ItsTeardownFindsItFailed,
         Self::Never,
     ];
 
@@ -73,6 +77,7 @@ impl HowTheNodeFails {
 struct NodeFailingAsItsTypeSays {
     how_it_fails: HowTheNodeFails,
     descriptor: NodeDescriptor,
+    torn_down: bool,
 }
 
 impl DynGeneratedNode for NodeFailingAsItsTypeSays {
@@ -108,6 +113,7 @@ impl DynGeneratedNode for NodeFailingAsItsTypeSays {
     }
 
     fn __generated_teardown(&mut self, _ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
+        self.torn_down = true;
         Ok(())
     }
 
@@ -138,8 +144,13 @@ impl DynGeneratedNode for NodeFailingAsItsTypeSays {
     }
 
     fn failure_the_node_reported_of_itself(&self) -> Option<String> {
-        (self.how_it_fails == HowTheNodeFails::ItSaysItFailed)
-            .then(|| "its encoder ran out of buffers".to_owned())
+        match self.how_it_fails {
+            HowTheNodeFails::ItSaysItFailed => Some("its encoder ran out of buffers".to_owned()),
+            HowTheNodeFails::ItsTeardownFindsItFailed if self.torn_down => {
+                Some("its last batch of GPU work did not complete".to_owned())
+            }
+            _ => None,
+        }
     }
 
     fn has_failed_unrecoverably(&self) -> bool {
@@ -206,6 +217,7 @@ fn register_the_failing_node_types_once() {
                         Ok(Box::new(NodeFailingAsItsTypeSays {
                             how_it_fails,
                             descriptor: described.clone(),
+                            torn_down: false,
                         }))
                     }),
                 )
@@ -500,4 +512,38 @@ fn a_node_refused_at_setup_or_failed_once_it_runs_lists_its_project_running_and_
             listed.condition.diagnostics
         );
     }
+}
+
+/// A node whose teardown is where its failure is found, as one whose last batch of GPU work its
+/// teardown finds failed, ends failed in its own words rather than stopped, once its project
+/// stops.
+#[test]
+#[serial]
+fn a_node_whose_teardown_finds_it_failed_ends_failed_rather_than_stopped() {
+    register_the_failing_node_types_once();
+    let project_directory = a_project_directory_this_test_owns();
+    let runner = Runner::new().expect("Runner::new");
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "failing");
+    project
+        .add_node(NodeSpec::new(
+            HowTheNodeFails::ItsTeardownFindsItFailed.node_type(),
+            Value::Null,
+        ))
+        .expect("the node is added");
+    let state_of_the_node = the_state_of_the_first_node_of(&project).expect("the node has a state");
+    project
+        .start()
+        .expect("a project starts whatever its nodes do");
+    assert_eq!(
+        state_of_the_node.failure(),
+        None,
+        "it fails only at its teardown"
+    );
+    project.stop().expect("the project stops");
+    runner.shut_down().expect("the engine shuts down");
+
+    let failure = state_of_the_node
+        .failure()
+        .expect("the failure its teardown found ends the node failed");
+    assert_eq!(failure.words, "its last batch of GPU work did not complete");
 }

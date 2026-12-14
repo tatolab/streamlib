@@ -1,0 +1,490 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A node running ahead of a GPU held back from drawing: its frames past its
+//! project's budget of frames in flight are dropped where the project's clock
+//! runs on its own, and none is where it runs behind the step barrier, whose
+//! next step is held instead. Nothing waits on the GPU on the CPU meanwhile. A
+//! GPU held back past the longest a batch's submission may run is taken for
+//! hung, and fails the node or the stepped project.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use super::a_picture_handed_off_at_its_submit_tests::{
+    HELD_BACK_FOR, drawing_into, picture_whose_writes_signal, red_of_every_pixel,
+};
+use super::concurrent_helper_draw_batch_tests::A_BATCH_REACHES_THE_QUEUE_WITHIN;
+use super::*;
+use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
+use crate::core::context::{ProjectClock, ProjectClockSpec};
+use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+
+/// The frames the test draws ahead of the held-back GPU.
+const FRAMES_DRAWN_AHEAD: u64 = 8;
+
+/// The longest a batch's submission may run, in place of the engine's own,
+/// for a test that holds the GPU back past it to see the hang found.
+const A_SUBMISSION_IS_TAKEN_FOR_HUNG_AFTER: Duration = Duration::from_millis(200);
+
+/// Each `(kernel id, frame number)` drawing that frame number over a picture,
+/// through a ring of slots wide enough that no batch the test submits waits for
+/// a free one: the ring bounds a kernel's draws in flight on its own.
+fn kernels_drawing_frames_through_every_slot(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    frame_numbers: &[u8],
+) -> Vec<String> {
+    frame_numbers
+        .iter()
+        .map(|&frame_number| {
+            let mut registration = register_from_slang(
+                &format!("drawn-ahead-frame-{frame_number}"),
+                &frame_number_fragment_slang(frame_number),
+            );
+            registration.descriptor_sets_in_flight = FRAMES_DRAWN_AHEAD as u32 + 1;
+            register_graphics_kernel_or_panic(sandbox, registry, registration).handle_id
+        })
+        .collect()
+}
+
+/// A draw of `kernel_id` over `surface_id` in the node's frame `frame_number`,
+/// answered.
+fn drawn_in_frame(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    kernel_id: &str,
+    surface_id: &str,
+    frame_number: u64,
+) -> EscalateResponseOk {
+    let mut request = batch_of_one(drawing_into(
+        &format!("frame-{frame_number}"),
+        kernel_id,
+        surface_id,
+    ));
+    if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut request {
+        batch.frame_number = Some(frame_number);
+    }
+    match handle_escalate_op(
+        sandbox,
+        registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        request,
+    )
+    .expect("must produce a response")
+    {
+        EscalateResponse::Ok(answered) => answered,
+        other => panic!("frame {frame_number} was refused: {other:?}"),
+    }
+}
+
+/// How many of the node's frames are still running on the GPU.
+fn frames_in_flight(sandbox: &GpuContextLimitedAccess, registry: &EscalateHandleRegistry) -> usize {
+    registry
+        .graphics_batches_of_the_helper()
+        .frames_in_flight(sandbox.host_inner())
+        .expect("the node's frames are read")
+}
+
+/// Wait, without blocking on the GPU, until none of the node's frames runs.
+fn wait_until_no_frame_runs(sandbox: &GpuContextLimitedAccess, registry: &EscalateHandleRegistry) {
+    let waiting_since = Instant::now();
+    while frames_in_flight(sandbox, registry) > 0 {
+        assert!(
+            waiting_since.elapsed() < A_BATCH_REACHES_THE_QUEUE_WITHIN,
+            "the node's frames never completed once the GPU was let go"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// A node draws frame after frame while the GPU is held back from its first.
+/// Its first frames up to the budget are answered at their submit, and every
+/// later one is dropped, counted, and said so in its reply: the frames in
+/// flight never pass the budget, and no batch waited on the GPU. A second
+/// batch of a frame already in flight still goes. Let go, the frames complete
+/// and the next frame draws.
+#[test]
+fn a_node_ahead_of_a_held_gpu_has_its_frames_past_the_budget_dropped_and_waits_for_none() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let host = sandbox.host_inner();
+    let host_device = Arc::clone(&host.device().inner);
+    let (picture, _) = picture_whose_writes_signal(&sandbox, "drawn-ahead-of-the-gpu");
+    let registry = EscalateHandleRegistry::new();
+    let frames = kernels_drawing_frames_through_every_slot(&sandbox, &registry, &[1, 2]);
+    let budget = host.graphics_frames_in_flight_budget();
+    let frames_each_node_may_have_in_flight = budget.frames_each_node_may_have_in_flight();
+
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    host.hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    let waits_before = host.counted_host_waits_on_gpu_work_count();
+    let dropped_before = budget.frames_dropped();
+    let mut frames_dropped = Vec::new();
+    let mut deepest = 0;
+    for frame_number in 0..FRAMES_DRAWN_AHEAD {
+        let answered = drawn_in_frame(
+            &sandbox,
+            &registry,
+            &frames[0],
+            "drawn-ahead-of-the-gpu",
+            frame_number,
+        );
+        if answered.dropped_at_the_frames_in_flight_budget == Some(true) {
+            assert!(
+                answered.texture_layouts_after_the_run.is_none(),
+                "a dropped frame's reply names no layout: nothing of it was submitted"
+            );
+            frames_dropped.push(frame_number);
+        }
+        deepest = deepest.max(frames_in_flight(&sandbox, &registry));
+    }
+    let newest_frame_in_flight = frames_each_node_may_have_in_flight as u64 - 1;
+    let second_batch_of_a_frame_in_flight = drawn_in_frame(
+        &sandbox,
+        &registry,
+        &frames[0],
+        "drawn-ahead-of-the-gpu",
+        newest_frame_in_flight,
+    );
+
+    assert!(
+        deepest <= frames_each_node_may_have_in_flight,
+        "the node's frames in flight reached {deepest}, past its budget of \
+         {frames_each_node_may_have_in_flight}"
+    );
+    assert_eq!(
+        deepest, frames_each_node_may_have_in_flight,
+        "the node's frames in flight never reached its budget, so the GPU was not held back"
+    );
+    assert_eq!(
+        frames_dropped,
+        (newest_frame_in_flight + 1..FRAMES_DRAWN_AHEAD).collect::<Vec<_>>(),
+        "every frame past the budget, and only those, is dropped"
+    );
+    assert_eq!(
+        budget.frames_dropped() - dropped_before,
+        frames_dropped.len(),
+        "every dropped frame is counted"
+    );
+    assert_eq!(
+        second_batch_of_a_frame_in_flight.dropped_at_the_frames_in_flight_budget, None,
+        "a later batch of a frame already in flight is part of that frame, and goes"
+    );
+    assert_eq!(
+        host.counted_host_waits_on_gpu_work_count() - waits_before,
+        0,
+        "no batch waited on the GPU while it was held back"
+    );
+
+    gpu.let_go();
+    wait_until_no_frame_runs(&sandbox, &registry);
+    let after_the_gpu_caught_up = drawn_in_frame(
+        &sandbox,
+        &registry,
+        &frames[1],
+        "drawn-ahead-of-the-gpu",
+        FRAMES_DRAWN_AHEAD,
+    );
+    assert_eq!(
+        after_the_gpu_caught_up.dropped_at_the_frames_in_flight_budget, None,
+        "once the GPU caught up, the next frame draws"
+    );
+    let pixels_not_frame_2 = red_of_every_pixel(&sandbox, picture.texture())
+        .iter()
+        .filter(|&&red| red != 2)
+        .count();
+    assert_eq!(
+        pixels_not_frame_2, 0,
+        "{pixels_not_frame_2} pixels are not the frame drawn once the GPU caught up"
+    );
+}
+
+/// A stepped clock, behind the step barrier from its start, with its first
+/// step open.
+fn a_stepped_clock_with_its_first_step_open() -> Arc<ProjectClock> {
+    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::Stepped {
+        step_ns: 1_000_000,
+        pace: None,
+        stop_after_steps: None,
+    }));
+    assert_eq!(project_clock.open_the_waiting_step(), Some(0));
+    project_clock
+}
+
+/// The GPU a test held back from the next batch of graphics draws, let go of
+/// however the test ends.
+struct GpuHeldBackFromTheNextBatch {
+    host_device: Arc<crate::vulkan::rhi::HostVulkanDevice>,
+    gate: Arc<HostVulkanTimelineSemaphore>,
+}
+
+impl GpuHeldBackFromTheNextBatch {
+    fn holding(sandbox: &GpuContextLimitedAccess) -> Self {
+        let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+        let gate = Arc::new(
+            HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+        );
+        sandbox
+            .host_inner()
+            .hold_the_next_graphics_batch_back_until(Arc::clone(&gate), 1);
+        Self { host_device, gate }
+    }
+
+    fn let_go_on_drop(&self) -> GpuLetGoOnDrop<'_> {
+        GpuLetGoOnDrop {
+            host_device: &self.host_device,
+            timeline: &self.gate,
+            let_go: false,
+        }
+    }
+}
+
+/// On a project whose clock runs behind the step barrier, a node drawing frame
+/// after frame while the GPU is held back has none dropped, and the step
+/// coordinator does not open the next step while the node is at its budget:
+/// let go, it opens it.
+#[test]
+fn a_stepped_project_at_its_budget_drops_no_frame_and_opens_its_next_step_once_under_it() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let project_gpu = sandbox.host_inner();
+    let project_clock = a_stepped_clock_with_its_first_step_open();
+    project_gpu
+        .graphics_frames_in_flight_budget()
+        .follow_the_project_clock(Arc::clone(&project_clock));
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "drawn-in-steps");
+    let registry = EscalateHandleRegistry::new();
+    let frames = kernels_drawing_frames_through_every_slot(&sandbox, &registry, &[1]);
+    let dropped_before = project_gpu
+        .graphics_frames_in_flight_budget()
+        .frames_dropped();
+
+    let held_back = GpuHeldBackFromTheNextBatch::holding(&sandbox);
+    let (stop_requested, stop_request_arrival) = crossbeam_channel::bounded::<()>(1);
+    let (open_while_the_gpu_was_held, opening) = std::thread::scope(|scope| {
+        // Dropped before the scope joins the coordinator's thread, a panic included.
+        let mut gpu = held_back.let_go_on_drop();
+        for step in 0..FRAMES_DRAWN_AHEAD {
+            let answered = drawn_in_frame(&sandbox, &registry, &frames[0], "drawn-in-steps", step);
+            assert_eq!(
+                answered.dropped_at_the_frames_in_flight_budget, None,
+                "frame {step} was dropped, where a project behind the step barrier drops none"
+            );
+        }
+        let opening = scope.spawn(|| {
+            crate::core::runtime::open_the_step_after_once_no_node_is_at_its_graphics_budget(
+                &project_clock,
+                project_gpu,
+                0,
+                &stop_request_arrival,
+            )
+        });
+        let held_since = Instant::now();
+        while !opening.is_finished() && held_since.elapsed() < HELD_BACK_FOR {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let open_while_the_gpu_was_held = project_clock.step_open_behind_the_barrier();
+        gpu.let_go();
+        let let_go_at = Instant::now();
+        while !opening.is_finished() && let_go_at.elapsed() < A_BATCH_REACHES_THE_QUEUE_WITHIN {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if !opening.is_finished() {
+            let _ = stop_requested.try_send(());
+        }
+        let opening = opening.join().expect("the coordinator's thread");
+        (open_while_the_gpu_was_held, opening)
+    });
+    assert_eq!(
+        open_while_the_gpu_was_held,
+        Some(0),
+        "the next step opened while the node had its budget of frames on the held-back GPU"
+    );
+    assert_eq!(
+        opening,
+        crate::core::runtime::NextStepOpening::Opened,
+        "the next step stayed shut once the GPU caught up"
+    );
+    assert_eq!(project_clock.step_open_behind_the_barrier(), Some(1));
+    assert_eq!(
+        project_gpu
+            .graphics_frames_in_flight_budget()
+            .frames_dropped()
+            - dropped_before,
+        0,
+        "a project behind the step barrier drops no frame"
+    );
+}
+
+/// A batch handed off at its submit whose GPU work never completes, held back
+/// past the longest a batch's submission may run, fails its node at the
+/// helper's next batch, naming the hang, rather than having every later frame
+/// dropped.
+#[test]
+fn a_hung_gpu_fails_the_node_at_its_next_batch() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let host = sandbox.host_inner();
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "drawn-on-a-hung-gpu");
+    let registry = EscalateHandleRegistry::new();
+    let frames = kernels_drawing_frames_through_every_slot(&sandbox, &registry, &[1]);
+
+    let held_back = GpuHeldBackFromTheNextBatch::holding(&sandbox);
+    let mut gpu = held_back.let_go_on_drop();
+    host.wait_on_a_batchs_submission_at_most(Some(A_SUBMISSION_IS_TAKEN_FOR_HUNG_AFTER));
+    let hung = drawn_in_frame(&sandbox, &registry, &frames[0], "drawn-on-a-hung-gpu", 0);
+    assert_eq!(hung.dropped_at_the_frames_in_flight_budget, None);
+    std::thread::sleep(A_SUBMISSION_IS_TAKEN_FOR_HUNG_AFTER * 2);
+    let mut next = batch_of_one(drawing_into("frame-1", &frames[0], "drawn-on-a-hung-gpu"));
+    if let EscalateRequest::RunGraphicsDrawBatch(batch) = &mut next {
+        batch.frame_number = Some(1);
+    }
+    let next = handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        next,
+    )
+    .expect("must produce a response");
+    host.wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    gpu.drain();
+
+    let refusal = refusal_message(next);
+    assert!(
+        refusal.contains("taken for hung"),
+        "the next batch is refused naming the hang: {refusal}"
+    );
+    let failure = registry
+        .failure_the_node_reported_of_itself()
+        .expect("the node is failed");
+    assert!(failure.contains("taken for hung"), "{failure}");
+}
+
+/// A batch drawn outside any frame, which the budget does not count, whose GPU
+/// work never completes, held back past the longest a batch's submission may
+/// run, fails its node at the helper's next batch, naming the hang: its own
+/// submission is read for the hang, not the node's frames.
+#[test]
+fn a_hung_gpu_under_a_batch_drawn_outside_a_frame_fails_the_node_at_its_next_batch() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let host = sandbox.host_inner();
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "drawn-outside-a-frame");
+    let registry = EscalateHandleRegistry::new();
+    let frames = kernels_drawing_frames_through_every_slot(&sandbox, &registry, &[1]);
+
+    let held_back = GpuHeldBackFromTheNextBatch::holding(&sandbox);
+    let mut gpu = held_back.let_go_on_drop();
+    host.wait_on_a_batchs_submission_at_most(Some(A_SUBMISSION_IS_TAKEN_FOR_HUNG_AFTER));
+    let hung = draw(
+        &sandbox,
+        &registry,
+        drawing_into("hung", &frames[0], "drawn-outside-a-frame"),
+    );
+    assert!(matches!(hung, EscalateResponse::Ok(_)), "{hung:?}");
+    std::thread::sleep(A_SUBMISSION_IS_TAKEN_FOR_HUNG_AFTER * 2);
+    let next = draw(
+        &sandbox,
+        &registry,
+        drawing_into("next", &frames[0], "drawn-outside-a-frame"),
+    );
+    host.wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    gpu.drain();
+
+    let refusal = refusal_message(next);
+    assert!(
+        refusal.contains("taken for hung"),
+        "the next batch is refused naming the hang: {refusal}"
+    );
+    let failure = registry
+        .failure_the_node_reported_of_itself()
+        .expect("the node is failed");
+    assert!(failure.contains("taken for hung"), "{failure}");
+}
+
+/// On a project behind the step barrier, a node's frame whose GPU work never
+/// completes, held back past the longest a batch's submission may run, fails
+/// the project's next step naming the hang, rather than holding it forever.
+#[test]
+fn a_hung_gpu_fails_a_stepped_projects_next_step() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let project_gpu = sandbox.host_inner();
+    let project_clock = a_stepped_clock_with_its_first_step_open();
+    project_gpu
+        .graphics_frames_in_flight_budget()
+        .follow_the_project_clock(Arc::clone(&project_clock));
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "stepped-on-a-hung-gpu");
+    let registry = EscalateHandleRegistry::new();
+    let frames = kernels_drawing_frames_through_every_slot(&sandbox, &registry, &[1]);
+
+    let held_back = GpuHeldBackFromTheNextBatch::holding(&sandbox);
+    let (stop_requested, stop_request_arrival) = crossbeam_channel::bounded::<()>(1);
+    let opening = std::thread::scope(|scope| {
+        // Dropped before the scope joins the coordinator's thread, a panic included.
+        let mut gpu = held_back.let_go_on_drop();
+        for step in 0..2 {
+            drawn_in_frame(
+                &sandbox,
+                &registry,
+                &frames[0],
+                "stepped-on-a-hung-gpu",
+                step,
+            );
+        }
+        project_gpu.wait_on_a_batchs_submission_at_most(Some(A_SUBMISSION_IS_TAKEN_FOR_HUNG_AFTER));
+        let opening = scope.spawn(|| {
+            crate::core::runtime::open_the_step_after_once_no_node_is_at_its_graphics_budget(
+                &project_clock,
+                project_gpu,
+                0,
+                &stop_request_arrival,
+            )
+        });
+        let watching_since = Instant::now();
+        while !opening.is_finished() && watching_since.elapsed() < A_BATCH_REACHES_THE_QUEUE_WITHIN
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if !opening.is_finished() {
+            let _ = stop_requested.try_send(());
+        }
+        let opening = opening.join().expect("the coordinator's thread");
+        project_gpu.wait_on_a_batchs_submission_at_most(None);
+        gpu.let_go();
+        gpu.drain();
+        opening
+    });
+    match opening {
+        crate::core::runtime::NextStepOpening::TheGpuFailed(reason) => assert!(
+            reason.contains("taken for hung"),
+            "the next step failed naming another reason: {reason}"
+        ),
+        other => panic!("the next step did not fail on the hung GPU: {other:?}"),
+    }
+    assert_eq!(
+        project_clock.step_open_behind_the_barrier(),
+        Some(0),
+        "the next step opened on a hung GPU"
+    );
+}

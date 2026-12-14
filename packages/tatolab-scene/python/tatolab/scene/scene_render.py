@@ -604,12 +604,12 @@ def SceneRender(
                     {
                         **draw_arguments,
                         "color_targets": [pick_target],
-                        "extent": view_size,
-                        "push_constants": constants,
+                        "extent": view_size, "push_constants": constants,
                         "depth_target": editor_targets[DEPTH_ATTACHMENT],
                     },
                 )
             ),
+            pass_times=frames_recorded.pass_times, times_reported=False,
         )
         column = min(max(int(pick.x), 0), view_size[0] - 1)
         row = min(max(int(pick.y), 0), view_size[1] - 1)
@@ -668,7 +668,6 @@ def SceneRender(
             "index_buffer": uploaded.index_buffer_for("editor indices", drawing_textures, view),
         }
         target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
-        # Its passes' times are left out: the stage camera's picture reports under their names.
         draw_the_passes(
             gpu,
             [
@@ -685,6 +684,7 @@ def SceneRender(
                     environment_light.backdrop(gpu, view),
                 ),
             ],
+            pass_times=frames_recorded.pass_times, times_reported=False,  # The stage camera's picture reports these.
         )
         editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=ctx.time)
         pick = pick_at.get()
@@ -980,7 +980,7 @@ def SceneRender(
         # Copied out: the next frame's reflections read the light, and other processes the depth.
         copies_out = [*light_kept, (frame_targets[NEARNESS].surface_id, depth_texture)]
         with timed(ctx, "frame passes"):
-            passes_drawn = draw_the_passes(gpu, passes, card_images.copies, copies_out)
+            passes_drawn = draw_the_passes(gpu, passes, card_images.copies, copies_out, frames_recorded.pass_times)
         card_images.landed()
         shadows.drawn()
         finish.drawn()

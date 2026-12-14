@@ -715,13 +715,15 @@ class TransformsDrawnFromTheFrame:
         self.hand_on(output, target, display_color(config, display, view), frame.timestamp_ns)
 
     def draw(self, frame_ctx: Any, transform: RequestedOcioTransform, frame: Any, target: Any, timing: str) -> None:
-        """Draw `frame` through `transform` into `target`, reporting the GPU's time as `timing`."""
+        """Draw `frame` through `transform` into `target`, reporting as `timing` the GPU's time on
+        the earlier frames' draws whose times arrived with it."""
         gpu = frame_ctx.gpu_limited_access
         with gpu.graphics_draw_batch() as batch:
             batch.draw(transform.kernel, **transform.draw_arguments(frame.surface_id, target, (frame.width, frame.height)))
-        gpu_times = batch.gpu_time_of_each_draw_ms
-        if gpu_times is not None:
-            frame_ctx.report_timing(timing, sum(gpu_times))
+        # A batch's GPU times arrive with a later batch's reply: those of an earlier frame's draw.
+        for completed in batch.gpu_times_of_completed_batches:
+            if completed.gpu_time_of_each_draw_ms is not None:
+                frame_ctx.report_timing(timing, sum(completed.gpu_time_of_each_draw_ms))
 
     def hand_on(self, output: Any, picture: Any, color: Any, timestamp_ns: int) -> None:
         """Write `picture` to `output` in `color`. Where `color` names a color space of the

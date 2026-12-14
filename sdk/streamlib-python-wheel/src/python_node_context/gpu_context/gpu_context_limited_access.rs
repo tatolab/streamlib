@@ -494,8 +494,9 @@ impl PythonGpuContextLimitedAccess {
     ///
     /// `kernel.draw()` sends one pass; `frame.draw(kernel, ...)` inside this
     /// scope records one, and leaving the scope sends them all as a single
-    /// request: one round trip, one submission and one stall for the frame,
-    /// returning with every target's pixels written.
+    /// request: one round trip and one submission for the frame, returning
+    /// once the engine's GPU queue has it, every reader of a target ordered
+    /// after its writes complete.
     fn graphics_draw_batch(&self) -> PythonGraphicsDrawBatch {
         PythonGraphicsDrawBatch {
             helper_process_exchange_client: self

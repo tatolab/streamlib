@@ -116,6 +116,8 @@ def test_it_hands_nothing_on_until_its_transform_is_built_then_draws_display_col
     (label, arguments), = [draw for draw in running_node.gpu.draws if draw[0] == "output-transform"]
     assert arguments["bindings"][ocio_gpu.PICTURE_BINDING] == "light-1"
     assert running_node.ready == [True]
+    assert running_node.timings == [], "a draw's GPU time arrives with a later draw"
+    running_node.one_frame("ACEScg")
     assert running_node.timings == ["output transform"], "the GPU time is reported as its own"
 
 

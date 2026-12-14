@@ -28,6 +28,8 @@ mod mip_chain_fill;
 mod parent_and_surface_share_round_trips;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pooled_gpu_frame_claims;
+#[cfg(target_os = "linux")]
+mod raw_handle_export;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod storage_buffer;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -244,6 +246,12 @@ pub(crate) struct HelperProcessGpuExchangeClient {
     /// first refill and kept, out of its cell while a refill uses it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     geometry_buffer_staging: Mutex<Option<HelperCheckedOutPixelSurface>>,
+    /// GPU times of this helper's batches of graphics draws a reply carried
+    /// to a call that hands none on, as a lone `kernel.draw()` does, kept for
+    /// the next `graphics_draw_batch()` to hand on.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    gpu_times_no_batch_handed_on_yet:
+        Mutex<Vec<crate::python_node_context::PythonGraphicsBatchGpuTimes>>,
     /// The bound a test sets in place of the one a frame read waits for its
     /// producer's write, to see the read refused while the write is undone.
     #[cfg(all(test, target_os = "linux"))]
@@ -294,6 +302,8 @@ impl HelperProcessGpuExchangeClient {
             ),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             geometry_buffer_staging: Mutex::new(None),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            gpu_times_no_batch_handed_on_yet: Mutex::new(Vec::new()),
             #[cfg(all(test, target_os = "linux"))]
             longest_a_read_waits_for_its_producers_write_a_test_set: Mutex::new(None),
         }

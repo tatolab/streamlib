@@ -220,6 +220,7 @@ def test_a_gpu_refusing_the_anti_aliasing_draws_the_picture_without_it_warning_o
 def test_each_finishing_pass_reports_its_time_the_bloom_chain_as_one(tmp_path: Path):
     each_frame, ctx = finished_render(tmp_path)
     each_frame(ctx)
+    each_frame(ctx)
 
     timed = dict(ctx.timings)
     assert timed["anti-aliasing"] == GraphicsDrawBatchStandIn.DRAW_MS

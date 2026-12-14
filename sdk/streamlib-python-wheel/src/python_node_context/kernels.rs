@@ -488,7 +488,10 @@ impl PythonGraphicsKernel {
     /// created with, in that order: the fragment output at location N lands in
     /// target N. Each target listed in `keep` is drawn over, keeping what an
     /// earlier draw left in it; every other target starts from transparent
-    /// black. Returns when the GPU work has retired and the pixels are visible.
+    /// black. Returns once the engine's GPU queue has the draw: every reader of
+    /// a target is ordered after its writes complete, and a frame past the
+    /// project's budget of frames on the GPU raises
+    /// `FrameDroppedAtTheFramesInFlightBudget`.
     ///
     /// `vertex_buffers` fills the kernel's vertex input, one geometry buffer
     /// per binding in order. With an `index_buffer` the draw is indexed: it
@@ -590,8 +593,12 @@ impl PythonGraphicsKernel {
                 &bound_surface_handles(bindings),
             )?;
             let draws = PyList::new(python, [wire_entry])?;
-            self.helper_process_exchange_client
+            let replied = self
+                .helper_process_exchange_client
                 .run_graphics_draw_batch(python, draws.as_any(), None, None)?;
+            // A lone draw hands no times on; the next batch hands on these.
+            self.helper_process_exchange_client
+                .keep_the_gpu_times_for_the_next_batch(replied.gpu_times_of_completed_batches);
             Ok(())
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]

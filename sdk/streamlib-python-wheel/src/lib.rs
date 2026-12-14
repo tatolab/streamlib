@@ -103,6 +103,13 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
             .get_type::<python_node_context::ComputeKernelReleased>(),
     )?;
     module.add_class::<python_node_context::PythonGraphicsKernel>()?;
+    module.add_class::<python_node_context::PythonGraphicsBatchGpuTimes>()?;
+    module.add(
+        "FrameDroppedAtTheFramesInFlightBudget",
+        module
+            .py()
+            .get_type::<python_node_context::FrameDroppedAtTheFramesInFlightBudget>(),
+    )?;
     module.add_class::<python_node_context::PythonGraphicsKernelRequest>()?;
     module.add(
         "GraphicsKernelNotReady",

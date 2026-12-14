@@ -610,8 +610,12 @@ impl FunctionNodeIslandEvaluation {
                 now_ns,
             );
             if let Err(call_failure) = called {
-                self.where_it_notes_the_raises_of_its_function_nodes
-                    .note_that_it_raised(&function_node.node_id, || call_failure.described());
+                let notes = &self.where_it_notes_the_raises_of_its_function_nodes;
+                if call_failure.is_a_frame_dropped_at_the_frames_in_flight_budget() {
+                    notes.note_that_it_dropped_a_frame(&function_node.node_id);
+                } else {
+                    notes.note_that_it_raised(&function_node.node_id, || call_failure.described());
+                }
                 hand_out_nothing_on_every_output(&mut function_node.output_values);
                 continue;
             }

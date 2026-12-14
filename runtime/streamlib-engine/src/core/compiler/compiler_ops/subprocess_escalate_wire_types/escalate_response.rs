@@ -89,6 +89,22 @@ pub(crate) struct EscalateResponseTextureLayoutAfterTheRun {
     pub(crate) timeline_value: Option<String>,
 }
 
+/// How long the GPU spent on one completed `run_graphics_draw_batch`, named
+/// by the number its own reply carried.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateResponseGpuTimesOfACompletedBatch {
+    pub(crate) batch_number: u64,
+    /// How long the GPU spent on each draw, in milliseconds and the batch's
+    /// order. Absent when the queue writes no timestamps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) gpu_time_of_each_draw_ms: Option<Vec<f64>>,
+    /// How long the GPU spent on the batch's whole submission, in
+    /// milliseconds. Absent when the queue writes no timestamps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) gpu_execution_ms: Option<f64>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateResponseOk {
@@ -209,29 +225,35 @@ pub(crate) struct EscalateResponseOk {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) texture_layouts_after_the_run: Option<Vec<EscalateResponseTextureLayoutAfterTheRun>>,
 
-    /// How long the GPU spent on each draw of a `run_graphics_draw_batch`, in
-    /// milliseconds and the batch's order. Absent when the queue writes no
-    /// timestamps.
+    /// The number a `run_graphics_draw_batch` is counted under among its
+    /// helper's batches, which the GPU times of a later reply name it by.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) gpu_time_of_each_draw_ms: Option<Vec<f64>>,
+    pub(crate) batch_number: Option<u64>,
+
+    /// Whether a `run_graphics_draw_batch` was dropped, its frame past the
+    /// project's budget of frames in flight: nothing of it was submitted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) dropped_at_the_frames_in_flight_budget: Option<bool>,
+
+    /// The GPU times of the helper's batches found complete since its last
+    /// reply that drew, each named by its batch number: a `run_graphics_draw_batch`
+    /// returns once the queue has it, and its GPU times are read once it has
+    /// completed. A batch waited on before its reply names its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) gpu_times_of_completed_batches:
+        Option<Vec<EscalateResponseGpuTimesOfACompletedBatch>>,
 
     /// How long the CPU spent on a `run_graphics_draw_batch` until it handed
     /// the recording to the queue, recording included, in milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) cpu_ms_through_the_submit: Option<f64>,
 
-    /// How long a `run_graphics_draw_batch` took from handing its recording to
-    /// the queue until the GPU finished it, in milliseconds: the submit, the
-    /// layouts published, the GPU's own execution and whatever was queued
-    /// ahead of it.
+    /// How long a `run_graphics_draw_batch`'s reply waited on the GPU after
+    /// handing its recording to the queue, in milliseconds: next to nothing
+    /// for a batch answered at its submit, and the submit, the GPU's own
+    /// execution and whatever was queued ahead of it for one waited on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) gpu_wait_ms: Option<f64>,
-
-    /// How long the GPU spent on a `run_graphics_draw_batch`'s whole
-    /// submission, in milliseconds; its wait less this is the time it spent
-    /// queued behind other work and the waiting thread took to wake.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) gpu_execution_ms: Option<f64>,
 
     /// How long the parent took to resolve a `run_graphics_draw_batch`'s
     /// kernels, bindings, geometry, attachments and copies before recording

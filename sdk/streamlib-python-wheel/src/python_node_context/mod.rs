@@ -12,6 +12,7 @@ mod gpu_context;
 mod gpu_surface_check_out_lease;
 mod gpu_surface_device_tensor_scope;
 mod gpu_surface_handle;
+mod graphics_batch_gpu_times;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod graphics_draw_batch_tests;
 mod graphics_draws;
@@ -42,6 +43,10 @@ pub(crate) use gpu_surface_check_out_lease::{
 };
 pub(crate) use gpu_surface_device_tensor_scope::PythonGpuSurfaceDeviceTensorScope;
 pub(crate) use gpu_surface_handle::PythonGpuSurfaceHandle;
+pub(crate) use graphics_batch_gpu_times::{
+    FrameDroppedAtTheFramesInFlightBudget, PythonGraphicsBatchGpuTimes,
+    gpu_times_of_completed_batches_in, raised_for_a_dropped_batch,
+};
 pub(crate) use graphics_draws::{
     ExchangedNs, GraphicsBatchTimesTheParentReplied, PythonGraphicsDrawBatch,
 };

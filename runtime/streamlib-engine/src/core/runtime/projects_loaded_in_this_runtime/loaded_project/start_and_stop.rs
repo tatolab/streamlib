@@ -180,6 +180,8 @@ impl LoadedProjectInThisRuntime {
                     ProjectFailureKind::ProjectClockBoardNotMade,
                 ))?,
         );
+        gpu.graphics_frames_in_flight_budget()
+            .follow_the_project_clock(Arc::clone(&project_clock));
         let audio_clock = platform_audio_clock_for_one_stream();
 
         // The context holds this project as its runtime operations; the cycle
@@ -232,6 +234,7 @@ impl LoadedProjectInThisRuntime {
                     Weak::clone(&self.this_project),
                     self.project_id(),
                     Arc::clone(&this_projects_runtime_context.project_clock),
+                    this_projects_runtime_context.gpu.clone(),
                 )
                 .map_err(ProjectStartRefusal::as_a(
                     ProjectFailureKind::StepCoordinatorNotStarted,

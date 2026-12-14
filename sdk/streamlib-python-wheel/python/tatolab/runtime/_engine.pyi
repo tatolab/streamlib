@@ -32,6 +32,7 @@ __all__ = [
     "MODULE_HOST_TABLE_ABI_MINOR",
     "ComputeKernelReleased",
     "DeviceOpenedInAFrame",
+    "FrameDroppedAtTheFramesInFlightBudget",
     "FunctionNodeEvaluatedAsAStandaloneNode",
     "GraphicsKernelNotReady",
     "GraphicsKernelRefused",
@@ -121,6 +122,9 @@ class NodeScopeReadOutsideABuildOrAFrame(RuntimeError):
 
 class NodeScopeReadInTheBody(RuntimeError):
     """`.get()` can't read in the node's body, which runs once; read it in a computed value's build or in the per-frame function."""
+
+class FrameDroppedAtTheFramesInFlightBudget(BaseException):
+    """The node already has its project's budget of frames on the GPU, so the engine dropped this frame: nothing of the batch was submitted. The rest of the call of the node's per-frame function is skipped and the drop is counted, without the node being shown raising. A `BaseException`, as `KeyboardInterrupt` is, so an `except Exception` in the frame does not catch it."""
 
 class GraphicsKernelNotReady(RuntimeError):
     """The graphics kernel is still being built; draw with it once `state` is "ready"."""

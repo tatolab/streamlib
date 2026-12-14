@@ -40,7 +40,9 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestRunGraphicsDrawIndexBufferIndexType, EscalateRequestRunGraphicsDrawScissor,
     EscalateRequestRunGraphicsDrawVertexBuffer,
 };
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseOk;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
+    EscalateResponseGpuTimesOfACompletedBatch, EscalateResponseOk,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::{
     EscalateRequest, EscalateResponse,
 };
@@ -50,13 +52,21 @@ use crate::core::rhi::{
     TextureFormat, TextureUsages,
 };
 
+#[cfg(target_os = "linux")]
+mod a_batch_found_failed_after_its_reply_tests;
 mod a_batch_s_reply_splits_its_time_tests;
 #[cfg(target_os = "linux")]
 mod a_checkout_is_answered_once_its_surface_is_written_tests;
 #[cfg(target_os = "linux")]
+mod a_frame_past_the_budget_tests;
+#[cfg(target_os = "linux")]
 mod a_picture_handed_off_at_its_submit_tests;
 #[cfg(target_os = "linux")]
+mod a_picture_handed_off_while_other_writers_use_it_tests;
+#[cfg(target_os = "linux")]
 mod a_picture_read_before_the_gpu_draws_it_tests;
+#[cfg(target_os = "linux")]
+mod a_raw_handle_export_tests;
 #[cfg(target_os = "linux")]
 mod a_write_being_submitted_is_read_with_its_layout_tests;
 mod binding_planner_tests;
@@ -268,6 +278,7 @@ fn batch_of_one(run: DrawRequest) -> EscalateRequest {
         draws: vec![run.wire_draw],
         copies_after_the_draws: Vec::new(),
         copies_before_the_draws: Vec::new(),
+        frame_number: None,
     })
 }
 
@@ -278,6 +289,7 @@ fn batch_of(request_id: &str, draws: Vec<DrawRequest>) -> EscalateRequest {
         draws: draws.into_iter().map(|run| run.wire_draw).collect(),
         copies_after_the_draws: Vec::new(),
         copies_before_the_draws: Vec::new(),
+        frame_number: None,
     })
 }
 
@@ -316,6 +328,53 @@ fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRe
             viewport: None,
             scissor: None,
         },
+    }
+}
+
+/// The GPU times a reply of `registry`'s helper carries for the batch
+/// `answered` answered: its own reply's, for a batch waited on, or a later
+/// one's, asked for with batches of nothing until one carries them.
+fn gpu_times_a_later_reply_carries_for(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    answered: &EscalateResponseOk,
+) -> EscalateResponseGpuTimesOfACompletedBatch {
+    let batch_number = answered
+        .batch_number
+        .expect("a batch's reply carries its number");
+    let carried_for_the_batch = |reply: &EscalateResponseOk| {
+        reply
+            .gpu_times_of_completed_batches
+            .iter()
+            .flatten()
+            .find(|times| times.batch_number == batch_number)
+            .cloned()
+    };
+    if let Some(times) = carried_for_the_batch(answered) {
+        return times;
+    }
+    let asking_since = std::time::Instant::now();
+    loop {
+        match handle_escalate_op(
+            sandbox,
+            registry,
+            &WhatAHelperPlacedNodeReaches::default(),
+            batch_of("asking-for-the-gpu-times", Vec::new()),
+        )
+        .expect("must produce a response")
+        {
+            EscalateResponse::Ok(reply) => {
+                if let Some(times) = carried_for_the_batch(&reply) {
+                    return times;
+                }
+            }
+            other => panic!("a batch of nothing failed: {other:?}"),
+        }
+        assert!(
+            asking_since.elapsed() < std::time::Duration::from_secs(10),
+            "no reply carried the GPU times of batch {batch_number}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }
 

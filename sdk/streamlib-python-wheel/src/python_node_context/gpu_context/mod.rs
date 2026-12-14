@@ -29,6 +29,8 @@ mod graphics_kernel_arguments;
 pub(crate) use graphics_kernel_arguments::CREATE_GRAPHICS_KERNEL;
 
 pub(crate) use gpu_context_full_access::PythonGpuContextFullAccess;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use gpu_context_full_access_surface_exchange_linux::export_a_raw_handle_once_ordered;
 pub(crate) use gpu_context_limited_access::{
     PooledGpuFrameClaimHeldByARead, PythonGpuContextLimitedAccess,
 };

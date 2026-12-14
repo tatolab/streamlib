@@ -20,9 +20,13 @@ use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 const STAND_IN_PARENT: &str = r#"
 sent = []
 reply_times = {}
+# Each refusal the bridge raises for the next request, as it raises the parent's.
+refusals = []
 
 def escalate_request_to_parent(op):
     sent.append(op)
+    if refusals:
+        raise RuntimeError(refusals.pop(0))
     return {"result": "ok", "request_id": op.get("request_id", ""), **reply_times}
 
 def release_to_parent_without_waiting(release_op):
@@ -105,6 +109,42 @@ fn run_against_a_stand_in_parent(source: &str) {
         )
         .unwrap();
         globals.set_item("lit", lit).unwrap();
+        // A texture's raw handle, handed out once the engine ordered its
+        // export: what it answers is the length of `sent` as the handle went
+        // out, so the test can tell the order the parent was sent first.
+        #[cfg(target_os = "linux")]
+        {
+            let exporting_client = Arc::clone(&exchange_client);
+            let sent = globals.get_item("sent").unwrap().unwrap().unbind();
+            let export_a_raw_handle_of_a_texture = pyo3::types::PyCFunction::new_closure(
+                python,
+                None,
+                None,
+                move |arguments, _keywords| -> PyResult<usize> {
+                    let python = arguments.py();
+                    let surface_id: String = arguments.get_item(0)?.extract()?;
+                    super::gpu_context::export_a_raw_handle_once_ordered(
+                        python,
+                        Some(&exporting_client),
+                        Some(&surface_id),
+                        || sent.bind(python).len(),
+                    )
+                },
+            )
+            .unwrap();
+            globals
+                .set_item(
+                    "export_a_raw_handle_of_a_texture",
+                    export_a_raw_handle_of_a_texture,
+                )
+                .unwrap();
+        }
+        globals
+            .set_item(
+                "FrameDroppedAtTheFramesInFlightBudget",
+                python.get_type::<super::FrameDroppedAtTheFramesInFlightBudget>(),
+            )
+            .unwrap();
         let batches = (0..4)
             .map(|_| {
                 Bound::new(
@@ -447,6 +487,117 @@ except TypeError as refusal:
 else:
     raise AssertionError("a uniform buffer bound to a surface was taken")
 assert len(sent) == 2, sent
+"#,
+    );
+}
+
+#[test]
+fn a_batch_the_engine_dropped_raises_the_drop_naming_it_past_an_except_exception() {
+    run_against_a_stand_in_parent(
+        r#"
+reply_times.update(batch_number=7, dropped_at_the_frames_in_flight_budget=True)
+ran_past_the_drop = False
+try:
+    try:
+        with batch_0 as frame:
+            draw_into(frame, first, "target")
+        ran_past_the_drop = True
+    except Exception:
+        raise AssertionError("an `except Exception` caught the drop")
+except FrameDroppedAtTheFramesInFlightBudget as dropped:
+    assert "batch 7" in str(dropped), dropped
+else:
+    raise AssertionError("a batch the engine dropped did not raise")
+assert not ran_past_the_drop
+assert issubclass(FrameDroppedAtTheFramesInFlightBudget, BaseException)
+assert not issubclass(FrameDroppedAtTheFramesInFlightBudget, Exception)
+"#,
+    );
+}
+
+#[test]
+fn a_batch_names_its_frame_only_while_a_call_of_the_per_frame_function_runs() {
+    run_against_a_stand_in_parent(
+        r#"
+with batch_0 as frame:
+    draw_into(frame, first, "target")
+assert "frame_number" not in sent[0], sent[0]
+"#,
+    );
+    crate::python_helper_scheduling_loop::run_as_the_next_call_of_the_per_frame_function(|| {
+        assert!(crate::python_helper_scheduling_loop::the_frame_this_helper_runs().is_some());
+        run_against_a_stand_in_parent(
+            r#"
+with batch_0 as frame:
+    draw_into(frame, first, "target")
+assert sent[0]["frame_number"] >= 1, sent[0]
+"#,
+        );
+    });
+    assert!(crate::python_helper_scheduling_loop::the_frame_this_helper_runs().is_none());
+}
+
+#[test]
+fn the_gpu_times_a_lone_draws_reply_carries_are_handed_on_by_the_next_batch() {
+    run_against_a_stand_in_parent(
+        r#"
+reply_times.update(
+    batch_number=4,
+    gpu_times_of_completed_batches=[
+        {"batch_number": 3, "gpu_time_of_each_draw_ms": [0.5], "gpu_execution_ms": 0.75}
+    ],
+)
+first.draw(bindings={"source_image": "source"}, color_targets=["target"], extent=(64, 64), vertex_count=3)
+reply_times.update(batch_number=5, gpu_times_of_completed_batches=[])
+with batch_0 as frame:
+    draw_into(frame, second, "target")
+assert frame.batch_number == 5, frame.batch_number
+handed_on = [(times.batch_number, times.gpu_time_of_each_draw_ms, times.gpu_execution_ms)
+             for times in frame.gpu_times_of_completed_batches]
+assert handed_on == [(3, [0.5], 0.75)], handed_on
+"#,
+    );
+}
+
+#[test]
+fn a_node_drawing_alone_frame_after_frame_keeps_only_the_newest_gpu_times_for_a_later_batch() {
+    run_against_a_stand_in_parent(
+        r#"
+for lone_draw in range(20):
+    reply_times.update(
+        batch_number=lone_draw,
+        gpu_times_of_completed_batches=[
+            {"batch_number": lone_draw - 1, "gpu_time_of_each_draw_ms": [0.5], "gpu_execution_ms": 0.5}
+        ],
+    )
+    first.draw(bindings={"source_image": "source"}, color_targets=["target"], extent=(64, 64), vertex_count=3)
+reply_times.update(batch_number=20, gpu_times_of_completed_batches=[])
+with batch_0 as frame:
+    draw_into(frame, second, "target")
+handed_on = [times.batch_number for times in frame.gpu_times_of_completed_batches]
+assert handed_on == list(range(11, 19)), handed_on
+"#,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_textures_raw_handle_goes_out_only_once_the_engine_ordered_its_export() {
+    run_against_a_stand_in_parent(
+        r#"
+sent_as_it_went_out = export_a_raw_handle_of_a_texture("texture-7")
+assert [op["op"] for op in sent] == ["order_a_raw_handle_export"], sent
+assert sent[0]["surface_id"] == "texture-7", sent[0]
+assert sent_as_it_went_out == 1, "the handle went out before the engine was asked to order it"
+
+refusals.append("the texture's writes did not complete")
+try:
+    export_a_raw_handle_of_a_texture("texture-8")
+except Exception as refused:
+    assert "did not complete" in str(refused), refused
+else:
+    raise AssertionError("a refused ordering handed the raw handle out")
+assert [op["surface_id"] for op in sent] == ["texture-7", "texture-8"], sent
 "#,
     );
 }

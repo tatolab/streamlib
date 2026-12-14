@@ -25,6 +25,7 @@ pub(crate) mod node_not_ready_reports;
 mod node_store;
 mod port_stream_facts;
 pub(crate) mod process_raising_the_node_reports;
+mod raw_handle_export;
 mod ray_tracing;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod registered_texture_readback_test_fixture;
@@ -99,6 +100,7 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::RunCpuReadbackCopy(p) => Some(&p.request_id),
         EscalateRequest::CopySurfaceToSurface(p) => Some(&p.request_id),
         EscalateRequest::FillMipChain(p) => Some(&p.request_id),
+        EscalateRequest::OrderARawHandleExport(p) => Some(&p.request_id),
         EscalateRequest::CreateGeometryBuffer(p) => Some(&p.request_id),
         EscalateRequest::ConvertSurfaceInto(p) => Some(&p.request_id),
         EscalateRequest::WaitDeviceIdle(p) => Some(&p.request_id),
@@ -176,6 +178,9 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::FillMipChain(req) => {
             Some(mip_chain_fill::handle_fill_mip_chain(sandbox, rid, req))
         }
+        EscalateRequest::OrderARawHandleExport(req) => Some(
+            raw_handle_export::handle_order_a_raw_handle_export(sandbox, rid, req),
+        ),
         EscalateRequest::ConvertSurfaceInto(req) => Some(
             surface_color_conversion::handle_convert_surface_into(sandbox, registry, rid, req),
         ),

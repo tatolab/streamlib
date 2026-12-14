@@ -49,6 +49,19 @@ impl FunctionNodeCallFailure {
         }
     }
 
+    /// Whether the body raised a frame the engine dropped at its project's
+    /// budget of frames on the GPU, which is no raise of the node's.
+    pub(super) fn is_a_frame_dropped_at_the_frames_in_flight_budget(&self) -> bool {
+        match self {
+            Self::RaisedInItsBody(raise) => Python::attach(|python| {
+                raise.is_instance_of::<
+                    crate::python_node_context::FrameDroppedAtTheFramesInFlightBudget,
+                >(python)
+            }),
+            Self::Refused(_) => false,
+        }
+    }
+
     /// The failure raised in Python: what the body raised, or a `ValueError`
     /// naming the refusal.
     pub(super) fn into_py_err(self) -> PyErr {

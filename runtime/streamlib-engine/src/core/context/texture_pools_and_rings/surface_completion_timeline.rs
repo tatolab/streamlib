@@ -32,25 +32,31 @@ pub(crate) struct SurfaceCompletionTimeline {
     /// The value the latest submitted write signals; `None` before any write
     /// is submitted.
     value_the_latest_submitted_write_signals: Mutex<Option<u64>>,
-    /// Whether every frame of the surface a reader receives names the value
-    /// its write signals: the frame's GPU pool slot descriptor carries it. A
-    /// surface whose frames cross without one, a one-off acquisition or a
-    /// slot no claim table covers, is read through a checkout that names no
-    /// value, so a write of it is waited on before its frame is handed off.
-    each_frame_names_its_completion_value: AtomicBool,
+    /// Whether the surface's memory was handed out as a raw handle, whose
+    /// reader waits on nothing the engine signals: every later write of it is
+    /// waited on before its batch is answered.
+    exported_as_a_raw_handle: AtomicBool,
 }
 
 impl SurfaceCompletionTimeline {
     /// The completion timeline over `timeline`, whose first write signals one
-    /// past the value the timeline holds by then; its frames name no
-    /// completion value until
-    /// [`Self::note_each_frame_names_its_completion_value`].
+    /// past the value the timeline holds by then.
     pub(crate) fn over(timeline: Arc<HostVulkanTimelineSemaphore>) -> Self {
         Self {
             timeline,
             value_the_latest_submitted_write_signals: Mutex::new(None),
-            each_frame_names_its_completion_value: AtomicBool::new(false),
+            exported_as_a_raw_handle: AtomicBool::new(false),
         }
+    }
+
+    /// Record that the surface's memory was handed out as a raw handle.
+    pub(crate) fn note_it_was_exported_as_a_raw_handle(&self) {
+        self.exported_as_a_raw_handle.store(true, Ordering::Release);
+    }
+
+    /// Whether the surface's memory was handed out as a raw handle.
+    pub(crate) fn was_exported_as_a_raw_handle(&self) -> bool {
+        self.exported_as_a_raw_handle.load(Ordering::Acquire)
     }
 
     /// The timeline another process imports with the surface.
@@ -71,20 +77,6 @@ impl SurfaceCompletionTimeline {
             .unwrap_or(0)
             .max(value_reached)
             + 1)
-    }
-
-    /// Record that every frame of the surface a reader receives from now on
-    /// names the value its write signals.
-    pub(crate) fn note_each_frame_names_its_completion_value(&self) {
-        self.each_frame_names_its_completion_value
-            .store(true, Ordering::Release);
-    }
-
-    /// Whether every frame of the surface a reader receives names the value
-    /// its write signals.
-    pub(crate) fn each_frame_names_its_completion_value(&self) -> bool {
-        self.each_frame_names_its_completion_value
-            .load(Ordering::Acquire)
     }
 
     /// The value the latest submitted write signals, `None` before any, and

@@ -5,8 +5,10 @@
 //! Python instance's callbacks in this process and taking the parent's
 //! lifecycle commands between them.
 
+use std::num::NonZeroU64;
 use std::os::fd::RawFd;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use pyo3::exceptions::PyValueError;
@@ -24,6 +26,33 @@ use crate::python_helper_project_clock::{
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
 const PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD: &str = "process_from_the_scheduling_loop";
+
+/// The calls of the node's per-frame function this helper has begun, each
+/// numbered by the count so far.
+static CALLS_OF_THE_PER_FRAME_FUNCTION_BEGUN: AtomicU64 = AtomicU64::new(0);
+
+/// The number of the call of the node's per-frame function running now; 0
+/// while none runs.
+static THE_CALL_RUNNING_NOW: AtomicU64 = AtomicU64::new(0);
+
+/// The number of the call of the node's per-frame function this helper runs
+/// now, which each batch of graphics draws it sends names as its frame; `None`
+/// while no call runs, as in setup, teardown or between calls.
+pub(crate) fn the_frame_this_helper_runs() -> Option<NonZeroU64> {
+    NonZeroU64::new(THE_CALL_RUNNING_NOW.load(Ordering::Relaxed))
+}
+
+/// Run `call` as the next call of the node's per-frame function, numbering
+/// it for [`the_frame_this_helper_runs`] while it runs.
+pub(crate) fn run_as_the_next_call_of_the_per_frame_function<Answer>(
+    call: impl FnOnce() -> Answer,
+) -> Answer {
+    let number = CALLS_OF_THE_PER_FRAME_FUNCTION_BEGUN.fetch_add(1, Ordering::Relaxed) + 1;
+    THE_CALL_RUNNING_NOW.store(number, Ordering::Relaxed);
+    let answer = call();
+    THE_CALL_RUNNING_NOW.store(0, Ordering::Relaxed);
+    answer
+}
 
 const TAKE_THE_LIFECYCLE_COMMANDS_THAT_WOKE_THE_SCHEDULING_LOOP_METHOD: &str =
     "take_the_lifecycle_commands_that_woke_the_scheduling_loop";
@@ -167,10 +196,12 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         if let Some(step_ledger) = step_ledger {
             step_ledger.note_a_callback_started();
         }
-        let called = Python::attach(|python| {
-            self.node_interpreter
-                .call_method0(python, PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD)
-                .map(drop)
+        let called = run_as_the_next_call_of_the_per_frame_function(|| {
+            Python::attach(|python| {
+                self.node_interpreter
+                    .call_method0(python, PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD)
+                    .map(drop)
+            })
         });
         if let Some(step_ledger) = step_ledger {
             step_ledger.note_a_callback_returned(None);

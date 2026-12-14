@@ -283,17 +283,6 @@ impl NodeOutputPoolsOfOneHelper {
             surface_store.as_ref(),
             &pool_slot_key,
         );
-        // Each frame of a slot a claim table covers crosses with the GPU pool
-        // slot descriptor, which names the value its write signals; a slot
-        // no table covers is read through a checkout that names none.
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if gpu_pool_claim_table_row.is_some()
-            && let Some(completion_timeline) = texture_cache_registration
-                .as_ref()
-                .and_then(|cached| cached.registration.completion_timeline())
-        {
-            completion_timeline.note_each_frame_names_its_completion_value();
-        }
         self.replace_the_pool_if_its_descriptor_changed(pool_key, descriptor);
         match self.pool_under(pool_key, descriptor).hand_off_a_fresh_slot(
             pool_slot_key,

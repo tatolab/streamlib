@@ -375,12 +375,13 @@ GPU_WAIT_TIMING = "gpu wait"
 
 @dataclass(frozen=True)
 class PassesDrawn:
-    """How one submission of a frame's passes went: the GPU's time on each pass, by its name,
-    empty where the GPU's queue writes no timestamps; how long the batch took to build here and
+    """How one submission of a frame's passes went: how long the batch took to build here and
     spent on the wire; the engine's decode, resolution and CPU time up to the submission, its
-    wait on the GPU after it and the rest of its handling; and the GPU's time on the whole
-    submission. A time the engine
-    did not say is `None`."""
+    wait on the GPU after it and the rest of its handling. A submission returns once the
+    engine's queue has it, so the GPU's times are those of the latest earlier submission of
+    reported passes whose times arrived with it: the GPU's time on each of its passes, by its
+    name, empty where none arrived or the GPU's queue writes no timestamps, and on its whole
+    submission. A time the engine did not say is `None`."""
 
     gpu_time_of_each_pass: "list[tuple[str, float]]"
     cpu_ms_through_the_submit: "float | None" = None
@@ -399,15 +400,55 @@ class PassesDrawn:
     opened_at: "float | None" = None
 
 
+class PassTimesArrivingLater:
+    """The names of the passes of each submission whose GPU times are reported, by its batch
+    number, until a later submission's reply carries its times; and the latest times arrived
+    since they were last taken. A batch's GPU times arrive with a later batch's reply, which may
+    be one whose own passes are not reported, so every submission of a node hands over what
+    arrived with it."""
+
+    def __init__(self) -> None:
+        self._pass_names_by_batch_number: "dict[int, list[str]]" = {}
+        self._arrived: "tuple[list[tuple[str, float]], float | None] | None" = None
+
+    def hand_over(self, frame: Any, pass_names: "list[str] | None") -> None:
+        """Keep the times `frame`'s reply carries for a submission of reported passes, and note
+        `frame`'s own `pass_names` to name its times by once they arrive; `None` for a
+        submission whose times are not reported."""
+        for completed in frame.gpu_times_of_completed_batches:
+            names = self._pass_names_by_batch_number.pop(completed.batch_number, None)
+            if names is None:
+                continue
+            times = completed.gpu_time_of_each_draw_ms
+            self._arrived = (
+                [] if times is None else list(zip(names, times)),
+                completed.gpu_execution_ms,
+            )
+        if pass_names is not None and frame.batch_number is not None:
+            self._pass_names_by_batch_number[frame.batch_number] = pass_names
+
+    def take_the_arrived(self) -> "tuple[list[tuple[str, float]], float | None]":
+        """The GPU's time on each pass of the latest submission of reported passes whose times
+        arrived since the last take, by name, and on its whole submission; nothing when none
+        did."""
+        arrived, self._arrived = self._arrived, None
+        return ([], None) if arrived is None else arrived
+
+
 def draw_the_passes(
     gpu: Any,
     passes: Sequence[FramePass],
     copies_before: "Sequence[tuple[Any, Any]]" = (),
     copies_after: "Sequence[tuple[Any, Any]]" = (),
+    pass_times: "PassTimesArrivingLater | None" = None,
+    *,
+    times_reported: bool = True,
 ) -> PassesDrawn:
     """Draw `passes` in order as one submission, with each `(source, destination)` of
     `copies_before` copied ahead of them and of `copies_after` after them, handing back how it
-    went."""
+    went. The GPU times its reply carries are handed over to `pass_times`, and its own are
+    named by its passes there; unless `times_reported` is false, it hands back the times of
+    reported passes arrived so far."""
     opened_at = time.perf_counter()
     with gpu.graphics_draw_batch() as frame:
         for source, destination in copies_before:
@@ -416,16 +457,21 @@ def draw_the_passes(
             frame.draw(each.kernel, **each.arguments)
         for source, destination in copies_after:
             frame.copy_after_the_draws(source, destination)
-    times = frame.gpu_time_of_each_draw_ms
+    gpu_time_of_each_pass: "list[tuple[str, float]]" = []
+    gpu_execution_ms: "float | None" = None
+    if pass_times is not None:
+        pass_times.hand_over(frame, [each.name for each in passes] if times_reported else None)
+        if times_reported:
+            gpu_time_of_each_pass, gpu_execution_ms = pass_times.take_the_arrived()
     return PassesDrawn(
-        [] if times is None else [(each.name, milliseconds) for each, milliseconds in zip(passes, times)],
+        gpu_time_of_each_pass,
         frame.cpu_ms_through_the_submit,
         frame.gpu_wait_ms,
         frame.building_ms,
         frame.wire_ms,
         frame.parent_decode_ms,
         frame.binding_resolution_ms,
-        frame.gpu_execution_ms,
+        gpu_execution_ms,
         frame.parent_other_ms,
         frame.sent_ns,
         frame.returned_ns,
