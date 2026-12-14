@@ -194,6 +194,7 @@ fn kernel(kernel_id: &str, binding_count: u32) -> DeclaredKernel {
                     name: None,
                     kind: KernelBindingKind::SampledTexture,
                     stages: PassStages::VERTEX_SHADER | PassStages::FRAGMENT_SHADER,
+                    count: 1,
                 })
                 .collect(),
         }),

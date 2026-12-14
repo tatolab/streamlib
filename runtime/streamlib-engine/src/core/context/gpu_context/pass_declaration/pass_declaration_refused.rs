@@ -332,4 +332,79 @@ pub(crate) enum PassDeclarationRefused {
         source_layers: String,
         destination_layers: String,
     },
+
+    #[error(
+        "{pass} fills binding {binding} with uniform bytes, and its kernel {kernel_id:?} declares \
+         no binding there"
+    )]
+    UniformFillOfABindingTheKernelDoesNotDeclare {
+        pass: PassNamed,
+        binding: u32,
+        kernel_id: String,
+    },
+
+    #[error(
+        "{pass} fills {binding} with uniform bytes, and its kernel {kernel_id:?} declares it as \
+         {declared_kind}; only a uniform buffer is filled from a pass's own bytes"
+    )]
+    UniformFillOfABindingOfAnotherKind {
+        pass: PassNamed,
+        binding: String,
+        kernel_id: String,
+        declared_kind: KernelBindingKind,
+    },
+
+    #[error("{pass} fills the uniform buffer at {binding} twice; a pass fills each once")]
+    UniformBufferFilledTwice { pass: PassNamed, binding: String },
+
+    #[error(
+        "{pass}, access {access}, reads element {element} of {binding} as {resource}, and the \
+         binding holds {count}"
+    )]
+    SampledElementPastTheBinding {
+        pass: PassNamed,
+        access: usize,
+        resource: String,
+        binding: String,
+        element: u32,
+        count: u32,
+    },
+
+    #[error(
+        "{pass} copies {copied_from} of format {source_format:?} into {destination} of format \
+         {destination_format:?}; a copy converts no format"
+    )]
+    CopyIntoAnotherFormat {
+        pass: PassNamed,
+        copied_from: String,
+        destination: String,
+        source_format: crate::core::rhi::TextureFormat,
+        destination_format: crate::core::rhi::TextureFormat,
+    },
+
+    #[error(
+        "{pass} copies {copied_from} at {source_width}x{source_height} into {destination} at \
+         {destination_width}x{destination_height}; a copy scales nothing"
+    )]
+    CopyIntoAnotherExtent {
+        pass: PassNamed,
+        copied_from: String,
+        destination: String,
+        source_width: u32,
+        source_height: u32,
+        destination_width: u32,
+        destination_height: u32,
+    },
+
+    #[error(
+        "{pass} copies {source_count} subresources of {copied_from} into {destination_count} of \
+         {destination}; a copy writes one subresource for each it reads"
+    )]
+    CopyIntoAnotherSubresourceCount {
+        pass: PassNamed,
+        copied_from: String,
+        destination: String,
+        source_count: usize,
+        destination_count: usize,
+    },
 }

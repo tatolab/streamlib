@@ -224,15 +224,15 @@ fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
     }
 }
 
-/// One kernel drawn twice through one descriptor set would have its second
-/// draw's bindings staged over the first's before either ran, so the batch is
-/// refused by name and nothing is drawn: the target keeps the layout it
-/// arrived in.
+/// A batch drawing one kernel in more passes than its descriptor ring holds
+/// is refused naming the pass past the ring, and nothing is drawn: the target
+/// keeps the layout it arrived in.
 #[test]
-fn a_batch_drawing_one_kernel_twice_through_one_set_is_refused_and_draws_nothing() {
+fn a_kernel_drawn_in_more_passes_than_its_ring_holds_is_refused_naming_the_pass() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!(
-            "a_batch_drawing_one_kernel_twice_through_one_set_is_refused_and_draws_nothing: no GPU — skipping"
+            "a_kernel_drawn_in_more_passes_than_its_ring_holds_is_refused_naming_the_pass: no GPU \
+             — skipping"
         );
         return;
     };
@@ -240,42 +240,43 @@ fn a_batch_drawing_one_kernel_twice_through_one_set_is_refused_and_draws_nothing
     let inverting = register_graphics_kernel_or_panic(
         &sandbox,
         &registry,
-        register_from_slang("reg-batch-twice", INVERT_SAMPLED_INPUT_FRAGMENT_SLANG),
+        register_from_slang("reg-batch-past-ring", INVERT_SAMPLED_INPUT_FRAGMENT_SLANG),
     )
     .handle_id;
-    let held = registered_draw_source_and_target(&sandbox, "twice-source", "twice-target");
-    let intermediate = registered_intermediate(&sandbox, "twice-intermediate");
-    let target_layout_before = published_layout(&sandbox, "twice-target");
+    let held = registered_draw_source_and_target(&sandbox, "past-source", "past-target");
+    let first = registered_intermediate(&sandbox, "past-first");
+    let second = registered_intermediate(&sandbox, "past-second");
+    let target_layout_before = published_layout(&sandbox, "past-target");
 
     let response = handle_escalate_op(
         &sandbox,
         &registry,
         &WhatAHelperPlacedNodeReaches::default(),
         batch_of(
-            "run-twice",
+            "run-past-ring",
             vec![
-                sampled_pass_draw_req("", &inverting, "twice-source", "twice-intermediate"),
-                sampled_pass_draw_req("", &inverting, "twice-intermediate", "twice-target"),
+                sampled_pass_draw_req("", &inverting, "past-source", "past-first"),
+                sampled_pass_draw_req("", &inverting, "past-first", "past-second"),
+                sampled_pass_draw_req("", &inverting, "past-second", "past-target"),
             ],
         ),
     )
     .expect("must produce a response");
     let message = match response {
         EscalateResponse::Err(err) => err.message,
-        other => {
-            panic!("a batch drawing one kernel twice through one set must be refused: {other:?}")
-        }
+        other => panic!("a kernel drawn past its ring must be refused: {other:?}"),
     };
     assert!(
-        message.contains("draw 1 of this batch draws the kernel draw 0 already draws"),
+        message.contains("draw 2 of this batch")
+            && message.contains("its kernel is drawn in 3 passes of this batch, and holds 2 slots"),
         "{message}"
     );
     assert_eq!(
-        published_layout(&sandbox, "twice-target"),
+        published_layout(&sandbox, "past-target"),
         target_layout_before,
         "a refused batch draws nothing, so no target's layout moves"
     );
-    drop((held, intermediate));
+    drop((held, first, second));
 }
 
 /// One kernel drawn twice in one batch, each draw through its own descriptor
@@ -285,7 +286,8 @@ fn a_batch_drawing_one_kernel_twice_through_one_set_is_refused_and_draws_nothing
 /// first draw's source.
 ///
 /// Fail-without-fix: refuse a kernel's second draw in a batch and the response
-/// is an error; stage both draws in one set and the target is the inverted seed.
+/// is an error; record both draws through one slot and the target is the
+/// inverted seed.
 #[test]
 fn one_kernel_drawn_twice_in_a_batch_through_two_sets_draws_each_with_its_own_bindings() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -304,9 +306,9 @@ fn one_kernel_drawn_twice_in_a_batch_through_two_sets_draws_each_with_its_own_bi
     let intermediate = registered_intermediate(&sandbox, "two-sets-intermediate");
     seed(&sandbox, source.texture(), "two-sets-source");
     let first = sampled_pass_draw_req("", &inverting, "two-sets-source", "two-sets-intermediate");
-    let mut second =
-        sampled_pass_draw_req("", &inverting, "two-sets-intermediate", "two-sets-target");
-    second.frame_index = 1;
+    // Both draws say frame_index 0, which names no slot: the engine picks
+    // each draw a slot of its own.
+    let second = sampled_pass_draw_req("", &inverting, "two-sets-intermediate", "two-sets-target");
 
     let response = handle_escalate_op(
         &sandbox,
@@ -347,41 +349,6 @@ fn one_kernel_drawn_twice_in_a_batch_through_two_sets_draws_each_with_its_own_bi
         }
     }
     drop((source, target, intermediate));
-}
-
-/// A draw numbered past the slots of its kernel's ring is refused by name.
-#[test]
-fn a_draw_numbered_past_the_kernels_ring_is_refused() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_draw_through_a_set_past_the_kernels_ring: no GPU — skipping");
-        return;
-    };
-    let registry = EscalateHandleRegistry::new();
-    let inverting = register_graphics_kernel_or_panic(
-        &sandbox,
-        &registry,
-        register_from_slang("reg-batch-past-ring", INVERT_SAMPLED_INPUT_FRAGMENT_SLANG),
-    )
-    .handle_id;
-    let held = registered_draw_source_and_target(&sandbox, "past-source", "past-target");
-    let mut past = sampled_pass_draw_req("", &inverting, "past-source", "past-target");
-    past.frame_index = 2;
-    let response = handle_escalate_op(
-        &sandbox,
-        &registry,
-        &WhatAHelperPlacedNodeReaches::default(),
-        batch_of("run-past-ring", vec![past]),
-    )
-    .expect("must produce a response");
-    let message = match response {
-        EscalateResponse::Err(err) => err.message,
-        other => panic!("a draw numbered past the ring must be refused: {other:?}"),
-    };
-    assert!(
-        message.contains("numbered draw 2 of its kernel, and the kernel holds 2 slots"),
-        "{message}"
-    );
-    drop(held);
 }
 
 /// A batch whose second draw adds a binding the shaders do not declare is

@@ -300,7 +300,9 @@ fn buffer_usages_of_the_wire(usage: &[EscalateGeometryBufferUsage]) -> BufferUsa
 
 /// One vertex buffer a draw binds: the kernel's binding it fills, the buffer
 /// and the byte offset vertex 0 starts at.
-pub(super) struct VertexBufferBoundForOneDraw {
+pub(super) struct VertexBufferBoundForOneDraw<'draw> {
+    /// The surface id the helper holds it under.
+    pub(super) surface_id: &'draw str,
     pub(super) binding: u32,
     pub(super) buffer: Buffer,
     pub(super) offset: u64,
@@ -318,7 +320,7 @@ pub(super) struct IndexBufferBoundForOneDraw<'draw> {
 /// Every geometry buffer one draw binds, resolved and checked against the
 /// kernel's vertex input. Holding it keeps each buffer alive across the render.
 pub(super) struct GeometryBoundForOneDraw<'draw> {
-    pub(super) vertex_buffers: Vec<VertexBufferBoundForOneDraw>,
+    pub(super) vertex_buffers: Vec<VertexBufferBoundForOneDraw<'draw>>,
     pub(super) index_buffer: Option<IndexBufferBoundForOneDraw<'draw>>,
 }
 
@@ -356,7 +358,7 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
         }
         if vertex_buffers
             .iter()
-            .any(|bound: &VertexBufferBoundForOneDraw| bound.binding == supplied.binding)
+            .any(|bound: &VertexBufferBoundForOneDraw<'_>| bound.binding == supplied.binding)
         {
             return Err(Error::Configuration(format!(
                 "vertex_buffers names binding {} twice",
@@ -382,6 +384,7 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
             .unwrap_or(1);
         let offset = parse_byte_offset_inside(&what, &supplied.offset, &buffer, alignment)?;
         vertex_buffers.push(VertexBufferBoundForOneDraw {
+            surface_id: &supplied.surface_uuid,
             binding: supplied.binding,
             buffer,
             offset,

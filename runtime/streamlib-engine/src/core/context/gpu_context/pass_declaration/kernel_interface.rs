@@ -49,6 +49,9 @@ pub(crate) struct KernelBindingInterface {
     pub(crate) kind: KernelBindingKind,
     /// Every shader stage that reads or writes the binding.
     pub(crate) stages: PassStages,
+    /// How many resources the binding holds: an array's length, 1 for a
+    /// binding of one.
+    pub(crate) count: u32,
 }
 
 impl KernelBindingInterface {
@@ -83,13 +86,14 @@ impl KernelInterface {
                         GraphicsBindingKind::UniformBuffer => KernelBindingKind::UniformBuffer,
                     },
                     stages: shader_stages_of_graphics_stage_flags(spec.stages),
+                    count: spec.count,
                 })
                 .collect(),
         }
     }
 
     /// The interface of a compute kernel built with `bindings`, each read and
-    /// written by its compute shader.
+    /// written by its compute shader and each a binding of one resource.
     pub(crate) fn of_compute_kernel_bindings(bindings: &[ComputeBindingSpec]) -> Self {
         Self {
             bindings: bindings
@@ -105,6 +109,7 @@ impl KernelInterface {
                         ComputeBindingKind::UniformBuffer => KernelBindingKind::UniformBuffer,
                     },
                     stages: PassStages::COMPUTE_SHADER,
+                    count: 1,
                 })
                 .collect(),
         }

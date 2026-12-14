@@ -70,9 +70,13 @@ impl VulkanGraphicsKernelInner {
                 })?;
         }
 
+        let staged = self.with_slot(frame_index, |slot| {
+            Ok(std::mem::replace(slot, PendingState::new()))
+        })?;
         self.record_offscreen_pass(
             command_buffer,
             frame_index,
+            staged,
             color_targets,
             depth_target,
             extent,
@@ -151,6 +155,7 @@ impl VulkanGraphicsKernelInner {
         &self,
         command_buffer: vk::CommandBuffer,
         frame_index: u32,
+        staged: PendingState,
         color_targets: &[OffscreenColorTarget<'_>],
         depth_target: Option<OffscreenDepthTarget<'_>>,
         extent: (u32, u32),
@@ -173,7 +178,7 @@ impl VulkanGraphicsKernelInner {
                 ..d
             }),
         };
-        let pending = self.take_the_pending_state_checked_for(frame_index, &offscreen_draw)?;
+        let pending = self.check_the_staged_state_for(frame_index, staged, &offscreen_draw)?;
 
         unsafe {
             // An earlier submission on this queue can still be touching a
@@ -295,34 +300,16 @@ impl VulkanGraphicsKernelInner {
         Ok(())
     }
 
-    /// Take what was staged on slot `frame_index` for this draw, refused
-    /// when any of it is missing. Drained up front, so nothing staged for a
-    /// refused draw leaks into the next one; the descriptor writes are flushed
-    /// here too, so recording itself cannot fail.
-    fn take_the_pending_state_checked_for(
+    /// `staged`, refused when any of it this draw needs is missing, with its
+    /// descriptor writes flushed into slot `frame_index` of the ring, so
+    /// recording itself cannot fail.
+    fn check_the_staged_state_for(
         &self,
         frame_index: u32,
+        pending: PendingState,
         draw: &DrawKind,
     ) -> Result<PendingState> {
-        if frame_index >= self.descriptor_sets_in_flight {
-            return Err(Error::GpuError(format!(
-                "Graphics kernel '{}': frame_index {frame_index} out of range (ring depth {})",
-                self.label, self.descriptor_sets_in_flight
-            )));
-        }
-        // Drain pending state for this slot up-front to avoid leaks across
-        // back-to-back records.
-        let pending = {
-            let mut guard = self.pending.lock();
-            let slot = &mut guard[frame_index as usize];
-            PendingState {
-                bindings: std::mem::take(&mut slot.bindings),
-                push_constants: std::mem::take(&mut slot.push_constants),
-                vertex_buffers: std::mem::take(&mut slot.vertex_buffers),
-                index_buffer: slot.index_buffer.take(),
-            }
-        };
-
+        self.refuse_a_slot_past_the_ring(frame_index)?;
         // An array's elements past those set read element 0's texture, so only
         // element 0 of each binding is required.
         for spec in &self.bindings {
@@ -380,7 +367,7 @@ impl VulkanGraphicsKernelInner {
     }
 
     /// Record the bind and draw of a draw whose staged state
-    /// [`Self::take_the_pending_state_checked_for`] has taken and checked.
+    /// [`Self::check_the_staged_state_for`] has checked.
     fn record_bind_and_draw_into_the_command_buffer(
         &self,
         command_buffer: vk::CommandBuffer,
@@ -403,7 +390,7 @@ impl VulkanGraphicsKernelInner {
                     DrawKind::DrawIndexed(d) => (d.viewport, d.scissor),
                 };
                 let (Some(viewport), Some(scissor)) = (viewport, scissor) else {
-                    unreachable!("checked when the pending state was taken")
+                    unreachable!("checked when the staged state was checked")
                 };
                 self.device.cmd_set_viewport(
                     command_buffer,
@@ -494,7 +481,7 @@ impl VulkanGraphicsKernelInner {
             if let DrawKind::DrawIndexed(_) = &draw {
                 let ib = pending
                     .index_buffer
-                    .expect("checked when the pending state was taken");
+                    .expect("checked when the staged state was checked");
                 self.device.cmd_bind_index_buffer(
                     command_buffer,
                     ib.buffer,

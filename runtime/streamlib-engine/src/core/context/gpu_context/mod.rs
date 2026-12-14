@@ -66,6 +66,10 @@ mod iosurface_check_in_and_out;
 mod kernels;
 mod limited_access;
 pub(crate) mod pass_declaration;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod pass_lowering;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod pass_recording;
 mod pixel_buffer_pool_manager;
 mod pixel_buffer_pool_slot;
 mod pixel_buffers;
@@ -91,12 +95,6 @@ pub(crate) use graphics_batches_in_flight::{
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use graphics_draw_batches::GraphicsBatchTimes;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use graphics_draw_batches::{
-    BatchedGraphicsKernelDraw, BatchedGraphicsKernelDrawBinding,
-    BatchedGraphicsKernelDrawIndexBuffer, BatchedGraphicsKernelDrawTarget,
-    BatchedGraphicsKernelDrawUniformBuffer, BatchedGraphicsKernelDrawVertexBuffer,
-};
 pub(crate) use graphics_frames_in_flight_budget::{
     GraphicsFrameAdmission, GraphicsFrameReservation, GraphicsFramesInFlightBudgetOfOneProject,
     GraphicsFramesInFlightOfOneNode,
@@ -104,6 +102,8 @@ pub(crate) use graphics_frames_in_flight_budget::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use kernels::RayTracingKernelHeldForOneTrace;
 pub use limited_access::GpuContextLimitedAccess;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use pass_lowering::{BoundResource, LoweredPassNamed, PassListBoundForOneSubmission};
 pub(super) use pixel_buffer_pool_manager::PixelBufferPoolManager;
 pub(super) use pixel_buffer_pool_slot::{
     PixelBufferPoolKey, PixelBufferPoolSlot, gpu_pool_slot_frame_of_the_pixel_buffer_slot,

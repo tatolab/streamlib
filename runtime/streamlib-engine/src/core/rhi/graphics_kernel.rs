@@ -512,6 +512,20 @@ pub enum DepthStencilState {
     },
 }
 
+impl DepthStencilState {
+    /// The depth a depth target nothing has written yet is cleared to: the
+    /// depth the test lets every first fragment pass against, and the far
+    /// plane, 1.0, with no test.
+    pub fn depth_a_never_written_target_clears_to(self) -> f32 {
+        match self {
+            Self::Enabled { depth_test, .. } => {
+                depth_test.depth_every_first_fragment_passes_against()
+            }
+            Self::Disabled => 1.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlendFactor {
     Zero,

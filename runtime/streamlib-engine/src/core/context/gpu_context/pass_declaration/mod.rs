@@ -13,9 +13,15 @@
 
 #![expect(
     dead_code,
-    unused_imports,
-    reason = "nothing outside the module names a pass list until the graphics batch lowering of \
-              TAT-1090 step 2 lowers batches through it"
+    reason = "compute and mip-chain passes, transient, history and exported resources, and \
+              dependency edges are declared here before anything lowers them"
+)]
+#![cfg_attr(
+    not(test),
+    expect(
+        unused_imports,
+        reason = "the re-exports of the parts named by nothing outside the module yet"
+    )
 )]
 
 mod declare_time_checks;

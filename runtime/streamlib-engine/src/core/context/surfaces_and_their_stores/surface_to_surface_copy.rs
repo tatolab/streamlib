@@ -12,18 +12,18 @@ use crate::vulkan::rhi::{ImageCopyRegion, RhiCommandRecorder};
 use streamlib_consumer_rhi::{PixelFormat, VulkanLayout};
 
 /// One side of a copy, resolved and measured.
-struct SurfaceToSurfaceCopyEndpoint<'a> {
-    surface_id: &'a str,
+struct SurfaceToSurfaceCopyEndpoint {
+    surface_id: String,
     backing: ResolvedSurfaceBacking,
     pixel_format: PixelFormat,
     pixel_extent: (u32, u32),
 }
 
-impl<'a> SurfaceToSurfaceCopyEndpoint<'a> {
+impl SurfaceToSurfaceCopyEndpoint {
     /// The source, refused when its texture takes no transfer read. Whether
     /// it holds pixels yet is the caller's to check: a draw batch's copy may
     /// read what the batch's own draws write.
-    fn resolve_readable_source(gpu: &GpuContext, surface_id: &'a str) -> Result<Self> {
+    fn resolve_readable_source(gpu: &GpuContext, surface_id: &str) -> Result<Self> {
         let source = Self::resolve(gpu, surface_id)?;
         if let ResolvedSurfaceBacking::RegisteredTexture(registration) = &source.backing
             && !registration.texture().supports_transfer_read()
@@ -56,7 +56,7 @@ impl<'a> SurfaceToSurfaceCopyEndpoint<'a> {
         Ok(())
     }
 
-    fn resolve_destination(gpu: &GpuContext, surface_id: &'a str) -> Result<Self> {
+    fn resolve_destination(gpu: &GpuContext, surface_id: &str) -> Result<Self> {
         let destination = Self::resolve(gpu, surface_id)?;
         if !gpu.resolved_backing_takes_a_write_back(surface_id, &destination.backing) {
             return Err(destination_takes_no_write_back(surface_id));
@@ -64,9 +64,15 @@ impl<'a> SurfaceToSurfaceCopyEndpoint<'a> {
         Ok(destination)
     }
 
-    fn resolve(gpu: &GpuContext, surface_id: &'a str) -> Result<Self> {
+    fn resolve(gpu: &GpuContext, surface_id: &str) -> Result<Self> {
         gpu.refuse_a_retired_frame_id(surface_id)?;
         let backing = gpu.resolve_device_export_source(surface_id)?;
+        Self::measured(surface_id, backing)
+    }
+
+    /// `backing`, resolved for `surface_id`, with the pixels it holds
+    /// measured, refused when it holds none a copy can read or write.
+    fn measured(surface_id: &str, backing: ResolvedSurfaceBacking) -> Result<Self> {
         let (pixel_format, bytes_per_pixel) = backing
             .one_plane_pixel_format_and_bytes_per_pixel(surface_id)
             .map_err(|refusal| {
@@ -88,7 +94,7 @@ impl<'a> SurfaceToSurfaceCopyEndpoint<'a> {
             }
         }
         Ok(Self {
-            surface_id,
+            surface_id: surface_id.to_owned(),
             backing,
             pixel_format,
             pixel_extent,
@@ -100,8 +106,8 @@ impl<'a> SurfaceToSurfaceCopyEndpoint<'a> {
 /// slot are two spellings of one buffer, and a copy onto itself overlaps
 /// its own source.
 fn refuse_a_pair_that_is_one_allocation(
-    source: &SurfaceToSurfaceCopyEndpoint<'_>,
-    destination: &SurfaceToSurfaceCopyEndpoint<'_>,
+    source: &SurfaceToSurfaceCopyEndpoint,
+    destination: &SurfaceToSurfaceCopyEndpoint,
 ) -> Result<()> {
     use crate::host_rhi::HostTextureExt as _;
     use crate::vulkan::rhi::VulkanBufferLike as _;
@@ -142,8 +148,8 @@ fn refuse_a_pair_that_is_one_allocation(
 /// no color encoding, but a texture does, and copying unorm bytes into an
 /// sRGB image changes what they mean.
 fn refuse_a_pair_whose_pixels_differ(
-    source: &SurfaceToSurfaceCopyEndpoint<'_>,
-    destination: &SurfaceToSurfaceCopyEndpoint<'_>,
+    source: &SurfaceToSurfaceCopyEndpoint,
+    destination: &SurfaceToSurfaceCopyEndpoint,
 ) -> Result<()> {
     if source.pixel_format != destination.pixel_format {
         return Err(Error::GpuError(format!(
@@ -213,8 +219,8 @@ fn layout_of(
 /// to the layout it was in.
 fn record_surface_to_surface_copy(
     recorder: &mut RhiCommandRecorder,
-    source: &SurfaceToSurfaceCopyEndpoint<'_>,
-    destination: &SurfaceToSurfaceCopyEndpoint<'_>,
+    source: &SurfaceToSurfaceCopyEndpoint,
+    destination: &SurfaceToSurfaceCopyEndpoint,
     during_the_recording: LayoutsDuringTheRecording<'_>,
 ) -> Result<Option<TextureLayoutSettledByThisCopy>> {
     let (pixel_width, pixel_height) = source.pixel_extent;
@@ -311,10 +317,12 @@ fn record_surface_to_surface_copy(
         // copy is recorded; this names it again rather than copying bytes as
         // an image.
         (ResolvedSurfaceBacking::StorageBuffer(_), _) => {
-            Err(ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(source.surface_id))
+            Err(ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(&source.surface_id))
         }
         (_, ResolvedSurfaceBacking::StorageBuffer(_)) => Err(
-            ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(destination.surface_id),
+            ResolvedSurfaceBacking::refusal_of_pixels_from_a_storage_buffer(
+                &destination.surface_id,
+            ),
         ),
     }
 }
@@ -376,27 +384,62 @@ impl GpuContext {
 /// A surface-to-surface copy, both sides resolved and checked against each
 /// other. Its two backings stay resolved while it is held, which keeps both
 /// allocations alive until the recording that copies has retired.
-pub(crate) struct ResolvedSurfaceCopy<'a> {
-    source: SurfaceToSurfaceCopyEndpoint<'a>,
-    destination: SurfaceToSurfaceCopyEndpoint<'a>,
+pub(crate) struct ResolvedSurfaceCopy {
+    source: SurfaceToSurfaceCopyEndpoint,
+    destination: SurfaceToSurfaceCopyEndpoint,
 }
 
-impl ResolvedSurfaceCopy<'_> {
-    /// The destination's surface id and texture registration, when the
-    /// destination is a texture, for the layout its copy leaves to publish.
-    pub(crate) fn destination_texture(&self) -> Option<(&str, &TextureRegistration)> {
-        match &self.destination.backing {
+impl ResolvedSurfaceCopy {
+    /// A copy of `source`, resolved for `source_surface_id`, into
+    /// `destination`, resolved for `destination_surface_id`: each side
+    /// measured, and the two neither one allocation nor of differing pixels.
+    /// What each side was resolved through is the caller's to have checked,
+    /// as [`GpuContext::resolve_a_surface_copy`] checks it.
+    pub(crate) fn between_resolved_backings(
+        source_surface_id: &str,
+        source: ResolvedSurfaceBacking,
+        destination_surface_id: &str,
+        destination: ResolvedSurfaceBacking,
+    ) -> Result<Self> {
+        let source = SurfaceToSurfaceCopyEndpoint::measured(source_surface_id, source)?;
+        let destination =
+            SurfaceToSurfaceCopyEndpoint::measured(destination_surface_id, destination)?;
+        refuse_a_pair_that_is_one_allocation(&source, &destination)?;
+        refuse_a_pair_whose_pixels_differ(&source, &destination)?;
+        Ok(Self {
+            source,
+            destination,
+        })
+    }
+
+    /// The source's surface id and texture registration, when the source is
+    /// a texture.
+    pub(crate) fn source_texture(&self) -> Option<(&str, &TextureRegistration)> {
+        match &self.source.backing {
             ResolvedSurfaceBacking::RegisteredTexture(registration) => {
-                Some((self.destination.surface_id, registration))
+                Some((self.source.surface_id.as_str(), registration))
             }
             _ => None,
         }
     }
 
-    /// The source's backing and the destination's, owned, for a caller that
-    /// holds both until the recording that copies them has completed.
-    pub(crate) fn into_backings(self) -> [ResolvedSurfaceBacking; 2] {
-        [self.source.backing, self.destination.backing]
+    /// The destination's surface id and texture registration, when the
+    /// destination is a texture, for the layout its copy leaves to publish.
+    pub(crate) fn destination_texture(&self) -> Option<(&str, &TextureRegistration)> {
+        match &self.destination.backing {
+            ResolvedSurfaceBacking::RegisteredTexture(registration) => {
+                Some((self.destination.surface_id.as_str(), registration))
+            }
+            _ => None,
+        }
+    }
+
+    /// The source's surface id and backing and the destination's, owned.
+    pub(crate) fn into_surface_ids_and_backings(self) -> [(String, ResolvedSurfaceBacking); 2] {
+        [
+            (self.source.surface_id, self.source.backing),
+            (self.destination.surface_id, self.destination.backing),
+        ]
     }
 
     /// Take each texture side's registration from `registration_of`, which a
@@ -408,7 +451,7 @@ impl ResolvedSurfaceCopy<'_> {
     ) -> Result<()> {
         for endpoint in [&mut self.source, &mut self.destination] {
             if let ResolvedSurfaceBacking::RegisteredTexture(registration) = &mut endpoint.backing {
-                *registration = registration_of(endpoint.surface_id)?;
+                *registration = registration_of(&endpoint.surface_id)?;
             }
         }
         Ok(())
@@ -443,11 +486,11 @@ impl GpuContext {
     /// differing pixels. A draw batch records it after its draws, whose
     /// writes its source may hold; [`Self::copy_surface_to_surface`] records
     /// it alone, once its source holds pixels.
-    pub(crate) fn resolve_a_surface_copy<'a>(
+    pub(crate) fn resolve_a_surface_copy(
         &self,
-        source_surface_id: &'a str,
-        destination_surface_id: &'a str,
-    ) -> Result<ResolvedSurfaceCopy<'a>> {
+        source_surface_id: &str,
+        destination_surface_id: &str,
+    ) -> Result<ResolvedSurfaceCopy> {
         let source =
             SurfaceToSurfaceCopyEndpoint::resolve_readable_source(self, source_surface_id)?;
         let destination =

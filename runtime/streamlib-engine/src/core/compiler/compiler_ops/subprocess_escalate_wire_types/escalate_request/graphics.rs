@@ -792,11 +792,11 @@ pub(crate) struct EscalateRequestRunGraphicsDrawViewport {
 pub(crate) struct EscalateRequestRunGraphicsDrawBatch {
     /// The draws, recorded in this order. Each draw's attachments and bound
     /// textures are barriered against everything recorded before it, so a
-    /// later draw reads what an earlier one rendered. No kernel_id may appear
-    /// twice: a kernel binds through one descriptor set, so a second draw
-    /// would hand the first its bindings before either ran. A batch with any
-    /// draw refused is refused whole, before anything is submitted. An empty
-    /// array is accepted and submits nothing.
+    /// later draw reads what an earlier one rendered. One kernel_id appears at
+    /// most `descriptor_sets_in_flight` times, each draw binding through a
+    /// slot of its kernel's ring of its own. A batch with any draw refused is
+    /// refused whole, before anything is submitted. An empty array is
+    /// accepted and submits nothing.
     pub(crate) draws: Vec<EscalateRequestRunGraphicsDraw>,
 
     /// Copies recorded after every draw, in order, in the same submission: each
@@ -880,10 +880,11 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// Render-area width in pixels.
     pub(crate) extent_width: u32,
 
-    /// Which draw of its kernel in the batch this is: distinct for each draw
-    /// of one kernel in a batch, and below `descriptor_sets_in_flight` declared
-    /// at register time. The engine picks the slot of the ring the draw
-    /// records through, one no running submission still reads.
+    /// Carried for helpers that number each draw of a kernel in a batch, and
+    /// read by nothing: the engine picks the slot of the kernel's ring each
+    /// draw records through, one no running submission still reads and no
+    /// earlier draw of the batch took. A batch drawing one kernel more times
+    /// than `descriptor_sets_in_flight` declared at register time is refused.
     pub(crate) frame_index: u32,
 
     /// One per entry of `color_target_uuids`, in its order: `true` draws over

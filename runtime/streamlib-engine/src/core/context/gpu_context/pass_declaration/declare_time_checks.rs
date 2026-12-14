@@ -26,6 +26,7 @@ pub(super) fn refuse_what_the_pass_cannot_declare(
         };
         checked.refuse_what_the_access_cannot_declare()?;
     }
+    refuse_uniform_fills_the_kernel_does_not_declare(&named, pass)?;
     refuse_one_slot_named_twice(&named, pass)?;
     refuse_one_subresource_read_and_written(resources, &named, pass)?;
     refuse_a_transfer_without_one_source_and_one_destination(resources, &named, pass)
@@ -206,6 +207,18 @@ impl OneAccessUnderCheck<'_> {
                 usage: self.access.usage,
                 binding: declared.named(),
                 declared_kind: declared.kind,
+            });
+        }
+        if let AccessUsage::SampledRead { element, .. } = self.access.usage
+            && element >= declared.count
+        {
+            return Err(PassDeclarationRefused::SampledElementPastTheBinding {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+                binding: declared.named(),
+                element,
+                count: declared.count,
             });
         }
         let outside_the_binding = self.access.stages.outside(declared.stages);
@@ -429,8 +442,11 @@ fn refuse_one_slot_named_twice(
 }
 
 /// Refuse two accesses of `pass` to overlapping subresources of one resource
-/// and one history view where either writes them; two reads of one
-/// subresource, as two bindings of one texture, are one read.
+/// and one history view where either writes them. Two reads of one
+/// subresource, as two bindings of one texture, are one read. Two storage
+/// bindings of one subresource are one storage access: each reaches it in the
+/// one layout every storage binding takes, and the shader orders its own loads
+/// and stores across the bindings as it does across its invocations.
 fn refuse_one_subresource_read_and_written(
     resources: &ResourceTable,
     named: &PassNamed,
@@ -441,7 +457,9 @@ fn refuse_one_subresource_read_and_written(
             let one_subresource = first.resource == second.resource
                 && first.history == second.history
                 && first.subresources.overlaps(&second.subresources);
-            if !one_subresource {
+            if !one_subresource
+                || (first.usage.is_a_storage_binding() && second.usage.is_a_storage_binding())
+            {
                 continue;
             }
             let (first_writes, second_writes) = (first.usage.writes(), second.usage.writes());
@@ -510,6 +528,9 @@ fn refuse_a_transfer_without_one_source_and_one_destination(
             destinations: destinations.len(),
         });
     };
+    if matches!(pass.kind, PassKind::Copy) {
+        refuse_a_copy_of_differing_pixels(resources, named, source, destination)?;
+    }
     if matches!(pass.kind, PassKind::MipChainFill) {
         refuse_a_mip_chain_fill_its_source_and_destination_cannot_fill(
             resources,
@@ -565,6 +586,125 @@ fn refuse_a_mip_chain_fill_its_source_and_destination_cannot_fill(
             resource,
             source_layers: format!("{}..{}", source_layers.start, source_layers.end),
             destination_layers: format!("{}..{}", destination_layers.start, destination_layers.end),
+        });
+    }
+    Ok(())
+}
+
+/// Refuse a raster or compute pass's uniform buffer fill at a binding its
+/// kernel declares nothing at, or declares as no uniform buffer, and a
+/// binding filled twice.
+fn refuse_uniform_fills_the_kernel_does_not_declare(
+    named: &PassNamed,
+    pass: &PassDeclaration,
+) -> Result<(), PassDeclarationRefused> {
+    let (kernel, uniform_buffers) = match &pass.kind {
+        PassKind::Raster(raster) => (&raster.kernel, &raster.uniform_buffers),
+        PassKind::Compute(compute) => (&compute.kernel, &compute.uniform_buffers),
+        PassKind::Copy | PassKind::MipChainFill => return Ok(()),
+    };
+    for (index, fill) in uniform_buffers.iter().enumerate() {
+        let Some(declared) = kernel.interface.binding(fill.binding) else {
+            return Err(
+                PassDeclarationRefused::UniformFillOfABindingTheKernelDoesNotDeclare {
+                    pass: named.clone(),
+                    binding: fill.binding,
+                    kernel_id: kernel.kernel_id.clone(),
+                },
+            );
+        };
+        if declared.kind != KernelBindingKind::UniformBuffer {
+            return Err(PassDeclarationRefused::UniformFillOfABindingOfAnotherKind {
+                pass: named.clone(),
+                binding: declared.named(),
+                kernel_id: kernel.kernel_id.clone(),
+                declared_kind: declared.kind,
+            });
+        }
+        if uniform_buffers[..index]
+            .iter()
+            .any(|earlier| earlier.binding == fill.binding)
+        {
+            return Err(PassDeclarationRefused::UniformBufferFilledTwice {
+                pass: named.clone(),
+                binding: declared.named(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a copy whose two sides the table declares the shape of and whose
+/// selected subresources differ in format, in extent at the first level each
+/// names, or in how many subresources each names: the copy converts, scales
+/// and drops nothing.
+///
+/// A side the table declares no shape of, an imported resource, is not
+/// compared here: its shape arrives with each frame, and the copy is
+/// measured against the resource bound to each side when it is lowered, which
+/// refuses differing formats or extents then.
+fn refuse_a_copy_of_differing_pixels(
+    resources: &ResourceTable,
+    named: &PassNamed,
+    source: &ResourceAccess,
+    destination: &ResourceAccess,
+) -> Result<(), PassDeclarationRefused> {
+    let (Some(source_descriptor), Some(destination_descriptor)) = (
+        resources
+            .get(source.resource)
+            .and_then(DeclaredResource::descriptor),
+        resources
+            .get(destination.resource)
+            .and_then(DeclaredResource::descriptor),
+    ) else {
+        return Ok(());
+    };
+    let copied_from = resource_named(resources, source.resource);
+    let destination_named = resource_named(resources, destination.resource);
+    if source_descriptor.format != destination_descriptor.format {
+        return Err(PassDeclarationRefused::CopyIntoAnotherFormat {
+            pass: named.clone(),
+            copied_from,
+            destination: destination_named,
+            source_format: source_descriptor.format,
+            destination_format: destination_descriptor.format,
+        });
+    }
+    let extent_at = |descriptor: &super::DeclaredTextureDescriptor, mip_level: u32| {
+        (
+            descriptor.width.checked_shr(mip_level).unwrap_or(0).max(1),
+            descriptor.height.checked_shr(mip_level).unwrap_or(0).max(1),
+        )
+    };
+    let (source_width, source_height) =
+        extent_at(source_descriptor, source.subresources.mip_levels.start);
+    let (destination_width, destination_height) = extent_at(
+        destination_descriptor,
+        destination.subresources.mip_levels.start,
+    );
+    if (source_width, source_height) != (destination_width, destination_height) {
+        return Err(PassDeclarationRefused::CopyIntoAnotherExtent {
+            pass: named.clone(),
+            copied_from,
+            destination: destination_named,
+            source_width,
+            source_height,
+            destination_width,
+            destination_height,
+        });
+    }
+    let subresource_count = |access: &ResourceAccess| {
+        access.subresources.mip_levels.len() * access.subresources.array_layers.len()
+    };
+    let (source_count, destination_count) =
+        (subresource_count(source), subresource_count(destination));
+    if source_count != destination_count {
+        return Err(PassDeclarationRefused::CopyIntoAnotherSubresourceCount {
+            pass: named.clone(),
+            copied_from,
+            destination: destination_named,
+            source_count,
+            destination_count,
         });
     }
     Ok(())

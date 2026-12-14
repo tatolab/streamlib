@@ -2,183 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use std::collections::HashSet;
 
-use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::pass_lowering::{LoweredPass, LoweredPassNamed};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::pass_recording::{GpuTimestampMarksOfAPassList, PassRecorder};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
 };
-use crate::core::context::texture_pools_and_rings::texture_registration::TextureLayoutSettledByThisCopy;
-use crate::vulkan::rhi::MOST_GPU_TIMESTAMP_MARKS;
-
-/// One draw inside a batched recording, every surface it names already
-/// resolved to a registration or a buffer.
-///
-/// Resolved before the recording opens, for the reason a batched compute
-/// dispatch is: a caller's mistake refused while a command buffer is open
-/// costs an abort, and half a frame is not what the caller asked for.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub struct BatchedGraphicsKernelDraw {
-    /// The kernel to bind and draw. A kernel appears in one batch at most once
-    /// per slot of its descriptor ring — see
-    /// [`GpuContext::submit_graphics_kernel_batch_with_copies`].
-    pub kernel: Arc<crate::vulkan::rhi::VulkanGraphicsKernel>,
-    /// Which draw of its kernel in the batch this is, below the kernel's ring
-    /// and distinct for each; the batch picks the slot it records through.
-    pub frame_index: u32,
-    /// Every surface-bound binding the kernel declares. Bindings do not
-    /// persist on a kernel, so this is complete for each draw.
-    pub bindings: Vec<BatchedGraphicsKernelDrawBinding>,
-    /// One per vertex input binding the kernel declares.
-    pub vertex_buffers: Vec<BatchedGraphicsKernelDrawVertexBuffer>,
-    /// Present exactly when `draw` is indexed.
-    pub index_buffer: Option<BatchedGraphicsKernelDrawIndexBuffer>,
-    /// Push-constant payload for this draw alone, recorded into the command
-    /// buffer, so consecutive draws keep their own.
-    pub push_constants: Vec<u8>,
-    /// The bytes of each uniform buffer the kernel declares, by binding.
-    pub uniform_buffers: Vec<BatchedGraphicsKernelDrawUniformBuffer>,
-    /// The color attachments, one per color format the kernel's pipeline
-    /// declares, in its order. A cleared one starts from transparent black.
-    pub color_targets: Vec<BatchedGraphicsKernelDrawTarget>,
-    /// The depth attachment, present exactly when the kernel's pipeline
-    /// declares one. A cleared one starts at `clear_depth`.
-    pub depth_target: Option<BatchedGraphicsKernelDrawTarget>,
-    /// The depth every pixel of a cleared `depth_target` starts the pass at.
-    pub clear_depth: f32,
-    /// The render area, from the attachments' origin.
-    pub extent: (u32, u32),
-    /// The draw call itself.
-    pub draw: crate::vulkan::rhi::OffscreenDraw,
-}
-
-/// One attachment of a [`BatchedGraphicsKernelDraw`].
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub struct BatchedGraphicsKernelDrawTarget {
-    pub registration: TextureRegistration,
-    /// The mip level drawn into; a depth target has one, level 0.
-    pub mip_level: u32,
-    /// The array layer drawn into: 0 for a flat texture, or a cube's face.
-    pub array_layer: u32,
-    /// `true` draws over the pixels the target holds when its pass starts,
-    /// whatever an earlier draw of the batch or an earlier batch left there;
-    /// `false` clears it first, discarding them.
-    pub keeps_what_it_holds: bool,
-}
-
-/// One resolved surface-bound binding of a [`BatchedGraphicsKernelDraw`].
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub struct BatchedGraphicsKernelDrawBinding {
-    /// Descriptor binding number the kernel declares this resource at.
-    pub binding: u32,
-    /// The element of an array binding this resource fills; 0 for a binding
-    /// of one resource.
-    pub element: u32,
-    /// The surface bound there, as the kind the shader declares it.
-    pub surface_bound_resource: SurfaceBoundKernelBindingResource,
-}
-
-/// The bytes one uniform buffer of a [`BatchedGraphicsKernelDraw`] is filled
-/// with, at least the bytes its shaders lay it out over.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub struct BatchedGraphicsKernelDrawUniformBuffer {
-    /// Descriptor binding number the kernel declares the uniform buffer at.
-    pub binding: u32,
-    pub bytes: Vec<u8>,
-}
-
-/// One vertex buffer a [`BatchedGraphicsKernelDraw`] binds.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub struct BatchedGraphicsKernelDrawVertexBuffer {
-    /// The kernel's vertex input binding it fills.
-    pub binding: u32,
-    pub buffer: crate::core::rhi::Buffer,
-    /// The byte offset vertex 0 starts at.
-    pub offset: u64,
-}
-
-/// The index buffer an indexed [`BatchedGraphicsKernelDraw`] reads.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub struct BatchedGraphicsKernelDrawIndexBuffer {
-    pub buffer: crate::core::rhi::Buffer,
-    /// The byte offset index 0 starts at.
-    pub offset: u64,
-    pub index_type: crate::core::rhi::IndexType,
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl BatchedGraphicsKernelDrawTarget {
-    /// What this attachment holds when its pass starts: `clear_value`, or for
-    /// a kept one its pixels, entered from the layout the recording has left
-    /// its image in so far — read as a reader reads it, so a macOS surface a
-    /// CPU lock filled keeps what it holds.
-    ///
-    /// A kept target still UNDEFINED there holds nothing any write left, so
-    /// it is cleared rather than drawn over undefined pixels. A target with a
-    /// mip chain or a cube's faces clears only the level of the face drawn: a
-    /// whole clear enters from UNDEFINED, which would discard every level of
-    /// every face.
-    fn start<V>(
-        &self,
-        layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
-        clear_value: V,
-    ) -> crate::vulkan::rhi::OffscreenAttachmentStart<V> {
-        use crate::vulkan::rhi::OffscreenAttachmentStart;
-        // A chain or a cube is never an IOSurface, so the reader's view of an
-        // UNDEFINED macOS surface as GENERAL would name a layout its image is
-        // not in.
-        let texture = self.registration.texture();
-        let has_images_the_draw_leaves_alone =
-            texture.mip_level_count() > 1 || !texture.shape().is_flat();
-        let layout_at_the_start = || {
-            if has_images_the_draw_leaves_alone {
-                self.registration.current_layout()
-            } else {
-                self.registration.layout_a_reader_barriers_from()
-            }
-        };
-        let layout_now = match self.registration.texture().vulkan_inner().image() {
-            Some(image) => *layout_during_recording
-                .entry(image)
-                .or_insert_with(layout_at_the_start),
-            None => layout_at_the_start(),
-        };
-        if !self.keeps_what_it_holds || layout_now == VulkanLayout::UNDEFINED {
-            if has_images_the_draw_leaves_alone {
-                return OffscreenAttachmentStart::ClearLevelTo {
-                    value: clear_value,
-                    layout_now,
-                };
-            }
-            return OffscreenAttachmentStart::ClearTo(clear_value);
-        }
-        OffscreenAttachmentStart::Keep { layout_now }
-    }
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl BatchedGraphicsKernelDraw {
-    /// Whether this draw pulls vertices or indices from a geometry buffer.
-    pub(crate) fn reads_geometry_buffers(&self) -> bool {
-        !self.vertex_buffers.is_empty() || self.index_buffer.is_some()
-    }
-
-    /// Every texture registration this draw names, bound or rendered into,
-    /// each of which learns the layout its image ends the recording in.
-    fn texture_registrations(&self) -> impl Iterator<Item = &TextureRegistration> {
-        self.bindings
-            .iter()
-            .filter_map(|binding| {
-                binding
-                    .surface_bound_resource
-                    .texture_and_required_layout()
-                    .map(|(registration, _)| registration)
-            })
-            .chain(self.color_targets.iter().map(|target| &target.registration))
-            .chain(self.depth_target.iter().map(|target| &target.registration))
-    }
-}
 
 /// How long one batch of draws took on the CPU up to its submit, and how long
 /// its reply then waited on the GPU. The GPU's own times on the batch are
@@ -200,97 +32,67 @@ pub struct GraphicsBatchTimes {
 }
 
 impl GpuContext {
-    /// Refuse a draw of `batch` numbered past its kernel's ring, or under the
-    /// number an earlier draw of the same kernel took.
+    /// Refuse a raster pass of `passes` whose kernel the passes before it
+    /// already draw through every slot of its ring, naming the pass.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) fn refuse_a_kernel_drawn_twice_through_one_slot(
-        batch: &[BatchedGraphicsKernelDraw],
-    ) -> Result<()> {
-        for (index, draw) in batch.iter().enumerate() {
-            let descriptor_sets = draw.kernel.descriptor_sets_in_flight();
-            if draw.frame_index >= descriptor_sets {
-                return Err(Error::GpuError(format!(
-                    "draw {index} of this batch is numbered draw {} of its kernel, and the \
-                     kernel holds {descriptor_sets} slots; a kernel is drawn at most \
-                     {descriptor_sets} times in one batch",
-                    draw.frame_index
-                )));
-            }
-            if let Some(earlier) = batch[..index].iter().position(|prior| {
-                std::ptr::eq(prior.kernel.host_inner(), draw.kernel.host_inner())
-                    && prior.frame_index == draw.frame_index
-            }) {
-                return Err(Error::GpuError(format!(
-                    "draw {index} of this batch draws the kernel draw {earlier} already draws, \
-                     numbered draw {} of it as draw {earlier} is. Number each draw of one kernel \
-                     in a batch apart through its frame_index",
-                    draw.frame_index
-                )));
+    pub(super) fn refuse_a_kernel_drawn_past_its_ring(passes: &[LoweredPassNamed]) -> Result<()> {
+        let mut passes_of_each_kernel: HashMap<usize, u32> = HashMap::new();
+        for named in passes {
+            let LoweredPass::Raster(raster) = &named.pass else {
+                continue;
+            };
+            let kernel = raster.draw_bindings.kernel();
+            let passes_of_the_kernel = passes_of_each_kernel
+                .entry(kernel.handle as usize)
+                .or_insert(0);
+            *passes_of_the_kernel += 1;
+            let slots = kernel.descriptor_sets_in_flight();
+            if *passes_of_the_kernel > slots {
+                return Err(named.refusal_in_this_pass(Error::GpuError(format!(
+                    "its kernel is drawn in {passes_of_the_kernel} passes of this batch, and \
+                     holds {slots} slots; a kernel is drawn in at most {slots} passes of one \
+                     batch, each through a slot of its own"
+                ))));
             }
         }
         Ok(())
     }
 
-    /// Begin `recorder`, then record `copies_before`, `batch` and
-    /// `copies_after` into it and submit it while holding
-    /// `latest_submission_per_graphics_descriptor_set`, once every descriptor
-    /// set the batch draws through is free; the lock is let go before the
-    /// caller waits on the submission.
+    /// Begin `recorder`, then record `passes` into it and submit it while
+    /// holding `latest_submission_per_graphics_descriptor_set`, once every
+    /// descriptor set its raster passes draw through is free; the lock is let
+    /// go before the caller waits on the submission.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) fn record_and_submit_graphics_kernel_batch(
+    pub(super) fn record_and_submit_the_passes(
         &self,
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
-        copies_before: &[ResolvedSurfaceCopy<'_>],
-        batch: &[BatchedGraphicsKernelDraw],
-        copies_after: &[ResolvedSurfaceCopy<'_>],
+        passes: &[LoweredPassNamed],
     ) -> Result<GraphicsBatchSubmitted> {
-        // The copies before the draws end the interval that opens the recording, so the first
-        // draw's GPU time is its own; a batch with every mark taken by its draws goes untimed.
-        let copies_before_are_timed_apart =
-            !copies_before.is_empty() && batch.len() < MOST_GPU_TIMESTAMP_MARKS as usize;
-        let mut recorded = CopiesRecordedInABatch {
-            layout_each_image_landed_in: HashMap::new(),
-            images_written: HashSet::new(),
-            copied_layouts: Vec::with_capacity(copies_before.len() + copies_after.len()),
-        };
+        let marks = GpuTimestampMarksOfAPassList::of(passes);
         // Begun outside the shared lock. A pooled recorder's submission has
         // completed, so the fence begin() retires is already signaled: one
         // whose wait failed is held until its submission completes, never
         // pooled. From here on every early return closes the recording, or the
         // next begin() refuses.
         recorder.begin()?;
-        let (mut latest_submissions, slots) = self
+        let (mut latest_submissions, slots, recorded) = self
             .lock_once_the_batchs_descriptor_sets_are_free(
                 &self.latest_submission_per_graphics_descriptor_set,
                 "a graphics batch waiting for a free slot of a kernel it draws",
-                |latest_submissions| self.free_slot_for_each_draw(latest_submissions, batch),
+                |latest_submissions| {
+                    self.free_slot_for_each_raster_pass(latest_submissions, passes)
+                },
             )
             .and_then(|(locked, slots)| {
-                Self::record_copies_and_draws(
-                    recorder,
-                    &mut recorded,
-                    copies_before,
-                    batch,
-                    &slots,
-                    copies_after,
-                    copies_before_are_timed_apart,
-                )?;
-                Ok((locked, slots))
+                let recorded = PassRecorder::record(recorder, passes, &slots, &marks)?;
+                Ok((locked, slots, recorded))
             })
             .inspect_err(|_| recorder.abort_recording())?;
-        let CopiesRecordedInABatch {
-            layout_each_image_landed_in,
-            copied_layouts,
-            ..
-        } = recorded;
         // Taken under the lock every batch submits under, so each surface's
         // values rise in the queue's submission order.
-        let writes = super::graphics_batches_in_flight::SurfacesAGraphicsBatchWrites::of_the_batch(
-            copies_before,
-            batch,
-            copies_after,
-        )
-        .inspect_err(|_| recorder.abort_recording())?;
+        let writes =
+            super::graphics_batches_in_flight::SurfacesAGraphicsBatchWrites::of_the_passes(passes)
+                .inspect_err(|_| recorder.abort_recording())?;
         // One boundary before the submit: the GPU may start on the recording
         // before the submit returns, so all of its execution falls after it.
         let submitting = std::time::Instant::now();
@@ -305,70 +107,84 @@ impl GpuContext {
             run_once_submitted();
         }
         let this_submission = recorder.latest_submission();
-        for (draw, slot) in batch.iter().zip(&slots) {
-            latest_submissions.insert(
-                (draw.kernel.handle as usize, *slot as usize),
-                this_submission,
-            );
+        for (named, slot) in passes.iter().zip(&slots) {
+            if let (LoweredPass::Raster(raster), Some(slot)) = (&named.pass, slot) {
+                latest_submissions.insert(
+                    (
+                        raster.draw_bindings.kernel().handle as usize,
+                        *slot as usize,
+                    ),
+                    this_submission,
+                );
+            }
         }
-        // Published between the submit and the wait, as a compute batch does:
-        // once the queue has taken the recording the transitions are the
-        // GPU's, so a wait that fails must not leave the tracked layouts
-        // describing a state the hardware has already left. Per registration,
-        // so every layout cell naming one image learns where it landed.
+        // Published between the submit and the wait: once the queue has taken
+        // the recording the transitions are the GPU's, so a wait that fails
+        // must not leave the tracked layouts describing a state the hardware
+        // has already left. Per registration, so every layout cell naming one
+        // image learns where it landed.
         completions_being_submitted.note_they_were_submitted_once(|| {
-            for settled in &copied_layouts {
+            for settled in &recorded.copied_layouts {
                 settled.registration.update_layout(settled.settled_layout);
             }
-            for registration in batch
+            for registration in passes
                 .iter()
-                .flat_map(BatchedGraphicsKernelDraw::texture_registrations)
+                .flat_map(|named| named.pass.texture_registrations())
             {
                 let Some(image) = registration.texture().vulkan_inner().image() else {
                     continue;
                 };
-                if let Some(layout_landed_in) = layout_each_image_landed_in.get(&image) {
+                if let Some(layout_landed_in) = recorded.layout_each_image_landed_in.get(&image) {
                     registration.update_layout(*layout_landed_in);
                 }
             }
         });
         Ok(GraphicsBatchSubmitted {
             submitting,
-            copies_before_are_timed_apart,
+            copies_before_are_timed_apart: marks.after_the_leading_copies,
             writes,
         })
     }
 
-    /// A slot of each draw's kernel's ring for each draw of `batch`, in its
-    /// order: one no running submission draws through and no earlier draw of
-    /// the batch took. When a draw finds none, the running submission of a
-    /// slot it looked at, to wait for.
+    /// A slot of each raster pass's kernel's ring for each raster pass of
+    /// `passes`, in its order, `None` for every other pass: one no running
+    /// submission draws through and no earlier pass took. When a pass finds
+    /// none, the running submission of a slot it looked at, to wait for.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn free_slot_for_each_draw(
+    fn free_slot_for_each_raster_pass(
         &self,
         latest_submissions: &super::batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet,
-        batch: &[BatchedGraphicsKernelDraw],
-    ) -> Result<std::result::Result<Vec<u32>, crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot>>
-    {
+        passes: &[LoweredPassNamed],
+    ) -> Result<
+        std::result::Result<
+            Vec<Option<u32>>,
+            crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot,
+        >,
+    > {
         use super::batch_descriptor_sets::DescriptorSetsLookedOver;
-        let mut slots: Vec<u32> = Vec::with_capacity(batch.len());
-        for (draw_index, draw) in batch.iter().enumerate() {
-            let kernel_key = draw.kernel.handle as usize;
-            let slots_of_the_kernel = draw.kernel.descriptor_sets_in_flight();
-            let not_taken_by_an_earlier_draw = (0..slots_of_the_kernel).filter(|&slot| {
-                !batch[..draw_index]
-                    .iter()
-                    .zip(&slots)
-                    .any(|(earlier, &earlier_slot)| {
-                        earlier.kernel.handle as usize == kernel_key && earlier_slot == slot
-                    })
-            });
+        let mut slots: Vec<Option<u32>> = Vec::with_capacity(passes.len());
+        let mut taken: Vec<(usize, u32)> = Vec::new();
+        for named in passes {
+            let LoweredPass::Raster(raster) = &named.pass else {
+                slots.push(None);
+                continue;
+            };
+            let kernel = raster.draw_bindings.kernel();
+            let kernel_key = kernel.handle as usize;
+            let slots_of_the_kernel = kernel.descriptor_sets_in_flight();
+            let not_taken_by_an_earlier_pass = (0..slots_of_the_kernel)
+                .filter(|slot| !taken.contains(&(kernel_key, *slot)))
+                .map(|slot| slot as usize);
             match self.first_free_descriptor_set(
                 latest_submissions,
                 kernel_key,
-                not_taken_by_an_earlier_draw.map(|slot| slot as usize),
+                not_taken_by_an_earlier_pass,
             )? {
-                DescriptorSetsLookedOver::Free(slot) => slots.push(slot as u32),
+                DescriptorSetsLookedOver::Free(slot) => {
+                    let slot = slot as u32;
+                    taken.push((kernel_key, slot));
+                    slots.push(Some(slot));
+                }
                 DescriptorSetsLookedOver::EveryOneRunning(running) => {
                     #[cfg(all(test, target_os = "linux"))]
                     self.graphics_batches_waiting_for_a_free_slot
@@ -376,49 +192,14 @@ impl GpuContext {
                     return Ok(Err(running));
                 }
                 DescriptorSetsLookedOver::NoneLookedAt => {
-                    return Err(Error::GpuError(format!(
-                        "draw {draw_index} of this batch finds every slot of its kernel taken by \
-                         earlier draws of the batch; a kernel is drawn at most \
-                         {slots_of_the_kernel} times in one batch"
-                    )));
+                    return Err(named.refusal_in_this_pass(Error::GpuError(format!(
+                        "every slot of its kernel is taken by earlier passes of this batch; a \
+                         kernel is drawn in at most {slots_of_the_kernel} passes of one batch"
+                    ))));
                 }
             }
         }
         Ok(Ok(slots))
-    }
-
-    /// Record `copies_before`, then `batch`'s draws through `slots`, then
-    /// `copies_after` into `recorder`, keeping in `recorded` what the copies read: the layout
-    /// each image is left in and the images written so far.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn record_copies_and_draws(
-        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
-        recorded: &mut CopiesRecordedInABatch,
-        copies_before: &[ResolvedSurfaceCopy<'_>],
-        batch: &[BatchedGraphicsKernelDraw],
-        slots: &[u32],
-        copies_after: &[ResolvedSurfaceCopy<'_>],
-        copies_before_are_timed_apart: bool,
-    ) -> Result<()> {
-        recorded.record(recorder, copies_before, "before this batch's draws")?;
-        if copies_before_are_timed_apart {
-            recorder.record_a_gpu_timestamp_mark();
-        }
-        Self::record_graphics_kernel_batch(
-            recorder,
-            batch,
-            slots,
-            &mut recorded.layout_each_image_landed_in,
-        )?;
-        recorded
-            .images_written
-            .extend(batch.iter().flat_map(|draw| {
-                draw.color_targets
-                    .iter()
-                    .chain(&draw.depth_target)
-                    .filter_map(|target| target.registration.texture().vulkan_inner().image())
-            }));
-        recorded.record(recorder, copies_after, "after this batch's draws")
     }
 
     /// Submit a recorded batch of graphics draws, signaling each of
@@ -502,226 +283,6 @@ impl GpuContext {
     > {
         self.latest_submission_per_graphics_descriptor_set.lock()
     }
-
-    /// Record `batch`'s draws, each through the slot of its kernel's ring at
-    /// its index in `slots`, keeping in `layout_during_recording` the layout
-    /// each texture's image is left in. A refusal in a batch of several names
-    /// the draw it came from.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn record_graphics_kernel_batch(
-        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
-        batch: &[BatchedGraphicsKernelDraw],
-        slots: &[u32],
-        layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
-    ) -> Result<()> {
-        for (draw_index, (draw, slot)) in batch.iter().zip(slots).enumerate() {
-            let an_earlier_draw_recorded = draw_index > 0;
-            Self::record_one_graphics_draw(
-                recorder,
-                draw,
-                *slot,
-                an_earlier_draw_recorded,
-                layout_during_recording,
-            )
-            .map_err(|refusal| {
-                if batch.len() == 1 {
-                    refusal
-                } else {
-                    Error::GpuError(format!("draw {draw_index} of this batch: {refusal}"))
-                }
-            })?;
-            recorder.record_a_gpu_timestamp_mark();
-        }
-        Ok(())
-    }
-
-    /// Record `draw`'s input barriers, its staged state and its pass, with
-    /// `layout_during_recording` holding the layout each image is in so far.
-    /// `an_earlier_draw_recorded` says whether a pass of this recording runs
-    /// before this one, whose writes a vertex or index fetch must wait on.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn record_one_graphics_draw(
-        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
-        draw: &BatchedGraphicsKernelDraw,
-        slot: u32,
-        an_earlier_draw_recorded: bool,
-        layout_during_recording: &mut HashMap<vulkanalia::vk::Image, VulkanLayout>,
-    ) -> Result<()> {
-        use crate::vulkan::rhi::{
-            OffscreenColorTarget, OffscreenDepthTarget, VulkanAccess, VulkanStage,
-        };
-
-        // Whatever wrote a bound surface before this draw — an earlier
-        // draw of the batch, a transfer upload, a camera, another node —
-        // is not this draw's to know, so the source scope is the wide one.
-        let mut images_barriered_for_this_draw = Vec::new();
-        for binding in &draw.bindings {
-            if let Some(buffer) = binding.surface_bound_resource.storage_buffer() {
-                // A buffer has no layout to compare, so it is barriered on
-                // every draw: the barrier is the memory dependency itself.
-                recorder.record_buffer_barrier(
-                    buffer,
-                    VulkanStage::ALL_COMMANDS,
-                    VulkanStage::ALL_GRAPHICS,
-                    VulkanAccess::MEMORY_WRITE,
-                    VulkanAccess::SHADER_READ | VulkanAccess::SHADER_WRITE,
-                )?;
-                continue;
-            }
-            let Some((registration, required_layout)) =
-                binding.surface_bound_resource.texture_and_required_layout()
-            else {
-                continue;
-            };
-            let image = registration
-                .texture()
-                .vulkan_inner()
-                .image()
-                .ok_or_else(|| {
-                    Error::GpuError(format!(
-                        "binding {} names a texture with no image, which a descriptor cannot be \
-                     written from",
-                        binding.binding
-                    ))
-                })?;
-            // One texture bound at two slots is one image and one barrier.
-            if images_barriered_for_this_draw.contains(&image) {
-                continue;
-            }
-            images_barriered_for_this_draw.push(image);
-            let layout_so_far = *layout_during_recording
-                .entry(image)
-                .or_insert_with(|| registration.current_layout());
-            // A storage image is written by the draw, so its barrier is
-            // what orders that write after the image's earlier readers,
-            // even with no layout to change.
-            let written_by_the_draw = matches!(
-                binding.surface_bound_resource,
-                SurfaceBoundKernelBindingResource::StorageImage(_)
-            );
-            if layout_so_far == required_layout && !written_by_the_draw {
-                continue;
-            }
-            recorder.record_image_barrier(
-                registration.texture(),
-                layout_so_far,
-                required_layout,
-                VulkanStage::ALL_COMMANDS,
-                VulkanStage::ALL_GRAPHICS,
-                VulkanAccess::MEMORY_WRITE,
-                VulkanAccess::SHADER_READ | VulkanAccess::SHADER_WRITE,
-            )?;
-            layout_during_recording.insert(image, required_layout);
-        }
-
-        let kernel = &draw.kernel;
-        // Whatever an earlier draw that failed before it drew left staged on
-        // this slot is dropped, so an array element it set is not read by this
-        // draw in place of element 0.
-        kernel.discard_what_is_staged(slot)?;
-        for binding in &draw.bindings {
-            match &binding.surface_bound_resource {
-                SurfaceBoundKernelBindingResource::SampledTexture(registration) => kernel
-                    .set_sampled_texture_element(
-                        slot,
-                        binding.binding,
-                        binding.element,
-                        registration.texture(),
-                    )?,
-                SurfaceBoundKernelBindingResource::StorageImage(registration) => {
-                    kernel.set_storage_image(slot, binding.binding, registration.texture())?
-                }
-                SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
-                    kernel.set_storage_buffer(slot, binding.binding, buffer)?
-                }
-            }
-        }
-        // Geometry an earlier pass of this recording wrote through a storage
-        // binding reaches the vertex fetch only behind a barrier of its own.
-        if an_earlier_draw_recorded {
-            for vertex_buffer in &draw.vertex_buffers {
-                recorder.record_buffer_barrier(
-                    &vertex_buffer.buffer,
-                    VulkanStage::ALL_COMMANDS,
-                    VulkanStage::VERTEX_INPUT,
-                    VulkanAccess::MEMORY_WRITE,
-                    VulkanAccess::VERTEX_ATTRIBUTE_READ,
-                )?;
-            }
-            if let Some(index_buffer) = &draw.index_buffer {
-                recorder.record_buffer_barrier(
-                    &index_buffer.buffer,
-                    VulkanStage::ALL_COMMANDS,
-                    VulkanStage::VERTEX_INPUT,
-                    VulkanAccess::MEMORY_WRITE,
-                    VulkanAccess::INDEX_READ,
-                )?;
-            }
-        }
-        for vertex_buffer in &draw.vertex_buffers {
-            kernel.set_vertex_buffer(
-                slot,
-                vertex_buffer.binding,
-                &vertex_buffer.buffer,
-                vertex_buffer.offset,
-            )?;
-        }
-        if let Some(index_buffer) = &draw.index_buffer {
-            kernel.set_index_buffer(
-                slot,
-                &index_buffer.buffer,
-                index_buffer.offset,
-                index_buffer.index_type,
-            )?;
-        }
-        // A kernel that declares push constants must be given them even
-        // when the payload is empty, so `set_push_constants` produces the
-        // size mismatch rather than the draw running against whatever the
-        // kernel's staged buffer last held.
-        if kernel.push_constant_size() > 0 || !draw.push_constants.is_empty() {
-            kernel.set_push_constants(slot, &draw.push_constants)?;
-        }
-        for uniform_buffer in &draw.uniform_buffers {
-            kernel.set_uniform_bytes(slot, uniform_buffer.binding, &uniform_buffer.bytes)?;
-        }
-
-        let color_targets: Vec<OffscreenColorTarget<'_>> = draw
-            .color_targets
-            .iter()
-            .map(|target| OffscreenColorTarget {
-                texture: target.registration.texture(),
-                mip_level: target.mip_level,
-                array_layer: target.array_layer,
-                start: target.start(layout_during_recording, [0.0, 0.0, 0.0, 0.0]),
-            })
-            .collect();
-        let depth_target = draw
-            .depth_target
-            .as_ref()
-            .map(|target| OffscreenDepthTarget {
-                texture: target.registration.texture(),
-                start: target.start(layout_during_recording, draw.clear_depth),
-            });
-        recorder.record_offscreen_graphics_pass(
-            kernel,
-            slot,
-            &color_targets,
-            depth_target,
-            draw.extent,
-            draw.draw,
-        )?;
-        for target in &draw.color_targets {
-            if let Some(image) = target.registration.texture().vulkan_inner().image() {
-                layout_during_recording.insert(image, VulkanLayout::COLOR_ATTACHMENT_OPTIMAL);
-            }
-        }
-        if let Some(target) = &draw.depth_target
-            && let Some(image) = target.registration.texture().vulkan_inner().image()
-        {
-            layout_during_recording.insert(image, VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-        }
-        Ok(())
-    }
 }
 
 /// When a batch of graphics draws was handed to the queue, and whether its
@@ -732,60 +293,4 @@ pub(super) struct GraphicsBatchSubmitted {
     pub(super) copies_before_are_timed_apart: bool,
     /// The surfaces the batch writes, and the completion each signals.
     pub(super) writes: super::graphics_batches_in_flight::SurfacesAGraphicsBatchWrites,
-}
-
-/// What a draw batch's recording has done so far that its copies read: the
-/// layout it left each image in, the images it wrote, and the layout each copy
-/// settled its destination in.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-struct CopiesRecordedInABatch {
-    layout_each_image_landed_in: HashMap<vulkanalia::vk::Image, VulkanLayout>,
-    images_written: HashSet<vulkanalia::vk::Image>,
-    copied_layouts: Vec<TextureLayoutSettledByThisCopy>,
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl CopiesRecordedInABatch {
-    /// Record `copies` into the recording, each texture found where the
-    /// recording has left its image so far, each source refused unless
-    /// written before the batch or by what the batch recorded ahead of it. A
-    /// refusal names the copy and `where_`.
-    fn record(
-        &mut self,
-        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
-        copies: &[ResolvedSurfaceCopy<'_>],
-        where_: &str,
-    ) -> Result<()> {
-        for (copy_index, copy) in copies.iter().enumerate() {
-            let layouts = &self.layout_each_image_landed_in;
-            let written = &self.images_written;
-            let settled = copy
-                .record_in_a_batch(
-                    recorder,
-                    &|registration| {
-                        let image = registration.texture().vulkan_inner().image()?;
-                        layouts.get(&image).copied()
-                    },
-                    &|registration| {
-                        registration
-                            .texture()
-                            .vulkan_inner()
-                            .image()
-                            .is_some_and(|image| written.contains(&image))
-                    },
-                )
-                .map_err(|refusal| {
-                    Error::GpuError(format!("copy {copy_index} {where_}: {refusal}"))
-                })?;
-            if let Some(settled) = settled {
-                if let Some(image) = settled.registration.texture().vulkan_inner().image() {
-                    self.layout_each_image_landed_in
-                        .insert(image, settled.settled_layout);
-                    self.images_written.insert(image);
-                }
-                self.copied_layouts.push(settled);
-            }
-        }
-        Ok(())
-    }
 }
