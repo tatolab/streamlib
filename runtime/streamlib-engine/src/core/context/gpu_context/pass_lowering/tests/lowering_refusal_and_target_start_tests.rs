@@ -247,3 +247,86 @@ fn a_compute_pass_of_a_graphics_kernel_is_refused_naming_the_pass() {
         "the refusal names the pass and the kernel's kind: {refusal}"
     );
 }
+
+/// One texture under two registrations is two resources of a list, as an
+/// in-process compute batch declares them; a dispatch sampling it through one
+/// while it writes it through the other is refused naming both, since the
+/// declaration checks each resource apart and nothing ahead of the lowering
+/// compares the images of an in-process batch.
+///
+/// Mental-revert: the dispatch samples the image it writes, in the general
+/// layout its storage binding holds it in.
+#[test]
+fn a_dispatch_sampling_one_texture_while_it_writes_it_under_another_resource_is_refused() {
+    let Some(gpu) = a_device() else {
+        println!(
+            "a_dispatch_sampling_one_texture_while_it_writes_it_under_another_resource: no GPU, \
+             skipping"
+        );
+        return;
+    };
+    let (held, registration) = a_color_target(&gpu);
+    let under_a_second_registration =
+        TextureRegistration::new(held.texture().clone(), VulkanLayout::UNDEFINED);
+    let mut bound = PassListBoundForOneSubmission::default();
+    let sampled = bound_texture(&mut bound, "sampled-registration", &registration);
+    let written = bound_texture(
+        &mut bound,
+        "written-registration",
+        &under_a_second_registration,
+    );
+    assert_ne!(sampled, written, "two registrations are two resources");
+    let binding = |binding, kind| KernelBindingInterface {
+        binding,
+        name: None,
+        kind,
+        stages: PassStages::COMPUTE_SHADER,
+        count: 1,
+    };
+    bound
+        .push(pass_of(
+            "blur in place",
+            PassKind::Compute(ComputePass {
+                kernel: DeclaredKernel {
+                    kernel_id: "blur".to_owned(),
+                    interface: Arc::new(KernelInterface {
+                        bindings: vec![
+                            binding(0, KernelBindingKind::SampledTexture),
+                            binding(1, KernelBindingKind::StorageImage),
+                        ],
+                    }),
+                },
+                group_count: [1, 1, 1],
+                push_constants: Vec::new(),
+                uniform_buffers: Vec::new(),
+            }),
+            vec![
+                ResourceAccess::of(
+                    sampled,
+                    AccessUsage::SampledRead {
+                        binding: 0,
+                        element: 0,
+                    },
+                    PassStages::COMPUTE_SHADER,
+                ),
+                ResourceAccess::of(
+                    written,
+                    AccessUsage::StorageImage {
+                        binding: 1,
+                        access: StorageAccess::ReadWrite,
+                    },
+                    PassStages::COMPUTE_SHADER,
+                ),
+            ],
+        ))
+        .expect("the declaration sees two resources");
+
+    let refusal = lowering_refusal(&gpu, &bound);
+
+    assert!(
+        refusal.contains("blur in place: ")
+            && refusal
+                .contains("\"sampled-registration\" and \"written-registration\" are one texture"),
+        "the refusal names the pass and both resources: {refusal}"
+    );
+}

@@ -200,7 +200,8 @@ const PASS_FIELDS_NAMING_A_RESOURCE: [&str; 3] = ["resource", "source", "destina
 pub(crate) fn passes_with_their_resources_numbered<'py>(
     python: Python<'py>,
     passes: &[Bound<'py, PyDict>],
-) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyList>)> {
+    held_by_the_engine: &[(String, Bound<'py, PyDict>)],
+) -> PyResult<PassesWithTheirResourcesNumbered<'py>> {
     let mut surface_ids: Vec<String> = Vec::new();
     let mut number = |entry: &Bound<'py, PyDict>| -> PyResult<()> {
         for field in PASS_FIELDS_NAMING_A_RESOURCE {
@@ -246,12 +247,72 @@ pub(crate) fn passes_with_their_resources_numbered<'py>(
         numbered.append(pass)?;
     }
     let resources = PyList::empty(python);
-    for surface_id in surface_ids {
-        let resource = PyDict::new(python);
-        resource.set_item("surface_id", surface_id)?;
-        resources.append(resource)?;
+    for surface_id in &surface_ids {
+        match held_by_the_engine
+            .iter()
+            .find(|(stand_in, _)| stand_in == surface_id)
+        {
+            Some((_, resource)) => resources.append(resource)?,
+            None => {
+                let resource = PyDict::new(python);
+                resource.set_item("surface_id", surface_id)?;
+                resources.append(resource)?;
+            }
+        }
     }
-    Ok((resources, numbered))
+    Ok(PassesWithTheirResourcesNumbered {
+        resources,
+        passes: numbered,
+        named_by: surface_ids,
+    })
+}
+
+/// A list's passes with every resource they name numbered, and its resources
+/// in that order.
+pub(crate) struct PassesWithTheirResourcesNumbered<'py> {
+    pub(crate) resources: Bound<'py, PyList>,
+    pub(crate) passes: Bound<'py, PyList>,
+    /// The surface id, or the stand-in of a texture the engine holds, each
+    /// resource was named by, in the order they are numbered.
+    pub(crate) named_by: Vec<String>,
+}
+
+/// The frame a pass list published for a texture it exports, by the stand-in
+/// the list named the export by, as the reply states it.
+pub(crate) struct FrameAPassListExported<'py> {
+    pub(crate) stand_in: String,
+    pub(crate) reply: Bound<'py, PyAny>,
+}
+
+/// Each frame `run_response` says the list published for a texture it
+/// exports, by the stand-in of the resource it names in `named_by`.
+fn frames_a_pass_list_exported<'py>(
+    run_response: &Bound<'py, PyAny>,
+    named_by: &[String],
+) -> PyResult<Vec<FrameAPassListExported<'py>>> {
+    let Ok(exported_frames) = run_response.get_item("exported_frames") else {
+        return Ok(Vec::new());
+    };
+    if exported_frames.is_none() {
+        return Ok(Vec::new());
+    }
+    let mut exported = Vec::new();
+    for frame in exported_frames.try_iter()? {
+        let frame = frame?;
+        let resource: usize = frame.get_item("resource")?.extract()?;
+        let stand_in = named_by.get(resource).cloned().ok_or_else(|| {
+            pyo3::exceptions::PyRuntimeError::new_err(format!(
+                "the parent's reply names an exported frame for resource {resource}, and the \
+                 list named {} resources",
+                named_by.len()
+            ))
+        })?;
+        exported.push(FrameAPassListExported {
+            stand_in,
+            reply: frame,
+        });
+    }
+    Ok(exported)
 }
 
 /// One target of a draw pass as the wire carries it, its texture named by
@@ -450,12 +511,20 @@ impl HelperProcessGpuExchangeClient {
     /// round trip as this side timed it from when it sent the request. A list
     /// the parent dropped, its frame past the project's budget of frames in
     /// flight, raises `FrameDroppedAtTheFramesInFlightBudget`.
-    pub(crate) fn run_passes(
+    pub(crate) fn run_passes<'py>(
         &self,
-        python: Python<'_>,
-        passes: &[Bound<'_, PyDict>],
-    ) -> PyResult<PassListTimesTheParentReplied> {
-        let (resources, passes) = passes_with_their_resources_numbered(python, passes)?;
+        python: Python<'py>,
+        passes: &[Bound<'py, PyDict>],
+        held_by_the_engine: &[(String, Bound<'py, PyDict>)],
+    ) -> PyResult<(
+        PassListTimesTheParentReplied,
+        Vec<FrameAPassListExported<'py>>,
+    )> {
+        let PassesWithTheirResourcesNumbered {
+            resources,
+            passes,
+            named_by,
+        } = passes_with_their_resources_numbered(python, passes, held_by_the_engine)?;
         let op = PyDict::new(python);
         op.set_item("op", "run_passes")?;
         if let Some(frame_number) =
@@ -480,8 +549,9 @@ impl HelperProcessGpuExchangeClient {
             return Err(raised_for_a_dropped_batch(batch_number));
         }
         self.note_the_texture_layouts_a_run_left(&run_response);
+        let exported = frames_a_pass_list_exported(&run_response, &named_by)?;
         let milliseconds = |name: &str| field(name).and_then(|ms| ms.extract::<f64>().ok());
-        Ok(PassListTimesTheParentReplied {
+        let times = PassListTimesTheParentReplied {
             batch_number,
             gpu_times_of_completed_batches: gpu_times_of_completed_batches_in(&run_response),
             cpu_ms_through_the_submit: milliseconds("cpu_ms_through_the_submit"),
@@ -495,7 +565,8 @@ impl HelperProcessGpuExchangeClient {
                 sent: sent_ns,
                 returned: returned_ns,
             }),
-        })
+        };
+        Ok((times, exported))
     }
 
     /// Record `pass` alone as a `run_passes` op, for a call that hands no GPU
@@ -506,7 +577,7 @@ impl HelperProcessGpuExchangeClient {
         python: Python<'_>,
         pass: &Bound<'_, PyDict>,
     ) -> PyResult<()> {
-        let replied = self.run_passes(python, std::slice::from_ref(pass))?;
+        let (replied, _) = self.run_passes(python, std::slice::from_ref(pass), &[])?;
         self.keep_the_gpu_times_for_the_next_list(replied.gpu_times_of_completed_batches);
         Ok(())
     }

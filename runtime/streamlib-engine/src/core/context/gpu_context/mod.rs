@@ -104,6 +104,7 @@ pub(crate) use pass_lists_in_flight::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pass_lowering::{
     BoundKernel, BoundResource, LoweredPassNamed, PassListBoundForOneSubmission,
+    SurfaceHeldByTheEngine,
 };
 pub(super) use pixel_buffer_pool_manager::PixelBufferPoolManager;
 pub(super) use pixel_buffer_pool_slot::{

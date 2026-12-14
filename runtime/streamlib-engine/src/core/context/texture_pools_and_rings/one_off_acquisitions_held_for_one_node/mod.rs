@@ -224,10 +224,15 @@ impl OneOffAcquisitionCountsByShapeOfOneNode {
 }
 
 /// The one-off acquisitions one node holds under handle ids, and how many of
-/// each shape it holds or has reserved.
+/// each shape it holds or has reserved, the textures the engine holds for the
+/// node's pass lists among them.
 pub(crate) struct OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
     held_by_handle_id: HashMap<String, (OneOffAcquisitionShape, HeldAcquisition)>,
     counts_by_shape: OneOffAcquisitionCountsByShapeOfOneNode,
+    /// What the engine holds for the node's pass lists, by the name a list
+    /// declares it under; each texture is also held, and counted, under a
+    /// handle id of its own in `held_by_handle_id`.
+    held_for_its_pass_lists: HashMap<String, HeldForThePassListsOfOneNode>,
 }
 
 impl<HeldAcquisition> Default for OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
@@ -235,8 +240,101 @@ impl<HeldAcquisition> Default for OneOffAcquisitionsHeldForOneNode<HeldAcquisiti
         Self {
             held_by_handle_id: HashMap::new(),
             counts_by_shape: OneOffAcquisitionCountsByShapeOfOneNode::default(),
+            held_for_its_pass_lists: HashMap::new(),
         }
     }
+}
+
+/// How long a texture the engine holds for a node's pass lists lives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HeldForThePassListsAs {
+    /// One texture, which a list writes and reads within itself.
+    Transient,
+    /// Two textures flipped each frame: a list writes the current one and
+    /// reads the one the frame before wrote.
+    TemporalHistory,
+}
+
+impl HeldForThePassListsAs {
+    /// What a refusal calls this kind.
+    pub(crate) fn named(self) -> &'static str {
+        match self {
+            Self::Transient => "transient",
+            Self::TemporalHistory => "temporal history",
+        }
+    }
+}
+
+/// The texture or textures the engine holds for one name a node's pass lists
+/// declare, each of `shape`.
+struct HeldForThePassListsOfOneNode {
+    shape: OneOffAcquisitionShape,
+    textures: TexturesHeldForThePassLists,
+}
+
+/// The handle id of each texture the engine holds for one name a node's pass
+/// lists declare.
+enum TexturesHeldForThePassLists {
+    /// The one texture of a transient.
+    Transient(String),
+    /// The two textures of a temporal history, and whether the first is the
+    /// one this frame writes.
+    TemporalHistory {
+        textures: [String; 2],
+        current_is_first: bool,
+    },
+}
+
+impl TexturesHeldForThePassLists {
+    fn held_as(&self) -> HeldForThePassListsAs {
+        match self {
+            Self::Transient(_) => HeldForThePassListsAs::Transient,
+            Self::TemporalHistory { .. } => HeldForThePassListsAs::TemporalHistory,
+        }
+    }
+
+    /// The handle ids a list naming these textures this frame resolves.
+    fn as_held_for_a_pass_list(&self) -> HeldForAPassList {
+        match self {
+            Self::Transient(handle_id) => HeldForAPassList {
+                current_handle_id: handle_id.clone(),
+                previous_handle_id: None,
+            },
+            Self::TemporalHistory {
+                textures: [first, second],
+                current_is_first,
+            } => {
+                let (current, previous) = if *current_is_first {
+                    (first, second)
+                } else {
+                    (second, first)
+                };
+                HeldForAPassList {
+                    current_handle_id: current.clone(),
+                    previous_handle_id: Some(previous.clone()),
+                }
+            }
+        }
+    }
+
+    /// The handle id of every texture held.
+    fn into_handle_ids(self) -> Vec<String> {
+        match self {
+            Self::Transient(handle_id) => vec![handle_id],
+            Self::TemporalHistory { textures, .. } => textures.into(),
+        }
+    }
+}
+
+/// The handle ids of the textures the engine holds for one name a node's pass
+/// lists declare.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HeldForAPassList {
+    /// The texture this frame writes.
+    pub(crate) current_handle_id: String,
+    /// The texture the frame before wrote, for a temporal history; `None` for
+    /// a transient.
+    pub(crate) previous_handle_id: Option<String>,
 }
 
 impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
@@ -282,6 +380,7 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
     /// Release every held acquisition, ids included, handing back each count
     /// it held; a reservation not yet held keeps its count.
     pub(crate) fn release_every_held_acquisition(&mut self) -> Vec<(String, HeldAcquisition)> {
+        self.held_for_its_pass_lists.clear();
         let released: Vec<(String, (OneOffAcquisitionShape, HeldAcquisition))> =
             self.held_by_handle_id.drain().collect();
         released
@@ -308,5 +407,146 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
     /// The acquisition held under `handle_id`.
     pub(crate) fn held_acquisition(&self, handle_id: &str) -> Option<&HeldAcquisition> {
         self.held_by_handle_id.get(handle_id).map(|(_, held)| held)
+    }
+
+    /// Release each acquisition held under `handle_ids`, handing its count
+    /// back, answering each released with its id.
+    fn release_held_acquisitions(
+        &mut self,
+        handle_ids: impl IntoIterator<Item = String>,
+    ) -> Vec<(String, HeldAcquisition)> {
+        handle_ids
+            .into_iter()
+            .filter_map(|handle_id| {
+                self.release_held_acquisition(&handle_id)
+                    .map(|held| (handle_id, held))
+            })
+            .collect()
+    }
+
+    /// Reserve, allocate through `allocate` and hold one texture of `shape`,
+    /// answering the handle id it is held under; the reservation handed back
+    /// when the allocation fails.
+    fn hold_one_more_of_shape(
+        &mut self,
+        shape: &OneOffAcquisitionShape,
+        allocate: &mut impl FnMut() -> Result<(String, HeldAcquisition)>,
+    ) -> Result<String> {
+        self.reserve_one_more_of_shape(shape)?;
+        let (handle_id, held) =
+            allocate().inspect_err(|_| self.hand_back_an_unheld_reservation_of_shape(shape))?;
+        self.hold_a_reserved_acquisition(handle_id.clone(), shape.clone(), held);
+        Ok(handle_id)
+    }
+
+    /// The textures the engine holds for the name `name` the node's pass
+    /// lists declare, `held_as` a transient or a temporal history of `shape`:
+    /// allocated through `allocate`, each under the handle id it answers, the
+    /// first time the name is declared, and again when the name is declared
+    /// with another shape or as the other kind. Two names never share a
+    /// texture. What the name held in the same shape as the other kind is let
+    /// go of before anything is allocated, so it never counts against the
+    /// shape's limit; what it held in another shape is let go of once the new
+    /// textures are held. Refused, holding nothing new, when the node already
+    /// holds as many of the shape as one node may or an allocation fails.
+    /// Answers, refused or not, every texture let go of, each owed its
+    /// release: those the name held before, and those a refused allocation
+    /// made before it.
+    pub(crate) fn held_for_its_pass_lists(
+        &mut self,
+        name: &str,
+        held_as: HeldForThePassListsAs,
+        shape: &OneOffAcquisitionShape,
+        mut allocate: impl FnMut() -> Result<(String, HeldAcquisition)>,
+    ) -> (Result<HeldForAPassList>, Vec<(String, HeldAcquisition)>) {
+        if let Some(held) = self.already_held_for_its_pass_lists(name, held_as, shape) {
+            return (Ok(held), Vec::new());
+        }
+        let mut let_go_of = Vec::new();
+        let held_in_this_shape_as_the_other_kind = self
+            .held_for_its_pass_lists
+            .get(name)
+            .is_some_and(|before| before.shape == *shape);
+        if held_in_this_shape_as_the_other_kind
+            && let Some(before) = self.held_for_its_pass_lists.remove(name)
+        {
+            let_go_of.extend(self.release_held_acquisitions(before.textures.into_handle_ids()));
+        }
+        let textures = match held_as {
+            HeldForThePassListsAs::Transient => self
+                .hold_one_more_of_shape(shape, &mut allocate)
+                .map(TexturesHeldForThePassLists::Transient),
+            HeldForThePassListsAs::TemporalHistory => {
+                match self.hold_one_more_of_shape(shape, &mut allocate) {
+                    Err(refusal) => Err(refusal),
+                    Ok(first) => match self.hold_one_more_of_shape(shape, &mut allocate) {
+                        Ok(second) => Ok(TexturesHeldForThePassLists::TemporalHistory {
+                            textures: [first, second],
+                            current_is_first: true,
+                        }),
+                        Err(refusal) => {
+                            let_go_of.extend(self.release_held_acquisitions([first]));
+                            Err(refusal)
+                        }
+                    },
+                }
+            }
+        };
+        let textures = match textures {
+            Ok(textures) => textures,
+            Err(refusal) => {
+                tracing::debug!(
+                    name,
+                    held_as = held_as.named(),
+                    %shape,
+                    "a texture for the node's pass lists could not be held"
+                );
+                return (Err(refusal), let_go_of);
+            }
+        };
+        let held = textures.as_held_for_a_pass_list();
+        if let Some(before) = self.held_for_its_pass_lists.insert(
+            name.to_owned(),
+            HeldForThePassListsOfOneNode {
+                shape: shape.clone(),
+                textures,
+            },
+        ) {
+            let_go_of.extend(self.release_held_acquisitions(before.textures.into_handle_ids()));
+        }
+        (Ok(held), let_go_of)
+    }
+
+    /// The textures the engine already holds for the name `name`, `held_as`
+    /// a transient or a temporal history of `shape`; `None` when the name
+    /// holds none of that kind and shape, which
+    /// [`Self::held_for_its_pass_lists`] allocates.
+    pub(crate) fn already_held_for_its_pass_lists(
+        &self,
+        name: &str,
+        held_as: HeldForThePassListsAs,
+        shape: &OneOffAcquisitionShape,
+    ) -> Option<HeldForAPassList> {
+        self.held_for_its_pass_lists
+            .get(name)
+            .filter(|held| held.textures.held_as() == held_as && held.shape == *shape)
+            .map(|held| held.textures.as_held_for_a_pass_list())
+    }
+
+    /// Flip the temporal history the node's pass lists declare as `name`
+    /// once a frame writing it was submitted: the texture it wrote is the
+    /// next frame's previous one. A name held as a transient, or not held,
+    /// is left as it is.
+    pub(crate) fn flip_the_temporal_history(&mut self, name: &str) {
+        if let Some(HeldForThePassListsOfOneNode {
+            textures:
+                TexturesHeldForThePassLists::TemporalHistory {
+                    current_is_first, ..
+                },
+            ..
+        }) = self.held_for_its_pass_lists.get_mut(name)
+        {
+            *current_is_first = !*current_is_first;
+        }
     }
 }

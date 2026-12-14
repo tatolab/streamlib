@@ -6,7 +6,7 @@ use super::linux::{
     TextureExportCapabilitiesOfTheDevice, derive_texture_cross_process_importability,
 };
 use super::{
-    parse_texture_format, parse_texture_usages, refuse_a_depth_mismatch,
+    PublishedThroughAPool, parse_texture_format, parse_texture_usages, refuse_a_depth_mismatch,
     refuse_a_texture_kept_in_the_engine_the_acquire_cannot_take,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -460,7 +460,11 @@ fn a_depth_texture_is_asked_for_by_its_format_and_depth_attachment_usage() {
     );
     assert!(texture_usages_to_wire(usage).contains(&"depth_attachment".to_string()));
     assert_eq!(
-        refuse_a_depth_mismatch(TextureFormat::Depth32Float, usage, false),
+        refuse_a_depth_mismatch(
+            TextureFormat::Depth32Float,
+            usage,
+            PublishedThroughAPool::NeverPublished
+        ),
         Ok(())
     );
 }
@@ -468,8 +472,12 @@ fn a_depth_texture_is_asked_for_by_its_format_and_depth_attachment_usage() {
 #[test]
 fn a_texture_whose_format_and_usage_disagree_about_depth_is_refused() {
     let depth_attachment = TextureUsages::DEPTH_ATTACHMENT | TextureUsages::COPY_SRC;
-    let message = refuse_a_depth_mismatch(TextureFormat::Rgba8Unorm, depth_attachment, false)
-        .expect_err("a color format as a depth attachment");
+    let message = refuse_a_depth_mismatch(
+        TextureFormat::Rgba8Unorm,
+        depth_attachment,
+        PublishedThroughAPool::NeverPublished,
+    )
+    .expect_err("a color format as a depth attachment");
     assert!(
         message.contains("cannot be a depth attachment"),
         "{message}"
@@ -484,7 +492,7 @@ fn a_texture_whose_format_and_usage_disagree_about_depth_is_refused() {
         let message = refuse_a_depth_mismatch(
             TextureFormat::Depth32Float,
             usage_a_depth_texture_cannot_take,
-            false,
+            PublishedThroughAPool::NeverPublished,
         )
         .expect_err("a depth texture asked for a usage it cannot take");
         assert!(
@@ -493,15 +501,19 @@ fn a_texture_whose_format_and_usage_disagree_about_depth_is_refused() {
         );
     }
 
-    let message = refuse_a_depth_mismatch(TextureFormat::Depth32Float, depth_attachment, true)
-        .expect_err("a depth texture from a node output pool");
+    let message = refuse_a_depth_mismatch(
+        TextureFormat::Depth32Float,
+        depth_attachment,
+        PublishedThroughAPool::Published,
+    )
+    .expect_err("a depth texture from a node output pool");
     assert!(message.contains("not a node output pool"), "{message}");
 
     assert_eq!(
         refuse_a_depth_mismatch(
             TextureFormat::Rgba8Unorm,
             TextureUsages::RENDER_ATTACHMENT,
-            true
+            PublishedThroughAPool::Published
         ),
         Ok(()),
         "a color texture is not the depth rule's business"

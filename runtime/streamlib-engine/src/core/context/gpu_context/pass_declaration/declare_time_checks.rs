@@ -92,10 +92,7 @@ impl OneAccessUnderCheck<'_> {
                     pass: self.named.clone(),
                     access: self.access_index,
                     resource: self.resource(),
-                    view: match view {
-                        HistoryView::Current => "current",
-                        HistoryView::Previous => "previous",
-                    },
+                    view: view.name(),
                     class: resource.class_name(),
                 },
             ),

@@ -122,32 +122,20 @@ pub(super) fn handle_acquire_texture(
         texture_shape,
         usage,
     } = request;
-    let parsed_format = match parse_texture_format(&format) {
-        Ok(f) => f,
-        Err(e) => {
-            return EscalateResponse::Err(EscalateResponseErr {
-                request_id: rid,
-                message: e,
-            });
-        }
+    let published = match node_output_pool {
+        Some(_) => PublishedThroughAPool::Published,
+        None => PublishedThroughAPool::NeverPublished,
     };
-    let parsed_usage = match parse_texture_usages(&usage) {
-        Ok(u) => u,
-        Err(e) => {
-            return EscalateResponse::Err(EscalateResponseErr {
-                request_id: rid,
-                message: e,
-            });
-        }
-    };
-    if let Err(message) =
-        refuse_a_depth_mismatch(parsed_format, parsed_usage, node_output_pool.is_some())
-    {
-        return EscalateResponse::Err(EscalateResponseErr {
-            request_id: rid,
-            message,
-        });
-    }
+    let (parsed_format, parsed_usage) =
+        match texture_format_and_usage_of_the_wire(&format, &usage, published) {
+            Ok(parsed) => parsed,
+            Err(message) => {
+                return EscalateResponse::Err(EscalateResponseErr {
+                    request_id: rid,
+                    message,
+                });
+            }
+        };
     let shape = match texture_shape_named_by(texture_shape, depth) {
         Ok(shape) => shape,
         Err(message) => {
@@ -344,6 +332,26 @@ fn allocate_registered_node_output_slot(
     }
 }
 
+/// Allocate one flat texture of one level, registered as a one-off is, for
+/// the engine to hold on a helper's behalf.
+pub(super) fn allocate_a_texture_the_engine_holds_for_the_helper(
+    full: &crate::core::context::GpuContextFullAccess,
+    width: u32,
+    height: u32,
+    format: TextureFormat,
+    usage: TextureUsages,
+) -> crate::core::error::Result<(String, RegisteredHandle)> {
+    allocate_registered_texture_for_helper(
+        full,
+        width,
+        height,
+        format,
+        usage,
+        1,
+        TextureShape::Flat,
+    )
+}
+
 /// Free the slots a node output pool's descriptor change retired now: the
 /// shared pools free an unheld entry only on a later acquire or release,
 /// which a pool reusing its own slots never makes.
@@ -369,7 +377,13 @@ fn free_the_slots_a_descriptor_change_retired(
     }
 }
 
-fn hand_off_node_output_frame(
+/// The next frame of the node output pool `pool_key` names, for a slot of
+/// `descriptor`: one a consumer still holds is never rehanded, a descriptor
+/// change replaces the pool's slots, and a fresh slot is allocated, inside the
+/// escalate, only when no slot is free to reuse. Refused with
+/// [`crate::core::Error::EverySlotInTheNodeOutputPoolIsInUse`] when every slot
+/// the pool may grow to is held.
+pub(super) fn hand_off_node_output_frame(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     EscalateRequestNodeOutputPool {
@@ -461,6 +475,30 @@ pub(super) fn parse_texture_format(s: &str) -> std::result::Result<TextureFormat
         .ok_or_else(|| format!("unknown texture format '{normalized}'"))
 }
 
+/// Whether a texture is published downstream through a node output pool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PublishedThroughAPool {
+    /// A frame of a node output pool, published downstream.
+    Published,
+    /// Held by the node, or by the engine for its pass lists, and never
+    /// published.
+    NeverPublished,
+}
+
+/// The format and usage the wire names a texture by, parsed, refused as
+/// [`parse_texture_format`], [`parse_texture_usages`] and
+/// [`refuse_a_depth_mismatch`] refuse them.
+pub(super) fn texture_format_and_usage_of_the_wire(
+    format: &str,
+    usage: &[String],
+    published: PublishedThroughAPool,
+) -> std::result::Result<(TextureFormat, TextureUsages), String> {
+    let format = parse_texture_format(format)?;
+    let usage = parse_texture_usages(usage)?;
+    refuse_a_depth_mismatch(format, usage, published)?;
+    Ok((format, usage))
+}
+
 /// Refuses a texture whose format and usage disagree about depth, or a depth
 /// texture asked of a node output pool.
 ///
@@ -470,7 +508,7 @@ pub(super) fn parse_texture_format(s: &str) -> std::result::Result<TextureFormat
 pub(super) fn refuse_a_depth_mismatch(
     format: TextureFormat,
     usage: TextureUsages,
-    from_a_node_output_pool: bool,
+    published: PublishedThroughAPool,
 ) -> std::result::Result<(), String> {
     if !format.is_depth() {
         if usage.contains(TextureUsages::DEPTH_ATTACHMENT) {
@@ -483,7 +521,7 @@ pub(super) fn refuse_a_depth_mismatch(
         }
         return Ok(());
     }
-    if from_a_node_output_pool {
+    if published == PublishedThroughAPool::Published {
         return Err(format!(
             "a {} texture is one pass's own depth attachment and is never published, so it \
              comes from acquire_texture, not a node output pool",

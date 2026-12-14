@@ -105,3 +105,16 @@ def test_a_fractional_or_boolean_depth_is_refused_at_construction() -> None:
 
 def test_the_standard_depth_keeps_an_unclaimed_frame_through_two_newer_publishes() -> None:
     assert NodeOutputTextureRing(RING_FORMAT, RING_USAGE).depth == 3
+
+
+def test_a_pass_list_exporting_through_the_ring_reads_the_pool_it_names_and_what_it_publishes() -> None:
+    """A pass list's `export(ring, ...)` names the ring's pool, depth, format and usage, which
+    every frame the ring publishes from a list carries: the same as its own acquires carry."""
+    gpu = GpuContextStandIn()
+    ring = NodeOutputTextureRing("rgba16_float", ["render_attachment", "texture_binding"], depth=2)
+    ring.next_texture_for_this_frame(capability(gpu), 64, 32)
+    assert ring.output_pool_key == gpu.acquires[0][0]
+    assert ring.texture_format == "rgba16_float"
+    assert ring.texture_usage == ["render_attachment", "texture_binding"]
+    ring.texture_usage.append("storage_binding")
+    assert ring.texture_usage == ["render_attachment", "texture_binding"], "a copy, so the ring keeps its own"

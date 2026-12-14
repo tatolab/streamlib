@@ -49,6 +49,7 @@ pub use gpu_context::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_context::{
     BoundKernel, BoundResource, LoweredPassNamed, PassListBoundForOneSubmission,
+    SurfaceHeldByTheEngine,
 };
 pub use gpu_context::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess, OutputTextureRegisteredUntilDropped,
@@ -81,7 +82,8 @@ pub(crate) use texture_pools_and_rings::one_off_acquisitions_counted_for_one_nat
     OneOffAcquisitionsCountedForOneNativeNode, acquire_a_one_off_counted_against_its_node,
 };
 pub(crate) use texture_pools_and_rings::one_off_acquisitions_held_for_one_node::{
-    OneOffAcquisitionShape, OneOffAcquisitionsHeldForOneNode,
+    HeldForAPassList, HeldForThePassListsAs, OneOffAcquisitionShape,
+    OneOffAcquisitionsHeldForOneNode,
 };
 // Exported rather than crate-private so a test about deviceless pacing can open
 // the arm it means. The chain's probe takes the first arm that opens, so a test

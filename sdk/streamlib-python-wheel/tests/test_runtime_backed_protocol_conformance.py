@@ -108,6 +108,7 @@ def test_every_runtime_backed_name_the_ticket_lists_is_held_by_tatolab_sdk():
         "GeometryBuffer",
         "RayTracingKernel",
         "PassList",
+        "PassListTexture",
         "AccelerationStructureHandle",
         "MonotonicTimer",
         "OpaqueFdAllocationExport",

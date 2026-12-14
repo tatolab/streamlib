@@ -106,6 +106,7 @@ from ._gpu_surface_protocols import (
 from ._gpu_surface_protocols import GpuSurfaceHandle as GpuSurfaceHandle
 from ._pass_list_protocol import PassListGpuTimes as PassListGpuTimes
 from ._pass_list_protocol import PassList as PassList
+from ._pass_list_protocol import PassListTexture as PassListTexture
 from ._gpu_protocols import GraphicsKernel as GraphicsKernel
 from ._gpu_surface_protocols import IOSurfaceMachPortExport as IOSurfaceMachPortExport
 from ._gpu_surface_protocols import OpaqueFdAllocationExport as OpaqueFdAllocationExport
@@ -297,6 +298,7 @@ __all__ = [
     "OpaqueFdAllocationExport",
     "PassList",
     "PassListGpuTimes",
+    "PassListTexture",
     "PixelAccessToOneClaimedSurface",
     "PreviousValue",
     "PortPayloadBorrow",

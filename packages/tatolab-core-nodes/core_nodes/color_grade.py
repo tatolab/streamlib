@@ -11,12 +11,12 @@ moving a control changes a value in the next frame's draw and builds no shader:
 3. a look-up table file as the look, mixed with the picture by its strength.
 
 The frame's passes go to the GPU as one pass list. The list first copies the picture into a
-texture of the node's own, because a picture may arrive as a pixel buffer, as a shader node writes
-it, and a draw samples only a texture. The node reports the GPU's time on that copy as its
-`landing copy` timing, and on the draws after it as its `grade` timing. A pass whose controls are
-all neutral is not drawn, so a grade left at neutral hands the picture on unchanged, pixel for
-pixel. Between passes the picture is held in 16-bit float, so one pass's rounding does not band
-the next.
+texture the engine holds for the node, because a picture may arrive as a pixel buffer, as a
+shader node writes it, and a draw samples only a texture. The node reports the GPU's time on that
+copy as its `landing copy` timing, and on the draws after it as its `grade` timing. A pass whose
+controls are all neutral is not drawn, so a grade left at neutral hands the picture on unchanged,
+pixel for pixel. Between passes the picture is held in 16-bit float, so one pass's rounding does
+not band the next.
 
 Pictures between nodes are 8-bit sRGB, so the grade is display-referred, in OCIO's video style.
 """
@@ -33,8 +33,6 @@ from tatolab.sdk import (
     AssetMedia,
     Description,
     FinishOff,
-    GpuContextLimitedAccess,
-    GpuSurfaceHandle,
     Input,
     InputPin,
     Label,
@@ -93,6 +91,12 @@ def _range_of(control: str) -> NumberRange:
 WHITE_BALANCE_REACH = 0.25
 #: Rec. 709's luma weights: white balance keeps a gray's brightness by them.
 _LUMA_WEIGHTS = (0.2126, 0.7152, 0.0722)
+
+#: The name the frame's landed picture is held by the engine under, between the frame's copy and
+#: its first pass.
+LANDING = "color grade landing"
+#: The names of the two textures the engine holds for the frame's passes to draw into in turn.
+BETWEEN_PASSES = ("color grade between passes 0", "color grade between passes 1")
 
 #: Hands the picture on as it is: the last step of every frame, into the 8-bit output.
 _HAND_ON_SLANG = """
@@ -209,31 +213,6 @@ def set_tone_values(transform: ocio_gpu.OcioGpuTransform, controls: GradeControl
     tone.midtones.master = controls.midtones
     tone.highlights.master = controls.highlights
     transform.dynamic_property(OCIO.DYNAMIC_PROPERTY_GRADING_TONE).setGradingTone(tone)
-
-
-class _BetweenPasses:
-    """The two textures the passes draw into in turn, acquired again only when the picture's
-    size changes."""
-
-    def __init__(self) -> None:
-        self._textures: "list[GpuSurfaceHandle]" = []
-        self._extent = (0, 0)
-
-    def textures(self, gpu: GpuContextLimitedAccess, extent: "tuple[int, int]") -> "list[GpuSurfaceHandle]":
-        if extent != self._extent:
-            self.close()
-            self._textures = [
-                gpu.acquire_texture(extent[0], extent[1], BETWEEN_PASSES_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
-                for _ in range(2)
-            ]
-            self._extent = extent
-        return self._textures
-
-    def close(self) -> None:
-        for texture in self._textures:
-            texture.close()
-        self._textures = []
-        self._extent = (0, 0)
 
 
 class _Look:
@@ -406,11 +385,8 @@ def ColorGrade(
         )
 
     look_pass = computed(build_look)
-    between_passes = _BetweenPasses()
+    # Exported by each frame's pass list: the engine picks the slot the frame is drawn into.
     output_ring = NodeOutputTextureRing(PICTURE_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
-    # Read only inside the frame's pass list; the next frame's list, on the engine's one queue, lands
-    # the next frame only once the GPU has read this one.
-    landing_ring = NodeOutputTextureRing(PICTURE_FORMAT, _SAMPLED_USAGE, depth=1)
     # The grade's pass lists whose GPU times have not arrived yet: those of its lone draws are not
     # the grade's.
     grade_batches = ocio_gpu.BatchesAwaitingTheirGpuTimes()
@@ -446,15 +422,19 @@ def ColorGrade(
         if chosen_look is not None and controls.look_strength > 0.0:
             passes.append((chosen_look, controls.look_strength))
 
-        landed = landing_ring.next_texture_for_this_frame(gpu, frame.width, frame.height)
-        picture: Any = landed
-        textures = between_passes.textures(gpu, extent) if passes else []
-        output = output_ring.next_texture_for_this_frame(gpu, frame.width, frame.height)
         # One submission for the frame's copy and passes: one round trip, however many.
         with gpu.pass_list() as frame_passes:
+            # Held by the engine, and read only inside the frame's pass list: the next frame's
+            # list, on the engine's one queue, lands the next frame only once the GPU has read
+            # this one.
+            landed = frame_passes.transient(LANDING, frame.width, frame.height, PICTURE_FORMAT, _SAMPLED_USAGE)
+            output = frame_passes.export(output_ring, frame.width, frame.height)
+            picture: Any = landed
             frame_passes.copy(frame.surface_id, landed, name=LANDING_COPY)
             for index, (transform, strength) in enumerate(passes):
-                target = textures[index % 2]
+                target = frame_passes.transient(
+                    BETWEEN_PASSES[index % 2], frame.width, frame.height, BETWEEN_PASSES_FORMAT, _DRAWN_AND_SAMPLED_USAGE
+                )
                 arguments = transform.draw_arguments(picture, target, extent, strength)
                 frame_passes.draw(transform.kernel, **arguments, name="grade")
                 picture = target
@@ -468,6 +448,8 @@ def ColorGrade(
             frame_ctx.report_timing(
                 GRADE_TIMING, sum(milliseconds for name, milliseconds in passes if name != LANDING_COPY)
             )
-        graded.write(TextureToWrite.of_texture(output, frame.color), timestamp_ns=frame.timestamp_ns)
+        graded.write(
+            TextureToWrite.of_texture(frame_passes.exported(output_ring), frame.color), timestamp_ns=frame.timestamp_ns
+        )
 
     return grade_one_frame

@@ -100,12 +100,12 @@ fn the_list(
         let index = passes
             .resources
             .iter()
-            .position(|named| named.surface_id == surface_id)
+            .position(|named| {
+                *named == crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestPassListResource::SurfaceId(surface_id.to_string())
+            })
             .unwrap_or_else(|| {
                 passes.resources.push(
-                    crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestPassListResource {
-                        surface_id: surface_id.to_string(),
-                    },
+                    crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestPassListResource::SurfaceId(surface_id.to_string()),
                 );
                 passes.resources.len() - 1
             });

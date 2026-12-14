@@ -12,6 +12,10 @@ mod linux_and_macos;
 mod neither_linux_nor_macos;
 #[cfg(test)]
 pub(super) mod one_pass_lists_for_tests;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod resources_of_a_list;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod resources_of_a_list_tests;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use linux_and_macos::handle_run_passes;

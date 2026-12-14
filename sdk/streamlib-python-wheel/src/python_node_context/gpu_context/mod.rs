@@ -7,7 +7,9 @@ use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
+use crate::python_helper_process_pixel_exchange::{
+    AcquireAnswered, HelperCheckedOutSurface, pooled_frame_an_acquire_answered,
+};
 use crate::python_helper_process_pixel_exchange::{
     AcquiredTextureShape, HelperProcessGpuExchangeClient, NodeOutputPoolRequest,
 };
@@ -15,6 +17,8 @@ use crate::python_helper_process_pixel_exchange::{
 use super::format_vocabulary::parse_texture_format_name;
 use super::gpu_surface_handle::PythonGpuSurfaceHandle;
 use super::gpu_unreachable_from_a_helper_process_error;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::pass_list_textures::{ExportedThroughAPool, TextureTheEngineHoldsForAList};
 
 mod gpu_context_full_access;
 mod gpu_context_full_access_kernels;
@@ -93,6 +97,45 @@ fn acquire_texture_through_the_helper_process_exchange(
     }
     let _ = texture_format;
     Err(gpu_unreachable_from_a_helper_process_error())
+}
+
+/// The handle of the frame a pass list published for `exported`, a texture
+/// it exported through `exported_through`, as `reply` names it: what an
+/// acquire from that pool would have answered, its descriptor noted for its
+/// writes to carry.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn handle_of_a_frame_a_list_exported(
+    exchange_client: &Arc<HelperProcessGpuExchangeClient>,
+    python: Python<'_>,
+    exported: &TextureTheEngineHoldsForAList,
+    exported_through: &ExportedThroughAPool,
+    reply: &Bound<'_, PyAny>,
+) -> PyResult<PythonGpuSurfaceHandle> {
+    let answered = AcquireAnswered {
+        handle_id: reply.get_item("handle_id")?.extract()?,
+        gpu_pool_slot_frame: pooled_frame_an_acquire_answered(reply),
+        width: exported.width,
+        height: exported.height,
+        format: &exported.format,
+        mip_level_count: 1,
+        shape: AcquiredTextureShape::Flat,
+    };
+    let answered = exchange_client.texture_an_acquire_answered(
+        python,
+        answered,
+        Some(NodeOutputPoolRequest {
+            pool_key: &exported_through.output_pool_key,
+            rotation_depth: exported_through.rotation_depth,
+        }),
+    )?;
+    #[cfg(target_os = "linux")]
+    return Ok(PythonGpuSurfaceHandle::from_helper_acquired_texture(
+        answered,
+    ));
+    #[cfg(target_os = "macos")]
+    return Ok(PythonGpuSurfaceHandle::from_helper_checked_out_surface(
+        answered,
+    ));
 }
 
 #[cfg_attr(

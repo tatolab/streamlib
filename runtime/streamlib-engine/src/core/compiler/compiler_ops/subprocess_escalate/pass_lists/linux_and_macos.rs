@@ -8,12 +8,16 @@ use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     TexturesResolvedOnce, publish_bound_surface_layouts_to_surface_share,
 };
+use super::resources_of_a_list::{
+    FramePickedForAnExport, ResourcesOfAListResolved, resolve_the_resources_of_a_list,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestPass, EscalateRequestRunPasses,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
-    EscalateResponseErr, EscalateResponseOk, EscalateResponseTextureLayoutAfterTheRun,
+    EscalateResponseErr, EscalateResponseExportedFrame, EscalateResponseGpuPoolSlotFrame,
+    EscalateResponseOk, EscalateResponseTextureLayoutAfterTheRun,
 };
 use crate::core::context::pass_declaration::{
     AccessUsage, PassDeclaration, PassKind, PassStages, ResourceAccess, SubresourceRange,
@@ -50,15 +54,17 @@ pub(in super::super) fn handle_run_passes(
     rid: String,
     req: EscalateRequestRunPasses,
 ) -> EscalateResponse {
-    match run_the_pass_list(sandbox.host_inner(), registry, &req) {
+    match run_the_pass_list(sandbox, registry, &req) {
         Ok(PassListAnswered::Run(PassListRun {
             texture_layouts_after_the_run,
+            exported_frames,
             binding_resolution,
             times,
             batch_number,
         })) => EscalateResponse::Ok(EscalateResponseOk {
             request_id: rid,
             texture_layouts_after_the_run: Some(texture_layouts_after_the_run),
+            exported_frames: (!exported_frames.is_empty()).then_some(exported_frames),
             batch_number: Some(batch_number),
             gpu_times_of_completed_batches: Some(
                 registry
@@ -96,6 +102,8 @@ enum PassListAnswered {
 /// how long it took on the CPU and waited on the GPU, and its number.
 struct PassListRun {
     texture_layouts_after_the_run: Vec<EscalateResponseTextureLayoutAfterTheRun>,
+    /// The frame published for each texture the list exports.
+    exported_frames: Vec<EscalateResponseExportedFrame>,
     /// The CPU's time resolving the list before it was recorded.
     binding_resolution: std::time::Duration,
     times: crate::core::context::PassListTimes,
@@ -152,10 +160,11 @@ fn refused_in(name: &str, refusal: Error) -> Error {
 /// counted in is reserved before it resolves anything, and let go of unless
 /// it is submitted.
 fn run_the_pass_list(
-    host_gpu_context: &crate::core::context::GpuContext,
+    sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     req: &EscalateRequestRunPasses,
 ) -> Result<PassListAnswered> {
+    let host_gpu_context = sandbox.host_inner();
     registry.read_the_completion_of_each_pass_list_handed_off(host_gpu_context)?;
     let (numbered, admission) = {
         let mut pass_lists = registry.pass_lists_of_the_helper();
@@ -181,17 +190,35 @@ fn run_the_pass_list(
         }
     };
     let resolution_started = std::time::Instant::now();
+    let resources = match resolve_the_resources_of_a_list(sandbox, registry, &req.resources)? {
+        ResourcesOfAListResolved::Resolved(resources) => resources,
+        ResourcesOfAListResolved::EveryOutputSlotHeld { output_pool_key } => {
+            tracing::debug!(
+                batch_number = numbered.batch_number,
+                output_pool_key,
+                "a pass list is dropped: every slot of a node output pool it exports through \
+                 is held"
+            );
+            return Ok(PassListAnswered::DroppedAtTheFramesInFlightBudget {
+                batch_number: numbered.batch_number,
+            });
+        }
+    };
     let draws = req
         .passes
         .iter()
         .any(|pass| matches!(pass, EscalateRequestPass::Draw(_)));
     let mut geometry_buffers = draws.then(|| registry.hold_the_geometry_buffers());
     let mut bound = PassListBoundForOneSubmission::default();
+    for (surface_id, held) in resources.held_by_the_engine {
+        bound.hold_the_surface(surface_id, held);
+    }
     let mut textures_resolved = TexturesResolvedOnce::default();
     let surface_id_of = |resource: u32| -> Result<&str> {
-        req.resources
+        resources
+            .surface_ids
             .get(resource as usize)
-            .map(|named| named.surface_id.as_str())
+            .map(String::as_str)
             .ok_or_else(|| {
                 Error::GpuError(format!(
                     "resource {resource} is not in the list's resources, which hold {}",
@@ -274,6 +301,14 @@ fn run_the_pass_list(
         }
     }
     drop(geometry_buffers);
+    {
+        // Flipped once the frame writing it is submitted: the next frame
+        // reads what this one wrote.
+        let mut held_for_the_helper = registry.locked_one_off_acquisitions_held_for_the_helper();
+        for history in bound.temporal_histories() {
+            held_for_the_helper.flip_the_temporal_history(history);
+        }
+    }
     // Published once the queue accepted the submission and before any wait on
     // it: a list whose wait then fails or runs out still leaves the store
     // naming the layouts its submission leaves, and answers the failure; a
@@ -282,6 +317,10 @@ fn run_the_pass_list(
         host_gpu_context.surface_store(),
         &bound.textures_left_in_a_layout_to_publish(),
         |registration| in_flight.completion_value_signaled_for(registration),
+    );
+    let exported_frames = exported_frames_of(
+        resources.frames_picked_for_its_exports,
+        &texture_layouts_after_the_run,
     );
     in_flight.hold_until_its_submission_completes(Box::new(WhatAPassListReads {
         passes,
@@ -317,10 +356,42 @@ fn run_the_pass_list(
     };
     Ok(PassListAnswered::Run(PassListRun {
         texture_layouts_after_the_run,
+        exported_frames,
         binding_resolution,
         times,
         batch_number: numbered.batch_number,
     }))
+}
+
+/// The frame published for each texture a list exports, each with the value
+/// its submission signals on the frame's `produce_done` timeline, as the
+/// layouts it left say.
+fn exported_frames_of(
+    frames_picked: Vec<FramePickedForAnExport>,
+    texture_layouts_after_the_run: &[EscalateResponseTextureLayoutAfterTheRun],
+) -> Vec<EscalateResponseExportedFrame> {
+    frames_picked
+        .into_iter()
+        .map(
+            |FramePickedForAnExport {
+                 resource,
+                 published,
+             }| {
+                let timeline_value = texture_layouts_after_the_run
+                    .iter()
+                    .find(|layout| layout.surface_id == published.published_frame_id)
+                    .and_then(|layout| layout.timeline_value.clone());
+                EscalateResponseExportedFrame {
+                    resource,
+                    handle_id: published.published_frame_id,
+                    gpu_pool_slot_frame: published
+                        .gpu_pool_slot_frame
+                        .map(EscalateResponseGpuPoolSlotFrame::of_the_body),
+                    timeline_value,
+                }
+            },
+        )
+        .collect()
 }
 
 /// Resolve a copy of `source_surface_id` into `destination_surface_id`, each

@@ -51,6 +51,8 @@ use parent_and_surface_share_round_trips::{
     response_field,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use pooled_gpu_frame_claims::pooled_frame_an_acquire_answered;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use vk_image_creation_recipe_wire_parse::vk_image_creation_recipe_of_check_out;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
@@ -149,6 +151,39 @@ impl AcquiredTextureShape {
             }
         }
     }
+}
+
+/// What a parent's answer to an acquire names of the texture it allocated,
+/// with the extent, format, mip chain and shape the texture was asked for:
+/// an `acquire_texture`'s answer, or a pass list's for a frame it exported.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) struct AcquireAnswered<'format, 'py> {
+    pub(crate) handle_id: String,
+    /// The pool-slot descriptor of a frame of a node output pool, which its
+    /// writes carry; `None` for a texture acquired from no pool.
+    pub(crate) gpu_pool_slot_frame: Option<Bound<'py, PyAny>>,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) format: &'format str,
+    /// Read on macOS alone, where a texture with a mip chain stays in the
+    /// parent.
+    #[cfg_attr(
+        target_os = "linux",
+        expect(
+            dead_code,
+            reason = "a Linux helper holds every texture an acquire answers by its id alone"
+        )
+    )]
+    pub(crate) mip_level_count: u32,
+    /// Read on macOS alone, where a cube or a volume stays in the parent.
+    #[cfg_attr(
+        target_os = "linux",
+        expect(
+            dead_code,
+            reason = "a Linux helper holds every texture an acquire answers by its id alone"
+        )
+    )]
+    pub(crate) shape: AcquiredTextureShape,
 }
 
 #[derive(Clone, Copy)]

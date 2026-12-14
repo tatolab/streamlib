@@ -366,7 +366,7 @@ impl EscalateHandleRegistry {
 
     /// The one-off acquisitions this helper holds, recovered rather than
     /// panicked on when poisoned.
-    fn locked_one_off_acquisitions_held_for_the_helper(
+    pub(crate) fn locked_one_off_acquisitions_held_for_the_helper(
         &self,
     ) -> MutexGuard<'_, OneOffAcquisitionsHeldForOneNode<RegisteredHandle>> {
         self.one_off_acquisitions_held_for_the_helper

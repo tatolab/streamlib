@@ -176,6 +176,14 @@ pub(crate) enum StoreOp {
 
 /// Whether a storage binding is read, written or both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "every storage binding the wire carries is read and written, so only the \
+                  module's tests declare a read-only or a write-only one"
+    )
+)]
 pub(crate) enum StorageAccess {
     Read,
     Write,
@@ -183,6 +191,13 @@ pub(crate) enum StorageAccess {
 }
 
 impl StorageAccess {
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "read only by the dependency edges, which only the module's tests call"
+        )
+    )]
     fn reads(self) -> bool {
         matches!(self, Self::Read | Self::ReadWrite)
     }
@@ -231,6 +246,13 @@ pub(crate) enum AccessUsage {
 }
 
 impl AccessUsage {
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "read only by the dependency edges, which only the module's tests call"
+        )
+    )]
     pub(crate) fn reads(self) -> bool {
         match self {
             Self::SampledRead { .. }
@@ -341,13 +363,36 @@ pub(crate) struct ResourceAccess {
     pub(crate) store: Option<StoreOp>,
 }
 
+/// A resource of a list as an access names it: its index, and for a
+/// temporal history the view the access names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct NamedResource {
+    pub(crate) index: ResourceIndex,
+    pub(crate) history: Option<HistoryView>,
+}
+
+impl From<ResourceIndex> for NamedResource {
+    /// A resource with no history, named by its index alone.
+    fn from(index: ResourceIndex) -> Self {
+        Self {
+            index,
+            history: None,
+        }
+    }
+}
+
 impl ResourceAccess {
     /// `usage` of `resource` in `stages`, at its first mip level of its first
     /// layer, loading and storing nothing.
-    pub(crate) fn of(resource: ResourceIndex, usage: AccessUsage, stages: PassStages) -> Self {
+    pub(crate) fn of(
+        resource: impl Into<NamedResource>,
+        usage: AccessUsage,
+        stages: PassStages,
+    ) -> Self {
+        let NamedResource { index, history } = resource.into();
         Self {
-            resource,
-            history: None,
+            resource: index,
+            history,
             usage,
             stages,
             subresources: SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
@@ -358,7 +403,11 @@ impl ResourceAccess {
 
     /// A target of a raster pass, starting from `load` and storing what it
     /// draws.
-    pub(crate) fn target(resource: ResourceIndex, usage: AccessUsage, load: LoadOp) -> Self {
+    pub(crate) fn target(
+        resource: impl Into<NamedResource>,
+        usage: AccessUsage,
+        load: LoadOp,
+    ) -> Self {
         Self {
             load: Some(load),
             store: Some(StoreOp::Store),
@@ -367,6 +416,7 @@ impl ResourceAccess {
     }
 
     /// This access of `view` of a temporal history resource.
+    #[cfg(test)]
     pub(crate) fn of_history(self, view: HistoryView) -> Self {
         Self {
             history: Some(view),

@@ -4,6 +4,14 @@
 //! The dependencies between a list's passes, from their declared reads and
 //! writes alone.
 
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the module's tests call the dependency edges"
+    )
+)]
+
 use std::collections::HashMap;
 
 use super::{

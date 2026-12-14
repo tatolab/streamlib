@@ -187,3 +187,5 @@ fn textures_kept_in_the_engine_are_counted_but_never_capped() {
         "2048x2048 rgba8_unorm texture of 12 mip levels"
     );
 }
+
+mod held_for_the_pass_lists_tests;

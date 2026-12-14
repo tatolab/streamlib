@@ -194,6 +194,27 @@ class RecordingPassList:
         self._pass_names.append(name or "draw")
         self._draws.append((kernel.label, arguments))
 
+    def transient(self, name: str, width: int, height: int, texture_format: str, usage: "list[str]") -> str:
+        """The texture the engine holds under `name`: the landing, or one the passes draw into in
+        turn."""
+        if name == color_grade.LANDING:
+            assert (texture_format, usage) == (color_grade.PICTURE_FORMAT, ["texture_binding"])
+            return f"landed-{width}x{height}"
+        assert name in color_grade.BETWEEN_PASSES
+        assert (texture_format, usage) == (
+            color_grade.BETWEEN_PASSES_FORMAT,
+            ["render_attachment", "texture_binding"],
+        )
+        return f"{name}-{width}x{height}"
+
+    def export(self, ring: "NamingTextureRing", width: int, height: int) -> str:
+        self._exported = ring.next_texture_for_this_frame(None, width, height)
+        return self._exported
+
+    def exported(self, ring: "NamingTextureRing") -> str:
+        del ring
+        return self._exported
+
 
 class RecordingGpu:
     def __init__(self) -> None:
@@ -373,7 +394,10 @@ def test_every_pass_draws_in_turn_through_the_textures_between_passes(running_no
     ]
     for (_, _, target), (_, picture, _) in zip(steps, steps[1:]):
         assert picture is target, "each pass reads what the one before it drew"
-    assert steps[0][2] is not steps[1][2]
+    first, second = (f"{name}-64x36" for name in color_grade.BETWEEN_PASSES)
+    assert [target for _, _, target in steps[:3]] == [first, second, first], (
+        "the passes draw in turn into the two textures the engine holds between them"
+    )
     assert running_node.gpu.batches == 1, "the frame's passes go to the GPU as one list"
     assert running_node.timings == [], "a frame's GPU times arrive with a later list"
     running_node.one_frame()

@@ -642,3 +642,59 @@ assert [op["surface_id"] for op in sent] == ["texture-7", "texture-8"], sent
 "#,
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_list_names_what_the_engine_holds_for_it_by_what_it_is_and_answers_the_frame_it_exported() {
+    run_against_a_stand_in_parent(
+        r#"
+class Ring:
+    output_pool_key = "pool-of-the-ring"
+    depth = 3
+    texture_format = "rgba8_unorm"
+    texture_usage = ["render_attachment", "texture_binding"]
+
+ring = Ring()
+reply_times["exported_frames"] = [{"resource": 1, "handle_id": "slot-of-the-ring#4"}]
+with batch_0 as frame:
+    exported = frame.export(ring, 64, 32)
+    assert frame.export(ring, 64, 32).width == 64, "an export named again is the one already held"
+    between = frame.transient("between", 64, 32, "rgba16_float", ["render_attachment", "texture_binding"])
+    previous, current = frame.temporal_history("trail", 64, 32, "rgba16_float", ["texture_binding"])
+    draw_into(frame, first, exported)
+    draw_into(frame, second, between)
+    frame.copy(previous, current)
+    try:
+        frame.exported(ring)
+        raise AssertionError("a frame is exported only once the list has run")
+    except RuntimeError as refused:
+        assert "has not run yet" in str(refused), refused
+    try:
+        frame.export(ring, 128, 32)
+        raise AssertionError("an export of another extent in one list is refused")
+    except ValueError as refused:
+        assert "another extent" in str(refused), refused
+(op,) = sent
+assert op["resources"] == [
+    {"surface_id": "source"},
+    {"export": {"output_pool_key": "pool-of-the-ring", "rotation_depth": 3, "width": 64, "height": 32,
+                "format": "rgba8_unorm", "usage": ["render_attachment", "texture_binding"]}},
+    {"transient": {"name": "between", "width": 64, "height": 32, "format": "rgba16_float",
+                   "usage": ["render_attachment", "texture_binding"]}},
+    {"history": {"name": "trail", "width": 64, "height": 32, "format": "rgba16_float",
+                 "usage": ["texture_binding"], "view": "previous"}},
+    {"history": {"name": "trail", "width": 64, "height": 32, "format": "rgba16_float",
+                 "usage": ["texture_binding"], "view": "current"}},
+], op["resources"]
+assert [[target["resource"] for target in draw["color_targets"]] for draw in draws_of(op)] == [[1], [2]], op
+(copied,) = [one_pass for one_pass in op["passes"] if one_pass["kind"] == "copy"]
+assert (copied["source"], copied["destination"]) == (3, 4), copied
+assert frame.exported(ring).surface_id == "slot-of-the-ring#4"
+try:
+    frame.exported(type("Other", (), {"output_pool_key": "another pool"})())
+    raise AssertionError("a ring the list exported nothing through is refused")
+except RuntimeError as refused:
+    assert "exported nothing through" in str(refused), refused
+"#,
+    );
+}
