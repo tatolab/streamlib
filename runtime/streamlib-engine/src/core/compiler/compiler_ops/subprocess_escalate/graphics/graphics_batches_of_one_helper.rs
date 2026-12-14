@@ -166,11 +166,14 @@ impl GraphicsBatchesOfOneHelper {
             });
     }
 
-    /// The GPU times no reply carried yet, for this one to.
+    /// The GPU times no reply carried yet, for this one to, in the order the
+    /// batches were numbered.
     pub(crate) fn take_the_gpu_times_for_a_reply(
         &mut self,
     ) -> Vec<EscalateResponseGpuTimesOfACompletedBatch> {
-        std::mem::take(&mut self.gpu_times_no_reply_carried_yet)
+        let mut gpu_times = std::mem::take(&mut self.gpu_times_no_reply_carried_yet);
+        gpu_times.sort_by_key(|completed| completed.batch_number);
+        gpu_times
     }
 
     /// How many of the node's frames are still running on the GPU.

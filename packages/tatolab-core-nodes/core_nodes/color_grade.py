@@ -403,8 +403,12 @@ def ColorGrade(
     look_pass = computed(build_look)
     between_passes = _BetweenPasses()
     output_ring = NodeOutputTextureRing(PICTURE_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
-    # Read only inside the frame's batch, which returns once the GPU is done with it.
+    # Read only inside the frame's batch; the next frame's batch, on the engine's one queue, lands
+    # the next frame only once the GPU has read this one.
     landing_ring = NodeOutputTextureRing(PICTURE_FORMAT, _SAMPLED_USAGE, depth=1)
+    # The grade's batches whose GPU times have not arrived yet: those of its lone draws are not
+    # the grade's.
+    grade_batches = ocio_gpu.BatchesAwaitingTheirGpuTimes()
 
     def grade_one_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
@@ -450,10 +454,8 @@ def ColorGrade(
                 batch.draw(transform.kernel, **arguments)
                 picture = target
             batch.draw(hand_on, bindings={"picture": picture}, color_targets=[output], extent=extent, vertex_count=3)
-        # A batch's GPU times arrive with a later batch's reply: those of an earlier frame's grade.
-        for completed in batch.gpu_times_of_completed_batches:
-            if completed.gpu_time_of_each_draw_ms is not None:
-                frame_ctx.report_timing("grade", sum(completed.gpu_time_of_each_draw_ms))
+        for milliseconds in grade_batches.gpu_milliseconds_arrived_with(batch):
+            frame_ctx.report_timing("grade", milliseconds)
         graded.write(TextureToWrite.of_texture(output, frame.color), timestamp_ns=frame.timestamp_ns)
 
     return grade_one_frame

@@ -191,10 +191,11 @@ pub struct GraphicsBatchTimes {
     /// the recording to the queue, which the wire carries as
     /// `cpu_ms_through_the_submit`.
     pub cpu_time_until_the_submit: std::time::Duration,
-    /// The CPU's time from handing the recording to the queue until the reply:
-    /// next to nothing for a batch handed off at its submit, and the GPU's own
-    /// execution, whatever the queue held ahead of it and waking this thread
-    /// for one waited on.
+    /// The CPU's time from just before the submit call until the batch is
+    /// answered, on both paths: the submit itself, the layouts published and,
+    /// for a batch handed off at its submit, nothing more; for one waited on,
+    /// the GPU's own execution too, whatever the queue held ahead of it and
+    /// waking this thread.
     pub gpu_wait: std::time::Duration,
 }
 

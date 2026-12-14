@@ -538,6 +538,10 @@ fn draw_the_graphics_batch(
             times
         }
         GraphicsBatchHandedOff::OnceItsSubmissionCompleted { times, gpu_times } => {
+            // Every batch handed off before this one went to the one queue
+            // ahead of it, so has completed too: read them first, so their
+            // GPU times are carried with this batch's rather than after them.
+            registry.read_the_completion_of_each_graphics_batch_handed_off(host_gpu_context)?;
             registry
                 .graphics_batches_of_the_helper()
                 .keep_for_the_next_reply(numbered.batch_number, gpu_times);

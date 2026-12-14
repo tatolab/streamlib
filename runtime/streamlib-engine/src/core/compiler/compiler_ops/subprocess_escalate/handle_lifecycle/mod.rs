@@ -705,16 +705,7 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
             .slots_outliving_their_producers()
             .keep_until_their_readers_let_go(Box::new(node_output_pool_slots_a_reader_holds));
     }
-    for acceleration_structure_id in registry.take_acceleration_structures_built_for_the_helper() {
-        release_acceleration_structure(sandbox, &acceleration_structure_id);
-    }
-    let kernel_registrations = registry.take_compute_kernel_registrations_held_for_the_helper();
-    release_compute_kernel_registrations(
-        sandbox,
-        kernel_registrations
-            .iter()
-            .map(|(kernel_id, registrations)| (kernel_id.as_str(), *registrations)),
-    );
+    release_the_kernels_and_structures_a_torn_down_helper_held(sandbox, registry);
     // A batch answered at its submit and found failed only now, with no later
     // request of the helper to fail, fails the node here. One still running
     // goes to the holds, which let it go once it completes.
@@ -731,6 +722,51 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
     sandbox
         .host_inner()
         .let_go_of_graphics_batch_holds_whose_submission_completed();
+}
+
+/// Release the acceleration structures and compute kernel registrations a
+/// torn-down helper held. Each release ends in a device-idle wait, which a
+/// batch answered at its submit and never completing would hold forever: a
+/// helper that held none waits for nothing, and one that held some releases
+/// them only once the GPU work submitted so far has completed, within the
+/// longest a batch's submission may run. Past it, they stay registered, for
+/// the GPU still running that work may read them.
+fn release_the_kernels_and_structures_a_torn_down_helper_held(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+) {
+    let acceleration_structure_ids = registry.take_acceleration_structures_built_for_the_helper();
+    let kernel_registrations = registry.take_compute_kernel_registrations_held_for_the_helper();
+    if acceleration_structure_ids.is_empty() && kernel_registrations.is_empty() {
+        return;
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let host = sandbox.host_inner();
+        let submitted_so_far = host.device().snapshot_of_queue_submissions_made_so_far();
+        if let Err(not_completed) = host.wait_for_a_batchs_submission_before(
+            &submitted_so_far,
+            "a torn-down helper's kernels and acceleration structures",
+            std::time::Instant::now(),
+        ) {
+            tracing::error!(
+                kernels = kernel_registrations.len(),
+                acceleration_structures = acceleration_structure_ids.len(),
+                "a torn-down helper's kernels and acceleration structures stay registered: \
+                 {not_completed}"
+            );
+            return;
+        }
+    }
+    for acceleration_structure_id in acceleration_structure_ids {
+        release_acceleration_structure(sandbox, &acceleration_structure_id);
+    }
+    release_compute_kernel_registrations(
+        sandbox,
+        kernel_registrations
+            .iter()
+            .map(|(kernel_id, registrations)| (kernel_id.as_str(), *registrations)),
+    );
 }
 
 /// Release a node output pool slot no producer will publish into again,

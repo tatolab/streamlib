@@ -526,6 +526,13 @@ assert "frame_number" not in sent[0], sent[0]
     );
     crate::python_helper_scheduling_loop::run_as_the_next_call_of_the_per_frame_function(|| {
         assert!(crate::python_helper_scheduling_loop::the_frame_this_helper_runs().is_some());
+        assert!(
+            std::thread::spawn(crate::python_helper_scheduling_loop::the_frame_this_helper_runs)
+                .join()
+                .unwrap()
+                .is_none(),
+            "a thread other than the one running the call draws in no frame"
+        );
         run_against_a_stand_in_parent(
             r#"
 with batch_0 as frame:

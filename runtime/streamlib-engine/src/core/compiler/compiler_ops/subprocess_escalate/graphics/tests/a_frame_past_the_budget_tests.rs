@@ -212,13 +212,19 @@ fn a_node_ahead_of_a_held_gpu_has_its_frames_past_the_budget_dropped_and_waits_f
 /// A stepped clock, behind the step barrier from its start, with its first
 /// step open.
 fn a_stepped_clock_with_its_first_step_open() -> Arc<ProjectClock> {
-    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::Stepped {
+    let project_clock = a_stepped_clock_whose_first_step_waits();
+    assert_eq!(project_clock.open_the_waiting_step(), Some(0));
+    project_clock
+}
+
+/// A stepped clock, behind the step barrier from its start, whose first step
+/// waits to be opened.
+fn a_stepped_clock_whose_first_step_waits() -> Arc<ProjectClock> {
+    Arc::new(ProjectClock::starting_now(ProjectClockSpec::Stepped {
         step_ns: 1_000_000,
         pace: None,
         stop_after_steps: None,
-    }));
-    assert_eq!(project_clock.open_the_waiting_step(), Some(0));
-    project_clock
+    }))
 }
 
 /// The GPU a test held back from the next batch of graphics draws, let go of
@@ -487,4 +493,69 @@ fn a_hung_gpu_fails_a_stepped_projects_next_step() {
         Some(0),
         "the next step opened on a hung GPU"
     );
+}
+
+/// A clock that has come to run behind the step barrier, as a scaled clock
+/// sped past real time does, while a node has its budget of frames on the GPU
+/// held back: the step it waits on is not opened until the node is under its
+/// budget.
+#[test]
+fn a_waiting_step_opens_only_once_no_node_is_at_its_budget() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let project_gpu = sandbox.host_inner();
+    let project_clock = a_stepped_clock_whose_first_step_waits();
+    project_gpu
+        .graphics_frames_in_flight_budget()
+        .follow_the_project_clock(Arc::clone(&project_clock));
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "drawn-before-a-step-opens");
+    let registry = EscalateHandleRegistry::new();
+    let frames = kernels_drawing_frames_through_every_slot(&sandbox, &registry, &[1]);
+
+    let held_back = GpuHeldBackFromTheNextBatch::holding(&sandbox);
+    let (stop_requested, stop_request_arrival) = crossbeam_channel::bounded::<()>(1);
+    let (open_while_the_gpu_was_held, opening) = std::thread::scope(|scope| {
+        // Dropped before the scope joins the coordinator's thread, a panic included.
+        let mut gpu = held_back.let_go_on_drop();
+        for frame in 0..2 {
+            drawn_in_frame(
+                &sandbox,
+                &registry,
+                &frames[0],
+                "drawn-before-a-step-opens",
+                frame,
+            );
+        }
+        let opening = scope.spawn(|| {
+            crate::core::runtime::open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
+                &project_clock,
+                project_gpu,
+                &stop_request_arrival,
+            )
+        });
+        let held_since = Instant::now();
+        while !opening.is_finished() && held_since.elapsed() < HELD_BACK_FOR {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let open_while_the_gpu_was_held = project_clock.step_open_behind_the_barrier();
+        gpu.let_go();
+        let let_go_at = Instant::now();
+        while !opening.is_finished() && let_go_at.elapsed() < A_BATCH_REACHES_THE_QUEUE_WITHIN {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if !opening.is_finished() {
+            let _ = stop_requested.try_send(());
+        }
+        let opening = opening.join().expect("the coordinator's thread");
+        gpu.drain();
+        (open_while_the_gpu_was_held, opening)
+    });
+    assert_eq!(
+        open_while_the_gpu_was_held, None,
+        "the waiting step opened while the node had its budget of frames on the held-back GPU"
+    );
+    assert_eq!(opening, crate::core::runtime::NextStepOpening::Opened);
+    assert_eq!(project_clock.step_open_behind_the_barrier(), Some(0));
 }

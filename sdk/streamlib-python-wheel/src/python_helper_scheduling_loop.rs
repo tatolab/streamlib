@@ -31,26 +31,32 @@ const PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD: &str = "process_from_the_scheduli
 /// numbered by the count so far.
 static CALLS_OF_THE_PER_FRAME_FUNCTION_BEGUN: AtomicU64 = AtomicU64::new(0);
 
-/// The number of the call of the node's per-frame function running now; 0
-/// while none runs.
-static THE_CALL_RUNNING_NOW: AtomicU64 = AtomicU64::new(0);
-
-/// The number of the call of the node's per-frame function this helper runs
-/// now, which each batch of graphics draws it sends names as its frame; `None`
-/// while no call runs, as in setup, teardown or between calls.
-pub(crate) fn the_frame_this_helper_runs() -> Option<NonZeroU64> {
-    NonZeroU64::new(THE_CALL_RUNNING_NOW.load(Ordering::Relaxed))
+thread_local! {
+    /// The number of the call of the node's per-frame function this thread
+    /// runs now; `None` while it runs none.
+    static THE_CALL_THIS_THREAD_RUNS: std::cell::Cell<Option<NonZeroU64>> =
+        const { std::cell::Cell::new(None) };
 }
 
-/// Run `call` as the next call of the node's per-frame function, numbering
-/// it for [`the_frame_this_helper_runs`] while it runs.
+/// The number of the call of the node's per-frame function the calling thread
+/// runs now, which each batch of graphics draws it sends names as its frame;
+/// `None` while it runs none: in setup, in teardown, between calls, and on any
+/// other thread, such as one the node started, whose draws belong to no frame.
+pub(crate) fn the_frame_this_helper_runs() -> Option<NonZeroU64> {
+    THE_CALL_THIS_THREAD_RUNS.with(std::cell::Cell::get)
+}
+
+/// Run `call` on this thread as the next call of the node's per-frame
+/// function, numbering it for [`the_frame_this_helper_runs`] on this thread
+/// while it runs.
 pub(crate) fn run_as_the_next_call_of_the_per_frame_function<Answer>(
     call: impl FnOnce() -> Answer,
 ) -> Answer {
-    let number = CALLS_OF_THE_PER_FRAME_FUNCTION_BEGUN.fetch_add(1, Ordering::Relaxed) + 1;
-    THE_CALL_RUNNING_NOW.store(number, Ordering::Relaxed);
+    let number =
+        NonZeroU64::new(CALLS_OF_THE_PER_FRAME_FUNCTION_BEGUN.fetch_add(1, Ordering::Relaxed) + 1);
+    THE_CALL_THIS_THREAD_RUNS.with(|running| running.set(number));
     let answer = call();
-    THE_CALL_RUNNING_NOW.store(0, Ordering::Relaxed);
+    THE_CALL_THIS_THREAD_RUNS.with(|running| running.set(None));
     answer
 }
 

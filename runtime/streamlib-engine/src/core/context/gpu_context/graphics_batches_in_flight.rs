@@ -491,7 +491,6 @@ impl GpuContext {
                     },
                 );
         };
-        let handing_off = Instant::now();
         #[cfg(target_os = "macos")]
         for signaled in &submitted.writes.completions_signaled {
             signaled
@@ -500,7 +499,7 @@ impl GpuContext {
         }
         let times = GraphicsBatchTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
-            gpu_wait: handing_off.elapsed(),
+            gpu_wait: submitted.submitting.elapsed(),
         };
         tracing::debug!(
             rhi_op = "hand_off_the_graphics_batch",

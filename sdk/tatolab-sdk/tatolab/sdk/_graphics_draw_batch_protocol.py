@@ -66,15 +66,15 @@ class GraphicsDrawBatch(Protocol):
 
     Each node may have at most two frames on the GPU. A frame is one call of the node's
     per-frame function, and every batch of one call belongs to it. A batch drawn outside a call,
-    in setup or teardown, belongs to no frame and is never dropped. While the project's clock
-    runs on its own, a batch of a new frame past the budget is dropped: nothing of it is
-    submitted, and leaving the scope raises `FrameDroppedAtTheFramesInFlightBudget`. It is a
-    `BaseException`, as `KeyboardInterrupt` is, so an `except Exception` in the frame lets it
-    through; the rest of the call is skipped, the frame's outputs are not written, and the
-    runtime counts the drop and logs the first of a run of drops without showing the node
-    raising. A node never needs to catch it. While the clock runs behind the step barrier, as a
-    stepped clock does, no frame is dropped: the next step is held until every node's frames on
-    the GPU are under the budget.
+    in setup or teardown, or on a thread other than the one running the call, belongs to no frame
+    and is never dropped. While the project's clock runs on its own, a batch of a new frame past
+    the budget is dropped: nothing of it is submitted, and leaving the scope raises
+    `FrameDroppedAtTheFramesInFlightBudget`. It is a `BaseException`, as `KeyboardInterrupt` is,
+    so an `except Exception` in the frame lets it through; the rest of the call is skipped, the
+    frame's outputs are not written, and the runtime counts the drop and logs the first of a run
+    of drops without showing the node raising. A node never needs to catch it. While the clock
+    runs behind the step barrier, as a stepped clock does, no frame is dropped: the next step is
+    held until every node's frames on the GPU are under the budget.
 
     GPU work still running a minute after its submit, the engine's bound on any wait for GPU
     work (`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`), is taken for a hung GPU. While the

@@ -60,6 +60,8 @@ mod a_checkout_is_answered_once_its_surface_is_written_tests;
 #[cfg(target_os = "linux")]
 mod a_frame_past_the_budget_tests;
 #[cfg(target_os = "linux")]
+mod a_helper_torn_down_while_its_batch_runs_tests;
+#[cfg(target_os = "linux")]
 mod a_picture_handed_off_at_its_submit_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_handed_off_while_other_writers_use_it_tests;
@@ -76,6 +78,8 @@ mod depth_tested_draw_tests;
 mod depth_tested_mesh_draw_tests;
 mod geometry_buffer_draw_tests;
 mod geometry_buffer_refill_failure_tests;
+#[cfg(target_os = "linux")]
+mod gpu_times_in_submit_order_tests;
 mod graphics_draw_batch_tests;
 mod graphics_draw_rendering_and_synchronization_tests;
 mod graphics_kernel_registration_and_refusal_tests;
@@ -585,6 +589,22 @@ fn every_pixel_of(
     color: &crate::core::rhi::Texture,
     side: u32,
 ) -> Vec<u8> {
+    every_pixel_of_a_texture_in(
+        sandbox,
+        color,
+        side,
+        crate::core::rhi::TextureSourceLayout::ColorAttachment,
+    )
+}
+
+/// Every RGBA8 pixel of the `side`² texture `texture`, read back from
+/// `layout`, the layout the last write left it in.
+fn every_pixel_of_a_texture_in(
+    sandbox: &GpuContextLimitedAccess,
+    texture: &crate::core::rhi::Texture,
+    side: u32,
+    layout: crate::core::rhi::TextureSourceLayout,
+) -> Vec<u8> {
     sandbox
         .escalate(|full| {
             let readback = full.create_texture_readback(
@@ -593,10 +613,7 @@ fn every_pixel_of(
                 side,
                 TextureFormat::Rgba8Unorm,
             )?;
-            let ticket = readback.submit(
-                color,
-                crate::core::rhi::TextureSourceLayout::ColorAttachment,
-            )?;
+            let ticket = readback.submit(texture, layout)?;
             Ok(readback
                 .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
                 .to_vec())

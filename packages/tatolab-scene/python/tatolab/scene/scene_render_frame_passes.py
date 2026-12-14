@@ -400,6 +400,11 @@ class PassesDrawn:
     opened_at: "float | None" = None
 
 
+#: The most submissions a `PassTimesArrivingLater` names its passes for while their GPU times
+#: have not arrived.
+MOST_SUBMISSIONS_AWAITING_THEIR_GPU_TIMES = 16
+
+
 class PassTimesArrivingLater:
     """The names of the passes of each submission whose GPU times are reported, by its batch
     number, until a later submission's reply carries its times; and the latest times arrived
@@ -412,9 +417,15 @@ class PassTimesArrivingLater:
         self._arrived: "tuple[list[tuple[str, float]], float | None] | None" = None
 
     def hand_over(self, frame: Any, pass_names: "list[str] | None") -> None:
-        """Keep the times `frame`'s reply carries for a submission of reported passes, and note
-        `frame`'s own `pass_names` to name its times by once they arrive; `None` for a
-        submission whose times are not reported."""
+        """Note `frame`'s own `pass_names` to name its times by, `None` for a submission whose
+        times are not reported, then keep the times `frame`'s reply carries for a submission of
+        reported passes: a submission the engine waited on carries its own times in its own
+        reply. At most `MOST_SUBMISSIONS_AWAITING_THEIR_GPU_TIMES` are named, the oldest let go of
+        first, as one whose times never arrive."""
+        if pass_names is not None and frame.batch_number is not None:
+            self._pass_names_by_batch_number[frame.batch_number] = pass_names
+        while len(self._pass_names_by_batch_number) > MOST_SUBMISSIONS_AWAITING_THEIR_GPU_TIMES:
+            del self._pass_names_by_batch_number[min(self._pass_names_by_batch_number)]
         for completed in frame.gpu_times_of_completed_batches:
             names = self._pass_names_by_batch_number.pop(completed.batch_number, None)
             if names is None:
@@ -424,8 +435,6 @@ class PassTimesArrivingLater:
                 [] if times is None else list(zip(names, times)),
                 completed.gpu_execution_ms,
             )
-        if pass_names is not None and frame.batch_number is not None:
-            self._pass_names_by_batch_number[frame.batch_number] = pass_names
 
     def take_the_arrived(self) -> "tuple[list[tuple[str, float]], float | None]":
         """The GPU's time on each pass of the latest submission of reported passes whose times

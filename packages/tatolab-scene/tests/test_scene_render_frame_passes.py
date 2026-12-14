@@ -237,6 +237,68 @@ def test_a_batch_whose_queue_writes_no_timestamps_reports_no_pass_times():
 
 
 
+def test_a_batch_the_engine_waited_on_reports_its_own_times_and_keeps_no_names():
+    """A batch the engine waited on, as one binding a storage buffer another process may import
+    is, carries its own GPU times in its own reply: they are named by its passes at once, and no
+    batch's names are kept once times of a batch after it arrived."""
+
+    class WaitedOnBatch(GraphicsDrawBatchStandIn):
+        def __exit__(self, *raised: object) -> None:
+            super().__exit__(*raised)
+            self.gpu_times_of_completed_batches = [
+                *self.gpu_times_of_completed_batches,
+                *self.gpu.times_no_reply_carried,
+            ]
+            self.gpu.times_no_reply_carried = []
+
+    class WaitingGpu:
+        batches: "list[list[object]]" = []
+        times_no_reply_carried: "list[object]" = []
+        refusing = None
+
+        def graphics_draw_batch(self) -> WaitedOnBatch:
+            return WaitedOnBatch(self)
+
+    class Kernel:
+        def draw(self, **arguments: object) -> None:
+            pass
+
+    gpu = WaitingGpu()
+    pass_times = PassTimesArrivingLater()
+    drawn = draw_the_passes(gpu, [FramePass("one", Kernel(), {"bindings": {}})], pass_times=pass_times)
+    assert drawn.gpu_time_of_each_pass == [("one", GraphicsDrawBatchStandIn.DRAW_MS)], (
+        "a batch waited on is timed in its own reply"
+    )
+    for _ in range(10):
+        draw_the_passes(gpu, [FramePass("unreported", Kernel(), {"bindings": {}})], pass_times=pass_times, times_reported=False)
+        draw_the_passes(gpu, [FramePass("one", Kernel(), {"bindings": {}})], pass_times=pass_times)
+    assert pass_times._pass_names_by_batch_number == {}, "the names of batches already timed are let go of"
+
+
+def test_a_submission_handed_off_then_one_waited_on_are_each_timed_whichever_reply_carries_them():
+    """Submission 0 is handed off and still running when submission 1 is waited on: whether 0's
+    times come with 1's reply or with a later one, each is named by its own passes."""
+    from types import SimpleNamespace
+
+    def a_frame(batch_number: int, completed: "list[tuple[int, list[float]]]") -> SimpleNamespace:
+        return SimpleNamespace(
+            batch_number=batch_number,
+            gpu_times_of_completed_batches=[
+                SimpleNamespace(batch_number=number, gpu_time_of_each_draw_ms=times, gpu_execution_ms=sum(times))
+                for number, times in completed
+            ],
+        )
+
+    pass_times = PassTimesArrivingLater()
+    pass_times.hand_over(a_frame(0, []), ["handed off"])
+    pass_times.hand_over(a_frame(1, [(1, [2.0])]), ["waited on"])
+    assert pass_times.take_the_arrived() == ([("waited on", 2.0)], 2.0)
+    pass_times.hand_over(a_frame(2, [(0, [0.5])]), None)
+    assert pass_times.take_the_arrived() == ([("handed off", 0.5)], 0.5), (
+        "the submission handed off before one waited on is still timed"
+    )
+
+
 def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_709(tmp_path: Path):
     each_frame, ctx, states, render, _ = a_scene_render(exposure=2.0)
     states.waiting.append(SceneState(str(the_room(tmp_path))))

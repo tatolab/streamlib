@@ -598,6 +598,38 @@ def is_a_cameras_log_space(described: Any) -> bool:
     )
 
 
+#: The most batches a `BatchesAwaitingTheirGpuTimes` awaits: past it the oldest is no longer
+#: awaited, as one whose times never arrive, a batch the engine dropped among them.
+MOST_BATCHES_AWAITING_THEIR_GPU_TIMES = 16
+
+
+class BatchesAwaitingTheirGpuTimes:
+    """The batches one kind of draw submitted whose GPU times have not arrived yet, by their
+    `batch_number`. A batch's GPU times arrive with a later batch's reply, which carries the times
+    of every batch of the node found complete, such as a lone draw filling a lookup table; only
+    the times of batches this kind of draw submitted are its own. At most
+    `MOST_BATCHES_AWAITING_THEIR_GPU_TIMES` are awaited, the oldest let go of first."""
+
+    def __init__(self) -> None:
+        self._awaiting: "set[int]" = set()
+
+    def gpu_milliseconds_arrived_with(self, batch: Any) -> "list[float]":
+        """Note `batch`, just run, as one awaiting its times, then answer the GPU's milliseconds
+        on the whole of each awaited batch whose times its reply carries, its own among them when
+        the engine waited on it."""
+        if batch.batch_number is not None:
+            self._awaiting.add(batch.batch_number)
+        arrived: "list[float]" = []
+        for completed in batch.gpu_times_of_completed_batches:
+            if completed.batch_number in self._awaiting:
+                self._awaiting.discard(completed.batch_number)
+                if completed.gpu_time_of_each_draw_ms is not None:
+                    arrived.append(sum(completed.gpu_time_of_each_draw_ms))
+        while len(self._awaiting) > MOST_BATCHES_AWAITING_THEIR_GPU_TIMES:
+            self._awaiting.discard(min(self._awaiting))
+        return arrived
+
+
 class TransformsDrawnFromTheFrame:
     """The OCIO transforms a node draws each frame with when what it draws depends on the frame,
     such as the color space a picture names: each asked for from the frame the first time it is
@@ -622,6 +654,8 @@ class TransformsDrawnFromTheFrame:
         self._not_ready: "str | None" = None
         # Color spaces of the config the runtime has no name for, warned about once each.
         self._unnamed: "set[str]" = set()
+        # Its draws' batches whose GPU times have not arrived yet.
+        self._batches_awaiting_their_gpu_times = BatchesAwaitingTheirGpuTimes()
 
     def report_why_nothing_is_handed_on(self, frame_ctx: Any, why: "str | None") -> None:
         """Say `why` the node hands nothing on, or that it does again with `None`, once each time
@@ -716,14 +750,13 @@ class TransformsDrawnFromTheFrame:
 
     def draw(self, frame_ctx: Any, transform: RequestedOcioTransform, frame: Any, target: Any, timing: str) -> None:
         """Draw `frame` through `transform` into `target`, reporting as `timing` the GPU's time on
-        the earlier frames' draws whose times arrived with it."""
+        each of these draws whose times arrived with it: a batch's times arrive with a later
+        batch's reply, or its own when the engine waited on it."""
         gpu = frame_ctx.gpu_limited_access
         with gpu.graphics_draw_batch() as batch:
             batch.draw(transform.kernel, **transform.draw_arguments(frame.surface_id, target, (frame.width, frame.height)))
-        # A batch's GPU times arrive with a later batch's reply: those of an earlier frame's draw.
-        for completed in batch.gpu_times_of_completed_batches:
-            if completed.gpu_time_of_each_draw_ms is not None:
-                frame_ctx.report_timing(timing, sum(completed.gpu_time_of_each_draw_ms))
+        for milliseconds in self._batches_awaiting_their_gpu_times.gpu_milliseconds_arrived_with(batch):
+            frame_ctx.report_timing(timing, milliseconds)
 
     def hand_on(self, output: Any, picture: Any, color: Any, timestamp_ns: int) -> None:
         """Write `picture` to `output` in `color`. Where `color` names a color space of the

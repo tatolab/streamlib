@@ -355,16 +355,56 @@ pub(crate) enum NextStepOpening {
 }
 
 /// Open the step after `step_index` once no node of the project has its
-/// budget of graphics frames still running on the GPU, reading again every
-/// [`STEP_COORDINATOR_LEDGER_RECHECK`] on this thread, so no frame of a
-/// project behind the step barrier is dropped and nothing else waits on the
-/// GPU for it.
+/// budget of graphics frames still running on the GPU, as
+/// [`wait_while_a_node_is_at_its_graphics_budget`] waits.
 pub(crate) fn open_the_step_after_once_no_node_is_at_its_graphics_budget(
     project_clock: &ProjectClock,
     project_gpu: &GpuContext,
     step_index: u64,
     stop_request_arrival: &crossbeam_channel::Receiver<()>,
 ) -> NextStepOpening {
+    if let Some(not_opened) =
+        wait_while_a_node_is_at_its_graphics_budget(project_gpu, stop_request_arrival)
+    {
+        return not_opened;
+    }
+    if project_clock.open_the_step_after(step_index) {
+        NextStepOpening::Opened
+    } else {
+        NextStepOpening::NotOpened
+    }
+}
+
+/// Open the step a clock that has come to run behind the step barrier waits
+/// on once no node of the project has its budget of graphics frames still
+/// running on the GPU, as [`wait_while_a_node_is_at_its_graphics_budget`]
+/// waits: a scaled clock that comes to run faster than real time does so with
+/// frames already on the GPU.
+pub(crate) fn open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
+    project_clock: &ProjectClock,
+    project_gpu: &GpuContext,
+    stop_request_arrival: &crossbeam_channel::Receiver<()>,
+) -> NextStepOpening {
+    if let Some(not_opened) =
+        wait_while_a_node_is_at_its_graphics_budget(project_gpu, stop_request_arrival)
+    {
+        return not_opened;
+    }
+    match project_clock.open_the_waiting_step() {
+        Some(_) => NextStepOpening::Opened,
+        None => NextStepOpening::NotOpened,
+    }
+}
+
+/// Wait while a node of the project has its budget of graphics frames still
+/// running on the GPU, reading again every [`STEP_COORDINATOR_LEDGER_RECHECK`]
+/// on this thread, so no frame of a project behind the step barrier is
+/// dropped and nothing else waits on the GPU for it. `None` once no node is at
+/// its budget; otherwise why no step may open.
+fn wait_while_a_node_is_at_its_graphics_budget(
+    project_gpu: &GpuContext,
+    stop_request_arrival: &crossbeam_channel::Receiver<()>,
+) -> Option<NextStepOpening> {
     loop {
         match project_gpu
             .graphics_frames_in_flight_budget()
@@ -372,21 +412,18 @@ pub(crate) fn open_the_step_after_once_no_node_is_at_its_graphics_budget(
                 project_gpu.device(),
                 project_gpu.longest_a_wait_on_a_batchs_submission(),
             ) {
-            Ok(false) => break,
+            Ok(false) => return None,
             Ok(true) => {}
-            Err(gpu_failure) => return NextStepOpening::TheGpuFailed(gpu_failure.to_string()),
+            Err(gpu_failure) => {
+                return Some(NextStepOpening::TheGpuFailed(gpu_failure.to_string()));
+            }
         }
         if !matches!(
             stop_request_arrival.recv_timeout(STEP_COORDINATOR_LEDGER_RECHECK),
             Err(crossbeam_channel::RecvTimeoutError::Timeout)
         ) {
-            return NextStepOpening::StopRequested;
+            return Some(NextStepOpening::StopRequested);
         }
-    }
-    if project_clock.open_the_step_after(step_index) {
-        NextStepOpening::Opened
-    } else {
-        NextStepOpening::NotOpened
     }
 }
 
@@ -436,9 +473,29 @@ fn run_the_step_barrier(
                     .wait_until_every_node_has_finished_setup(STEP_COORDINATOR_START_RECHECK);
             if the_project_runs {
                 baselines.follow_the_links_in(&project_now.step_ledger_reading());
-                if let Some(opened) = project_clock.open_the_waiting_step() {
-                    waits_for_every_node_to_start = false;
-                    tracing::trace!("step {opened} opened");
+                drop(project_now);
+                match open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
+                    project_clock,
+                    project_gpu,
+                    stop_request_arrival,
+                ) {
+                    NextStepOpening::Opened => {
+                        waits_for_every_node_to_start = false;
+                        tracing::trace!("a waiting step opened");
+                    }
+                    NextStepOpening::NotOpened => {}
+                    NextStepOpening::StopRequested => return,
+                    NextStepOpening::TheGpuFailed(gpu_failure) => {
+                        tracing::error!(
+                            "the step coordinator stops: the project's graphics work failed on \
+                             the GPU: {gpu_failure}"
+                        );
+                        ask_for_the_projects_shutdown(&format!(
+                            "its graphics work failed on the GPU before a waiting step opened: \
+                             {gpu_failure}"
+                        ));
+                        return;
+                    }
                 }
             }
             continue;

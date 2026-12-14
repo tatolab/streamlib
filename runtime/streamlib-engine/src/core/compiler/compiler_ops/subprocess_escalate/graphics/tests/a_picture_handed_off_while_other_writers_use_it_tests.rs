@@ -169,10 +169,18 @@ fn a_copy_out_of_a_picture_handed_off_at_its_submit_reads_what_the_batch_drew() 
         !answered_while_held,
         "the copy answered while the batch drawing what it copies was held back"
     );
-    let pixels_not_frame_2 = red_of_every_pixel(&sandbox, copied_into.texture())
-        .iter()
-        .filter(|&&red| red != 2)
-        .count();
+    // A copy leaves a destination nothing had written in GENERAL.
+    let pixels_not_frame_2 = every_pixel_of_a_texture_in(
+        &sandbox,
+        copied_into.texture(),
+        SIDE,
+        crate::core::rhi::TextureSourceLayout::General,
+    )
+    .as_chunks::<4>()
+    .0
+    .iter()
+    .filter(|pixel| pixel[0] != 2)
+    .count();
     assert_eq!(
         pixels_not_frame_2, 0,
         "{pixels_not_frame_2} pixels copied are not frame 2: the copy read the picture before \

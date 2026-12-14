@@ -248,10 +248,10 @@ pub(crate) struct EscalateResponseOk {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) cpu_ms_through_the_submit: Option<f64>,
 
-    /// How long a `run_graphics_draw_batch`'s reply waited on the GPU after
-    /// handing its recording to the queue, in milliseconds: next to nothing
-    /// for a batch answered at its submit, and the submit, the GPU's own
-    /// execution and whatever was queued ahead of it for one waited on.
+    /// How long a `run_graphics_draw_batch` took from just before its submit
+    /// until it was answered, in milliseconds: the submit alone for a batch
+    /// answered at its submit, and the submit, the GPU's own execution and
+    /// whatever was queued ahead of it for one waited on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) gpu_wait_ms: Option<f64>,
 
