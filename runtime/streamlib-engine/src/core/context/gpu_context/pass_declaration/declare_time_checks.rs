@@ -1,0 +1,571 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What a pass is refused for as it is pushed, before anything records it.
+
+use super::{
+    AccessUsage, ClearValue, DeclaredResource, DeclaredResourceKind, HistoryView,
+    KernelBindingKind, LoadOp, PassDeclaration, PassDeclarationRefused, PassKind, PassNamed,
+    ResourceAccess, ResourceTable, SubresourceRange,
+};
+
+/// Refuse what `pass`, named `named`, cannot declare over `resources`: each
+/// access on its own, then its accesses together.
+pub(super) fn refuse_what_the_pass_cannot_declare(
+    resources: &ResourceTable,
+    named: PassNamed,
+    pass: &PassDeclaration,
+) -> Result<(), PassDeclarationRefused> {
+    for (access_index, access) in pass.accesses.iter().enumerate() {
+        let checked = OneAccessUnderCheck {
+            resources,
+            pass,
+            named: &named,
+            access_index,
+            access,
+        };
+        checked.refuse_what_the_access_cannot_declare()?;
+    }
+    refuse_one_slot_named_twice(&named, pass)?;
+    refuse_one_subresource_read_and_written(resources, &named, pass)?;
+    refuse_a_transfer_without_one_source_and_one_destination(resources, &named, pass)
+}
+
+/// One access of a pass, with what a refusal of it names.
+struct OneAccessUnderCheck<'a> {
+    resources: &'a ResourceTable,
+    pass: &'a PassDeclaration,
+    named: &'a PassNamed,
+    access_index: usize,
+    access: &'a ResourceAccess,
+}
+
+impl OneAccessUnderCheck<'_> {
+    fn refuse_what_the_access_cannot_declare(&self) -> Result<(), PassDeclarationRefused> {
+        let Some(resource) = self.resources.get(self.access.resource) else {
+            return Err(PassDeclarationRefused::ResourceOutsideTheTable {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.access.resource,
+                table_length: self.resources.len(),
+            });
+        };
+        self.refuse_a_history_view_out_of_place(resource)?;
+        self.refuse_a_usage_of_a_resource_of_another_kind(resource)?;
+        self.refuse_stages_it_cannot_happen_in()?;
+        self.refuse_a_binding_the_kernel_does_not_declare_so()?;
+        self.refuse_subresources_the_resource_does_not_hold(resource)?;
+        self.refuse_a_target_of_more_than_one_subresource()?;
+        self.refuse_load_and_store_ops_out_of_place()
+    }
+
+    /// The access's resource as a refusal names it.
+    fn resource(&self) -> String {
+        resource_named(self.resources, self.access.resource)
+    }
+
+    fn refuse_a_history_view_out_of_place(
+        &self,
+        resource: &DeclaredResource,
+    ) -> Result<(), PassDeclarationRefused> {
+        match (resource, self.access.history) {
+            (DeclaredResource::TemporalHistory(_), None) => {
+                Err(PassDeclarationRefused::TemporalHistoryWithNoView {
+                    pass: self.named.clone(),
+                    access: self.access_index,
+                    resource: self.resource(),
+                })
+            }
+            (DeclaredResource::TemporalHistory(_), Some(HistoryView::Previous))
+                if self.access.usage.writes() =>
+            {
+                Err(PassDeclarationRefused::WriteOfThePreviousFramesHistory {
+                    pass: self.named.clone(),
+                    access: self.access_index,
+                    resource: self.resource(),
+                })
+            }
+            (DeclaredResource::TemporalHistory(_), Some(_)) | (_, None) => Ok(()),
+            (_, Some(view)) => Err(
+                PassDeclarationRefused::HistoryViewOfAResourceWithNoHistory {
+                    pass: self.named.clone(),
+                    access: self.access_index,
+                    resource: self.resource(),
+                    view: match view {
+                        HistoryView::Current => "current",
+                        HistoryView::Previous => "previous",
+                    },
+                    class: resource.class_name(),
+                },
+            ),
+        }
+    }
+
+    fn refuse_a_usage_of_a_resource_of_another_kind(
+        &self,
+        resource: &DeclaredResource,
+    ) -> Result<(), PassDeclarationRefused> {
+        use DeclaredResourceKind::{GeometryBuffer, PixelBuffer, StorageBuffer, Texture};
+        let kind = resource.kind();
+        let takes_the_usage = match self.access.usage {
+            AccessUsage::SampledRead { .. }
+            | AccessUsage::StorageImage { .. }
+            | AccessUsage::ColorTarget { .. }
+            | AccessUsage::DepthTarget => kind == Texture,
+            AccessUsage::StorageBuffer { .. } => kind == StorageBuffer,
+            AccessUsage::VertexBuffer { .. } | AccessUsage::IndexBuffer { .. } => {
+                kind == GeometryBuffer
+            }
+            AccessUsage::TransferSource | AccessUsage::TransferDestination => {
+                matches!(kind, Texture | PixelBuffer)
+            }
+        };
+        if takes_the_usage {
+            return Ok(());
+        }
+        Err(PassDeclarationRefused::UsageOfAResourceOfAnotherKind {
+            pass: self.named.clone(),
+            access: self.access_index,
+            resource: self.resource(),
+            usage: self.access.usage,
+            kind: match kind {
+                Texture => "a texture",
+                StorageBuffer => "a storage buffer",
+                GeometryBuffer => "a geometry buffer",
+                PixelBuffer => "a pixel buffer",
+            },
+        })
+    }
+
+    fn refuse_stages_it_cannot_happen_in(&self) -> Result<(), PassDeclarationRefused> {
+        let stages = self.access.stages;
+        if stages.is_empty() {
+            return Err(PassDeclarationRefused::AccessInNoStage {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+            });
+        }
+        let outside_the_pass_kind = stages.outside(self.pass.kind.stages_it_runs());
+        if !outside_the_pass_kind.is_empty() {
+            return Err(PassDeclarationRefused::StageOutsideThePassKind {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+                stages: outside_the_pass_kind,
+                pass_kind: self.pass.kind.name(),
+            });
+        }
+        let outside_the_usage = stages.outside(self.access.usage.stages_it_happens_in());
+        if !outside_the_usage.is_empty() {
+            return Err(PassDeclarationRefused::StageOutsideTheUsage {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+                usage: self.access.usage,
+                stages: outside_the_usage,
+            });
+        }
+        Ok(())
+    }
+
+    fn refuse_a_binding_the_kernel_does_not_declare_so(
+        &self,
+    ) -> Result<(), PassDeclarationRefused> {
+        let Some(kernel) = self.pass.kind.kernel() else {
+            // A copy or a mip-chain fill runs no shader, so the stage check
+            // has already refused any binding it names.
+            return Ok(());
+        };
+        let Some(binding) = self.access.usage.kernel_binding() else {
+            return Ok(());
+        };
+        let Some(declared) = kernel.interface.binding(binding) else {
+            return Err(PassDeclarationRefused::BindingTheKernelDoesNotDeclare {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+                binding,
+                kernel_id: kernel.kernel_id.clone(),
+            });
+        };
+        let kind_matches = match self.access.usage {
+            AccessUsage::SampledRead { .. } => matches!(
+                declared.kind,
+                KernelBindingKind::SampledTexture | KernelBindingKind::SampledImage
+            ),
+            AccessUsage::StorageImage { .. } => declared.kind == KernelBindingKind::StorageImage,
+            AccessUsage::StorageBuffer { .. } => declared.kind == KernelBindingKind::StorageBuffer,
+            _ => true,
+        };
+        if !kind_matches {
+            return Err(PassDeclarationRefused::BindingOfAnotherKind {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+                usage: self.access.usage,
+                binding: declared.named(),
+                declared_kind: declared.kind,
+            });
+        }
+        let outside_the_binding = self.access.stages.outside(declared.stages);
+        if !outside_the_binding.is_empty() {
+            return Err(PassDeclarationRefused::StageOutsideTheKernelsBinding {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+                binding: declared.named(),
+                stages: outside_the_binding,
+                declared_stages: declared.stages,
+            });
+        }
+        Ok(())
+    }
+
+    fn refuse_subresources_the_resource_does_not_hold(
+        &self,
+        resource: &DeclaredResource,
+    ) -> Result<(), PassDeclarationRefused> {
+        let subresources = &self.access.subresources;
+        if subresources.is_empty() {
+            return Err(PassDeclarationRefused::NoSubresource {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+                subresources: subresources.to_string(),
+            });
+        }
+        if resource.kind() != DeclaredResourceKind::Texture {
+            if *subresources != SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER {
+                return Err(PassDeclarationRefused::SubresourceOfABuffer {
+                    pass: self.named.clone(),
+                    access: self.access_index,
+                    resource: self.resource(),
+                    subresources: subresources.to_string(),
+                });
+            }
+            return Ok(());
+        }
+        let (mip_levels, array_layers) = match resource.descriptor() {
+            Some(descriptor) => (descriptor.mip_level_count, descriptor.array_layer_count),
+            None => (
+                MOST_MIP_LEVELS_OF_AN_IMPORTED_TEXTURE,
+                MOST_ARRAY_LAYERS_OF_AN_IMPORTED_TEXTURE,
+            ),
+        };
+        if subresources.mip_levels.end > mip_levels || subresources.array_layers.end > array_layers
+        {
+            return Err(PassDeclarationRefused::SubresourcePastTheTexture {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+                subresources: subresources.to_string(),
+                mip_levels,
+                array_layers,
+            });
+        }
+        Ok(())
+    }
+
+    fn refuse_a_target_of_more_than_one_subresource(&self) -> Result<(), PassDeclarationRefused> {
+        let subresources = &self.access.subresources;
+        let one_subresource =
+            subresources.mip_levels.len() == 1 && subresources.array_layers.len() == 1;
+        if !self.access.usage.is_attachment() || one_subresource {
+            return Ok(());
+        }
+        Err(PassDeclarationRefused::TargetOfMoreThanOneSubresource {
+            pass: self.named.clone(),
+            access: self.access_index,
+            resource: self.resource(),
+            usage: self.access.usage,
+            subresources: subresources.to_string(),
+        })
+    }
+
+    fn refuse_load_and_store_ops_out_of_place(&self) -> Result<(), PassDeclarationRefused> {
+        let usage = self.access.usage;
+        let gives_an_op = self.access.load.is_some() || self.access.store.is_some();
+        if !usage.is_attachment() {
+            if !gives_an_op {
+                return Ok(());
+            }
+            if usage.writes() {
+                return Err(PassDeclarationRefused::LoadOrStoreOpOfANonTarget {
+                    pass: self.named.clone(),
+                    access: self.access_index,
+                    resource: self.resource(),
+                    usage,
+                });
+            }
+            return Err(PassDeclarationRefused::LoadOrStoreOpOfARead {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+                usage,
+            });
+        }
+        let missing = match (self.access.load, self.access.store) {
+            (None, _) => Some("load"),
+            (_, None) => Some("store"),
+            (Some(_), Some(_)) => None,
+        };
+        if let Some(missing) = missing {
+            return Err(PassDeclarationRefused::TargetWithNoLoadOrStoreOp {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+                usage,
+                missing,
+            });
+        }
+        let given_of_another_target = match (usage, self.access.load) {
+            (AccessUsage::ColorTarget { .. }, Some(LoadOp::Clear(ClearValue::Depth(_)))) => {
+                Some("depth")
+            }
+            (AccessUsage::DepthTarget, Some(LoadOp::Clear(ClearValue::Color(_)))) => Some("color"),
+            _ => None,
+        };
+        if let Some(given) = given_of_another_target {
+            return Err(PassDeclarationRefused::ClearValueOfAnotherTarget {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+                usage,
+                given,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The most mip levels an imported texture's access may name: as many as a
+/// texture 2^31 pixels across holds.
+const MOST_MIP_LEVELS_OF_AN_IMPORTED_TEXTURE: u32 = 32;
+
+/// The most array layers an imported texture's access may name: the fewest
+/// a Vulkan device must hold.
+const MOST_ARRAY_LAYERS_OF_AN_IMPORTED_TEXTURE: u32 = 2048;
+
+/// `resource` as a refusal names it: its index and the name it was declared
+/// under.
+pub(super) fn resource_named(resources: &ResourceTable, resource: super::ResourceIndex) -> String {
+    match resources.name_of(resource) {
+        Some(name) => format!("{resource} ({name:?})"),
+        None => resource.to_string(),
+    }
+}
+
+/// A place in a pass that holds one resource.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PassSlot {
+    KernelBindingElement { binding: u32, element: u32 },
+    ColorTarget { location: u32 },
+    DepthTarget,
+    IndexBuffer,
+    VertexBuffer { binding: u32 },
+}
+
+impl PassSlot {
+    /// The slot `usage` fills; `None` for a transfer source or destination,
+    /// which the transfer checks count.
+    fn filled_by(usage: AccessUsage) -> Option<Self> {
+        match usage {
+            AccessUsage::SampledRead { binding, element } => {
+                Some(Self::KernelBindingElement { binding, element })
+            }
+            AccessUsage::StorageImage { binding, .. }
+            | AccessUsage::StorageBuffer { binding, .. } => Some(Self::KernelBindingElement {
+                binding,
+                element: 0,
+            }),
+            AccessUsage::ColorTarget { location } => Some(Self::ColorTarget { location }),
+            AccessUsage::DepthTarget => Some(Self::DepthTarget),
+            AccessUsage::IndexBuffer { .. } => Some(Self::IndexBuffer),
+            AccessUsage::VertexBuffer { binding, .. } => Some(Self::VertexBuffer { binding }),
+            AccessUsage::TransferSource | AccessUsage::TransferDestination => None,
+        }
+    }
+
+    /// This slot named for a refusal to say.
+    fn name(self) -> String {
+        match self {
+            Self::KernelBindingElement { binding, element } => {
+                format!("element {element} of its kernel's binding {binding}")
+            }
+            Self::ColorTarget { location } => format!("color target {location}"),
+            Self::DepthTarget => "the depth target".to_string(),
+            Self::IndexBuffer => "the index buffer".to_string(),
+            Self::VertexBuffer { binding } => format!("vertex input binding {binding}"),
+        }
+    }
+}
+
+/// Refuse two accesses of `pass` filling one slot: a kernel binding's element
+/// given two resources, or two history views of one, and any target or
+/// geometry input named twice. One resource read through one binding element
+/// by two accesses is one read.
+fn refuse_one_slot_named_twice(
+    named: &PassNamed,
+    pass: &PassDeclaration,
+) -> Result<(), PassDeclarationRefused> {
+    for (second_index, second) in pass.accesses.iter().enumerate() {
+        let Some(slot) = PassSlot::filled_by(second.usage) else {
+            continue;
+        };
+        for (first_index, first) in pass.accesses[..second_index].iter().enumerate() {
+            if PassSlot::filled_by(first.usage) != Some(slot) {
+                continue;
+            }
+            return Err(PassDeclarationRefused::OneSlotNamedTwice {
+                pass: named.clone(),
+                slot: slot.name(),
+                first: first_index,
+                second: second_index,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Refuse two accesses of `pass` to overlapping subresources of one resource
+/// and one history view where either writes them; two reads of one
+/// subresource, as two bindings of one texture, are one read.
+fn refuse_one_subresource_read_and_written(
+    resources: &ResourceTable,
+    named: &PassNamed,
+    pass: &PassDeclaration,
+) -> Result<(), PassDeclarationRefused> {
+    for (second_index, second) in pass.accesses.iter().enumerate() {
+        for (first_index, first) in pass.accesses[..second_index].iter().enumerate() {
+            let one_subresource = first.resource == second.resource
+                && first.history == second.history
+                && first.subresources.overlaps(&second.subresources);
+            if !one_subresource {
+                continue;
+            }
+            let (first_writes, second_writes) = (first.usage.writes(), second.usage.writes());
+            let subresources = format!("{}", overlap_of(&first.subresources, &second.subresources));
+            let resource = resource_named(resources, first.resource);
+            if first_writes && second_writes {
+                return Err(PassDeclarationRefused::TwoWritesOfOneSubresource {
+                    pass: named.clone(),
+                    resource,
+                    subresources,
+                    first: first_index,
+                    second: second_index,
+                });
+            }
+            if first_writes || second_writes {
+                let (reading, writing) = if first_writes {
+                    (second_index, first_index)
+                } else {
+                    (first_index, second_index)
+                };
+                return Err(PassDeclarationRefused::ReadAndWriteOfOneSubresource {
+                    pass: named.clone(),
+                    resource,
+                    subresources,
+                    reading,
+                    writing,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The subresources two overlapping ranges both name.
+fn overlap_of(first: &SubresourceRange, second: &SubresourceRange) -> SubresourceRange {
+    SubresourceRange {
+        mip_levels: first.mip_levels.start.max(second.mip_levels.start)
+            ..first.mip_levels.end.min(second.mip_levels.end),
+        array_layers: first.array_layers.start.max(second.array_layers.start)
+            ..first.array_layers.end.min(second.array_layers.end),
+    }
+}
+
+/// Refuse a copy or a mip-chain fill without exactly one transfer source and
+/// one transfer destination, and a mip-chain fill its two cannot fill.
+fn refuse_a_transfer_without_one_source_and_one_destination(
+    resources: &ResourceTable,
+    named: &PassNamed,
+    pass: &PassDeclaration,
+) -> Result<(), PassDeclarationRefused> {
+    if !matches!(pass.kind, PassKind::Copy | PassKind::MipChainFill) {
+        return Ok(());
+    }
+    let with_usage = |usage: AccessUsage| {
+        pass.accesses
+            .iter()
+            .filter(move |access| access.usage == usage)
+    };
+    let sources: Vec<_> = with_usage(AccessUsage::TransferSource).collect();
+    let destinations: Vec<_> = with_usage(AccessUsage::TransferDestination).collect();
+    let ([source], [destination]) = (sources.as_slice(), destinations.as_slice()) else {
+        return Err(PassDeclarationRefused::NotOneSourceAndOneDestination {
+            pass: named.clone(),
+            pass_kind: pass.kind.name(),
+            sources: sources.len(),
+            destinations: destinations.len(),
+        });
+    };
+    if matches!(pass.kind, PassKind::MipChainFill) {
+        refuse_a_mip_chain_fill_its_source_and_destination_cannot_fill(
+            resources,
+            named,
+            source,
+            destination,
+        )?;
+    }
+    Ok(())
+}
+
+/// Refuse a mip-chain fill unless it fills, in each array layer its source
+/// names, the levels from the one after its source's single level, all of one
+/// view of one resource.
+fn refuse_a_mip_chain_fill_its_source_and_destination_cannot_fill(
+    resources: &ResourceTable,
+    named: &PassNamed,
+    source: &ResourceAccess,
+    destination: &ResourceAccess,
+) -> Result<(), PassDeclarationRefused> {
+    if source.resource != destination.resource || source.history != destination.history {
+        return Err(PassDeclarationRefused::MipChainFillAcrossTwoResources {
+            pass: named.clone(),
+            filled_from: resource_named(resources, source.resource),
+            destination: resource_named(resources, destination.resource),
+        });
+    }
+    let resource = resource_named(resources, source.resource);
+    let source_levels = &source.subresources.mip_levels;
+    if source_levels.len() != 1 {
+        return Err(PassDeclarationRefused::MipChainFillFromMoreThanOneLevel {
+            pass: named.clone(),
+            resource,
+            source_levels: format!("{}..{}", source_levels.start, source_levels.end),
+        });
+    }
+    let first_filled = destination.subresources.mip_levels.start;
+    if first_filled != source_levels.end {
+        return Err(PassDeclarationRefused::MipChainFillNotFromTheLevelBefore {
+            pass: named.clone(),
+            resource,
+            source_level: source_levels.start,
+            first_filled,
+        });
+    }
+    let (source_layers, destination_layers) = (
+        &source.subresources.array_layers,
+        &destination.subresources.array_layers,
+    );
+    if source_layers != destination_layers {
+        return Err(PassDeclarationRefused::MipChainFillOfOtherArrayLayers {
+            pass: named.clone(),
+            resource,
+            source_layers: format!("{}..{}", source_layers.start, source_layers.end),
+            destination_layers: format!("{}..{}", destination_layers.start, destination_layers.end),
+        });
+    }
+    Ok(())
+}
