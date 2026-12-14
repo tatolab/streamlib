@@ -446,22 +446,30 @@ pub(super) fn compute_bound_surface_layout_publish_pairs(
 }
 
 /// Run a recording of compute dispatches, then publish the layout every
-/// bound surface landed in to the surface-share service — on success only,
-/// so a refused recording leaves the published layouts as they arrived — and
-/// answer each with the value the recording signaled on its completion
-/// timeline.
+/// bound surface landed in to the surface-share service — once the queue
+/// accepted the submission, so a refused recording leaves the published
+/// layouts as they arrived — and answer each with the value the recording
+/// signaled on its completion timeline. An accepted submission whose wait
+/// fails still publishes the layouts it leaves its surfaces in, then answers
+/// the failure.
 pub(super) fn dispatch_compute_recording_and_publish_bound_surface_layouts(
     host_gpu_context: &crate::core::context::GpuContext,
     recording: &[BatchedComputeKernelDispatch],
     bound_surfaces: &[(String, TextureRegistration)],
 ) -> crate::core::error::Result<Vec<crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun>>{
-    let completions =
-        host_gpu_context.dispatch_compute_kernel_batch_answering_its_completions(recording)?;
-    Ok(publish_bound_surface_layouts_to_surface_share(
+    let submitted =
+        host_gpu_context.dispatch_compute_kernel_batch_answering_its_submission(recording)?;
+    let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(
         host_gpu_context.surface_store(),
         bound_surfaces,
-        |registration| completions.completion_value_signaled_for(registration),
-    ))
+        |registration| {
+            submitted
+                .completions
+                .completion_value_signaled_for(registration)
+        },
+    );
+    submitted.waited_for_its_completion?;
+    Ok(texture_layouts_after_the_run)
 }
 
 /// Resolve every named binding, then run the dispatch as a recording of one

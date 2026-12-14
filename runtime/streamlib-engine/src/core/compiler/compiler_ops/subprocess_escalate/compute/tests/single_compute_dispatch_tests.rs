@@ -486,3 +486,75 @@ fn a_single_dispatch_failing_inside_the_recording_leaves_the_recorder_usable() {
     );
     drop(held);
 }
+
+/// Slices of a volume past the 2048 array layers an imported texture may
+/// name: a volume has one array layer, however deep it is.
+const DEEPER_THAN_AN_IMPORTED_TEXTURES_LAYERS: u32 = 2049;
+
+/// Reads the volume's last slice into a flat image.
+const READ_THE_LAST_SLICE_SLANG: &str = "\
+[[vk::binding(0, 0)]] Sampler3D read_volume;
+[[vk::binding(1, 0)]] [format(\"rgba8\")] RWTexture2D<float4> written_image;
+[numthreads(4, 4, 1)]
+void main(uint3 invocation : SV_DispatchThreadID) {
+    written_image[invocation.xy] = read_volume.Load(int4(invocation.xy, 2048, 0));
+}
+";
+
+/// A dispatch sampling a volume deeper than an imported texture's array
+/// layers binds it: the volume is one array layer.
+#[test]
+fn a_dispatch_samples_a_volume_deeper_than_an_imported_textures_layers() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a deep volume: no GPU — skipping");
+        return;
+    };
+    let kernel_id = register_slang_kernel(&sandbox, READ_THE_LAST_SLICE_SLANG);
+    let textures = sandbox
+        .escalate(|full| {
+            let device = full.host_inner().device();
+            let read_volume = device.create_texture_local(
+                &crate::core::rhi::TextureDescriptor::new(4, 4, TextureFormat::Rgba8Unorm)
+                    .with_volume_depth(DEEPER_THAN_AN_IMPORTED_TEXTURES_LAYERS)
+                    .with_usage(TextureUsages::TEXTURE_BINDING),
+            )?;
+            let written_image = device.create_texture_local(
+                &crate::core::rhi::TextureDescriptor::new(4, 4, TextureFormat::Rgba8Unorm)
+                    .with_usage(TextureUsages::STORAGE_BINDING),
+            )?;
+            full.register_texture("deep-read-volume", read_volume.clone());
+            full.register_texture("written-from-the-deep-volume", written_image.clone());
+            Ok([read_volume, written_image])
+        })
+        .expect("a deep volume and a flat image");
+
+    let dispatched = handle_run_compute_kernel(
+        &sandbox,
+        "deep-volume".to_string(),
+        EscalateRequestRunComputeKernel {
+            bindings: vec![
+                EscalateRequestRunComputeKernelBinding {
+                    kind: EscalateComputeBindingKind::SampledTexture,
+                    name: "read_volume".to_string(),
+                    target_id: "deep-read-volume".to_string(),
+                },
+                EscalateRequestRunComputeKernelBinding {
+                    kind: EscalateComputeBindingKind::StorageImage,
+                    name: "written_image".to_string(),
+                    target_id: "written-from-the-deep-volume".to_string(),
+                },
+            ],
+            group_count_x: 1,
+            group_count_y: 1,
+            group_count_z: 1,
+            kernel_id,
+            push_constants_hex: String::new(),
+            request_id: "deep-volume".to_string(),
+        },
+    );
+    assert!(
+        matches!(dispatched, EscalateResponse::Ok(_)),
+        "a dispatch sampling a deep volume: {dispatched:?}"
+    );
+    drop(textures);
+}

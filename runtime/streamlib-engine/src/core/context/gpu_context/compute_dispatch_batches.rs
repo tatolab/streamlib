@@ -144,9 +144,9 @@ impl BatchedComputeKernelDispatchBinding {
         };
         use super::pass_lowering::BoundResource;
         use crate::vulkan::rhi::VulkanBufferLike as _;
-        let every_layer_of = |registration: &TextureRegistration| {
-            registration.texture().shape().drawable_layer_count()
-        };
+        // A volume is one array layer however deep, its slices its depth.
+        let every_layer_of =
+            |registration: &TextureRegistration| registration.texture().shape().array_layer_count();
         let (resource, usage, subresources) = match &self.surface_bound_resource {
             SurfaceBoundKernelBindingResource::SampledTexture(registration) => (
                 bound.resource_of_the_surface(
@@ -228,25 +228,32 @@ impl GpuContext {
         &self,
         batch: &[BatchedComputeKernelDispatch],
     ) -> Result<()> {
-        self.dispatch_compute_kernel_batch_answering_its_completions(batch)
-            .map(drop)
+        self.dispatch_compute_kernel_batch_answering_its_submission(batch)?
+            .waited_for_its_completion
     }
 
-    /// [`Self::dispatch_compute_kernel_batch`], answering the value its
-    /// submission signaled on each written texture's completion timeline.
+    /// [`Self::dispatch_compute_kernel_batch`], answering the submission the
+    /// queue accepted apart from how the wait for it went: `Err` only for a
+    /// batch refused before anything was submitted, and an accepted
+    /// submission whose wait failed answered with that failure inside, so a
+    /// caller still learns the layouts and completion values the submission
+    /// leaves behind.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tracing::instrument(level = "trace", skip_all, fields(dispatches = batch.len()))]
-    pub(crate) fn dispatch_compute_kernel_batch_answering_its_completions(
+    pub(crate) fn dispatch_compute_kernel_batch_answering_its_submission(
         &self,
         batch: &[BatchedComputeKernelDispatch],
-    ) -> Result<CompletionsAComputeBatchSignaled> {
+    ) -> Result<ComputeBatchSubmitted> {
         use super::pass_declaration::{
             ComputePass, DeclaredKernel, KernelInterface, PassDeclaration, PassKind,
         };
         use super::pass_lowering::{BoundKernel, PassListBoundForOneSubmission};
 
         if batch.is_empty() {
-            return Ok(CompletionsAComputeBatchSignaled::default());
+            return Ok(ComputeBatchSubmitted {
+                completions: CompletionsAComputeBatchSignaled::default(),
+                waited_for_its_completion: Ok(()),
+            });
         }
         let mut bound = PassListBoundForOneSubmission::default();
         for (index, dispatch) in batch.iter().enumerate() {
@@ -293,14 +300,18 @@ impl GpuContext {
             bound,
         }));
         let completions_signaled = in_flight.completions_signaled();
-        self.wait_for_the_pass_list(in_flight)?;
+        let waited_for_its_completion = self.wait_for_the_pass_list(in_flight).map(drop);
         tracing::debug!(
             rhi_op = "dispatch_compute_kernel_batch",
             dispatches = batch.len(),
+            waited = waited_for_its_completion.is_ok(),
             "GpuContext::dispatch_compute_kernel_batch — one submission, one wait"
         );
-        Ok(CompletionsAComputeBatchSignaled {
-            completions_signaled,
+        Ok(ComputeBatchSubmitted {
+            completions: CompletionsAComputeBatchSignaled {
+                completions_signaled,
+            },
+            waited_for_its_completion,
         })
     }
 
@@ -325,8 +336,21 @@ impl GpuContext {
     }
 }
 
-/// The value a completed batch of compute dispatches signaled on each
-/// written texture's completion timeline.
+/// A batch of compute dispatches the queue accepted, and how the wait for its
+/// submission went.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) struct ComputeBatchSubmitted {
+    /// The value the submission signals on each written texture's completion
+    /// timeline.
+    pub(crate) completions: CompletionsAComputeBatchSignaled,
+    /// `Err` when the wait for the submission failed or ran out: the
+    /// submission still runs, and leaves each texture it binds in the layout
+    /// its recording left it in.
+    pub(crate) waited_for_its_completion: Result<()>,
+}
+
+/// The value a batch of compute dispatches signals on each written texture's
+/// completion timeline.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Default)]
 pub(crate) struct CompletionsAComputeBatchSignaled {

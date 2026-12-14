@@ -29,7 +29,6 @@ pub(super) struct PassRecorder {
     pub(super) layout_each_image_landed_in: HashMap<vulkanalia::vk::Image, VulkanLayout>,
     images_written: HashSet<vulkanalia::vk::Image>,
     pub(super) copied_layouts: Vec<TextureLayoutSettledByThisCopy>,
-    a_raster_pass_recorded: bool,
     /// The images and buffers compute passes have touched since the last pass
     /// of another kind: the one writer a compute pass's barrier on them names,
     /// compute to compute, rather than every earlier stage and write.
@@ -332,17 +331,16 @@ impl PassRecorder {
                 .insert(image, bound.required_layout);
         }
         // Geometry an earlier pass of this recording wrote through a storage
-        // binding reaches the vertex fetch only behind a barrier of its own.
-        if self.a_raster_pass_recorded {
-            for buffer in &raster.geometry_buffers {
-                recorder.record_buffer_barrier(
-                    buffer,
-                    VulkanStage::ALL_COMMANDS,
-                    VulkanStage::VERTEX_INPUT,
-                    VulkanAccess::MEMORY_WRITE,
-                    VulkanAccess::VERTEX_ATTRIBUTE_READ | VulkanAccess::INDEX_READ,
-                )?;
-            }
+        // binding, compute or raster, reaches the vertex fetch only behind a
+        // barrier of its own, the first raster pass's included.
+        for buffer in &raster.geometry_buffers {
+            recorder.record_buffer_barrier(
+                buffer,
+                VulkanStage::ALL_COMMANDS,
+                VulkanStage::VERTEX_INPUT,
+                VulkanAccess::MEMORY_WRITE,
+                VulkanAccess::VERTEX_ATTRIBUTE_READ | VulkanAccess::INDEX_READ,
+            )?;
         }
 
         let color_targets: Vec<OffscreenColorTarget<'_>> = raster
@@ -370,7 +368,6 @@ impl PassRecorder {
             raster.extent,
             raster.draw,
         )?;
-        self.a_raster_pass_recorded = true;
         let drawn = raster
             .color_targets
             .iter()
