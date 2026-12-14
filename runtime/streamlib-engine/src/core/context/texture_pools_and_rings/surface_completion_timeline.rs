@@ -123,6 +123,7 @@ impl SurfaceCompletionTimeline {
 
 /// One surface's completion timeline and the value a submission signals on
 /// it once its writes of the surface are done.
+#[derive(Clone)]
 pub(crate) struct SurfaceCompletionSignaled {
     pub(crate) completion_timeline: Arc<SurfaceCompletionTimeline>,
     pub(crate) value: u64,

@@ -32,6 +32,7 @@ use crate::core::rhi::{
 };
 use crate::host_rhi::HostTextureExt;
 
+mod a_dispatch_signals_the_completion_of_what_it_writes_tests;
 mod batched_compute_dispatch_layout_and_refusal_tests;
 mod batched_compute_dispatch_ordering_and_cost_tests;
 mod compute_kernel_registration_and_binding_plan_tests;

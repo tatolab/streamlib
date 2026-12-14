@@ -63,7 +63,7 @@ fn torn_down_while_its_batch_is_held_back(
             std::thread::sleep(Duration::from_millis(5));
         }
         let ended_while_held = tearing_down.is_finished();
-        let holds_kept = host.graphics_batch_holds_awaiting_their_submissions();
+        let holds_kept = host.pass_list_holds_awaiting_their_submissions();
         let read_while_held = read_while_the_gpu_is_held();
         host.wait_on_a_batchs_submission_at_most(None);
         gpu.let_go();

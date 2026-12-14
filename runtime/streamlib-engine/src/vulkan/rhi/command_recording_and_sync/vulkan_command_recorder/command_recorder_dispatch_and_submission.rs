@@ -229,25 +229,6 @@ impl RhiCommandRecorderInner {
         self.drain_completion_fence("wait_for_completion")
     }
 
-    /// Host-block until this recorder's most recent submission drains, by
-    /// waiting on the queue completion timeline value it signals rather than
-    /// on the recorder's fence, so the wait needs nothing but this snapshot.
-    /// No-op when nothing is in flight.
-    #[tracing::instrument(level = "trace", skip(self), fields(label = %self.label))]
-    pub(crate) fn wait_for_completion_on_the_queue_completion_timeline(&self) -> Result<()> {
-        if !self.submission_in_flight {
-            return Ok(());
-        }
-        self.vulkan_device
-            .wait_for_queue_submissions_blocking_counted(
-                &self.latest_submission,
-                format_args!(
-                    "RhiCommandRecorder '{}' on the queue completion timeline",
-                    self.label
-                ),
-            )
-    }
-
     /// Wait out the in-flight submission, then reset the fence and clear the
     /// in-flight flag so the next `begin()` has nothing left to wait for.
     ///

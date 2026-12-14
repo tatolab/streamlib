@@ -420,14 +420,6 @@ impl RhiCommandRecorder {
         self.host_inner_mut().wait_for_completion()
     }
 
-    /// Block until the most recent submission drains, on the queue completion
-    /// timeline. See
-    /// [`RhiCommandRecorderInner::wait_for_completion_on_the_queue_completion_timeline`].
-    pub fn wait_for_completion_on_the_queue_completion_timeline(&mut self) -> Result<()> {
-        self.host_inner_mut()
-            .wait_for_completion_on_the_queue_completion_timeline()
-    }
-
     /// Write a timestamp at the start and end of every later recording. See
     /// [`RhiCommandRecorderInner::time_each_recording_on_the_gpu`].
     pub fn time_each_recording_on_the_gpu(&mut self) -> Result<bool> {

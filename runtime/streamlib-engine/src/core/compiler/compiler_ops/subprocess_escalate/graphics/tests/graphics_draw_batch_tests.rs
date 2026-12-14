@@ -225,8 +225,8 @@ fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
 }
 
 /// A batch drawing one kernel in more passes than its descriptor ring holds
-/// is refused naming the pass past the ring, and nothing is drawn: the target
-/// keeps the layout it arrived in.
+/// is refused naming the pass past the ring, and nothing is drawn: no work is
+/// submitted, and the target keeps the layout it arrived in.
 #[test]
 fn a_kernel_drawn_in_more_passes_than_its_ring_holds_is_refused_naming_the_pass() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -247,6 +247,7 @@ fn a_kernel_drawn_in_more_passes_than_its_ring_holds_is_refused_naming_the_pass(
     let first = registered_intermediate(&sandbox, "past-first");
     let second = registered_intermediate(&sandbox, "past-second");
     let target_layout_before = published_layout(&sandbox, "past-target");
+    let submissions_before = sandbox.host_inner().queue_submission_count();
 
     let response = handle_escalate_op(
         &sandbox,
@@ -268,8 +269,13 @@ fn a_kernel_drawn_in_more_passes_than_its_ring_holds_is_refused_naming_the_pass(
     };
     assert!(
         message.contains("draw 2 of this batch")
-            && message.contains("its kernel is drawn in 3 passes of this batch, and holds 2 slots"),
+            && message.contains("its kernel runs in 3 passes of this batch, and holds 2 slots"),
         "{message}"
+    );
+    assert_eq!(
+        sandbox.host_inner().queue_submission_count(),
+        submissions_before,
+        "a batch refused before it records submits nothing"
     );
     assert_eq!(
         published_layout(&sandbox, "past-target"),

@@ -35,7 +35,7 @@ use crate::core::context::pass_declaration::{
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::core::context::{
-    BoundResource, GpuContextLimitedAccess, GraphicsBatchHandedOff, LoweredPassNamed,
+    BoundKernel, BoundResource, GpuContextLimitedAccess, GraphicsBatchHandedOff, LoweredPassNamed,
     PassListBoundForOneSubmission, SurfaceBoundKernelBindingResource,
 };
 use crate::core::rhi::{ShaderCompilationTargetStage, SurfaceBoundKernelBindingKind};
@@ -336,8 +336,9 @@ pub(in super::super) fn handle_register_graphics_kernel(
 ///
 /// Every refusal — a decode, an unknown kernel, a binding that does not match
 /// the shaders, a surface this graph cannot resolve, geometry out of bounds,
-/// one kernel named twice — raises before the recording opens or aborts it,
-/// so a batch either runs whole or submits nothing.
+/// one kernel drawn in more passes than its descriptor ring holds slots —
+/// raises before the recording opens or aborts it, so a batch either runs
+/// whole or submits nothing.
 pub(in super::super) fn handle_run_graphics_draw_batch(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -595,15 +596,7 @@ fn declare_a_copy(
 ) -> crate::core::error::Result<()> {
     let [source, destination] = copy.into_surface_ids_and_backings();
     let mut side = |(surface_id, backing): (String, ResolvedSurfaceBacking), usage| {
-        let resource = bound.resource_of_the_surface(&surface_id, || match backing {
-            ResolvedSurfaceBacking::RegisteredTexture(registration) => {
-                BoundResource::Texture(registration)
-            }
-            ResolvedSurfaceBacking::PixelBuffer(pixel_buffer) => {
-                BoundResource::PixelBuffer(pixel_buffer)
-            }
-            ResolvedSurfaceBacking::StorageBuffer(buffer) => BoundResource::StorageBuffer(buffer),
-        });
+        let resource = bound.resource_of_the_surface(&surface_id, backing.into());
         ResourceAccess::of(resource, usage, PassStages::TRANSFER)
     };
     let accesses = vec![
@@ -689,6 +682,17 @@ fn declare_one_graphics_draw(
             req.color_target_uuids.len()
         )));
     }
+    for (field, entries) in [
+        ("color_target_mip_levels", &req.color_target_mip_levels),
+        ("color_target_array_layers", &req.color_target_array_layers),
+    ] {
+        if let Some(index) = entries.iter().position(|entry| *entry == u32::MAX) {
+            return Err(Error::GpuError(format!(
+                "{field} names {} for color target {index}, which no texture holds",
+                u32::MAX
+            )));
+        }
+    }
     if req.keep_depth_target && req.depth_target_uuid.is_none() {
         return Err(Error::GpuError(
             "keep_depth_target is set and the draw names no depth target to keep".to_string(),
@@ -701,6 +705,9 @@ fn declare_one_graphics_draw(
         .ok_or_else(|| {
             Error::GpuError(format!("no kernel registered under id {:?}", req.kernel_id))
         })?;
+    bound.bind_the_kernel(&req.kernel_id, || {
+        BoundKernel::Graphics(Arc::clone(&kernel))
+    });
 
     let declared_specs = kernel.bindings();
     let uniform_buffers =
@@ -808,9 +815,10 @@ fn declare_one_graphics_draw(
             .map_or(PassStages::NONE, |spec| pass_stages_of(spec.stages));
         let (resource, usage, subresources) = match &input.surface_bound_resource {
             SurfaceBoundKernelBindingResource::SampledTexture(registration) => (
-                bound.resource_of_the_surface(input.target_id, || {
-                    BoundResource::Texture(registration.clone())
-                }),
+                bound.resource_of_the_surface(
+                    input.target_id,
+                    BoundResource::Texture(registration.clone()),
+                ),
                 AccessUsage::SampledRead {
                     binding: input.binding_slot,
                     element: input.element,
@@ -818,9 +826,10 @@ fn declare_one_graphics_draw(
                 every_subresource_of(registration.texture()),
             ),
             SurfaceBoundKernelBindingResource::StorageImage(registration) => (
-                bound.resource_of_the_surface(input.target_id, || {
-                    BoundResource::Texture(registration.clone())
-                }),
+                bound.resource_of_the_surface(
+                    input.target_id,
+                    BoundResource::Texture(registration.clone()),
+                ),
                 AccessUsage::StorageImage {
                     binding: input.binding_slot,
                     access: StorageAccess::ReadWrite,
@@ -831,9 +840,10 @@ fn declare_one_graphics_draw(
                 },
             ),
             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => (
-                bound.resource_of_the_surface(input.target_id, || {
-                    BoundResource::StorageBuffer(buffer.clone())
-                }),
+                bound.resource_of_the_surface(
+                    input.target_id,
+                    BoundResource::StorageBuffer(buffer.clone()),
+                ),
                 AccessUsage::StorageBuffer {
                     binding: input.binding_slot,
                     access: StorageAccess::ReadWrite,
@@ -844,9 +854,10 @@ fn declare_one_graphics_draw(
         accesses.push(ResourceAccess::of(resource, usage, stages).of_subresources(subresources));
     }
     for vertex_buffer in &geometry.vertex_buffers {
-        let resource = bound.resource_of_the_surface(vertex_buffer.surface_id, || {
-            BoundResource::GeometryBuffer(vertex_buffer.buffer.clone())
-        });
+        let resource = bound.resource_of_the_surface(
+            vertex_buffer.surface_id,
+            BoundResource::GeometryBuffer(vertex_buffer.buffer.clone()),
+        );
         accesses.push(ResourceAccess::of(
             resource,
             AccessUsage::VertexBuffer {
@@ -857,9 +868,10 @@ fn declare_one_graphics_draw(
         ));
     }
     if let Some(index_buffer) = &geometry.index_buffer {
-        let resource = bound.resource_of_the_surface(index_buffer.surface_id, || {
-            BoundResource::GeometryBuffer(index_buffer.buffer.clone())
-        });
+        let resource = bound.resource_of_the_surface(
+            index_buffer.surface_id,
+            BoundResource::GeometryBuffer(index_buffer.buffer.clone()),
+        );
         accesses.push(ResourceAccess::of(
             resource,
             AccessUsage::IndexBuffer {
@@ -876,8 +888,8 @@ fn declare_one_graphics_draw(
         .zip(&req.keep_color_targets)
         .enumerate()
     {
-        let resource = bound
-            .resource_of_the_surface(surface_id, || BoundResource::Texture(registration.clone()));
+        let resource =
+            bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()));
         let load = if *keeps_what_it_holds {
             LoadOp::Load
         } else {
@@ -898,8 +910,8 @@ fn declare_one_graphics_draw(
         );
     }
     if let (Some(surface_id), Some(registration)) = (&req.depth_target_uuid, &depth_target) {
-        let resource = bound
-            .resource_of_the_surface(surface_id, || BoundResource::Texture(registration.clone()));
+        let resource =
+            bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()));
         // A kernel with no depth test refuses the target as it records.
         let load = if req.keep_depth_target {
             LoadOp::Load

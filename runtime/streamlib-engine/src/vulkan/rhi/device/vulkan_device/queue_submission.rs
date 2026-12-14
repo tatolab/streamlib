@@ -162,21 +162,6 @@ impl HostVulkanDevice {
             .map_err(|e| Error::GpuError(format!("{waited_by}: wait_for_fences: {e}")))
     }
 
-    /// Block until every queue submission `snapshot` names has completed,
-    /// counting the stall as [`Self::wait_for_fences_blocking_counted`] does.
-    pub(crate) fn wait_for_queue_submissions_blocking_counted(
-        &self,
-        snapshot: &HostVulkanQueueSubmissionsSnapshot,
-        waited_by: std::fmt::Arguments<'_>,
-    ) -> Result<()> {
-        self.wait_for_queue_submissions_blocking_counted_at_most(
-            snapshot,
-            std::time::Duration::MAX,
-            waited_by,
-        )
-        .map(|_| ())
-    }
-
     /// Block until every queue submission `snapshot` names has completed or
     /// `longest_wait` passes, counting the stall as
     /// [`Self::wait_for_fences_blocking_counted`] does; `Ok(false)` when the
@@ -198,8 +183,7 @@ impl HostVulkanDevice {
         self.queue_submission_count.load(Ordering::Relaxed)
     }
 
-    /// Waits made through [`Self::wait_for_fences_blocking_counted`],
-    /// [`Self::wait_for_queue_submissions_blocking_counted`] and
+    /// Waits made through [`Self::wait_for_fences_blocking_counted`] and
     /// [`Self::wait_for_queue_submissions_blocking_counted_at_most`].
     pub fn counted_host_waits_on_gpu_work_count(&self) -> usize {
         self.counted_host_waits_on_gpu_work_count

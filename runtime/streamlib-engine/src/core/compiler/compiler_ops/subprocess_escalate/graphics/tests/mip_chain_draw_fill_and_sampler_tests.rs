@@ -519,3 +519,40 @@ fn a_fill_or_a_sampler_or_a_chain_that_cannot_be_is_refused_by_name() {
         "{refusal}"
     );
 }
+
+/// A color target's mip level or array layer of `u32::MAX`, which no texture
+/// holds and one past which no count reaches, is refused by name.
+#[test]
+fn a_target_level_or_layer_of_the_largest_u32_is_refused_by_name() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_target_level_or_layer_of_the_largest_u32: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let chain = acquired_with_levels(&sandbox, &registry, 64, 7);
+    let checks = full_screen_kernel(
+        &sandbox,
+        &registry,
+        "checkerboard-largest-u32",
+        CHECKERBOARD_FRAGMENT_SLANG,
+        0,
+        Vec::new(),
+    );
+    let refused_naming = |field: &str, set: fn(&mut EscalateRequestRunGraphicsDraw)| {
+        let mut run = make_run_req("draw", &checks, &chain);
+        run.extent_width = 8;
+        run.extent_height = 8;
+        set(&mut run);
+        let refusal = refusal_message(draw(&sandbox, &registry, run));
+        assert!(
+            refusal.contains(&format!("{field} names {} for color target 0", u32::MAX)),
+            "{refusal}"
+        );
+    };
+    refused_naming("color_target_mip_levels", |run| {
+        run.color_target_mip_levels = vec![u32::MAX];
+    });
+    refused_naming("color_target_array_layers", |run| {
+        run.color_target_array_layers = vec![u32::MAX];
+    });
+}

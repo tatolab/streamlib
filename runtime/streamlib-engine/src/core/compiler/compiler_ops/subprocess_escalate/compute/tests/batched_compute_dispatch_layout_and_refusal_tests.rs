@@ -84,52 +84,84 @@ fn every_registration_cell_naming_one_image_learns_the_landed_layout() {
         .expect("a recording over two cells of one image dispatches");
 }
 
-/// A recording binds a kernel through one descriptor set, so the second bind
-/// would hand the first recorded dispatch this dispatch's bindings — and nothing has
-/// executed yet, so it would do it silently.
+/// One kernel runs in a batch through as many descriptor sets as it holds,
+/// each dispatch through a set of its own: two dispatches of it run, and a
+/// third is refused naming the dispatch past the kernel's sets, before
+/// anything is submitted.
 #[test]
-fn a_batch_naming_one_kernel_twice_is_refused_saying_why() {
+fn a_kernel_dispatched_more_times_than_its_sets_hold_is_refused_naming_the_dispatch() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("batch duplicate kernel: no GPU — skipping");
+        println!("batch kernel past its sets: no GPU — skipping");
         return;
     };
     let brighten = register_slang_kernel(&sandbox, BRIGHTEN_SLANG);
-    let held = seeded_chain_textures(&sandbox, ["twice-seed", "twice-middle", "twice-out"]);
+    let held = seeded_chain_textures(
+        &sandbox,
+        [
+            "past-sets-seed",
+            "past-sets-first",
+            "past-sets-second",
+            "past-sets-third",
+        ],
+    );
+    let chain = |links: &[(&str, &str)]| {
+        links
+            .iter()
+            .map(|(read, written)| {
+                batched_dispatch(
+                    &brighten,
+                    ("unbrightened_image", *read),
+                    ("brightened_image", *written),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
 
-    let response = handle_run_compute_kernel_batch(
+    let twice = handle_run_compute_kernel_batch(
         &sandbox,
         "twice".to_string(),
         EscalateRequestRunComputeKernelBatch {
-            dispatches: vec![
-                batched_dispatch(
-                    &brighten,
-                    ("unbrightened_image", "twice-seed"),
-                    ("brightened_image", "twice-middle"),
-                ),
-                batched_dispatch(
-                    &brighten,
-                    ("unbrightened_image", "twice-middle"),
-                    ("brightened_image", "twice-out"),
-                ),
-            ],
+            dispatches: chain(&[
+                ("past-sets-seed", "past-sets-first"),
+                ("past-sets-first", "past-sets-second"),
+            ]),
             request_id: "twice".to_string(),
         },
     );
-    match response {
-        EscalateResponse::Err(err) => {
-            assert!(
-                err.message.contains("descriptor set"),
-                "the refusal must say why one kernel cannot appear twice: {}",
-                err.message
-            );
-            assert!(
-                err.message.contains("dispatch 1") && err.message.contains("dispatch 0"),
-                "and must name both dispatches: {}",
-                err.message
-            );
-        }
-        other => panic!("naming one kernel twice must refuse, got {other:?}"),
+    assert!(
+        matches!(twice, EscalateResponse::Ok(_)),
+        "one kernel dispatched twice runs through two sets: {twice:?}"
+    );
+
+    let submissions_before = sandbox.host_inner().queue_submission_count();
+    let thrice = handle_run_compute_kernel_batch(
+        &sandbox,
+        "thrice".to_string(),
+        EscalateRequestRunComputeKernelBatch {
+            dispatches: chain(&[
+                ("past-sets-seed", "past-sets-first"),
+                ("past-sets-first", "past-sets-second"),
+                ("past-sets-second", "past-sets-third"),
+            ]),
+            request_id: "thrice".to_string(),
+        },
+    );
+    match thrice {
+        EscalateResponse::Err(err) => assert!(
+            err.message.contains("dispatch 2 of this batch")
+                && err
+                    .message
+                    .contains("its kernel runs in 3 passes of this batch, and holds 2 slots"),
+            "the refusal names the dispatch past the kernel's sets: {}",
+            err.message
+        ),
+        other => panic!("a kernel dispatched past its sets must be refused, got {other:?}"),
     }
+    assert_eq!(
+        sandbox.host_inner().queue_submission_count(),
+        submissions_before,
+        "a refused batch submits nothing"
+    );
     drop(held);
 }
 
@@ -258,8 +290,8 @@ fn a_refused_batch_submits_nothing_and_leaves_the_recorder_usable() {
 /// test that reaches `abort_recording`.
 ///
 /// Every other refusal — an unknown kernel, a binding the shader does
-/// not declare, a surface that will not resolve, one kernel twice —
-/// fires while resolving, before `begin()`. This one cannot: the
+/// not declare, a surface that will not resolve, one kernel run past its
+/// descriptor ring — fires before `begin()`. This one cannot: the
 /// push-constant size is the kernel's own business and is only checked
 /// when the payload is staged, which happens after the barriers are
 /// recorded. So the recording is open when it fails, and a batch that

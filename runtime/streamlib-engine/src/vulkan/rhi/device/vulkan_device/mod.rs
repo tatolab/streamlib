@@ -271,7 +271,7 @@ pub struct HostVulkanDevice {
     /// Every `vkQueueSubmit2` this device has made, across every queue.
     queue_submission_count: AtomicUsize,
     /// Waits made through [`Self::wait_for_fences_blocking_counted`] and
-    /// [`Self::wait_for_queue_submissions_blocking_counted`]: every
+    /// [`Self::wait_for_queue_submissions_blocking_counted_at_most`]: every
     /// `RhiCommandRecorder` drain, `VulkanComputeKernel::dispatch`, and every
     /// compute dispatch's wait on its own submission. Not every host wait in
     /// the engine, and not compute-only — the recorder is what present,

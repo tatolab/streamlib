@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 use pyo3::create_exception;
 use pyo3::exceptions::PyRuntimeError;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -326,9 +326,10 @@ impl PythonKernelDispatchBatch {
     /// name the shader does not declare or a wrong push-constant size refuses
     /// at this line rather than when the scope closes.
     ///
-    /// One kernel may appear only once per batch: a recording binds a kernel
-    /// through one descriptor set, so binding it again would hand its earlier
-    /// dispatch these bindings.
+    /// One kernel may appear in a batch as many times as its descriptor ring
+    /// holds slots, each dispatch recording through a slot of its own; the
+    /// engine refuses the batch when it runs one past that, naming the
+    /// dispatch.
     #[pyo3(signature = (kernel, bindings, group_count, push_constants = None))]
     fn dispatch(
         &self,
@@ -379,18 +380,6 @@ impl PythonKernelDispatchBatch {
                      for the next one",
                 ));
             }
-            if let Some(earlier) = recording
-                .dispatches
-                .iter()
-                .position(|already| already.kernel.get().kernel_id == kernel.kernel_id)
-            {
-                return Err(PyValueError::new_err(format!(
-                    "this kernel is already dispatch {earlier} of this batch; a recording \
-                     binds a kernel through one descriptor set, so dispatching it again here \
-                     would give dispatch {earlier} these bindings. Build a second kernel, or use a second batch"
-                )));
-            }
-
             let wire_entry =
                 crate::python_helper_process_pixel_exchange::compute_dispatch_wire_entry(
                     python,

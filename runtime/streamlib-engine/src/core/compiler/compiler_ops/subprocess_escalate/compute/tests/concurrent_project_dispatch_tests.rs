@@ -454,3 +454,43 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
     assert_each_holds_its_own_shade(&sandbox, &projects, &held);
     drop(held);
 }
+
+/// Compute dispatches pick their kernel's descriptor-set slots under the one
+/// lock every batch of passes submits under, raster and compute alike: a
+/// dispatch waits while another holder keeps that lock, then runs once it
+/// lets go.
+///
+/// Mental-revert: compute batches taking their slots under a lock of their
+/// own run the dispatch while the shared lock is held.
+#[test]
+fn a_dispatch_waits_while_another_holder_keeps_the_lock_every_pass_list_submits_under() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a dispatch waits on the shared lock: no GPU — skipping");
+        return;
+    };
+    let brighten = register_slang_kernel(&sandbox, BRIGHTEN_SLANG);
+    let held_textures = seeded_chain_textures(&sandbox, ["held-lock-seed", "held-lock-written"]);
+
+    let held_lock = sandbox
+        .host_inner()
+        .hold_the_lock_every_pass_list_submits_under();
+    super::super::super::assert_a_per_frame_op_waits_for_its_held_kernel_then_succeeds(
+        "dispatch",
+        held_lock,
+        || {
+            handle_run_compute_kernel_batch(
+                &sandbox,
+                "held-lock".to_string(),
+                EscalateRequestRunComputeKernelBatch {
+                    dispatches: vec![batched_dispatch(
+                        &brighten,
+                        ("unbrightened_image", "held-lock-seed"),
+                        ("brightened_image", "held-lock-written"),
+                    )],
+                    request_id: "held-lock".to_string(),
+                },
+            )
+        },
+    );
+    drop(held_textures);
+}

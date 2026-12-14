@@ -400,7 +400,9 @@ fn a_draw_waits_while_another_holder_stages_bindings_on_its_kernel() {
     let held_textures =
         registered_draw_source_and_target(&sandbox, "held-draw-source", "held-draw-target");
 
-    let held_kernel = sandbox.host_inner().hold_every_graphics_draw();
+    let held_kernel = sandbox
+        .host_inner()
+        .hold_the_lock_every_pass_list_submits_under();
     super::super::super::assert_a_per_frame_op_waits_for_its_held_kernel_then_succeeds(
         "draw",
         held_kernel,

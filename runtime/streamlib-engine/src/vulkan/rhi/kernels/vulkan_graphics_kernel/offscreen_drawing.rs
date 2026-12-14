@@ -11,7 +11,8 @@ use crate::core::rhi::{
 use crate::core::{Error, Result};
 
 use super::offscreen_attachment_entry::{
-    attachment_entry_barrier, layout_the_attachment_enters_from,
+    ResolvedColorAttachment, ResolvedDepthAttachment, attachment_entry_barrier,
+    layout_the_attachment_enters_from,
 };
 use super::{
     BindingResource, OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget,
@@ -35,6 +36,11 @@ impl VulkanGraphicsKernelInner {
         extent: (u32, u32),
         draw: OffscreenDraw,
     ) -> Result<()> {
+        // Refused before the staged slot is drained, so a refused target
+        // leaves the bindings, push constants and geometry staged for the
+        // draw that names a target the pipeline takes.
+        let color_attachments = self.resolve_the_color_targets(color_targets, extent)?;
+        let depth_attachment = self.depth_attachment_of(depth_target.as_ref(), extent)?;
         let scaffold_handles = self.offscreen_scaffold()?;
         let (command_buffer, fence) = (scaffold_handles.command_buffer, scaffold_handles.fence);
 
@@ -73,12 +79,12 @@ impl VulkanGraphicsKernelInner {
         let staged = self.with_slot(frame_index, |slot| {
             Ok(std::mem::replace(slot, PendingState::new()))
         })?;
-        self.record_offscreen_pass(
+        self.record_resolved_offscreen_pass(
             command_buffer,
             frame_index,
             staged,
-            color_targets,
-            depth_target,
+            &color_attachments,
+            depth_attachment.as_ref(),
             extent,
             draw,
         )?;
@@ -161,8 +167,31 @@ impl VulkanGraphicsKernelInner {
         extent: (u32, u32),
         draw: OffscreenDraw,
     ) -> Result<()> {
-        let color_attachments_resolved = self.resolve_the_color_targets(color_targets, extent)?;
+        let color_attachments = self.resolve_the_color_targets(color_targets, extent)?;
         let depth_attachment = self.depth_attachment_of(depth_target.as_ref(), extent)?;
+        self.record_resolved_offscreen_pass(
+            command_buffer,
+            frame_index,
+            staged,
+            &color_attachments,
+            depth_attachment.as_ref(),
+            extent,
+            draw,
+        )
+    }
+
+    /// [`Self::record_offscreen_pass`] of attachments already resolved and
+    /// checked, refusing only staged state the draw is missing.
+    fn record_resolved_offscreen_pass(
+        &self,
+        command_buffer: vk::CommandBuffer,
+        frame_index: u32,
+        staged: PendingState,
+        color_attachments_resolved: &[ResolvedColorAttachment],
+        depth_attachment: Option<&ResolvedDepthAttachment>,
+        extent: (u32, u32),
+        draw: OffscreenDraw,
+    ) -> Result<()> {
         let (width, height) = extent;
         let viewport = Viewport::full(width, height);
         let scissor = ScissorRect::full(width, height);
@@ -186,8 +215,8 @@ impl VulkanGraphicsKernelInner {
             // is still in flight — so the transition waits on every prior
             // stage and write.
             let mut barriers: Vec<vk::ImageMemoryBarrier2> =
-                Vec::with_capacity(color_targets.len() + 1);
-            for target in &color_attachments_resolved {
+                Vec::with_capacity(color_attachments_resolved.len() + 1);
+            for target in color_attachments_resolved {
                 // A kept target's pixels are loaded, which is a read the
                 // barrier must make the earlier writes visible to.
                 let dst_access = match target.start {
@@ -209,7 +238,7 @@ impl VulkanGraphicsKernelInner {
                     vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
                 ));
             }
-            if let Some(depth) = &depth_attachment {
+            if let Some(depth) = depth_attachment {
                 barriers.push(attachment_entry_barrier(
                     depth.image,
                     layout_the_attachment_enters_from(&depth.start),
@@ -248,7 +277,7 @@ impl VulkanGraphicsKernelInner {
                     attachment.build()
                 })
                 .collect();
-            let depth_rendering_attachment = depth_attachment.as_ref().map(|depth| {
+            let depth_rendering_attachment = depth_attachment.map(|depth| {
                 let attachment = vk::RenderingAttachmentInfo::builder()
                     .image_view(depth.view)
                     .image_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)

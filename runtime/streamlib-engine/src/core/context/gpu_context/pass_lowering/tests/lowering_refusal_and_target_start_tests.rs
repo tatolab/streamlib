@@ -7,40 +7,6 @@
 use super::*;
 
 #[test]
-fn a_compute_pass_is_refused_by_name_as_not_yet_from_a_pass_list() {
-    let Some(gpu) = a_device() else {
-        println!("a_compute_pass_is_refused_by_name_as_not_yet_from_a_pass_list: no GPU, skipping");
-        return;
-    };
-    let mut bound = PassListBoundForOneSubmission::default();
-    bound
-        .push(pass_of(
-            "blur",
-            PassKind::Compute(ComputePass {
-                kernel: DeclaredKernel {
-                    kernel_id: "blur-kernel".to_owned(),
-                    interface: Arc::new(KernelInterface::default()),
-                },
-                group_count: [1, 1, 1],
-                push_constants: Vec::new(),
-                uniform_buffers: Vec::new(),
-            }),
-            Vec::new(),
-        ))
-        .expect("the compute pass declares");
-
-    let refusal = lowering_refusal(&gpu, &bound);
-
-    assert!(
-        refusal.contains("blur: ")
-            && refusal.contains(
-                "a compute pass is recorded by its own escalate op, and not yet from a pass list"
-            ),
-        "the refusal names the pass and its kind: {refusal}"
-    );
-}
-
-#[test]
 fn a_mip_chain_fill_is_refused_by_name_as_not_yet_from_a_pass_list() {
     let Some(gpu) = a_device() else {
         println!(
@@ -87,6 +53,7 @@ fn a_color_target_whose_contents_do_not_matter_starts_cleared() {
     let kernel_id = red_full_screen_kernel(&gpu);
     let (_held, registration) = a_color_target(&gpu);
     let mut bound = PassListBoundForOneSubmission::default();
+    bind_the_graphics_kernel(&gpu, &mut bound, &kernel_id);
     let picture = bound_texture(&mut bound, "picture", &registration);
     bound
         .push(full_screen_raster_pass(
@@ -124,6 +91,7 @@ fn color_targets_that_skip_a_location_are_refused() {
     let (_first_held, first) = a_color_target(&gpu);
     let (_third_held, third) = a_color_target(&gpu);
     let mut bound = PassListBoundForOneSubmission::default();
+    bind_the_graphics_kernel(&gpu, &mut bound, &kernel_id);
     let first = bound_texture(&mut bound, "first", &first);
     let third = bound_texture(&mut bound, "third", &third);
     let cleared = LoadOp::Clear(ClearValue::Color([0.0; 4]));
@@ -208,5 +176,74 @@ fn a_target_over_more_than_one_mip_level_is_refused() {
     assert!(
         refusal.contains("a target is one mip level of one array layer"),
         "the refusal says a target is one subresource: {refusal}"
+    );
+}
+
+#[test]
+fn a_raster_pass_whose_kernel_is_bound_to_nothing_is_refused_naming_the_pass() {
+    let Some(gpu) = a_device() else {
+        println!(
+            "a_raster_pass_whose_kernel_is_bound_to_nothing_is_refused_naming_the_pass: no GPU, \
+             skipping"
+        );
+        return;
+    };
+    let kernel_id = red_full_screen_kernel(&gpu);
+    let (_held, registration) = a_color_target(&gpu);
+    let mut bound = PassListBoundForOneSubmission::default();
+    let picture = bound_texture(&mut bound, "picture", &registration);
+    bound
+        .push(full_screen_raster_pass(
+            "paint",
+            &kernel_id,
+            vec![ResourceAccess::target(
+                picture,
+                AccessUsage::ColorTarget { location: 0 },
+                LoadOp::DontCare,
+            )],
+        ))
+        .expect("the raster pass declares");
+
+    let refusal = lowering_refusal(&gpu, &bound);
+
+    assert!(
+        refusal.contains("paint: ")
+            && refusal.contains("is bound to no kernel for this submission"),
+        "the refusal names the pass and the unbound kernel: {refusal}"
+    );
+}
+
+#[test]
+fn a_compute_pass_of_a_graphics_kernel_is_refused_naming_the_pass() {
+    let Some(gpu) = a_device() else {
+        println!(
+            "a_compute_pass_of_a_graphics_kernel_is_refused_naming_the_pass: no GPU, skipping"
+        );
+        return;
+    };
+    let kernel_id = red_full_screen_kernel(&gpu);
+    let mut bound = PassListBoundForOneSubmission::default();
+    bind_the_graphics_kernel(&gpu, &mut bound, &kernel_id);
+    bound
+        .push(pass_of(
+            "blur",
+            PassKind::Compute(ComputePass {
+                kernel: DeclaredKernel {
+                    kernel_id: kernel_id.clone(),
+                    interface: Arc::new(KernelInterface::default()),
+                },
+                group_count: [1, 1, 1],
+                push_constants: Vec::new(),
+                uniform_buffers: Vec::new(),
+            }),
+            Vec::new(),
+        ))
+        .expect("the compute pass declares");
+
+    let refusal = lowering_refusal(&gpu, &bound);
+
+    assert!(
+        refusal.contains("blur: ") && refusal.contains("which a compute pass cannot dispatch"),
+        "the refusal names the pass and the kernel's kind: {refusal}"
     );
 }

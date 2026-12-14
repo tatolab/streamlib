@@ -337,9 +337,7 @@ fn a_timed_recorder_reads_its_submissions_gpu_time_once_it_has_completed() {
     for _ in 0..2 {
         record_a_fill(&mut timed);
         timed.submit().expect("submit");
-        timed
-            .wait_for_completion_on_the_queue_completion_timeline()
-            .expect("wait");
+        timed.wait_for_completion().expect("wait");
         let gpu = timed
             .gpu_time_of_the_latest_submission()
             .expect("a completed timed submission has a GPU time");
@@ -383,9 +381,7 @@ fn a_timed_recorder_reads_one_gpu_time_per_mark() {
             timed.record_a_gpu_timestamp_mark();
         }
         timed.submit().expect("submit");
-        timed
-            .wait_for_completion_on_the_queue_completion_timeline()
-            .expect("wait");
+        timed.wait_for_completion().expect("wait");
         let parts = timed
             .gpu_times_between_the_latest_submissions_marks()
             .expect("a completed timed submission has its marks' times");
