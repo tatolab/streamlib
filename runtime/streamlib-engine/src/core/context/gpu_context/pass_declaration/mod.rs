@@ -13,14 +13,14 @@
 
 #![expect(
     dead_code,
-    reason = "compute and mip-chain passes, transient, history and exported resources, and \
-              dependency edges are declared here before anything lowers them"
+    reason = "the mip-chain fill pass, the transient, temporal-history and exported resources \
+              and the dependency edges are named by nothing outside the module"
 )]
 #![cfg_attr(
     not(test),
     expect(
         unused_imports,
-        reason = "the re-exports of the parts named by nothing outside the module yet"
+        reason = "the re-exports of the parts named by nothing outside the module"
     )
 )]
 

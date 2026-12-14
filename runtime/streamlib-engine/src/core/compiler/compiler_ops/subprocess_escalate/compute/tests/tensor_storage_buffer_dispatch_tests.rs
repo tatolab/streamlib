@@ -311,3 +311,133 @@ fn a_surface_id_with_no_tensor_behind_it_is_refused_naming_the_binding() {
         "must name the binding and the id, got: {message}"
     );
 }
+
+/// One dispatch reading one tensor through two storage bindings: each element
+/// of the sum is the tensor's element read through both.
+const SUM_OF_TWO_READS_OF_ONE_TENSOR_SLANG: &str = "\
+[[vk::binding(0, 0)]] StructuredBuffer<float> first_read_of_the_tensor;
+[[vk::binding(1, 0)]] StructuredBuffer<float> second_read_of_the_tensor;
+[[vk::binding(2, 0)]] RWStructuredBuffer<float> sum_of_both_reads;
+[numthreads(64, 1, 1)]
+void main(uint3 invocation : SV_DispatchThreadID) {
+    sum_of_both_reads[invocation.x] =
+        first_read_of_the_tensor[invocation.x] + second_read_of_the_tensor[invocation.x];
+}
+";
+
+/// A dispatch binding one storage buffer at two bindings runs, as the shader
+/// node evaluator binds one upstream pixel buffer to two inputs of one node:
+/// two storage accesses of one buffer in one pass are one storage access.
+///
+/// Mental-revert: refusing two storage accesses of one subresource in one
+/// pass refuses this dispatch as writing the buffer twice.
+#[test]
+fn a_dispatch_reads_one_tensor_through_two_bindings() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("one tensor at two bindings: no GPU — skipping");
+        return;
+    };
+    let sum_of_two_reads = register_slang_kernel(&sandbox, SUM_OF_TWO_READS_OF_ONE_TENSOR_SLANG);
+    let sum_tensor = sandbox
+        .escalate(|full| {
+            let read_tensor = sentinel_filled_tensor_storage_buffer(full)?;
+            for (index, value) in tensor_values_mut(&read_tensor).iter_mut().enumerate() {
+                *value = index as f32;
+            }
+            let sum_tensor = sentinel_filled_tensor_storage_buffer(full)?;
+            let storage_buffer_binding = |binding: u32, buffer: &crate::core::rhi::Buffer| {
+                BatchedComputeKernelDispatchBinding {
+                    binding,
+                    surface_bound_resource: SurfaceBoundKernelBindingResource::StorageBuffer(
+                        buffer.clone(),
+                    ),
+                }
+            };
+            full.dispatch_compute_kernel_batch(&[BatchedComputeKernelDispatch {
+                kernel: full
+                    .compute_kernel_by_id(&sum_of_two_reads)
+                    .expect("the kernel just registered"),
+                bindings: vec![
+                    storage_buffer_binding(0, &read_tensor),
+                    storage_buffer_binding(1, &read_tensor),
+                    storage_buffer_binding(2, &sum_tensor),
+                ],
+                push_constants: Vec::new(),
+                group_count_x: (TENSOR_ELEMENT_COUNT / 64) as u32,
+                group_count_y: 1,
+                group_count_z: 1,
+            }])?;
+            Ok(sum_tensor)
+        })
+        .expect("a dispatch reading one tensor through two bindings runs");
+    assert_every_element_is(
+        tensor_values_mut(&sum_tensor),
+        |index| index as f32 * 2.0,
+        "the sum of the tensor read through both bindings",
+    );
+}
+
+/// A wire request naming one tensor's surface id at two bindings runs, each
+/// binding reading the one tensor.
+///
+/// Mental-revert: refusing two storage accesses of one subresource in one
+/// pass refuses the request as writing the tensor twice.
+#[test]
+fn a_request_binds_one_tensor_surface_at_two_bindings() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("one tensor id at two bindings: no GPU — skipping");
+        return;
+    };
+    let kernel_id = register_slang_kernel(&sandbox, SUM_OF_TWO_READS_OF_ONE_TENSOR_SLANG);
+    let read_surface_id = format!("tensor-read-twice-{}", uuid::Uuid::new_v4().simple());
+    let sum_surface_id = format!("tensor-sum-{}", uuid::Uuid::new_v4().simple());
+    let read_tensor = registered_sentinel_filled_tensor(&sandbox, &read_surface_id);
+    for (index, value) in tensor_values_mut(&read_tensor).iter_mut().enumerate() {
+        *value = index as f32;
+    }
+    let sum_tensor = registered_sentinel_filled_tensor(&sandbox, &sum_surface_id);
+
+    let response = handle_run_compute_kernel(
+        &sandbox,
+        "run-read-twice".to_string(),
+        EscalateRequestRunComputeKernel {
+            bindings: supplied(&[
+                (
+                    "first_read_of_the_tensor",
+                    EscalateComputeBindingKind::StorageBuffer,
+                    &read_surface_id,
+                ),
+                (
+                    "second_read_of_the_tensor",
+                    EscalateComputeBindingKind::StorageBuffer,
+                    &read_surface_id,
+                ),
+                (
+                    "sum_of_both_reads",
+                    EscalateComputeBindingKind::StorageBuffer,
+                    &sum_surface_id,
+                ),
+            ]),
+            group_count_x: (TENSOR_ELEMENT_COUNT / 64) as u32,
+            group_count_y: 1,
+            group_count_z: 1,
+            kernel_id,
+            push_constants_hex: String::new(),
+            request_id: "run-read-twice".to_string(),
+        },
+    );
+    assert!(
+        matches!(response, EscalateResponse::Ok(_)),
+        "a request binding one tensor at two bindings failed: {response:?}"
+    );
+    assert_every_element_is(
+        tensor_values_mut(&sum_tensor),
+        |index| index as f32 * 2.0,
+        "the sum of the tensor its surface id names, read through both bindings",
+    );
+    for surface_id in [&read_surface_id, &sum_surface_id] {
+        sandbox
+            .host_inner()
+            .unregister_buffer_from_the_parent_wide_map(surface_id);
+    }
+}

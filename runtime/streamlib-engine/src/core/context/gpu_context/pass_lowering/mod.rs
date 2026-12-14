@@ -7,8 +7,9 @@
 use super::*;
 
 use super::pass_declaration::{
-    AccessUsage, ClearValue, DeclaredResource, DeclaredResourceKind, LoadOp, PassDeclaration,
-    PassIndex, PassKind, PassList, RasterDraw, RasterPass, ResourceAccess, ResourceIndex,
+    AccessUsage, ClearValue, ComputePass, DeclaredResource, DeclaredResourceKind, LoadOp,
+    PassDeclaration, PassIndex, PassKind, PassList, RasterDraw, RasterPass, ResourceAccess,
+    ResourceIndex,
 };
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
@@ -51,39 +52,107 @@ impl BoundResource {
             Self::GeometryBuffer(_) => None,
         }
     }
+
+    /// The allocation this resource names, whichever wrapper resolved it.
+    fn allocation(&self) -> BoundAllocation {
+        use crate::vulkan::rhi::VulkanBufferLike as _;
+        match self {
+            Self::Texture(registration) => BoundAllocation::TextureRegistration(
+                std::ptr::from_ref(registration.host_inner()) as usize,
+            ),
+            Self::StorageBuffer(buffer) | Self::GeometryBuffer(buffer) => {
+                BoundAllocation::Buffer(buffer.vk_buffer())
+            }
+            Self::PixelBuffer(pixel_buffer) => BoundAllocation::Buffer(pixel_buffer.vk_buffer()),
+        }
+    }
+}
+
+impl From<ResolvedSurfaceBacking> for BoundResource {
+    /// The resource a surface resolved to `backing` is bound as.
+    fn from(backing: ResolvedSurfaceBacking) -> Self {
+        match backing {
+            ResolvedSurfaceBacking::RegisteredTexture(registration) => Self::Texture(registration),
+            ResolvedSurfaceBacking::PixelBuffer(pixel_buffer) => Self::PixelBuffer(pixel_buffer),
+            ResolvedSurfaceBacking::StorageBuffer(buffer) => Self::StorageBuffer(buffer),
+        }
+    }
+}
+
+/// The allocation a bound resource names: for a texture its registration,
+/// whose layout the recording tracks, and for a buffer of any kind its
+/// Vulkan buffer, so one buffer named as two kinds is one resource, refused
+/// as the wrong kind where a pass names it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum BoundAllocation {
+    TextureRegistration(usize),
+    Buffer(vulkanalia::vk::Buffer),
 }
 
 /// The resource each index of a pass list's table names for one submission,
 /// with the surface id it was resolved under. Built beside its list: each
-/// surface is declared once, so every pass naming it names one image the
-/// recording tracks.
+/// allocation a surface resolves to is declared once, so every pass naming
+/// it names one image or buffer the recording tracks.
 #[derive(Default)]
 pub(crate) struct PassListBoundForOneSubmission {
     list: PassList,
     bound: Vec<(String, BoundResource)>,
-    index_of_each_surface: HashMap<String, ResourceIndex>,
+    index_of_each_surface_allocation: HashMap<(String, BoundAllocation), ResourceIndex>,
+    /// The kernel each kernel id a pass names runs, for this submission.
+    kernels: HashMap<String, BoundKernel>,
+}
+
+/// The kernel a pass list's kernel id names for one submission.
+#[derive(Clone)]
+pub(crate) enum BoundKernel {
+    Graphics(Arc<crate::vulkan::rhi::VulkanGraphicsKernel>),
+    Compute(Arc<crate::vulkan::rhi::VulkanComputeKernel>),
 }
 
 impl PassListBoundForOneSubmission {
-    /// The index of the surface `surface_id`, declared as imported the first
-    /// time it is named and bound to `resource`; a surface named again keeps
-    /// the resource it was first bound to.
+    /// The index of `resource`, resolved for the surface `surface_id`,
+    /// declared as imported the first time the surface is named with that
+    /// allocation; a surface named again with the same allocation keeps its
+    /// one index, and one named with another allocation, as a surface backed
+    /// both by a pool frame and by a registered texture is, takes an index of
+    /// its own, so each pass names the backing it resolved.
     pub(crate) fn resource_of_the_surface(
         &mut self,
         surface_id: &str,
-        resource: impl FnOnce() -> BoundResource,
+        resource: BoundResource,
     ) -> ResourceIndex {
-        if let Some(index) = self.index_of_each_surface.get(surface_id) {
+        let key = (surface_id.to_owned(), resource.allocation());
+        if let Some(index) = self.index_of_each_surface_allocation.get(&key) {
             return *index;
         }
-        let resource = resource();
         let index = self
             .list
             .declare_resource(surface_id, DeclaredResource::Imported(resource.kind()));
         self.bound.push((surface_id.to_owned(), resource));
-        self.index_of_each_surface
-            .insert(surface_id.to_owned(), index);
+        self.index_of_each_surface_allocation.insert(key, index);
         index
+    }
+
+    /// Bind `kernel` to `kernel_id` for this submission, for every pass that
+    /// names the id; an id bound again keeps the kernel it was first bound to.
+    pub(crate) fn bind_the_kernel(
+        &mut self,
+        kernel_id: &str,
+        kernel: impl FnOnce() -> BoundKernel,
+    ) {
+        if !self.kernels.contains_key(kernel_id) {
+            self.kernels.insert(kernel_id.to_owned(), kernel());
+        }
+    }
+
+    /// The kernel `kernel_id` is bound to; refused by name for one bound to
+    /// none.
+    fn kernel(&self, kernel_id: &str) -> Result<&BoundKernel> {
+        self.kernels.get(kernel_id).ok_or_else(|| {
+            Error::GpuError(format!(
+                "kernel {kernel_id:?} is bound to no kernel for this submission"
+            ))
+        })
     }
 
     /// Add `pass` to run after every pass added before it; refused by name as
@@ -183,7 +252,23 @@ pub(crate) struct LoweredRasterPass {
 /// One pass lowered, recorded by [`super::pass_recording::PassRecorder`].
 pub(crate) enum LoweredPass {
     Raster(Box<LoweredRasterPass>),
+    Compute(Box<LoweredComputePass>),
     Copy(ResolvedSurfaceCopy),
+}
+
+/// One binding of a lowered compute pass, and whether the pass writes it.
+pub(crate) struct LoweredComputeBinding {
+    pub(crate) dispatch_binding: BatchedComputeKernelDispatchBinding,
+    pub(crate) written: bool,
+}
+
+/// A compute pass lowered: its kernel, every binding it stages as it
+/// records, its push constants and its workgroup counts.
+pub(crate) struct LoweredComputePass {
+    pub(crate) kernel: Arc<crate::vulkan::rhi::VulkanComputeKernel>,
+    pub(crate) bindings: Vec<LoweredComputeBinding>,
+    pub(crate) push_constants: Vec<u8>,
+    pub(crate) group_count: [u32; 3],
 }
 
 /// A lowered pass with the name its declaration gave it, which a refusal
@@ -231,12 +316,45 @@ impl LoweredPass {
                         .map(|target| &target.registration),
                 )
                 .collect(),
+            Self::Compute(compute) => compute
+                .bindings
+                .iter()
+                .filter_map(|bound| {
+                    bound
+                        .dispatch_binding
+                        .surface_bound_resource
+                        .texture_and_required_layout()
+                        .map(|(registration, _)| registration)
+                })
+                .collect(),
             Self::Copy(copy) => copy
                 .source_texture()
                 .into_iter()
                 .chain(copy.destination_texture())
                 .map(|(_, registration)| registration)
                 .collect(),
+        }
+    }
+
+    /// The key of the kernel this pass runs and how many slots of its
+    /// descriptor ring a batch may record it through; `None` for a copy.
+    pub(crate) fn kernel_and_its_ring(&self) -> Option<(usize, u32)> {
+        match self {
+            Self::Raster(raster) => {
+                let kernel = raster.draw_bindings.kernel();
+                Some((kernel.handle as usize, kernel.descriptor_sets_in_flight()))
+            }
+            Self::Compute(compute) => {
+                const _: () = assert!(
+                    crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS > 0
+                        && crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS <= u32::MAX as usize
+                );
+                Some((
+                    compute.kernel.handle as usize,
+                    crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS as u32,
+                ))
+            }
+            Self::Copy(_) => None,
         }
     }
 
@@ -277,8 +395,10 @@ impl GpuContext {
             PassKind::Raster(raster) => self
                 .lower_a_raster_pass(bound, raster, &pass.accesses)
                 .map(|lowered| LoweredPass::Raster(Box::new(lowered))),
+            PassKind::Compute(compute) => lower_a_compute_pass(bound, compute, &pass.accesses)
+                .map(|lowered| LoweredPass::Compute(Box::new(lowered))),
             PassKind::Copy => lower_a_copy(bound, &pass.accesses).map(LoweredPass::Copy),
-            PassKind::Compute(_) | PassKind::MipChainFill => Err(Error::GpuError(format!(
+            PassKind::MipChainFill => Err(Error::GpuError(format!(
                 "{} is recorded by its own escalate op, and not yet from a pass list",
                 pass.kind.name()
             ))),
@@ -291,14 +411,12 @@ impl GpuContext {
         raster: &RasterPass,
         accesses: &[ResourceAccess],
     ) -> Result<LoweredRasterPass> {
-        let kernel = self
-            .graphics_kernel_by_id(&raster.kernel.kernel_id)
-            .ok_or_else(|| {
-                Error::GpuError(format!(
-                    "no kernel registered under id {:?}",
-                    raster.kernel.kernel_id
-                ))
-            })?;
+        let BoundKernel::Graphics(kernel) = bound.kernel(&raster.kernel.kernel_id)? else {
+            return Err(Error::GpuError(format!(
+                "kernel {:?} is a compute kernel, which a raster pass cannot draw",
+                raster.kernel.kernel_id
+            )));
+        };
         let depth_a_never_written_target_clears_to = kernel
             .depth_stencil()
             .depth_a_never_written_target_clears_to();
@@ -516,6 +634,66 @@ fn lower_a_copy(
         &destination_surface_id,
         destination,
     )
+}
+
+/// The compute pass `compute` declares with `accesses`, each access bound to
+/// the resource its index names, its kernel the one its id is bound to.
+/// Whatever the kernel refuses of a binding is refused as the pass records,
+/// where its bindings are staged.
+fn lower_a_compute_pass(
+    bound: &PassListBoundForOneSubmission,
+    compute: &ComputePass,
+    accesses: &[ResourceAccess],
+) -> Result<LoweredComputePass> {
+    let BoundKernel::Compute(kernel) = bound.kernel(&compute.kernel.kernel_id)? else {
+        return Err(Error::GpuError(format!(
+            "kernel {:?} is a graphics kernel, which a compute pass cannot dispatch",
+            compute.kernel.kernel_id
+        )));
+    };
+    if let Some(fill) = compute.uniform_buffers.first() {
+        return Err(Error::GpuError(format!(
+            "the pass fills the uniform buffer at binding {} from its own bytes, which a \
+             compute pass does not record yet; bind a uniform buffer the caller fills instead",
+            fill.binding
+        )));
+    }
+    let mut bindings = Vec::with_capacity(accesses.len());
+    for access in accesses {
+        let (surface_id, resource) = bound.bound(access.resource)?;
+        let (binding, surface_bound_resource) = match (access.usage, resource) {
+            (AccessUsage::SampledRead { binding, .. }, BoundResource::Texture(registration)) => (
+                binding,
+                SurfaceBoundKernelBindingResource::SampledTexture(registration.clone()),
+            ),
+            (AccessUsage::StorageImage { binding, .. }, BoundResource::Texture(registration)) => (
+                binding,
+                SurfaceBoundKernelBindingResource::StorageImage(registration.clone()),
+            ),
+            (AccessUsage::StorageBuffer { binding, .. }, BoundResource::StorageBuffer(buffer)) => (
+                binding,
+                SurfaceBoundKernelBindingResource::StorageBuffer(buffer.clone()),
+            ),
+            (usage, _) => {
+                return Err(Error::GpuError(format!(
+                    "{usage} names {surface_id:?}, which a compute pass cannot use so"
+                )));
+            }
+        };
+        bindings.push(LoweredComputeBinding {
+            dispatch_binding: BatchedComputeKernelDispatchBinding {
+                binding,
+                surface_bound_resource,
+            },
+            written: access.usage.writes(),
+        });
+    }
+    Ok(LoweredComputePass {
+        kernel: Arc::clone(kernel),
+        bindings,
+        push_constants: compute.push_constants.clone(),
+        group_count: compute.group_count,
+    })
 }
 
 #[cfg(test)]

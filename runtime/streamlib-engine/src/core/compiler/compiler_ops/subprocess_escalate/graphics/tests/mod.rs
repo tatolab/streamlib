@@ -68,6 +68,8 @@ mod a_picture_handed_off_while_other_writers_use_it_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_read_before_the_gpu_draws_it_tests;
 #[cfg(target_os = "linux")]
+mod a_raster_pass_reads_what_a_compute_pass_wrote_tests;
+#[cfg(target_os = "linux")]
 mod a_raw_handle_export_tests;
 #[cfg(target_os = "linux")]
 mod a_write_being_submitted_is_read_with_its_layout_tests;
@@ -85,6 +87,8 @@ mod graphics_draw_rendering_and_synchronization_tests;
 mod graphics_kernel_registration_and_refusal_tests;
 mod kept_and_several_color_target_tests;
 mod mip_chain_draw_fill_and_sampler_tests;
+#[cfg(target_os = "linux")]
+mod one_surface_backed_by_a_pool_frame_and_a_texture_tests;
 mod texture_array_draw_tests;
 mod uniform_buffer_draw_tests;
 mod volume_texture_tests;

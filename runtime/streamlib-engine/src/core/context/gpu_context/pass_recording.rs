@@ -7,14 +7,17 @@ use super::*;
 use std::collections::HashSet;
 
 use super::pass_lowering::{
-    LoweredPass, LoweredPassNamed, LoweredRasterPass, LoweredTarget, LoweredTargetStart,
+    LoweredComputePass, LoweredPass, LoweredPassNamed, LoweredRasterPass, LoweredTarget,
+    LoweredTargetStart,
 };
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::core::context::texture_pools_and_rings::texture_registration::TextureLayoutSettledByThisCopy;
 
 /// What a recording of lowered passes has done so far: the layout it left
 /// each image in, which a later pass barriers from and the submission
-/// publishes, and the images it wrote, which a later copy may read.
+/// publishes, and the images it wrote, through an attachment, a storage
+/// binding or a copy, which a later pass reads only behind a barrier and a
+/// later copy may read.
 ///
 /// Layouts are tracked by image, which is what a layout belongs to: two
 /// registrations of one image, as an imported surface resolved twice, are one
@@ -26,7 +29,11 @@ pub(super) struct PassRecorder {
     pub(super) layout_each_image_landed_in: HashMap<vulkanalia::vk::Image, VulkanLayout>,
     images_written: HashSet<vulkanalia::vk::Image>,
     pub(super) copied_layouts: Vec<TextureLayoutSettledByThisCopy>,
-    a_raster_pass_recorded: bool,
+    /// The images and buffers compute passes have touched since the last pass
+    /// of another kind: the one writer a compute pass's barrier on them names,
+    /// compute to compute, rather than every earlier stage and write.
+    images_compute_passes_touched_last: HashSet<vulkanalia::vk::Image>,
+    buffers_compute_passes_touched_last: HashSet<vulkanalia::vk::Buffer>,
 }
 
 /// Where a recording of lowered passes writes its GPU timestamp marks.
@@ -57,8 +64,8 @@ impl GpuTimestampMarksOfAPassList {
 }
 
 impl PassRecorder {
-    /// Record `passes` in order into `recorder`, each raster pass through the
-    /// slot of its kernel's descriptor ring at its index in `slots`, with the
+    /// Record `passes` in order into `recorder`, each raster and compute pass
+    /// through the slot of its kernel's descriptor ring at its index in `slots`, with the
     /// marks `marks` names. A refusal names the pass it came from.
     pub(super) fn record(
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
@@ -70,22 +77,35 @@ impl PassRecorder {
         let mut leading_copies_ended = false;
         for (named, slot) in passes.iter().zip(slots) {
             match (&named.pass, slot) {
-                (LoweredPass::Copy(copy), _) => recorded
-                    .record_one_copy(recorder, copy)
-                    .map_err(|refusal| named.refusal_in_this_pass(refusal))?,
-                (LoweredPass::Raster(raster), Some(slot)) => {
+                (LoweredPass::Copy(copy), _) => {
+                    recorded.forget_what_compute_passes_touched_last();
+                    recorded
+                        .record_one_copy(recorder, copy)
+                        .map_err(|refusal| named.refusal_in_this_pass(refusal))?;
+                }
+                (LoweredPass::Compute(compute), Some(set)) => {
                     if marks.after_the_leading_copies && !leading_copies_ended {
                         recorder.record_a_gpu_timestamp_mark();
                     }
                     leading_copies_ended = true;
                     recorded
+                        .record_one_compute_pass(recorder, compute, *set)
+                        .map_err(|refusal| named.refusal_in_this_pass(refusal))?;
+                }
+                (LoweredPass::Raster(raster), Some(slot)) => {
+                    if marks.after_the_leading_copies && !leading_copies_ended {
+                        recorder.record_a_gpu_timestamp_mark();
+                    }
+                    leading_copies_ended = true;
+                    recorded.forget_what_compute_passes_touched_last();
+                    recorded
                         .record_one_raster_pass(recorder, raster, *slot)
                         .map_err(|refusal| named.refusal_in_this_pass(refusal))?;
                     recorder.record_a_gpu_timestamp_mark();
                 }
-                (LoweredPass::Raster(_), None) => {
+                (LoweredPass::Raster(_) | LoweredPass::Compute(_), None) => {
                     return Err(named.refusal_in_this_pass(Error::GpuError(
-                        "a raster pass was given no slot of its kernel's descriptor ring".into(),
+                        "the pass was given no slot of its kernel's descriptor ring".into(),
                     )));
                 }
             }
@@ -110,6 +130,105 @@ impl PassRecorder {
             .entry(image)
             .or_insert_with(before_the_recording);
         Some((image, layout))
+    }
+
+    /// Forget which images and buffers compute passes touched last, as a pass
+    /// of another kind is recorded: a compute pass after it barriers from
+    /// every earlier stage and write again.
+    fn forget_what_compute_passes_touched_last(&mut self) {
+        self.images_compute_passes_touched_last.clear();
+        self.buffers_compute_passes_touched_last.clear();
+    }
+
+    /// Record `compute`'s binding barriers and its dispatch through its
+    /// kernel's batch descriptor set `set`.
+    ///
+    /// Each binding is barriered into the layout its descriptor requires,
+    /// recorded even when the layout already matches: the barrier carries the
+    /// previous pass's stores to this pass's reads. A resource a compute pass
+    /// touched since the last pass of another kind barriers compute to
+    /// compute; any other barriers from every earlier stage and write, which
+    /// are not the recording's to know.
+    fn record_one_compute_pass(
+        &mut self,
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        compute: &LoweredComputePass,
+        set: u32,
+    ) -> Result<()> {
+        use crate::vulkan::rhi::{VulkanAccess, VulkanBufferLike as _, VulkanStage};
+        let source_of = |touched_last_by_a_compute_pass: bool| {
+            if touched_last_by_a_compute_pass {
+                (VulkanStage::COMPUTE_SHADER, VulkanAccess::SHADER_WRITE)
+            } else {
+                (VulkanStage::ALL_COMMANDS, VulkanAccess::MEMORY_WRITE)
+            }
+        };
+        for bound in &compute.bindings {
+            let resource = &bound.dispatch_binding.surface_bound_resource;
+            if let Some(buffer) = resource.storage_buffer() {
+                let (from_stage, from_access) = source_of(
+                    !self
+                        .buffers_compute_passes_touched_last
+                        .insert(buffer.vk_buffer()),
+                );
+                recorder.record_buffer_barrier(
+                    buffer,
+                    from_stage,
+                    VulkanStage::COMPUTE_SHADER,
+                    from_access,
+                    VulkanAccess::SHADER_READ | VulkanAccess::SHADER_WRITE,
+                )?;
+                continue;
+            }
+            let Some((registration, required_layout)) = resource.texture_and_required_layout()
+            else {
+                continue;
+            };
+            let (image, layout_so_far) = self
+                .layout_so_far(registration, || registration.current_layout())
+                .ok_or_else(|| {
+                    Error::GpuError(format!(
+                        "binding {} names a texture with no image, which a descriptor cannot be \
+                         written from",
+                        bound.dispatch_binding.binding
+                    ))
+                })?;
+            let (from_stage, from_access) =
+                source_of(!self.images_compute_passes_touched_last.insert(image));
+            recorder.record_image_barrier(
+                registration.texture(),
+                layout_so_far,
+                required_layout,
+                from_stage,
+                VulkanStage::COMPUTE_SHADER,
+                from_access,
+                VulkanAccess::SHADER_READ | VulkanAccess::SHADER_WRITE,
+            )?;
+            self.layout_each_image_landed_in
+                .insert(image, required_layout);
+            if bound.written {
+                self.images_written.insert(image);
+            }
+        }
+
+        let mut staged = compute.kernel.begin_dispatch();
+        for bound in &compute.bindings {
+            bound.dispatch_binding.stage_into(&mut staged)?;
+        }
+        // A kernel that declares push constants must be given them even when
+        // the payload is empty, so the size mismatch is refused rather than
+        // the dispatch running without them.
+        if compute.kernel.push_constant_size() > 0 || !compute.push_constants.is_empty() {
+            staged.set_push_constants(&compute.push_constants)?;
+        }
+        let [group_count_x, group_count_y, group_count_z] = compute.group_count;
+        recorder.record_staged_dispatch(
+            staged,
+            set as usize,
+            group_count_x,
+            group_count_y,
+            group_count_z,
+        )
     }
 
     /// Record `copy`, each texture found where the recording has left its
@@ -187,8 +306,16 @@ impl PassRecorder {
             images_barriered_for_this_pass.push(image);
             // A storage image the pass writes is barriered even with no
             // layout to change: the barrier orders the write after the
-            // image's earlier readers.
-            if layout_so_far == bound.required_layout && !bound.written {
+            // image's earlier readers. So is one an earlier pass of the
+            // recording wrote: the barrier orders that write before this
+            // pass's reads.
+            let written_by_this_pass = raster.bound_textures.iter().any(|other| {
+                other.written && other.registration.texture().vulkan_inner().image() == Some(image)
+            });
+            if layout_so_far == bound.required_layout
+                && !written_by_this_pass
+                && !self.images_written.contains(&image)
+            {
                 continue;
             }
             recorder.record_image_barrier(
@@ -204,17 +331,16 @@ impl PassRecorder {
                 .insert(image, bound.required_layout);
         }
         // Geometry an earlier pass of this recording wrote through a storage
-        // binding reaches the vertex fetch only behind a barrier of its own.
-        if self.a_raster_pass_recorded {
-            for buffer in &raster.geometry_buffers {
-                recorder.record_buffer_barrier(
-                    buffer,
-                    VulkanStage::ALL_COMMANDS,
-                    VulkanStage::VERTEX_INPUT,
-                    VulkanAccess::MEMORY_WRITE,
-                    VulkanAccess::VERTEX_ATTRIBUTE_READ | VulkanAccess::INDEX_READ,
-                )?;
-            }
+        // binding, compute or raster, reaches the vertex fetch only behind a
+        // barrier of its own, the first raster pass's included.
+        for buffer in &raster.geometry_buffers {
+            recorder.record_buffer_barrier(
+                buffer,
+                VulkanStage::ALL_COMMANDS,
+                VulkanStage::VERTEX_INPUT,
+                VulkanAccess::MEMORY_WRITE,
+                VulkanAccess::VERTEX_ATTRIBUTE_READ | VulkanAccess::INDEX_READ,
+            )?;
         }
 
         let color_targets: Vec<OffscreenColorTarget<'_>> = raster
@@ -242,7 +368,6 @@ impl PassRecorder {
             raster.extent,
             raster.draw,
         )?;
-        self.a_raster_pass_recorded = true;
         let drawn = raster
             .color_targets
             .iter()
@@ -257,6 +382,11 @@ impl PassRecorder {
         for (registration, layout) in drawn {
             if let Some(image) = registration.texture().vulkan_inner().image() {
                 self.layout_each_image_landed_in.insert(image, layout);
+                self.images_written.insert(image);
+            }
+        }
+        for bound in raster.bound_textures.iter().filter(|bound| bound.written) {
+            if let Some(image) = bound.registration.texture().vulkan_inner().image() {
                 self.images_written.insert(image);
             }
         }

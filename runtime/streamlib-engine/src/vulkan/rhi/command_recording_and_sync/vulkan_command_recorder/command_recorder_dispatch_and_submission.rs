@@ -229,23 +229,22 @@ impl RhiCommandRecorderInner {
         self.drain_completion_fence("wait_for_completion")
     }
 
-    /// Host-block until this recorder's most recent submission drains, by
-    /// waiting on the queue completion timeline value it signals rather than
-    /// on the recorder's fence, so the wait needs nothing but this snapshot.
-    /// No-op when nothing is in flight.
-    #[tracing::instrument(level = "trace", skip(self), fields(label = %self.label))]
-    pub(crate) fn wait_for_completion_on_the_queue_completion_timeline(&self) -> Result<()> {
+    /// Whether the latest accepted submission has completed, read without
+    /// blocking: its fence was already waited out, reads signaled, or its
+    /// queue completion timeline value is reached. A host may see the fence
+    /// signal before the timeline value or the timeline value first, so
+    /// neither alone answers it.
+    pub(super) fn the_latest_submission_has_completed(&self) -> bool {
         if !self.submission_in_flight {
-            return Ok(());
+            return true;
         }
-        self.vulkan_device
-            .wait_for_queue_submissions_blocking_counted(
-                &self.latest_submission,
-                format_args!(
-                    "RhiCommandRecorder '{}' on the queue completion timeline",
-                    self.label
-                ),
-            )
+        let fence_signaled = unsafe { self.device.get_fence_status(self.completion_fence) }
+            .is_ok_and(|status| status == vk::SuccessCode::SUCCESS);
+        fence_signaled
+            || self
+                .vulkan_device
+                .every_queue_submission_in_snapshot_has_completed(&self.latest_submission)
+                .unwrap_or(false)
     }
 
     /// Wait out the in-flight submission, then reset the fence and clear the

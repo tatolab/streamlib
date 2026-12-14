@@ -189,10 +189,10 @@ pub(crate) struct EscalateRequestRunComputeKernelBatchDispatch {
     /// vkCmdDispatch groupCountZ.
     pub(crate) group_count_z: u32,
 
-    /// Handle returned by a prior `register_compute_kernel` response. No
-    /// kernel_id may appear twice in one batch: a recording binds a kernel
-    /// through one descriptor set, so the second bind would retarget the
-    /// dispatch already recorded against it. Refused with an `err` response.
+    /// Handle returned by a prior `register_compute_kernel` response. One
+    /// kernel_id appears in a batch at most as many times as its kernel holds
+    /// batch descriptor sets, each dispatch binding through a set of its own;
+    /// one more is refused with an `err` response naming the dispatch.
     pub(crate) kernel_id: String,
 
     /// Push-constant payload for this dispatch alone, encoded as lowercase hex.

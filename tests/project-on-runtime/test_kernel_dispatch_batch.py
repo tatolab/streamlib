@@ -116,18 +116,21 @@ def test_a_binding_the_shader_does_not_declare_is_refused_at_the_dispatch_line(
     )
 
 
-def test_dispatching_one_kernel_twice_in_a_batch_is_refused_saying_why(
+def test_one_kernel_past_its_descriptor_ring_in_a_batch_is_refused_saying_why(
     start_tatolabd_running_project,
 ):
-    """A kernel owns one descriptor set, so the second bind would hand the
-    first dispatch these bindings — silently, since nothing has run yet."""
+    """Each dispatch records through a slot of its kernel's descriptor ring, so
+    one kernel runs twice in a batch, and a third dispatch of it is refused
+    when the batch runs, naming the dispatch."""
     observed = run_probe(start_tatolabd_running_project, "BatchRefusalProbe")
 
-    twice = observed["same_kernel_twice"]
-    assert "descriptor set" in twice, (
-        f"must say why one kernel cannot appear twice: {twice}"
+    past_its_ring = observed["one_kernel_past_its_ring"]
+    assert "descriptor ring" in past_its_ring, (
+        f"must say why the kernel cannot run again: {past_its_ring}"
     )
-    assert "dispatch 0" in twice, f"must name the dispatch it repeats: {twice}"
+    assert "dispatch 2" in past_its_ring, (
+        f"must name the dispatch past the ring: {past_its_ring}"
+    )
 
 
 def test_a_batch_that_has_already_run_refuses_a_further_dispatch(

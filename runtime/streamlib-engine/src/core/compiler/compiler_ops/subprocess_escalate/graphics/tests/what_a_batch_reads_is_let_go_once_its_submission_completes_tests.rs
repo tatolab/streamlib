@@ -411,7 +411,7 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
         assert_eq!(
             sandbox
                 .host_inner()
-                .graphics_batch_holds_awaiting_their_submissions(),
+                .pass_list_holds_awaiting_their_submissions(),
             2,
             "the two batches hold what they read until their submissions complete"
         );
@@ -444,7 +444,7 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
     assert_eq!(
         sandbox
             .host_inner()
-            .graphics_batch_holds_awaiting_their_submissions(),
+            .pass_list_holds_awaiting_their_submissions(),
         0,
         "the batches let go of what they read once their submissions completed"
     );

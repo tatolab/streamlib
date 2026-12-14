@@ -90,8 +90,7 @@ pub use compute_dispatch_batches::{
 pub use full_access::GpuContextFullAccess;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use graphics_batches_in_flight::{
-    GraphicsBatchCompletionRead, GraphicsBatchGpuTimes, GraphicsBatchHandedOff,
-    GraphicsBatchInFlight,
+    GraphicsBatchCompletionRead, GraphicsBatchGpuTimes, GraphicsBatchHandedOff, PassListInFlight,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use graphics_draw_batches::GraphicsBatchTimes;
@@ -103,7 +102,9 @@ pub(crate) use graphics_frames_in_flight_budget::{
 pub use kernels::RayTracingKernelHeldForOneTrace;
 pub use limited_access::GpuContextLimitedAccess;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) use pass_lowering::{BoundResource, LoweredPassNamed, PassListBoundForOneSubmission};
+pub(crate) use pass_lowering::{
+    BoundKernel, BoundResource, LoweredPassNamed, PassListBoundForOneSubmission,
+};
 pub(super) use pixel_buffer_pool_manager::PixelBufferPoolManager;
 pub(super) use pixel_buffer_pool_slot::{
     PixelBufferPoolKey, PixelBufferPoolSlot, gpu_pool_slot_frame_of_the_pixel_buffer_slot,
@@ -276,30 +277,6 @@ pub struct GpuContext {
     /// compilation, that one spares the pipeline.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     slang_shader_source_compiler: Arc<crate::core::rhi::SlangShaderSourceCompiler>,
-    /// The recorders no compute dispatch is using, each built on first need
-    /// and kept for this context's lifetime.
-    ///
-    /// A dispatch takes one for itself and returns it once its submission has
-    /// retired, so dispatches waiting on their own work at once each hold a
-    /// recorder, and the pool grows to as many as ever wait together. Reusing
-    /// them spares the command pool, command buffer and fence a recording
-    /// would otherwise allocate per frame.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    idle_compute_dispatch_recorders:
-        Arc<parking_lot::Mutex<Vec<crate::vulkan::rhi::RhiCommandRecorder>>>,
-    /// The latest queue submission that recorded through each batch
-    /// descriptor set of each compute kernel, keyed by the kernel's handle and
-    /// the set's index.
-    ///
-    /// Held by a dispatch from its first recorded command through publishing
-    /// the layouts its bindings land in, and released before it waits on its
-    /// work: so recordings see each other's layouts in submission order, while
-    /// one project's dispatch never waits for another's GPU work to finish. A
-    /// dispatch records only through a set whose submission named here has
-    /// retired, since Vulkan disallows rewriting a set still in use.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    latest_submission_per_compute_kernel_batch_descriptor_set:
-        Arc<parking_lot::Mutex<batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet>>,
     /// The recorder every surface-to-surface copy reuses, built on first use;
     /// its lock is what serializes two copies.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -322,34 +299,33 @@ pub struct GpuContext {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     ray_tracing_kernel_cache:
         Arc<Mutex<HashMap<String, Arc<crate::vulkan::rhi::VulkanRayTracingKernel>>>>,
-    /// Recorders built for batches of graphics draws and not in use by one.
+    /// Recorders built for batches of passes and not in use by one.
     ///
     /// A batch takes one for itself and returns it once its submission is
     /// found complete, so a batch never begins its recording behind another
     /// batch's fence, and the pool grows to as many batches as are ever in
     /// flight together.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    idle_graphics_draw_recorders:
-        Arc<parking_lot::Mutex<Vec<crate::vulkan::rhi::RhiCommandRecorder>>>,
-    /// The latest queue submission that drew through each descriptor set of
-    /// each graphics kernel, keyed by the kernel and the set's index.
+    idle_pass_list_recorders: Arc<parking_lot::Mutex<Vec<crate::vulkan::rhi::RhiCommandRecorder>>>,
+    /// The latest queue submission that recorded through each descriptor set
+    /// of each graphics and compute kernel, keyed by the kernel and the set's
+    /// index.
     ///
-    /// Its lock is what keeps two batches' staging apart: a graphics kernel
-    /// stages its bindings on itself, and the cache hands one kernel to every
-    /// helper registering the same shaders. A batch holds it from its first
-    /// staged binding through publishing the layouts its draws land in, so
-    /// submissions keep the order of their recordings, and releases it before
-    /// it waits on its work. A batch draws through a set whose submission
-    /// named here has retired, picking another of the kernel's sets when one
-    /// still runs, since a set and the bindings staged on it are rewritten for
-    /// the next draw through it.
+    /// One lock for every kernel, so batches mixing raster and compute passes
+    /// take each surface's completion values in queue order. A batch holds it
+    /// from picking its slots through publishing the layouts its passes land
+    /// in, so submissions keep the order of their recordings, and releases it
+    /// before it waits on its work. A batch records through a set whose
+    /// submission named here has retired, picking another of the kernel's
+    /// sets when one still runs, since a set is rewritten for the next pass
+    /// through it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    latest_submission_per_graphics_descriptor_set:
+    latest_submission_per_kernel_descriptor_set:
         Arc<parking_lot::Mutex<batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet>>,
-    /// What each batch of graphics draws reads, held until its submission
-    /// has completed.
+    /// What each batch of passes reads, held until its submission has
+    /// completed.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    graphics_batch_holds: Arc<graphics_batches_in_flight::GraphicsBatchHolds>,
+    pass_list_holds: Arc<graphics_batches_in_flight::PassListHolds>,
     /// The timeline value the next batch of graphics draws waits on before the GPU runs it, set
     /// by a test that holds the GPU back to see who reads a batch's pictures before it has drawn
     /// them.
@@ -368,7 +344,7 @@ pub struct GpuContext {
     #[cfg(all(test, target_os = "linux"))]
     the_next_graphics_batch_completion_read_fails: Arc<std::sync::atomic::AtomicBool>,
     /// What a test runs on the submitting thread once the next batch of
-    /// graphics draws is submitted, before it records its completion values.
+    /// passes is submitted, before it records its completion values.
     #[cfg(all(test, target_os = "linux"))]
     graphics_batch_submitted_hook: Arc<parking_lot::Mutex<Option<Box<dyn FnOnce() + Send>>>>,
     /// The bound a test sets in place of the one every wait on a batch's
@@ -415,9 +391,9 @@ impl GpuContext {
             Arc::new(LeaseAwarePoolMintedFrameGenerations::default());
         let buffer_texture_cache = Arc::new(Mutex::new(HashMap::new()));
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let graphics_batch_holds = Arc::new(graphics_batches_in_flight::graphics_batch_holds(
-            Arc::clone(&device),
-        ));
+        let pass_list_holds = Arc::new(graphics_batches_in_flight::pass_list_holds(Arc::clone(
+            &device,
+        )));
         Self {
             pixel_buffer_pool_manager: Arc::new(PixelBufferPoolManager::new(
                 Arc::clone(&device),
@@ -455,12 +431,6 @@ impl GpuContext {
                 crate::core::rhi::SlangShaderSourceCompiler::new(),
             ),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            idle_compute_dispatch_recorders: Arc::new(parking_lot::Mutex::new(Vec::new())),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            latest_submission_per_compute_kernel_batch_descriptor_set: Arc::new(
-                parking_lot::Mutex::new(HashMap::new()),
-            ),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             surface_to_surface_copy_recorder: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             mip_chain_fill_recorder: Arc::new(parking_lot::Mutex::new(None)),
@@ -469,13 +439,13 @@ impl GpuContext {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             ray_tracing_kernel_cache: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            idle_graphics_draw_recorders: Arc::new(parking_lot::Mutex::new(Vec::new())),
+            idle_pass_list_recorders: Arc::new(parking_lot::Mutex::new(Vec::new())),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            latest_submission_per_graphics_descriptor_set: Arc::new(parking_lot::Mutex::new(
+            latest_submission_per_kernel_descriptor_set: Arc::new(parking_lot::Mutex::new(
                 HashMap::new(),
             )),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            graphics_batch_holds,
+            pass_list_holds,
             #[cfg(all(test, target_os = "linux"))]
             graphics_batch_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]

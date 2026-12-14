@@ -721,7 +721,7 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     sandbox
         .host_inner()
-        .let_go_of_graphics_batch_holds_whose_submission_completed();
+        .let_go_of_pass_list_holds_whose_submission_completed();
 }
 
 /// Release the acceleration structures and compute kernel registrations a

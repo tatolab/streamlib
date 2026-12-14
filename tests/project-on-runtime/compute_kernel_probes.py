@@ -519,17 +519,29 @@ class _BatchRefusalProbe(_TwoPassProbeBase):
                 },
                 group_count=GROUP_COUNT,
             )
-            same_kernel_twice = _refusal_of(
-                lambda: batch.dispatch(
-                    self._brighten,
-                    bindings={
-                        "unbrightened_image": self._intermediate,
-                        "brightened_image": self._output,
-                    },
-                    group_count=GROUP_COUNT,
-                )
+            batch.dispatch(
+                self._brighten,
+                bindings={
+                    "unbrightened_image": self._intermediate,
+                    "brightened_image": self._output,
+                },
+                group_count=GROUP_COUNT,
             )
             closed_batch = batch
+
+        def run_one_kernel_past_its_descriptor_ring() -> None:
+            with self._gpu_full_access.kernel_dispatch_batch() as batch:
+                for _ in range(3):
+                    batch.dispatch(
+                        self._brighten,
+                        bindings={
+                            "unbrightened_image": self._source,
+                            "brightened_image": self._intermediate,
+                        },
+                        group_count=GROUP_COUNT,
+                    )
+
+        one_kernel_past_its_ring = _refusal_of(run_one_kernel_past_its_descriptor_ring)
 
         after_the_scope = _refusal_of(
             lambda: closed_batch.dispatch(
@@ -556,7 +568,7 @@ class _BatchRefusalProbe(_TwoPassProbeBase):
         )
         return {
             "unknown": unknown,
-            "same_kernel_twice": same_kernel_twice,
+            "one_kernel_past_its_ring": one_kernel_past_its_ring,
             "after_the_scope": after_the_scope,
             "never_entered": never_entered,
         }

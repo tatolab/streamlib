@@ -914,8 +914,9 @@ class KernelDispatchBatch(Protocol):
         the shader does not declare or a wrong push-constant size raises at
         this line rather than when the scope closes.
 
-        One kernel may appear only once per batch: a recording binds a kernel
-        through one descriptor set, so dispatching it again would give its
-        earlier dispatch these bindings.
+        One kernel may appear in a batch as many times as its descriptor ring
+        holds slots, each dispatch recording through a slot of its own; the
+        engine refuses the batch when it runs one past that, naming the
+        dispatch.
         """
         ...

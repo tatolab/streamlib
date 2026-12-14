@@ -439,3 +439,72 @@ fn dispatch_without_setting_bindings_fails_loud() {
         "expected missing-binding error, got: {err}"
     );
 }
+
+/// A pass refused for its target leaves what the draw staged in place: the
+/// pass naming a target the pipeline takes draws with the push constants
+/// staged before the refusal, without staging them again.
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_refused_target_leaves_the_draw_staged_for_a_corrected_target() {
+    use super::mip_chains_and_level_targets::{
+        FILL_FRAGMENT_SLANG, full_screen_kernel, full_screen_triangle, read_back,
+    };
+    use crate::core::rhi::{Texture, TextureDescriptor, TextureSourceLayout, TextureUsages};
+    use crate::vulkan::rhi::HostVulkanTexture;
+
+    const SIDE: u32 = 8;
+    let Some(device) = try_vulkan_device() else {
+        return;
+    };
+    let fill = full_screen_kernel(
+        &device,
+        "staged-across-a-refusal",
+        FILL_FRAGMENT_SLANG,
+        None,
+        16,
+    );
+    let target_of = |format: TextureFormat| {
+        Texture::from_vulkan(
+            HostVulkanTexture::new_device_local(
+                &device,
+                &TextureDescriptor::new(SIDE, SIDE, format)
+                    .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
+            )
+            .expect("a color target"),
+        )
+    };
+    let wrong_format = target_of(TextureFormat::Bgra8Unorm);
+    let target = target_of(TextureFormat::Rgba8Unorm);
+    fill.set_push_constants_value(0, &[0.0f32, 1.0, 0.0, 1.0])
+        .expect("the color stages");
+    let drawn_into = |texture: &Texture| {
+        fill.offscreen_render(
+            0,
+            &[OffscreenColorTarget {
+                texture,
+                mip_level: 0,
+                array_layer: 0,
+                start: OffscreenAttachmentStart::ClearTo([0.0; 4]),
+            }],
+            None,
+            (SIDE, SIDE),
+            full_screen_triangle(),
+        )
+    };
+
+    let refusal = drawn_into(&wrong_format).expect_err("a bgra8 target on an rgba8 pipeline");
+    assert!(
+        refusal
+            .to_string()
+            .contains("color target 0 is bgra8_unorm"),
+        "{refusal}"
+    );
+    drawn_into(&target).expect("the corrected target draws with what was staged");
+    let pixels = read_back(&device, &target, SIDE, TextureSourceLayout::ColorAttachment);
+    for pixel in pixels.as_chunks::<4>().0 {
+        assert_eq!(*pixel, [0, 255, 0, 255], "every pixel is the staged green");
+    }
+}

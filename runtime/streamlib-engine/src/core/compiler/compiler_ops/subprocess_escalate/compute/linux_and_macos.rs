@@ -446,19 +446,30 @@ pub(super) fn compute_bound_surface_layout_publish_pairs(
 }
 
 /// Run a recording of compute dispatches, then publish the layout every
-/// bound surface landed in to the surface-share service — on success only,
-/// so a refused recording leaves the published layouts as they arrived.
+/// bound surface landed in to the surface-share service — once the queue
+/// accepted the submission, so a refused recording leaves the published
+/// layouts as they arrived — and answer each with the value the recording
+/// signaled on its completion timeline. An accepted submission whose wait
+/// fails still publishes the layouts it leaves its surfaces in, then answers
+/// the failure.
 pub(super) fn dispatch_compute_recording_and_publish_bound_surface_layouts(
     host_gpu_context: &crate::core::context::GpuContext,
     recording: &[BatchedComputeKernelDispatch],
     bound_surfaces: &[(String, TextureRegistration)],
 ) -> crate::core::error::Result<Vec<crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun>>{
-    host_gpu_context.dispatch_compute_kernel_batch(recording)?;
-    Ok(publish_bound_surface_layouts_to_surface_share(
+    let submitted =
+        host_gpu_context.dispatch_compute_kernel_batch_answering_its_submission(recording)?;
+    let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(
         host_gpu_context.surface_store(),
         bound_surfaces,
-        |_| None,
-    ))
+        |registration| {
+            submitted
+                .completions
+                .completion_value_signaled_for(registration)
+        },
+    );
+    submitted.waited_for_its_completion?;
+    Ok(texture_layouts_after_the_run)
 }
 
 /// Resolve every named binding, then run the dispatch as a recording of one
@@ -504,9 +515,10 @@ pub(super) fn bind_and_dispatch_compute_kernel(
 /// visible, so nothing about the synchronous contract changes.
 ///
 /// Every refusal — a decode, an unknown kernel, a binding that does not match
-/// the shader, a surface this graph cannot resolve, one kernel named twice —
-/// raises before the recording opens or aborts it, so a batch either runs
-/// whole or submits nothing.
+/// the shader, a surface this graph cannot resolve, one kernel run in more
+/// dispatches than its descriptor ring holds slots — raises before the
+/// recording opens or aborts it, so a batch either runs whole or submits
+/// nothing.
 pub(in super::super) fn handle_run_compute_kernel_batch(
     sandbox: &GpuContextLimitedAccess,
     rid: String,

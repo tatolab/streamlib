@@ -337,9 +337,7 @@ fn a_timed_recorder_reads_its_submissions_gpu_time_once_it_has_completed() {
     for _ in 0..2 {
         record_a_fill(&mut timed);
         timed.submit().expect("submit");
-        timed
-            .wait_for_completion_on_the_queue_completion_timeline()
-            .expect("wait");
+        timed.wait_for_completion().expect("wait");
         let gpu = timed
             .gpu_time_of_the_latest_submission()
             .expect("a completed timed submission has a GPU time");
@@ -383,9 +381,7 @@ fn a_timed_recorder_reads_one_gpu_time_per_mark() {
             timed.record_a_gpu_timestamp_mark();
         }
         timed.submit().expect("submit");
-        timed
-            .wait_for_completion_on_the_queue_completion_timeline()
-            .expect("wait");
+        timed.wait_for_completion().expect("wait");
         let parts = timed
             .gpu_times_between_the_latest_submissions_marks()
             .expect("a completed timed submission has its marks' times");
@@ -398,4 +394,58 @@ fn a_timed_recorder_reads_one_gpu_time_per_mark() {
             "the parts {parts:?} fit inside the whole {whole:?}"
         );
     }
+}
+
+/// A host may see a submission's fence signal before its queue completion
+/// timeline value: once the recorder has waited out its fence, the
+/// submission's mark times and whole time read however far the timeline lags.
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_waited_out_timed_submission_reads_its_marks_while_the_completion_timeline_lags() {
+    let device = match try_vulkan_device() {
+        Some(d) => d,
+        None => return,
+    };
+    let buf = make_storage_buffer(&device, 1024);
+    let mut timed = RhiCommandRecorder::new(&device, "timeline lags the fence").expect("create");
+    if !timed.time_each_recording_on_the_gpu().expect("timing") {
+        println!("Skipping - this queue writes no timestamps");
+        return;
+    }
+    timed.begin().expect("begin");
+    timed
+        .record_buffer_barrier(
+            &buf,
+            VulkanStage::HOST,
+            VulkanStage::ALL_TRANSFER,
+            VulkanAccess::HOST_WRITE,
+            VulkanAccess::TRANSFER_WRITE,
+        )
+        .expect("barrier");
+    timed.record_a_gpu_timestamp_mark();
+    timed.submit().expect("submit");
+    timed.wait_for_completion().expect("wait");
+
+    let inner = timed.host_inner_mut();
+    inner.latest_submission = inner
+        .latest_submission
+        .naming_a_later_submission_on_each_queue();
+    assert!(
+        !device
+            .every_queue_submission_in_snapshot_has_completed(&inner.latest_submission)
+            .expect("read the completion timelines"),
+        "the completion timeline reads as not yet reached"
+    );
+
+    let parts = timed
+        .gpu_times_between_the_latest_submissions_marks()
+        .expect("a submission whose fence was waited out has its marks' times");
+    assert_eq!(parts.len(), 1, "one time per mark: {parts:?}");
+    assert!(
+        timed.gpu_time_of_the_latest_submission().is_some(),
+        "and its whole time"
+    );
 }

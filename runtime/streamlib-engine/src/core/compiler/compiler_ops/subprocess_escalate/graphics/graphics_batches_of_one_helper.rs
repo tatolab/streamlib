@@ -12,15 +12,15 @@ use std::sync::Arc;
 use super::super::milliseconds_of;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseGpuTimesOfACompletedBatch;
 use crate::core::context::{
-    GpuContext, GraphicsBatchCompletionRead, GraphicsBatchGpuTimes, GraphicsBatchInFlight,
-    GraphicsFrameAdmission, GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode,
+    GpuContext, GraphicsBatchCompletionRead, GraphicsBatchGpuTimes, GraphicsFrameAdmission,
+    GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode, PassListInFlight,
 };
 use crate::core::error::{Error, Result};
 
 /// One batch handed off at its submit, under its number.
 struct GraphicsBatchHandedOffAtItsSubmit {
     batch_number: u64,
-    in_flight: GraphicsBatchInFlight,
+    in_flight: PassListInFlight,
 }
 
 /// What one helper's batches of graphics draws keep between its requests.
@@ -141,7 +141,7 @@ impl GraphicsBatchesOfOneHelper {
     pub(crate) fn keep_until_it_completes(
         &mut self,
         batch_number: u64,
-        in_flight: GraphicsBatchInFlight,
+        in_flight: PassListInFlight,
     ) {
         self.handed_off_at_their_submit
             .push_back(GraphicsBatchHandedOffAtItsSubmit {

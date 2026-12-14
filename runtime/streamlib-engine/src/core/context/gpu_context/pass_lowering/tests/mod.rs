@@ -13,7 +13,7 @@ use super::super::pass_declaration::{
     PassKind, PassStages, RasterDraw, RasterPass, ResourceAccess, ResourceIndex, SubresourceRange,
 };
 use super::{
-    BoundResource, LoweredPass, LoweredPassNamed, LoweredTarget, LoweredTargetStart,
+    BoundKernel, BoundResource, LoweredPass, LoweredPassNamed, LoweredTarget, LoweredTargetStart,
     PassListBoundForOneSubmission, color_clear_value, lowered_target,
 };
 use crate::core::Result;
@@ -143,13 +143,26 @@ fn full_screen_raster_pass(
     )
 }
 
+/// The graphics kernel `kernel_id`, registered on `gpu`, bound for the
+/// submission `bound` lowers.
+fn bind_the_graphics_kernel(
+    gpu: &GpuContext,
+    bound: &mut PassListBoundForOneSubmission,
+    kernel_id: &str,
+) {
+    let kernel = gpu
+        .graphics_kernel_by_id(kernel_id)
+        .expect("the test kernel is registered");
+    bound.bind_the_kernel(kernel_id, || BoundKernel::Graphics(kernel));
+}
+
 /// `registration` bound as the surface `surface_id` of `bound`.
 fn bound_texture(
     bound: &mut PassListBoundForOneSubmission,
     surface_id: &str,
     registration: &TextureRegistration,
 ) -> ResourceIndex {
-    bound.resource_of_the_surface(surface_id, || BoundResource::Texture(registration.clone()))
+    bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()))
 }
 
 /// What lowering `bound` on `gpu` refused, said in full.

@@ -48,6 +48,22 @@ impl HostVulkanQueueSubmissionsSnapshot {
             .all(|&value| value == 0)
     }
 
+    /// A snapshot naming, on every queue this one names, a submission made
+    /// after this one's, which no queue completion timeline has reached yet.
+    #[cfg(test)]
+    pub(crate) fn naming_a_later_submission_on_each_queue(&self) -> Self {
+        let mut latest_submitted_value_per_queue = self.latest_submitted_value_per_queue;
+        for value in latest_submitted_value_per_queue
+            .iter_mut()
+            .filter(|value| **value != 0)
+        {
+            *value += 1 << 32;
+        }
+        Self {
+            latest_submitted_value_per_queue,
+        }
+    }
+
     /// The later of the two snapshots on every queue.
     pub(crate) fn covering_both(&self, other: &Self) -> Self {
         let mut latest_submitted_value_per_queue = self.latest_submitted_value_per_queue;

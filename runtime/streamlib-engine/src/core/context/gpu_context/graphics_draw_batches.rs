@@ -4,7 +4,7 @@
 use super::*;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use super::pass_lowering::{LoweredPass, LoweredPassNamed};
+use super::pass_lowering::LoweredPassNamed;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::pass_recording::{GpuTimestampMarksOfAPassList, PassRecorder};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -32,26 +32,22 @@ pub struct GraphicsBatchTimes {
 }
 
 impl GpuContext {
-    /// Refuse a raster pass of `passes` whose kernel the passes before it
-    /// already draw through every slot of its ring, naming the pass.
+    /// Refuse a pass of `passes` whose kernel the passes before it already
+    /// run through every slot of its descriptor ring, naming the pass.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) fn refuse_a_kernel_drawn_past_its_ring(passes: &[LoweredPassNamed]) -> Result<()> {
+    pub(super) fn refuse_a_kernel_run_past_its_ring(passes: &[LoweredPassNamed]) -> Result<()> {
         let mut passes_of_each_kernel: HashMap<usize, u32> = HashMap::new();
         for named in passes {
-            let LoweredPass::Raster(raster) = &named.pass else {
+            let Some((kernel_key, slots)) = named.pass.kernel_and_its_ring() else {
                 continue;
             };
-            let kernel = raster.draw_bindings.kernel();
-            let passes_of_the_kernel = passes_of_each_kernel
-                .entry(kernel.handle as usize)
-                .or_insert(0);
+            let passes_of_the_kernel = passes_of_each_kernel.entry(kernel_key).or_insert(0);
             *passes_of_the_kernel += 1;
-            let slots = kernel.descriptor_sets_in_flight();
             if *passes_of_the_kernel > slots {
                 return Err(named.refusal_in_this_pass(Error::GpuError(format!(
-                    "its kernel is drawn in {passes_of_the_kernel} passes of this batch, and \
-                     holds {slots} slots; a kernel is drawn in at most {slots} passes of one \
-                     batch, each through a slot of its own"
+                    "its kernel runs in {passes_of_the_kernel} passes of this batch, and holds \
+                     {slots} slots of its descriptor ring; a kernel runs in at most {slots} \
+                     passes of one batch, each through a slot of its own"
                 ))));
             }
         }
@@ -59,15 +55,15 @@ impl GpuContext {
     }
 
     /// Begin `recorder`, then record `passes` into it and submit it while
-    /// holding `latest_submission_per_graphics_descriptor_set`, once every
-    /// descriptor set its raster passes draw through is free; the lock is let
-    /// go before the caller waits on the submission.
+    /// holding `latest_submission_per_kernel_descriptor_set`, once every
+    /// descriptor set its raster and compute passes record through is free;
+    /// the lock is let go before the caller waits on the submission.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn record_and_submit_the_passes(
         &self,
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         passes: &[LoweredPassNamed],
-    ) -> Result<GraphicsBatchSubmitted> {
+    ) -> Result<PassListSubmitted> {
         let marks = GpuTimestampMarksOfAPassList::of(passes);
         // Begun outside the shared lock. A pooled recorder's submission has
         // completed, so the fence begin() retires is already signaled: one
@@ -77,11 +73,9 @@ impl GpuContext {
         recorder.begin()?;
         let (mut latest_submissions, slots, recorded) = self
             .lock_once_the_batchs_descriptor_sets_are_free(
-                &self.latest_submission_per_graphics_descriptor_set,
-                "a graphics batch waiting for a free slot of a kernel it draws",
-                |latest_submissions| {
-                    self.free_slot_for_each_raster_pass(latest_submissions, passes)
-                },
+                &self.latest_submission_per_kernel_descriptor_set,
+                "a batch of passes waiting for a free slot of a kernel it runs",
+                |latest_submissions| self.free_slot_for_each_pass(latest_submissions, passes),
             )
             .and_then(|(locked, slots)| {
                 let recorded = PassRecorder::record(recorder, passes, &slots, &marks)?;
@@ -91,7 +85,7 @@ impl GpuContext {
         // Taken under the lock every batch submits under, so each surface's
         // values rise in the queue's submission order.
         let writes =
-            super::graphics_batches_in_flight::SurfacesAGraphicsBatchWrites::of_the_passes(passes)
+            super::graphics_batches_in_flight::SurfacesAPassListWrites::of_the_passes(passes)
                 .inspect_err(|_| recorder.abort_recording())?;
         // One boundary before the submit: the GPU may start on the recording
         // before the submit returns, so all of its execution falls after it.
@@ -101,21 +95,15 @@ impl GpuContext {
         // a write the queue has taken with the value or layout before it.
         let completions_being_submitted =
             hold_readers_back_while_submitting(&writes.completions_signaled);
-        self.submit_the_graphics_batch(recorder, &writes.completions_signaled)?;
+        self.submit_the_recorded_pass_list(recorder, passes, &writes.completions_signaled)?;
         #[cfg(all(test, target_os = "linux"))]
         if let Some(run_once_submitted) = self.graphics_batch_submitted_hook.lock().take() {
             run_once_submitted();
         }
         let this_submission = recorder.latest_submission();
         for (named, slot) in passes.iter().zip(&slots) {
-            if let (LoweredPass::Raster(raster), Some(slot)) = (&named.pass, slot) {
-                latest_submissions.insert(
-                    (
-                        raster.draw_bindings.kernel().handle as usize,
-                        *slot as usize,
-                    ),
-                    this_submission,
-                );
+            if let (Some((kernel_key, _)), Some(slot)) = (named.pass.kernel_and_its_ring(), slot) {
+                latest_submissions.insert((kernel_key, *slot as usize), this_submission);
             }
         }
         // Published between the submit and the wait: once the queue has taken
@@ -139,19 +127,19 @@ impl GpuContext {
                 }
             }
         });
-        Ok(GraphicsBatchSubmitted {
+        Ok(PassListSubmitted {
             submitting,
             copies_before_are_timed_apart: marks.after_the_leading_copies,
             writes,
         })
     }
 
-    /// A slot of each raster pass's kernel's ring for each raster pass of
-    /// `passes`, in its order, `None` for every other pass: one no running
-    /// submission draws through and no earlier pass took. When a pass finds
+    /// A slot of each raster or compute pass's kernel's ring for each such
+    /// pass of `passes`, in its order, `None` for a copy: one no running
+    /// submission records through and no earlier pass took. When a pass finds
     /// none, the running submission of a slot it looked at, to wait for.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn free_slot_for_each_raster_pass(
+    fn free_slot_for_each_pass(
         &self,
         latest_submissions: &super::batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet,
         passes: &[LoweredPassNamed],
@@ -165,13 +153,10 @@ impl GpuContext {
         let mut slots: Vec<Option<u32>> = Vec::with_capacity(passes.len());
         let mut taken: Vec<(usize, u32)> = Vec::new();
         for named in passes {
-            let LoweredPass::Raster(raster) = &named.pass else {
+            let Some((kernel_key, slots_of_the_kernel)) = named.pass.kernel_and_its_ring() else {
                 slots.push(None);
                 continue;
             };
-            let kernel = raster.draw_bindings.kernel();
-            let kernel_key = kernel.handle as usize;
-            let slots_of_the_kernel = kernel.descriptor_sets_in_flight();
             let not_taken_by_an_earlier_pass = (0..slots_of_the_kernel)
                 .filter(|slot| !taken.contains(&(kernel_key, *slot)))
                 .map(|slot| slot as usize);
@@ -194,7 +179,7 @@ impl GpuContext {
                 DescriptorSetsLookedOver::NoneLookedAt => {
                     return Err(named.refusal_in_this_pass(Error::GpuError(format!(
                         "every slot of its kernel is taken by earlier passes of this batch; a \
-                         kernel is drawn in at most {slots_of_the_kernel} passes of one batch"
+                         kernel runs in at most {slots_of_the_kernel} passes of one batch"
                     ))));
                 }
             }
@@ -202,15 +187,22 @@ impl GpuContext {
         Ok(Ok(slots))
     }
 
-    /// Submit a recorded batch of graphics draws, signaling each of
+    /// Submit a recorded batch of passes, signaling each of
     /// `completions_signaled` once it has completed, and held back behind the
     /// timeline a test set where it set one.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn submit_the_graphics_batch(
+    fn submit_the_recorded_pass_list(
         &self,
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        passes: &[LoweredPassNamed],
         completions_signaled: &[SurfaceCompletionSignaled],
     ) -> Result<()> {
+        #[cfg(all(test, target_os = "linux"))]
+        let runs_a_compute_pass = passes
+            .iter()
+            .any(|named| matches!(named.pass, super::pass_lowering::LoweredPass::Compute(_)));
+        #[cfg(not(all(test, target_os = "linux")))]
+        let _ = passes;
         let signals: Vec<_> = completions_signaled
             .iter()
             .map(|signaled| {
@@ -220,8 +212,18 @@ impl GpuContext {
                 )
             })
             .collect();
+        // A batch running a compute pass is held back only while a test holds
+        // every compute batch back; any other, only behind the next graphics
+        // hold.
         #[cfg(all(test, target_os = "linux"))]
-        let held_back = self.graphics_batch_held_back_until.lock().take();
+        let held_back = match self.compute_batches_held_back_until.lock().as_ref() {
+            Some(held_back) if runs_a_compute_pass => Some(super::BatchHeldBackUntil {
+                timeline: Arc::clone(&held_back.timeline),
+                value: held_back.value,
+            }),
+            _ if runs_a_compute_pass => None,
+            _ => self.graphics_batch_held_back_until.lock().take(),
+        };
         #[cfg(all(test, target_os = "linux"))]
         let wait = held_back
             .as_ref()
@@ -237,8 +239,12 @@ impl GpuContext {
         };
         #[cfg(all(test, target_os = "linux"))]
         if submitted.is_ok() {
-            self.graphics_batches_submitted
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let submitted_count = if runs_a_compute_pass {
+                &self.compute_batches_submitted
+            } else {
+                &self.graphics_batches_submitted
+            };
+            submitted_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
         submitted
     }
@@ -271,26 +277,26 @@ impl GpuContext {
             Some(super::BatchHeldBackUntil { timeline, value });
     }
 
-    /// The lock every batch of graphics draws stages, records and submits
-    /// under, held: no batch stages a binding or records while the caller
-    /// keeps it.
+    /// The lock every batch of passes, raster and compute alike, picks its
+    /// descriptor-set slots, records and submits under, held: no batch
+    /// records while the caller keeps it.
     #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-    pub(crate) fn hold_every_graphics_draw(
+    pub(crate) fn hold_the_lock_every_pass_list_submits_under(
         &self,
     ) -> parking_lot::MutexGuard<
         '_,
         super::batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet,
     > {
-        self.latest_submission_per_graphics_descriptor_set.lock()
+        self.latest_submission_per_kernel_descriptor_set.lock()
     }
 }
 
-/// When a batch of graphics draws was handed to the queue, and whether its
+/// When a batch of passes was handed to the queue, and whether its
 /// copies before the draws hold a GPU timing of their own.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) struct GraphicsBatchSubmitted {
+pub(super) struct PassListSubmitted {
     pub(super) submitting: std::time::Instant,
     pub(super) copies_before_are_timed_apart: bool,
     /// The surfaces the batch writes, and the completion each signals.
-    pub(super) writes: super::graphics_batches_in_flight::SurfacesAGraphicsBatchWrites,
+    pub(super) writes: super::graphics_batches_in_flight::SurfacesAPassListWrites,
 }

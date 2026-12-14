@@ -197,11 +197,7 @@ impl RhiCommandRecorderInner {
             .filter(|timestamps| timestamps.written_by_the_latest_submission >= 2)?;
         // Until the latest submission has run, the pool may still hold the
         // previous one's timestamps, which would read as this one's.
-        if !self
-            .vulkan_device
-            .every_queue_submission_in_snapshot_has_completed(&self.latest_submission)
-            .unwrap_or(false)
-        {
+        if !self.the_latest_submission_has_completed() {
             return None;
         }
         // Read as u64s, so the results land 8-byte aligned as `_64` requires.
