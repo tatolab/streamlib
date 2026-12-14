@@ -6,7 +6,9 @@ use std::collections::HashSet;
 
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionSignaled;
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
+    SurfaceCompletionSignaled, hold_readers_back_while_submitting,
+};
 use crate::core::context::texture_pools_and_rings::texture_registration::TextureLayoutSettledByThisCopy;
 use crate::vulkan::rhi::MOST_GPU_TIMESTAMP_MARKS;
 
@@ -299,9 +301,15 @@ impl GpuContext {
         // One boundary before the submit: the GPU may start on the recording
         // before the submit returns, so all of its execution falls after it.
         let submitting = std::time::Instant::now();
+        // A reader of a written surface's latest write is held back from here
+        // until the batch's values and layouts are recorded, so it never pairs
+        // a write the queue has taken with the value or layout before it.
+        let completions_being_submitted =
+            hold_readers_back_while_submitting(&writes.completions_signaled);
         self.submit_the_graphics_batch(recorder, &writes.completions_signaled)?;
-        for signaled in &writes.completions_signaled {
-            signaled.note_it_was_submitted();
+        #[cfg(all(test, target_os = "linux"))]
+        if let Some(run_once_submitted) = self.graphics_batch_submitted_hook.lock().take() {
+            run_once_submitted();
         }
         let this_submission = recorder.latest_submission();
         for (draw, slot) in batch.iter().zip(&slots) {
@@ -310,26 +318,27 @@ impl GpuContext {
                 this_submission,
             );
         }
-        for settled in &copied_layouts {
-            settled.registration.update_layout(settled.settled_layout);
-        }
-
         // Published between the submit and the wait, as a compute batch does:
         // once the queue has taken the recording the transitions are the
         // GPU's, so a wait that fails must not leave the tracked layouts
         // describing a state the hardware has already left. Per registration,
         // so every layout cell naming one image learns where it landed.
-        for registration in batch
-            .iter()
-            .flat_map(BatchedGraphicsKernelDraw::texture_registrations)
-        {
-            let Some(image) = registration.texture().vulkan_inner().image() else {
-                continue;
-            };
-            if let Some(layout_landed_in) = layout_each_image_landed_in.get(&image) {
-                registration.update_layout(*layout_landed_in);
+        completions_being_submitted.note_they_were_submitted_once(|| {
+            for settled in &copied_layouts {
+                settled.registration.update_layout(settled.settled_layout);
             }
-        }
+            for registration in batch
+                .iter()
+                .flat_map(BatchedGraphicsKernelDraw::texture_registrations)
+            {
+                let Some(image) = registration.texture().vulkan_inner().image() else {
+                    continue;
+                };
+                if let Some(layout_landed_in) = layout_each_image_landed_in.get(&image) {
+                    registration.update_layout(*layout_landed_in);
+                }
+            }
+        });
         Ok(GraphicsBatchSubmitted {
             submitting,
             copies_before_are_timed_apart,

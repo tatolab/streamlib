@@ -42,7 +42,10 @@ use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
 };
 use crate::core::context::{GpuPoolClaimantProcessId, SurfaceCheckOutLeaseHolderId};
 
-use super::state::{SurfacePlaneCheckout, SurfaceRegistration, SurfaceShareState};
+use super::state::{
+    SurfaceCheckOutOfARegistrationRefusal, SurfacePlaneCheckout, SurfaceRegistration,
+    SurfaceShareState,
+};
 #[cfg(test)]
 use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
     VK_IMAGE_ALLOCATION_SIZE_DEFAULT, VK_IMAGE_ARRAY_LAYERS_DEFAULT, VK_IMAGE_MIP_LEVELS_DEFAULT,

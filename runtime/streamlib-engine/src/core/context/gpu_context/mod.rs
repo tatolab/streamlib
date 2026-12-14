@@ -352,6 +352,15 @@ pub struct GpuContext {
     /// a completion timeline.
     #[cfg(all(test, target_os = "linux"))]
     graphics_batches_hand_off_at_their_submit: Arc<std::sync::atomic::AtomicBool>,
+    /// What a test runs on the submitting thread once the next batch of
+    /// graphics draws is submitted, before it records its completion values.
+    #[cfg(all(test, target_os = "linux"))]
+    graphics_batch_submitted_hook: Arc<parking_lot::Mutex<Option<Box<dyn FnOnce() + Send>>>>,
+    /// The bound a test sets in place of the one every wait on a batch's
+    /// submission takes, to see a wait it holds the GPU back from refused.
+    #[cfg(all(test, target_os = "linux"))]
+    longest_a_wait_on_a_batchs_submission_a_test_set:
+        Arc<parking_lot::Mutex<Option<std::time::Duration>>>,
     /// The timeline value every later batch of compute dispatches waits on before the GPU runs
     /// it, set by a test that holds the GPU back to see what reaches the queue meanwhile.
     #[cfg(all(test, target_os = "linux"))]
@@ -461,6 +470,12 @@ impl GpuContext {
             graphics_batches_hand_off_at_their_submit: Arc::new(
                 std::sync::atomic::AtomicBool::new(false),
             ),
+            #[cfg(all(test, target_os = "linux"))]
+            graphics_batch_submitted_hook: Arc::new(parking_lot::Mutex::new(None)),
+            #[cfg(all(test, target_os = "linux"))]
+            longest_a_wait_on_a_batchs_submission_a_test_set: Arc::new(parking_lot::Mutex::new(
+                None,
+            )),
             #[cfg(all(test, target_os = "linux"))]
             compute_batches_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]

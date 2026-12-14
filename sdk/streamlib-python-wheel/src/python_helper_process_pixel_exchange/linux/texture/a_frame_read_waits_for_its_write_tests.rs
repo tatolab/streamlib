@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use streamlib::sdk::context::{
     GpuPoolClaimTablesOfOnePool, GpuPoolSlotFrameDescriptorBody, SurfaceStore,
@@ -17,14 +17,15 @@ use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
 use crate::python_surface_share_service_for_tests::SurfaceShareUnderTest;
 
 const POOL_SLOT_KEY: &str = "frame-read-waits-slot";
-/// How long the test watches the read while the write it waits for is undone.
-const UNDONE_FOR: Duration = Duration::from_millis(100);
+/// The bound on the read's wait while the write it waits for is undone, so the
+/// read is seen refused before the test does the write.
+const A_READ_WAITS_AT_MOST_WHILE_UNDONE: Duration = Duration::from_millis(200);
 
 /// A texture pool slot registered with its `produce_done` timeline, and a
 /// frame of it whose descriptor names value 1, which no write has reached:
-/// the helper's read of the frame, through its pool claim table, is still
-/// waiting while the write is undone and returns once the engine signals the
-/// value. Skipped, naming the capability, where the device says it exports
+/// the helper's read of the frame, through its pool claim table, is refused
+/// once its wait runs out while the write is undone, and returns once the
+/// engine signals the value. Skipped, naming the capability, where the device says it exports
 /// no timeline semaphore; any other failure fails.
 #[test]
 fn a_frame_read_through_its_claim_table_waits_for_the_write_its_descriptor_names() {
@@ -87,29 +88,27 @@ fn a_frame_read_through_its_claim_table_waits_for_the_write_its_descriptor_names
         .expect("the frame fetches the pool's claim table");
     assert!(read_claim.is_some(), "the read claims its frame");
 
-    let (read_while_undone, read) = std::thread::scope(|scope| {
-        let reading = scope.spawn(|| {
-            Arc::clone(&exchange_client).check_out_and_import(&format!("{POOL_SLOT_KEY}#1"))
-        });
-        let undone_since = Instant::now();
-        while !reading.is_finished() && undone_since.elapsed() < UNDONE_FOR {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let read_while_undone = reading.is_finished();
-        produce_done.signal_host(1).expect("the write is done");
-        (
-            read_while_undone,
-            reading.join().expect("the read's thread"),
-        )
-    });
+    exchange_client
+        .read_waits_for_its_producers_write_at_most(Some(A_READ_WAITS_AT_MOST_WHILE_UNDONE));
+    let read_while_undone =
+        Arc::clone(&exchange_client).check_out_and_import(&format!("{POOL_SLOT_KEY}#1"));
+    exchange_client.read_waits_for_its_producers_write_at_most(None);
+    produce_done.signal_host(1).expect("the write is done");
+    let read = Arc::clone(&exchange_client).check_out_and_import(&format!("{POOL_SLOT_KEY}#1"));
 
+    let refusal = match read_while_undone {
+        Ok(_) => panic!(
+            "the helper read a frame whose write its descriptor names before the GPU had done it"
+        ),
+        Err(refusal) => refusal.to_string(),
+    };
+    assert!(
+        refusal.contains("did not reach 1"),
+        "the read while the write is undone was refused for another reason: {refusal}"
+    );
     let read = read.expect("the read returns once the write is done");
     assert!(
         matches!(read, HelperCheckedOutSurface::Texture(_)),
         "a texture registration reads as a texture"
-    );
-    assert!(
-        !read_while_undone,
-        "the helper read a frame whose write its descriptor names before the GPU had done it"
     );
 }

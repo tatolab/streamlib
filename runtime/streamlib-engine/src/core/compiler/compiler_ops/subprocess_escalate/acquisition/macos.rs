@@ -54,7 +54,7 @@ pub(super) fn allocate_registered_texture_for_helper(
         timeline_pair
             .as_ref()
             .map(|timeline_pair| Arc::clone(timeline_pair.produce_done())),
-    )?;
+    );
     Ok((
         handle_id,
         RegisteredHandle::Texture {

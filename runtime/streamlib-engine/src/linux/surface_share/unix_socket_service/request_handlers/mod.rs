@@ -130,31 +130,17 @@ fn pool_slot_of_a_published_frame_id(surface_id: &str) -> Option<&str> {
     split_pool_slot_and_frame_generation(surface_id).map(|(pool_slot, _)| pool_slot)
 }
 
-/// Dup every plane fd, then `produce_done` and `consume_done` when the
-/// registration carries them, in that order — the order a peer peels the
-/// trailing timeline fds off in. The dups are independent of the table's own
-/// copies; on a partial failure every dup already taken is closed.
-fn duplicate_the_handles_of_a_check_out(
-    checkout: &SurfacePlaneCheckout,
-) -> Result<Vec<RawFd>, serde_json::Value> {
-    let mut dup_fds: Vec<RawFd> = Vec::with_capacity(checkout.dma_buf_fds.len() + 2);
-    let handles = checkout
-        .dma_buf_fds
-        .iter()
-        .map(|fd| (*fd, "DMA-BUF"))
-        .chain(checkout.produce_done_fd.map(|fd| (fd, "produce_done")))
-        .chain(checkout.consume_done_fd.map(|fd| (fd, "consume_done")));
-    for (source_fd, handle_name) in handles {
-        let dup = unsafe { libc::fcntl(source_fd, libc::F_DUPFD_CLOEXEC, 0) };
-        if dup < 0 {
-            for d in &dup_fds {
-                unsafe { libc::close(*d) };
-            }
-            return Err(serde_json::json!({"error": format!("failed to dup {handle_name} FD")}));
-        }
-        dup_fds.push(dup);
-    }
-    Ok(dup_fds)
+/// The handles a checkout duplicated, as the reply carries them.
+fn reply_fds_of(duplicated_handles: Vec<std::os::fd::OwnedFd>) -> Vec<RawFd> {
+    duplicated_handles
+        .into_iter()
+        .map(std::os::fd::IntoRawFd::into_raw_fd)
+        .collect()
+}
+
+/// The reply refusing a checkout the table would not take.
+fn refusal_of_a_check_out(refusal: SurfaceCheckOutOfARegistrationRefusal) -> serde_json::Value {
+    serde_json::json!({"error": refusal.to_string()})
 }
 
 /// The registration metadata a `lookup` or `check_out` answers with,
