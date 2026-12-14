@@ -754,6 +754,7 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
     let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(
         host_gpu_context.surface_store(),
         &bound_surface_layout_publish_pairs(&bound_inputs),
+        |_| None,
     );
     drop(bound_inputs);
     Ok(texture_layouts_after_the_run)

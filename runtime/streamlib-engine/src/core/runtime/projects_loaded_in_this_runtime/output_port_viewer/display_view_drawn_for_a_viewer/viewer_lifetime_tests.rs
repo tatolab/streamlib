@@ -359,7 +359,14 @@ fn a_frame_the_display_view_hands_on_unchanged_reaches_its_viewer_holding_its_po
     );
 
     struct TheFramesOwnPoolSlot;
-    impl crate::linux::surface_share::ViewedFrameSource for TheFramesOwnPoolSlot {
+    impl crate::linux::surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
+        fn wait_for_every_write_submitted_to_the_surface(
+            &self,
+            _surface_id: &str,
+        ) -> crate::core::error::Result<()> {
+            Ok(())
+        }
+
         fn surface_share_id_a_viewer_reads_the_frame_through(
             &self,
             frame_id: &str,
@@ -372,7 +379,7 @@ fn a_frame_the_display_view_hands_on_unchanged_reaches_its_viewer_holding_its_po
 
     let camera = a_texture_camera();
     let engine_resources = Arc::clone(camera.project.engine_resources_shared_by_every_project());
-    engine_resources.serve_viewed_frames_from(Arc::new(TheFramesOwnPoolSlot));
+    engine_resources.reach_the_engine_gpu(Arc::new(TheFramesOwnPoolSlot));
     engine_resources
         .a_connected_surface_store_owned_by("engine:a-forwarded-pool".to_string())
         .expect("the engine's surface store connects")

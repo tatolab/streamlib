@@ -313,3 +313,8 @@ impl HelperProcessGpuExchangeClient {
 /// balance has to hold here or it is not protected anywhere.
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod surface_check_out_lease_debt_tests;
+
+/// A run's reply stamped on the pooled frame a helper writes: the layout and
+/// the completion value it names.
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod pooled_gpu_frame_claims_tests;

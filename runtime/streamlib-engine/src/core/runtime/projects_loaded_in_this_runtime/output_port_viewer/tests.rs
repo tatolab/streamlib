@@ -753,7 +753,13 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
 
     /// The engine's answer for a slot already in memory the viewer reads.
     struct TheFramesOwnPoolSlot;
-    impl crate::linux::surface_share::ViewedFrameSource for TheFramesOwnPoolSlot {
+    impl crate::linux::surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
+        fn wait_for_every_write_submitted_to_the_surface(
+            &self,
+            _surface_id: &str,
+        ) -> crate::core::error::Result<()> {
+            Ok(())
+        }
         fn surface_share_id_a_viewer_reads_the_frame_through(
             &self,
             frame_id: &str,
@@ -766,7 +772,7 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
 
     let camera = ARunningCameraWithNoLinks::load();
     let engine_resources = Arc::clone(camera.project.engine_resources_shared_by_every_project());
-    engine_resources.serve_viewed_frames_from(Arc::new(TheFramesOwnPoolSlot));
+    engine_resources.reach_the_engine_gpu(Arc::new(TheFramesOwnPoolSlot));
     let engine_surface_store = engine_resources
         .a_connected_surface_store_owned_by("engine:a-viewed-pool".to_string())
         .expect("the engine's surface store connects");

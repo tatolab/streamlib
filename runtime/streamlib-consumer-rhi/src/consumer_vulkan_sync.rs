@@ -81,6 +81,20 @@ impl ConsumerVulkanTimelineSemaphore {
         })
     }
 
+    /// [`Self::from_imported_opaque_fd`] over an fd the caller owns: the
+    /// driver takes it on success, and on a refusal it is closed as
+    /// `opaque_fd` drops, so no caller handles a raw fd.
+    pub fn from_imported_owned_fd(
+        vulkan_device: &Arc<ConsumerVulkanDevice>,
+        opaque_fd: std::os::fd::OwnedFd,
+    ) -> Result<Self> {
+        use std::os::fd::{AsRawFd as _, IntoRawFd as _};
+        let imported = Self::from_imported_opaque_fd(vulkan_device, opaque_fd.as_raw_fd())?;
+        // Imported: the driver owns the fd now.
+        let _ = opaque_fd.into_raw_fd();
+        Ok(imported)
+    }
+
     /// Import a host-side exportable timeline semaphore from the Mach send
     /// right to its Metal shared event.
     ///
@@ -155,7 +169,10 @@ impl ConsumerVulkanTimelineSemaphore {
     }
 
     /// Block until the timeline counter has reached or surpassed
-    /// `value`. `timeout_ns` of `u64::MAX` means "no timeout".
+    /// `value`. `timeout_ns` of `u64::MAX` means "no timeout". Returns
+    /// `Ok(())` only when the value was reached: `vkWaitSemaphores` reports a
+    /// timeout as `VK_TIMEOUT`, a positive success code, which is refused
+    /// here alongside genuine driver failures.
     pub fn wait(&self, value: u64, timeout_ns: u64) -> Result<()> {
         let semaphores = [self.semaphore];
         let values = [value];
@@ -164,17 +181,22 @@ impl ConsumerVulkanTimelineSemaphore {
             .semaphores(&semaphores)
             .values(&values)
             .build();
-        unsafe {
+        let outcome = unsafe {
             self.vulkan_device
                 .device()
                 .wait_semaphores(&info, timeout_ns)
         }
-        .map(|_| ())
         .map_err(|e| {
             ConsumerRhiError::Gpu(format!(
                 "wait_semaphores(value={value}, timeout_ns={timeout_ns}): {e}"
             ))
-        })
+        })?;
+        if outcome == vk::SuccessCode::TIMEOUT {
+            return Err(ConsumerRhiError::Gpu(format!(
+                "wait_semaphores(value={value}) timed out after {timeout_ns} ns"
+            )));
+        }
+        Ok(())
     }
 
     /// Host-side signal: advance the counter to `value` from the CPU.

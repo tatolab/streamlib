@@ -101,7 +101,8 @@ impl HelperProcessGpuExchangeClient {
         Ok(())
     }
 
-    /// Record the layout a kernel run left each texture it bound in.
+    /// Record the layout a kernel run left each texture it bound in, and the
+    /// value it signals on the `produce_done` timeline of each it wrote.
     pub(crate) fn note_the_texture_layouts_a_run_left(&self, run_response: &Bound<'_, PyAny>) {
         let Ok(layouts) = run_response.get_item("texture_layouts_after_the_run") else {
             return;
@@ -116,9 +117,21 @@ impl HelperProcessGpuExchangeClient {
             let image_layout = layout
                 .get_item("image_layout")
                 .and_then(|value| value.extract::<i32>());
-            if let (Ok(surface_id), Ok(image_layout)) = (surface_id, image_layout) {
+            let Ok(surface_id) = surface_id else {
+                continue;
+            };
+            if let Ok(image_layout) = image_layout {
                 self.gpu_pool_claim_tables
                     .note_the_layout_a_run_left(&surface_id, image_layout);
+            }
+            let timeline_value = layout
+                .get_item("timeline_value")
+                .and_then(|value| value.extract::<String>())
+                .ok()
+                .and_then(|digits| digits.parse::<u64>().ok());
+            if let Some(timeline_value) = timeline_value {
+                self.gpu_pool_claim_tables
+                    .note_the_timeline_value_a_run_signals(&surface_id, timeline_value);
             }
         }
     }

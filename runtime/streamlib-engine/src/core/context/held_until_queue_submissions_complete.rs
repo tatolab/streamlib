@@ -142,35 +142,40 @@ impl<Held: HeldUntilItsQueueSubmissionsComplete> HeldUntilQueueSubmissionsComple
 }
 
 impl<Held: HeldUntilItsQueueSubmissionsComplete> Drop for HeldUntilQueueSubmissionsComplete<Held> {
-    // Nothing lets go of these values later, so one whose submissions the
-    // bounded wait did not see complete is leaked rather than freed under the
-    // GPU. One that cannot say yet goes as it would anyway.
+    // Nothing lets go of these values later, so one whose submissions have
+    // not completed once the bounded wait ends, or whose completion cannot be
+    // read, is leaked rather than freed under the GPU. One that cannot say yet
+    // goes as it would anyway.
     fn drop(&mut self) {
         let held = std::mem::take(self.held.get_mut());
         if held.is_empty() {
             return;
         }
         let mut submissions_naming_every_one = GpuQueueSubmissionsSnapshot::default();
-        let mut held_and_whether_it_waits_on_the_gpu = Vec::with_capacity(held.len());
+        let mut held_and_the_submissions_it_waits_on = Vec::with_capacity(held.len());
         for mut value in held {
             let submissions = value.queue_submissions_to_complete(&self.device);
             if let Some(submissions) = &submissions {
                 submissions_naming_every_one =
                     submissions_naming_every_one.covering_both(submissions);
             }
-            held_and_whether_it_waits_on_the_gpu.push((value, submissions.is_some()));
+            held_and_the_submissions_it_waits_on.push((value, submissions));
         }
-        let completed = self.wait_at_most_for(
+        let every_one_completed = self.wait_at_most_for(
             &submissions_naming_every_one,
             self.longest_wait_when_dropped,
         );
         let mut leaked_count = 0;
-        for (value, waits_on_the_gpu) in held_and_whether_it_waits_on_the_gpu {
-            if waits_on_the_gpu && !completed {
-                std::mem::forget(value);
-                leaked_count += 1;
-            } else if waits_on_the_gpu {
-                value.note_it_is_let_go();
+        for (value, submissions) in held_and_the_submissions_it_waits_on {
+            match submissions {
+                None => {}
+                Some(submissions) if every_one_completed || self.have_completed(&submissions) => {
+                    value.note_it_is_let_go();
+                }
+                Some(_) => {
+                    std::mem::forget(value);
+                    leaked_count += 1;
+                }
             }
         }
         if leaked_count > 0 {
@@ -181,5 +186,102 @@ impl<Held: HeldUntilItsQueueSubmissionsComplete> Drop for HeldUntilQueueSubmissi
                 self.longest_wait_when_dropped
             );
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::core::context::GpuContext;
+    use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+
+    /// A held value counting how often it is let go and dropped.
+    struct CountedHeld {
+        submissions: GpuQueueSubmissionsSnapshot,
+        let_go: Arc<AtomicUsize>,
+        dropped: Arc<AtomicUsize>,
+    }
+
+    impl HeldUntilItsQueueSubmissionsComplete for CountedHeld {
+        fn queue_submissions_to_complete(
+            &mut self,
+            _device: &GpuDevice,
+        ) -> Option<GpuQueueSubmissionsSnapshot> {
+            Some(self.submissions)
+        }
+
+        fn note_it_is_let_go(&self) {
+            self.let_go.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    impl Drop for CountedHeld {
+        fn drop(&mut self) {
+            self.dropped.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// A list dropped while one value's submission is held back on the GPU
+    /// still lets go of the value whose submission completed, and leaks only
+    /// the one still running.
+    #[cfg_attr(
+        not(feature = "hardware-tests"),
+        ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+    )]
+    #[test]
+    fn a_drop_whose_wait_runs_out_still_lets_go_of_what_completed() {
+        let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+            println!("no GPU — skipping");
+            return;
+        };
+        let host_device = Arc::clone(&gpu.device().inner);
+        let mut completed_recorder = gpu.create_command_recorder("completed").expect("recorder");
+        completed_recorder.begin().expect("begin");
+        completed_recorder
+            .submit_and_wait()
+            .expect("a completed submission");
+        let completed = GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
+            completed_recorder.latest_submission(),
+        );
+        let gate = HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a gate");
+        let mut held_back_recorder = gpu.create_command_recorder("held back").expect("recorder");
+        held_back_recorder.begin().expect("begin");
+        held_back_recorder
+            .host_inner_mut()
+            .submit_waiting_and_signaling_timeline(Some((&gate, 1)), None)
+            .expect("a held-back submission");
+        let still_running = GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
+            held_back_recorder.latest_submission(),
+        );
+
+        let let_go = Arc::new(AtomicUsize::new(0));
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let held = HeldUntilQueueSubmissionsComplete::new(
+            "counted values",
+            Duration::from_millis(50),
+            Arc::clone(gpu.device()),
+        );
+        held.hold([completed, still_running].map(|submissions| CountedHeld {
+            submissions,
+            let_go: Arc::clone(&let_go),
+            dropped: Arc::clone(&dropped),
+        }));
+        drop(held);
+        let (let_go, dropped) = (
+            let_go.load(Ordering::SeqCst),
+            dropped.load(Ordering::SeqCst),
+        );
+        gate.signal_host(1).expect("the GPU is let go");
+        host_device
+            .wait_idle()
+            .expect("the held-back submission drains");
+
+        assert_eq!(
+            (let_go, dropped),
+            (1, 1),
+            "the value whose submission completed is let go and the running one leaked"
+        );
     }
 }

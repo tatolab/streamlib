@@ -32,6 +32,7 @@ fn a_frame() -> VideoFrameToEncode {
             matrix: None,
             full_range: Some(true),
         },
+        produce_done_value: 9,
     }
 }
 

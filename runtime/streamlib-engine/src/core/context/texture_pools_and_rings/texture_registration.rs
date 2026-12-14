@@ -11,6 +11,9 @@ use std::sync::atomic::{AtomicI32, Ordering};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use streamlib_consumer_rhi::VulkanLayout;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::surface_completion_timeline::SurfaceCompletionTimeline;
+
 /// Rich data backing a [`TextureRegistration`], reached through the
 /// registration's opaque handle.
 pub(crate) struct TextureRegistrationInner {
@@ -26,6 +29,10 @@ pub(crate) struct TextureRegistrationInner {
     /// next reader."
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) current_layout: AtomicI32,
+    /// The timeline the texture's writes signal as they complete, for a
+    /// texture another process imports with one; `None` for every other.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) completion_timeline: Option<Arc<SurfaceCompletionTimeline>>,
 }
 
 /// Per-surface registration record held by
@@ -48,9 +55,21 @@ impl TextureRegistration {
     /// Construct a registration with an initial layout.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn new(texture: Texture, initial_layout: VulkanLayout) -> Self {
+        Self::with_completion_timeline(texture, initial_layout, None)
+    }
+
+    /// Construct a registration with an initial layout whose writes signal
+    /// `completion_timeline`, where it has one, as they complete.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn with_completion_timeline(
+        texture: Texture,
+        initial_layout: VulkanLayout,
+        completion_timeline: Option<Arc<SurfaceCompletionTimeline>>,
+    ) -> Self {
         let inner = TextureRegistrationInner {
             texture,
             current_layout: AtomicI32::new(initial_layout.0),
+            completion_timeline,
         };
         Self::from_arc_into_raw(Arc::new(inner))
     }
@@ -107,6 +126,16 @@ impl TextureRegistration {
             return false;
         }
         !self.host_inner().texture.never_crosses_a_process()
+    }
+
+    /// The timeline the texture's writes signal as they complete; `None` for
+    /// a texture no other process imports with one.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn completion_timeline(&self) -> Option<&Arc<SurfaceCompletionTimeline>> {
+        if self.handle.is_null() {
+            return None;
+        }
+        self.host_inner().completion_timeline.as_ref()
     }
 
     /// Last-known `VkImageLayout` the texture is in.

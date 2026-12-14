@@ -61,6 +61,7 @@ fn a_frame_sent_before_a_session_opened_is_refused() {
             height: 64,
             timestamp_ns: 0,
             color_vui: Default::default(),
+            produce_done_value: 0,
         },
         as_a_sync_point: false,
     });

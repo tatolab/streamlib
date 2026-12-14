@@ -53,6 +53,7 @@ fn a_frame(timestamp_ns: i64) -> VideoFrameToEncode {
         height: 64,
         timestamp_ns,
         color_vui: Default::default(),
+        produce_done_value: 0,
     }
 }
 

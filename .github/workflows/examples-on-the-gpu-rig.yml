@@ -52,7 +52,7 @@ jobs:
       # The skip line `rig_only_capability_skip` prints, and the closed list it may name, as
       # `ci.yml` sets them; the engine's `core::test_support` tests hold both workflows to it.
       HARDWARE_TEST_SKIP_LINE_PREFIX: "hardware test skipped, needing "
-      HARDWARE_TEST_SKIP_LINE_REASONS: "Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device"
+      HARDWARE_TEST_SKIP_LINE_REASONS: "Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device|timeline semaphore export"
     steps:
       # `clean: false` keeps the ignored `target/` between runs, so the rig rebuilds only what a
       # change touched; untracked files left by an earlier run are still removed below.

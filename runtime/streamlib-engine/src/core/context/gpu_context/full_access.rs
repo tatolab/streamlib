@@ -175,6 +175,20 @@ impl GpuContextFullAccess {
         self.host_inner().register_texture(id, texture)
     }
 
+    /// Register a texture another process imports with its `produce_done`
+    /// timeline, where it crosses with one. See
+    /// [`GpuContext::register_texture_with_completion_timeline`].
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn register_texture_with_completion_timeline(
+        &self,
+        id: &str,
+        texture: Texture,
+        produce_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
+    ) -> Result<()> {
+        self.host_inner()
+            .register_texture_with_completion_timeline(id, texture, produce_done)
+    }
+
     /// Register a texture with a declared initial Vulkan image layout.
     /// See [`GpuContext::register_texture_with_layout`].
     #[cfg(any(target_os = "linux", target_os = "macos"))]

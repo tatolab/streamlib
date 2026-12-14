@@ -347,6 +347,11 @@ pub struct GpuContext {
     /// slot and went to wait for one, for a test that holds a kernel's every slot.
     #[cfg(all(test, target_os = "linux"))]
     graphics_batches_waiting_for_a_free_slot: Arc<std::sync::atomic::AtomicUsize>,
+    /// Set by a test that has every batch of graphics draws hand its pictures
+    /// off at its submit, wherever each picture another process reads carries
+    /// a completion timeline.
+    #[cfg(all(test, target_os = "linux"))]
+    graphics_batches_hand_off_at_their_submit: Arc<std::sync::atomic::AtomicBool>,
     /// The timeline value every later batch of compute dispatches waits on before the GPU runs
     /// it, set by a test that holds the GPU back to see what reaches the queue meanwhile.
     #[cfg(all(test, target_os = "linux"))]
@@ -451,6 +456,10 @@ impl GpuContext {
             #[cfg(all(test, target_os = "linux"))]
             graphics_batches_waiting_for_a_free_slot: Arc::new(
                 std::sync::atomic::AtomicUsize::new(0),
+            ),
+            #[cfg(all(test, target_os = "linux"))]
+            graphics_batches_hand_off_at_their_submit: Arc::new(
+                std::sync::atomic::AtomicBool::new(false),
             ),
             #[cfg(all(test, target_os = "linux"))]
             compute_batches_held_back_until: Arc::new(parking_lot::Mutex::new(None)),

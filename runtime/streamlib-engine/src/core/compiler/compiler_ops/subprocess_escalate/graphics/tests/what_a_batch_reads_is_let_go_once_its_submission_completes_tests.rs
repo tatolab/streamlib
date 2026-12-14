@@ -13,7 +13,6 @@
 //! freed while the held work still reads it is an error the layer reports.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use super::concurrent_helper_draw_batch_tests::{
     A_BATCH_REACHES_THE_QUEUE_WITHIN, wait_for_the_batch_count_to_reach, wait_until,
@@ -65,6 +64,7 @@ fn image_the_helper_holds(
     use crate::core::test_support::rig_only_capability_skip::{
         RigOnlyCapability, skip_because_this_machine_lacks_naming_the_refusal,
     };
+    let mut render_target_refused = None;
     let held = registry.acquire_a_one_off_for_the_helper_counted_under_its_shape(
         sandbox,
         OneOffAcquisitionShape::RenderTargetImage {
@@ -73,11 +73,10 @@ fn image_the_helper_holds(
             format: TextureFormat::Rgba8Unorm,
         },
         |full| {
-            let texture = full.host_inner().acquire_render_target_dma_buf_image(
-                side,
-                side,
-                TextureFormat::Rgba8Unorm,
-            )?;
+            let texture = full
+                .host_inner()
+                .acquire_render_target_dma_buf_image(side, side, TextureFormat::Rgba8Unorm)
+                .inspect_err(|refusal| render_target_refused = Some(format!("{refusal:?}")))?;
             let handle_id = uuid::Uuid::new_v4().to_string();
             full.register_texture(&handle_id, texture.clone());
             Ok((
@@ -90,14 +89,17 @@ fn image_the_helper_holds(
             ))
         },
     );
-    match held {
-        Ok(surface_id) => Some(surface_id),
-        Err(unavailable) => {
+    match (held, render_target_refused) {
+        (Ok(surface_id), _) => Some(surface_id),
+        (Err(_), Some(refusal)) => {
             skip_because_this_machine_lacks_naming_the_refusal(
                 RigOnlyCapability::DmaBufModifiers,
-                format!("no DMA-BUF render target on this device: {unavailable:?}"),
+                format!("no DMA-BUF render target on this device: {refusal}"),
             );
             None
+        }
+        (Err(failed), None) => {
+            panic!("acquiring the helper's image failed past its render target: {failed:?}")
         }
     }
 }
@@ -352,10 +354,12 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
             // A test that already failed is no longer listening.
             let _ = refill_answer_sender.send(answered(sandbox, registry, refill));
         });
+        wait_until(
+            || registry.refills_waiting_for_a_submission_reading_the_geometry() >= 1,
+            "the refill never went to wait for the submission reading the geometry",
+        );
         assert!(
-            refill_answer
-                .recv_timeout(Duration::from_millis(200))
-                .is_err(),
+            refill_answer.try_recv().is_err(),
             "the refill landed while the batch reading the geometry was held on the GPU"
         );
         let next_batch_thread = scope.spawn(move || draw(sandbox, registry, next_batch));

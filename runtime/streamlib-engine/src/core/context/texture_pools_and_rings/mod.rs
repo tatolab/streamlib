@@ -12,6 +12,8 @@ pub(super) mod one_off_acquisitions_counted_for_one_native_node;
 pub(crate) mod one_off_acquisitions_held_for_one_node;
 pub(crate) mod shared_pool_entry_freeing;
 pub(crate) mod slots_outliving_their_producers;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod surface_completion_timeline;
 pub mod texture_pool;
 pub(crate) mod texture_registration;
 pub(super) mod texture_ring;

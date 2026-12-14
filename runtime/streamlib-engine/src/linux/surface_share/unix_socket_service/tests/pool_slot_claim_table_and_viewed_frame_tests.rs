@@ -459,12 +459,19 @@ type ViewedFrameAsked = (
 
 /// Stands in for the engine's GPU copy: answers a fixed registration for
 /// every frame, and records each ask.
-struct ViewedFrameSourceAnsweringOneRegistration {
+struct EngineGpuOfTheSurfacesAnsweringOneRegistration {
     registration_it_answers: String,
     frames_asked: parking_lot::Mutex<Vec<ViewedFrameAsked>>,
 }
 
-impl ViewedFrameSource for ViewedFrameSourceAnsweringOneRegistration {
+impl EngineGpuOfTheSurfaces for EngineGpuOfTheSurfacesAnsweringOneRegistration {
+    fn wait_for_every_write_submitted_to_the_surface(
+        &self,
+        _surface_id: &str,
+    ) -> crate::core::error::Result<()> {
+        Ok(())
+    }
+
     fn surface_share_id_a_viewer_reads_the_frame_through(
         &self,
         frame_id: &str,
@@ -526,11 +533,11 @@ fn ask_for_a_viewed_frame_read_by(
 fn a_viewed_frame_answers_the_registration_the_engine_names() {
     let state = SurfaceShareState::new();
     let check_out_leases = Arc::clone(state.check_out_leases());
-    let viewed_frame_source = Arc::new(ViewedFrameSourceAnsweringOneRegistration {
+    let engine_gpu = Arc::new(EngineGpuOfTheSurfacesAnsweringOneRegistration {
         registration_it_answers: "pool-slot-viewed-display-importable-staging".to_string(),
         frames_asked: parking_lot::Mutex::new(Vec::new()),
     });
-    state.serve_viewed_frames_from(viewed_frame_source.clone());
+    state.reach_the_engine_gpu(engine_gpu.clone());
     let (_socket_dir, socket_path, mut service) = started_service(state);
     let stream = connect_to_surface_share_socket(&socket_path).expect("connect");
     register_pool_slot(&stream, "pool-slot-viewed");
@@ -566,7 +573,7 @@ fn a_viewed_frame_answers_the_registration_the_engine_names() {
     assert!(cpu_read.get("error").is_none(), "{cpu_read:?}");
 
     assert_eq!(
-        *viewed_frame_source.frames_asked.lock(),
+        *engine_gpu.frames_asked.lock(),
         vec![
             (
                 "pool-slot-viewed#3".to_string(),
@@ -619,11 +626,11 @@ fn a_viewed_frame_ask_is_refused_by_name_where_it_cannot_be_served() {
         "{no_gpu:?}"
     );
 
-    let viewed_frame_source = Arc::new(ViewedFrameSourceAnsweringOneRegistration {
+    let engine_gpu = Arc::new(EngineGpuOfTheSurfacesAnsweringOneRegistration {
         registration_it_answers: "pool-slot-unserved".to_string(),
         frames_asked: parking_lot::Mutex::new(Vec::new()),
     });
-    state_the_test_keeps.serve_viewed_frames_from(viewed_frame_source.clone());
+    state_the_test_keeps.reach_the_engine_gpu(engine_gpu.clone());
     let (retired, _) = ask_for_a_viewed_frame(&stream, "pool-slot-unserved#1", &[], 0);
     assert!(retired.get("error").is_some(), "{retired:?}");
     let (unknown_reading, _) =
@@ -632,12 +639,12 @@ fn a_viewed_frame_ask_is_refused_by_name_where_it_cannot_be_served() {
         wire_error_of(&unknown_reading).contains(SURFACE_SHARE_VIEWED_FRAME_READ_BY_FIELD),
         "{unknown_reading:?}"
     );
-    assert!(viewed_frame_source.frames_asked.lock().is_empty());
+    assert!(engine_gpu.frames_asked.lock().is_empty());
 
     service.stop();
     assert!(
-        state_the_test_keeps.viewed_frame_source().is_none(),
-        "a stopped service lets go of what serves viewed frames"
+        state_the_test_keeps.engine_gpu().is_none(),
+        "a stopped service lets go of the engine GPU it reached"
     );
     drop(stream);
 }

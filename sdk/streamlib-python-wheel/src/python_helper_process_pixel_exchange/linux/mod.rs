@@ -544,15 +544,16 @@ impl HelperProcessGpuExchangeClient {
                 imported
             }
         };
-        let image_layout = self
+        let descriptor = self
             .gpu_pool_claim_tables
             .descriptor_of_the_frame_named(surface_id)
-            .map_or(claimed.claimed_frame().image_layout, |frame| {
-                frame.image_layout
-            });
+            .unwrap_or(*claimed.claimed_frame());
         self.frame_checked_out_over_a_pool_slot_import(
             surface_id,
-            ProducerImageLayoutOfAFrame::StatedByItsDescriptor(VulkanLayout(image_layout)),
+            ProducerImageLayoutOfAFrame::StatedByItsDescriptor {
+                image_layout: VulkanLayout(descriptor.image_layout),
+                produce_done_value: descriptor.timeline_value,
+            },
             pool_slot_import,
             HelperSurfaceHeldAgainstProducerReuse::GpuPoolClaim(claimed),
         )
@@ -728,23 +729,26 @@ impl HelperProcessGpuExchangeClient {
                     exchange_client: Arc::clone(self),
                 }),
             ),
-            HelperPoolSlotImport::Texture(texture_pool_slot_import) => self
-                .texture_checked_out_over_a_pool_slot_import(
+            HelperPoolSlotImport::Texture(texture_pool_slot_import) => {
+                let (current_image_layout, produce_done_value) = match producer_image_layout {
+                    ProducerImageLayoutOfAFrame::StatedByTheCheckOut(response) => (
+                        texture::current_image_layout_of_a_texture_check_out(surface_id, response)?,
+                        0,
+                    ),
+                    ProducerImageLayoutOfAFrame::StatedByItsDescriptor {
+                        image_layout,
+                        produce_done_value,
+                    } => (image_layout, produce_done_value),
+                };
+                self.texture_checked_out_over_a_pool_slot_import(
                     surface_id,
-                    match producer_image_layout {
-                        ProducerImageLayoutOfAFrame::StatedByTheCheckOut(response) => {
-                            texture::current_image_layout_of_a_texture_check_out(
-                                surface_id, response,
-                            )?
-                        }
-                        ProducerImageLayoutOfAFrame::StatedByItsDescriptor(image_layout) => {
-                            image_layout
-                        }
-                    },
+                    current_image_layout,
+                    produce_done_value,
                     texture_pool_slot_import,
                     held_against_producer_reuse,
                 )
-                .map(HelperCheckedOutSurface::Texture),
+                .map(HelperCheckedOutSurface::Texture)
+            }
             HelperPoolSlotImport::StorageBuffer(storage_buffer_pool_slot_import) => {
                 Ok(HelperCheckedOutSurface::StorageBuffer(
                     self.storage_buffer_checked_out_over_a_pool_slot_import(
@@ -758,10 +762,15 @@ impl HelperProcessGpuExchangeClient {
     }
 }
 
-/// Where a frame's producer states the layout it left a texture in.
+/// Where a frame's producer states the layout it left a texture in, and, on
+/// its descriptor, the value its `produce_done` timeline reaches once the
+/// write is done; 0 where no write signals one.
 enum ProducerImageLayoutOfAFrame<'reply> {
     StatedByTheCheckOut(&'reply serde_json::Value),
-    StatedByItsDescriptor(VulkanLayout),
+    StatedByItsDescriptor {
+        image_layout: VulkanLayout,
+        produce_done_value: u64,
+    },
 }
 
 /// The connection to the surface-share service over the socket path the

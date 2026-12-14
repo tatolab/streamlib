@@ -17,8 +17,9 @@ use crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot;
 /// free descriptor set, a graphics batch's own wait, a geometry refill waiting
 /// for the draws reading it, and holds let go of with a context. A submission
 /// running longer is taken for a hung GPU, and the wait is refused by name.
+/// The span a reader on another device waits for a producer's write.
 pub(crate) const LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION: std::time::Duration =
-    std::time::Duration::from_secs(60);
+    streamlib_consumer_rhi::LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE;
 
 /// The latest queue submission that recorded through each descriptor set of each kernel a
 /// batch records through, keyed by the kernel's handle and the set's index.

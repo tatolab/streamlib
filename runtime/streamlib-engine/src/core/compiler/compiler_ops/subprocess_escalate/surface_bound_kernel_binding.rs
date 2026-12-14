@@ -15,17 +15,20 @@ use crate::host_rhi::HostTextureExt as _;
 /// Publish each bound surface's post-dispatch layout to the surface-share
 /// service, so a cross-process consumer's checkout names the layout the
 /// dispatch actually left the image in, and answer the layout each surface was
-/// left in, for the run's reply.
+/// left in, for the run's reply, with the value `completion_value_of` says the
+/// run signals on its completion timeline.
 pub(super) fn publish_bound_surface_layouts_to_surface_share(
     surface_store: Option<crate::core::context::SurfaceStore>,
     bound_surfaces: &[(String, TextureRegistration)],
+    completion_value_of: impl Fn(&TextureRegistration) -> Option<u64>,
 ) -> Vec<EscalateResponseTextureLayoutAfterTheRun> {
     publish_the_layouts_these_textures_rest_in(surface_store, bound_surfaces)
         .into_iter()
         .map(
-            |(surface_id, image_layout)| EscalateResponseTextureLayoutAfterTheRun {
+            |(surface_id, image_layout, registration)| EscalateResponseTextureLayoutAfterTheRun {
                 surface_id,
                 image_layout: image_layout.0,
+                timeline_value: completion_value_of(registration).map(|value| value.to_string()),
             },
         )
         .collect()

@@ -16,15 +16,46 @@ use tatolab_module_sdk::{
 };
 
 /// One Image frame an encoder reads: its pooled frame lent, claimed until
-/// this drops, and what its descriptor states.
+/// this drops, and what its message states.
 #[derive(Debug)]
 pub struct ImageFrameReadByTheEncoder {
     lent_pooled_frame: ModuleHostSurface,
+    pub stated: ImageFrameStatedByItsMessage,
+}
+
+/// What an Image frame's message states to the encoder reading it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageFrameStatedByItsMessage {
     pub width: u32,
     pub height: u32,
     /// Monotonic nanoseconds, the stamp the media frame carries.
     pub timestamp_ns: i64,
     pub color_vui: H273ColorVui,
+    /// The value the frame's write signals on its surface's `produce_done`
+    /// timeline once the GPU has done it, as its descriptor names it; 0 for a
+    /// frame whose write was done before it was sent.
+    pub produce_done_value: u64,
+}
+
+impl ImageFrameStatedByItsMessage {
+    /// What the Image frame `payload_descriptor` states, stamped
+    /// `timestamp_ns`, refused as [`image_frame_an_encoder_reads`] refuses.
+    pub fn of_the_payload_descriptor(
+        payload_descriptor: &ModuleHostTablePayloadDescriptor,
+        timestamp_ns: i64,
+    ) -> Result<Self, String> {
+        let image_frame = image_frame_an_encoder_reads(payload_descriptor)?;
+        let produce_done_value =
+            ModuleHostImageFrame::completion_value_of_the_payload_descriptor(payload_descriptor)
+                .map_err(|refusal| format!("a `video` message's frame: {refusal}"))?;
+        Ok(Self {
+            width: image_frame.width,
+            height: image_frame.height,
+            timestamp_ns,
+            color_vui: color_vui_of_the_image_frame_color(image_frame.color),
+            produce_done_value,
+        })
+    }
 }
 
 impl ImageFrameReadByTheEncoder {
@@ -33,16 +64,16 @@ impl ImageFrameReadByTheEncoder {
         let payload_descriptor = message
             .payload_descriptor()
             .map_err(|refusal| format!("a `video` message's descriptor: {refusal}"))?;
-        let image_frame = image_frame_an_encoder_reads(&payload_descriptor)?;
+        let stated = ImageFrameStatedByItsMessage::of_the_payload_descriptor(
+            &payload_descriptor,
+            message.timestamp_ns(),
+        )?;
         let lent_pooled_frame = message
             .lend_pooled_gpu_frame()
             .map_err(|refusal| format!("a `video` message's frame: {refusal}"))?;
         Ok(Self {
             lent_pooled_frame,
-            width: image_frame.width,
-            height: image_frame.height,
-            timestamp_ns: message.timestamp_ns(),
-            color_vui: color_vui_of_the_image_frame_color(image_frame.color),
+            stated,
         })
     }
 

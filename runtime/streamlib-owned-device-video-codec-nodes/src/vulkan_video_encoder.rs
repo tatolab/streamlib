@@ -114,7 +114,7 @@ impl VulkanVideoEncoder {
         let published = self.publication.publish(
             encoded_video,
             &encoded.access_units,
-            frame.timestamp_ns,
+            frame.stated.timestamp_ns,
             encoded.coded_extent,
         );
         if published.next_frame_must_be_a_sync_point {

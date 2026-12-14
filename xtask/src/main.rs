@@ -351,7 +351,7 @@ fn run_local_ci_gates(workspace_root: &Path) -> Result<()> {
                  cargo nextest run --locked --profile ci-the-validation-layer-reports-an-error $selection \
                  && python3 scripts/ci/check_hardware_test_skip_lines.py \
                  --skip-line-prefix 'hardware test skipped, needing ' \
-                 --skip-line-reasons 'Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device' \
+                 --skip-line-reasons 'Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device|timeline semaphore export' \
                  --expected-device '' --synchronization-validation-is-on \
                  target/nextest/ci-synchronization-validation/junit.xml \
                  target/nextest/ci-the-validation-layer-reports-an-error/junit.xml",

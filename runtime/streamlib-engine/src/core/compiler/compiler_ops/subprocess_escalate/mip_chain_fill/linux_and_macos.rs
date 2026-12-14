@@ -26,6 +26,7 @@ pub(in super::super) fn handle_fill_mip_chain(
             let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(
                 sandbox.surface_store(),
                 std::slice::from_ref(&settled),
+                |_| None,
             );
             EscalateResponse::Ok(EscalateResponseOk {
                 request_id,

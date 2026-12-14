@@ -141,7 +141,7 @@ impl EngineResourcesSharedByEveryProject {
                     let created = GpuContext::init_for_platform_sync()?;
                     tracing::info!("[start] The engine's GPU context is initialized");
                     #[cfg(target_os = "linux")]
-                    self.serve_viewed_frames_from(Arc::new(created.clone()));
+                    self.reach_the_engine_gpu(Arc::new(created.clone()));
                     gpu_context_slot.insert(created).clone()
                 }
             };
@@ -159,15 +159,15 @@ impl EngineResourcesSharedByEveryProject {
         make_the_starting_projects_view(&engine_gpu_context)
     }
 
-    /// Serve viewers' asks for frames their display imports from `source`
-    /// through the surface-sharing service, while it runs.
+    /// Hold the surface-sharing service's checkouts back and serve viewers'
+    /// asks for frames through `engine_gpu` while it runs.
     #[cfg(target_os = "linux")]
-    pub(crate) fn serve_viewed_frames_from(
+    pub(crate) fn reach_the_engine_gpu(
         &self,
-        source: Arc<dyn crate::linux::surface_share::ViewedFrameSource>,
+        engine_gpu: Arc<dyn crate::linux::surface_share::EngineGpuOfTheSurfaces>,
     ) {
         if let Some(surface_service) = self.surface_service.lock().as_ref() {
-            surface_service.serve_viewed_frames_from(source);
+            surface_service.reach_the_engine_gpu(engine_gpu);
         }
     }
 

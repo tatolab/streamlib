@@ -176,6 +176,13 @@ impl Buffer {
         self.host_inner().buffer_usages()
     }
 
+    /// Whether another process may import this buffer's memory. Read from
+    /// the host-owned buffer, so, like [`Self::host_inner`], it panics if
+    /// called from cdylib code.
+    pub(crate) fn may_cross_a_process(&self) -> bool {
+        self.host_inner().may_cross_a_process()
+    }
+
     /// Total buffer size in bytes. Cached at construction; pure POD
     /// read.
     pub fn byte_size(&self) -> u64 {

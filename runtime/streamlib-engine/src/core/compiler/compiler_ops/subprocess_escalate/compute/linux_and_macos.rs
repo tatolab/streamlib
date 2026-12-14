@@ -457,6 +457,7 @@ pub(super) fn dispatch_compute_recording_and_publish_bound_surface_layouts(
     Ok(publish_bound_surface_layouts_to_surface_share(
         host_gpu_context.surface_store(),
         bound_surfaces,
+        |_| None,
     ))
 }
 

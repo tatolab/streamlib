@@ -23,16 +23,18 @@ pub(crate) enum RigOnlyCapability {
     Cuda,
     Camera,
     AudioDevice,
+    TimelineSemaphoreExport,
 }
 
 impl RigOnlyCapability {
     /// Every capability, in the order the closed list states them.
-    pub(crate) const EVERY_RIG_ONLY_CAPABILITY: [RigOnlyCapability; 5] = [
+    pub(crate) const EVERY_RIG_ONLY_CAPABILITY: [RigOnlyCapability; 6] = [
         RigOnlyCapability::VulkanVideo,
         RigOnlyCapability::DmaBufModifiers,
         RigOnlyCapability::Cuda,
         RigOnlyCapability::Camera,
         RigOnlyCapability::AudioDevice,
+        RigOnlyCapability::TimelineSemaphoreExport,
     ];
 
     /// The closed-list reason, spelled as `rig_only_capability(reason=…)` spells it.
@@ -43,6 +45,7 @@ impl RigOnlyCapability {
             RigOnlyCapability::Cuda => "CUDA",
             RigOnlyCapability::Camera => "a camera",
             RigOnlyCapability::AudioDevice => "an audio device",
+            RigOnlyCapability::TimelineSemaphoreExport => "timeline semaphore export",
         }
     }
 }

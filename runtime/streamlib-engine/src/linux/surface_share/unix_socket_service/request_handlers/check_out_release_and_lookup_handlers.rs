@@ -34,6 +34,16 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_check_out(
             Vec::new(),
         );
     };
+    if let Some(engine_gpu) = state.engine_gpu()
+        && let Err(unwritten) = engine_gpu.wait_for_every_write_submitted_to_the_surface(surface_id)
+    {
+        return (
+            serde_json::json!({"error": format!(
+                "surface {surface_id:?} is not handed out before its writes complete: {unwritten}"
+            )}),
+            Vec::new(),
+        );
+    }
     let published_pool_slot = pool_slot_of_a_published_frame_id(surface_id);
     let peer_holds_the_pool_slot_import = published_pool_slot.is_some()
         && request

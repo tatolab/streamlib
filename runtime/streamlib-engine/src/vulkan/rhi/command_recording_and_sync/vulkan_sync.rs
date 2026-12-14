@@ -432,6 +432,55 @@ mod tests {
         sem.wait(7, 0).expect("wait on already-reached value");
     }
 
+    /// A consumer device's wait on a timeline it imported refuses a value
+    /// never signaled once its bound passes, as the host's does, rather than
+    /// answering as if the value was reached: a reader waiting on a picture's
+    /// completion would otherwise read it undrawn. Skipped, naming the
+    /// capability, where the device says it exports no timeline semaphore.
+    #[cfg(target_os = "linux")]
+    #[cfg_attr(
+        not(feature = "hardware-tests"),
+        ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+    )]
+    #[test]
+    fn a_consumer_wait_on_an_imported_timeline_never_signaled_times_out_as_an_error() {
+        let device = std::sync::Arc::new(
+            HostVulkanDevice::new().expect("the rig must produce a Vulkan device"),
+        );
+        if crate::core::test_support::rig_only_capability_skip::skip_unless_this_machine_has(
+            crate::core::test_support::rig_only_capability_skip::RigOnlyCapability::TimelineSemaphoreExport,
+            device.supports_semaphore_export(),
+        ) {
+            return;
+        }
+        let consumer_device = std::sync::Arc::new(
+            streamlib_consumer_rhi::ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
+                device.physical_device_uuid(),
+            )
+            .expect("a consumer device on the host's GPU"),
+        );
+        let produced = HostVulkanTimelineSemaphore::new_exportable(device.device(), 0)
+            .expect("an exportable timeline");
+        let imported =
+            streamlib_consumer_rhi::ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(
+                &consumer_device,
+                produced.export_opaque_fd().expect("the timeline's fd"),
+            )
+            .expect("the timeline imports onto the consumer");
+
+        let timeout_error = imported
+            .wait(1, 1_000_000)
+            .expect_err("a 1 ms wait on a never-signaled value must be an error, not Ok");
+        assert!(
+            format!("{timeout_error}").contains("timed out"),
+            "error names the timeout: {timeout_error}"
+        );
+        produced.signal_host(1).expect("the host signals the value");
+        imported
+            .wait(1, 1_000_000_000)
+            .expect("a wait on a signaled value returns");
+    }
+
     /// The device's `supports_semaphore_export` is the gate every engine
     /// minter of a cross-process timeline asks first, so it must be exact:
     /// where it says yes, an exportable timeline creates and exports a valid
