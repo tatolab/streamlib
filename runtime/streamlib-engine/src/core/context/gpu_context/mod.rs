@@ -65,6 +65,7 @@ mod iosurface_acquisition;
 mod iosurface_check_in_and_out;
 mod kernels;
 mod limited_access;
+pub(crate) mod pass_declaration;
 mod pixel_buffer_pool_manager;
 mod pixel_buffer_pool_slot;
 mod pixel_buffers;
