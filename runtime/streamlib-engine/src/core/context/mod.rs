@@ -40,14 +40,14 @@ pub use clocks::audio_clock::{
 pub use gpu_context::GpuCapabilitiesSnapshot;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_context::StorageBufferAllocationFlavor;
+pub(crate) use gpu_context::pass_declaration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_context::{
-    BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, BatchedGraphicsKernelDraw,
-    BatchedGraphicsKernelDrawBinding, BatchedGraphicsKernelDrawIndexBuffer,
-    BatchedGraphicsKernelDrawTarget, BatchedGraphicsKernelDrawUniformBuffer,
-    BatchedGraphicsKernelDrawVertexBuffer, GraphicsBatchTimes, RayTracingKernelHeldForOneTrace,
-    SurfaceBoundKernelBindingResource,
+    BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, GraphicsBatchTimes,
+    RayTracingKernelHeldForOneTrace, SurfaceBoundKernelBindingResource,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use gpu_context::{BoundResource, LoweredPassNamed, PassListBoundForOneSubmission};
 pub use gpu_context::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess, OutputTextureRegisteredUntilDropped,
 };

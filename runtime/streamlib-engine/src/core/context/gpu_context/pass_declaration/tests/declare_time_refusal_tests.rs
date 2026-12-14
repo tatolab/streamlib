@@ -7,9 +7,10 @@
 use std::sync::Arc;
 
 use super::super::{
-    AccessUsage, ClearValue, ComputePass, DeclaredKernel, HistoryView, KernelBindingInterface,
-    KernelBindingKind, KernelInterface, LoadOp, PassDeclaration, PassDeclarationRefused, PassKind,
-    PassStages, ResourceAccess, ResourceIndex, StorageAccess, StoreOp, SubresourceRange,
+    AccessUsage, ClearValue, ComputePass, DeclaredKernel, DeclaredResource, DeclaredResourceKind,
+    HistoryView, KernelBindingInterface, KernelBindingKind, KernelInterface, LoadOp,
+    PassDeclaration, PassDeclarationRefused, PassKind, PassStages, ResourceAccess, ResourceIndex,
+    StorageAccess, StoreOp, SubresourceRange,
 };
 use super::refusal_test_list::{a_list, refused, sampling_pass};
 use super::{
@@ -588,6 +589,7 @@ fn a_compute_pass_names_its_bindings_in_its_compute_shader() {
                 name: Some("picture".to_owned()),
                 kind: KernelBindingKind::StorageImage,
                 stages: PassStages::COMPUTE_SHADER,
+                count: 1,
             }],
         }),
     };
@@ -649,4 +651,156 @@ fn a_graphics_kernels_interface_keeps_each_bindings_stages() {
         PassStages::VERTEX_SHADER | PassStages::FRAGMENT_SHADER
     );
     assert_eq!(binding.name.as_deref(), Some("card_textures"));
+}
+
+/// A compute kernel declaring `kinds` at bindings 0 onward, each in its
+/// compute shader.
+fn compute_kernel_declaring(kernel_id: &str, kinds: &[KernelBindingKind]) -> DeclaredKernel {
+    DeclaredKernel {
+        kernel_id: kernel_id.to_owned(),
+        interface: Arc::new(KernelInterface {
+            bindings: (0..)
+                .zip(kinds)
+                .map(|(binding, kind)| KernelBindingInterface {
+                    binding,
+                    name: Some(format!("{kernel_id}_binding_{binding}")),
+                    kind: *kind,
+                    stages: PassStages::COMPUTE_SHADER,
+                    count: 1,
+                })
+                .collect(),
+        }),
+    }
+}
+
+/// A compute pass `name` of `kernel` with `accesses`.
+fn compute_pass(
+    name: &str,
+    kernel: DeclaredKernel,
+    accesses: Vec<ResourceAccess>,
+) -> PassDeclaration {
+    PassDeclaration {
+        name: name.to_owned(),
+        kind: PassKind::Compute(ComputePass {
+            kernel,
+            group_count: [8, 8, 1],
+            push_constants: Vec::new(),
+            uniform_buffers: Vec::new(),
+        }),
+        accesses,
+    }
+}
+
+/// The compute shader's read and write of `resource` through `usage`.
+fn by_the_compute_shader(resource: ResourceIndex, usage: AccessUsage) -> ResourceAccess {
+    ResourceAccess::of(resource, usage, PassStages::COMPUTE_SHADER)
+}
+
+#[test]
+fn one_storage_resource_at_two_storage_bindings_of_a_pass_is_accepted() {
+    let (mut list, declared) = a_list();
+    let pixels = list.declare_resource(
+        "pixels",
+        DeclaredResource::Imported(DeclaredResourceKind::StorageBuffer),
+    );
+    let read_and_written = StorageAccess::ReadWrite;
+    list.push(compute_pass(
+        "blend a buffer with itself",
+        compute_kernel_declaring(
+            "blend",
+            &[
+                KernelBindingKind::StorageBuffer,
+                KernelBindingKind::StorageBuffer,
+            ],
+        ),
+        vec![
+            by_the_compute_shader(
+                pixels,
+                AccessUsage::StorageBuffer {
+                    binding: 0,
+                    access: read_and_written,
+                },
+            ),
+            by_the_compute_shader(
+                pixels,
+                AccessUsage::StorageBuffer {
+                    binding: 1,
+                    access: read_and_written,
+                },
+            ),
+        ],
+    ))
+    .expect("one storage buffer at two storage bindings is one storage access");
+    list.push(compute_pass(
+        "brighten an image through two bindings",
+        compute_kernel_declaring(
+            "brighten twice",
+            &[
+                KernelBindingKind::StorageImage,
+                KernelBindingKind::StorageImage,
+            ],
+        ),
+        vec![
+            by_the_compute_shader(
+                declared.picture,
+                AccessUsage::StorageImage {
+                    binding: 0,
+                    access: read_and_written,
+                },
+            ),
+            by_the_compute_shader(
+                declared.picture,
+                AccessUsage::StorageImage {
+                    binding: 1,
+                    access: StorageAccess::Read,
+                },
+            ),
+        ],
+    ))
+    .expect("one storage image at two storage bindings is one storage access");
+}
+
+#[test]
+fn a_compute_pass_sampling_the_image_it_stores_to_is_refused() {
+    let (mut list, declared) = a_list();
+    let refusal = refused(
+        &mut list,
+        compute_pass(
+            "sample what it stores",
+            compute_kernel_declaring(
+                "feedback",
+                &[
+                    KernelBindingKind::SampledTexture,
+                    KernelBindingKind::StorageImage,
+                ],
+            ),
+            vec![
+                by_the_compute_shader(
+                    declared.picture,
+                    AccessUsage::SampledRead {
+                        binding: 0,
+                        element: 0,
+                    },
+                ),
+                by_the_compute_shader(
+                    declared.picture,
+                    AccessUsage::StorageImage {
+                        binding: 1,
+                        access: StorageAccess::Write,
+                    },
+                ),
+            ],
+        ),
+    );
+    assert!(
+        matches!(
+            refusal,
+            PassDeclarationRefused::ReadAndWriteOfOneSubresource {
+                reading: 0,
+                writing: 1,
+                ..
+            }
+        ),
+        "{refusal}"
+    );
 }

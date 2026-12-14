@@ -3,8 +3,10 @@
 
 //! The pass declaration's tests, all pure data: no device is opened.
 
+mod declare_time_copy_and_sampled_element_refusal_tests;
 mod declare_time_refusal_tests;
 mod declare_time_slot_target_and_mip_chain_fill_refusal_tests;
+mod declare_time_uniform_fill_refusal_tests;
 mod dependency_edge_tests;
 mod refusal_test_list;
 mod scene_render_pass_list_dependency_edges_tests;
@@ -55,6 +57,7 @@ fn kernel_sampling_in_its_fragment_shader(
                     name: Some(format!("{kernel_id}_input_{binding}")),
                     kind: KernelBindingKind::SampledTexture,
                     stages: PassStages::FRAGMENT_SHADER,
+                    count: 1,
                 })
                 .collect(),
         }),

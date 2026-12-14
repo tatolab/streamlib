@@ -16,10 +16,10 @@ use std::time::{Duration, Instant};
 
 use super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION;
 use super::graphics_draw_batches::GraphicsBatchSubmitted;
+use super::pass_lowering::{LoweredPass, LoweredPassNamed};
 use crate::core::context::held_until_queue_submissions_complete::{
     HeldUntilItsQueueSubmissionsComplete, HeldUntilQueueSubmissionsComplete,
 };
-use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionSignaled;
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 use crate::vulkan::rhi::RhiCommandRecorder;
@@ -55,7 +55,7 @@ pub(super) fn graphics_batch_holds(device: Arc<GpuDevice>) -> GraphicsBatchHolds
     )
 }
 
-/// The surfaces a batch of graphics draws writes: its color targets, the
+/// The surfaces a batch of passes writes: its color and depth targets, the
 /// storage images and storage buffers it binds and its copies' destinations.
 pub(super) struct SurfacesAGraphicsBatchWrites {
     /// Each written texture's completion timeline, once, and the value the
@@ -75,54 +75,59 @@ pub(super) struct SurfacesAGraphicsBatchWrites {
 }
 
 impl SurfacesAGraphicsBatchWrites {
-    /// What `copies_before`, `batch` and `copies_after` write, taking the
-    /// value each written texture's completion timeline is signaled at. Called
-    /// under the lock the batch submits under, right before its submit.
-    pub(super) fn of_the_batch(
-        copies_before: &[ResolvedSurfaceCopy<'_>],
-        batch: &[BatchedGraphicsKernelDraw],
-        copies_after: &[ResolvedSurfaceCopy<'_>],
-    ) -> Result<Self> {
-        let written_by_the_draws = batch.iter().flat_map(|draw| {
-            draw.color_targets
-                .iter()
-                .chain(&draw.depth_target)
-                .map(|target| &target.registration)
-                .chain(draw.bindings.iter().filter_map(|binding| {
-                    match &binding.surface_bound_resource {
-                        SurfaceBoundKernelBindingResource::StorageImage(registration) => {
-                            Some(registration)
-                        }
-                        SurfaceBoundKernelBindingResource::SampledTexture(_)
-                        | SurfaceBoundKernelBindingResource::StorageBuffer(_) => None,
-                    }
-                }))
-        });
-        let written_by_the_copies = copies_before
-            .iter()
-            .chain(copies_after)
-            .filter_map(ResolvedSurfaceCopy::destination_texture)
-            .map(|(_, registration)| registration);
-        let writes_a_storage_buffer_another_process_reads = batch.iter().any(|draw| {
-            draw.bindings.iter().any(|binding| {
-                binding
-                    .surface_bound_resource
-                    .storage_buffer()
-                    .is_some_and(crate::core::rhi::Buffer::may_cross_a_process)
-            })
-        });
-        // A copy's destination that is no texture is a pixel buffer: a copy
-        // refuses a storage buffer on either side when it is resolved.
-        let copies_into_a_pixel_buffer = copies_before
-            .iter()
-            .chain(copies_after)
-            .any(|copy| copy.destination_texture().is_none());
+    /// What `passes` write, taking the value each written texture's
+    /// completion timeline is signaled at. Called under the lock the batch
+    /// submits under, right before its submit.
+    pub(super) fn of_the_passes(passes: &[LoweredPassNamed]) -> Result<Self> {
+        let mut written_textures: Vec<&TextureRegistration> = Vec::new();
         let mut writes = Self {
             completions_signaled: Vec::new(),
-            writes_a_surface_another_process_reads_with_no_completion_timeline:
-                writes_a_storage_buffer_another_process_reads || copies_into_a_pixel_buffer,
+            writes_a_surface_another_process_reads_with_no_completion_timeline: false,
         };
-        for registration in written_by_the_draws.chain(written_by_the_copies) {
+        for named in passes {
+            match &named.pass {
+                LoweredPass::Raster(raster) => {
+                    written_textures.extend(
+                        raster
+                            .color_targets
+                            .iter()
+                            .map(|target| &target.registration)
+                            .chain(
+                                raster
+                                    .depth_target
+                                    .iter()
+                                    .map(|target| &target.registration),
+                            )
+                            .chain(
+                                raster
+                                    .bound_textures
+                                    .iter()
+                                    .filter(|bound| bound.written)
+                                    .map(|bound| &bound.registration),
+                            ),
+                    );
+                    if raster
+                        .bound_storage_buffers
+                        .iter()
+                        .any(crate::core::rhi::Buffer::may_cross_a_process)
+                    {
+                        writes.writes_a_surface_another_process_reads_with_no_completion_timeline =
+                            true;
+                    }
+                }
+                // A copy's destination that is no texture is a pixel buffer:
+                // a copy refuses a storage buffer on either side when it is
+                // resolved.
+                LoweredPass::Copy(copy) => match copy.destination_texture() {
+                    Some((_, registration)) => written_textures.push(registration),
+                    None => {
+                        writes.writes_a_surface_another_process_reads_with_no_completion_timeline =
+                            true;
+                    }
+                },
+            }
+        }
+        for registration in written_textures {
             match registration.completion_timeline() {
                 Some(completion_timeline) => {
                     let already_signaled = writes.completions_signaled.iter().any(|signaled| {
@@ -154,7 +159,7 @@ struct GraphicsBatchSubmittedThroughARecorder {
 }
 
 /// A batch of graphics draws the queue has taken and nothing has waited on
-/// yet, from [`GpuContext::submit_graphics_kernel_batch_with_copies`].
+/// yet, from [`GpuContext::submit_the_lowered_passes`].
 ///
 /// [`GpuContext::wait_for_the_graphics_batch`] waits on it, and
 /// [`GpuContext::read_the_completion_of_a_graphics_batch`] finds it complete
@@ -315,50 +320,50 @@ impl GraphicsBatchGpuTimes {
 }
 
 impl GpuContext {
-    /// Record `copies_before`, every draw in `batch` and `copies_after` into
-    /// one command buffer and submit it once, without waiting on it: the
-    /// caller hands the batch what its submission reads through
+    /// Record every pass of `passes` into one command buffer and submit it
+    /// once, without waiting on it: the caller hands the batch what its
+    /// submission reads through
     /// [`GraphicsBatchInFlight::hold_until_its_submission_completes`], then
-    /// waits through [`Self::wait_for_the_graphics_batch`]. A draw reads what
-    /// a copy before it wrote, and a copy after the draws reads what they
-    /// left. Lets go first of every earlier batch's holds whose submission has
-    /// completed, without blocking.
+    /// waits through [`Self::wait_for_the_graphics_batch`]. A pass reads what
+    /// a pass before it wrote. Lets go first of every earlier batch's holds
+    /// whose submission has completed, without blocking.
     ///
-    /// Each draw's bound textures are barriered into the layout their
+    /// Each raster pass's bound textures are barriered into the layout their
     /// descriptors require, and each attachment enters its pass behind a
     /// barrier on every prior stage and write. Layouts are tracked by image as
-    /// the recording proceeds, so two draws over one image must hold that one
-    /// image: a surface imported from another process is resolved once per
-    /// batch, since each import is a fresh image.
+    /// the recording proceeds, so two passes over one image must hold that one
+    /// image: a surface imported from another process is bound once per pass
+    /// list, since each import is a fresh image.
     ///
-    /// A graphics kernel stages each draw's bindings on itself, in a slot of
-    /// its descriptor-set ring, and the kernel cache hands one kernel to every
-    /// helper registering the same shaders. So a batch stages, records and
-    /// submits under one lock, and draws each draw through a slot of its kernel
-    /// no running submission draws through and no earlier draw of the batch
-    /// took, waiting with the lock let go when its kernel has none. Each draw
-    /// names a distinct `frame_index` below its kernel's ring; a batch drawing
-    /// one kernel twice under one `frame_index`, or past its ring, is refused
-    /// by name.
-    #[tracing::instrument(level = "trace", skip_all, fields(draws = batch.len()))]
-    pub(crate) fn submit_graphics_kernel_batch_with_copies(
+    /// A raster pass's bindings are staged on its own lowered value, and the
+    /// kernel cache hands one kernel to every helper registering the same
+    /// shaders, so each raster pass draws through a slot of its kernel's
+    /// descriptor ring no running submission draws through and no earlier pass
+    /// of the list took, picked, recorded and submitted under one lock, and
+    /// waited for with the lock let go when its kernel has none. A list
+    /// drawing one kernel in more passes than its ring holds is refused,
+    /// naming the pass.
+    #[tracing::instrument(level = "trace", skip_all, fields(passes = passes.len()))]
+    pub(crate) fn submit_the_lowered_passes(
         &self,
-        copies_before: &[ResolvedSurfaceCopy<'_>],
-        batch: &[BatchedGraphicsKernelDraw],
-        copies_after: &[ResolvedSurfaceCopy<'_>],
+        passes: &[LoweredPassNamed],
     ) -> Result<GraphicsBatchInFlight> {
         self.let_go_of_graphics_batch_holds_whose_submission_completed();
         let started = Instant::now();
+        let raster_pass_count = passes
+            .iter()
+            .filter(|named| matches!(named.pass, LoweredPass::Raster(_)))
+            .count();
         let in_flight = |submitted_through| GraphicsBatchInFlight {
             submitted_through,
             started,
-            draw_count: batch.len(),
+            draw_count: raster_pass_count,
             holds: Arc::clone(&self.graphics_batch_holds),
         };
-        if copies_before.is_empty() && batch.is_empty() && copies_after.is_empty() {
+        if passes.is_empty() {
             return Ok(in_flight(None));
         }
-        Self::refuse_a_kernel_drawn_twice_through_one_slot(batch)?;
+        Self::refuse_a_kernel_drawn_past_its_ring(passes)?;
 
         let idle_recorder = self.idle_graphics_draw_recorders.lock().pop();
         let mut recorder = match idle_recorder {
@@ -369,12 +374,7 @@ impl GpuContext {
                 recorder
             }
         };
-        match self.record_and_submit_graphics_kernel_batch(
-            &mut recorder,
-            copies_before,
-            batch,
-            copies_after,
-        ) {
+        match self.record_and_submit_the_passes(&mut recorder, passes) {
             Ok(submitted) => {
                 let submission = GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
                     recorder.latest_submission(),

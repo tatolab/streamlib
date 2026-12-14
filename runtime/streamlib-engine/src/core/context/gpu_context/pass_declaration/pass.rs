@@ -257,6 +257,11 @@ impl AccessUsage {
         }
     }
 
+    /// Whether this is a storage image or a storage buffer binding.
+    pub(crate) fn is_a_storage_binding(self) -> bool {
+        matches!(self, Self::StorageImage { .. } | Self::StorageBuffer { .. })
+    }
+
     /// Whether this is a target a raster pass loads and stores.
     pub(crate) fn is_attachment(self) -> bool {
         matches!(self, Self::ColorTarget { .. } | Self::DepthTarget)

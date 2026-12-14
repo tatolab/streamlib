@@ -75,7 +75,9 @@ pub(crate) struct VulkanGraphicsKernelInner {
     uniform_buffers_filled: Mutex<HashMap<(u32, u32), crate::core::rhi::Buffer>>,
 }
 
-struct PendingState {
+/// What one draw has staged: its bindings, push constants and geometry.
+#[derive(Clone)]
+pub(crate) struct PendingState {
     /// What each element of each binding is set to, by `(binding, element)`:
     /// element 0 for a binding of one resource.
     bindings: HashMap<(u32, u32), BindingResource>,
@@ -85,7 +87,7 @@ struct PendingState {
 }
 
 impl PendingState {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             bindings: HashMap::new(),
             push_constants: Vec::new(),
@@ -190,6 +192,9 @@ mod offscreen_drawing;
 mod pipeline_creation;
 mod pipeline_state_conversions;
 mod spirv_validation;
+mod staged_kernel_bindings;
+
+pub(crate) use staged_kernel_bindings::StagedKernelBindings;
 
 impl VulkanGraphicsKernelInner {
     /// Bindings declared at construction time.
@@ -207,16 +212,6 @@ impl VulkanGraphicsKernelInner {
         self.descriptor_sets_in_flight
     }
 
-    /// Drop everything staged on slot `frame_index`, as a draw starts staging
-    /// its own, so nothing a draw that failed before it drew staged is read by
-    /// the next.
-    pub(crate) fn discard_what_is_staged(&self, frame_index: u32) -> Result<()> {
-        self.with_slot(frame_index, |slot| {
-            *slot = PendingState::new();
-            Ok(())
-        })
-    }
-
     /// Bind a sampled texture at `(frame_index, binding)`, read through the
     /// binding's sampler.
     pub(crate) fn set_sampled_texture(
@@ -229,12 +224,26 @@ impl VulkanGraphicsKernelInner {
     }
 
     /// Bind a sampled texture as element `element` of the array at
-    /// `(frame_index, binding)`, read through the binding's sampler; element 0
-    /// of a binding of one texture is that texture. Element 0 is set before a
-    /// draw, and an element left unset reads element 0's texture.
+    /// `(frame_index, binding)`; see [`Self::stage_sampled_texture_element`].
     pub(crate) fn set_sampled_texture_element(
         &self,
         frame_index: u32,
+        binding: u32,
+        element: u32,
+        texture: &Texture,
+    ) -> Result<()> {
+        self.with_slot(frame_index, |slot| {
+            self.stage_sampled_texture_element(slot, binding, element, texture)
+        })
+    }
+
+    /// Stage a sampled texture into `staged` as element `element` of the
+    /// array at `binding`, read through the binding's sampler; element 0 of a
+    /// binding of one texture is that texture. Element 0 is set before a draw,
+    /// and an element left unset reads element 0's texture.
+    pub(crate) fn stage_sampled_texture_element(
+        &self,
+        staged: &mut PendingState,
         binding: u32,
         element: u32,
         texture: &Texture,
@@ -250,37 +259,46 @@ impl VulkanGraphicsKernelInner {
         use crate::host_rhi::HostTextureExt;
         let view = texture.vulkan_inner().image_view()?;
         let sampler = self.samplers.sampler_for(spec.sampler)?;
-        self.with_slot(frame_index, |slot| {
-            slot.bindings.insert(
-                (binding, element),
-                BindingResource::SampledImage { view, sampler },
-            );
-            Ok(())
-        })
+        staged.bindings.insert(
+            (binding, element),
+            BindingResource::SampledImage { view, sampler },
+        );
+        Ok(())
     }
 
-    /// Bind a storage buffer at `(frame_index, binding)`: a
-    /// [`crate::core::rhi::Buffer`] created for storage, or a
-    /// [`crate::core::rhi::PixelBuffer`].
+    /// Bind a storage buffer at `(frame_index, binding)`; see
+    /// [`Self::stage_storage_buffer`].
     pub(crate) fn set_storage_buffer(
         &self,
         frame_index: u32,
         binding: u32,
         buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
+        self.with_slot(frame_index, |slot| {
+            self.stage_storage_buffer(slot, binding, buffer)
+        })
+    }
+
+    /// Stage a storage buffer into `staged` at `binding`: a
+    /// [`crate::core::rhi::Buffer`] created for storage, or a
+    /// [`crate::core::rhi::PixelBuffer`].
+    pub(crate) fn stage_storage_buffer(
+        &self,
+        staged: &mut PendingState,
+        binding: u32,
+        buffer: &(impl VulkanBufferLike + ?Sized),
+    ) -> Result<()> {
         self.expect_kind(binding, GraphicsBindingKind::StorageBuffer)?;
         let (vk_buf, size) =
             buffer.vk_buffer_bound_as(BufferUsages::STORAGE, || self.binding_site(binding))?;
-        self.with_slot(frame_index, |slot| {
-            slot.bindings.insert(
-                (binding, 0),
-                BindingResource::Buffer {
-                    buffer: vk_buf,
-                    size,
-                },
-            );
-            Ok(())
-        })
+        staged.bindings.insert(
+            (binding, 0),
+            BindingResource::Buffer {
+                buffer: vk_buf,
+                size,
+            },
+        );
+        Ok(())
     }
 
     /// Bind a uniform buffer at `(frame_index, binding)`: a
@@ -291,37 +309,58 @@ impl VulkanGraphicsKernelInner {
         binding: u32,
         buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
-        self.expect_kind(binding, GraphicsBindingKind::UniformBuffer)?;
-        let (vk_buf, size) =
-            buffer.vk_buffer_bound_as(BufferUsages::UNIFORM, || self.binding_site(binding))?;
         self.with_slot(frame_index, |slot| {
-            slot.bindings.insert(
-                (binding, 0),
-                BindingResource::Buffer {
-                    buffer: vk_buf,
-                    size,
-                },
-            );
-            Ok(())
+            self.stage_uniform_buffer(slot, binding, buffer)
         })
     }
 
-    /// Bind a storage image at `(frame_index, binding)`: level 0 of
-    /// `texture`, through a view of that level alone.
+    fn stage_uniform_buffer(
+        &self,
+        staged: &mut PendingState,
+        binding: u32,
+        buffer: &(impl VulkanBufferLike + ?Sized),
+    ) -> Result<()> {
+        self.expect_kind(binding, GraphicsBindingKind::UniformBuffer)?;
+        let (vk_buf, size) =
+            buffer.vk_buffer_bound_as(BufferUsages::UNIFORM, || self.binding_site(binding))?;
+        staged.bindings.insert(
+            (binding, 0),
+            BindingResource::Buffer {
+                buffer: vk_buf,
+                size,
+            },
+        );
+        Ok(())
+    }
+
+    /// Bind a storage image at `(frame_index, binding)`; see
+    /// [`Self::stage_storage_image`].
     pub(crate) fn set_storage_image(
         &self,
         frame_index: u32,
         binding: u32,
         texture: &Texture,
     ) -> Result<()> {
+        self.with_slot(frame_index, |slot| {
+            self.stage_storage_image(slot, binding, texture)
+        })
+    }
+
+    /// Stage a storage image into `staged` at `binding`: level 0 of
+    /// `texture`, through a view of that level alone.
+    pub(crate) fn stage_storage_image(
+        &self,
+        staged: &mut PendingState,
+        binding: u32,
+        texture: &Texture,
+    ) -> Result<()> {
         self.expect_kind(binding, GraphicsBindingKind::StorageImage)?;
         use crate::host_rhi::HostTextureExt;
         let view = texture.vulkan_inner().image_view_of_level(0)?;
-        self.with_slot(frame_index, |slot| {
-            slot.bindings
-                .insert((binding, 0), BindingResource::StorageImage { view });
-            Ok(())
-        })
+        staged
+            .bindings
+            .insert((binding, 0), BindingResource::StorageImage { view });
+        Ok(())
     }
 
     /// The bytes the uniform buffer at `binding` holds, as the shaders lay it
@@ -354,10 +393,8 @@ impl VulkanGraphicsKernelInner {
     }
 
     /// Fill the uniform buffer at `(frame_index, binding)` with `bytes`, at
-    /// least the bytes the shaders lay it out over, into a buffer this kernel
-    /// holds for the slot, and bind it there. The slot's previous draw has
-    /// retired before the slot is filled again, so nothing on the GPU reads the
-    /// buffer while it is rewritten.
+    /// least the bytes the shaders lay it out over, and bind it there; see
+    /// [`Self::fill_and_stage_the_uniform_buffer_of_slot`].
     pub(crate) fn set_uniform_bytes(
         &self,
         frame_index: u32,
@@ -368,7 +405,32 @@ impl VulkanGraphicsKernelInner {
         self.refuse_a_short_uniform_fill(binding, bytes.len())?;
         // The slot is checked before anything is made for it.
         self.with_slot(frame_index, |_| Ok(()))?;
-        let key = (frame_index, binding);
+        let mut staged_here = PendingState::new();
+        self.fill_and_stage_the_uniform_buffer_of_slot(
+            frame_index,
+            binding,
+            bytes,
+            &mut staged_here,
+        )?;
+        self.with_slot(frame_index, |slot| {
+            slot.bindings.extend(staged_here.bindings);
+            Ok(())
+        })
+    }
+
+    /// Fill the buffer this kernel holds for the uniform buffer at `binding`
+    /// of descriptor-ring slot `slot` with `bytes`, and stage it into
+    /// `staged`. The slot's previous draw has retired before the slot is
+    /// filled again, so nothing on the GPU reads the buffer while it is
+    /// rewritten.
+    pub(super) fn fill_and_stage_the_uniform_buffer_of_slot(
+        &self,
+        slot: u32,
+        binding: u32,
+        bytes: &[u8],
+        staged: &mut PendingState,
+    ) -> Result<()> {
+        let key = (slot, binding);
         let mut filled = self.uniform_buffers_filled.lock();
         if filled
             .get(&key)
@@ -385,12 +447,22 @@ impl VulkanGraphicsKernelInner {
             .get(&key)
             .ok_or_else(|| Error::GpuError("a uniform buffer just made is not held".to_string()))?;
         buffer.write_from(bytes)?;
-        self.set_uniform_buffer(frame_index, binding, buffer)
+        self.stage_uniform_buffer(staged, binding, buffer)
     }
 
-    /// Stage push constants for `frame_index`. Size must match the kernel's
-    /// declared `push_constants.size`.
+    /// Stage push constants for `frame_index`; see
+    /// [`Self::stage_push_constants`].
     pub(crate) fn set_push_constants(&self, frame_index: u32, bytes: &[u8]) -> Result<()> {
+        self.with_slot(frame_index, |slot| self.stage_push_constants(slot, bytes))
+    }
+
+    /// Stage push constants into `staged`. Size must match the kernel's
+    /// declared `push_constants.size`.
+    pub(crate) fn stage_push_constants(
+        &self,
+        staged: &mut PendingState,
+        bytes: &[u8],
+    ) -> Result<()> {
         if bytes.len() as u32 != self.push_constant_size {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': push-constant size mismatch — got {} bytes, kernel declares {}",
@@ -399,10 +471,8 @@ impl VulkanGraphicsKernelInner {
                 self.push_constant_size
             )));
         }
-        self.with_slot(frame_index, |slot| {
-            slot.push_constants = bytes.to_vec();
-            Ok(())
-        })
+        staged.push_constants = bytes.to_vec();
+        Ok(())
     }
 
     /// Convenience: stage a `Copy` value as push constants by reinterpreting
@@ -418,12 +488,26 @@ impl VulkanGraphicsKernelInner {
         self.set_push_constants(frame_index, bytes)
     }
 
-    /// Bind a vertex buffer at `(frame_index, binding)`. `binding` must
-    /// match a `VertexInputBinding` declared in the pipeline's vertex
-    /// input state, and the buffer created for vertices.
+    /// Bind a vertex buffer at `(frame_index, binding)`; see
+    /// [`Self::stage_vertex_buffer`].
     pub(crate) fn set_vertex_buffer(
         &self,
         frame_index: u32,
+        binding: u32,
+        buffer: &(impl VulkanBufferLike + ?Sized),
+        offset: u64,
+    ) -> Result<()> {
+        self.with_slot(frame_index, |slot| {
+            self.stage_vertex_buffer(slot, binding, buffer, offset)
+        })
+    }
+
+    /// Stage a vertex buffer into `staged` at `binding`. `binding` must match
+    /// a `VertexInputBinding` declared in the pipeline's vertex input state,
+    /// and the buffer created for vertices.
+    pub(crate) fn stage_vertex_buffer(
+        &self,
+        staged: &mut PendingState,
         binding: u32,
         buffer: &(impl VulkanBufferLike + ?Sized),
         offset: u64,
@@ -446,20 +530,18 @@ impl VulkanGraphicsKernelInner {
         }
         let (vk_buf, _) =
             buffer.vk_buffer_bound_as(BufferUsages::VERTEX, || self.binding_site(binding))?;
-        self.with_slot(frame_index, |slot| {
-            slot.vertex_buffers.insert(
-                binding,
-                BoundBuffer {
-                    buffer: vk_buf,
-                    offset,
-                },
-            );
-            Ok(())
-        })
+        staged.vertex_buffers.insert(
+            binding,
+            BoundBuffer {
+                buffer: vk_buf,
+                offset,
+            },
+        );
+        Ok(())
     }
 
-    /// Bind an index buffer at `frame_index`: a [`crate::core::rhi::Buffer`]
-    /// created for indices.
+    /// Bind an index buffer at `frame_index`; see
+    /// [`Self::stage_index_buffer`].
     pub(crate) fn set_index_buffer(
         &self,
         frame_index: u32,
@@ -467,17 +549,29 @@ impl VulkanGraphicsKernelInner {
         offset: u64,
         index_type: IndexType,
     ) -> Result<()> {
+        self.with_slot(frame_index, |slot| {
+            self.stage_index_buffer(slot, buffer, offset, index_type)
+        })
+    }
+
+    /// Stage an index buffer into `staged`: a [`crate::core::rhi::Buffer`]
+    /// created for indices.
+    pub(crate) fn stage_index_buffer(
+        &self,
+        staged: &mut PendingState,
+        buffer: &(impl VulkanBufferLike + ?Sized),
+        offset: u64,
+        index_type: IndexType,
+    ) -> Result<()> {
         let (vk_buf, _) = buffer.vk_buffer_bound_as(BufferUsages::INDEX, || {
             format!("Graphics kernel '{}' index buffer", self.label)
         })?;
-        self.with_slot(frame_index, |slot| {
-            slot.index_buffer = Some(BoundIndexBuffer {
-                buffer: vk_buf,
-                offset,
-                index_type: index_type_to_vk(index_type),
-            });
-            Ok(())
-        })
+        staged.index_buffer = Some(BoundIndexBuffer {
+            buffer: vk_buf,
+            offset,
+            index_type: index_type_to_vk(index_type),
+        });
+        Ok(())
     }
 
     /// How a refusal names `binding` of this kernel.
@@ -511,17 +605,23 @@ impl VulkanGraphicsKernelInner {
         Ok(spec)
     }
 
+    /// Refuse `slot` when the kernel's descriptor ring holds no such slot.
+    fn refuse_a_slot_past_the_ring(&self, slot: u32) -> Result<()> {
+        if slot >= self.descriptor_sets_in_flight {
+            return Err(Error::GpuError(format!(
+                "Graphics kernel '{}': frame_index {slot} out of range (ring depth {})",
+                self.label, self.descriptor_sets_in_flight
+            )));
+        }
+        Ok(())
+    }
+
     fn with_slot<R>(
         &self,
         frame_index: u32,
         f: impl FnOnce(&mut PendingState) -> Result<R>,
     ) -> Result<R> {
-        if frame_index >= self.descriptor_sets_in_flight {
-            return Err(Error::GpuError(format!(
-                "Graphics kernel '{}': frame_index {frame_index} out of range (ring depth {})",
-                self.label, self.descriptor_sets_in_flight
-            )));
-        }
+        self.refuse_a_slot_past_the_ring(frame_index)?;
         let mut guard = self.pending.lock();
         f(&mut guard[frame_index as usize])
     }
@@ -668,12 +768,6 @@ impl VulkanGraphicsKernel {
     ) -> Result<()> {
         self.host_inner()
             .set_sampled_texture(frame_index, binding, texture)
-    }
-
-    /// Drop everything staged on slot `frame_index`, so a draw stages from
-    /// nothing.
-    pub fn discard_what_is_staged(&self, frame_index: u32) -> Result<()> {
-        self.host_inner().discard_what_is_staged(frame_index)
     }
 
     /// Bind `texture` as element `element` of the texture array at

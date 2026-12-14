@@ -82,6 +82,7 @@ pub(crate) use kernels::vulkan_compute_kernel::COMPUTE_BATCH_DESCRIPTOR_SETS;
 pub use kernels::vulkan_compute_kernel::{ComputeKernelDispatch, VulkanComputeKernel};
 pub(crate) use streamlib_consumer_rhi::SampledImageReadLayout;
 
+pub(crate) use kernels::vulkan_graphics_kernel::StagedKernelBindings;
 pub use kernels::vulkan_graphics_kernel::{
     OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw,
     VulkanGraphicsKernel,
