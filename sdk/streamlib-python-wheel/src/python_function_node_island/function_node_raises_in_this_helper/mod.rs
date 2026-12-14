@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
@@ -28,6 +28,13 @@ pub(crate) struct FunctionNodeRaiseNewlyNoted {
 struct FunctionNodeRaisesNoted {
     raising_because_by_island_input_port_and_node: BTreeMap<(String, String), String>,
     raises_newly_noted_since_last_taken: Vec<FunctionNodeRaiseNewlyNoted>,
+    /// Each function node whose last call was a frame the engine dropped past
+    /// its project's budget of frames on the GPU, by the input port its island
+    /// feeds and its id.
+    dropping_a_frame_by_island_input_port_and_node: BTreeSet<(String, String)>,
+    /// Every call of a function node of this helper's islands that was a
+    /// frame the engine dropped.
+    frames_dropped_at_the_frames_in_flight_budget: u64,
 }
 
 /// What each function node this helper's islands call raised at its last call,
@@ -76,10 +83,52 @@ impl FunctionNodeRaisesInThisHelper {
         }
     }
 
+    /// Note that the call of `function_node_id` by the island feeding
+    /// `island_input_port` was a frame the engine dropped past its project's
+    /// budget of frames on the GPU: counted, logged at the first of a run of
+    /// them, and no raise of the node's.
+    pub(crate) fn note_that_it_dropped_a_frame(
+        &self,
+        island_input_port: &str,
+        function_node_id: &str,
+    ) {
+        let mut noted = self.noted.lock();
+        noted.frames_dropped_at_the_frames_in_flight_budget += 1;
+        let newly_dropping = noted
+            .dropping_a_frame_by_island_input_port_and_node
+            .insert((island_input_port.to_string(), function_node_id.to_string()));
+        if newly_dropping {
+            tracing::warn!(
+                function_node = function_node_id,
+                frames_dropped = noted.frames_dropped_at_the_frames_in_flight_budget,
+                "a function node dropped a frame: the node already has its project's budget of \
+                 frames on the GPU"
+            );
+        }
+    }
+
+    /// Every call of a function node of this helper's islands that was a frame
+    /// the engine dropped.
+    #[cfg(test)]
+    pub(crate) fn frames_dropped_at_the_frames_in_flight_budget(&self) -> u64 {
+        self.noted
+            .lock()
+            .frames_dropped_at_the_frames_in_flight_budget
+    }
+
     /// Note that `function_node_id`, called by the island feeding
-    /// `island_input_port`, ran cleanly, ending a run of raises there.
+    /// `island_input_port`, ran cleanly, ending a run of raises or of dropped
+    /// frames there.
     pub(crate) fn note_that_it_ran_cleanly(&self, island_input_port: &str, function_node_id: &str) {
         let mut noted = self.noted.lock();
+        if !noted
+            .dropping_a_frame_by_island_input_port_and_node
+            .is_empty()
+        {
+            noted
+                .dropping_a_frame_by_island_input_port_and_node
+                .remove(&(island_input_port.to_string(), function_node_id.to_string()));
+        }
         if !noted
             .raising_because_by_island_input_port_and_node
             .is_empty()
@@ -147,6 +196,11 @@ impl WhereAnIslandNotesTheRaisesOfItsFunctionNodes {
     pub(crate) fn note_that_it_ran_cleanly(&self, function_node_id: &str) {
         self.function_node_raises_in_this_helper
             .note_that_it_ran_cleanly(&self.island_input_port, function_node_id);
+    }
+
+    pub(crate) fn note_that_it_dropped_a_frame(&self, function_node_id: &str) {
+        self.function_node_raises_in_this_helper
+            .note_that_it_dropped_a_frame(&self.island_input_port, function_node_id);
     }
 }
 

@@ -348,9 +348,13 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
 
         `kernel.draw()` sends one pass; `frame.draw(kernel, ...)` inside
         `with gpu.graphics_draw_batch() as frame:` records one, and leaving the
-        scope sends them all as a single request: one round trip, one
-        submission and one stall for the frame, returning with every target's
-        pixels written. A later draw reads what an earlier one rendered.
+        scope sends them all as a single request: one round trip and one
+        submission for the frame, returning once the engine's GPU queue has
+        it. A later draw reads what an earlier one rendered, and every reader
+        of a target is ordered after the batch's writes complete. Its GPU
+        times arrive with a later batch, and a frame past the project's budget
+        of frames on the GPU raises `FrameDroppedAtTheFramesInFlightBudget`, as
+        `GraphicsDrawBatch` says.
         """
         ...
 
@@ -536,9 +540,13 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         `export_iosurface` — a surface there is an IOSurface, not an fd.
 
         The caller owns the fd and must close it, or hand it to something that
-        takes ownership. Answered without leaving this process: the fds arrived
-        over SCM_RIGHTS when the surface was checked out, and they are the same
-        ones a host-side export would mint.
+        takes ownership. The fds arrived over SCM_RIGHTS when the surface was
+        checked out, and they are the same ones a host-side export would mint.
+
+        A raw handle carries no ordering of its own, so a texture's export is
+        ordered by the engine: it returns once every draw submitted to the
+        texture has completed, and every later batch writing the texture
+        returns only once the GPU has drawn it.
 
         Refuses by name for:
 
@@ -570,9 +578,9 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
 
         A raw handle names the allocation, never the frame: the surface-id
         lifetime guarantees end at export, and per-frame reach stays with
-        surface ids and `as_device_tensor()`. Answered without leaving this
-        process: the fd arrived over SCM_RIGHTS when the surface was checked
-        out.
+        surface ids and `as_device_tensor()`. The fd arrived over SCM_RIGHTS
+        when the surface was checked out. A texture's export is ordered after
+        its draws as `export_dma_buf`'s is.
 
         Refuses by name for a DMA-BUF-flavored texture or pixel buffer (use
         `export_dma_buf`), and for a pooled-texture handle whose memory was
@@ -784,7 +792,10 @@ class GraphicsKernel(Protocol):
         draw that would read a vertex, an instance or an index past the end of
         its buffer raises naming it, before anything is submitted.
 
-        Returns when the GPU work has retired and the pixels are visible.
+        A draw is a batch of one, as `GraphicsDrawBatch` says: it returns once
+        the engine's GPU queue has it, every reader of a target is ordered
+        after its writes complete, and a frame past the project's budget of
+        frames on the GPU raises `FrameDroppedAtTheFramesInFlightBudget`.
         """
         ...
 

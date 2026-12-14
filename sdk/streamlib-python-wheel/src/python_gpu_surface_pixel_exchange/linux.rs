@@ -32,6 +32,16 @@ pub(crate) struct HostVisibleTensorBytes {
 }
 
 impl GpuSurfaceOwnedMemory {
+    /// The id of the texture this surface checked out, whose raw-handle
+    /// export the engine orders after its writes; `None` for any other
+    /// surface, whose writes are each waited on already.
+    pub(crate) fn surface_id_of_a_checked_out_texture(&self) -> Option<&str> {
+        match &self.checked_out_surface {
+            HelperCheckedOutSurface::Texture(texture_surface) => Some(&texture_surface.surface_id),
+            _ => None,
+        }
+    }
+
     /// A DMA-BUF fd for this surface's first plane, plus its byte size.
     ///
     /// A checked-out surface answers from the fds it was handed at

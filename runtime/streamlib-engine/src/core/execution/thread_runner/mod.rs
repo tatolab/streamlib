@@ -116,7 +116,20 @@ pub fn run_node_loop(
         }
     }
 
-    state.transition_to_unless_already_failed(NodeState::Stopped);
+    // A failure found only as the node was torn down, as a batch of its GPU
+    // work found failed then is, ends the node failed rather than stopped.
+    let failure_found_at_teardown = node.lock().failure_the_node_reported_of_itself();
+    match failure_found_at_teardown {
+        Some(reason_the_node_gave) => {
+            if state.fail_as_unless_already_failed(
+                NodeFailureCause::FailedItself,
+                reason_the_node_gave.clone(),
+            ) {
+                tracing::error!("[{}] the node failed itself: {}", id, reason_the_node_gave);
+            }
+        }
+        None => state.transition_to_unless_already_failed(NodeState::Stopped),
+    }
     tracing::info!("[{}] Thread stopped", id);
 }
 

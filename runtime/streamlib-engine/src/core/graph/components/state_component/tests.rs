@@ -635,3 +635,25 @@ fn only_a_healthy_run_since_the_last_make_anew_brings_the_wait_back_to_the_first
         Duration::from_secs(1)
     );
 }
+
+/// A failure recorded at a node's teardown keeps a failure the node already
+/// has, rather than overwriting its cause and words.
+#[test]
+fn a_failure_unless_already_failed_keeps_the_failure_a_node_has() {
+    let state = ObservableNodeState::new(NodeState::Running);
+    state.fail_as(NodeFailureCause::SetupRefused, "no camera");
+    assert!(!state.fail_as_unless_already_failed(
+        NodeFailureCause::FailedItself,
+        "its last batch of GPU work did not complete",
+    ));
+    let failure = state.failure().expect("the node keeps its failure");
+    assert_eq!(failure.cause, NodeFailureCause::SetupRefused);
+    assert_eq!(failure.words, "no camera");
+
+    let stopping = ObservableNodeState::new(NodeState::Stopping);
+    assert!(stopping.fail_as_unless_already_failed(
+        NodeFailureCause::FailedItself,
+        "its last batch of GPU work did not complete",
+    ));
+    assert_eq!(stopping.current(), NodeState::Error);
+}

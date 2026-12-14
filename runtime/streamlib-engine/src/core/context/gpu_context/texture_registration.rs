@@ -186,6 +186,27 @@ impl GpuContext {
             .cloned()
     }
 
+    /// Order a raw-handle export of the texture registered under
+    /// `surface_id` after its writes: every batch writing it from now on is
+    /// waited on before it is answered, and this answers once every write
+    /// submitted to it so far has completed, as
+    /// [`Self::wait_for_every_write_submitted_to_the_surface`] waits. A
+    /// texture with no completion timeline is already waited on at each write.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn order_a_raw_handle_export_after_every_write(
+        &self,
+        surface_id: &str,
+    ) -> Result<()> {
+        if let Some(completion_timeline) = self
+            .producer_registered_texture_for_surface_id(surface_id)
+            .and_then(|registration| registration.completion_timeline().cloned())
+        {
+            completion_timeline.note_it_was_exported_as_a_raw_handle();
+        }
+        self.wait_for_every_write_submitted_to_the_surface(surface_id)
+            .map(drop)
+    }
+
     /// Block, at most
     /// [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`](super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION),
     /// until every write of the texture registered under `surface_id`

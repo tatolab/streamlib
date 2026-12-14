@@ -61,7 +61,8 @@ def test_the_light_wrap_halves_the_set_s_light_twice_for_the_tone_map(tmp_path: 
     assert tone_map["bindings"][LIGHT_WRAP_BINDING] is quarter
     assert tone_map["bindings"][HDR_COLOR_BINDING] is light
     assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])[2] == 0.5
-    assert dict(ctx.timings)["light wrap"] > 0.0
+    each_frame(ctx)
+    assert dict(ctx.timings)["light wrap"] > 0.0, "the first frame's, carried by the second's"
     assert [name for name, _ in ctx.timings].count("light wrap") == 1
 
 

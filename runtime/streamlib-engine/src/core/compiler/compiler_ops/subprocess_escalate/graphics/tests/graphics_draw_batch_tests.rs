@@ -165,7 +165,9 @@ fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
                 assert!(ms.is_finite() && ms >= 0.0, "{what}: {ms} ms");
             }
             // A queue may write no timestamps, which leaves the times out.
-            if let Some(times) = &ok.gpu_time_of_each_draw_ms {
+            if let Some(times) = &gpu_times_a_later_reply_carries_for(&sandbox, &registry, &ok)
+                .gpu_time_of_each_draw_ms
+            {
                 assert_eq!(times.len(), 2, "one GPU time per draw: {times:?}");
                 assert!(
                     times
@@ -443,18 +445,33 @@ fn a_batch_with_one_bad_draw_is_refused_whole_naming_the_draw() {
 }
 
 /// The reason the op exists, counted rather than timed: two draws batched cost
-/// one submission and one wait, where the same two draws as separate ops cost
-/// one of each per draw. Both arms run on the same device in the same test.
+/// one submission where the same two draws as separate ops cost one each, and
+/// neither waits on the GPU before its reply, the pictures they draw each
+/// naming its readers the completion value to wait for, as a node's output
+/// pool slots do. Both arms run on the same device in the same test.
+#[cfg(target_os = "linux")]
 #[test]
-fn a_batch_costs_one_submission_and_one_wait_where_separate_draws_cost_n() {
+fn a_batch_costs_one_submission_and_no_wait_where_separate_draws_cost_one_submission_each() {
+    use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
+
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_batch_costs_one_submission_and_one_wait: no GPU — skipping");
+        println!("a_batch_costs_one_submission_and_no_wait: no GPU — skipping");
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let (inverting, halving) = the_two_pass_kernels(&sandbox, &registry, "reg-counted");
-    let held = registered_draw_source_and_target(&sandbox, "counted-source", "counted-target");
-    let intermediate = registered_intermediate(&sandbox, "counted-intermediate");
+    // A slot for every draw of each kernel the test sends, so no batch waits
+    // for one to free on a slower device: a kernel's ring bounds its draws in
+    // flight on its own.
+    let through_every_slot = |label: &str, fragment_source: &str| {
+        let mut registration = register_from_slang(label, fragment_source);
+        registration.descriptor_sets_in_flight = 8;
+        register_graphics_kernel_or_panic(&sandbox, &registry, registration).handle_id
+    };
+    let inverting = through_every_slot("reg-counted-invert", INVERT_SAMPLED_INPUT_FRAGMENT_SLANG);
+    let halving = through_every_slot("reg-counted-halve", HALVE_SAMPLED_INPUT_FRAGMENT_SLANG);
+    let held = registered_draw_source_and_target(&sandbox, "counted-source", "counted-unread");
+    let intermediate = picture_whose_writes_signal(&sandbox, "counted-intermediate");
+    let target = picture_whose_writes_signal(&sandbox, "counted-target");
     let the_two_draws = || {
         vec![
             sampled_pass_draw_req("", &inverting, "counted-source", "counted-intermediate"),
@@ -486,7 +503,10 @@ fn a_batch_costs_one_submission_and_one_wait_where_separate_draws_cost_n() {
         batched_submissions, 1,
         "two batched draws go out as one command buffer"
     );
-    assert_eq!(batched_waits, 1, "and cost the caller exactly one wait");
+    assert_eq!(
+        batched_waits, 0,
+        "and the batch is answered once the queue has it, waiting on the GPU for nothing"
+    );
 
     let (submissions_before, waits_before) = (
         host.queue_submission_count(),
@@ -505,10 +525,10 @@ fn a_batch_costs_one_submission_and_one_wait_where_separate_draws_cost_n() {
     );
     assert_eq!(
         host.counted_host_waits_on_gpu_work_count() - waits_before,
-        2,
-        "and two waits, one per op"
+        0,
+        "and neither waits on the GPU"
     );
-    drop((held, intermediate));
+    drop((held, intermediate, target));
 }
 
 /// A refusal raised while the batch records, after an earlier draw is already
@@ -668,7 +688,9 @@ fn a_copy_after_a_batchs_draws_copies_what_they_rendered() {
     .expect("must produce a response");
     match response {
         EscalateResponse::Ok(ok) => {
-            if let Some(times) = &ok.gpu_time_of_each_draw_ms {
+            if let Some(times) = &gpu_times_a_later_reply_carries_for(&sandbox, &registry, &ok)
+                .gpu_time_of_each_draw_ms
+            {
                 assert_eq!(
                     times.len(),
                     1,
@@ -806,7 +828,9 @@ fn a_draw_in_a_batch_reads_what_a_copy_before_the_draws_wrote() {
     .expect("must produce a response");
     match &response {
         EscalateResponse::Ok(ok) => {
-            if let Some(times) = &ok.gpu_time_of_each_draw_ms {
+            if let Some(times) = &gpu_times_a_later_reply_carries_for(&sandbox, &registry, ok)
+                .gpu_time_of_each_draw_ms
+            {
                 assert_eq!(times.len(), 1, "one GPU time for the one draw: {times:?}");
             }
         }

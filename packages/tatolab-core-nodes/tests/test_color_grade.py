@@ -157,19 +157,32 @@ class HostTexture:
 
 
 class RecordingBatch:
-    """A frame's draws recorded together, timed at 0.25 ms each."""
+    """A frame's draws recorded together, timed at 0.25 ms each, its times arriving with the next
+    batch's reply as the engine's do."""
 
-    def __init__(self, draws: "list[tuple[str, dict[str, Any]]]", copies: "list[tuple[Any, Any]]") -> None:
-        self._draws = draws
-        self._copies = copies
+    def __init__(self, gpu: "RecordingGpu") -> None:
+        self._gpu = gpu
+        self._draws = gpu.draws
+        self._copies = gpu.copies_before_the_draws
         self._count = 0
-        self.gpu_time_of_each_draw_ms: "list[float] | None" = None
+        self.batch_number: "int | None" = None
+        self.gpu_times_of_completed_batches: "list[SimpleNamespace]" = []
 
     def __enter__(self) -> "RecordingBatch":
         return self
 
     def __exit__(self, *_: Any) -> bool:
-        self.gpu_time_of_each_draw_ms = [0.25] * self._count
+        self.batch_number = self._gpu.batches
+        self.gpu_times_of_completed_batches, self._gpu.times_no_reply_carried = (
+            self._gpu.times_no_reply_carried,
+            [
+                SimpleNamespace(
+                    batch_number=self.batch_number,
+                    gpu_time_of_each_draw_ms=[0.25] * self._count,
+                    gpu_execution_ms=0.25 * self._count,
+                )
+            ],
+        )
         return False
 
     def copy_before_the_draws(self, source: Any, destination: Any) -> None:
@@ -187,10 +200,11 @@ class RecordingGpu:
         self.copies_before_the_draws: "list[tuple[Any, Any]]" = []
         self.acquired: "list[HostTexture]" = []
         self.batches = 0
+        self.times_no_reply_carried: "list[SimpleNamespace]" = []
 
     def graphics_draw_batch(self) -> RecordingBatch:
         self.batches += 1
-        return RecordingBatch(self.draws, self.copies_before_the_draws)
+        return RecordingBatch(self)
 
     def create_graphics_kernel(self, **arguments: Any) -> RecordingKernel:
         return RecordingKernel(arguments["label"], self.draws)
@@ -358,7 +372,9 @@ def test_every_pass_draws_in_turn_through_the_textures_between_passes(running_no
         assert picture is target, "each pass reads what the one before it drew"
     assert steps[0][2] is not steps[1][2]
     assert running_node.gpu.batches == 1, "the frame's passes go to the GPU as one batch"
-    assert running_node.timings == [("grade", pytest.approx(1.0))]
+    assert running_node.timings == [], "a frame's GPU times arrive with a later batch"
+    running_node.one_frame()
+    assert running_node.timings == [("grade", pytest.approx(1.0))], "the first frame's four passes"
     _, look_draw = frame_draws(running_node)[2]
     assert struct.unpack_from("<f", look_draw["push_constants"], len(look_draw["push_constants"]) - 4)[0] == pytest.approx(0.4)
 

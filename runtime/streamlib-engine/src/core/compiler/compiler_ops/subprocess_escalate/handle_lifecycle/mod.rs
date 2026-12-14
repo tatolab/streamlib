@@ -35,6 +35,8 @@ use crate::core::context::{
 };
 use crate::core::rhi::PixelBuffer;
 
+use super::failure_the_node_reported_of_itself::FailureTheNodeReportedOfItself;
+
 /// Resource kept alive on behalf of a subprocess by
 /// [`EscalateHandleRegistry`]. The fields are only read via the `Drop`
 /// side-effect that releases them back to the host pool when removed
@@ -198,6 +200,14 @@ pub(crate) struct EscalateHandleRegistry {
     compute_kernel_registrations_held_for_the_helper: Mutex<HashMap<String, usize>>,
     /// Held by a batch of draws from its geometry check through its submit, and by a refill.
     geometry_buffers_read_or_written: Mutex<GeometryBuffersReadOrWritten>,
+    /// The helper's batches of graphics draws answered at their submit and not
+    /// yet found complete, their GPU times no reply carried yet, and its
+    /// node's frames counted against its project's budget.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    graphics_batches_of_the_helper: Mutex<super::graphics::GraphicsBatchesOfOneHelper>,
+    /// Where a failure of the helper's GPU work, found after the reply that
+    /// answered it, fails the node.
+    failure_the_node_reported_of_itself: Arc<FailureTheNodeReportedOfItself>,
     /// The times a refill went to wait for a submission reading this helper's
     /// geometry buffers, for a test that holds such a submission back.
     #[cfg(test)]
@@ -245,10 +255,14 @@ impl EscalateHandleRegistry {
         Arc::new(Self::default())
     }
 
+    /// The registry of a helper whose node's output links keep
+    /// `output_frames_kept_by_its_output_links`, and whose node is failed
+    /// through `failure_the_node_reported_of_itself`.
     pub(crate) fn for_a_helper_whose_output_links_keep(
         output_frames_kept_by_its_output_links: Arc<
             crate::core::context::texture_pools_and_rings::node_output_surface_pool::OutputFramesKeptByTheOutputLinksOfOneNode,
         >,
+        failure_the_node_reported_of_itself: Arc<FailureTheNodeReportedOfItself>,
     ) -> Arc<Self> {
         Arc::new(Self {
             node_output_pools: Mutex::new(
@@ -256,8 +270,49 @@ impl EscalateHandleRegistry {
                     output_frames_kept_by_its_output_links,
                 ),
             ),
+            failure_the_node_reported_of_itself,
             ..Self::default()
         })
+    }
+
+    /// The helper's batches of graphics draws; recovered rather than
+    /// panicking when poisoned.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn graphics_batches_of_the_helper(
+        &self,
+    ) -> MutexGuard<'_, super::graphics::GraphicsBatchesOfOneHelper> {
+        self.graphics_batches_of_the_helper
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Read, without blocking, whether each batch of graphics draws the helper
+    /// handed off at its submit has completed, as
+    /// [`super::graphics::GraphicsBatchesOfOneHelper::read_the_completion_of_each_batch_handed_off`]
+    /// does; one that failed on the GPU, or ran past the longest a batch's
+    /// submission may run, fails the node, and is refused naming it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn read_the_completion_of_each_graphics_batch_handed_off(
+        &self,
+        gpu: &crate::core::context::GpuContext,
+    ) -> crate::core::Result<()> {
+        self.graphics_batches_of_the_helper()
+            .read_the_completion_of_each_batch_handed_off(gpu)
+            .inspect_err(|failed_on_the_gpu| self.fail_the_node(failed_on_the_gpu.to_string()))
+    }
+
+    /// Fail the helper's node for `reason`, as its own report of a failure
+    /// does; the first reason is the one kept, which the node's lifecycle
+    /// loop logs as it fails the node.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn fail_the_node(&self, reason: String) {
+        self.failure_the_node_reported_of_itself.record(reason);
+    }
+
+    /// Why the helper's node failed, once it has.
+    #[cfg(test)]
+    pub(crate) fn failure_the_node_reported_of_itself(&self) -> Option<String> {
+        self.failure_the_node_reported_of_itself.reason()
     }
 
     /// This helper's color-conversion session, taken for one conversion or
@@ -650,22 +705,68 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
             .slots_outliving_their_producers()
             .keep_until_their_readers_let_go(Box::new(node_output_pool_slots_a_reader_holds));
     }
-    for acceleration_structure_id in registry.take_acceleration_structures_built_for_the_helper() {
-        release_acceleration_structure(sandbox, &acceleration_structure_id);
+    release_the_kernels_and_structures_a_torn_down_helper_held(sandbox, registry);
+    // A batch answered at its submit and found failed only now, with no later
+    // request of the helper to fail, fails the node here. One still running
+    // goes to the holds, which let it go once it completes.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let _ =
+            registry.read_the_completion_of_each_graphics_batch_handed_off(sandbox.host_inner());
+        *registry.graphics_batches_of_the_helper() =
+            super::graphics::GraphicsBatchesOfOneHelper::default();
     }
-    let kernel_registrations = registry.take_compute_kernel_registrations_held_for_the_helper();
-    release_compute_kernel_registrations(
-        sandbox,
-        kernel_registrations
-            .iter()
-            .map(|(kernel_id, registrations)| (kernel_id.as_str(), *registrations)),
-    );
     // What the helper's batches of graphics draws read is let go of as soon as
     // their submissions complete, so its slots are not kept for some later batch.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     sandbox
         .host_inner()
         .let_go_of_graphics_batch_holds_whose_submission_completed();
+}
+
+/// Release the acceleration structures and compute kernel registrations a
+/// torn-down helper held. Each release ends in a device-idle wait, which a
+/// batch answered at its submit and never completing would hold forever: a
+/// helper that held none waits for nothing, and one that held some releases
+/// them only once the GPU work submitted so far has completed, within the
+/// longest a batch's submission may run. Past it, they stay registered, for
+/// the GPU still running that work may read them.
+fn release_the_kernels_and_structures_a_torn_down_helper_held(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+) {
+    let acceleration_structure_ids = registry.take_acceleration_structures_built_for_the_helper();
+    let kernel_registrations = registry.take_compute_kernel_registrations_held_for_the_helper();
+    if acceleration_structure_ids.is_empty() && kernel_registrations.is_empty() {
+        return;
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let host = sandbox.host_inner();
+        let submitted_so_far = host.device().snapshot_of_queue_submissions_made_so_far();
+        if let Err(not_completed) = host.wait_for_a_batchs_submission_before(
+            &submitted_so_far,
+            "a torn-down helper's kernels and acceleration structures",
+            std::time::Instant::now(),
+        ) {
+            tracing::error!(
+                kernels = kernel_registrations.len(),
+                acceleration_structures = acceleration_structure_ids.len(),
+                "a torn-down helper's kernels and acceleration structures stay registered: \
+                 {not_completed}"
+            );
+            return;
+        }
+    }
+    for acceleration_structure_id in acceleration_structure_ids {
+        release_acceleration_structure(sandbox, &acceleration_structure_id);
+    }
+    release_compute_kernel_registrations(
+        sandbox,
+        kernel_registrations
+            .iter()
+            .map(|(kernel_id, registrations)| (kernel_id.as_str(), *registrations)),
+    );
 }
 
 /// Release a node output pool slot no producer will publish into again,

@@ -24,7 +24,11 @@ const SIDE: u32 = 64;
 /// The bound on every wait of the engine on a batch's submission while the GPU
 /// is held back, so a reader or a batch that waits on the GPU is seen refused
 /// before the test lets the GPU go.
-const A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER: Duration = Duration::from_millis(200);
+pub(super) const A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER: Duration = Duration::from_millis(200);
+
+/// How long a reader is watched while the GPU stays held back, before the test
+/// lets it go.
+pub(super) const HELD_BACK_FOR: Duration = Duration::from_millis(100);
 
 /// The pixel at the fragment's position of `source_image`.
 const SAMPLED_INPUT_FRAGMENT_SLANG: &str = "\
@@ -37,7 +41,7 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 /// A `SIDE`² color texture registered under `surface_id` with a completion
 /// timeline of its own, so a batch writing it hands it off at its submit on
 /// any device; returned held with the timeline.
-fn picture_whose_writes_signal(
+pub(super) fn picture_whose_writes_signal(
     sandbox: &GpuContextLimitedAccess,
     surface_id: &str,
 ) -> (
@@ -62,28 +66,17 @@ fn picture_whose_writes_signal(
                 picture.texture().clone(),
                 Some(Arc::clone(&completion_timeline)),
             );
-            note_each_frame_names_its_completion_value(full.host_inner(), surface_id);
             Ok((picture, completion_timeline))
         })
         .expect("a picture whose writes signal a completion timeline")
 }
 
-/// Record that each frame of the texture registered as `surface_id` names its
-/// completion value, as a node output pool slot's does once a claim table
-/// covers it.
-pub(super) fn note_each_frame_names_its_completion_value(
-    host: &crate::core::context::GpuContext,
-    surface_id: &str,
-) {
-    host.producer_registered_texture_for_surface_id(surface_id)
-        .expect("the texture is registered")
-        .completion_timeline()
-        .expect("the texture is registered with a completion timeline")
-        .note_each_frame_names_its_completion_value();
-}
-
 /// A draw of the full-screen triangle of `kernel_id` into `target_surface_id`.
-fn drawing_into(request_id: &str, kernel_id: &str, target_surface_id: &str) -> DrawRequest {
+pub(super) fn drawing_into(
+    request_id: &str,
+    kernel_id: &str,
+    target_surface_id: &str,
+) -> DrawRequest {
     let mut run = make_run_req(request_id, kernel_id, target_surface_id);
     run.extent_width = SIDE;
     run.extent_height = SIDE;
@@ -92,7 +85,7 @@ fn drawing_into(request_id: &str, kernel_id: &str, target_surface_id: &str) -> D
 
 /// The red channel of every pixel of `texture`, read back through the engine's
 /// CPU readback, which copies on the engine's queue and waits for its copy.
-fn red_of_every_pixel(
+pub(super) fn red_of_every_pixel(
     sandbox: &GpuContextLimitedAccess,
     texture: &crate::core::rhi::Texture,
 ) -> Vec<u8> {
@@ -105,7 +98,7 @@ fn red_of_every_pixel(
 }
 
 /// Each `(kernel id, frame number)` drawing that frame number over a picture.
-fn kernels_drawing_frames(
+pub(super) fn kernels_drawing_frames(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     frame_numbers: &[u8],
@@ -139,9 +132,6 @@ fn a_gpu_node_reading_a_picture_handed_off_at_its_submit_is_ordered_after_its_ba
         println!("no GPU — skipping");
         return;
     };
-    sandbox
-        .host_inner()
-        .let_graphics_batches_hand_off_at_their_submit();
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let (_picture, _) = picture_whose_writes_signal(&sandbox, "handed-off-picture");
     let (read_into, _) = picture_whose_writes_signal(&sandbox, "what-the-gpu-node-read");
@@ -227,9 +217,6 @@ fn a_cpu_readback_of_a_picture_handed_off_at_its_submit_waits_for_the_gpu_and_re
         println!("no GPU — skipping");
         return;
     };
-    sandbox
-        .host_inner()
-        .let_graphics_batches_hand_off_at_their_submit();
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let (picture, completion_timeline) = picture_whose_writes_signal(&sandbox, "picture-read-back");
     let registry = EscalateHandleRegistry::new();
@@ -310,38 +297,21 @@ fn a_cpu_readback_of_a_picture_handed_off_at_its_submit_waits_for_the_gpu_and_re
     );
 }
 
-/// A picture whose frames cross without a GPU pool slot descriptor, as a
-/// one-off acquisition's do, gives its readers no completion value to wait
-/// for: a batch drawing it waits on the GPU before it hands the picture off,
-/// even where batches hand off at their submit.
+/// A picture registered with a completion timeline and no GPU pool slot
+/// descriptor naming its value, as a helper's one-off acquisition is, is
+/// handed off at its submit: a batch drawing it is answered while the GPU is
+/// held back from drawing it. Its reader is still ordered after the write: a
+/// checkout, the way such a picture is read, is refused while the GPU is held
+/// once the engine's wait for the picture's submitted writes runs out, and is
+/// answered once it is let go, when a CPU readback reads the new frame.
 #[test]
-fn a_picture_whose_frames_name_no_completion_value_is_handed_off_only_once_drawn() {
+fn a_one_off_picture_is_handed_off_at_its_submit_and_its_checkout_waits_for_its_write() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("no GPU — skipping");
         return;
     };
-    sandbox
-        .host_inner()
-        .let_graphics_batches_hand_off_at_their_submit();
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
-    let (_picture, completion_timeline) = sandbox
-        .escalate(|full| {
-            let picture = full.host_inner().acquire_texture(
-                &TexturePoolDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
-                    .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
-            )?;
-            let completion_timeline = Arc::new(HostVulkanTimelineSemaphore::new(
-                full.host_vulkan_device_arc()?.device(),
-                0,
-            )?);
-            full.register_texture_with_completion_timeline(
-                "a-one-off-picture",
-                picture.texture().clone(),
-                Some(Arc::clone(&completion_timeline)),
-            );
-            Ok((picture, completion_timeline))
-        })
-        .expect("a picture whose frames name no completion value");
+    let (picture, completion_timeline) = picture_whose_writes_signal(&sandbox, "a-one-off-picture");
     let registry = EscalateHandleRegistry::new();
     let frames = kernels_drawing_frames(&sandbox, &registry, &[1]);
 
@@ -356,44 +326,63 @@ fn a_picture_whose_frames_name_no_completion_value_is_handed_off_only_once_drawn
         timeline: &gate,
         let_go: false,
     };
-    sandbox
-        .host_inner()
-        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let waits_before = sandbox.host_inner().counted_host_waits_on_gpu_work_count();
     let while_held_back = draw(
         &sandbox,
         &registry,
         drawing_into("frame-1", &frames[0], "a-one-off-picture"),
     );
+    let waited_while_held_back =
+        sandbox.host_inner().counted_host_waits_on_gpu_work_count() - waits_before;
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let checked_out_while_held_back = sandbox
+        .host_inner()
+        .wait_for_every_write_submitted_to_the_surface("a-one-off-picture");
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(None);
     gpu.let_go();
-    gpu.drain();
-    let once_let_go = draw(
-        &sandbox,
-        &registry,
-        drawing_into("frame-1-again", &frames[0], "a-one-off-picture"),
-    );
+    let checked_out_once_let_go = sandbox
+        .host_inner()
+        .wait_for_every_write_submitted_to_the_surface("a-one-off-picture");
 
-    assert_the_batch_waited_on_the_gpu_while_held_back(
-        while_held_back,
-        "the batch handed off a picture whose readers learn no completion value before the GPU \
-         drew it",
+    assert!(
+        matches!(while_held_back, EscalateResponse::Ok(_)),
+        "the batch drawing a one-off picture was not answered at its submit: {while_held_back:?}"
+    );
+    assert_eq!(
+        waited_while_held_back, 0,
+        "the batch drawing a one-off picture waited on the GPU"
     );
     assert!(
-        matches!(once_let_go, EscalateResponse::Ok(_)),
-        "{once_let_go:?}"
+        checked_out_while_held_back.is_err(),
+        "a checkout of the one-off picture was answered while the GPU was held back from \
+         drawing it: its reader would read the picture before it is drawn"
     );
     assert!(
-        completion_timeline.current_value().expect("its value") >= 2,
-        "the batch returned before the picture's write completed"
+        checked_out_once_let_go.is_ok(),
+        "{checked_out_once_let_go:?}"
+    );
+    assert!(
+        completion_timeline.current_value().expect("its value") >= 1,
+        "the checkout was answered before the picture's write completed"
+    );
+    let pixels_not_frame_1 = red_of_every_pixel(&sandbox, picture.texture())
+        .iter()
+        .filter(|&&red| red != 1)
+        .count();
+    assert_eq!(
+        pixels_not_frame_1, 0,
+        "{pixels_not_frame_1} pixels read are not frame 1"
     );
 }
 
 /// Refuse `response` unless it is the refusal of a batch whose wait on the
 /// GPU ran out while the GPU was held back: a batch that handed off at its
 /// submit instead answers Ok, and `what_handing_off_did` says what that broke.
-fn assert_the_batch_waited_on_the_gpu_while_held_back(
+pub(super) fn assert_the_batch_waited_on_the_gpu_while_held_back(
     response: EscalateResponse,
     what_handing_off_did: &str,
 ) {
@@ -420,9 +409,6 @@ fn a_viewer_importing_a_frame_for_a_display_is_answered_once_the_gpu_has_drawn_i
         println!("no GPU — skipping");
         return;
     };
-    sandbox
-        .host_inner()
-        .let_graphics_batches_hand_off_at_their_submit();
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let tiled_render_target_modifiers: Vec<u64> =
         crate::vulkan::rhi::device::drm_modifier_probe::fourcc::drm_fourcc_for_texture_format(
@@ -475,7 +461,6 @@ fn a_viewer_importing_a_frame_for_a_display_is_answered_once_the_gpu_has_drawn_i
                 slot.clone(),
                 Some(Arc::clone(&completion_timeline)),
             );
-            note_each_frame_names_its_completion_value(full.host_inner(), "viewed-slot");
             Ok(())
         })
         .expect("the slot registers");
@@ -557,17 +542,14 @@ float4 main(float4 position : SV_Position) : SV_Target {
 
 /// A batch binding a tensor storage buffer another process may import names
 /// no completion value for it, as a storage buffer carries none: the batch
-/// waits on the GPU before its reply, even where batches hand off at their
-/// submit and the picture it draws names its own.
+/// waits on the GPU before its reply, though the picture it draws carries a
+/// completion timeline.
 #[test]
 fn a_batch_binding_a_storage_buffer_another_process_reads_is_handed_off_only_once_drawn() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("no GPU — skipping");
         return;
     };
-    sandbox
-        .host_inner()
-        .let_graphics_batches_hand_off_at_their_submit();
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-tensor");
     let registry = EscalateHandleRegistry::new();
@@ -636,17 +618,14 @@ fn a_batch_binding_a_storage_buffer_another_process_reads_is_handed_off_only_onc
 
 /// A batch copying its picture into a pixel buffer, which carries no
 /// completion value a reader in another process could wait on, waits on the
-/// GPU before its reply, even where batches hand off at their submit and the
-/// picture it draws names its own.
+/// GPU before its reply, though the picture it draws carries a completion
+/// timeline.
 #[test]
 fn a_batch_copying_into_a_pixel_buffer_is_handed_off_only_once_drawn() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("no GPU — skipping");
         return;
     };
-    sandbox
-        .host_inner()
-        .let_graphics_batches_hand_off_at_their_submit();
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-copied-out");
     let (pixel_buffer_frame_id, _pixel_buffer) = sandbox

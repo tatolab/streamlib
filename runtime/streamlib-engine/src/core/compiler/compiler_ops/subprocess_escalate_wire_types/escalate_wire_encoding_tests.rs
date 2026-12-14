@@ -118,6 +118,7 @@ fn escalate_request_vectors_round_trip() {
         CopyDeviceExportStagingBackToSurface => r#"{"op":"copy_device_export_staging_back_to_surface","request_id":"copy_device_export_staging_back_to_surface.request_id-15","surface_id":"copy_device_export_staging_back_to_surface.surface_id-16"}"#,
         CopySurfaceToSurface => r#"{"op":"copy_surface_to_surface","destination_surface_id":"copy_surface_to_surface.destination_surface_id-262","request_id":"copy_surface_to_surface.request_id-263","source_surface_id":"copy_surface_to_surface.source_surface_id-264"}"#,
         FillMipChain => r#"{"op":"fill_mip_chain","request_id":"fill_mip_chain.request_id-307","surface_id":"fill_mip_chain.surface_id-308"}"#,
+        OrderARawHandleExport => r#"{"op":"order_a_raw_handle_export","request_id":"order_a_raw_handle_export.request_id-311","surface_id":"order_a_raw_handle_export.surface_id-312"}"#,
         CreateGeometryBuffer => r#"{"op":"create_geometry_buffer","byte_size":"8","request_id":"create_geometry_buffer.request_id-298","usage":["vertex","index"]}"#,
         FailTheNode => r#"{"op":"fail_the_node","reason":"the page's renderer ended 6 times in 60s","request_id":"fail_the_node.request_id-282"}"#,
         SetFunctionNodeRaisingBecause => r#"{"op":"set_function_node_raising_because","function_node":"Pbeat","raising_because":"raised RuntimeError: broke on purpose (nodes/beat.py, line 3)","request_id":"set_function_node_raising_because.request_id-293"}"#,

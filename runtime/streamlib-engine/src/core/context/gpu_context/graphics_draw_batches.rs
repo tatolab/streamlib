@@ -180,7 +180,10 @@ impl BatchedGraphicsKernelDraw {
     }
 }
 
-/// How long one batch of draws took, on the CPU and on the GPU.
+/// How long one batch of draws took on the CPU up to its submit, and how long
+/// its reply then waited on the GPU. The GPU's own times on the batch are
+/// [`GraphicsBatchGpuTimes`](super::GraphicsBatchGpuTimes), read once its
+/// submission completes.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphicsBatchTimes {
@@ -188,22 +191,12 @@ pub struct GraphicsBatchTimes {
     /// the recording to the queue, which the wire carries as
     /// `cpu_ms_through_the_submit`.
     pub cpu_time_until_the_submit: std::time::Duration,
-    /// The CPU's time from handing the recording to the queue until the GPU
-    /// finished it: the submit, publishing the layouts the batch leaves, the
-    /// GPU's own execution, which may begin before the submit returns,
-    /// whatever the queue held ahead of it, and waking this thread.
+    /// The CPU's time from just before the submit call until the batch is
+    /// answered, on both paths: the submit itself, the layouts published and,
+    /// for a batch handed off at its submit, nothing more; for one waited on,
+    /// the GPU's own execution too, whatever the queue held ahead of it and
+    /// waking this thread.
     pub gpu_wait: std::time::Duration,
-    /// How long the GPU spent on each draw, in the batch's order, read from a
-    /// timestamp the recording writes after each: from the previous draw
-    /// finishing, or the recording starting, to this one finishing, so a
-    /// draw's barriers count as its own. `None` when the queue writes no
-    /// timestamps, or the batch holds more draws than a recording marks.
-    pub gpu_time_of_each_draw: Option<Vec<std::time::Duration>>,
-    /// How long the GPU spent on the batch's whole submission, from its
-    /// recording's first timestamp to its last; the wait less this is the
-    /// time the submission spent queued and the waiting thread took to wake.
-    /// `None` when the queue writes no timestamps.
-    pub gpu_execution: Option<std::time::Duration>,
 }
 
 impl GpuContext {

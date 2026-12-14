@@ -27,6 +27,7 @@ mod node_not_ready_reports;
 mod node_store;
 mod port_stream_facts;
 mod process_raising_the_node_reports;
+mod raw_handle_export;
 mod ray_tracing;
 mod shared_native_service_lease;
 mod surface_color_conversion;
@@ -49,6 +50,7 @@ pub(crate) use node_not_ready_reports::*;
 pub(crate) use node_store::*;
 pub(crate) use port_stream_facts::*;
 pub(crate) use process_raising_the_node_reports::*;
+pub(crate) use raw_handle_export::*;
 pub(crate) use ray_tracing::*;
 pub(crate) use shared_native_service_lease::*;
 pub(crate) use surface_color_conversion::*;
@@ -99,6 +101,9 @@ pub(crate) enum EscalateRequest {
 
     #[serde(rename = "open_device_export_staging")]
     OpenDeviceExportStaging(EscalateRequestOpenDeviceExportStaging),
+
+    #[serde(rename = "order_a_raw_handle_export")]
+    OrderARawHandleExport(EscalateRequestOrderARawHandleExport),
 
     #[serde(rename = "read_shared_native_service_lease_state")]
     ReadSharedNativeServiceLeaseState(EscalateRequestReadSharedNativeServiceLeaseState),

@@ -7,8 +7,8 @@ keeps what it is handed, and the rooms they open."""
 from __future__ import annotations
 
 import re
-
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
@@ -170,8 +170,9 @@ class GeometryBufferStandIn:
 class GraphicsDrawBatchStandIn:
     """A batch that runs its draws, in order, when its `with` block ends without raising, and
     records the kernels it drew; then each draw took the GPU `DRAW_MS` and the whole submission
-    `GPU_EXECUTION_MS`, the engine's CPU took `THROUGH_THE_SUBMIT_MS` up to the submission and
-    waited `GPU_WAIT_MS` on the GPU, and the rest of the split took the times below."""
+    `GPU_EXECUTION_MS`, which arrive with the next batch's reply as the engine's do, the engine's
+    CPU took `THROUGH_THE_SUBMIT_MS` up to the submission and waited `GPU_WAIT_MS` on the GPU,
+    and the rest of the split took the times below."""
 
     DRAW_MS = 0.25
     THROUGH_THE_SUBMIT_MS = 0.125
@@ -194,10 +195,10 @@ class GraphicsDrawBatchStandIn:
         self.recorded: "list[tuple[Any, dict[str, Any]]]" = []
         self.copies_before: "list[tuple[Any, Any]]" = []
         self.copies_after: "list[tuple[Any, Any]]" = []
-        self.gpu_time_of_each_draw_ms: "list[float] | None" = None
+        self.batch_number: "int | None" = None
+        self.gpu_times_of_completed_batches: "list[SimpleNamespace]" = []
         self.cpu_ms_through_the_submit: "float | None" = None
         self.gpu_wait_ms: "float | None" = None
-        self.gpu_execution_ms: "float | None" = None
         self.building_ms: "float | None" = None
         self.wire_ms: "float | None" = None
         self.parent_decode_ms: "float | None" = None
@@ -208,6 +209,10 @@ class GraphicsDrawBatchStandIn:
 
     def __enter__(self) -> "GraphicsDrawBatchStandIn":
         return self
+
+    def gpu_time_of_each_draw(self, draws: int) -> "list[float] | None":
+        """The GPU's time on each of `draws` draws, as a later batch's reply carries it."""
+        return [self.DRAW_MS] * draws
 
     def draw(self, kernel: Any, **arguments: Any) -> None:
         drawn_before = sum(kernel is drawn for drawn, _ in self.recorded)
@@ -236,10 +241,17 @@ class GraphicsDrawBatchStandIn:
         for source, destination in self.copies_after:
             self.gpu.copy_surface_to_surface(getattr(source, "surface_id", source), destination)
         self.batches.append([kernel for kernel, _ in self.recorded])
-        self.gpu_time_of_each_draw_ms = [self.DRAW_MS] * len(self.recorded)
+        self.batch_number = len(self.batches)
+        self.gpu_times_of_completed_batches = self.gpu.times_no_reply_carried
+        self.gpu.times_no_reply_carried = [
+            SimpleNamespace(
+                batch_number=self.batch_number,
+                gpu_time_of_each_draw_ms=self.gpu_time_of_each_draw(len(self.recorded)),
+                gpu_execution_ms=self.GPU_EXECUTION_MS,
+            )
+        ]
         self.cpu_ms_through_the_submit = self.THROUGH_THE_SUBMIT_MS
         self.gpu_wait_ms = self.GPU_WAIT_MS
-        self.gpu_execution_ms = self.GPU_EXECUTION_MS
         self.building_ms = self.BUILDING_MS
         self.wire_ms = self.WIRE_MS
         self.parent_decode_ms = self.PARENT_DECODE_MS
@@ -264,6 +276,8 @@ class GpuStandIn:
         self.refusing: "str | None" = None
         # Each batch of draws submitted, as the kernels it drew in order.
         self.batches: "list[list[Any]]" = []
+        # The GPU times of the latest batch, which the next batch's reply carries.
+        self.times_no_reply_carried: "list[SimpleNamespace]" = []
         # Each kernel asked for off the frame.
         self.requested: "list[RequestedKernelStandIn]" = []
 

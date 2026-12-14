@@ -11,7 +11,7 @@ from typing import Iterator
 
 from tatolab.sdk import RuntimeContextLimitedAccess, log
 
-from .scene_render_frame_passes import GPU_WAIT_TIMING, PassesDrawn
+from .scene_render_frame_passes import GPU_WAIT_TIMING, PassesDrawn, PassTimesArrivingLater
 
 
 SCENE_RENDER_TIMED_PARTS = (
@@ -54,10 +54,10 @@ def timed(ctx: RuntimeContextLimitedAccess, part: str) -> Iterator[None]:
 #: What Scene Render's `record_each_frame` input does.
 RECORD_EACH_FRAME_DESCRIPTION = (
     "Write a debug record of each frame drawn to the log: how long it took, how long after the "
-    "frame before it began, how long it waited on the GPU and the GPU's time on its passes, and "
-    "where its submission's time went: building its passes, the wire and hand-offs, the engine's "
-    "decode, resolution, recording and the rest of its handling, and the time queued. A playing camera records each frame either "
-    "way."
+    "frame before it began, how long it waited on the GPU and the GPU's time on the passes of the "
+    "frame before, whose times arrive with it, and where its submission's time went: building its "
+    "passes, the wire and hand-offs, the engine's decode, resolution, recording and the rest of "
+    "its handling. A playing camera records each frame either way."
 )
 
 
@@ -65,9 +65,10 @@ def the_frames_submission_split(passes: PassesDrawn, pass_list_ms: "float | None
     """Where a frame's submission spent its time, as its record names each part: building its
     passes here (their list and the batch, up to its request leaving), on the wire and in
     hand-offs, the engine's typed decode, its resolution of the bindings, its recording until it
-    hands the batch to the queue, the submit and the submission queued, the GPU's own execution, and the rest of the engine's
-    handling; and when the submission was sent and came back, on the engine's monotonic clock.
-    A part nobody timed is left out."""
+    hands the batch to the queue, and the rest of the engine's handling; the GPU's own execution
+    of the frame's passes drawn before, whose times arrived with this submission; and when the
+    submission was sent and came back, on the engine's monotonic clock. A part nobody timed is
+    left out."""
     split: "dict[str, float]" = {}
     if pass_list_ms is not None and passes.building_ms is not None:
         split["pass_building_ms"] = pass_list_ms + passes.building_ms
@@ -81,8 +82,6 @@ def the_frames_submission_split(passes: PassesDrawn, pass_list_ms: "float | None
     ):
         if milliseconds is not None:
             split[name] = milliseconds
-    if passes.gpu_wait_ms is not None and passes.gpu_execution_ms is not None:
-        split["queue_wait_ms"] = max(0.0, passes.gpu_wait_ms - passes.gpu_execution_ms)
     if passes.submission_began_ns is not None and passes.submission_ended_ns is not None:
         split["submission_began_ns"] = passes.submission_began_ns
         split["submission_ended_ns"] = passes.submission_ended_ns
@@ -98,6 +97,9 @@ class EachFrameRecorded:
     runtime."""
 
     def __init__(self) -> None:
+        self.pass_times = PassTimesArrivingLater()
+        """The names of the frame's passes until their GPU times arrive with a later
+        submission."""
         self._began_before: "float | None" = None
         self._passes: "PassesDrawn | None" = None
         self._pass_list_ms: "float | None" = None

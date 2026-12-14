@@ -23,6 +23,7 @@ use crate::python_helper_process_pixel_exchange::{
 use super::geometry_buffer::PythonGeometryBuffer;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::gpu_surface_handle::PythonGpuSurfaceHandle;
+use super::graphics_batch_gpu_times::PythonGraphicsBatchGpuTimes;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernel_wire_encoding::{
     WireBindingsOf, encode_lowercase_hex, index_type_to_wire, require_declared_push_constant_size,
@@ -332,16 +333,16 @@ fn wire_copies<'py>(
 
 /// How long a graphics batch the parent ran took, as its reply says, and its
 /// round trip as this helper timed it, in milliseconds: the parent's decode,
-/// resolution and CPU time up to the submission, its wait on the GPU, the
-/// GPU's time on the whole submission and on each draw, and its whole
-/// handling, with when this helper sent it. A time the reply leaves out is
-/// `None`.
+/// resolution and CPU time up to the submission, its wait on the GPU, and its
+/// whole handling, with when this helper sent it; the batch's number, and the
+/// GPU times of the helper's earlier batches found complete since its last
+/// reply. A time the reply leaves out is `None`.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct GraphicsBatchTimesTheParentReplied {
-    pub(crate) gpu_time_of_each_draw_ms: Option<Vec<f64>>,
+    pub(crate) batch_number: Option<u64>,
+    pub(crate) gpu_times_of_completed_batches: Vec<PythonGraphicsBatchGpuTimes>,
     pub(crate) cpu_ms_through_the_submit: Option<f64>,
     pub(crate) gpu_wait_ms: Option<f64>,
-    pub(crate) gpu_execution_ms: Option<f64>,
     pub(crate) binding_resolution_ms: Option<f64>,
     pub(crate) parent_decode_ms: Option<f64>,
     pub(crate) parent_handled_ms: Option<f64>,
@@ -364,10 +365,10 @@ impl GraphicsBatchTimesTheParentReplied {
     /// The times of a batch with nothing to run, which never reaches the parent.
     fn of_an_empty_batch() -> Self {
         Self {
-            gpu_time_of_each_draw_ms: Some(Vec::new()),
+            batch_number: None,
+            gpu_times_of_completed_batches: Vec::new(),
             cpu_ms_through_the_submit: Some(0.0),
             gpu_wait_ms: Some(0.0),
-            gpu_execution_ms: Some(0.0),
             binding_resolution_ms: Some(0.0),
             parent_decode_ms: Some(0.0),
             parent_handled_ms: Some(0.0),
@@ -421,17 +422,20 @@ pub(super) struct GraphicsDrawBatchRecording {
     times: GraphicsBatchTimesTheParentReplied,
 }
 
-/// A frame's draws recorded as one: one request, one submission, one stall.
+/// A frame's draws recorded as one: one request and one submission.
 ///
-/// A frame of four passes drawn one by one pays the round trip, the
-/// submission and the fence wait four times; inside this scope it pays each
-/// once. A later draw reads what an earlier one rendered. Leaving the scope
-/// normally runs the batch; leaving it by a raise runs nothing, because half a
-/// frame is not what the author wrote.
+/// A frame of four passes drawn one by one pays the round trip and the
+/// submission four times; inside this scope it pays each once. A later draw
+/// reads what an earlier one rendered. Leaving the scope normally runs the
+/// batch; leaving it by a raise runs nothing, because half a frame is not what
+/// the author wrote.
 ///
-/// Nothing about the synchronous contract changes: the scope returns when the
-/// GPU work has retired and every target's pixels are written. Once it has,
-/// `gpu_time_of_each_draw_ms` says how long the GPU spent on each draw.
+/// The scope returns once the engine's queue has the batch, not once the GPU
+/// has drawn it: every reader of a target, a later batch, a readback, another
+/// process, is ordered after the batch's writes complete. The batch's GPU
+/// times arrive with a later batch's reply, in `gpu_times_of_completed_batches`,
+/// named by this batch's `batch_number`. A frame past the project's budget of
+/// frames in flight raises `FrameDroppedAtTheFramesInFlightBudget` here.
 #[pyclass(name = "GraphicsDrawBatch", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonGraphicsDrawBatch {
     /// `None` means this helper was started without its GPU channels.
@@ -527,14 +531,27 @@ impl PythonGraphicsDrawBatch {
         Ok(false)
     }
 
-    /// How long the GPU spent on each draw of this batch, in milliseconds and
-    /// the order they were recorded, from the draw before it finishing, or
-    /// the batch starting, to this one finishing. `None` until the batch has
-    /// run, after a raise discarded it, or when the GPU's queue writes no
-    /// timestamps.
+    /// The number this batch is counted under among the batches this helper
+    /// sent, which the GPU times of a later batch name it by. `None` until the
+    /// batch has run, for a batch with nothing to run, or after a raise
+    /// discarded it.
     #[getter]
-    fn gpu_time_of_each_draw_ms(&self) -> Option<Vec<f64>> {
-        self.recording.lock().times.gpu_time_of_each_draw_ms.clone()
+    fn batch_number(&self) -> Option<u64> {
+        self.recording.lock().times.batch_number
+    }
+
+    /// The GPU times of this helper's earlier batches found complete since
+    /// the last batch's reply, each named by its `batch_number`; a batch's
+    /// own arrive with a later batch's reply, since this one returned once the
+    /// engine's queue had it. Empty until the batch has run, or after a raise
+    /// discarded it.
+    #[getter]
+    fn gpu_times_of_completed_batches(&self) -> Vec<PythonGraphicsBatchGpuTimes> {
+        self.recording
+            .lock()
+            .times
+            .gpu_times_of_completed_batches
+            .clone()
     }
 
     /// How long the engine's CPU spent on this batch until it handed the
@@ -545,23 +562,15 @@ impl PythonGraphicsDrawBatch {
         self.recording.lock().times.cpu_ms_through_the_submit
     }
 
-    /// How long the engine took from handing this batch to the queue until the
-    /// GPU finished it, in milliseconds: the submit, the GPU's own execution
-    /// and whatever its queue held ahead of the batch. `None` until the batch has run, or after a raise
-    /// discarded it.
+    /// How long the engine's reply waited on the GPU after handing this batch
+    /// to the queue, in milliseconds: next to nothing for a batch answered at
+    /// its submit, and the GPU's own execution and whatever its queue held
+    /// ahead of the batch for one whose target another process reads with no
+    /// completion value to wait for. `None` until the batch has run, or after
+    /// a raise discarded it.
     #[getter]
     fn gpu_wait_ms(&self) -> Option<f64> {
         self.recording.lock().times.gpu_wait_ms
-    }
-
-    /// How long the GPU spent on this batch's whole submission, in
-    /// milliseconds; `gpu_wait_ms` less this is the time the submission spent
-    /// queued behind other work and the engine took to wake. `None` until the
-    /// batch has run, after a raise discarded it, or when the GPU's queue
-    /// writes no timestamps.
-    #[getter]
-    fn gpu_execution_ms(&self) -> Option<f64> {
-        self.recording.lock().times.gpu_execution_ms
     }
 
     /// How long this batch took to build, from entering the scope to its
@@ -616,7 +625,7 @@ impl PythonGraphicsDrawBatch {
 
     /// How long the engine spent on this batch outside its decode,
     /// resolution, recording and wait on the GPU, in milliseconds: dispatching
-    /// the op and its work after the wait. `None` until the batch has run, or
+    /// the op and its work after the submit. `None` until the batch has run, or
     /// after a raise discarded it.
     #[getter]
     fn parent_other_ms(&self) -> Option<f64> {
@@ -627,7 +636,7 @@ impl PythonGraphicsDrawBatch {
     /// ahead of every draw of it in the same submission, so a draw reads what
     /// it copied: a copy of one format and extent, as `copy_surface_to_surface`
     /// makes one. Each takes a surface handle or its id. A copy adds no entry
-    /// to `gpu_time_of_each_draw_ms`.
+    /// to the batch's `gpu_time_of_each_draw_ms`.
     fn copy_before_the_draws(
         &self,
         source: &Bound<'_, PyAny>,
@@ -642,7 +651,7 @@ impl PythonGraphicsDrawBatch {
     /// after every draw of it in the same submission: a copy of one format and
     /// extent, as `copy_surface_to_surface` makes one, whose source may be a
     /// surface this batch's draws write. Each takes a surface handle or its
-    /// id. A copy adds no entry to `gpu_time_of_each_draw_ms`.
+    /// id. A copy adds no entry to the batch's `gpu_time_of_each_draw_ms`.
     fn copy_after_the_draws(
         &self,
         source: &Bound<'_, PyAny>,
@@ -820,8 +829,7 @@ impl PythonGraphicsDrawBatch {
         }
     }
 
-    /// Send everything recorded as one op, handing back how long the GPU spent
-    /// on each draw.
+    /// Send everything recorded as one op, handing back what its reply says.
     fn run(
         &self,
         python: Python<'_>,
@@ -843,12 +851,15 @@ impl PythonGraphicsDrawBatch {
             )?;
             let copies_before_the_draws = wire_copies(python, &copies_before)?;
             let copies_after_the_draws = wire_copies(python, &copies_after)?;
-            return exchange_client.run_graphics_draw_batch(
+            let mut replied = exchange_client.run_graphics_draw_batch(
                 python,
                 draws.as_any(),
                 copies_before_the_draws.as_ref(),
                 copies_after_the_draws.as_ref(),
-            );
+            )?;
+            replied.gpu_times_of_completed_batches =
+                exchange_client.gpu_times_kept_then(replied.gpu_times_of_completed_batches);
+            return Ok(replied);
         }
         let _ = (python, recorded, copies_before, copies_after);
         Err(gpu_unreachable_from_a_helper_process_error())

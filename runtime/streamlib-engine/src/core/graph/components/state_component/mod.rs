@@ -161,6 +161,21 @@ impl ObservableNodeState {
         self.fail_holding_its_state(&mut self.current.lock(), cause, words.into());
     }
 
+    /// Fail the node for `cause`, in the runtime's `words`, unless it has already failed; whether
+    /// it did. Decided and written under the one lock, so a failure recorded meanwhile is kept.
+    pub fn fail_as_unless_already_failed(
+        &self,
+        cause: NodeFailureCause,
+        words: impl Into<String>,
+    ) -> bool {
+        let mut current = self.current.lock();
+        if *current == NodeState::Error {
+            return false;
+        }
+        self.fail_holding_its_state(&mut current, cause, words.into());
+        true
+    }
+
     /// Fail the node for `cause`, in the runtime's `words`, only while it is `Running`; whether
     /// it did. A node still setting up, stopping or already failed is left as it is.
     #[must_use]

@@ -785,7 +785,8 @@ pub(crate) struct EscalateRequestRunGraphicsDrawViewport {
 }
 
 /// Several offscreen draws recorded into one command buffer, in order: one
-/// submission and one fence wait for the lot. A single draw is a batch of one.
+/// submission for the lot, answered once the queue has it. A single draw is a
+/// batch of one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestRunGraphicsDrawBatch {
@@ -811,6 +812,13 @@ pub(crate) struct EscalateRequestRunGraphicsDrawBatch {
     /// wrote. Empty when the batch copies nothing before its draws.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) copies_before_the_draws: Vec<EscalateRequestGraphicsBatchCopy>,
+
+    /// The call of the node's per-frame function the batch is drawn in,
+    /// numbered by the helper: every batch of one call is one frame, counted
+    /// against the project's budget of frames in flight. Absent for a batch
+    /// drawn outside a frame, which is not counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) frame_number: Option<u64>,
 
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,

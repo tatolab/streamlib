@@ -17,22 +17,85 @@ if TYPE_CHECKING:
 
 
 @runtime_backed_protocol
-class GraphicsDrawBatch(Protocol):
-    """A frame's draws recorded as one: one request, one submission, one stall.
+class GraphicsBatchGpuTimes(Protocol):
+    """How long the GPU spent on one batch of this node's draws, which arrive with a later
+    batch's reply, named by the `batch_number` that batch's own reply carried."""
 
-    A frame of four passes drawn one by one pays the round trip, the submission
-    and the fence wait four times; inside this scope it pays each once. Leaving
-    the scope normally runs the batch; leaving it by a raise runs nothing,
-    because half a frame is not what the author wrote. The scope returns when
-    the GPU work has retired and every target's pixels are written; until then,
-    and after a raise, its times are `None`.
-    """
+    @property
+    def batch_number(self) -> int:
+        """The `batch_number` of the batch these times are of."""
+        ...
 
     @property
     def gpu_time_of_each_draw_ms(self) -> list[float] | None:
-        """How long the GPU spent on each draw, in milliseconds, in order:
-        from the draw before it, or the batch's start, to this one finishing.
-        `None` also when the GPU's queue writes no timestamps."""
+        """How long the GPU spent on each draw of the batch, in milliseconds, in order: from the
+        draw before it, or the batch's start, to this one finishing. `None` when the GPU's queue
+        writes no timestamps."""
+        ...
+
+    @property
+    def gpu_execution_ms(self) -> float | None:
+        """The GPU's milliseconds on the batch's whole submission. `None` when the GPU's queue
+        writes no timestamps."""
+        ...
+
+
+@runtime_backed_protocol
+class GraphicsDrawBatch(Protocol):
+    """A frame's draws recorded as one: one request and one submission.
+
+    A frame of four passes drawn one by one pays the round trip and the submission four
+    times; inside this scope it pays each once. Leaving the scope normally runs the batch;
+    leaving it by a raise runs nothing, because half a frame is not what the author wrote.
+
+    The scope returns once the engine's GPU queue has the batch, not once the GPU has drawn it.
+    Every reader of a target is ordered after the batch's writes complete: a later batch or
+    kernel on the engine's GPU, a CPU readback, a node in another process, which waits for the
+    completion value the frame it reads names or checks the surface out, and native code handed
+    a raw handle through `export_dma_buf` or `export_opaque_fd`, whose export waits for the
+    texture's writes. A node never waits for its own draws.
+
+    A batch still returns only once the GPU has drawn it when its readers could learn of its
+    writes no other way: when it binds a storage buffer another process may import, when it
+    copies into a pixel buffer, when it writes a texture another process may import on a device
+    that gives it no completion timeline, or when it writes a texture whose memory was handed out
+    as a raw handle.
+
+    The batch's own GPU times are not known when it returns: they arrive with a later batch's
+    reply, in `gpu_times_of_completed_batches`, named by this batch's `batch_number`.
+
+    Each node may have at most two frames on the GPU. A frame is one call of the node's
+    per-frame function, and every batch of one call belongs to it. A batch drawn outside a call,
+    in setup or teardown, or on a thread other than the one running the call, belongs to no frame
+    and is never dropped. While the project's clock runs on its own, a batch of a new frame past
+    the budget is dropped: nothing of it is submitted, and leaving the scope raises
+    `FrameDroppedAtTheFramesInFlightBudget`. It is a `BaseException`, as `KeyboardInterrupt` is,
+    so an `except Exception` in the frame lets it through; the rest of the call is skipped, the
+    frame's outputs are not written, and the runtime counts the drop and logs the first of a run
+    of drops without showing the node raising. A node never needs to catch it. While the clock
+    runs behind the step barrier, as a stepped clock does, no frame is dropped: the next step is
+    held until every node's frames on the GPU are under the budget.
+
+    GPU work still running a minute after its submit, the engine's bound on any wait for GPU
+    work (`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`), is taken for a hung GPU. While the
+    clock runs on its own, the node's next batch is refused naming the hang and the node is
+    failed; one that sends no further batch is failed as it is torn down. Behind the step barrier,
+    the project is asked to shut down naming the hang, and the node is failed as it is torn down.
+    Until the scope has run, and after a raise, its times are `None`.
+    """
+
+    @property
+    def batch_number(self) -> int | None:
+        """The number this batch is counted under among this node's batches, which the GPU times
+        of a later batch name it by; `None` for a batch with nothing to run."""
+        ...
+
+    @property
+    def gpu_times_of_completed_batches(self) -> list[GraphicsBatchGpuTimes]:
+        """The GPU times of this node's earlier batches found complete since the last batch's
+        reply that drew, each named by its `batch_number`. A batch whose target another process
+        reads without a completion value to wait for is waited on, and names its own times
+        here."""
         ...
 
     @property
@@ -43,14 +106,9 @@ class GraphicsDrawBatch(Protocol):
 
     @property
     def gpu_wait_ms(self) -> float | None:
-        """The engine's milliseconds from handing the batch to the queue until the GPU finished
-        it: the submit, the GPU's own execution and what the queue held ahead of it."""
-        ...
-
-    @property
-    def gpu_execution_ms(self) -> float | None:
-        """The GPU's milliseconds on the whole submission; `gpu_wait_ms` less this is the time it
-        spent queued behind other work and the engine took to wake."""
+        """The engine's milliseconds waiting on the GPU after handing the batch to the queue:
+        next to nothing for a batch answered at its submit, and the GPU's own execution and what
+        the queue held ahead of it for a batch that had to be waited on."""
         ...
 
     @property
@@ -93,7 +151,7 @@ class GraphicsDrawBatch(Protocol):
     def parent_other_ms(self) -> float | None:
         """The engine's milliseconds on the batch outside its decode, resolution, CPU time
         through the submit and wait on the GPU: dispatching the op and its work after the
-        wait."""
+        submit."""
         ...
 
     def __enter__(self) -> GraphicsDrawBatch: ...
@@ -110,7 +168,7 @@ class GraphicsDrawBatch(Protocol):
         every draw of this batch in the same submission, so a draw reads what
         it copied: one format and extent, as `copy_surface_to_surface` makes
         one, a frame's first copies in costing no request of their own. It
-        adds no entry to `gpu_time_of_each_draw_ms`.
+        adds no entry to the batch's `gpu_time_of_each_draw_ms`.
         """
         ...
 
@@ -121,7 +179,7 @@ class GraphicsDrawBatch(Protocol):
         draw of this batch in the same submission: one format and extent, as
         `copy_surface_to_surface` makes one, whose source may be a surface this
         batch's draws write, a frame's last copy out costing no request of its
-        own. It adds no entry to `gpu_time_of_each_draw_ms`.
+        own. It adds no entry to the batch's `gpu_time_of_each_draw_ms`.
         """
         ...
 

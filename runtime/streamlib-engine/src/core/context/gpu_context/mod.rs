@@ -58,6 +58,7 @@ mod full_access_iosurface_acquisition;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod graphics_batches_in_flight;
 mod graphics_draw_batches;
+mod graphics_frames_in_flight_budget;
 #[cfg(target_os = "macos")]
 mod iosurface_acquisition;
 #[cfg(target_os = "macos")]
@@ -83,12 +84,21 @@ pub use compute_dispatch_batches::{
 };
 pub use full_access::GpuContextFullAccess;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use graphics_batches_in_flight::{
+    GraphicsBatchCompletionRead, GraphicsBatchGpuTimes, GraphicsBatchHandedOff,
+    GraphicsBatchInFlight,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use graphics_draw_batches::GraphicsBatchTimes;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use graphics_draw_batches::{
     BatchedGraphicsKernelDraw, BatchedGraphicsKernelDrawBinding,
     BatchedGraphicsKernelDrawIndexBuffer, BatchedGraphicsKernelDrawTarget,
     BatchedGraphicsKernelDrawUniformBuffer, BatchedGraphicsKernelDrawVertexBuffer,
+};
+pub(crate) use graphics_frames_in_flight_budget::{
+    GraphicsFrameAdmission, GraphicsFrameReservation, GraphicsFramesInFlightBudgetOfOneProject,
+    GraphicsFramesInFlightOfOneNode,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use kernels::RayTracingKernelHeldForOneTrace;
@@ -181,6 +191,11 @@ pub struct GpuContext {
     /// nothing holds it. Each project's view keeps its own: a slot is released
     /// through its project's surface store.
     slots_outliving_their_producers: Arc<SlotsOutlivingTheirProducers>,
+    /// How many frames with graphics work on the GPU each node of the project
+    /// this view serves may have. Each project's view keeps its own; the
+    /// engine's own context follows no project clock, so it drops frames past
+    /// the budget.
+    graphics_frames_in_flight_budget: Arc<GraphicsFramesInFlightBudgetOfOneProject>,
     /// GPU blitter for efficient buffer-to-buffer copies with texture caching.
     blitter: Arc<dyn RhiBlitter>,
     /// Same-process texture cache — maps surface_id to a registration
@@ -308,10 +323,10 @@ pub struct GpuContext {
         Arc<Mutex<HashMap<String, Arc<crate::vulkan::rhi::VulkanRayTracingKernel>>>>,
     /// Recorders built for batches of graphics draws and not in use by one.
     ///
-    /// A batch takes one for itself and returns it once it has waited on its
-    /// submission, so a batch never begins its recording behind another
-    /// batch's fence, and the pool grows to as many batches as ever wait
-    /// together.
+    /// A batch takes one for itself and returns it once its submission is
+    /// found complete, so a batch never begins its recording behind another
+    /// batch's fence, and the pool grows to as many batches as are ever in
+    /// flight together.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     idle_graphics_draw_recorders:
         Arc<parking_lot::Mutex<Vec<crate::vulkan::rhi::RhiCommandRecorder>>>,
@@ -347,11 +362,10 @@ pub struct GpuContext {
     /// slot and went to wait for one, for a test that holds a kernel's every slot.
     #[cfg(all(test, target_os = "linux"))]
     graphics_batches_waiting_for_a_free_slot: Arc<std::sync::atomic::AtomicUsize>,
-    /// Set by a test that has every batch of graphics draws hand its pictures
-    /// off at its submit, wherever each picture another process reads carries
-    /// a completion timeline.
+    /// Set by a test that has the next read of a graphics batch's completion
+    /// fail, as a lost device fails it.
     #[cfg(all(test, target_os = "linux"))]
-    graphics_batches_hand_off_at_their_submit: Arc<std::sync::atomic::AtomicBool>,
+    the_next_graphics_batch_completion_read_fails: Arc<std::sync::atomic::AtomicBool>,
     /// What a test runs on the submitting thread once the next batch of
     /// graphics draws is submitted, before it records its completion values.
     #[cfg(all(test, target_os = "linux"))]
@@ -418,6 +432,9 @@ impl GpuContext {
             pipeline_cache_directory_of_its_project: None,
             loaded_project_this_view_serves: None,
             slots_outliving_their_producers: Arc::default(),
+            graphics_frames_in_flight_budget: Arc::new(
+                GraphicsFramesInFlightBudgetOfOneProject::with_the_default_budget(),
+            ),
             blitter,
             texture_cache: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(target_os = "linux")]
@@ -467,7 +484,7 @@ impl GpuContext {
                 std::sync::atomic::AtomicUsize::new(0),
             ),
             #[cfg(all(test, target_os = "linux"))]
-            graphics_batches_hand_off_at_their_submit: Arc::new(
+            the_next_graphics_batch_completion_read_fails: Arc::new(
                 std::sync::atomic::AtomicBool::new(false),
             ),
             #[cfg(all(test, target_os = "linux"))]
@@ -640,8 +657,9 @@ impl GpuContext {
 
     /// This context's view for one loaded project: it shares the device and
     /// every pool, cache and gate, owns a surface-store slot holding
-    /// `surface_store` and the project's pipeline-cache directory, and
-    /// attributes the shared pool entries it acquires to `loaded_project`.
+    /// `surface_store`, the project's pipeline-cache directory and its budget
+    /// of graphics frames in flight, and attributes the shared pool entries it
+    /// acquires to `loaded_project`.
     pub(crate) fn view_for_one_loaded_project(
         &self,
         loaded_project: crate::core::runtime::LoadedProjectTag,
@@ -655,8 +673,19 @@ impl GpuContext {
             )),
             loaded_project_this_view_serves: Some(loaded_project),
             slots_outliving_their_producers: Arc::default(),
+            graphics_frames_in_flight_budget: Arc::new(
+                GraphicsFramesInFlightBudgetOfOneProject::with_the_default_budget(),
+            ),
             ..self.clone()
         }
+    }
+
+    /// The budget of graphics frames in flight of the project this view
+    /// serves.
+    pub(crate) fn graphics_frames_in_flight_budget(
+        &self,
+    ) -> &GraphicsFramesInFlightBudgetOfOneProject {
+        &self.graphics_frames_in_flight_budget
     }
 
     /// Where kernels this context builds keep their pipeline caches, when it is

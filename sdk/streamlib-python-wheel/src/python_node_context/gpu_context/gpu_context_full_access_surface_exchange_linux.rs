@@ -8,6 +8,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
+use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 use crate::python_helper_process_pixel_exchange::foreign_dma_buf_plane_layout;
 use crate::python_node_context::format_vocabulary::parse_pixel_format_name;
 use crate::python_node_context::gpu_surface_check_out_lease::PythonOpaqueFdAllocationExport;
@@ -24,20 +25,24 @@ impl PythonGpuContextFullAccess {
     /// Returns `(fd, byte_size)`. **The caller owns the fd** and must close
     /// it, or hand it to something that takes ownership.
     ///
-    /// Answered without leaving this process: the fds arrived here over
-    /// SCM_RIGHTS when the surface was checked out, and they are the same
-    /// ones a host-side export would mint.
-    #[expect(
-        clippy::unused_self,
-        reason = "the surface carries the fds; the capability is the door"
-    )]
+    /// The fds arrived here over SCM_RIGHTS when the surface was checked out,
+    /// and they are the same ones a host-side export would mint. A raw handle
+    /// carries no ordering of its own, so for a texture the engine is asked
+    /// first to order the export after its writes: this answers once every
+    /// draw submitted to the texture has completed, and every later batch
+    /// writing it returns only once its write has.
     fn export_dma_buf(
         &self,
         python: Python<'_>,
         surface: &PythonGpuSurfaceHandle,
     ) -> PyResult<(i32, u64)> {
         let owned_memory = surface.owned_memory()?;
-        python.detach(|| owned_memory.export_dma_buf())
+        export_a_raw_handle_once_ordered(
+            python,
+            self.helper_process_exchange_client.as_deref(),
+            owned_memory.surface_id_of_a_checked_out_texture(),
+            || python.detach(|| owned_memory.export_dma_buf()),
+        )
     }
 
     /// Export the OPAQUE_FD memory handle for `surface` — a texture or a
@@ -49,19 +54,22 @@ impl PythonGpuContextFullAccess {
     /// failed one. Consume a texture's as an image: a linear mapping over
     /// OPTIMAL-tiled memory yields block-linear bytes, never pixels.
     ///
-    /// Answered without leaving this process: the fd arrived here over
-    /// SCM_RIGHTS when the surface was checked out.
-    #[expect(
-        clippy::unused_self,
-        reason = "the surface carries the fds; the capability is the door"
-    )]
+    /// The fd arrived here over SCM_RIGHTS when the surface was checked out.
+    /// A texture's export is ordered after its writes, as
+    /// [`Self::export_dma_buf`]'s is.
     fn export_opaque_fd(
         &self,
         python: Python<'_>,
         surface: &PythonGpuSurfaceHandle,
     ) -> PyResult<PythonOpaqueFdAllocationExport> {
         let owned_memory = surface.owned_memory()?;
-        Ok(python.detach(|| owned_memory.export_opaque_fd())?.into())
+        export_a_raw_handle_once_ordered(
+            python,
+            self.helper_process_exchange_client.as_deref(),
+            owned_memory.surface_id_of_a_checked_out_texture(),
+            || python.detach(|| owned_memory.export_opaque_fd()),
+        )
+        .map(Into::into)
     }
 
     /// Import a foreign DMA-BUF file descriptor as a surface this graph can
@@ -124,4 +132,22 @@ impl PythonGpuContextFullAccess {
         }
         Err(gpu_unreachable_from_a_helper_process_error())
     }
+}
+
+/// Hand out a raw handle through `export` once the engine has ordered the
+/// export after the writes of the texture `texture_surface_id` names: a raw
+/// handle carries no ordering of its own. Where it names none, as for a pixel
+/// buffer whose every write is waited on already, or the helper has no
+/// exchange client, `export` runs at once. A refusal of the ordering raises,
+/// and nothing is handed out.
+pub(crate) fn export_a_raw_handle_once_ordered<Exported>(
+    python: Python<'_>,
+    exchange_client: Option<&HelperProcessGpuExchangeClient>,
+    texture_surface_id: Option<&str>,
+    export: impl FnOnce() -> PyResult<Exported>,
+) -> PyResult<Exported> {
+    if let (Some(exchange_client), Some(surface_id)) = (exchange_client, texture_surface_id) {
+        exchange_client.order_a_raw_handle_export(python, surface_id)?;
+    }
+    export()
 }

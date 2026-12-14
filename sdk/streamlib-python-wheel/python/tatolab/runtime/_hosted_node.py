@@ -18,6 +18,7 @@ from tatolab.sdk import (
 )
 
 from tatolab.runtime._engine import (
+    FrameDroppedAtTheFramesInFlightBudget,
     limited_access_view_of_runtime_context_for_helper_process,
     open_runtime_context_full_access_for_helper_process,
 )
@@ -164,6 +165,10 @@ class HostedNode:
             hook for hook in self.LIFECYCLE_HOOKS if hasattr(node_instance, hook)
         }
         self._field_wire_values_last_refused: "Optional[str]" = None
+        self.frames_dropped_at_the_frames_in_flight_budget = 0
+        """How many calls of a hook the engine dropped a frame of, past its project's budget of
+        frames on the GPU."""
+        self._the_last_call_was_dropped = False
 
     def take_each_new_value_a_wire_gives(
         self, *, fed_by_an_island: "Collection[str]", waiting_for: "Collection[str]" = ()
@@ -236,7 +241,10 @@ class HostedNode:
         being driven, exactly as it would in the parent. Nor is the
         `KeyboardInterrupt` the parent's shutdown ladder delivers to a callback
         that outran its budget: the bag in flight is lost and the rungs behind
-        it still run.
+        it still run. A frame the engine dropped, past the project's budget of
+        frames on the GPU, ends the call as a dropped frame: it is counted,
+        logged once at the start of a run of drops, and the node is not shown
+        raising.
 
         It answers words and never the exception, and the exception keeps none
         of the hook's local variables: a frame the hook read stays claimed while
@@ -251,6 +259,19 @@ class HostedNode:
             return None
         try:
             getattr(self.instance, hook_name)(context)
+        except FrameDroppedAtTheFramesInFlightBudget as dropped:
+            self.frames_dropped_at_the_frames_in_flight_budget += 1
+            if not self._the_last_call_was_dropped:
+                log.warn(
+                    f"{hook_name}() dropped a frame: the node already has its project's budget "
+                    "of frames on the GPU",
+                    hook=hook_name,
+                    frames_dropped=self.frames_dropped_at_the_frames_in_flight_budget,
+                    error=str(dropped),
+                )
+            self._the_last_call_was_dropped = True
+            _let_go_of_the_locals_each_frame_of_a_raise_held(dropped)
+            return None
         except KeyboardInterrupt:
             log.warn(
                 f"{hook_name}() was interrupted by the engine's shutdown ladder",
@@ -264,7 +285,9 @@ class HostedNode:
             )
             raising_because = f"{hook_name}() {the_words_a_raise_is_shown_in(hook_failure)}"
             _let_go_of_the_locals_each_frame_of_a_raise_held(hook_failure)
+            self._the_last_call_was_dropped = False
             return raising_because
+        self._the_last_call_was_dropped = False
         return None
 
     def call_hook_letting_failure_propagate(self, hook_name: str, context: Any) -> None:

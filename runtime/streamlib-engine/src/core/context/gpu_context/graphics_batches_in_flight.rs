@@ -61,15 +61,17 @@ pub(super) struct SurfacesAGraphicsBatchWrites {
     /// Each written texture's completion timeline, once, and the value the
     /// batch's submission signals on it.
     pub(super) completions_signaled: Vec<SurfaceCompletionSignaled>,
-    /// Whether the batch writes a surface another process may import whose
-    /// readers learn no completion value from the frames they receive: a
-    /// texture that may cross a process with no completion timeline, or whose
-    /// frames cross without the GPU pool slot descriptor that names the value;
-    /// a storage buffer a draw binds that may cross a process; or any pixel
-    /// buffer a copy fills, a pool frame whose readers learn no value. None of
-    /// the buffers carries a completion timeline. Nothing but the batch's own wait then tells a
-    /// reader there when the write is done.
-    pub(super) a_surface_another_process_reads_names_its_readers_no_completion_value: bool,
+    /// Whether the batch writes a surface another process may import that
+    /// carries no completion timeline, whose readers the engine orders after
+    /// the write only by the batch's own wait: a texture that may cross a
+    /// process on a device that exports none, a storage buffer a draw binds
+    /// that may cross a process, or any pixel buffer a copy fills. A texture
+    /// whose memory was handed out as a raw handle is waited on too, as
+    /// [`GraphicsBatchInFlight`] reads once its values are recorded. Any other
+    /// texture with a completion timeline needs no wait: a reader whose frame names the value waits for
+    /// it, and every other reader checks the texture out, which the engine
+    /// answers once the writes submitted to it have completed.
+    pub(super) writes_a_surface_another_process_reads_with_no_completion_timeline: bool,
 }
 
 impl SurfacesAGraphicsBatchWrites {
@@ -117,16 +119,12 @@ impl SurfacesAGraphicsBatchWrites {
             .any(|copy| copy.destination_texture().is_none());
         let mut writes = Self {
             completions_signaled: Vec::new(),
-            a_surface_another_process_reads_names_its_readers_no_completion_value:
+            writes_a_surface_another_process_reads_with_no_completion_timeline:
                 writes_a_storage_buffer_another_process_reads || copies_into_a_pixel_buffer,
         };
         for registration in written_by_the_draws.chain(written_by_the_copies) {
             match registration.completion_timeline() {
                 Some(completion_timeline) => {
-                    if !completion_timeline.each_frame_names_its_completion_value() {
-                        writes.a_surface_another_process_reads_names_its_readers_no_completion_value =
-                            true;
-                    }
                     let already_signaled = writes.completions_signaled.iter().any(|signaled| {
                         Arc::ptr_eq(&signaled.completion_timeline, completion_timeline)
                     });
@@ -138,7 +136,7 @@ impl SurfacesAGraphicsBatchWrites {
                     }
                 }
                 None if registration.may_cross_a_process() => {
-                    writes.a_surface_another_process_reads_names_its_readers_no_completion_value =
+                    writes.writes_a_surface_another_process_reads_with_no_completion_timeline =
                         true;
                 }
                 None => {}
@@ -158,10 +156,12 @@ struct GraphicsBatchSubmittedThroughARecorder {
 /// A batch of graphics draws the queue has taken and nothing has waited on
 /// yet, from [`GpuContext::submit_graphics_kernel_batch_with_copies`].
 ///
-/// [`GpuContext::wait_for_the_graphics_batch`] waits on it and hands its
-/// recorder back to the pool. Let go of without that wait, its recorder is
-/// held until its submission completes, like what the batch reads.
-#[must_use = "a batch in flight is waited on, or its recorder is held until it completes"]
+/// [`GpuContext::wait_for_the_graphics_batch`] waits on it, and
+/// [`GpuContext::read_the_completion_of_a_graphics_batch`] finds it complete
+/// without blocking; either hands its recorder back to the pool. Let go of
+/// otherwise, its recorder is held until its submission completes, like what
+/// the batch reads.
+#[must_use = "a batch in flight is waited on or read complete, or its recorder is held until it completes"]
 pub(crate) struct GraphicsBatchInFlight {
     /// `None` for a batch of nothing, which submits nothing.
     submitted_through: Option<GraphicsBatchSubmittedThroughARecorder>,
@@ -198,19 +198,28 @@ impl GraphicsBatchInFlight {
 
     /// The batch's submission, when a reader of every picture it writes can
     /// be told when it is done without the batch's own wait: each one another
-    /// process may import carries a completion timeline the batch signals, and
-    /// each frame of it names the value. `None` for a batch that must be
-    /// waited on, or a batch of nothing.
-    fn submitted_with_every_picture_naming_its_completion(
+    /// process may import carries a completion timeline the batch signals,
+    /// and none was handed out as a raw handle. `None` for a batch that must
+    /// be waited on, or a batch of nothing.
+    fn submitted_with_every_picture_carrying_its_completion(
         &self,
     ) -> Option<&GraphicsBatchSubmitted> {
+        // Read after the batch recorded its completion values under each
+        // timeline's lock, which a raw-handle export takes to read the latest
+        // value once it has marked the texture: an export marked before this
+        // read is seen here, and one marked after it waits for this value.
         self.submitted_through
             .as_ref()
             .map(|submitted_through| &submitted_through.submitted)
             .filter(|submitted| {
                 !submitted
                     .writes
-                    .a_surface_another_process_reads_names_its_readers_no_completion_value
+                    .writes_a_surface_another_process_reads_with_no_completion_timeline
+                    && !submitted
+                        .writes
+                        .completions_signaled
+                        .iter()
+                        .any(|signaled| signaled.completion_timeline.was_exported_as_a_raw_handle())
             })
     }
 
@@ -233,6 +242,74 @@ impl Drop for GraphicsBatchInFlight {
                 submission: submitted_through.submission,
                 held: Box::new(submitted_through.recorder),
             }]);
+        }
+    }
+}
+
+/// How a batch of graphics draws was handed to its readers, from
+/// [`GpuContext::hand_off_the_graphics_batch`].
+pub(crate) enum GraphicsBatchHandedOff {
+    /// At its submit: [`GpuContext::read_the_completion_of_a_graphics_batch`]
+    /// reads its GPU times off `in_flight` once its submission completes.
+    AtItsSubmit {
+        times: GraphicsBatchTimes,
+        in_flight: GraphicsBatchInFlight,
+    },
+    /// Once its submission completed, waited on because a surface it writes
+    /// that another process may import carries no completion timeline.
+    OnceItsSubmissionCompleted {
+        times: GraphicsBatchTimes,
+        gpu_times: GraphicsBatchGpuTimes,
+    },
+}
+
+/// What reading a batch's completion found, from
+/// [`GpuContext::read_the_completion_of_a_graphics_batch`].
+pub(crate) enum GraphicsBatchCompletionRead {
+    Completed(GraphicsBatchGpuTimes),
+    StillRunning(GraphicsBatchInFlight),
+}
+
+/// How long the GPU spent on a completed batch of graphics draws.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct GraphicsBatchGpuTimes {
+    /// How long the GPU spent on each draw, in the batch's order, read from a
+    /// timestamp the recording writes after each: from the previous draw
+    /// finishing, or the recording starting, to this one finishing, so a
+    /// draw's barriers count as its own. `None` when the queue writes no
+    /// timestamps, or the batch holds more draws than a recording marks.
+    pub(crate) gpu_time_of_each_draw: Option<Vec<Duration>>,
+    /// How long the GPU spent on the batch's whole submission, from its
+    /// recording's first timestamp to its last. `None` when the queue writes
+    /// no timestamps.
+    pub(crate) gpu_execution: Option<Duration>,
+}
+
+impl GraphicsBatchGpuTimes {
+    fn of_a_batch_of_nothing() -> Self {
+        Self {
+            gpu_time_of_each_draw: Some(Vec::new()),
+            gpu_execution: Some(Duration::ZERO),
+        }
+    }
+
+    /// The times the completed recording of `submitted` wrote on `recorder`.
+    fn read_off_the_recorder(
+        recorder: &mut RhiCommandRecorder,
+        submitted: &GraphicsBatchSubmitted,
+        draw_count: usize,
+    ) -> Self {
+        Self {
+            gpu_time_of_each_draw: recorder
+                .gpu_times_between_the_latest_submissions_marks()
+                .map(|mut times| {
+                    if submitted.copies_before_are_timed_apart && !times.is_empty() {
+                        times.remove(0);
+                    }
+                    times
+                })
+                .filter(|times| times.len() == draw_count),
+            gpu_execution: recorder.gpu_time_of_the_latest_submission(),
         }
     }
 }
@@ -322,21 +399,22 @@ impl GpuContext {
     /// completed, its own among them. A wait that runs out is refused by name,
     /// and the recorder is held until the submission completes.
     ///
-    /// Answers how long the CPU took up to the submission, how long it then
-    /// waited on the GPU, and how long the GPU spent on each draw, as
-    /// [`GraphicsBatchTimes`] says.
+    /// Answers how long the CPU took up to the submission and how long it then
+    /// waited on the GPU, as [`GraphicsBatchTimes`] says, and how long the GPU
+    /// spent on the batch, as [`GraphicsBatchGpuTimes`] says.
     #[tracing::instrument(level = "trace", skip_all, fields(draws = in_flight.draw_count))]
     pub(crate) fn wait_for_the_graphics_batch(
         &self,
         mut in_flight: GraphicsBatchInFlight,
-    ) -> Result<GraphicsBatchTimes> {
+    ) -> Result<(GraphicsBatchTimes, GraphicsBatchGpuTimes)> {
         let Some(submitted_through) = in_flight.submitted_through.take() else {
-            return Ok(GraphicsBatchTimes {
-                cpu_time_until_the_submit: Duration::ZERO,
-                gpu_wait: Duration::ZERO,
-                gpu_time_of_each_draw: Some(Vec::new()),
-                gpu_execution: Some(Duration::ZERO),
-            });
+            return Ok((
+                GraphicsBatchTimes {
+                    cpu_time_until_the_submit: Duration::ZERO,
+                    gpu_wait: Duration::ZERO,
+                },
+                GraphicsBatchGpuTimes::of_a_batch_of_nothing(),
+            ));
         };
         if let Err(refusal) = self.wait_for_a_batchs_submission_before(
             &submitted_through.submission,
@@ -359,19 +437,14 @@ impl GpuContext {
         // GPU clocks down, so a short batch's execution stretches with the
         // clock and not with what it draws; a wait close to its execution is
         // that, not a stall.
+        let gpu_times = GraphicsBatchGpuTimes::read_off_the_recorder(
+            &mut recorder,
+            &submitted,
+            in_flight.draw_count,
+        );
         let times = GraphicsBatchTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),
-            gpu_time_of_each_draw: recorder
-                .gpu_times_between_the_latest_submissions_marks()
-                .map(|mut times| {
-                    if submitted.copies_before_are_timed_apart && !times.is_empty() {
-                        times.remove(0);
-                    }
-                    times
-                })
-                .filter(|times| times.len() == in_flight.draw_count),
-            gpu_execution: recorder.gpu_time_of_the_latest_submission(),
         };
         self.idle_graphics_draw_recorders.lock().push(recorder);
         self.let_go_of_graphics_batch_holds_whose_submission_completed();
@@ -380,33 +453,44 @@ impl GpuContext {
             draws = in_flight.draw_count,
             before_the_wait_ms = times.cpu_time_until_the_submit.as_secs_f64() * 1000.0,
             waited_ms = times.gpu_wait.as_secs_f64() * 1000.0,
-            gpu_execution_ms = times.gpu_execution.map(|gpu| gpu.as_secs_f64() * 1000.0),
+            gpu_execution_ms = gpu_times
+                .gpu_execution
+                .map(|gpu| gpu.as_secs_f64() * 1000.0),
             "GpuContext::wait_for_the_graphics_batch — one submission, one wait"
         );
-        Ok(times)
+        Ok((times, gpu_times))
     }
 
     /// Hand off the pictures `in_flight` draws to their readers.
     ///
-    /// Where batches hand off at their submit and every picture another
-    /// process may import carries a completion timeline the batch signals and
-    /// each of its frames names the value, this returns without waiting on the
-    /// GPU; on macOS it still waits on the host, at most
-    /// [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`], for every write submitted to
-    /// each picture. Otherwise the batch is waited on as
-    /// [`Self::wait_for_the_graphics_batch`] does.
+    /// Where every picture another process may import carries a completion
+    /// timeline the batch signals, this returns at the batch's submit without
+    /// waiting on the GPU, and the batch's GPU times are read once its
+    /// submission completes, through
+    /// [`Self::read_the_completion_of_a_graphics_batch`]; on macOS it still
+    /// waits on the host, at most [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`], for
+    /// every write submitted to each picture. A batch is waited on, as
+    /// [`Self::wait_for_the_graphics_batch`] does, where nothing else tells its
+    /// readers when it is drawn: it binds a storage buffer another process may
+    /// import, copies into a pixel buffer, writes a texture another process may
+    /// import that carries no completion timeline, as on a device that exports
+    /// none, or writes a texture whose memory was handed out as a raw handle.
     #[tracing::instrument(level = "trace", skip_all, fields(draws = in_flight.draw_count))]
     pub(crate) fn hand_off_the_graphics_batch(
         &self,
         in_flight: GraphicsBatchInFlight,
-    ) -> Result<GraphicsBatchTimes> {
-        if !self.graphics_batches_hand_off_at_their_submit() {
-            return self.wait_for_the_graphics_batch(in_flight);
-        }
-        let Some(submitted) = in_flight.submitted_with_every_picture_naming_its_completion() else {
-            return self.wait_for_the_graphics_batch(in_flight);
+    ) -> Result<GraphicsBatchHandedOff> {
+        let Some(submitted) = in_flight.submitted_with_every_picture_carrying_its_completion()
+        else {
+            return self
+                .wait_for_the_graphics_batch(in_flight)
+                .map(
+                    |(times, gpu_times)| GraphicsBatchHandedOff::OnceItsSubmissionCompleted {
+                        times,
+                        gpu_times,
+                    },
+                );
         };
-        let handing_off = Instant::now();
         #[cfg(target_os = "macos")]
         for signaled in &submitted.writes.completions_signaled {
             signaled
@@ -415,9 +499,7 @@ impl GpuContext {
         }
         let times = GraphicsBatchTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
-            gpu_wait: handing_off.elapsed(),
-            gpu_time_of_each_draw: None,
-            gpu_execution: None,
+            gpu_wait: submitted.submitting.elapsed(),
         };
         tracing::debug!(
             rhi_op = "hand_off_the_graphics_batch",
@@ -425,22 +507,87 @@ impl GpuContext {
             completions_signaled = submitted.writes.completions_signaled.len(),
             "GpuContext::hand_off_the_graphics_batch — handed off at its submit"
         );
-        // Dropped in flight, its recorder is held until its submission
-        // completes, like what it reads.
-        drop(in_flight);
-        Ok(times)
+        Ok(GraphicsBatchHandedOff::AtItsSubmit { times, in_flight })
     }
 
-    /// Whether batches of graphics draws hand their pictures off at their
-    /// submit; until they do, every batch is waited on before its hand-off.
-    fn graphics_batches_hand_off_at_their_submit(&self) -> bool {
+    /// Whether `in_flight`'s submission has completed, read without blocking:
+    /// once it has, its GPU times, with its recorder handed back to the pool
+    /// and every hold whose submission completed let go of; until then, the
+    /// batch handed back. A read that fails, as on a lost device, and a
+    /// submission still running [`Self::longest_a_wait_on_a_batchs_submission`]
+    /// after its submit, which is taken for a hung GPU, are each refused by
+    /// name, and the batch's recorder is held until its submission completes.
+    #[tracing::instrument(level = "trace", skip_all, fields(draws = in_flight.draw_count))]
+    pub(crate) fn read_the_completion_of_a_graphics_batch(
+        &self,
+        mut in_flight: GraphicsBatchInFlight,
+    ) -> Result<GraphicsBatchCompletionRead> {
+        let Some(submitted_through) = in_flight.submitted_through.take() else {
+            return Ok(GraphicsBatchCompletionRead::Completed(
+                GraphicsBatchGpuTimes::of_a_batch_of_nothing(),
+            ));
+        };
+        let completed = self.whether_a_graphics_batch_completed(&submitted_through);
+        let GraphicsBatchSubmittedThroughARecorder {
+            mut recorder,
+            submitted,
+            ..
+        } = match completed {
+            Ok(true) => submitted_through,
+            Ok(false) => {
+                in_flight.submitted_through = Some(submitted_through);
+                return Ok(GraphicsBatchCompletionRead::StillRunning(in_flight));
+            }
+            Err(refusal) => {
+                // Handed back, so the recorder is held until the submission completes.
+                in_flight.submitted_through = Some(submitted_through);
+                return Err(refusal);
+            }
+        };
+        let gpu_times = GraphicsBatchGpuTimes::read_off_the_recorder(
+            &mut recorder,
+            &submitted,
+            in_flight.draw_count,
+        );
+        self.idle_graphics_draw_recorders.lock().push(recorder);
+        self.let_go_of_graphics_batch_holds_whose_submission_completed();
+        Ok(GraphicsBatchCompletionRead::Completed(gpu_times))
+    }
+
+    /// Whether the submission of `submitted_through` has completed, read
+    /// without blocking; refused by name when the read fails, or when it still
+    /// runs [`Self::longest_a_wait_on_a_batchs_submission`] after its submit.
+    fn whether_a_graphics_batch_completed(
+        &self,
+        submitted_through: &GraphicsBatchSubmittedThroughARecorder,
+    ) -> Result<bool> {
         #[cfg(all(test, target_os = "linux"))]
+        if self
+            .the_next_graphics_batch_completion_read_fails
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
         {
-            self.graphics_batches_hand_off_at_their_submit
-                .load(std::sync::atomic::Ordering::SeqCst)
+            return Err(Error::GpuError(
+                "reading whether a batch of graphics draws completed failed: a test failed the \
+                 read, as a lost device fails it"
+                    .to_string(),
+            ));
         }
-        #[cfg(not(all(test, target_os = "linux")))]
-        false
+        let completed = self
+            .device
+            .every_queue_submission_in_snapshot_has_completed(&submitted_through.submission)
+            .map_err(|read_failure| {
+                Error::GpuError(format!(
+                    "reading whether a batch of graphics draws completed failed: {read_failure}"
+                ))
+            })?;
+        let longest_a_wait = self.longest_a_wait_on_a_batchs_submission();
+        if !completed && submitted_through.submitted.submitting.elapsed() >= longest_a_wait {
+            return Err(Error::GpuError(format!(
+                "a batch of graphics draws had not completed {longest_a_wait:?} after its \
+                 submit; the GPU is taken for hung"
+            )));
+        }
+        Ok(completed)
     }
 
     /// Run `run_once_submitted` on the submitting thread once the next batch
@@ -454,11 +601,11 @@ impl GpuContext {
         *self.graphics_batch_submitted_hook.lock() = Some(Box::new(run_once_submitted));
     }
 
-    /// Have every later batch of graphics draws hand its pictures off at its
-    /// submit, as [`Self::hand_off_the_graphics_batch`] says.
+    /// Have the next read of a graphics batch's completion fail, as a lost
+    /// device fails it.
     #[cfg(all(test, target_os = "linux"))]
-    pub(crate) fn let_graphics_batches_hand_off_at_their_submit(&self) {
-        self.graphics_batches_hand_off_at_their_submit
+    pub(crate) fn fail_the_next_graphics_batch_completion_read(&self) {
+        self.the_next_graphics_batch_completion_read_fails
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
