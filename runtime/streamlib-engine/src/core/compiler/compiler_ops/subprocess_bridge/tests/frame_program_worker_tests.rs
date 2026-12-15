@@ -98,6 +98,16 @@ impl FrameProgramWorkerUnderTest {
             .expect("the worker's channel hook")
     }
 
+    /// End the worker's wait on its channel without handing it a delta.
+    fn wake_the_worker_with_no_delta(&self) {
+        self.worker
+            .lock()
+            .wake
+            .as_ref()
+            .expect("the worker's wake")
+            .wake();
+    }
+
     /// Whether the worker was started.
     fn the_worker_was_started(&self) -> bool {
         self.worker.lock().thread.is_some()
@@ -260,8 +270,16 @@ fn no_frame_program_worker_runs_before_the_helpers_first_retained_declaration() 
         Vec::<String>::new()
     );
 
-    let _helper = worker.declare_and_open_the_helpers_side();
+    let helper = worker.declare_and_open_the_helpers_side();
     assert!(worker.the_worker_was_started());
+    // The worker names its own thread as it starts, before it runs a tick,
+    // so a tick it answers proves its name is set before it is counted.
+    helper
+        .send_a_delta_and_wait_for_its_answer(
+            |delta| delta.tick = 1,
+            LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
+        )
+        .expect("the worker answers a tick");
     #[cfg(target_os = "linux")]
     assert_eq!(frame_program_worker_threads_of_this_process().len(), 1);
 }
@@ -316,13 +334,10 @@ fn a_worker_whose_channel_fails_fails_the_node_and_the_next_tick_is_refused_at_o
     let (worker, _deltas_ticked) = a_stand_in_worker();
     let helper = worker.declare_and_open_the_helpers_side();
     worker.its_next_wait().is_refused();
+    // Woken with no delta queued, the worker's first wait is the refused
+    // one, whether it is already waiting or not yet there.
+    worker.wake_the_worker_with_no_delta();
 
-    let unanswered = helper
-        .send_a_delta_and_wait_for_its_answer(|delta| delta.tick = 1, Duration::from_millis(500));
-    assert!(
-        unanswered.is_err(),
-        "the tick that failed the wait is answered"
-    );
     worker.assert_it_leaves();
 
     let failure = worker
