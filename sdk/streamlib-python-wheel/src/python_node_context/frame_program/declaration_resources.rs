@@ -157,12 +157,7 @@ impl PythonFrameProgramDeclaration {
         width: u32,
         height: u32,
     ) -> PyResult<Py<PyAny>> {
-        self.refuse_once_closed()?;
-        Ok(self
-            .list
-            .bind(python)
-            .call_method1("export", (ring, width, height))?
-            .unbind())
+        self.texture_held_by_the_engine(python, "export", (ring, width, height), None)
     }
 
     /// The texture the program exports through `ring`, of the program's
@@ -175,13 +170,7 @@ impl PythonFrameProgramDeclaration {
         shift: u32,
     ) -> PyResult<Py<PyAny>> {
         let (width, height) = self.extent_following(shift, "an export")?;
-        let exported = self.export(python, ring, width, height)?;
-        self.follow_the_extent(
-            python,
-            exported.bind(python).cast::<PythonPassListTexture>()?.get(),
-            shift,
-        )?;
-        Ok(exported)
+        self.texture_held_by_the_engine(python, "export", (ring, width, height), Some(shift))
     }
 
     /// A transient, as `PassList.transient` declares it.
@@ -195,12 +184,12 @@ impl PythonFrameProgramDeclaration {
         format: &str,
         usage: Vec<String>,
     ) -> PyResult<Py<PyAny>> {
-        self.refuse_once_closed()?;
-        Ok(self
-            .list
-            .bind(python)
-            .call_method1("transient", (name, width, height, format, usage))?
-            .unbind())
+        self.texture_held_by_the_engine(
+            python,
+            "transient",
+            (name, width, height, format, usage),
+            None,
+        )
     }
 
     /// A transient of the program's extent shifted right by `shift`,
@@ -215,16 +204,12 @@ impl PythonFrameProgramDeclaration {
         shift: u32,
     ) -> PyResult<Py<PyAny>> {
         let (width, height) = self.extent_following(shift, "a transient")?;
-        let transient = self.transient(python, name, width, height, format, usage)?;
-        self.follow_the_extent(
+        self.texture_held_by_the_engine(
             python,
-            transient
-                .bind(python)
-                .cast::<PythonPassListTexture>()?
-                .get(),
-            shift,
-        )?;
-        Ok(transient)
+            "transient",
+            (name, width, height, format, usage),
+            Some(shift),
+        )
     }
 
     /// The two views of a temporal history, as `PassList.temporal_history`
@@ -239,12 +224,12 @@ impl PythonFrameProgramDeclaration {
         format: &str,
         usage: Vec<String>,
     ) -> PyResult<Py<PyAny>> {
-        self.refuse_once_closed()?;
-        Ok(self
-            .list
-            .bind(python)
-            .call_method1("temporal_history", (name, width, height, format, usage))?
-            .unbind())
+        self.texture_held_by_the_engine(
+            python,
+            "temporal_history",
+            (name, width, height, format, usage),
+            None,
+        )
     }
 
     /// The two views of a temporal history of the program's extent shifted
@@ -259,10 +244,48 @@ impl PythonFrameProgramDeclaration {
         shift: u32,
     ) -> PyResult<Py<PyAny>> {
         let (width, height) = self.extent_following(shift, "a temporal history")?;
-        let views = self.temporal_history(python, name, width, height, format, usage)?;
-        for view in views.bind(python).try_iter()? {
-            self.follow_the_extent(python, view?.cast::<PythonPassListTexture>()?.get(), shift)?;
+        self.texture_held_by_the_engine(
+            python,
+            "temporal_history",
+            (name, width, height, format, usage),
+            Some(shift),
+        )
+    }
+}
+
+impl PythonFrameProgramDeclaration {
+    /// What the list's builder `builder`, called with `arguments`, answers:
+    /// a texture the engine holds, or the two views of a temporal history,
+    /// each noted as named under the extent rule `shift`, the bits it
+    /// shifts the program's extent right by, or `None` for a fixed extent,
+    /// and each following the program's extent where `shift` names one.
+    /// Refused for a texture named before under another extent rule.
+    fn texture_held_by_the_engine<'py>(
+        &self,
+        python: Python<'py>,
+        builder: &str,
+        arguments: impl pyo3::call::PyCallArgs<'py>,
+        shift: Option<u32>,
+    ) -> PyResult<Py<PyAny>> {
+        self.refuse_once_closed()?;
+        let held = self.list.bind(python).call_method1(builder, arguments)?;
+        let textures: Vec<Bound<'py, PyAny>> = match held.cast::<PythonPassListTexture>() {
+            Ok(texture) => vec![texture.clone().into_any()],
+            Err(_) => held.try_iter()?.collect::<PyResult<_>>()?,
+        };
+        for texture in &textures {
+            let named = texture.cast::<PythonPassListTexture>()?.get();
+            self.note_the_extent_rule(&named.stand_in, shift)?;
         }
-        Ok(views)
+        if let Some(shift) = shift {
+            for texture in &textures {
+                self.follow_the_extent(
+                    python,
+                    texture.cast::<PythonPassListTexture>()?.get(),
+                    shift,
+                )?;
+            }
+        }
+        Ok(held.unbind())
     }
 }

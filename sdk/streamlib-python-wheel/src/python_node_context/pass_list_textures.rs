@@ -192,6 +192,9 @@ pub(crate) struct TextureTheEngineHoldsForAList {
     pub(crate) resource: Py<PyDict>,
     pub(crate) exported_through: Option<ExportedThroughAPool>,
     pub(crate) history_view: Option<TemporalHistoryView>,
+    /// The kind of an imported slot, `"texture"` or `"pixel_buffer"`;
+    /// `None` for any other texture.
+    pub(crate) imported_slot_kind: Option<String>,
 }
 
 impl TextureTheEngineHoldsForAList {
@@ -216,6 +219,7 @@ impl TextureTheEngineHoldsForAList {
             resource: resource.unbind(),
             exported_through: Some(exported_through),
             history_view: None,
+            imported_slot_kind: None,
         })
     }
 
@@ -257,6 +261,7 @@ impl TextureTheEngineHoldsForAList {
             resource: resource.unbind(),
             exported_through: None,
             history_view,
+            imported_slot_kind: None,
         })
     }
 
@@ -296,6 +301,7 @@ impl TextureTheEngineHoldsForAList {
             resource: resource.unbind(),
             exported_through: None,
             history_view: None,
+            imported_slot_kind: Some(kind.to_owned()),
         })
     }
 
@@ -310,8 +316,11 @@ impl TextureTheEngineHoldsForAList {
         }
     }
 
-    /// Whether `other` names the same texture as this, of the same shape.
+    /// Whether `other` names the same texture as this, of the same shape
+    /// and, for an imported slot, of the same kind.
     pub(crate) fn is_declared_as(&self, other: &Self) -> bool {
-        self.stand_in == other.stand_in && self.declared == other.declared
+        self.stand_in == other.stand_in
+            && self.declared == other.declared
+            && self.imported_slot_kind == other.imported_slot_kind
     }
 }

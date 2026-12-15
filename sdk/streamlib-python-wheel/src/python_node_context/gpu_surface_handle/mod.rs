@@ -251,6 +251,11 @@ impl PythonGpuSurfaceHandle {
         drop(released_share);
     }
 
+    /// Whether the handle was closed.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.owned_memory.lock().is_none()
+    }
+
     /// Borrow the shared memory anchor, or fail if the handle is closed.
     pub(super) fn owned_memory(&self) -> PyResult<Arc<GpuSurfaceOwnedMemory>> {
         self.owned_memory.lock().clone().ok_or_else(|| {

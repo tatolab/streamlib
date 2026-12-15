@@ -9,11 +9,18 @@
 
 mod answered;
 mod declaration;
+mod declaration_pass_recording;
+#[cfg(test)]
+mod declaration_refusal_tests;
 mod declaration_resources;
 mod declaration_sent;
 #[cfg(test)]
 mod declaration_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod exported_tests;
 mod frame;
+#[cfg(test)]
+mod frame_scope_tests;
 #[cfg(test)]
 mod frame_tests;
 mod handles;
@@ -109,6 +116,9 @@ pub(crate) struct FrameProgramDeclared {
     pub(crate) pass_names: PassNames,
     /// What each resource of the declaration was named by, by its place.
     pub(crate) resources_named_by: Vec<String>,
+    /// Each texture following the program's extent, by its stand-in, with
+    /// the bits its extent shifts the program's right by.
+    pub(crate) textures_following_the_extent: Vec<(String, u32)>,
     pub(crate) held: FrameProgramValuesHeld,
     /// The textures the engine holds for the program, its exports among
     /// them.
@@ -137,10 +147,13 @@ pub(crate) struct HandleOfAnExportedFrame {
     pub(crate) handle: Py<PythonGpuSurfaceHandle>,
 }
 
-/// The frames the latest frame of a program exported, and the handles made
-/// of them.
+/// The frames the latest frame of the declaration a program runs exported,
+/// the tick that frame was and the extent it ran at, and the handles made
+/// of them; nothing before a frame of the declaration ran.
 #[derive(Default)]
 pub(crate) struct FramesTheLatestFrameExported {
+    pub(crate) tick: u64,
+    pub(crate) extent: [u32; 2],
     pub(crate) frames: Vec<FrameOneExportPublished>,
     pub(crate) handles: Vec<HandleOfAnExportedFrame>,
 }
@@ -162,6 +175,12 @@ pub(crate) struct FrameProgramState {
     /// An arena buffer no frame holds, which the next frame copies the held
     /// arena into rather than allocating one.
     pub(crate) spare_arena: Vec<u8>,
+    /// The GPU times answers carried that no frame that ran has handed to
+    /// the node: an answer that drops or refuses its frame keeps those it
+    /// carries for the next frame that runs.
+    pub(crate) gpu_times_kept_for_the_next_frame_that_runs: Vec<PythonFrameProgramGpuTimes>,
+    /// Whether a frame of the program is open: entered, and not left.
+    pub(crate) a_frame_is_open: bool,
 }
 
 /// A frame's GPU work declared once and run each frame from a delta: its
@@ -179,6 +198,10 @@ pub(crate) struct PythonFrameProgram {
     identity: u64,
     pub(crate) helper_process_exchange_client: Option<Arc<HelperProcessGpuExchangeClient>>,
     pub(crate) state: Mutex<FrameProgramState>,
+    /// What a test runs while the next export it asks for is named, with
+    /// the program's state let go.
+    #[cfg(test)]
+    pub(crate) while_the_next_export_is_named: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl PythonFrameProgram {
@@ -221,6 +244,8 @@ impl PythonFrameProgram {
             identity: NEXT_FRAME_PROGRAM_NUMBER.fetch_add(1, Ordering::Relaxed),
             helper_process_exchange_client,
             state: Mutex::default(),
+            #[cfg(test)]
+            while_the_next_export_is_named: Mutex::default(),
         })
     }
 
@@ -304,7 +329,8 @@ impl PythonFrameProgram {
 
     /// The frame the program's latest frame published for the texture it
     /// exports through `ring`, to write to an output pin; raises before a
-    /// frame has run, and for a ring it exports nothing through.
+    /// frame of the declaration the program runs has run, and for a ring it
+    /// exports nothing through.
     fn exported(
         &self,
         python: Python<'_>,

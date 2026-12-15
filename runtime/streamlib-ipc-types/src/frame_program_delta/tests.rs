@@ -332,9 +332,18 @@ fn an_arena_value_reads_back_at_any_offset_and_never_past_the_arena() {
 #[test]
 fn an_enable_bit_cleared_by_its_number_leaves_every_other_set() {
     let mut bits = FrameProgramPassEnableBits::ALL;
+    bits.disable(FrameProgramPassEnableBits::BITS);
+    bits.enable(FrameProgramPassEnableBits::BITS);
+    assert_eq!(
+        bits,
+        FrameProgramPassEnableBits::ALL,
+        "a bit past the last clears and sets nothing"
+    );
+    let mut none = FrameProgramPassEnableBits::NONE;
+    none.enable(FrameProgramPassEnableBits::BITS);
+    assert_eq!(none, FrameProgramPassEnableBits::NONE);
     bits.disable(0);
     bits.disable(70);
-    bits.disable(FrameProgramPassEnableBits::BITS);
     assert_eq!(bits.words(), [u64::MAX - 1, u64::MAX - (1 << 6)]);
     assert!(!bits.enables(0) && !bits.enables(70) && bits.enables(1) && bits.enables(127));
     bits.enable(70);

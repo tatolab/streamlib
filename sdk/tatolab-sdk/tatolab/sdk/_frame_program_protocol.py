@@ -429,6 +429,6 @@ class FrameProgram(Protocol):
 
     def exported(self, ring: NodeOutputTextureRing) -> GpuSurfaceHandle:
         """The frame the program's latest frame published for the texture it exports through
-        `ring`, to write to an output pin; raises before a frame has run, and for a ring it
-        exports nothing through."""
+        `ring`, to write to an output pin; raises before a frame of the declaration the
+        program runs has run, and for a ring it exports nothing through."""
         ...

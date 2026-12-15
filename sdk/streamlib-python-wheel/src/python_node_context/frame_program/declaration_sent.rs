@@ -17,7 +17,8 @@ use super::declaration::{
 };
 use super::layout::{ArenaLaidOut, RetainedDeclarationReplied, lay_out_the_arena};
 use super::{
-    FrameProgramDeclared, FrameProgramValuesHeld, PythonFrameProgram, SelectorOfTheDeclaration,
+    FrameProgramDeclared, FrameProgramValuesHeld, FramesTheLatestFrameExported, PythonFrameProgram,
+    SelectorOfTheDeclaration,
 };
 use crate::python_helper_process_pixel_exchange::{
     PassesWithTheirResourcesNumbered, passes_with_their_resources_numbered,
@@ -243,7 +244,8 @@ impl PythonFrameProgram {
     }
 
     /// Open the channel `replied` names and keep the declaration as the one
-    /// this program's frames run.
+    /// this program's frames run, which exported nothing until a frame of it
+    /// runs.
     #[expect(
         clippy::too_many_arguments,
         reason = "each is one part of the declaration the program keeps"
@@ -315,6 +317,11 @@ impl PythonFrameProgram {
             follows_an_extent: recording.follows_an_extent,
             pass_names: Arc::from(recording.pass_names),
             resources_named_by: named_by,
+            textures_following_the_extent: recording
+                .extent_rule_of_each_texture
+                .into_iter()
+                .filter_map(|(stand_in, shift)| Some((stand_in, shift?)))
+                .collect(),
             held: FrameProgramValuesHeld {
                 arena: laid_out.initial_arena,
                 enabled: FrameProgramPassEnableBits::ALL,
@@ -326,7 +333,9 @@ impl PythonFrameProgram {
             recorded_passes: recorded.passes,
             replied,
         };
-        self.state.lock().declared = Some(declared);
+        let mut state = self.state.lock();
+        state.declared = Some(declared);
+        state.latest_exported = FramesTheLatestFrameExported::default();
         Ok(())
     }
 }

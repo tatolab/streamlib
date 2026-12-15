@@ -47,38 +47,59 @@ impl HelperProcessGpuExchangeClient {
     /// The channel named `service_names`, opened on this helper's iceoryx2
     /// node the first time one is named and kept for every later frame of
     /// every program: the engine opens a helper one channel, and the delta
-    /// service holds one publisher. Refused for a helper with no iceoryx2
-    /// node, for a channel that will not open, and for names other than the
-    /// ones opened.
+    /// service holds one publisher. A thread asking while another opens it
+    /// waits with the GIL let go, and is answered the channel the other
+    /// opened. Refused for a helper with no iceoryx2 node, for a channel that
+    /// will not open, and for names other than the ones opened.
     pub(crate) fn frame_program_channel_named(
         &self,
         python: Python<'_>,
         service_names: FrameProgramChannelServiceNames,
     ) -> Result<Arc<HelperProcessFrameProgramChannel>, String> {
-        let mut opened = self.frame_program_channel.lock();
-        if let Some(channel) = opened.as_ref() {
-            if *channel.service_names() != service_names {
-                return Err(format!(
-                    "this helper's frame program channel is open on '{}', and the engine named \
-                     '{}'",
-                    channel.service_names().delta,
-                    service_names.delta
-                ));
+        python.detach(|| {
+            let mut opened = self.frame_program_channel.lock();
+            if let Some(channel) = opened.as_ref() {
+                if *channel.service_names() != service_names {
+                    return Err(format!(
+                        "this helper's frame program channel is open on '{}', and the engine \
+                         named '{}'",
+                        channel.service_names().delta,
+                        service_names.delta
+                    ));
+                }
+                return Ok(Arc::clone(channel));
             }
-            return Ok(Arc::clone(channel));
-        }
-        let Some(node) = self.iceoryx2_node_of_this_helper.get() else {
-            return Err(
-                "this helper opened no iceoryx2 node, so it cannot open the shared-memory \
-                 channel its frame programs' deltas travel"
-                    .to_string(),
-            );
-        };
-        let channel = Arc::new(
-            python.detach(|| HelperProcessFrameProgramChannel::opened_on(node, service_names))?,
-        );
-        *opened = Some(Arc::clone(&channel));
-        Ok(channel)
+            let Some(node) = self.iceoryx2_node_of_this_helper.get() else {
+                return Err(
+                    "this helper opened no iceoryx2 node, so it cannot open the shared-memory \
+                     channel its frame programs' deltas travel"
+                        .to_string(),
+                );
+            };
+            let channel = Arc::new(HelperProcessFrameProgramChannel::opened_on(
+                node,
+                service_names,
+            )?);
+            *opened = Some(Arc::clone(&channel));
+            Ok(channel)
+        })
+    }
+
+    /// Adopt the hand-over of `claim_table`, the claim table of `pool`,
+    /// as the surface-share service hands one over.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn adopt_a_claim_table_hand_over_of_a_test(
+        &self,
+        pool: [u8; 16],
+        claim_table: &streamlib::sdk::context::GpuPoolClaimTableSharedRows,
+        hand_over: streamlib_surface_client::GpuPoolClaimTableHandOver,
+    ) -> Result<(), String> {
+        let handle = claim_table
+            .memfd()
+            .try_clone_to_owned()
+            .map_err(|failure| failure.to_string())?;
+        self.gpu_pool_claim_tables
+            .adopt_a_hand_over(pool, handle, hand_over)
     }
 
     /// The id the frame `exported` names is published under, a frame a tick

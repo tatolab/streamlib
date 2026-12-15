@@ -22,7 +22,10 @@ use super::handles::{
     DeclarationOfAProgram, PerFrameValueKind, PythonFrameProgramGpuTimes,
     PythonFrameProgramSelector, PythonFrameProgramValue,
 };
-use super::{FrameProgramDeclared, FrameProgramValuesHeld, PlaceInTheArena, PythonFrameProgram};
+use super::{
+    FrameProgramDeclared, FrameProgramState, FrameProgramValuesHeld, PlaceInTheArena,
+    PythonFrameProgram,
+};
 
 /// What a frame sets, from the values the frame before left.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,19 +57,40 @@ struct WhereTheFrameStands {
     ran: Option<FrameRan>,
 }
 
+/// Marks a program's frame left as it drops: the program's next frame may
+/// open.
+struct TheFrameLeft<'program> {
+    program: &'program PythonFrameProgram,
+}
+
+impl Drop for TheFrameLeft<'_> {
+    fn drop(&mut self) {
+        self.program.state.lock().a_frame_is_open = false;
+    }
+}
+
 /// One frame of a frame program: set its values in the scope, and leaving it
 /// sends them to the engine in shared memory and waits for its answer. A
 /// value, the extent, an enable flag or a selector's choice the frame does
 /// not set holds what the frame before left; a history reset and an
 /// imported frame hold for this frame alone. Leaving it by a raise sends
-/// nothing. A frame past the project's budget of frames in flight, or whose
-/// export finds every slot of its ring held, raises
-/// `FrameDroppedAtTheFramesInFlightBudget`; a frame the engine refuses
-/// raises `FrameProgramRefused`, naming why.
+/// nothing. One frame of a program is open at a time. A frame past the
+/// project's budget of frames in flight, or whose export finds every slot
+/// of its ring held, raises `FrameDroppedAtTheFramesInFlightBudget`; a
+/// frame the engine refuses raises `FrameProgramRefused`, naming why.
 #[pyclass(name = "FrameProgramFrame", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonFrameProgramFrame {
     program: Py<PythonFrameProgram>,
     stands: Mutex<WhereTheFrameStands>,
+}
+
+impl Drop for PythonFrameProgramFrame {
+    /// A frame entered and never left lets the program's next frame open.
+    fn drop(&mut self) {
+        if self.stands.get_mut().pending.take().is_some() {
+            self.program.get().state.lock().a_frame_is_open = false;
+        }
+    }
 }
 
 impl PythonFrameProgramFrame {
@@ -105,8 +129,9 @@ impl PythonFrameProgramFrame {
     }
 
     /// The places of `value` this frame writes, refused for a value of
-    /// another declaration or kind, or for one whose places are not each of
-    /// `size` bytes; nothing is written before every place is checked.
+    /// another declaration or kind, for bytes of another size than the
+    /// value declared, and for a value whose places are not each of `size`
+    /// bytes; nothing is written before every place is checked.
     fn places_of<'declared>(
         declared: &'declared FrameProgramDeclared,
         value: &PythonFrameProgramValue,
@@ -125,6 +150,13 @@ impl PythonFrameProgramFrame {
                 value.name,
                 value.kind.named(),
                 value.kind.set_by()
+            )));
+        }
+        if kind == PerFrameValueKind::Bytes && value.initial.len() != size {
+            return Err(PyValueError::new_err(format!(
+                "per-frame value {:?} is {} bytes, not {size}",
+                value.name,
+                value.initial.len()
             )));
         }
         let places = declared
@@ -167,34 +199,13 @@ impl PythonFrameProgramFrame {
             Ok(())
         })
     }
-
-    /// The draw counts `value` holds this frame, at its first place.
-    fn draw_counts_held_by(
-        &self,
-        value: &PythonFrameProgramValue,
-    ) -> PyResult<FrameProgramDrawCounts> {
-        self.setting(|declared, pending| {
-            let places = Self::places_of(
-                declared,
-                value,
-                PerFrameValueKind::DrawCounts,
-                std::mem::size_of::<FrameProgramDrawCounts>(),
-            )?;
-            Ok(places
-                .first()
-                .and_then(|place| {
-                    FrameProgramDrawCounts::read_from_the_arena(
-                        &pending.held.arena,
-                        place.offset as usize,
-                    )
-                })
-                .unwrap_or_default())
-        })
-    }
 }
 
 #[pymethods]
 impl PythonFrameProgramFrame {
+    /// Open the frame, from the values the frame before left; refused for
+    /// a frame entered before, and while another frame of the program is
+    /// open, so no two frames set values from the same frame before.
     fn __enter__(python_self: PyRef<'_, Self>) -> PyResult<PyRef<'_, Self>> {
         {
             let mut stands = python_self.stands.lock();
@@ -203,13 +214,23 @@ impl PythonFrameProgramFrame {
                     "this frame was already entered; open `program.frame()` for the next",
                 ));
             }
-            stands.entered = true;
             let program = python_self.program.get();
             let mut program_state = program.state.lock();
-            let mut arena = std::mem::take(&mut program_state.spare_arena);
-            let Some(declared) = program_state.declared.as_ref() else {
+            if program_state.a_frame_is_open {
+                return Err(program.refused(
+                    "another frame of it is open; leave its scope before entering the next",
+                ));
+            }
+            let FrameProgramState {
+                declared,
+                spare_arena,
+                a_frame_is_open,
+                ..
+            } = &mut *program_state;
+            let Some(declared) = declared.as_ref() else {
                 return Err(program.refused("it is not declared"));
             };
+            let mut arena = std::mem::take(spare_arena);
             arena.clear();
             arena.extend_from_slice(&declared.held.arena);
             stands.pending = Some(FramePending {
@@ -222,6 +243,8 @@ impl PythonFrameProgramFrame {
                 history_reset: 0,
                 imported: vec![None; declared.import_slots.len()],
             });
+            stands.entered = true;
+            *a_frame_is_open = true;
         }
         Ok(python_self)
     }
@@ -241,6 +264,7 @@ impl PythonFrameProgramFrame {
             return Ok(false);
         };
         let program = self.program.get();
+        let _left = TheFrameLeft { program };
         if left_by_a_propagating_exception(exception_type) {
             program.keep_a_spare_arena(pending.held.arena);
             return Ok(false);
@@ -255,7 +279,8 @@ impl PythonFrameProgramFrame {
         self.write_the_bytes(value.get(), data)
     }
 
-    /// Set `value`, a draw's counts; a count left `None` holds what it held.
+    /// Set `value`, a draw's counts, at the place of each draw naming it; a
+    /// count left `None` holds what it held at that place.
     #[pyo3(signature = (
         value,
         vertex_count = None,
@@ -282,20 +307,30 @@ impl PythonFrameProgramFrame {
         vertex_offset: Option<i32>,
     ) -> PyResult<()> {
         let value = value.get();
-        let held = self.draw_counts_held_by(value)?;
-        self.write_the_value(
-            value,
-            PerFrameValueKind::DrawCounts,
-            FrameProgramDrawCounts {
-                vertex_count: vertex_count.unwrap_or(held.vertex_count),
-                first_vertex: first_vertex.unwrap_or(held.first_vertex),
-                index_count: index_count.unwrap_or(held.index_count),
-                first_index: first_index.unwrap_or(held.first_index),
-                vertex_offset: vertex_offset.unwrap_or(held.vertex_offset),
-                instance_count: instance_count.unwrap_or(held.instance_count),
-                first_instance: first_instance.unwrap_or(held.first_instance),
-            },
-        )
+        self.setting(|declared, pending| {
+            let places = Self::places_of(
+                declared,
+                value,
+                PerFrameValueKind::DrawCounts,
+                std::mem::size_of::<FrameProgramDrawCounts>(),
+            )?;
+            for place in places {
+                let offset = place.offset as usize;
+                let held = FrameProgramDrawCounts::read_from_the_arena(&pending.held.arena, offset)
+                    .unwrap_or_default();
+                FrameProgramDrawCounts {
+                    vertex_count: vertex_count.unwrap_or(held.vertex_count),
+                    first_vertex: first_vertex.unwrap_or(held.first_vertex),
+                    index_count: index_count.unwrap_or(held.index_count),
+                    first_index: first_index.unwrap_or(held.first_index),
+                    vertex_offset: vertex_offset.unwrap_or(held.vertex_offset),
+                    instance_count: instance_count.unwrap_or(held.instance_count),
+                    first_instance: first_instance.unwrap_or(held.first_instance),
+                }
+                .write_into_the_arena(&mut pending.held.arena, offset);
+            }
+            Ok(())
+        })
     }
 
     /// Set `value`, a dispatch's group counts, to `group_count`.

@@ -1,0 +1,340 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! One pass of a declaration recorded: its bindings and push constants with
+//! each per-frame value and selector put in place, recorded by the pass
+//! list, then finished with its enable bit and the values it takes per
+//! frame, and only then noted in the declaration, so a pass refused at any
+//! step leaves the declaration as it was.
+
+use std::sync::Arc;
+
+use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
+use streamlib::sdk::iceoryx2::FRAME_PROGRAM_DELTA_PASSES;
+
+use super::declaration::{
+    PassKind, PythonFrameProgramDeclaration, SelectorUse, SlotOfAPass, SlotTakenByAPass,
+};
+use super::handles::{PerFrameValueKind, PythonFrameProgramSelector, PythonFrameProgramValue};
+
+/// A selector one pass names, by its place among the declaration's, and
+/// what it chooses in the pass, as the wire names it.
+pub(super) struct SelectorNamedByThePass {
+    selector: usize,
+    chooses: Py<PyAny>,
+}
+
+/// What one pass, by its place in the program, takes from the declaration
+/// as it is recorded: the values it takes per frame and the selectors it
+/// names, noted in the declaration once the list recorded the pass.
+pub(super) struct TakenByThePass {
+    pub(super) pass: usize,
+    pub(super) slots: Vec<SlotTakenByAPass>,
+    selectors: Vec<SelectorNamedByThePass>,
+}
+
+impl TakenByThePass {
+    /// What the pass at `pass` takes, before any of it is named.
+    pub(super) fn of_the_pass(pass: usize) -> Self {
+        Self {
+            pass,
+            slots: Vec::new(),
+            selectors: Vec::new(),
+        }
+    }
+}
+
+impl PythonFrameProgramDeclaration {
+    /// `bound`, a binding's value or a target, with a selector put in place
+    /// by its first candidate and noted in `taken` as choosing `chooses` of
+    /// the pass: refused for a selector of another declaration, and for one
+    /// already named, by this pass or by another.
+    pub(super) fn in_place_of_a_selector<'py>(
+        &self,
+        python: Python<'py>,
+        bound: &Bound<'py, PyAny>,
+        chooses: impl FnOnce() -> PyResult<Bound<'py, PyAny>>,
+        taken: &mut TakenByThePass,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let Ok(selector) = bound.cast::<PythonFrameProgramSelector>() else {
+            return Ok(bound.clone());
+        };
+        let selector = selector.get();
+        if selector.declared_in != self.declared_in {
+            return Err(PyValueError::new_err(format!(
+                "selector {:?} was declared in another declaration",
+                selector.name
+            )));
+        }
+        let chooses = chooses()?.unbind();
+        let named_by_another_pass = self
+            .recording
+            .lock()
+            .selector_uses
+            .get(selector.index)
+            .is_some_and(Option::is_some);
+        let named_by_this_pass = taken
+            .selectors
+            .iter()
+            .any(|named| named.selector == selector.index);
+        if named_by_another_pass || named_by_this_pass {
+            return Err(PyValueError::new_err(format!(
+                "selector {:?} is already named by a binding or target; a selector chooses for \
+                 one",
+                selector.name
+            )));
+        }
+        taken.selectors.push(SelectorNamedByThePass {
+            selector: selector.index,
+            chooses,
+        });
+        Ok(selector.first_candidate.bind(python).clone())
+    }
+
+    /// `bindings`, each per-frame value put in place by its bytes and noted
+    /// in `taken` as the uniform buffer the pass takes per frame, where
+    /// `uniform_buffers` allows one, and each selector by its first
+    /// candidate.
+    pub(super) fn bindings_of_the_pass<'py>(
+        &self,
+        python: Python<'py>,
+        bindings: &Bound<'py, PyDict>,
+        uniform_buffers: bool,
+        taken: &mut TakenByThePass,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let recorded = PyDict::new(python);
+        for (name, bound) in bindings.iter() {
+            let binding_name: String = name.extract()?;
+            if let Ok(value) = bound.cast::<PythonFrameProgramValue>() {
+                if !uniform_buffers {
+                    return Err(PyValueError::new_err(format!(
+                        "binding {binding_name:?} names per-frame value {:?}; a dispatch takes \
+                         per frame its push constants and group counts, and no binding",
+                        value.get().name
+                    )));
+                }
+                let value =
+                    self.value_of_this_declaration(value, PerFrameValueKind::Bytes, "a binding")?;
+                recorded.set_item(&name, PyBytes::new(python, &value.initial))?;
+                taken.slots.push(SlotTakenByAPass {
+                    pass: taken.pass,
+                    slot: SlotOfAPass::UniformBuffer(binding_name),
+                    value: value.index,
+                    initial: value.initial.clone(),
+                });
+                continue;
+            }
+            let is_a_sequence = !bound.is_instance_of::<PyString>()
+                && !bound.is_instance_of::<PyBytes>()
+                && (bound.is_instance_of::<PyList>() || bound.is_instance_of::<PyTuple>());
+            if is_a_sequence {
+                let elements = PyList::empty(python);
+                for (element, entry) in bound.try_iter()?.enumerate() {
+                    elements.append(self.in_place_of_a_selector(
+                        python,
+                        &entry?,
+                        || a_binding_chosen(python, &binding_name, element),
+                        taken,
+                    )?)?;
+                }
+                recorded.set_item(name, elements)?;
+                continue;
+            }
+            recorded.set_item(
+                name,
+                self.in_place_of_a_selector(
+                    python,
+                    &bound,
+                    || a_binding_chosen(python, &binding_name, 0),
+                    taken,
+                )?,
+            )?;
+        }
+        Ok(recorded)
+    }
+
+    /// The bytes `push_constants` passes the pass, noting in `taken` the
+    /// slot a per-frame value of them takes.
+    pub(super) fn push_constants_of_the_pass<'py>(
+        &self,
+        python: Python<'py>,
+        push_constants: Option<&Bound<'py, PyAny>>,
+        taken: &mut TakenByThePass,
+    ) -> PyResult<Option<Bound<'py, PyBytes>>> {
+        let Some(push_constants) = push_constants else {
+            return Ok(None);
+        };
+        if let Ok(value) = push_constants.cast::<PythonFrameProgramValue>() {
+            let value =
+                self.value_of_this_declaration(value, PerFrameValueKind::Bytes, "push_constants")?;
+            taken.slots.push(SlotTakenByAPass {
+                pass: taken.pass,
+                slot: SlotOfAPass::PushConstants,
+                value: value.index,
+                initial: value.initial.clone(),
+            });
+            return Ok(Some(PyBytes::new(python, &value.initial)));
+        }
+        push_constants
+            .cast::<PyBytes>()
+            .map(|bytes| Some(bytes.clone()))
+            .map_err(|_| {
+                PyTypeError::new_err("push_constants is bytes or a per-frame value of bytes")
+            })
+    }
+
+    /// Record a pass of `kind` through the list's builder named as `kind` is,
+    /// called with `arguments`, and finish it: name it, give it its enable
+    /// bit, and note on its wire entry the values it takes per frame, once
+    /// `finish` has written what it adds to the entry; then note in the
+    /// declaration everything `taken` holds. An enable flag past the most a
+    /// program names is refused before the list records the pass, and a
+    /// pass refused once recorded is dropped from the list, so a refused
+    /// pass leaves the declaration as it was.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one part of the pass the list records and the program finishes"
+    )]
+    pub(super) fn record_a_pass<'py>(
+        &self,
+        python: Python<'py>,
+        kind: PassKind,
+        arguments: &Bound<'py, PyDict>,
+        name: Option<&str>,
+        enabled_by: Option<&str>,
+        mut taken: TakenByThePass,
+        finish: impl FnOnce(&Bound<'py, PyDict>, &mut Vec<SlotTakenByAPass>) -> PyResult<()>,
+    ) -> PyResult<()> {
+        let enable_bit = enabled_by
+            .map(|flag| self.enable_bit_of(flag))
+            .transpose()?;
+        self.list
+            .bind(python)
+            .call_method(kind.wire_name(), (), Some(arguments))?;
+        if let Err(refusal) =
+            self.finish_the_last_pass(python, kind, enable_bit, &mut taken.slots, finish)
+        {
+            self.list.get().forget_the_last_pass();
+            return Err(refusal);
+        }
+        let mut recording = self.recording.lock();
+        if let Some(flag) = enabled_by
+            && !recording.enable_flags.iter().any(|known| known == flag)
+        {
+            recording.enable_flags.push(flag.to_string());
+        }
+        let earlier_of_its_kind = recording.passes_of_each_kind[kind.counted_at()];
+        recording.passes_of_each_kind[kind.counted_at()] += 1;
+        recording.pass_names.push(match name {
+            Some(name) => Arc::from(name),
+            None => Arc::from(format!(
+                "{} {earlier_of_its_kind} of this program",
+                kind.wire_name()
+            )),
+        });
+        recording.slots_taken.extend(taken.slots);
+        for named in taken.selectors {
+            if let Some(unused) = recording.selector_uses.get_mut(named.selector) {
+                *unused = Some(SelectorUse {
+                    pass: taken.pass,
+                    chooses: named.chooses,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The enable bit of the flag `flag`: the one it has, or the next for a
+    /// flag no pass names, refused past the most a program names.
+    fn enable_bit_of(&self, flag: &str) -> PyResult<usize> {
+        let recording = self.recording.lock();
+        match recording
+            .enable_flags
+            .iter()
+            .position(|known| known == flag)
+        {
+            Some(bit) => Ok(bit),
+            None if recording.enable_flags.len() >= FRAME_PROGRAM_DELTA_PASSES => {
+                Err(PyValueError::new_err(format!(
+                    "enable flag {flag:?} would be this program's {}th; a program names at most \
+                     {FRAME_PROGRAM_DELTA_PASSES}",
+                    FRAME_PROGRAM_DELTA_PASSES + 1
+                )))
+            }
+            None => Ok(recording.enable_flags.len()),
+        }
+    }
+
+    /// Finish the pass the list recorded last, of `kind`: `finish` writes
+    /// what it adds to its wire entry, then the entry names `enable_bit` and
+    /// the values `slots` it takes per frame.
+    fn finish_the_last_pass<'py>(
+        &self,
+        python: Python<'py>,
+        kind: PassKind,
+        enable_bit: Option<usize>,
+        slots: &mut Vec<SlotTakenByAPass>,
+        finish: impl FnOnce(&Bound<'py, PyDict>, &mut Vec<SlotTakenByAPass>) -> PyResult<()>,
+    ) -> PyResult<()> {
+        let entry = self
+            .list
+            .get()
+            .wire_entry_of_the_last_pass(python)
+            .ok_or_else(|| PyRuntimeError::new_err("the pass list recorded no pass"))?;
+        finish(&entry, slots)?;
+        if let Some(bit) = enable_bit {
+            entry.set_item("enable_bit", bit)?;
+        }
+        if !slots.is_empty() {
+            entry.set_item("slots", wire_slots_of(python, kind, slots)?)?;
+        }
+        Ok(())
+    }
+}
+
+/// The `slots` a pass of `kind` takes per frame, as its wire entry names
+/// them.
+fn wire_slots_of<'py>(
+    python: Python<'py>,
+    kind: PassKind,
+    slots: &[SlotTakenByAPass],
+) -> PyResult<Bound<'py, PyDict>> {
+    let wire_slots = PyDict::new(python);
+    let takes = |slot: &SlotOfAPass| slots.iter().any(|taken| taken.slot == *slot);
+    wire_slots.set_item("push_constants", takes(&SlotOfAPass::PushConstants))?;
+    if kind == PassKind::Draw {
+        let uniform_buffers: Vec<&str> = slots
+            .iter()
+            .filter_map(|taken| match &taken.slot {
+                SlotOfAPass::UniformBuffer(name) => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        if !uniform_buffers.is_empty() {
+            wire_slots.set_item("uniform_buffers", uniform_buffers)?;
+        }
+        wire_slots.set_item("draw_counts", takes(&SlotOfAPass::DrawCounts))?;
+        if takes(&SlotOfAPass::ViewportScissor) {
+            wire_slots.set_item("viewport_scissor", true)?;
+        }
+    } else {
+        wire_slots.set_item("group_count", takes(&SlotOfAPass::GroupCount))?;
+    }
+    Ok(wire_slots)
+}
+
+/// The wire's choice of the binding `name`'s element `element`.
+fn a_binding_chosen<'py>(
+    python: Python<'py>,
+    name: &str,
+    element: usize,
+) -> PyResult<Bound<'py, PyAny>> {
+    let binding = PyDict::new(python);
+    binding.set_item("name", name)?;
+    binding.set_item("element", element)?;
+    let chooses = PyDict::new(python);
+    chooses.set_item("binding", binding)?;
+    Ok(chooses.into_any())
+}
