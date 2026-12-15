@@ -66,11 +66,16 @@ pub const FRAME_PROGRAM_DELTA_ARENA_OFFSET: usize = 592;
 pub const FRAME_PROGRAM_DELTA_BYTES: usize = 16_976;
 
 /// Byte offset of [`FrameProgramTickAnswered::exported`].
-pub const FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET: usize = 96;
+pub const FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET: usize = 120;
 /// Byte offset of [`FrameProgramTickAnswered::gpu_times`].
-pub const FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET: usize = 448;
+pub const FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET: usize = 472;
 /// Bytes of one [`FrameProgramTickAnswered`].
-pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 1_984;
+pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 2_008;
+
+/// The pass an entry of [`FrameProgramTickAnswered::gpu_times`] names when it
+/// carries the GPU's time on its tick's whole submission rather than on one
+/// pass: past every place a program's passes take.
+pub const FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS: u16 = u16::MAX;
 
 /// One frame of a GPU pool slot a retained program imports for one tick: the
 /// pool's claim-table UUID, the slot's row in it and the generation of the
@@ -311,6 +316,11 @@ pub enum FrameProgramTickRefusal {
     /// A pass the tick runs reads an imported slot the delta names no frame
     /// for; `refused_pass` is the pass, and `refused_subject` the import.
     ImportedSlotNamesNoFrame = 12,
+    /// The engine could not hold a texture the program holds under a name,
+    /// a transient's or a temporal history's, as when the GPU refused its
+    /// memory; the engine's log names why, and `refused_subject` is the
+    /// resource.
+    ResourceNotHeld = 13,
 }
 
 impl TryFrom<u32> for FrameProgramTickRefusal {
@@ -331,6 +341,7 @@ impl TryFrom<u32> for FrameProgramTickRefusal {
             Self::RunRefused,
             Self::ViewportOrScissorRefused,
             Self::ImportedSlotNamesNoFrame,
+            Self::ResourceNotHeld,
         ]
         .into_iter()
         .find(|refusal| *refusal as u32 == code)
@@ -413,6 +424,38 @@ impl FrameProgramAnsweredGpuTime {
         pad: [0; 6],
         gpu_ns: 0,
     };
+
+    /// The entry carrying the GPU's time on the pass at `pass` of `tick`,
+    /// `gpu_ns`; `None` for the place of the whole tick's sentinel, which no
+    /// pass takes.
+    pub const fn of_a_pass(tick: u64, pass: u16, gpu_ns: u64) -> Option<Self> {
+        if pass == FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS {
+            return None;
+        }
+        Some(Self {
+            tick,
+            pass,
+            pad: [0; 6],
+            gpu_ns,
+        })
+    }
+
+    /// The entry carrying the GPU's time on the whole submission of `tick`,
+    /// `gpu_ns`, from its first timestamp to its last.
+    pub const fn of_the_whole_tick(tick: u64, gpu_ns: u64) -> Self {
+        Self {
+            tick,
+            pass: FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS,
+            pad: [0; 6],
+            gpu_ns,
+        }
+    }
+
+    /// Whether this entry carries its tick's whole submission rather than
+    /// one pass.
+    pub const fn is_of_the_whole_tick(&self) -> bool {
+        self.pass == FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS
+    }
 }
 
 /// The engine's answer to one tick: how it went, what it refused and why,
@@ -461,6 +504,16 @@ pub struct FrameProgramTickAnswered {
     /// from the helper's start. A helper whose frames all run as ticks
     /// writes nothing there, so the count holds from one answer to the next.
     pub bytes_read_from_the_helpers_socket: u64,
+    /// The engine's whole handling of the tick, from taking its delta to
+    /// answering it, in nanoseconds.
+    pub handled_ns: u64,
+    /// The engine's time reading and checking the tick's delta against the
+    /// program's layout, in nanoseconds.
+    pub decode_ns: u64,
+    /// A diagnostic: of `bytes_read_from_the_helpers_socket`, the bytes of the
+    /// requests the helper waits on an answer to, its log records and its
+    /// replies left out.
+    pub bytes_of_requests_read_from_the_helpers_socket: u64,
     pub exported: [FrameProgramAnsweredExportedFrame; FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
     pub gpu_times: [FrameProgramAnsweredGpuTime; FRAME_PROGRAM_ANSWER_GPU_TIMES],
 }
@@ -492,6 +545,9 @@ impl FrameProgramTickAnswered {
             gpu_wait_ns: 0,
             binding_resolution_ns: 0,
             bytes_read_from_the_helpers_socket: 0,
+            handled_ns: 0,
+            decode_ns: 0,
+            bytes_of_requests_read_from_the_helpers_socket: 0,
             exported: [FrameProgramAnsweredExportedFrame::NONE;
                 FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
             gpu_times: [FrameProgramAnsweredGpuTime::NONE; FRAME_PROGRAM_ANSWER_GPU_TIMES],

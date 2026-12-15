@@ -37,8 +37,9 @@ from .scene_render_frame_passes import (
     NEARNESS,
     NORMALS,
     FramePass,
-    PassTargets,
+    ProgramTargets,
 )
+from .scene_render_frame_program import Choice, ExtentOf, FrameCopy, PerFrame
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
 from .scene_render_targets import DEPTH_TEXTURE_FORMAT
@@ -46,7 +47,7 @@ from .scene_render_targets import DEPTH_TEXTURE_FORMAT
 #: Each pixel's reflected light, linear and unscaled by exposure, in rgb, and the share of the
 #: dome's reflected light it takes the place of in alpha, 0 where the scene reflects nothing.
 REFLECTIONS_FORMAT = "rgba16_float"
-#: The names the reflections' `PassTargets` holds them under: as the trace finds them, and
+#: The names the reflections' `ProgramTargets` holds them under: as the trace finds them, and
 #: smoothed over each pixel's surface.
 REFLECTIONS_TRACED = "reflections traced"
 REFLECTIONS = "reflections"
@@ -433,9 +434,14 @@ float4 scene_reflection_reaching(float4 position, float depth) {{
 
 
 class SceneReflections:
-    """The trace's and the smoothing's kernels and their targets, held only while the reflections
-    are drawn, and the one-texel stand-ins a picture without them binds in their place. The
-    frame before's light they read is the one the picture's finish keeps."""
+    """The trace's and the smoothing's kernels and the targets the frame program holds for them
+    while the reflections are drawn, and the one-texel stand-ins a picture without them binds in
+    their place. The frame before's light they read is the one the picture's finish keeps."""
+
+    #: The part of the frame the reflections' targets belong to, which a refusal of them names.
+    PART = "reflections"
+    #: The enable flag that runs the trace and its smoothing in a frame with a frame before.
+    FLAG = "reflections"
 
     def __init__(self, gpu: Any) -> None:
         self.trace_kernel = gpu.create_graphics_kernel(
@@ -450,45 +456,36 @@ class SceneReflections:
             fragment_source=REFLECTIONS_SMOOTHING_FRAGMENT_SLANG,
             label="scene-render-reflections-smoothing",
         )
-        self.targets = PassTargets(REFLECTIONS_TARGETS)
+        self.targets = ProgramTargets(REFLECTIONS_TARGETS)
         self._nothing_reflected: "dict[str, Any] | None" = None
         self._refused_at: "tuple[int, int] | None" = None
         self._frames_traced = 0
-        # The nearness this frame's passes trace for, which the color pass compares with.
-        self._traced_for: Any = None
+        # Whether this frame's passes trace, which the next frame counts once this one is drawn.
+        self._tracing = False
 
     def passes(
         self,
         gpu: Any,
-        drawn: PassTargets,
+        drawn: ProgramTargets,
+        extent: "tuple[int, int]",
         view: Any,
         finish: PictureFinish,
         finished_light: Any,
-    ) -> "tuple[list[FramePass], list[tuple[Any, Any]]]":
-        """The trace and its smoothing for a picture drawn through `view`, from the depth and
-        normals pass's targets in `drawn` and the frame before's light `finish` keeps, with the
-        copy keeping this frame's `finished_light` for the next where `finish` asks for one. The
-        march's starting offsets move from frame to frame while the picture is anti-aliased,
-        which averages them, and hold still otherwise. No passes on a first frame, nor, warning
-        once for the size, where the GPU refuses their targets."""
-        extent = drawn.size
-        assert extent is not None
-        before = finish.light_the_frame_before(extent)
+    ) -> "tuple[list[FramePass], list[FrameCopy], bool]":
+        """The trace and its smoothing for a picture `extent` pixels drawn through `view`, from
+        the depth and normals pass's targets in `drawn` and the frame before's light `finish`
+        keeps, with the copy keeping this frame's `finished_light` for the next where `finish`
+        asks for one, and whether they trace this frame: run while the flag `FLAG` is on, which
+        is off on a first frame, with no frame before; none where the finish holds no frame
+        before to read. The march's starting offsets move from
+        frame to frame while the picture is anti-aliased, which averages them, and hold still
+        otherwise."""
         keeping = finish.keep_this_frames_light(gpu, finished_light, extent, view)
-        if before is None:
-            return [], keeping
-        try:
-            self.targets.fit(gpu, *extent)
-        except RuntimeError as refusal:
-            if self._refused_at != extent:
-                self._refused_at = extent
-                log.warning(f"Scene Render draws without reflections at {extent[0]}x{extent[1]}: {refusal}")
-            self.targets.close()
-            return [], keeping
-        self._refused_at = None
-        light_before, viewed_before = before
-        self._frames_traced += 1
-        self._traced_for = drawn[NEARNESS]
+        light_before, viewed_before = finish.light_the_frame_before(extent)
+        self._tracing = light_before is not None and viewed_before is not None
+        if light_before is None:
+            return [], keeping, False
+        phase = self._frames_traced + 1 if finish.anti_aliases_this_frame else 0
         surface = {REFLECTIONS_NEARNESS_BINDING: drawn[NEARNESS], REFLECTIONS_NORMALS_BINDING: drawn[NORMALS]}
         return [
             FramePass(
@@ -498,14 +495,15 @@ class SceneReflections:
                     "bindings": {
                         **surface,
                         REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING: light_before,
-                        REFLECTIONS_VIEW_BINDING: reflections_view(
-                            view, viewed_before, extent, self._frames_traced if finish.anti_aliases_this_frame else 0
+                        REFLECTIONS_VIEW_BINDING: PerFrame(
+                            reflections_view(view, viewed_before if viewed_before is not None else view, extent, phase)
                         ),
                     },
                     "color_targets": [self.targets[REFLECTIONS_TRACED]],
-                    "extent": extent,
+                    "extent": ExtentOf(),
                     "vertex_count": 3,
                 },
+                self.FLAG,
             ),
             # Timed with the trace, under one name: a node reports at most 24 named timings.
             FramePass(
@@ -514,26 +512,39 @@ class SceneReflections:
                 {
                     "bindings": {**surface, REFLECTIONS_TRACED_BINDING: self.targets[REFLECTIONS_TRACED]},
                     "color_targets": [self.targets[REFLECTIONS]],
-                    "extent": extent,
+                    "extent": ExtentOf(),
                     "vertex_count": 3,
                 },
+                self.FLAG,
             ),
-        ], keeping
+        ], keeping, self._tracing
+
+    def refused(self, extent: "tuple[int, int]", reason: str) -> None:
+        """The engine could not hold the reflections' targets at `extent`, for `reason`: warned
+        about once for the size, and the picture is drawn without them."""
+        if self._refused_at != extent:
+            self._refused_at = extent
+            log.warning(f"Scene Render draws without reflections at {extent[0]}x{extent[1]}: {reason}")
+
+    def drawn(self) -> None:
+        """A frame was drawn with the reflections: a later refusal is warned about again, and a
+        frame that traced moves the march's offsets on."""
+        self._refused_at = None
+        if self._tracing:
+            self._frames_traced += 1
+        self._tracing = False
 
     def turned_off(self, finish: PictureFinish) -> None:
-        """Let go of the reflections' targets, and of the light `finish` keeps for them."""
-        self.targets.close()
+        """Forget the light `finish` keeps for the reflections, which the program no longer
+        holds."""
         finish.let_go_of_the_light_kept()
 
-    def binding(self, gpu: Any, traced: bool) -> "dict[str, Any]":
-        """What the color pass binds: the reflections this frame's passes trace and the
-        nearness they were traced for, where they are `traced`; otherwise the stand-ins that
-        leave the dome's reflected light whole."""
-        if traced:
-            return {
-                SCENE_REFLECTIONS_BINDING: self.targets[REFLECTIONS],
-                SCENE_REFLECTIONS_NEARNESS_BINDING: self._traced_for,
-            }
+    def binding(self, gpu: Any, traced_for: Any = None, traced: bool = False) -> "dict[str, Any]":
+        """What the color pass binds: while the program holds the reflections, traced for the
+        nearness `traced_for`, a choice each frame of the reflections and that nearness, where
+        they are `traced`,
+        or of the stand-ins that leave the dome's reflected light whole; the stand-ins alone
+        otherwise."""
         if self._nothing_reflected is None:
             self._nothing_reflected = {
                 name: gpu.acquire_texture(1, 1, texture_format, DRAWN_AND_READ_USAGE)
@@ -542,4 +553,14 @@ class SceneReflections:
                     (SCENE_REFLECTIONS_NEARNESS_BINDING, DEPTH_TEXTURE_FORMAT),
                 )
             }
-        return self._nothing_reflected
+        if traced_for is None:
+            return self._nothing_reflected
+        return {
+            SCENE_REFLECTIONS_BINDING: Choice(
+                (self.targets[REFLECTIONS], self._nothing_reflected[SCENE_REFLECTIONS_BINDING]), 0 if traced else 1
+            ),
+            SCENE_REFLECTIONS_NEARNESS_BINDING: Choice(
+                (traced_for, self._nothing_reflected[SCENE_REFLECTIONS_NEARNESS_BINDING]),
+                0 if traced else 1,
+            ),
+        }

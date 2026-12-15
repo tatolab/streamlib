@@ -27,7 +27,7 @@ use super::contents_edits_awaiting_their_answer::ContentsEditAnswerNoted;
 use super::{
     ESCALATE_REQUESTS_QUEUED_PER_HELPER, EscalateRequestDispatch, IncomingSubprocessFrame,
     ParentSideOfOneSubprocessBridgeSharedByItsThreads, classify_an_incoming_subprocess_frame,
-    read_frame, write_frame,
+    read_frame, read_frame_and_its_bytes, write_frame,
 };
 
 /// The threads one bridge always runs; the native escalate worker is started
@@ -164,8 +164,8 @@ fn reader_loop(
 ) {
     let node_run_id = &parent_side.node_run_id;
     loop {
-        let msg = match read_frame(&mut reader) {
-            Ok(v) => v,
+        let (msg, frame_bytes) = match read_frame_and_its_bytes(&mut reader) {
+            Ok(read) => read,
             Err(e) => {
                 tracing::debug!("[{}] bridge reader exiting: {}", node_run_id, e);
                 break;
@@ -248,12 +248,14 @@ fn reader_loop(
                 continue;
             }
             IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer => {
+                parent_side.count_a_request_read(frame_bytes);
                 if !escalate_worker_queue.queue_or_refuse(msg, parent_side) {
                     break;
                 }
                 continue;
             }
             IncomingSubprocessFrame::EscalateRequestBuildingAKernel => {
+                parent_side.count_a_request_read(frame_bytes);
                 if !kernel_build_worker_queue.queue_or_refuse(msg, parent_side) {
                     break;
                 }

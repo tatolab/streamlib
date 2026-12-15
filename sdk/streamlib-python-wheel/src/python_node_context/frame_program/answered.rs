@@ -22,8 +22,10 @@ use super::super::gpu_surface_handle::PythonGpuSurfaceHandle;
 use super::super::kernels::order_tensor_device_writes_ahead_of_the_kernel;
 use super::super::pass_list_gpu_times::FrameDroppedAtTheFramesInFlightBudget;
 use super::super::pass_list_textures::{
-    DeclaredTextureOfAList, ExportedThroughAPool, what_a_stand_in_names,
+    DeclaredTextureOfAList, ExportedThroughAPool, StandInNamed, what_a_stand_in_names,
+    what_a_stand_in_names_as,
 };
+use super::super::submission_split::{Exchanged, SubmissionSplit, milliseconds};
 use super::frame::{FramePending, FrameRan};
 use super::handles::{DeclarationOfAProgram, PythonFrameProgramGpuTimes, extent_shifted};
 use super::{
@@ -109,6 +111,13 @@ pub(crate) fn why_a_tick_was_refused(
             "the engine refused to run {}; the engine's log names why",
             pass()
         ),
+        Some(FrameProgramTickRefusal::ResourceNotHeld) => format!(
+            "the engine could not hold {}; the engine's log names why",
+            the_texture_held_under_a_name_at(declared, subject).map_or_else(
+                || "a resource".to_string(),
+                |named| named.as_a_refusal_names_it()
+            )
+        ),
         Some(FrameProgramTickRefusal::ViewportOrScissorRefused) => format!(
             "the viewport or scissor of {} holds no pixel, is not finite, names a depth outside \
              [0, 1], or reaches past its render area",
@@ -123,9 +132,31 @@ pub(crate) fn why_a_tick_was_refused(
     }
 }
 
-/// `nanoseconds` in milliseconds.
-fn milliseconds(nanoseconds: u64) -> f64 {
-    nanoseconds as f64 / 1_000_000.0
+/// What the declaration named the resource at `place` by, where it is a
+/// texture the engine holds under a name.
+fn the_texture_held_under_a_name_at(
+    declared: &FrameProgramDeclared,
+    place: usize,
+) -> Option<StandInNamed<'_>> {
+    declared
+        .resources_named_by
+        .get(place)
+        .and_then(|named| what_a_stand_in_names_as(named))
+}
+
+/// The name the declaration gave the texture the engine could not hold for
+/// the tick `answered` answers, where that refused it.
+fn the_resource_a_refusal_names<'declared>(
+    answered: &FrameProgramTickAnswered,
+    declared: &'declared FrameProgramDeclared,
+) -> Option<&'declared str> {
+    if answered.outcome() != Some(FrameProgramTickOutcome::Refused)
+        || answered.refusal() != Some(FrameProgramTickRefusal::ResourceNotHeld)
+    {
+        return None;
+    }
+    the_texture_held_under_a_name_at(declared, answered.refused_subject as usize)
+        .map(|named| named.name())
 }
 
 impl PythonFrameProgram {
@@ -194,11 +225,12 @@ impl PythonFrameProgram {
         };
         order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles)?;
         let (arena, imported) = (&pending.held.arena, &pending.imported);
-        let answered = python
-            .detach(|| {
+        let (answered, exchanged) = Exchanged::around(|| {
+            python.detach(|| {
                 channel.run_a_tick(|written| delta.write_into(written, tick, arena, imported))
             })
-            .map_err(|failure| self.refused(format_args!("tick {tick} did not run: {failure}")))?;
+        })
+        .map_err(|failure| self.refused(format_args!("tick {tick} did not run: {failure}")))?;
         let mut state = self.state.lock();
         let FrameProgramState {
             declared,
@@ -252,11 +284,20 @@ impl PythonFrameProgram {
                     gpu_times_of_completed_ticks: std::mem::take(
                         gpu_times_kept_for_the_next_frame_that_runs,
                     ),
-                    cpu_ms_through_the_submit: milliseconds(answered.cpu_ns_through_the_submit),
-                    gpu_wait_ms: milliseconds(answered.gpu_wait_ns),
-                    binding_resolution_ms: milliseconds(answered.binding_resolution_ns),
                     bytes_the_engine_read_from_this_helper: answered
                         .bytes_read_from_the_helpers_socket,
+                    bytes_of_the_requests_the_engine_read_from_this_helper: answered
+                        .bytes_of_requests_read_from_the_helpers_socket,
+                    split: SubmissionSplit {
+                        cpu_ms_through_the_submit: Some(milliseconds(
+                            answered.cpu_ns_through_the_submit,
+                        )),
+                        gpu_wait_ms: Some(milliseconds(answered.gpu_wait_ns)),
+                        binding_resolution_ms: Some(milliseconds(answered.binding_resolution_ns)),
+                        parent_decode_ms: Some(milliseconds(answered.decode_ns)),
+                        parent_handled_ms: Some(milliseconds(answered.handled_ns)),
+                        exchanged: Some(exchanged),
+                    },
                 })
             }
             Some(
@@ -293,7 +334,11 @@ impl PythonFrameProgram {
                         answered.outcome
                     ),
                 };
-                Err(self.refused(why))
+                Err(self.refused_naming_a_resource(
+                    python,
+                    why,
+                    the_resource_a_refusal_names(&answered, declared),
+                ))
             }
         }
     }
@@ -456,23 +501,37 @@ fn gpu_times_named(
     answered: &FrameProgramTickAnswered,
     pass_names_of_recent_ticks: &std::collections::VecDeque<PassNamesOfATick>,
 ) -> Vec<PythonFrameProgramGpuTimes> {
-    let mut grouped: Vec<PythonFrameProgramGpuTimes> = Vec::new();
-    for time in answered.gpu_times_carried() {
-        let name = pass_names_of_recent_ticks
-            .iter()
-            .find(|named| named.tick == time.tick)
-            .and_then(|named| named.pass_names.get(usize::from(time.pass)))
-            .map_or_else(|| format!("pass {}", time.pass), |name| name.to_string());
-        let entry = (name, milliseconds(time.gpu_ns));
-        match grouped.last_mut().filter(|last| last.tick == time.tick) {
-            Some(last) => last.gpu_time_of_each_pass.push(entry),
-            None => grouped.push(PythonFrameProgramGpuTimes {
-                tick: time.tick,
-                gpu_time_of_each_pass: vec![entry],
-            }),
-        }
-    }
-    grouped
+    answered
+        .gpu_times_carried()
+        .chunk_by(|earlier, later| earlier.tick == later.tick)
+        .filter_map(|of_one_tick| {
+            let [first, ..] = of_one_tick else {
+                return None;
+            };
+            let mut grouped = PythonFrameProgramGpuTimes {
+                tick: first.tick,
+                gpu_time_of_each_pass: Vec::new(),
+                gpu_execution_ms: None,
+            };
+            let pass_names = pass_names_of_recent_ticks
+                .iter()
+                .find(|named| named.tick == grouped.tick)
+                .map(|named| &named.pass_names);
+            for time in of_one_tick {
+                if time.is_of_the_whole_tick() {
+                    grouped.gpu_execution_ms = Some(milliseconds(time.gpu_ns));
+                    continue;
+                }
+                let name = pass_names
+                    .and_then(|names| names.get(usize::from(time.pass)))
+                    .map_or_else(|| format!("pass {}", time.pass), |name| name.to_string());
+                grouped
+                    .gpu_time_of_each_pass
+                    .push((name, milliseconds(time.gpu_ns)));
+            }
+            Some(grouped)
+        })
+        .collect()
 }
 
 /// Everything one frame's delta carries beside its tick's number, its arena

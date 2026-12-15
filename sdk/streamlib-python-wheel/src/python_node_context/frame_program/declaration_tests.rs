@@ -59,7 +59,8 @@ with program.declare(extent=(64, 32)) as declaration:
 /// its ring, the import by its kind, format and usage, each previous view
 /// with what it reads when never written, the dispatch's per-frame group
 /// counts and the draw's per-frame viewport and scissor among its slots,
-/// the selector by the places its candidates took. A frame then writes each
+/// the selector by the places its candidates took; the textures the engine
+/// holds that a pass names come first, in the order declared. A frame then writes each
 /// value it sets at the reply's place, the extent, the history reset, the
 /// imported frame and the enable bit it turns off.
 #[test]
@@ -72,21 +73,21 @@ fn every_builder_is_sent_as_the_engine_reads_it_and_every_setter_lands_at_its_pl
 op = sent[-1]
 assert op["extent"] == {{"width": 64, "height": 32}}, op
 resources = op["resources"]
-assert resources[0] == {{"transient": {{
-    "name": "half",
-    "shape": {{"extent_rule": {{"of_the_extent": {{"shift": 1}}}}, "format": "rgba16_float", "usage": ["storage_binding", "texture_binding"]}},
-}}}}, resources[0]
-assert resources[1] == {{"history": {{
-    "name": "trail",
-    "shape": {{"extent_rule": {{"fixed": {{"width": 64, "height": 32}}}}, "format": "rgba8_unorm", "usage": ["texture_binding", "render_attachment"]}},
-    "view": {{"previous": {{"when_never_written": {{"selector_candidate": {{"selector": "trail-or-camera", "resource": 4}}}}}}}},
-}}}}, resources[1]
-assert resources[2]["history"]["view"] == "current", resources[2]
-assert resources[3] == {{"export": {{
+assert resources[0] == {{"export": {{
     "output_pool_key": "node-output-texture-ring-of-a-test",
     "rotation_depth": 3,
     "shape": {{"extent_rule": {{"of_the_extent": {{"shift": 0}}}}, "format": "rgba8_unorm", "usage": ["render_attachment", "texture_binding"]}},
-}}}}, resources[3]
+}}}}, resources[0]
+assert resources[1] == {{"transient": {{
+    "name": "half",
+    "shape": {{"extent_rule": {{"of_the_extent": {{"shift": 1}}}}, "format": "rgba16_float", "usage": ["storage_binding", "texture_binding"]}},
+}}}}, resources[1]
+assert resources[2] == {{"history": {{
+    "name": "trail",
+    "shape": {{"extent_rule": {{"fixed": {{"width": 64, "height": 32}}}}, "format": "rgba8_unorm", "usage": ["texture_binding", "render_attachment"]}},
+    "view": {{"previous": {{"when_never_written": {{"selector_candidate": {{"selector": "trail-or-camera", "resource": 4}}}}}}}},
+}}}}, resources[2]
+assert resources[3]["history"]["view"] == "current", resources[3]
 assert resources[4] == {{"imported": {{"kind": "texture", "format": "rgba8_unorm", "usage": ["texture_binding"]}}}}, resources[4]
 assert resources[5] == {{"history": {{
     "name": "glow",
@@ -97,7 +98,7 @@ assert len(resources) == 6, resources
 
 dispatch, draw, copy = op["passes"]
 assert (dispatch["kind"], dispatch["name"], dispatch["enable_bit"]) == ("dispatch", "downsample", 0), dispatch
-assert [binding["resource"] for binding in dispatch["bindings"]] == [0], dispatch
+assert [binding["resource"] for binding in dispatch["bindings"]] == [1], dispatch
 assert (dispatch["group_count_x"], dispatch["group_count_y"], dispatch["group_count_z"]) == (8, 4, 1), dispatch
 assert dispatch["slots"] == {{"push_constants": False, "group_count": True}}, dispatch["slots"]
 assert draw["slots"] == {{"push_constants": False, "draw_counts": False, "viewport_scissor": True}}, draw["slots"]
@@ -105,12 +106,12 @@ assert draw["viewport"] == {{"x": 0.0, "y": 0.0, "width": 64.0, "height": 32.0, 
 assert draw["scissor"] == {{"x": 0, "y": 0, "width": 64, "height": 32}}, draw
 assert draw["render_area"] == {{"fixed": {{"width": 64, "height": 32}}}}, draw
 assert "enable_bit" not in draw, draw
-assert {{key: copy[key] for key in ("kind", "source", "destination", "enable_bit")}} == {{"kind": "copy", "source": 2, "destination": 3, "enable_bit": 0}}, copy
+assert {{key: copy[key] for key in ("kind", "source", "destination", "enable_bit")}} == {{"kind": "copy", "source": 3, "destination": 0, "enable_bit": 0}}, copy
 assert op["selectors"] == [{{
     "name": "trail-or-camera",
     "pass": 1,
     "chooses": {{"binding": {{"name": "source_image", "element": 0}}}},
-    "candidates": [1, 4],
+    "candidates": [2, 4],
 }}], op["selectors"]
 
 with program.frame() as frame:

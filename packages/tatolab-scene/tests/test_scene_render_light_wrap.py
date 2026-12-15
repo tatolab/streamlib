@@ -25,7 +25,6 @@ from tatolab.scene.scene_render_light_wrap import (
     LIGHT_WRAP_SHOWN_BINDING,
     LIGHT_WRAP_VIDEO_BINDING,
     light_wrap_down_slang,
-    light_wrap_sizes,
 )
 
 
@@ -54,7 +53,8 @@ def test_the_light_wrap_halves_the_set_s_light_twice_for_the_tone_map(tmp_path: 
     (half,) = first["color_targets"]
     assert second["bindings"] == {LIGHT_WRAP_ABOVE_BINDING: half}
     (quarter,) = second["color_targets"]
-    assert [first["extent"], second["extent"]] == light_wrap_sizes((64, 32)) == [(32, 16), (16, 8)]
+    # Each step is the program's extent shifted right once more, as `ExtentOf(level + 1)` lays it.
+    assert [first["extent"], second["extent"]] == [(32, 16), (16, 8)]
     assert (half.width, half.height, quarter.width, quarter.height) == (32, 16, 16, 8)
 
     (tone_map,) = tone_map_kernel.draws

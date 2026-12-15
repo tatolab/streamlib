@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 import tatolab.scene.scene_render_face_points
-from scene_render_stand_ins import StatesArriving, a_scene_render, the_room
+from scene_render_stand_ins import EditorViewInputs, StatesArriving, a_camera_at, a_scene_render, the_room
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render_shaders import (
     FACE_POINT_COUNT_SHIFT,
@@ -115,3 +115,44 @@ def test_points_the_vertex_stage_cannot_read_are_warned_of_once_and_leave_the_po
 
     assert [draw["bindings"]["face_points"] for draw in draws] == ["points-1"] * 3
     assert warnings == [f"Scene Render draws no live face from the face points wired in: {refusal}"]
+
+
+def test_points_arriving_run_from_the_program_declared_once(tmp_path: Path):
+    arriving = [face_points_of({"points": GpuPoints(f"points-{number}")}) for number in range(1, 6)]
+    draws, ctx = drawn_with(tmp_path, None, arriving[0], None, *arriving[1:], None)
+
+    (program,) = ctx.gpu_limited_access.frame_programs.values()
+    assert len(program.declarations) == 1, "declared at the first frame; points arriving declare nothing"
+    assert [draw["bindings"]["face_points"] for draw in draws[1:]] == [
+        "points-1", "points-1", "points-2", "points-3", "points-4", "points-5", "points-5",
+    ], "each frame imports the points held"
+
+
+def test_the_editor_view_binds_the_points_held_themselves(tmp_path: Path):
+    face_points = StatesArriving()
+    editor = EditorViewInputs()
+    each_frame, ctx, states, _, _ = a_scene_render(face_points=face_points, editor=editor)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    editor.camera.value = a_camera_at((0.0, 2.0, 4.0), (0.0, 0.0, 0.0))
+    face_points.waiting = [face_points_of({"points": GpuPoints("points-1")})]
+    each_frame(ctx)
+
+    frame_draw, editor_draw = ctx.gpu_full_access.kernels[0].draws
+    assert frame_draw["bindings"]["face_points"] == editor_draw["bindings"]["face_points"] == "points-1"
+
+
+def test_the_points_are_imported_of_their_shape_and_another_count_declares_again(tmp_path: Path):
+    draws, ctx = drawn_with(
+        tmp_path,
+        face_points_of({"points": GpuPoints("points-1")}),
+        face_points_of({"points": GpuPoints("points-2")}),
+        face_points_of({"points": GpuPoints("points-3", shape=(468, 3))}),
+    )
+
+    (program,) = ctx.gpu_limited_access.frame_programs.values()
+    assert [[(each.kind, each.shape) for each in declared.imports if each.name == "face points"]
+            for declared in program.declarations] == [
+        [("storage_buffer", [478, 3])],
+        [("storage_buffer", [468, 3])],
+    ], "Face landmarks' 478 points, then 468, each declared once"
+    assert [draw["bindings"]["face_points"] for draw in draws] == ["points-1", "points-2", "points-3"]

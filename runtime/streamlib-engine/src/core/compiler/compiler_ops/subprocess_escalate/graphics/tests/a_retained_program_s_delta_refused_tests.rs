@@ -28,7 +28,8 @@ use crate::iceoryx2::{
 
 const SIDE: u32 = 64;
 
-/// Assert `delta` is refused for `refusal`, naming `pass` where it names one.
+/// Assert `delta` is refused for `refusal`, naming `pass` where it names one,
+/// with the engine's time reading it.
 #[track_caller]
 fn assert_refused_for(
     helper: &HelperDeclaringPrograms,
@@ -44,6 +45,10 @@ fn assert_refused_for(
         "{why}"
     );
     assert_eq!(refusal_of(&answered), Some(refusal), "{why}");
+    assert!(
+        answered.decode_ns > 0,
+        "a delta refused as it is read says how long the engine read it: {why}"
+    );
     if let Some(pass) = pass {
         assert_eq!(answered.refused_pass, pass, "{why}");
     }

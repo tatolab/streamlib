@@ -1,0 +1,474 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Scene Render's frame as one retained frame program: declared once, and run each frame from
+the values that frame sets.
+
+Each frame Scene Render lays its frame out as a `FramePlan`: its passes and copies in order, as
+`FramePass`es and `FrameCopy`s, naming the textures the program holds by the `ProgramTexture`,
+`HistoryView` and `ProgramExport` that stand for them, and marking what changes from one frame
+to the next: `PerFrame` bytes, a `Choice` among candidates, a draw's `Counts`, a render area that
+is `ExtentOf` the program's, an enable flag a pass names, the frame each `ProgramImport` reads and
+the extent itself. Everything else is the program's structure. `SceneFrameProgram` declares the program again only when that structure
+changes, and otherwise runs the frame from the marked values alone, which reach the engine through
+shared memory with nothing sent over the node's socket.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from itertools import count
+from typing import Any, Callable, Iterator
+
+#: The bytes of a delta's arena the per-frame values may take, short of its 16 KiB for the
+#: selectors' bytes after them, and the alignment each value takes in it. Past it, the largest
+#: values are declared as they are, and a frame that changes one declares the program again.
+ARENA_BYTES_FOR_VALUES = 15 * 1024
+ARENA_VALUE_ALIGNMENT = 16
+
+#: Numbers each `ProgramTexture` in the order made, the order the program declares them in, so
+#: the engine allocates them in that order.
+_MADE = count()
+
+
+@dataclass(frozen=True, eq=False)
+class ProgramTexture:
+    """A texture the program holds under `name`, of `texture_format` and `usage`, at the program's
+    extent shifted right by `shift`: one texture, or a temporal history's two where `history`."""
+
+    name: str
+    texture_format: str
+    usage: "tuple[str, ...]"
+    shift: int = 0
+    history: bool = False
+    made: int = field(default_factory=lambda: next(_MADE))
+
+    @property
+    def width(self) -> None:
+        """None: its size follows the program's extent."""
+        return None
+
+    @property
+    def previous(self) -> "HistoryView":
+        """The view of a temporal history the frame before wrote."""
+        return HistoryView(self, "previous")
+
+    @property
+    def current(self) -> "HistoryView":
+        """The view of a temporal history this frame writes."""
+        return HistoryView(self, "current")
+
+
+@dataclass(frozen=True)
+class HistoryView:
+    """One view of the temporal history `texture`: `"previous"` or `"current"`."""
+
+    texture: ProgramTexture
+    view: str
+
+
+@dataclass(frozen=True, eq=False)
+class ProgramExport:
+    """The texture the program exports through `ring`, of the program's extent."""
+
+    ring: Any
+
+
+@dataclass(frozen=True, eq=False)
+class ProgramImport:
+    """An imported slot of the program, `name`, a `"texture"` or a `"storage_buffer"` as `kind`
+    says, of `texture_format`, for a storage buffer its element type, of at least `usage` for a
+    texture and of `shape` for a storage buffer: a frame the node read, which each frame names
+    anew or leaves unnamed."""
+
+    name: str
+    texture_format: str
+    usage: "tuple[str, ...]"
+    kind: str = "texture"
+    shape: "tuple[int, ...]" = ()
+    made: int = field(default_factory=lambda: next(_MADE))
+
+
+@dataclass(eq=False)
+class PerFrame:
+    """Bytes a pass takes that a frame may change: push constants or a uniform buffer's. One
+    object passed to several passes is one value they share."""
+
+    data: bytes
+
+
+@dataclass(eq=False)
+class Choice:
+    """A binding or target that chooses, each frame, the `chosen`th of `candidates`."""
+
+    candidates: "tuple[Any, ...]"
+    chosen: int = 0
+
+
+@dataclass(eq=False)
+class Counts:
+    """A draw's counts a frame may change, by the names `draw` takes them under."""
+
+    counts: "dict[str, int]"
+
+
+@dataclass(frozen=True)
+class ExtentOf:
+    """A render area of the program's extent shifted right by `shift`."""
+
+    shift: int = 0
+
+
+@dataclass(frozen=True)
+class FrameCopy:
+    """One copy of a frame: `source` into `destination`, timed under `name`, run while the flag
+    `enabled_by` is on where it names one."""
+
+    source: Any
+    destination: Any
+    name: str
+    enabled_by: "str | None" = None
+
+
+@dataclass
+class FramePlan:
+    """One frame laid out: the copies ahead of the passes, the passes, the copies after them, the
+    program's extent, each enable flag's state, the frame each import reads, by its surface id
+    or the GPU attribute of a Tensor read, and which part of the frame owns each texture the program holds by its name, for a refusal of
+    that texture. An import the frame names no frame for imports nothing, and no pass the frame
+    runs may read it."""
+
+    passes: "list[Any]"
+    copies_before: "list[FrameCopy]" = field(default_factory=list)
+    copies_after: "list[FrameCopy]" = field(default_factory=list)
+    extent: "tuple[int, int]" = (1, 1)
+    enabled: "dict[str, bool]" = field(default_factory=dict)
+    imported: "dict[ProgramImport, Any]" = field(default_factory=dict)
+    owners: "dict[str, str]" = field(default_factory=dict)
+
+
+class ProgramTextureRefused(RuntimeError):
+    """The engine could not hold the texture `name` of the part `owner` of the frame, for
+    `reason`; nothing of the frame ran."""
+
+    def __init__(self, owner: "str | None", name: str, reason: str) -> None:
+        super().__init__(reason)
+        self.owner, self.name, self.reason = owner, name, reason
+
+
+class _Same:
+    """`held`, compared by identity: a kernel, a surface or a buffer the program names."""
+
+    __slots__ = ("held",)
+
+    def __init__(self, held: Any) -> None:
+        self.held = held
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _Same) and other.held is self.held
+
+    def __hash__(self) -> int:
+        return id(self.held)
+
+
+@dataclass
+class _Marked:
+    """What a plan marks as changing from frame to frame, in the order its walk meets them."""
+
+    values: "list[PerFrame]" = field(default_factory=list)
+    choices: "list[Choice]" = field(default_factory=list)
+    counts: "list[Counts]" = field(default_factory=list)
+    textures: "list[Any]" = field(default_factory=list)
+
+
+def _walked(value: Any, marked: _Marked, mark: "Callable[[Any], Any] | None") -> Any:
+    """`value` with every marker and texture the program holds met, in order, noted in `marked`
+    and replaced by what `mark` makes of it; by its place in the structure where `mark` is
+    `None`."""
+    if isinstance(value, PerFrame):
+        if not any(value is seen for seen in marked.values):
+            marked.values.append(value)
+        place = next(index for index, seen in enumerate(marked.values) if seen is value)
+        return ("per frame", place, len(value.data)) if mark is None else mark(value)
+    if isinstance(value, Choice):
+        candidates = tuple(_walked(candidate, marked, mark) for candidate in value.candidates)
+        marked.choices.append(value)
+        return ("choice", candidates) if mark is None else mark((value, candidates))
+    if isinstance(value, Counts):
+        marked.counts.append(value)
+        return ("counts", tuple(value.counts)) if mark is None else mark(value)
+    if isinstance(value, (ProgramTexture, HistoryView, ProgramExport, ProgramImport)):
+        texture = value.texture if isinstance(value, HistoryView) else value
+        if not any(texture is seen for seen in marked.textures):
+            marked.textures.append(texture)
+        if mark is None:
+            return (_Same(texture), value.view) if isinstance(value, HistoryView) else _Same(texture)
+        return mark(value)
+    if isinstance(value, ExtentOf):
+        return ("extent of", value.shift) if mark is None else mark(value)
+    if isinstance(value, dict):
+        return {name: _walked(each, marked, mark) for name, each in value.items()} if mark else tuple(
+            (name, _walked(each, marked, mark)) for name, each in value.items()
+        )
+    if isinstance(value, (list, tuple)):
+        walked = [_walked(each, marked, mark) for each in value]
+        return tuple(walked) if mark is None or isinstance(value, tuple) else walked
+    if value is None or isinstance(value, (bytes, str, int, float, bool)):
+        return value
+    return value if mark else _Same(value)
+
+
+def _entries(plan: FramePlan) -> "Iterator[tuple[str, Any]]":
+    """Each copy and pass of `plan` in the order it runs, as `("copy", copy)` or
+    `("draw", pass)`."""
+    for copy in plan.copies_before:
+        yield "copy", copy
+    for each in plan.passes:
+        yield "draw", each
+    for copy in plan.copies_after:
+        yield "copy", copy
+
+
+def _per_frame_values_of(value: Any, found: "list[PerFrame]") -> None:
+    """Note in `found` each `PerFrame` within `value`, once."""
+    if isinstance(value, PerFrame):
+        if not any(value is seen for seen in found):
+            found.append(value)
+    elif isinstance(value, dict):
+        for each in value.values():
+            _per_frame_values_of(each, found)
+    elif isinstance(value, (list, tuple)):
+        for each in value:
+            _per_frame_values_of(each, found)
+
+
+def _aligned(size: int) -> int:
+    return -(-size // ARENA_VALUE_ALIGNMENT) * ARENA_VALUE_ALIGNMENT
+
+
+def _declare_the_largest_as_they_are(plan: FramePlan) -> None:
+    """Replace, in each pass of `plan`, the largest values it marks as taken per frame with
+    their bytes, until the rest fit `ARENA_BYTES_FOR_VALUES`."""
+    found: "list[PerFrame]" = []
+    for each in plan.passes:
+        _per_frame_values_of(each.arguments, found)
+    total = sum(_aligned(len(value.data)) for value in found)
+    if total <= ARENA_BYTES_FOR_VALUES:
+        return
+    as_they_are: "set[int]" = set()
+    for value in sorted(found, key=lambda value: len(value.data), reverse=True):
+        if total <= ARENA_BYTES_FOR_VALUES:
+            break
+        as_they_are.add(id(value))
+        total -= _aligned(len(value.data))
+
+    def replaced(value: Any) -> Any:
+        if isinstance(value, PerFrame):
+            return value.data if id(value) in as_they_are else value
+        if isinstance(value, dict):
+            return {name: replaced(each) for name, each in value.items()}
+        if isinstance(value, list):
+            return [replaced(each) for each in value]
+        return value
+
+    plan.passes = [
+        type(each)(each.name, each.kernel, replaced(each.arguments), each.enabled_by) for each in plan.passes
+    ]
+
+
+def structure_of(plan: FramePlan) -> "tuple[tuple[Any, ...], _Marked]":
+    """What of `plan` declares its program, everything a frame cannot change, and what it marks
+    as changing, in the order the program's declaration names them. Values past the arena's
+    budget are declared as they are, as part of the structure."""
+    _declare_the_largest_as_they_are(plan)
+    marked = _Marked()
+    structure = []
+    for kind, entry in _entries(plan):
+        if kind == "copy":
+            structure.append(
+                ("copy", entry.name, entry.enabled_by, _walked([entry.source, entry.destination], marked, None))
+            )
+        else:
+            structure.append(
+                ("draw", entry.name, entry.enabled_by, _Same(entry.kernel), _walked(entry.arguments, marked, None))
+            )
+    return tuple(structure), marked
+
+
+class SceneFrameProgram:
+    """The frame program `name`, declared from the plan of the frame that first needs it and
+    again from each plan whose structure differs from the one declared, and run each frame from
+    the plan's marked values."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+        self._program: Any = None
+        self._structure: "tuple[Any, ...] | None" = None
+        # What the declaration made of each marked value, in the order the plans name them, and
+        # what each frame last set, so a frame sets only what changed.
+        self._values: "list[Any]" = []
+        self._choices: "list[Any]" = []
+        self._counts: "list[Any]" = []
+        self._flags: "list[str]" = []
+        self._imports: "list[tuple[ProgramImport, Any]]" = []
+        self._set: "dict[tuple[str, Any], Any]" = {}
+
+    def run(self, gpu: Any, plan: FramePlan) -> Any:
+        """Run `plan` as one frame on `gpu`, declaring the program first where its structure
+        changed, and answer the frame that ran. Raises `ProgramTextureRefused` where the engine
+        could not hold a texture the program holds, and whatever the frame raised otherwise."""
+        if self._program is None:
+            self._program = gpu.frame_program(self._name)
+        structure, marked = structure_of(plan)
+        if structure != self._structure:
+            self._declare(plan, marked)
+            self._structure = structure
+        try:
+            with self._program.frame() as frame:
+                self._set_the_values(frame, plan, marked)
+        except RuntimeError as refusal:
+            self._set = {}
+            resource = getattr(refusal, "refused_resource", None)
+            if resource is None:
+                raise
+            raise ProgramTextureRefused(
+                plan.owners.get(resource), resource, getattr(refusal, "reason", str(refusal))
+            ) from refusal
+        except BaseException:
+            self._set = {}
+            raise
+        return frame
+
+    def exported(self, ring: Any) -> Any:
+        """The frame the latest frame exported through `ring`."""
+        return self._program.exported(ring)
+
+    def _declare(self, plan: FramePlan, marked: _Marked) -> None:
+        textures = sorted(marked.textures, key=lambda texture: getattr(texture, "made", -1))
+        self._set = {}
+        with self._program.declare(extent=plan.extent) as declaration:
+            held: "dict[int, Any]" = {}
+            imports: "list[tuple[ProgramImport, Any]]" = []
+            for texture in textures:
+                if isinstance(texture, ProgramImport):
+                    held[id(texture)] = declaration.imported(
+                        texture.name,
+                        texture.kind,
+                        texture.texture_format,
+                        list(texture.usage),
+                        **({"shape": list(texture.shape)} if texture.shape else {}),
+                    )
+                    imports.append((texture, held[id(texture)]))
+                elif isinstance(texture, ProgramExport):
+                    held[id(texture)] = declaration.export_of_the_extent(texture.ring)
+                elif texture.history:
+                    held[id(texture)] = declaration.temporal_history_of_the_extent(
+                        texture.name, texture.texture_format, list(texture.usage), shift=texture.shift
+                    )
+                else:
+                    held[id(texture)] = declaration.transient_of_the_extent(
+                        texture.name, texture.texture_format, list(texture.usage), shift=texture.shift
+                    )
+            values: "dict[int, Any]" = {}
+            choices: "list[Any]" = []
+            counts: "list[Any]" = []
+            flags: "list[str]" = []
+
+            def declared(value: Any) -> Any:
+                if isinstance(value, PerFrame):
+                    if id(value) not in values:
+                        values[id(value)] = declaration.per_frame_bytes(f"value {len(values)}", value.data)
+                    return values[id(value)]
+                if isinstance(value, tuple) and isinstance(value[0], Choice):
+                    choice, candidates = value
+                    selector = declaration.selector(f"choice {len(choices)}", list(candidates))
+                    choices.append(selector)
+                    return selector
+                if isinstance(value, Counts):
+                    made = declaration.per_frame_draw_counts(f"counts {len(counts)}")
+                    counts.append(made)
+                    return made
+                if isinstance(value, ExtentOf):
+                    return declaration.of_the_extent(value.shift)
+                if isinstance(value, HistoryView):
+                    previous, current = held[id(value.texture)]
+                    return previous if value.view == "previous" else current
+                return held[id(value)]
+
+            walk = _Marked()
+            for kind, entry in _entries(plan):
+                if entry.enabled_by is not None and entry.enabled_by not in flags:
+                    flags.append(entry.enabled_by)
+                if kind == "copy":
+                    source, destination = _walked([entry.source, entry.destination], walk, declared)
+                    declaration.copy(source, destination, name=entry.name, enabled_by=entry.enabled_by)
+                    continue
+                arguments = _walked(entry.arguments, walk, declared)
+                draw_counts = arguments.pop("draw_counts", None)
+                declaration.draw(
+                    entry.kernel,
+                    **{
+                        **arguments,
+                        **(draw_counts_of(entry.arguments["draw_counts"]) if draw_counts is not None else {}),
+                    },
+                    name=entry.name,
+                    enabled_by=entry.enabled_by,
+                    **({"draw_counts": draw_counts} if draw_counts is not None else {}),
+                )
+        self._values = [values[id(value)] for value in marked.values]
+        self._choices, self._counts, self._flags, self._imports = choices, counts, flags, imports
+        # What a frame holds until it sets another: each value's bytes as declared, each
+        # selector's first candidate, each draw's counts as named, every flag on.
+        self._set = {
+            **{("value", index): value.data for index, value in enumerate(marked.values)},
+            **{("choice", index): 0 for index in range(len(choices))},
+            **{("counts", index): dict(each.counts) for index, each in enumerate(marked.counts)},
+            **{("flag", flag): True for flag in flags},
+        }
+
+    def _set_the_values(self, frame: Any, plan: FramePlan, marked: _Marked) -> None:
+        frame.set_extent(*plan.extent)
+        for index, (declared, value) in enumerate(zip(self._values, marked.values)):
+            if self._set.get(("value", index)) != value.data:
+                frame.set(declared, value.data)
+                self._set[("value", index)] = value.data
+        for index, (declared, choice) in enumerate(zip(self._choices, marked.choices)):
+            if self._set.get(("choice", index)) != choice.chosen:
+                frame.choose(declared, choice.chosen)
+                self._set[("choice", index)] = choice.chosen
+        for index, (declared, counts) in enumerate(zip(self._counts, marked.counts)):
+            if self._set.get(("counts", index)) != counts.counts:
+                frame.set_draw_counts(declared, **counts.counts)
+                self._set[("counts", index)] = dict(counts.counts)
+        for flag in self._flags:
+            enabled = plan.enabled.get(flag, True)
+            if self._set.get(("flag", flag)) != enabled:
+                frame.enable(flag, enabled)
+                self._set[("flag", flag)] = enabled
+        for imported, declared_import in self._imports:
+            named = plan.imported.get(imported)
+            if named is not None:
+                frame.import_frame(declared_import, named)
+
+
+def draw_counts_of(counts: Counts) -> "dict[str, int]":
+    """The counts a draw names, as `draw` takes them, which it holds until a frame sets others."""
+    return dict(counts.counts)
+
+
+def plainly(value: Any) -> Any:
+    """`value` with every marker replaced by what it holds this frame, for a pass list, which
+    takes the frame's values as they are."""
+    if isinstance(value, PerFrame):
+        return value.data
+    if isinstance(value, Choice):
+        return plainly(value.candidates[value.chosen])
+    if isinstance(value, dict):
+        plain = {name: plainly(each) for name, each in value.items() if name != "draw_counts"}
+        counts = value.get("draw_counts")
+        if isinstance(counts, Counts):
+            plain.update(counts.counts)
+        return plain
+    if isinstance(value, list):
+        return [plainly(each) for each in value]
+    return value

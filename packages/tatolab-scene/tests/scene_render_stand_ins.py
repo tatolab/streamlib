@@ -12,8 +12,13 @@ from types import SimpleNamespace
 from typing import Any
 
 import numpy
+from scene_render_frame_program_stand_in import FrameProgramStandIn
 from tatolab.scene import SceneRender
 from tatolab.sdk import Transform
+
+#: The most textures of one shape a frame program copies into that one node may hold, as the
+#: engine counts them.
+TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE = 32
 
 A_ROOM_WITH_A_FLOOR_USDA = """#usda 1.0
 (
@@ -130,6 +135,8 @@ class TextureStandIn:
         self.surface_id = f"{texture_format}-{width}x{height}"
         # The surface last copied into it.
         self.copied_from: "str | None" = None
+        # Whether it was acquired as a texture a frame program copies into.
+        self.copied_into_by_a_frame_program = False
 
     def lock(self, read_only: bool = True) -> None:
         assert self.mip_level_count == 1 and not self.cube, "a chained texture or cube has no CPU doors"
@@ -271,8 +278,8 @@ class GpuStandIn:
         self.pools: "dict[str, tuple[tuple[int, int, str], list[TextureStandIn], list[int]]]" = {}
         # A texture format the GPU refuses to allocate once, as when memory runs short, or
         # `"geometry"` for the next geometry buffer, `"index"` for the next index buffer, or
-        # `"copy"` for the next copy, `"batch"` for the next batch of draws, or `"pool <format>"`
-        # for the next pool texture of that format.
+        # `"copy"` for the next copy, `"batch"` for the next batch of draws, a pass list's or a
+        # frame program's, or `"pool <format>"` for the next pool texture of that format.
         self.refusing: "str | None" = None
         # Each batch of draws submitted, as the kernels it drew in order.
         self.batches: "list[list[Any]]" = []
@@ -280,9 +287,16 @@ class GpuStandIn:
         self.times_no_reply_carried: "list[SimpleNamespace]" = []
         # Each kernel asked for off the frame.
         self.requested: "list[RequestedKernelStandIn]" = []
+        # Each frame program, by its name, as a node keeps one per name.
+        self.frame_programs: "dict[str, FrameProgramStandIn]" = {}
 
     def pass_list(self) -> "PassListStandIn":
         return PassListStandIn(self)
+
+    def frame_program(self, name: str) -> FrameProgramStandIn:
+        if name not in self.frame_programs:
+            self.frame_programs[name] = FrameProgramStandIn(self, name, PassListStandIn)
+        return self.frame_programs[name]
 
     def request_graphics_kernel(self, **arguments: Any) -> "RequestedKernelStandIn":
         """A kernel asked for off the frame: pending until a test builds it, as the engine
@@ -321,12 +335,25 @@ class GpuStandIn:
         usage: "list[str]",
         mip_level_count: int = 1,
         cube: bool = False,
+        copied_into_by_a_frame_program: bool = False,
     ) -> TextureStandIn:
         if texture_format == self.refusing:
             self.refusing = None
             raise RuntimeError(f"the GPU refused a {texture_format} texture")
         assert not cube or width == height, "a cube's faces are square"
+        if copied_into_by_a_frame_program:
+            assert mip_level_count == 1 and not cube, "a texture a frame program copies into is flat, of one level"
+            shape = (width, height, texture_format, tuple(usage))
+            held = sum(
+                1
+                for each in self.acquired
+                if each.copied_into_by_a_frame_program and not each.closed
+                and (each.width, each.height, each.format, tuple(each.usage)) == shape
+            )
+            if held >= TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE:
+                raise RuntimeError(f"every texture a frame program copies into of {shape} the node may hold is held")
         texture = TextureStandIn(width, height, texture_format, usage, mip_level_count, cube)
+        texture.copied_into_by_a_frame_program = copied_into_by_a_frame_program
         self.acquired.append(texture)
         return texture
 
@@ -464,7 +491,7 @@ class EditorViewInputs:
 
 
 def a_scene_render(
-    exposure: float = 1.0,
+    exposure: "float | ValueInput" = 1.0,
     width: "ValueInput | None" = None,
     editor: "EditorViewInputs | None" = None,
     cards: "ValueInput | None" = None,
@@ -484,7 +511,7 @@ def a_scene_render(
         scene=states,
         width=width or ValueInput(64),
         height=ValueInput(32),
-        exposure=ValueInput(exposure),
+        exposure=exposure if isinstance(exposure, ValueInput) else ValueInput(exposure),
         play_camera_time_samples=play_camera_time_samples or ValueInput(False),
         record_each_frame=record_each_frame or ValueInput(False),
         ambient_occlusion=ambient_occlusion or ValueInput(True),

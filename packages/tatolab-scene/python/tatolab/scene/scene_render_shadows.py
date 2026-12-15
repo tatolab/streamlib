@@ -316,6 +316,9 @@ class Shadows:
     """The shadow pass's kernel, the views texture, and the atlas with the depth attachment it
     is drawn against, held while each drawing's shadows are drawn."""
 
+    #: The enable flag that runs the shadow pass, in the frame after a change was taken up.
+    FLAG = "shadows"
+
     def __init__(self, kernel: Any) -> None:
         self.kernel = kernel
         self._views: Any = None
@@ -364,10 +367,11 @@ class Shadows:
             SHADOW_ATLAS_BINDING: self._atlas if self._atlas is not None else self._nothing_cast,
         }
 
-    def pass_if_stale(self, draw_arguments: "dict[str, Any]", constants: bytes) -> "list[FramePass]":
-        """The shadow pass drawing every tile of the drawing taken up last, when its atlas has
-        not been drawn yet; none otherwise. `drawn` marks it drawn once its frame ran."""
-        if not self.stale:
+    def pass_while_stale(self, draw_arguments: "dict[str, Any]", constants: Any) -> "list[FramePass]":
+        """The shadow pass drawing every tile of the drawing taken up last, run while the flag
+        `FLAG` is on, which is while `stale` holds, in the frame after a change was taken up; none
+        while no light casts a shadow into the atlas. `drawn` marks it drawn once its frame ran."""
+        if not self.tiles or self._atlas is None:
             return []
         # Only what its shaders read: the compiler leaves out what they never reach, as the
         # masks of the camera cards its fragment stage drops, and the kernel refuses the rest.
@@ -390,6 +394,7 @@ class Shadows:
                     "depth_target": self._depth_attachment,
                     "instance_count": self.tiles,
                 },
+                self.FLAG,
             )
         ]
 

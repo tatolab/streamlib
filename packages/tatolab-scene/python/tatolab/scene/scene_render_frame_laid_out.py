@@ -1,0 +1,307 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The stage camera's frame of a Scene Render laid out as the plan its frame program runs: the
+passes in the order they draw, the copies landing the cards' frames ahead of them and carrying the
+frame's pictures out after them, each enable flag's state, and which part of the frame owns each
+texture the program holds.
+
+The parts a frame may be drawn without are its ambient occlusion, its reflections, its
+anti-aliasing, its bloom and its light wrap, each held by the program while it is drawn; a part
+whose textures the engine could not hold is laid out without for that frame.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from .materialx_shaders import PIXEL_UNIFORM_BUFFER
+from .scene_render_card_images import CardLanding
+from .scene_render_finish import BLOOM_LEVELS, PictureFinish
+from .scene_render_frame_passes import (
+    CARD_LIGHT,
+    COPY_OUT,
+    DEPTH_ATTACHMENT,
+    HDR_COLOR,
+    NEARNESS,
+    NORMALS,
+    SHOWN_AS_IT_ARRIVES,
+    VIDEO_LIGHT,
+    FinishedLight,
+    FramePass,
+    ProgramTargets,
+    scene_linear_tone_map_pass,
+    tone_map_pass,
+)
+from .scene_render_frame_program import ExtentOf, FrameCopy, FramePlan, PerFrame, ProgramExport
+from .scene_render_light_wrap import LightWrap
+from .scene_render_occlusion import AmbientOcclusion
+from .scene_render_push_constants import push_constants
+from .scene_render_reflections import SceneReflections
+from .scene_render_shadows import Shadows
+
+#: The part of the frame its own targets belong to, which it cannot be drawn without.
+THE_FRAME = "the frame"
+
+
+def color_pass(
+    kernel: Any,
+    targets: Any,
+    extent: Any,
+    constants: Any,
+    draw_arguments: "dict[str, Any]",
+    bound_beside: "dict[str, Any]",
+    keeps_what_is_drawn: bool = False,
+) -> FramePass:
+    """The pass drawing the scene's light into `targets` through `kernel`, with `bound_beside`
+    bound beside `draw_arguments`: the dome light's light, the shadows, the area lights' table, and
+    the ambient occlusion and reflections; over what they hold where `keeps_what_is_drawn`, as the
+    second part of a color pass drawn in two does."""
+    drawn_over = [targets[HDR_COLOR], targets[SHOWN_AS_IT_ARRIVES], targets[VIDEO_LIGHT], targets[DEPTH_ATTACHMENT]]
+    return FramePass(
+        "color",
+        kernel,
+        {
+            **draw_arguments,
+            "bindings": {**draw_arguments["bindings"], **bound_beside},
+            "color_targets": drawn_over[:3],
+            "extent": extent,
+            "push_constants": constants,
+            "depth_target": targets[DEPTH_ATTACHMENT],
+            **({"keep": drawn_over} if keeps_what_is_drawn else {}),
+        },
+    )
+
+
+@dataclass
+class FrameKernels:
+    """The kernels a frame draws through beside its parts' own."""
+
+    color: Any
+    depth: Any
+    tone_map: Any
+    scene_linear: Any
+
+
+@dataclass
+class FrameParts:
+    """What draws each part of a frame, and the frame's own targets and exports."""
+
+    shadows: Shadows
+    card_shadows: Any
+    occlusion: AmbientOcclusion
+    reflections: SceneReflections
+    finish: PictureFinish
+    wrap: LightWrap
+    materialx: Any
+    copies: Any
+    cards_through_the_view: Any
+    environment_light: Any
+    targets: ProgramTargets
+    render: ProgramExport
+    scene_linear: ProgramExport
+    depth: ProgramExport
+
+    def owners(self) -> "dict[str, str]":
+        """The part of the frame each texture the program holds belongs to, by its name."""
+        owned = {name: THE_FRAME for name in self.targets.names()}
+        owned.update({name: AmbientOcclusion.PART for name in self.occlusion.targets.names()})
+        owned.update({name: SceneReflections.PART for name in self.reflections.targets.names()})
+        finish = self.finish
+        owned.update({texture.name: PictureFinish.ANTI_ALIASING for texture in (finish.history, finish.video_history)})
+        owned.update({texture.name: PictureFinish.BLOOM for texture in finish.bloom_down + finish.bloom_up})
+        owned.update({texture.name: LightWrap.PART for texture in self.wrap.steps})
+        return owned
+
+
+@dataclass
+class FrameInputs:
+    """What one frame of the stage camera is laid out from."""
+
+    extent: "tuple[int, int]"
+    view: Any
+    textures: Any
+    draw_arguments: "dict[str, Any]"
+    constants: PerFrame
+    card_slots: "tuple[int, int]"
+    face_point_count: int
+    lit_by: "dict[str, Any]"
+    card_landing: "CardLanding"
+    exposure: float
+    glowing: bool
+    bloom_strength: float
+    bloom_threshold: float
+    light_wrap: float
+    display: str
+    shown_through_view: str
+    occlusion_radius: float
+    reflections_turned_on: bool
+    face_points_imported: "dict[Any, Any]"
+
+
+def with_per_frame_uniforms(passes: "list[FramePass]") -> "list[FramePass]":
+    """`passes`, each MaterialX pass's uniform buffer, which follows the eye, and push constants
+    taken per frame."""
+    laid_out = []
+    for each in passes:
+        bindings = dict(each.arguments["bindings"])
+        if isinstance(bindings.get(PIXEL_UNIFORM_BUFFER), bytes):
+            bindings[PIXEL_UNIFORM_BUFFER] = PerFrame(bindings[PIXEL_UNIFORM_BUFFER])
+        laid_out.append(FramePass(each.name, each.kernel, {**each.arguments, "bindings": bindings}, each.enabled_by))
+    return laid_out
+
+
+def lay_out_the_frame(
+    gpu: Any, kernels: FrameKernels, parts: FrameParts, drawn_with: "set[str]", frame: FrameInputs
+) -> "tuple[FramePlan, set[str]]":
+    """The plan of `frame` drawn with the parts `drawn_with`, and the parts it draws."""
+    targets, extent, view = parts.targets, frame.extent, frame.view
+    whole = ExtentOf()
+    finish, reflections = parts.finish, parts.reflections
+    occluded = AmbientOcclusion.PART in drawn_with
+    occlusion_passes = parts.occlusion.passes(targets, extent, view, frame.occlusion_radius) if occluded else []
+    # The finish after the color pass: its light anti-aliased, the color pass drawing with the
+    # anti-aliasing's jitter, then bloom's chain from that.
+    if PictureFinish.ANTI_ALIASING in drawn_with:
+        anti_aliasing_passes, finished_light = finish.anti_aliasing_passes(targets, extent, view, frame.exposure)
+    else:
+        finish.not_anti_aliased_this_frame()
+        anti_aliasing_passes, finished_light = [], FinishedLight.drawn_into(targets)
+    reflected = SceneReflections.PART in drawn_with
+    if reflected:
+        reflection_passes, light_kept, traced = reflections.passes(
+            gpu, targets, extent, view, finish, finished_light.light
+        )
+        reflected = bool(reflection_passes)
+    elif frame.reflections_turned_on:
+        # Drawn without for this frame, the light is still kept for the frame after.
+        reflection_passes, light_kept, traced = [], finish.keep_this_frames_light(gpu, finished_light.light, extent, view), False
+    else:
+        finish.let_go_of_the_light_kept()
+        reflection_passes, light_kept, traced = [], [], False
+    # The color pass draws in two parts while the MaterialX passes draw every Preview Surface.
+    through_materialx = parts.materialx.preview_surfaces_ready(gpu, frame.textures, view)
+    color_constants, laid_over_constants = (
+        PerFrame(
+            push_constants(
+                frame.textures, finish.color_view(view, extent), frame.card_slots, frame.face_point_count,
+                through_materialx, part,
+            )
+        )
+        for part in (False, True)
+    )
+    glowed = PictureFinish.BLOOM in drawn_with
+    if glowed:
+        bloom_passes, glow = finish.bloom_passes(
+            finished_light.light, frame.exposure, frame.bloom_threshold, frame.glowing
+        )
+    else:
+        bloom_passes, glow = [], finished_light.light
+    wrapped = LightWrap.PART in drawn_with
+    wrap_passes, around = parts.wrap.passes(finished_light) if wrapped else ([], None)
+    card_pass = parts.cards_through_the_view.pass_for(
+        gpu, frame.display, frame.shown_through_view, parts.render, targets[CARD_LIGHT], whole
+    )
+    if card_pass is not None and isinstance(card_pass.arguments.get("push_constants"), bytes):
+        card_pass = FramePass(
+            card_pass.name, card_pass.kernel, {**card_pass.arguments, "push_constants": PerFrame(card_pass.arguments["push_constants"])}
+        )
+    color_bindings = {
+        **parts.occlusion.binding(gpu, occluded),
+        **reflections.binding(gpu, targets[NEARNESS] if reflected else None, traced),
+    }
+    materialx_under, materialx_over = (
+        with_per_frame_uniforms(each)
+        for each in parts.materialx.passes(
+            gpu, frame.textures, frame.draw_arguments, targets, whole, color_constants,
+            {**frame.lit_by, **color_bindings}, view,
+        )
+    )
+    copies, scene_draw_arguments, constants = parts.copies, frame.draw_arguments, frame.constants
+    tone_mapped = tone_map_pass(
+        kernels.tone_map,
+        parts.render,
+        whole,
+        frame.exposure,
+        (
+            finished_light,
+            glow,
+            frame.bloom_strength / BLOOM_LEVELS if glowed and frame.glowing else 0.0,
+            around if wrapped else finished_light.light,
+            frame.light_wrap if wrapped else 0.0,
+        ),
+        parts.environment_light.backdrop(gpu, view),
+    )
+    # Each pass drawing the scene draws each instanced object's copies after it.
+    passes = [
+        *(
+            drawn
+            for shadow_pass in parts.shadows.pass_while_stale(scene_draw_arguments, constants)
+            for drawn in copies.with_the_copies(shadow_pass, parts.shadows.tiles)
+        ),
+        *parts.card_shadows.passes(scene_draw_arguments, constants),
+        *copies.with_the_copies(
+            FramePass(
+                "depth and normals",
+                kernels.depth,
+                {
+                    **scene_draw_arguments,
+                    "color_targets": [targets[NEARNESS], targets[NORMALS]],
+                    "extent": whole,
+                    "push_constants": constants,
+                    "depth_target": targets[DEPTH_ATTACHMENT],
+                },
+            )
+        ),
+        *occlusion_passes,
+        *reflection_passes,
+        *copies.with_the_copies(
+            color_pass(kernels.color, targets, whole, color_constants, scene_draw_arguments, {**frame.lit_by, **color_bindings})
+        ),
+        *materialx_under,
+        *(
+            copies.with_the_copies(
+                color_pass(
+                    kernels.color, targets, whole, laid_over_constants, scene_draw_arguments,
+                    {**frame.lit_by, **color_bindings}, True,
+                )
+            )
+            if through_materialx
+            else []
+        ),
+        *materialx_over,
+        *anti_aliasing_passes,
+        *bloom_passes,
+        *wrap_passes,
+        tone_mapped,
+        # A card's video as that picture shows it, taken through the inverse of the view the
+        # scene-linear picture is shown through: timed with the tone map, as is the scene-linear
+        # picture drawn beside it.
+        *([card_pass] if card_pass is not None else []),
+        scene_linear_tone_map_pass(
+            kernels.scene_linear, tone_mapped, parts.scene_linear, targets[CARD_LIGHT] if card_pass is not None else None
+        ),
+    ]
+    drawn = {THE_FRAME}
+    drawn |= {AmbientOcclusion.PART} if occluded else set()
+    drawn |= {PictureFinish.ANTI_ALIASING} if anti_aliasing_passes else set()
+    drawn |= {SceneReflections.PART} if reflected else set()
+    drawn |= {PictureFinish.BLOOM} if glowed else set()
+    drawn |= {LightWrap.PART} if wrapped else set()
+    return FramePlan(
+        passes,
+        # The cards' newest frames, landed ahead of the passes that read them.
+        copies_before=frame.card_landing.copies,
+        # Copied out: the next frame's reflections read the light, and other processes the depth.
+        copies_after=[*light_kept, FrameCopy(targets[NEARNESS], parts.depth, COPY_OUT)],
+        extent=extent,
+        enabled={
+            Shadows.FLAG: parts.shadows.stale,
+            SceneReflections.FLAG: traced,
+            PictureFinish.BLOOM_FLAG: frame.glowing,
+            **frame.card_landing.enabled,
+        },
+        imported={**frame.card_landing.imported, **frame.face_points_imported},
+        owners=parts.owners(),
+    ), drawn

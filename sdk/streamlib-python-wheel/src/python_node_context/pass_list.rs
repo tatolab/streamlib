@@ -34,6 +34,7 @@ use super::pass_list_textures::{
     DeclaredTextureOfAList, ExportedThroughAPool, PassListIdentity, PythonPassListTexture,
     TemporalHistoryView, TextureTheEngineHoldsForAList,
 };
+use super::submission_split::SubmissionSplit;
 use super::{gpu_unreachable_from_a_helper_process_error, left_by_a_propagating_exception};
 
 /// What one recorded pass is: a draw of a graphics kernel, counted against
@@ -69,34 +70,14 @@ pub(super) struct RecordedPass {
     held_until_the_list_runs: Vec<Py<PyAny>>,
 }
 
-/// How long a pass list the parent ran took, as its reply says, and its round
-/// trip as this helper timed it, in milliseconds: the parent's decode,
-/// resolution and CPU time up to the submission, its wait on the GPU, and its
-/// whole handling, with when this helper sent it; the list's number, and the
-/// GPU times of the helper's earlier lists found complete since its last
-/// reply. A time the reply leaves out is `None`.
+/// How long a pass list the parent ran took, as its reply says: its
+/// submission's split, the list's number, and the GPU times of the helper's
+/// earlier lists found complete since its last reply.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct PassListTimesTheParentReplied {
     pub(crate) batch_number: Option<u64>,
     pub(crate) gpu_times_of_completed_batches: Vec<PythonPassListGpuTimes>,
-    pub(crate) cpu_ms_through_the_submit: Option<f64>,
-    pub(crate) gpu_wait_ms: Option<f64>,
-    pub(crate) binding_resolution_ms: Option<f64>,
-    pub(crate) parent_decode_ms: Option<f64>,
-    pub(crate) parent_handled_ms: Option<f64>,
-    pub(crate) round_trip_ms: Option<f64>,
-    pub(crate) sent_at: Option<std::time::Instant>,
-    /// When the request left for the parent and its reply came back, on the
-    /// engine's monotonic clock.
-    pub(crate) exchanged_ns: Option<ExchangedNs>,
-}
-
-/// When a list's request left for the parent and its reply came back, in
-/// nanoseconds on the engine's monotonic clock.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ExchangedNs {
-    pub(crate) sent: u64,
-    pub(crate) returned: u64,
+    pub(crate) split: SubmissionSplit,
 }
 
 impl PassListTimesTheParentReplied {
@@ -106,35 +87,8 @@ impl PassListTimesTheParentReplied {
         Self {
             batch_number: None,
             gpu_times_of_completed_batches: Vec::new(),
-            cpu_ms_through_the_submit: Some(0.0),
-            gpu_wait_ms: Some(0.0),
-            binding_resolution_ms: Some(0.0),
-            parent_decode_ms: Some(0.0),
-            parent_handled_ms: Some(0.0),
-            round_trip_ms: Some(0.0),
-            sent_at: None,
-            exchanged_ns: None,
+            split: SubmissionSplit::of_nothing_sent(),
         }
-    }
-
-    /// The round trip less the parent's handling: both sides' encoding, the
-    /// socket each way, the parent's parse of the bytes, and the hand-offs
-    /// between threads, GIL waits among them.
-    pub(crate) fn wire_ms(&self) -> Option<f64> {
-        Some(self.round_trip_ms? - self.parent_handled_ms?)
-    }
-
-    /// The parent's handling less its typed decode, resolution, CPU time
-    /// through the submit and wait on the GPU: dispatching the op and what it
-    /// does after the wait.
-    pub(crate) fn parent_other_ms(&self) -> Option<f64> {
-        Some(
-            self.parent_handled_ms?
-                - self.parent_decode_ms?
-                - self.binding_resolution_ms?
-                - self.cpu_ms_through_the_submit?
-                - self.gpu_wait_ms?,
-        )
     }
 }
 
@@ -274,10 +228,9 @@ impl PythonPassList {
             self.run(python, recorded)?
         };
         let mut recording = self.recording.lock();
-        let built_at = times.sent_at.unwrap_or_else(std::time::Instant::now);
         recording.building_ms = recording
             .entered_at
-            .map(|entered_at| milliseconds_between(entered_at, built_at));
+            .map(|entered_at| times.split.building_ms_from(entered_at));
         recording.times = times;
         Ok(false)
     }
@@ -309,7 +262,7 @@ impl PythonPassList {
     /// until the list has run, or after a raise discarded it.
     #[getter]
     fn cpu_ms_through_the_submit(&self) -> Option<f64> {
-        self.recording.lock().times.cpu_ms_through_the_submit
+        self.recording.lock().times.split.cpu_ms_through_the_submit
     }
 
     /// How long the engine's reply waited on the GPU after handing this list
@@ -319,7 +272,7 @@ impl PythonPassList {
     /// the list has run, or after a raise discarded it.
     #[getter]
     fn gpu_wait_ms(&self) -> Option<f64> {
-        self.recording.lock().times.gpu_wait_ms
+        self.recording.lock().times.split.gpu_wait_ms
     }
 
     /// How long this list took to build, from entering the scope to its
@@ -335,7 +288,7 @@ impl PythonPassList {
     /// until the list has run, or after a raise discarded it.
     #[getter]
     fn parent_decode_ms(&self) -> Option<f64> {
-        self.recording.lock().times.parent_decode_ms
+        self.recording.lock().times.split.parent_decode_ms
     }
 
     /// How long the engine took to resolve this list's kernels, bindings,
@@ -343,7 +296,7 @@ impl PythonPassList {
     /// `None` until the list has run, or after a raise discarded it.
     #[getter]
     fn binding_resolution_ms(&self) -> Option<f64> {
-        self.recording.lock().times.binding_resolution_ms
+        self.recording.lock().times.split.binding_resolution_ms
     }
 
     /// How long this list spent on the wire and in hand-offs, in
@@ -351,7 +304,7 @@ impl PythonPassList {
     /// until the list has run, or after a raise discarded it.
     #[getter]
     fn wire_ms(&self) -> Option<f64> {
-        self.recording.lock().times.wire_ms()
+        self.recording.lock().times.split.wire_ms()
     }
 
     /// When this list's request left for the engine, in nanoseconds on the
@@ -360,14 +313,14 @@ impl PythonPassList {
     /// discarded it.
     #[getter]
     fn sent_ns(&self) -> Option<u64> {
-        Some(self.recording.lock().times.exchanged_ns?.sent)
+        self.recording.lock().times.split.sent_ns()
     }
 
     /// When this list's reply came back from the engine, on the clock
     /// `sent_ns` reads. `None` as `sent_ns` is.
     #[getter]
     fn returned_ns(&self) -> Option<u64> {
-        Some(self.recording.lock().times.exchanged_ns?.returned)
+        self.recording.lock().times.split.returned_ns()
     }
 
     /// How long the engine spent on this list outside its decode, resolution,
@@ -375,7 +328,7 @@ impl PythonPassList {
     /// has run, or after a raise discarded it.
     #[getter]
     fn parent_other_ms(&self) -> Option<f64> {
-        self.recording.lock().times.parent_other_ms()
+        self.recording.lock().times.split.parent_other_ms()
     }
 
     /// The texture this list exports through `ring`, a node's output ring,
@@ -989,9 +942,4 @@ pub(super) fn named_by_the_engine<'py>(
         .iter()
         .map(|held| (held.stand_in.clone(), held.resource.bind(python).clone()))
         .collect()
-}
-
-/// The milliseconds from `earlier` to `later`.
-fn milliseconds_between(earlier: std::time::Instant, later: std::time::Instant) -> f64 {
-    later.saturating_duration_since(earlier).as_secs_f64() * 1000.0
 }

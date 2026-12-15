@@ -21,6 +21,7 @@ import numpy
 
 from tatolab.sdk import RuntimeContextLimitedAccess
 
+from .scene_render_frame_program import ExtentOf, PerFrame, ProgramTexture, plainly
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 
 #: The light reaching the camera, linear and unscaled by exposure: values past 1 are kept for the
@@ -291,7 +292,7 @@ class FinishedLight:
     video_share_in_alpha: bool = False
 
     @staticmethod
-    def drawn_into(targets: "PassTargets") -> "FinishedLight":
+    def drawn_into(targets: "PassTargets | ProgramTargets") -> "FinishedLight":
         """The light, video and share the color pass drew into `targets`, as it drew them."""
         return FinishedLight(targets[HDR_COLOR], targets[VIDEO_LIGHT], targets[SHOWN_AS_IT_ARRIVES])
 
@@ -299,17 +300,20 @@ class FinishedLight:
 @dataclass(frozen=True)
 class FramePass:
     """One pass of a frame: the timing it reports under, its kernel, and what it draws with,
-    as `PassList.draw` takes it after the kernel."""
+    as `PassList.draw` takes it after the kernel, with what changes from frame to frame marked
+    as `scene_render_frame_program` marks it; run while the flag `enabled_by` is on where it
+    names one."""
 
     name: str
     kernel: Any
     arguments: "dict[str, Any]"
+    enabled_by: "str | None" = None
 
 
 def tone_map_pass(
     kernel: Any,
     picture: Any,
-    extent: "tuple[int, int]",
+    extent: "tuple[int, int] | ExtentOf",
     exposure: float,
     finished: "tuple[FinishedLight, Any, float, Any, float]",
     backdrop: Backdrop,
@@ -334,12 +338,14 @@ def tone_map_pass(
             "color_targets": [picture],
             "extent": extent,
             "vertex_count": 3,
-            "push_constants": tone_map_push_constants(
-                exposure,
-                bloom_strength,
-                light_wrap_strength,
-                backdrop,
-                share_in_video_alpha=finished_light.video_share_in_alpha,
+            "push_constants": PerFrame(
+                tone_map_push_constants(
+                    exposure,
+                    bloom_strength,
+                    light_wrap_strength,
+                    backdrop,
+                    share_in_video_alpha=finished_light.video_share_in_alpha,
+                )
             ),
         },
     )
@@ -351,7 +357,7 @@ def scene_linear_tone_map_pass(kernel: Any, tone_mapped: FramePass, picture: Any
     the inverse of the view, where it is drawn this frame, or decoded to light where it is
     `None`."""
     arguments = tone_mapped.arguments
-    values = list(struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, arguments["push_constants"]))
+    values = list(struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, arguments["push_constants"].data))
     values[3] = 0.0 if card_light is None else 1.0
     return FramePass(
         "tone map",
@@ -364,7 +370,7 @@ def scene_linear_tone_map_pass(kernel: Any, tone_mapped: FramePass, picture: Any
                 CARD_LIGHT_BINDING: arguments["bindings"][HDR_COLOR_BINDING] if card_light is None else card_light,
             },
             "color_targets": [picture],
-            "push_constants": struct.pack(TONE_MAP_PUSH_CONSTANT_FORMAT, *values),
+            "push_constants": PerFrame(struct.pack(TONE_MAP_PUSH_CONSTANT_FORMAT, *values)),
         },
     )
 
@@ -398,6 +404,12 @@ class PassesDrawn:
     submission_ended_ns: "int | None" = None
     #: When the batch was opened, a `time.perf_counter()`.
     opened_at: "float | None" = None
+    #: A diagnostic: the bytes the engine had read from this node's socket when it answered a
+    #: frame of the frame program, counted from the node's start; `None` for a pass list.
+    bytes_the_engine_read_from_this_helper: "int | None" = None
+    #: Of those, the bytes of the requests the node waited on an answer to, its log records
+    #: left out.
+    bytes_of_the_requests_the_engine_read_from_this_helper: "int | None" = None
 
 
 #: The most submissions a `PassTimesArrivingLater` awaits the GPU times of.
@@ -447,25 +459,17 @@ class PassTimesArrivingLater:
 def draw_the_passes(
     gpu: Any,
     passes: Sequence[FramePass],
-    copies_before: "Sequence[tuple[Any, Any]]" = (),
-    copies_after: "Sequence[tuple[Any, Any]]" = (),
     pass_times: "PassTimesArrivingLater | None" = None,
     *,
     times_reported: bool = True,
 ) -> PassesDrawn:
-    """Draw `passes` in order as one pass list, with each `(source, destination)` of
-    `copies_before` copied ahead of them as `CARD_LANDING_COPY` and of `copies_after` after them
-    as `COPY_OUT`, handing back how it went. The GPU times its reply carries, each pass's by its
-    name, are handed over to `pass_times`; unless `times_reported` is false, it hands back the
-    times of reported passes arrived so far."""
+    """Draw `passes` in order as one pass list, handing back how it went. The GPU times its reply
+    carries, each pass's by its name, are handed over to `pass_times`; unless `times_reported` is
+    false, it hands back the times of reported passes arrived so far."""
     opened_at = time.perf_counter()
     with gpu.pass_list() as frame:
-        for source, destination in copies_before:
-            frame.copy(source, destination, name=CARD_LANDING_COPY)
         for each in passes:
-            frame.draw(each.kernel, **each.arguments, name=each.name)
-        for source, destination in copies_after:
-            frame.copy(source, destination, name=COPY_OUT)
+            frame.draw(each.kernel, **plainly(each.arguments), name=each.name)
     gpu_time_of_each_pass: "list[tuple[str, float]]" = []
     gpu_execution_ms: "float | None" = None
     if pass_times is not None:
@@ -485,6 +489,31 @@ def draw_the_passes(
         frame.sent_ns,
         frame.returned_ns,
         opened_at,
+    )
+
+
+def passes_drawn_of_a_frame(frame: Any, opened_at: float) -> PassesDrawn:
+    """How one frame of the frame program went, as `draw_the_passes` answers a pass list: its
+    split, as the frame answers it, and the GPU's times on the latest earlier frame whose times
+    arrived with it, each pass's by its name, and on its whole submission; the frame was opened
+    at `opened_at`, a `time.perf_counter()`."""
+    arrived = list(frame.gpu_times_of_completed_ticks)
+    latest = arrived[-1] if arrived else None
+    return PassesDrawn(
+        [] if latest is None else list(latest.gpu_time_of_each_pass),
+        frame.cpu_ms_through_the_submit,
+        frame.gpu_wait_ms,
+        frame.building_ms,
+        frame.wire_ms,
+        frame.parent_decode_ms,
+        frame.binding_resolution_ms,
+        None if latest is None else latest.gpu_execution_ms,
+        frame.parent_other_ms,
+        frame.sent_ns,
+        frame.returned_ns,
+        opened_at,
+        frame.bytes_the_engine_read_from_this_helper,
+        frame.bytes_of_the_requests_the_engine_read_from_this_helper,
     )
 
 
@@ -548,3 +577,23 @@ class PassTargets:
         for texture in self.held.values():
             texture.close()
         self.held = {}
+
+
+class ProgramTargets:
+    """The textures a picture's passes draw into that the frame program holds, all of its extent
+    shifted right by `shift`, each under its name in `kinds` with its format and usage, held by
+    the program under that name prefixed with `prefix`."""
+
+    def __init__(self, kinds: "dict[str, tuple[str, list[str]]]", prefix: str = "", shift: int = 0) -> None:
+        self.kinds = kinds
+        self.held = {
+            name: ProgramTexture(f"{prefix}{name}", texture_format, tuple(usage), shift)
+            for name, (texture_format, usage) in kinds.items()
+        }
+
+    def __getitem__(self, name: str) -> ProgramTexture:
+        return self.held[name]
+
+    def names(self) -> "list[str]":
+        """The name the program holds each texture under."""
+        return [texture.name for texture in self.held.values()]

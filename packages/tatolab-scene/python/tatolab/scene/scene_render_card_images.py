@@ -11,21 +11,21 @@ cuts the person out where the frame shows them."""
 
 from __future__ import annotations
 
-from collections import deque
-from dataclasses import dataclass
-from typing import Annotated, Any, Callable
+from dataclasses import dataclass, field
+from typing import Annotated, Any, Callable, Iterable
 
 from tatolab.sdk import (
     Description,
     InputPin,
     Label,
-    NodeOutputTextureRing,
     StreamDelivery,
     Texture,
     TexturePixelFormats,
 )
 
 from .scene_render_card_slots import CARD_IMAGE_SLOTS, card_binding_names, pack_card_slots
+from .scene_render_frame_passes import CARD_LANDING_COPY
+from .scene_render_frame_program import Choice, FrameCopy, ProgramImport
 
 #: A camera card's images, as the nodes that make them write them: its video, its mask and
 #: its depth picture.
@@ -91,7 +91,7 @@ class CameraCardImages:
 
 @dataclass(frozen=True)
 class HeldVideoFrame:
-    """A video frame copied into one of a slot's textures."""
+    """A video frame copied into one of a slot's landing textures."""
 
     timestamp_ns: int
     width: int
@@ -100,9 +100,9 @@ class HeldVideoFrame:
 
 
 def video_frame_its_mask_was_found_in(
-    held: "deque[HeldVideoFrame | None]", mask_timestamp_ns: "int | None"
+    held: "Iterable[HeldVideoFrame | None]", mask_timestamp_ns: "int | None"
 ) -> Any:
-    """The texture a slot shows out of the frames in `held`, or None where it holds none: the
+    """The texture a slot shows out of the frames in `held`, oldest first, or None where it holds none: the
     frame its newest mask was found in, or where Scene Render did not read that frame, the one
     nearest it in time, the earlier of two as near. Without a mask, the newest frame."""
     frames = [frame for frame in held if frame is not None]
@@ -113,42 +113,77 @@ def video_frame_its_mask_was_found_in(
     return min(frames, key=lambda frame: abs(frame.timestamp_ns - mask_timestamp_ns)).texture
 
 
+def landing_flag(slot: int, kind: int, index: int) -> str:
+    """The enable flag of the copy landing a frame of slot `slot`'s image `kind` in its
+    `index`th landing texture."""
+    return f"card {slot} {CARD_IMAGE_KINDS[kind]} lands in {index}"
+
+
+@dataclass(frozen=True)
+class CardLanding:
+    """One frame's landing of the cards' frames: the copies ahead of its passes, each copy's
+    enable flag's state, and the frame each import reads, by its surface id."""
+
+    copies: "list[FrameCopy]"
+    enabled: "dict[str, bool]"
+    imported: "dict[ProgramImport, str]"
+
+
+@dataclass
+class _Landings:
+    """The textures one image of a slot lands its frames in, all of one size, the next one a
+    frame lands in, and for a video, the frame each holds, by its place, or None for one no copy
+    has filled."""
+
+    textures: "list[Any]"
+    size: "tuple[int, int]"
+    next_index: int = 0
+    held: "list[HeldVideoFrame | None]" = field(default_factory=list)
+
+    def kept(self) -> "_Landings":
+        return _Landings(self.textures, self.size, self.next_index, list(self.held))
+
+    def held_oldest_first(self) -> "list[HeldVideoFrame | None]":
+        """The frames held, in the order they landed: from the next texture a frame lands in."""
+        return self.held[self.next_index :] + self.held[: self.next_index]
+
+
 class CardImages:
-    """The textures each image slot's frames are copied into, which the passes read, and the
-    stand-ins bound where a slot has none: an empty video, a mask that shows everything and a
-    depth picture that is all far."""
+    """The textures each image slot's frames land in, which the passes read, and the stand-ins
+    bound where a slot has none: an empty video, a mask that shows everything and a depth picture
+    that is all far.
+
+    The frame program imports each slot's newest frames and copies each into the landing texture
+    the frame names: one of `CARD_VIDEO_FRAMES_HELD` a video rotates through, and one each for its
+    mask and depth. The landing textures are the node's own, of the size of the frames, so the
+    program's structure holds while a video plays; a pass reads the one a slot shows through a
+    selector among them and the stand-in."""
 
     def __init__(self) -> None:
-        self.copies: "list[tuple[str, Any]]" = []
-        """This frame's copies, each `(frame surface id, landing texture)`, which its submission
-        runs ahead of its passes."""
-        # The slots as they stood before this frame's landing, put back if the frame fails before
-        # its submission has run, and the slots whose video ring this landing took a texture from.
-        self._before_this_landing: "tuple[Any, ...] | None" = None
-        self._video_textures_taken_by_slot: "list[int]" = []
-        # This landing's source frames, held until the submission copying them has run, so no
-        # producer takes a frame's slot back before its copy reads it.
-        self._source_frames_held: "list[Any]" = []
-        self._rings = [
+        self.imports = [
             [
-                NodeOutputTextureRing(
-                    image_format, CARD_IMAGE_USAGE, depth=CARD_VIDEO_FRAMES_HELD if kind == "video" else 1
-                )
+                ProgramImport(f"card {slot} {kind}", image_format, ("texture_binding",))
                 for image_format, kind in zip(CARD_IMAGE_FORMATS, CARD_IMAGE_KINDS)
             ]
-            for _ in range(CARD_IMAGE_SLOTS)
+            for slot in range(CARD_IMAGE_SLOTS)
         ]
-        self._newest: "list[list[Any]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
-        # Each slot's video frames, one for each texture its video ring last handed out, oldest
-        # first, or None for one whose copy never ran. The ring never hands out a texture newer
-        # than the oldest one here, so each stays as it was copied while it is held.
-        self._held_videos: "list[deque[HeldVideoFrame | None]]" = [
-            deque(maxlen=CARD_VIDEO_FRAMES_HELD) for _ in range(CARD_IMAGE_SLOTS)
-        ]
+        """Each slot's import of its video, mask and depth frames."""
+        self.imported: "dict[ProgramImport, str]" = {}
+        """This frame's frames, by the import each lands through."""
+        self.copies: "list[tuple[str, Any]]" = []
+        """This frame's copies, each `(frame surface id, landing texture)`."""
+        self._landings: "list[list[_Landings | None]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
+        self._shown: "list[list[Any]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
         self._newest_mask_timestamps_ns: "list[int | None]" = [None] * CARD_IMAGE_SLOTS
         # The card prim each slot's frames were landed for, so a slot whose element names
         # another card shows none of the frames landed for the one before.
         self._landed_for: "list[str | None]" = [None] * CARD_IMAGE_SLOTS
+        # The slots as they stood before this frame's landing, put back if the frame fails before
+        # its submission has run.
+        self._before_this_landing: "tuple[Any, ...] | None" = None
+        # This landing's source frames, held until the submission copying them has run, so no
+        # producer takes a frame's slot back before its copy reads it.
+        self._source_frames_held: "list[Any]" = []
         self._stand_ins: "list[Any] | None" = None
 
     def _stand_ins_for(self, gpu: Any) -> "list[Any]":
@@ -163,27 +198,69 @@ class CardImages:
             self._stand_ins = stand_ins
         return self._stand_ins
 
-    def _forget(self, slot: int) -> None:
-        self._newest[slot] = [None] * 3
-        self._held_videos[slot].clear()
-        self._newest_mask_timestamps_ns[slot] = None
-
-    def land(self, gpu: Any, elements: "list[Any]") -> "list[str]":
-        """Take each slot's newest frames into a texture of its ring, as `copies` this frame's
-        submission runs ahead of its passes, and forget the frames of a slot no element holds or
-        whose element names another card. Returns why each frame the GPU refused a texture for
-        was skipped; the slot keeps the frame before it. A submission that fails puts the slots
-        back with `undo_this_landing`."""
-        refused: "list[str]" = []
-        self.copies = []
-        self._source_frames_held = []
-        self._video_textures_taken_by_slot = []
-        self._before_this_landing = (
-            [list(newest) for newest in self._newest],
-            [deque(held, maxlen=CARD_VIDEO_FRAMES_HELD) for held in self._held_videos],
+    def _state(self) -> "tuple[Any, ...]":
+        return (
+            [[landings.kept() if landings is not None else None for landings in slot] for slot in self._landings],
+            [list(shown) for shown in self._shown],
             list(self._newest_mask_timestamps_ns),
             list(self._landed_for),
         )
+
+    def _let_go_of(self, slot: int, kind: int) -> None:
+        """Close the landing textures of slot `slot`'s image `kind`, in this frame and in the
+        state a failed frame puts back."""
+        landings = self._landings[slot][kind]
+        if landings is None:
+            return
+        for texture in landings.textures:
+            texture.close()
+        self._landings[slot][kind] = None
+        self._shown[slot][kind] = None
+        if self._before_this_landing is not None:
+            self._before_this_landing[0][slot][kind] = None
+            self._before_this_landing[1][slot][kind] = None
+
+    def _forget(self, slot: int) -> None:
+        for kind in range(3):
+            self._let_go_of(slot, kind)
+        self._newest_mask_timestamps_ns[slot] = None
+
+    def _landings_for(self, gpu: Any, slot: int, kind: int, size: "tuple[int, int]") -> _Landings:
+        """Slot `slot`'s landing textures for its image `kind`, of `size`: those it holds, or new
+        ones in place of those of another size. Raises `RuntimeError` where the GPU refuses one,
+        holding none."""
+        landings = self._landings[slot][kind]
+        if landings is not None and landings.size == size:
+            return landings
+        self._let_go_of(slot, kind)
+        count = CARD_VIDEO_FRAMES_HELD if kind == 0 else 1
+        textures: "list[Any]" = []
+        try:
+            for _ in range(count):
+                textures.append(
+                    gpu.acquire_texture(
+                        *size, CARD_IMAGE_FORMATS[kind], CARD_IMAGE_USAGE, copied_into_by_a_frame_program=True
+                    )
+                )
+        except RuntimeError:
+            for texture in textures:
+                texture.close()
+            raise
+        landings = _Landings(textures, size, held=[None] * count if kind == 0 else [])
+        self._landings[slot][kind] = landings
+        return landings
+
+    def land(self, gpu: Any, elements: "list[Any]") -> "list[str]":
+        """Name each slot's newest frames as this frame's imports, each landing in the next of its
+        landing textures, and forget the frames of a slot no element holds or whose element names
+        another card. Returns why each frame the GPU refused a texture for was skipped; the slot
+        keeps the frame before it. A frame that fails before its submission has run puts the
+        slots back with `undo_this_landing`."""
+        refused: "list[str]" = []
+        self.imported = {}
+        self.copies = []
+        self._source_frames_held = []
+        self._before_this_landing = self._state()
         for slot in range(CARD_IMAGE_SLOTS):
             element = elements[slot] if slot < len(elements) else None
             prim = element.prim if element is not None else None
@@ -193,68 +270,99 @@ class CardImages:
             if element is None or not prim:
                 # No element, or one just added whose card is not named yet: it waits quietly.
                 continue
-            held = self._held_videos[slot]
-            for index, pin in enumerate((element.video, element.mask, element.depth)):
+            for kind, pin in enumerate((element.video, element.mask, element.depth)):
                 frame = pin.read()
                 if frame is None:
                     continue
-                if index == 0 and any(
-                    (each.width, each.height) != (frame.width, frame.height) for each in held if each is not None
-                ):
-                    # The ring replaces its textures with ones the new size.
-                    held.clear()
-                    self._newest[slot][0] = None
                 try:
-                    landing = self._rings[slot][index].next_texture_for_this_frame(gpu, frame.width, frame.height)
+                    landings = self._landings_for(gpu, slot, kind, (frame.width, frame.height))
                 except RuntimeError as refusal:
-                    refused.append(f"Scene Render skips a frame of {element.prim!r}'s {CARD_IMAGE_KINDS[index]}: {refusal}")
+                    refused.append(f"Scene Render skips a frame of {element.prim!r}'s {CARD_IMAGE_KINDS[kind]}: {refusal}")
                     continue
+                landing = landings.textures[landings.next_index]
+                if kind == 0:
+                    landings.held[landings.next_index] = HeldVideoFrame(
+                        frame.timestamp_ns, frame.width, frame.height, landing
+                    )
+                else:
+                    self._shown[slot][kind] = landing
+                    if kind == 1:
+                        self._newest_mask_timestamps_ns[slot] = frame.timestamp_ns
+                landings.next_index = (landings.next_index + 1) % len(landings.textures)
+                self.imported[self.imports[slot][kind]] = frame.surface_id
                 self.copies.append((frame.surface_id, landing))
                 self._source_frames_held.append(frame)
-                if index == 0:
-                    self._video_textures_taken_by_slot.append(slot)
-                self._newest[slot][index] = landing
-                if index == 0:
-                    held.append(HeldVideoFrame(frame.timestamp_ns, frame.width, frame.height, landing))
-                elif index == 1:
-                    self._newest_mask_timestamps_ns[slot] = frame.timestamp_ns
-            shown = video_frame_its_mask_was_found_in(held, self._newest_mask_timestamps_ns[slot])
-            if shown is not None:
-                self._newest[slot][0] = shown
+            video = self._landings[slot][0]
+            if video is not None:
+                self._shown[slot][0] = video_frame_its_mask_was_found_in(
+                    video.held_oldest_first(), self._newest_mask_timestamps_ns[slot]
+                )
         return refused
+
+    def landing(self) -> CardLanding:
+        """This frame's landing as its frame program runs it: the copy into each landing
+        texture, from its slot's import, each under its own enable flag, on for each copy of a
+        frame this frame names, and the frame each import reads."""
+        copies: "list[FrameCopy]" = []
+        enabled: "dict[str, bool]" = {}
+        landed = {id(landing) for _, landing in self.copies}
+        for slot in range(CARD_IMAGE_SLOTS):
+            for kind, landings in enumerate(self._landings[slot]):
+                if landings is None:
+                    continue
+                for index, landing in enumerate(landings.textures):
+                    flag = landing_flag(slot, kind, index)
+                    copies.append(FrameCopy(self.imports[slot][kind], landing, CARD_LANDING_COPY, flag))
+                    enabled[flag] = id(landing) in landed
+        return CardLanding(copies, enabled, dict(self.imported))
 
     def landed(self) -> None:
         """Keep this frame's landing: the submission holding its copies has run."""
         self._before_this_landing = None
+        self.imported = {}
         self.copies = []
         self._source_frames_held = []
 
     def undo_this_landing(self) -> None:
         """Put the slots back as they stood before this frame's landing, when the frame failed
-        before the submission holding its copies ran: no slot keeps a frame whose texture missed
-        its copy. Each video texture the landing took from a ring is held as None, so the held
-        frames stay one for each texture the ring handed out."""
+        before the submission holding its copies ran: no slot shows a frame whose texture missed
+        its copy, and each landing texture this frame named receives the next frame to land."""
         if self._before_this_landing is None:
             return
-        newest, held_videos, mask_timestamps_ns, landed_for = self._before_this_landing
-        for slot in self._video_textures_taken_by_slot:
-            held_videos[slot].append(None)
-        self._newest, self._held_videos = newest, held_videos
+        landings, shown, mask_timestamps_ns, landed_for = self._before_this_landing
+        kept = {id(each.textures) for slot in landings for each in slot if each is not None}
+        for slot in self._landings:
+            for each in slot:
+                if each is not None and id(each.textures) not in kept:
+                    # Acquired by this landing, in place of none or of another size.
+                    for texture in each.textures:
+                        texture.close()
+        self._landings, self._shown = landings, shown
         self._newest_mask_timestamps_ns, self._landed_for = mask_timestamps_ns, landed_for
         self._before_this_landing = None
+        self.imported = {}
         self.copies = []
         self._source_frames_held = []
 
     def has_video(self, slot: int) -> bool:
-        return self._newest[slot][0] is not None
+        return self._shown[slot][0] is not None
 
     def bindings(self, gpu: Any) -> "dict[str, Any]":
-        """Each slot's images as the passes bind them, a stand-in where a slot has none."""
+        """Each slot's images as the passes bind them: a choice between the stand-in and the
+        slot's landing textures, of the one it shows, or the stand-in where it has none."""
         stand_ins = self._stand_ins_for(gpu)
         bound: "dict[str, Any]" = {}
         for slot in range(CARD_IMAGE_SLOTS):
-            for index, name in enumerate(card_binding_names(slot)):
-                bound[name] = self._newest[slot][index] or stand_ins[index]
+            for kind, name in enumerate(card_binding_names(slot)):
+                landings, shown = self._landings[slot][kind], self._shown[slot][kind]
+                if landings is None:
+                    bound[name] = stand_ins[kind]
+                    continue
+                candidates = (stand_ins[kind], *landings.textures)
+                chosen = 0 if shown is None else next(
+                    index for index, candidate in enumerate(candidates) if candidate is shown
+                )
+                bound[name] = Choice(candidates, chosen)
         return bound
 
 

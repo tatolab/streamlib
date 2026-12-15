@@ -21,7 +21,7 @@ use super::{
     SelectorOfTheDeclaration,
 };
 use crate::python_helper_process_pixel_exchange::{
-    PassesWithTheirResourcesNumbered, passes_with_their_resources_numbered,
+    PassesWithTheirResourcesNumbered, ResourcesNumbered, passes_with_their_resources_numbered,
 };
 use crate::python_node_context::pass_list::{
     RecordedForAFrameProgram, named_by_the_engine, refuse_any_released_kernel, wire_entries_of,
@@ -103,6 +103,7 @@ impl PythonFrameProgram {
             &wire_entries_of(python, &recorded.passes),
             &named_by_the_engine(python, &recorded.held_by_the_engine),
             &also_named,
+            ResourcesNumbered::HeldByTheEngineFirst,
         )
     }
 

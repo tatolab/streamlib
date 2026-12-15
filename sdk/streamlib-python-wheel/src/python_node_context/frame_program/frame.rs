@@ -18,6 +18,7 @@ use streamlib::sdk::iceoryx2::{
 use super::super::kernels::bound_surface_id;
 use super::super::left_by_a_propagating_exception;
 use super::super::pass_list_textures::PythonPassListTexture;
+use super::super::submission_split::SubmissionSplit;
 use super::handles::{
     DeclarationOfAProgram, PerFrameValueKind, PythonFrameProgramGpuTimes,
     PythonFrameProgramSelector, PythonFrameProgramValue,
@@ -42,10 +43,10 @@ pub(crate) struct FrameRan {
     pub(crate) tick: u64,
     pub(crate) batch_number: u64,
     pub(crate) gpu_times_of_completed_ticks: Vec<PythonFrameProgramGpuTimes>,
-    pub(crate) cpu_ms_through_the_submit: f64,
-    pub(crate) gpu_wait_ms: f64,
-    pub(crate) binding_resolution_ms: f64,
     pub(crate) bytes_the_engine_read_from_this_helper: u64,
+    pub(crate) bytes_of_the_requests_the_engine_read_from_this_helper: u64,
+    /// Where the frame's submission spent its time, as a pass list's does.
+    pub(crate) split: SubmissionSplit,
 }
 
 /// Where one frame stands: what it sets while its scope is open, whether
@@ -54,6 +55,8 @@ pub(crate) struct FrameRan {
 struct WhereTheFrameStands {
     pending: Option<FramePending>,
     entered: bool,
+    /// When the scope was entered, for how long the frame took to set.
+    entered_at: Option<std::time::Instant>,
     ran: Option<FrameRan>,
 }
 
@@ -99,6 +102,11 @@ impl PythonFrameProgramFrame {
             program,
             stands: Mutex::default(),
         }
+    }
+
+    /// What `read` reads of the engine's answer, once the frame ran.
+    fn ran<Read>(&self, read: impl FnOnce(&FrameRan) -> Read) -> Option<Read> {
+        self.stands.lock().ran.as_ref().map(read)
     }
 
     /// Change what this frame sets through `change`, handed the
@@ -244,6 +252,7 @@ impl PythonFrameProgramFrame {
                 imported: vec![None; declared.import_slots.len()],
             });
             stands.entered = true;
+            stands.entered_at = Some(std::time::Instant::now());
             *a_frame_is_open = true;
         }
         Ok(python_self)
@@ -536,14 +545,14 @@ impl PythonFrameProgramFrame {
     /// The program's count of this frame; `None` until it ran.
     #[getter]
     fn tick(&self) -> Option<u64> {
-        self.stands.lock().ran.as_ref().map(|ran| ran.tick)
+        self.ran(|ran| ran.tick)
     }
 
     /// The number the frame's submission is counted under among this
     /// helper's; `None` until it ran.
     #[getter]
     fn batch_number(&self) -> Option<u64> {
-        self.stands.lock().ran.as_ref().map(|ran| ran.batch_number)
+        self.ran(|ran| ran.batch_number)
     }
 
     /// The GPU times of the program's earlier frames found complete since the
@@ -551,11 +560,7 @@ impl PythonFrameProgramFrame {
     /// the frame ran.
     #[getter]
     fn gpu_times_of_completed_ticks(&self) -> Vec<PythonFrameProgramGpuTimes> {
-        self.stands
-            .lock()
-            .ran
-            .as_ref()
-            .map(|ran| ran.gpu_times_of_completed_ticks.clone())
+        self.ran(|ran| ran.gpu_times_of_completed_ticks.clone())
             .unwrap_or_default()
     }
 
@@ -563,29 +568,77 @@ impl PythonFrameProgramFrame {
     /// recording included; `None` until it ran.
     #[getter]
     fn cpu_ms_through_the_submit(&self) -> Option<f64> {
-        self.stands
-            .lock()
-            .ran
-            .as_ref()
-            .map(|ran| ran.cpu_ms_through_the_submit)
+        self.ran(|ran| ran.split.cpu_ms_through_the_submit)
+            .flatten()
     }
 
     /// The engine's milliseconds from just before the frame's submit until it
     /// answered; `None` until it ran.
     #[getter]
     fn gpu_wait_ms(&self) -> Option<f64> {
-        self.stands.lock().ran.as_ref().map(|ran| ran.gpu_wait_ms)
+        self.ran(|ran| ran.split.gpu_wait_ms).flatten()
     }
 
     /// The engine's milliseconds resolving the frame's values and imported
     /// frames before recording it; `None` until it ran.
     #[getter]
     fn binding_resolution_ms(&self) -> Option<f64> {
-        self.stands
-            .lock()
-            .ran
-            .as_ref()
-            .map(|ran| ran.binding_resolution_ms)
+        self.ran(|ran| ran.split.binding_resolution_ms).flatten()
+    }
+
+    /// How long the frame took to set, from entering its scope to its delta
+    /// leaving for the engine; `None` until it ran.
+    #[getter]
+    fn building_ms(&self) -> Option<f64> {
+        let stands = self.stands.lock();
+        let entered_at = stands.entered_at?;
+        Some(stands.ran.as_ref()?.split.building_ms_from(entered_at))
+    }
+
+    /// The delta's round trip less the engine's handling: writing it into
+    /// shared memory and the hand-off each way; `None` until it ran.
+    #[getter]
+    fn wire_ms(&self) -> Option<f64> {
+        self.ran(|ran| ran.split.wire_ms()).flatten()
+    }
+
+    /// The engine's milliseconds reading the frame's delta; `None` until it
+    /// ran.
+    #[getter]
+    fn parent_decode_ms(&self) -> Option<f64> {
+        self.ran(|ran| ran.split.parent_decode_ms).flatten()
+    }
+
+    /// The engine's handling of the frame less its read of the delta,
+    /// resolution, CPU time through the submit and wait on the GPU; `None`
+    /// until it ran.
+    #[getter]
+    fn parent_other_ms(&self) -> Option<f64> {
+        self.ran(|ran| ran.split.parent_other_ms()).flatten()
+    }
+
+    /// When the frame's delta left for the engine, on the engine's monotonic
+    /// clock; `None` until it ran.
+    #[getter]
+    fn sent_ns(&self) -> Option<u64> {
+        self.ran(|ran| ran.split.sent_ns()).flatten()
+    }
+
+    /// When the engine's answer came back, on the clock `sent_ns` reads;
+    /// `None` until it ran.
+    #[getter]
+    fn returned_ns(&self) -> Option<u64> {
+        self.ran(|ran| ran.split.returned_ns()).flatten()
+    }
+
+    /// A diagnostic: of `bytes_the_engine_read_from_this_helper`, the bytes of
+    /// the requests this helper waited on an answer to, its log records left
+    /// out. A frame sends none, so the count holds from one frame to the
+    /// next while the helper asks the engine nothing else. `None` until it
+    /// ran.
+    #[getter]
+    fn bytes_of_the_requests_the_engine_read_from_this_helper(&self) -> Option<u64> {
+        self.ran(|ran| ran.bytes_of_the_requests_the_engine_read_from_this_helper)
     }
 
     /// A diagnostic: the bytes the engine had read from this helper's socket
@@ -594,11 +647,7 @@ impl PythonFrameProgramFrame {
     /// nothing else is sent. `None` until it ran.
     #[getter]
     fn bytes_the_engine_read_from_this_helper(&self) -> Option<u64> {
-        self.stands
-            .lock()
-            .ran
-            .as_ref()
-            .map(|ran| ran.bytes_the_engine_read_from_this_helper)
+        self.ran(|ran| ran.bytes_the_engine_read_from_this_helper)
     }
 }
 

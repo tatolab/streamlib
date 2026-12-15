@@ -27,7 +27,7 @@ use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::iceoryx2::{FrameProgramTickOutcome, FrameProgramTickRefusal};
 
 /// Elements in each tensor the tests write: one work group.
-const ELEMENTS: usize = 64;
+pub(super) const ELEMENTS: usize = 64;
 
 /// Writes each element of the tensor it binds its index plus a half.
 const FILL_THE_POINTS_SLANG: &str = "\
@@ -39,7 +39,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 ";
 
 /// Writes each element of `source_points`, doubled, into `doubled_points`.
-const DOUBLE_THE_POINTS_SLANG: &str = "\
+pub(super) const DOUBLE_THE_POINTS_SLANG: &str = "\
 [[vk::binding(0, 0)]] StructuredBuffer<float> source_points;
 [[vk::binding(1, 0)]] RWStructuredBuffer<float> doubled_points;
 [numthreads(64, 1, 1)]
@@ -50,7 +50,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 
 /// The dispatch of `kernel_id` binding each of `bindings`, a storage buffer
 /// name and the resource at its place, over one work group.
-fn a_dispatch(kernel_id: &str, bindings: &[(&str, u32)]) -> EscalateRequestPass {
+pub(super) fn a_dispatch(kernel_id: &str, bindings: &[(&str, u32)]) -> EscalateRequestPass {
     EscalateRequestPass::Dispatch(EscalateRequestDispatchPass {
         name: Some("double the points".to_string()),
         kernel_id: kernel_id.to_string(),
@@ -73,7 +73,9 @@ fn a_dispatch(kernel_id: &str, bindings: &[(&str, u32)]) -> EscalateRequestPass 
 
 /// The tensor frame of the node output pool `points` a one-shot dispatch
 /// filled, each element its index plus a half, as its acquire names it.
-fn a_points_frame_filled(helper: &HelperDeclaringPrograms) -> EscalateResponseGpuPoolSlotFrame {
+pub(super) fn a_points_frame_filled(
+    helper: &HelperDeclaringPrograms,
+) -> EscalateResponseGpuPoolSlotFrame {
     let response = answered(
         &helper.sandbox,
         &helper.registry,
@@ -116,7 +118,7 @@ fn a_points_frame_filled(helper: &HelperDeclaringPrograms) -> EscalateResponseGp
 
 /// A host-visible float32 tensor of [`ELEMENTS`] registered as `surface_id`,
 /// every element zero.
-fn a_doubled_tensor(
+pub(super) fn a_doubled_tensor(
     helper: &HelperDeclaringPrograms,
     surface_id: &str,
 ) -> crate::core::rhi::Buffer {
@@ -135,7 +137,7 @@ fn a_doubled_tensor(
 }
 
 /// The elements of the host-visible float32 tensor `buffer`.
-fn elements_of(buffer: &crate::core::rhi::Buffer) -> Vec<f32> {
+pub(super) fn elements_of(buffer: &crate::core::rhi::Buffer) -> Vec<f32> {
     // SAFETY: a host-visible storage buffer is mapped for its lifetime, and
     // the tick writing it completed before its answer.
     unsafe { std::slice::from_raw_parts(buffer.mapped_ptr() as *const f32, ELEMENTS).to_vec() }

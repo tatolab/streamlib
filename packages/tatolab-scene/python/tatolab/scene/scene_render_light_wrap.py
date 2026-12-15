@@ -17,6 +17,7 @@ from typing import Any
 
 from tatolab.sdk import log
 
+from .scene_render_frame_program import ExtentOf, ProgramTexture
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_frame_passes import (
     DRAWN_AND_READ_USAGE,
@@ -108,19 +109,12 @@ float4 main(float4 position : SV_Position) : SV_Target0 {
 """
 
 
-def light_wrap_sizes(extent: "tuple[int, int]") -> "list[tuple[int, int]]":
-    """The size of each step of the light wrap under a picture `extent` pixels."""
-    sizes: "list[tuple[int, int]]" = []
-    width, height = extent
-    for _ in range(LIGHT_WRAP_LEVELS):
-        width, height = max(width // 2, 1), max(height // 2, 1)
-        sizes.append((width, height))
-    return sizes
-
-
 class LightWrap:
-    """The light wrap's kernels, and the picture each step draws into, held only while the
-    light wrap is drawn."""
+    """The light wrap's kernels, and the picture each step draws into, which the frame program
+    holds while the light wrap is drawn."""
+
+    #: The part of the frame the light wrap's pictures belong to, which a refusal names.
+    PART = "light wrap"
 
     def __init__(self, gpu: Any) -> None:
         self.kernels = [
@@ -135,34 +129,15 @@ class LightWrap:
             )
             for level in range(LIGHT_WRAP_LEVELS)
         ]
-        self.steps: "list[Any]" = []
+        self.steps = [
+            ProgramTexture(f"light wrap {level}", HDR_COLOR_FORMAT, tuple(DRAWN_AND_READ_USAGE), shift=level + 1)
+            for level in range(LIGHT_WRAP_LEVELS)
+        ]
         self._refused_at: "tuple[int, int] | None" = None
 
-    def passes(
-        self, gpu: Any, finished: FinishedLight, extent: "tuple[int, int]"
-    ) -> "tuple[list[FramePass], Any]":
+    def passes(self, finished: FinishedLight) -> "tuple[list[FramePass], Any]":
         """The steps blurring the set's light around each pixel of `finished`, its video left
-        out, and the picture the tone map reads; none, and `None`, where the GPU refuses a step's
-        picture, warning once for that size."""
-        sizes = light_wrap_sizes(extent)
-        if [(step.width, step.height) for step in self.steps] != sizes:
-            acquired: "list[Any]" = []
-            try:
-                for size in sizes:
-                    acquired.append(gpu.acquire_texture(*size, HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE))
-            except BaseException as refusal:
-                for texture in acquired:
-                    texture.close()
-                if not isinstance(refusal, RuntimeError):
-                    raise
-                self.turned_off()
-                if self._refused_at != extent:
-                    self._refused_at = extent
-                    log.warning(f"Scene Render draws without light wrap at {extent[0]}x{extent[1]}: {refusal}")
-                return [], None
-            self.turned_off()
-            self.steps = acquired
-            self._refused_at = None
+        out, and the picture the tone map reads."""
         first = {
             LIGHT_WRAP_LIGHT_BINDING: finished.light,
             LIGHT_WRAP_SHOWN_BINDING: finished.video_share,
@@ -174,7 +149,7 @@ class LightWrap:
             arguments: "dict[str, Any]" = {
                 "bindings": first if level == 0 else {LIGHT_WRAP_ABOVE_BINDING: self.steps[level - 1]},
                 "color_targets": [target],
-                "extent": sizes[level],
+                "extent": ExtentOf(level + 1),
                 "vertex_count": 3,
             }
             if level == 0:
@@ -182,8 +157,13 @@ class LightWrap:
             passes.append(FramePass("light wrap", kernel, arguments))
         return passes, self.steps[-1]
 
-    def turned_off(self) -> None:
-        """Let go of the pictures the light wrap draws into."""
-        for step in self.steps:
-            step.close()
-        self.steps = []
+    def refused(self, extent: "tuple[int, int]", reason: str) -> None:
+        """The engine could not hold a step's picture at `extent`, for `reason`: warned about
+        once for the size, and the picture is drawn without the light wrap."""
+        if self._refused_at != extent:
+            self._refused_at = extent
+            log.warning(f"Scene Render draws without light wrap at {extent[0]}x{extent[1]}: {reason}")
+
+    def drawn(self) -> None:
+        """A frame was drawn with the light wrap, so a later refusal is warned about again."""
+        self._refused_at = None

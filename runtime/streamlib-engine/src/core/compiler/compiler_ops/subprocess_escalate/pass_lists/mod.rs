@@ -55,7 +55,7 @@ pub(super) use frame_program_resolved::{
 pub(crate) use frame_programs_of_one_helper::FrameProgramsOfOneHelper;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use frame_programs_of_one_helper::{
-    refused_naming_no_program, run_a_frame_program_tick,
+    nanoseconds_of, refused_naming_no_program, run_a_frame_program_tick,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use linux_and_macos::handle_declare_frame_program;

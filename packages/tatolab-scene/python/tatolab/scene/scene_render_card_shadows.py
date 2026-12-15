@@ -79,7 +79,7 @@ class CardShadows:
         atlas = self._atlas if self._atlas is not None else self._nothing_cast
         return {**shadowed_by, CARD_SHADOW_ATLAS_BINDING: atlas}
 
-    def passes(self, draw_arguments: "dict[str, Any]", constants: bytes) -> "list[FramePass]":
+    def passes(self, draw_arguments: "dict[str, Any]", constants: Any) -> "list[FramePass]":
         """The card shadow pass drawing every card shadow's caster into each tile, every frame
         while the atlas is held; none otherwise."""
         if self._atlas is None:

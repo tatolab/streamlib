@@ -60,7 +60,7 @@ from .scene_render_area_lights import AreaLightTable
 from .scene_render_images import IMAGE_SAMPLERS, ImageKernels, textures_drawn_without
 from .scene_render_environment import SPECULAR_BINDING, TRILINEAR, EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
-from .scene_render_finish import BLOOM_LEVELS, PictureFinish
+from .scene_render_finish import PictureFinish
 from .scene_render_card_shadows import CardShadows
 from .scene_render_light_wrap import LightWrap
 from .scene_render_card_view import CardsThroughTheView
@@ -81,12 +81,16 @@ from .scene_render_frame_passes import (
     FinishedLight,
     FramePass,
     PassTargets,
+    ProgramTargets,
     create_tone_map_kernel,
     draw_the_passes,
+    passes_drawn_of_a_frame,
     report_the_passes,
-    scene_linear_tone_map_pass,
     tone_map_pass,
 )
+from .scene_render_frame_laid_out import THE_FRAME, FrameInputs, FrameKernels, FrameParts, lay_out_the_frame
+from .scene_render_frame_laid_out import color_pass as scene_color_pass
+from .scene_render_frame_program import PerFrame, ProgramExport, ProgramTextureRefused, SceneFrameProgram
 from .scene_render_opened_stage import OpenedStage
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_occlusion import AmbientOcclusion, occlusion_radius
@@ -448,6 +452,29 @@ def SceneRender(
         label="scene-render-pick",
         **kernel_arguments,
     )
+    # What a picture's light is drawn into before the tone map: its depth attachment, the light,
+    # the share of it shown as it arrives and that video's light.
+    light_targets = {
+        DEPTH_ATTACHMENT: (DEPTH_ATTACHMENT_FORMAT, DEPTH_ATTACHMENT_USAGE),
+        HDR_COLOR: (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
+        SHOWN_AS_IT_ARRIVES: (SHOWN_AS_IT_ARRIVES_FORMAT, DRAWN_AND_READ_USAGE),
+        VIDEO_LIGHT: (VIDEO_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
+    }
+    editor_targets = PassTargets(light_targets)
+    # The stage camera's picture adds the depth and normals pass's targets, its nearness copied
+    # out as the `depth` picture: held by its frame program at the picture's size, made ahead of
+    # every part's, so the program holds them first.
+    frame_targets = ProgramTargets(
+        {
+            DEPTH_ATTACHMENT: light_targets[DEPTH_ATTACHMENT],
+            NEARNESS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
+            NORMALS: (NORMALS_FORMAT, DRAWN_AND_READ_USAGE),
+            HDR_COLOR: light_targets[HDR_COLOR],
+            SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
+            VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
+            CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
+        }
+    )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
     shadows = Shadows(
         ctx.gpu_full_access.create_graphics_kernel(
@@ -472,28 +499,6 @@ def SceneRender(
     scene_linear_ring = NodeOutputTextureRing(SCENE_LINEAR_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
     editor_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
-    # What a picture's light is drawn into before the tone map: its depth attachment, the light,
-    # the share of it shown as it arrives and that video's light.
-    light_targets = {
-        DEPTH_ATTACHMENT: (DEPTH_ATTACHMENT_FORMAT, DEPTH_ATTACHMENT_USAGE),
-        HDR_COLOR: (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
-        SHOWN_AS_IT_ARRIVES: (SHOWN_AS_IT_ARRIVES_FORMAT, DRAWN_AND_READ_USAGE),
-        VIDEO_LIGHT: (VIDEO_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
-    }
-    editor_targets = PassTargets(light_targets)
-    # The stage camera's picture adds the depth and normals pass's targets, its nearness copied
-    # out as the `depth` picture.
-    frame_targets = PassTargets(
-        {
-            DEPTH_ATTACHMENT: light_targets[DEPTH_ATTACHMENT],
-            NEARNESS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
-            NORMALS: (NORMALS_FORMAT, DRAWN_AND_READ_USAGE),
-            HDR_COLOR: light_targets[HDR_COLOR],
-            SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
-            VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
-            CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
-        }
-    )
     pick_target: Any = None
     # The editor view's size the GPU last refused a depth target at, which the node warned about.
     editor_size_refused: "tuple[int, int] | None" = None
@@ -510,6 +515,19 @@ def SceneRender(
     drawn_from: "dict[str, Any]" = {}
     card_images = CardImages()
     instanced_copies = CopiesDrawn()
+    # The stage camera's frame, declared once as a frame program and run each frame from what
+    # that frame changes, which exports its pictures through the rings.
+    frame_program = SceneFrameProgram("scene render")
+    frame_kernels = FrameKernels(color_kernel, depth_kernel, tone_map_kernel, scene_linear_kernel)
+    frame_parts = FrameParts(
+        shadows, card_shadows, occlusion, scene_reflections, finish, wrap, materialx, instanced_copies, cards_through_the_view,
+        environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
+        ProgramExport(depth_ring),
+    )
+    # Whether bloom was turned on. From then on the program holds bloom's chain for good, its
+    # memory kept while bloom is off, and an enable flag and a selector turn it on and off with no
+    # declaration.
+    bloom_held = False
     # What every draw of this frame takes: the drawing's, with the camera cards' images bound,
     # and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
@@ -665,6 +683,8 @@ def SceneRender(
         constants = push_constants(drawing_textures, view, card_slots, held_face_points.count)
         draw_arguments = {
             **drawn_this_frame,
+            # A pass list binds the points themselves, which the frame program imports.
+            "bindings": {**drawn_this_frame["bindings"], "face_points": held_face_points.binding_in_a_pass_list(gpu)},
             "index_buffer": uploaded.index_buffer_for("editor indices", drawing_textures, view),
         }
         target = editor_ring.next_texture_for_this_frame(gpu, *view_size)
@@ -673,7 +693,7 @@ def SceneRender(
             [
                 *instanced_copies.with_the_copies(
                     color_pass(editor_targets, view_size, constants, draw_arguments,
-                                {**occlusion.binding(gpu, False), **scene_reflections.binding(gpu, False)})
+                               {**occlusion.binding(gpu, False), **scene_reflections.binding(gpu)})
                 ),
                 tone_map_pass(
                     tone_map_kernel,
@@ -720,26 +740,25 @@ def SceneRender(
         constants: bytes,
         draw_arguments: "dict[str, Any]",
         occluded_and_reflected_by: "dict[str, Any]",
-        keeps_what_is_drawn: bool = False,
     ) -> FramePass:
         """The pass drawing the scene's light into `targets`, with the dome light's light, the
         shadows, the area lights' table, and the ambient occlusion and reflections
-        `occluded_and_reflected_by` holds bound beside `draw_arguments`; over what they hold where
-        `keeps_what_is_drawn`, as the second part of a color pass drawn in two does."""
-        drawn_over = [targets[HDR_COLOR], targets[SHOWN_AS_IT_ARRIVES], targets[VIDEO_LIGHT], targets[DEPTH_ATTACHMENT]]
-        return FramePass(
-            "color",
-            color_kernel,
-            {
-                **draw_arguments,
-                "bindings": {**draw_arguments["bindings"], **lit_by, **occluded_and_reflected_by},
-                "color_targets": drawn_over[:3],
-                "extent": extent,
-                "push_constants": constants,
-                "depth_target": targets[DEPTH_ATTACHMENT],
-                **({"keep": drawn_over} if keeps_what_is_drawn else {}),
-            },
+        `occluded_and_reflected_by` holds bound beside `draw_arguments`."""
+        return scene_color_pass(
+            color_kernel, targets, extent, constants, draw_arguments, {**lit_by, **occluded_and_reflected_by}
         )
+
+    def the_part_was_refused(part: str, extent: "tuple[int, int]", reason: str) -> None:
+        """Warn, through the part's own log, that the frame is drawn without `part` at `extent`
+        for `reason`, once for the size."""
+        if part == AmbientOcclusion.PART:
+            occlusion.refused(extent, reason)
+        elif part == SceneReflections.PART:
+            scene_reflections.refused(extent, reason)
+        elif part == LightWrap.PART:
+            wrap.refused(extent, reason)
+        else:
+            finish.refused(part, extent, reason)
 
     def report(ctx: RuntimeContextLimitedAccess, contents: "list[dict[str, Any]] | None") -> None:
         nonlocal reported
@@ -798,13 +817,18 @@ def SceneRender(
             except BaseException:
                 card_images.undo_this_landing()
                 raise
-            if published:
-                frames_recorded.published(began, played_camera.time_code, record_each_frame.get())
-                played_camera.the_frame_was_published()
+            if not published:
+                # A frame that drew nothing ran none of the copies its landing planned.
+                card_images.undo_this_landing()
+                return
+            frames_recorded.published(
+                began, played_camera.time_code, record_each_frame.get(), held_face_points.count
+            )
+            played_camera.the_frame_was_published()
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
         """Draw this frame, reporting the time each part of it takes; whether it was published."""
-        nonlocal newest, opened, refused, drawn, frame_targets_refused, pick_taken, picked
+        nonlocal newest, opened, refused, drawn, frame_targets_refused, pick_taken, picked, bloom_held
         camera = view_camera.get()
         if camera is None:
             # Let go of the editor view first, whatever keeps this frame from drawing.
@@ -837,31 +861,21 @@ def SceneRender(
         if opened is None or drawing_textures is None:
             return False
         frame_width, frame_height = width.get(), height.get()
+        extent = (frame_width, frame_height)
         gpu = ctx.gpu_limited_access
-        # Every target is acquired before any is replaced: a refusal leaves them all and skips a
-        # frame. The occlusion's, the reflections' and the light wrap's are let go first when they
-        # are off, so their memory is free for these.
-        occluded = ambient_occlusion.get()
-        if not occluded:
-            occlusion.turned_off()
-        reflected = reflections.get()
-        if not reflected:
+        bloom_held = bloom_held or bloom.get()
+        # The parts drawn this frame: each turned on, the frame program holding what it draws
+        # into while it is; one turned off is let go of with the declaration that leaves it out.
+        wanted = {THE_FRAME}
+        wanted |= {AmbientOcclusion.PART} if ambient_occlusion.get() else set()
+        wanted |= {SceneReflections.PART} if reflections.get() else set()
+        wanted |= {PictureFinish.ANTI_ALIASING} if anti_aliasing.get() else set()
+        wanted |= {PictureFinish.BLOOM} if bloom_held else set()
+        wanted |= {LightWrap.PART} if light_wrap.get() > 0 else set()
+        if not reflections.get():
             scene_reflections.turned_off(finish)
-        if light_wrap.get() <= 0:
-            wrap.turned_off()
-        try:
-            frame_targets.fit(gpu, frame_width, frame_height)
-        except RuntimeError as refusal:
-            # The light wrap's steps are remade from the targets next frame, so they are let go
-            # too, rather than held through every retry.
-            wrap.turned_off()
-            frame_targets_refused = True
-            ctx.report_not_ready(f"Scene Render cannot draw at {frame_width}x{frame_height}: {refusal}")
-            return False
-        if frame_targets_refused:
-            frame_targets_refused = False
-            if refused is None:
-                ctx.report_ready()
+        if not anti_aliasing.get():
+            finish.turned_off_anti_aliasing()
         with timed(ctx, "cards"):
             take_up_the_cards(ctx)
         with timed(ctx, "view and index buffer"):
@@ -875,120 +889,70 @@ def SceneRender(
                 play_camera_time_samples.get(), opened.stage, drawing_textures.camera_path
             )
             view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world)
-            constants = push_constants(drawing_textures, view, card_slots, held_face_points.count)
+            constants = PerFrame(push_constants(drawing_textures, view, card_slots, held_face_points.count))
             draw_arguments = {
                 **drawn_this_frame,
                 "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),
             }
-            render_texture = render_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
-            linear_texture = scene_linear_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
-            depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
-        extent = (frame_width, frame_height)
+        frame_inputs = FrameInputs(
+            extent, view, drawing_textures, draw_arguments, constants, card_slots, held_face_points.count, lit_by,
+            card_images.landing(), exposure.get(), bloom.get(), bloom_strength.get(), bloom_threshold.get(),
+            light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
+            reflections.get(), held_face_points.frames_imported(),
+        )
         passes_began = time.perf_counter()
-        # The passes in the order they draw, recorded into one submission the engine waits on
-        # once: the shadows first, only in the frame after a change was taken up. The color
-        # pass clears the depth attachment the depth and normals pass drew, since a surface
-        # partly see-through is drawn there and hides nothing behind it.
-        occlusion_passes = occlusion.passes(gpu, frame_targets, extent, view, occlusion_radius(opened.framed)) if occluded else []
-        # The finish after the color pass: its light anti-aliased, the color pass drawing with
-        # the anti-aliasing's jitter, then bloom's chain from that.
-        if anti_aliasing.get():
-            anti_aliasing_passes, finished_light = finish.anti_aliasing_passes(
-                gpu, frame_targets, extent, view, exposure.get()
-            )
-        else:
-            finish.turned_off_anti_aliasing()
-            anti_aliasing_passes, finished_light = [], FinishedLight.drawn_into(frame_targets)
-        reflection_passes, light_kept = (
-            scene_reflections.passes(gpu, frame_targets, view, finish, finished_light.light) if reflected else ([], [])
-        )
-        # The color pass draws in two parts while the MaterialX passes draw every Preview Surface.
-        through_materialx = materialx.preview_surfaces_ready(gpu, drawing_textures, view)
-        color_constants, laid_over_constants = (
-            push_constants(drawing_textures, finish.color_view(view, extent), card_slots, held_face_points.count, through_materialx, part)
-            for part in (False, True)
-        )
-        if bloom.get():
-            bloom_passes, glow = finish.bloom_passes(
-                gpu, finished_light.light, extent, exposure.get(), bloom_threshold.get()
-            )
-        else:
-            finish.turned_off_bloom()
-            bloom_passes, glow = [], finished_light.light
-        # Strength 0 let its pictures go before the fit; a refused picture lets them go too.
-        wrap_passes, around = wrap.passes(gpu, finished_light, extent) if light_wrap.get() > 0 else ([], None)
-        card_pass = cards_through_the_view.pass_for(
-            gpu, shown_on_display.get(), shown_through_view.get(), render_texture, frame_targets[CARD_LIGHT], extent
-        )
-        occluded_by = occlusion.binding(gpu, bool(occlusion_passes))
-        color_bindings = {**occluded_by, **scene_reflections.binding(gpu, bool(reflection_passes))}
-        materialx_under, materialx_over = materialx.passes(
-            gpu, drawing_textures, draw_arguments, frame_targets, extent, color_constants, {**lit_by, **color_bindings}, view
-        )
-        # Each pass drawing the scene draws each instanced object's copies after it.
-        passes = [
-            *(
-                drawn
-                for shadow_pass in shadows.pass_if_stale(draw_arguments, constants)
-                for drawn in instanced_copies.with_the_copies(shadow_pass, shadows.tiles)
-            ),
-            *card_shadows.passes(draw_arguments, constants),
-            *instanced_copies.with_the_copies(
-                FramePass(
-                    "depth and normals",
-                    depth_kernel,
-                    {
-                        **draw_arguments,
-                        "color_targets": [frame_targets[NEARNESS], frame_targets[NORMALS]],
-                        "extent": extent,
-                        "push_constants": constants,
-                        "depth_target": frame_targets[DEPTH_ATTACHMENT],
-                    },
-                )
-            ),
-            *occlusion_passes,
-            *reflection_passes,
-            *instanced_copies.with_the_copies(color_pass(frame_targets, extent, color_constants, draw_arguments, color_bindings)),
-            *materialx_under,
-            *(instanced_copies.with_the_copies(color_pass(frame_targets, extent, laid_over_constants, draw_arguments, color_bindings, True)) if through_materialx else []),
-            *materialx_over,
-            *anti_aliasing_passes,
-            *bloom_passes,
-            *wrap_passes,
-            tone_mapped := tone_map_pass(
-                tone_map_kernel,
-                render_texture,
-                extent,
-                exposure.get(),
-                (
-                    finished_light,
-                    glow,
-                    bloom_strength.get() / BLOOM_LEVELS if bloom_passes else 0.0,
-                    around if wrap_passes else finished_light.light,
-                    light_wrap.get() if wrap_passes else 0.0,
-                ),
-                environment_light.backdrop(gpu, view),
-            ),
-            # A card's video as that picture shows it, taken through the inverse of the view the
-            # scene-linear picture is shown through: timed with the tone map, as is the
-            # scene-linear picture drawn beside it.
-            *([card_pass] if card_pass is not None else []),
-            scene_linear_tone_map_pass(
-                scene_linear_kernel, tone_mapped, linear_texture, frame_targets[CARD_LIGHT] if card_pass is not None else None
-            ),
-        ]
-        # Copied out: the next frame's reflections read the light, and other processes the depth.
-        copies_out = [*light_kept, (frame_targets[NEARNESS].surface_id, depth_texture)]
+        # The passes in the order they draw, one frame of the program the engine waits on once:
+        # the shadows first, only in the frame after a change was taken up. The color pass
+        # clears the depth attachment the depth and normals pass drew, since a surface partly
+        # see-through is drawn there and hides nothing behind it. A part whose textures the
+        # engine cannot hold is drawn without, warned about once for the size.
+        drawn_without: "set[str]" = set()
         with timed(ctx, "frame passes"):
-            passes_drawn = draw_the_passes(gpu, passes, card_images.copies, copies_out, frames_recorded.pass_times)
+            while True:
+                plan, drawn_with = lay_out_the_frame(gpu, frame_kernels, frame_parts, wanted - drawn_without, frame_inputs)
+                opened_at = time.perf_counter()
+                try:
+                    ran = frame_program.run(gpu, plan)
+                except ProgramTextureRefused as refusal:
+                    if refusal.owner in (None, THE_FRAME):
+                        frame_targets_refused = True
+                        ctx.report_not_ready(f"Scene Render cannot draw at {frame_width}x{frame_height}: {refusal.reason}")
+                        return False
+                    if refusal.owner in drawn_without:
+                        # Each refusal leaves one more part out, so the frame is laid out at
+                        # most once for each part it wants.
+                        raise RuntimeError(
+                            f"Scene Render's frame program refused {refusal.name!r} of "
+                            f"{refusal.owner}, which this frame already draws without"
+                        ) from refusal
+                    drawn_without.add(refusal.owner)
+                    the_part_was_refused(refusal.owner, extent, refusal.reason)
+                    continue
+                break
+        if frame_targets_refused:
+            frame_targets_refused = False
+            if refused is None:
+                ctx.report_ready()
+        passes_drawn = passes_drawn_of_a_frame(ran, opened_at)
         card_images.landed()
         shadows.drawn()
-        finish.drawn()
+        finish.drawn(drawn_with, extent)
+        if SceneReflections.PART in drawn_with:
+            scene_reflections.drawn()
+        if AmbientOcclusion.PART in drawn_with:
+            occlusion.drawn()
+        if LightWrap.PART in drawn_with:
+            wrap.drawn()
         report_the_passes(ctx, passes_drawn)
         frames_recorded.drawn(passes_drawn, passes_began)
-        render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOR), timestamp_ns=ctx.time)
-        scene_linear.write(TextureToWrite.of_texture(linear_texture, SCENE_LINEAR_COLOR), timestamp_ns=ctx.time)
-        depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)
+        render.write(
+            TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=ctx.time
+        )
+        scene_linear.write(
+            TextureToWrite.of_texture(frame_program.exported(scene_linear_ring), SCENE_LINEAR_COLOR),
+            timestamp_ns=ctx.time,
+        )
+        depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=ctx.time)
         if camera is None:
             return True
         with timed(ctx, "editor view"):

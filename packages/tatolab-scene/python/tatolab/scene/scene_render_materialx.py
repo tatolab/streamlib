@@ -120,7 +120,7 @@ class MaterialXMaterials:
         draw_arguments: "dict[str, Any]",
         targets: Any,
         extent: "tuple[int, int]",
-        constants: bytes,
+        constants: Any,
         lit_by: "dict[str, Any]",
         view: Any,
     ) -> "tuple[list[FramePass], list[FramePass]]":

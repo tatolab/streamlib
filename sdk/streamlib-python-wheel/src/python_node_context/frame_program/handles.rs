@@ -154,6 +154,7 @@ pub(crate) fn extent_shifted(extent: (u32, u32), shift: u32) -> (u32, u32) {
 pub(crate) struct PythonFrameProgramGpuTimes {
     pub(crate) tick: u64,
     pub(crate) gpu_time_of_each_pass: Vec<(String, f64)>,
+    pub(crate) gpu_execution_ms: Option<f64>,
 }
 
 #[pymethods]
@@ -170,5 +171,13 @@ impl PythonFrameProgramGpuTimes {
     #[getter]
     fn gpu_time_of_each_pass(&self) -> Vec<(String, f64)> {
         self.gpu_time_of_each_pass.clone()
+    }
+
+    /// How long the GPU spent on the tick's whole submission, from its first
+    /// timestamp to its last, in milliseconds; `None` where the answer
+    /// carried none.
+    #[getter]
+    fn gpu_execution_ms(&self) -> Option<f64> {
+        self.gpu_execution_ms
     }
 }

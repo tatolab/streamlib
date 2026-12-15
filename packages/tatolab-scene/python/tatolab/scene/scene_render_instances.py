@@ -29,6 +29,7 @@ import numpy
 
 from tatolab.sdk import log
 
+from .scene_render_frame_program import Counts
 from .scene_render_frame_passes import FramePass
 from .scene_render_shadows import MOST_SHADOW_TILES
 from .scene_state import NUMBERS_PER_COPY, AddedObject, ObjectCopies
@@ -191,10 +192,17 @@ class CopiesDrawn:
                         **arguments,
                         "first_vertex": first_corner,
                         "vertex_count": corner_count,
-                        "instance_count": count * tiles if tiles else count,
-                        "first_instance": shadow_first if tiles else first,
+                        # How many copies there are, and where their rows start, change from
+                        # frame to frame without another draw.
+                        "draw_counts": Counts(
+                            {
+                                "instance_count": count * tiles if tiles else count,
+                                "first_instance": shadow_first if tiles else first,
+                            }
+                        ),
                         "keep": kept,
                     },
+                    drawn.enabled_by,
                 )
                 for first_corner, corner_count, count, first, shadow_first in self._drawn
             ),

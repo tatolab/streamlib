@@ -64,9 +64,9 @@ pub(crate) use gpu_kernels::{
     DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH, HelperProcessGraphicsDraw,
     HelperProcessGraphicsDrawIndices, HelperProcessGraphicsKernelRegistration,
     HelperProcessRayTracingKernelRegistration, HelperProcessUniformBufferFill,
-    PassesWithTheirResourcesNumbered, copy_pass_wire_entry, dispatch_pass_wire_entry,
-    draw_pass_wire_entry, graphics_kernel_registration_op, mip_chain_fill_pass_wire_entry,
-    passes_with_their_resources_numbered,
+    PassesWithTheirResourcesNumbered, ResourcesNumbered, copy_pass_wire_entry,
+    dispatch_pass_wire_entry, draw_pass_wire_entry, graphics_kernel_registration_op,
+    mip_chain_fill_pass_wire_entry, passes_with_their_resources_numbered,
 };
 
 #[cfg(target_os = "linux")]
