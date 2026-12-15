@@ -309,7 +309,8 @@ fn run_one_tick(
     let in_flight = host_gpu_context.submit_the_lowered_passes(&passes)?;
     if let Some(submission) = in_flight.submission() {
         if let Some(frame_reservation) = frame_reservation {
-            frame_reservation.note_the_submission(submission);
+            frame_reservation
+                .note_the_submission(submission, in_flight.completions_signaled().to_vec());
         }
         if let Some(geometry_buffers) = geometry_buffers.as_mut()
             && passes

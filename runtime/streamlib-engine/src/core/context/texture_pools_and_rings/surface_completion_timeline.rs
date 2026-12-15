@@ -90,6 +90,11 @@ impl SurfaceCompletionTimeline {
         (*latest, read_beside_it())
     }
 
+    /// Whether the timeline has reached `value`, read without blocking.
+    pub(crate) fn has_reached(&self, value: u64) -> Result<bool> {
+        Ok(self.timeline.current_value()? >= value)
+    }
+
     /// Block at most `longest_wait` until the timeline reaches `value`, the
     /// value a submitted write signals; refused by name past it.
     pub(crate) fn wait_for_the_write_signaling_at_most(
@@ -127,6 +132,19 @@ impl SurfaceCompletionTimeline {
 pub(crate) struct SurfaceCompletionSignaled {
     pub(crate) completion_timeline: Arc<SurfaceCompletionTimeline>,
     pub(crate) value: u64,
+}
+
+/// Whether any of `completions_signaled` has been reached on its surface's
+/// completion timeline, read without blocking.
+pub(crate) fn a_value_signaled_is_reached(
+    completions_signaled: &[SurfaceCompletionSignaled],
+) -> Result<bool> {
+    for signaled in completions_signaled {
+        if signaled.completion_timeline.has_reached(signaled.value)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Each completion timeline a submission signals, held from before its submit

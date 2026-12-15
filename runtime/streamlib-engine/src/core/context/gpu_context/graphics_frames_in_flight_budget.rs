@@ -15,13 +15,18 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use parking_lot::Mutex;
 
+use super::GpuContext;
+use super::whether_a_batch_completed::BatchCompletionRead;
+use crate::core::Result;
 use crate::core::context::ProjectClock;
-use crate::core::rhi::{GpuDevice, GpuQueueSubmissionsSnapshot};
-use crate::core::{Error, Result};
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
+    SurfaceCompletionSignaled, a_value_signaled_is_reached,
+};
+use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 
 /// The frames each node of a project may have in flight on the GPU.
 pub(crate) const GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT: usize = 2;
@@ -45,11 +50,19 @@ pub(crate) enum GraphicsFrameAdmission {
     DroppedAtTheFramesInFlightBudget { frames_in_flight: usize },
 }
 
-/// One frame of a node with graphics work admitted, the latest of its
-/// submissions once it has one, and when that was submitted.
+/// One frame of a node with graphics work admitted, and the latest of its
+/// submissions once it has one.
 struct GraphicsFrameInFlight {
     frame_number: u64,
-    latest_submission: Option<(GpuQueueSubmissionsSnapshot, Instant)>,
+    latest_submission: Option<GraphicsFrameSubmission>,
+}
+
+/// A frame's latest queue submission, when it was submitted, and the value it
+/// signals on the completion timeline of each surface it writes.
+struct GraphicsFrameSubmission {
+    submission: GpuQueueSubmissionsSnapshot,
+    submitted_at: Instant,
+    completions_signaled: Vec<SurfaceCompletionSignaled>,
 }
 
 /// One node's frames with graphics work admitted and not known to have
@@ -70,10 +83,21 @@ pub(crate) struct GraphicsFrameReservation {
 }
 
 impl GraphicsFrameReservation {
-    /// Note `submission` as the latest of the frame's.
-    pub(crate) fn note_the_submission(mut self, submission: GpuQueueSubmissionsSnapshot) {
-        self.node
-            .note_a_submission_of(self.frame_number, submission);
+    /// Note `submission`, signaling `completions_signaled` on the surfaces it
+    /// writes, as the latest of the frame's.
+    pub(crate) fn note_the_submission(
+        mut self,
+        submission: GpuQueueSubmissionsSnapshot,
+        completions_signaled: Vec<SurfaceCompletionSignaled>,
+    ) {
+        self.node.note_a_submission_of(
+            self.frame_number,
+            GraphicsFrameSubmission {
+                submission,
+                submitted_at: Instant::now(),
+                completions_signaled,
+            },
+        );
         self.submitted = true;
     }
 }
@@ -90,50 +114,47 @@ impl Drop for GraphicsFrameReservation {
 
 impl GraphicsFramesInFlightOfOneNode {
     /// How many of the node's frames are still running on the GPU, letting go
-    /// of those that completed; read without blocking. A frame admitted and
-    /// not yet submitted counts as running. Refused by name when a read
-    /// fails, or when a submission still runs `longest_a_wait` after its
-    /// submit, which is taken for a hung GPU; the frames are kept either way.
-    pub(crate) fn frames_still_running(
-        &self,
-        device: &GpuDevice,
-        longest_a_wait: Duration,
-    ) -> Result<usize> {
+    /// of each whose latest submission completed or has its writes seen
+    /// complete, as [`GpuContext::whether_a_batch_completed`] reads it; never
+    /// blocks. A frame admitted and not yet submitted counts as running. Refused by name when a read
+    /// fails, or when a frame is taken for a hung GPU; the frames are kept
+    /// either way.
+    pub(crate) fn frames_still_running(&self, gpu: &GpuContext) -> Result<usize> {
         let mut frames = self.frames.lock();
-        Self::let_go_of_the_completed(&mut frames, device, longest_a_wait)?;
+        Self::let_go_of_the_completed(&mut frames, gpu)?;
         Ok(frames.len())
     }
 
     fn let_go_of_the_completed(
         frames: &mut VecDeque<GraphicsFrameInFlight>,
-        device: &GpuDevice,
-        longest_a_wait: Duration,
+        gpu: &GpuContext,
     ) -> Result<()> {
         let mut refusal = None;
         frames.retain(|frame| {
-            let Some((submission, submitted_at)) = &frame.latest_submission else {
+            let Some(submitted) = &frame.latest_submission else {
                 return true;
             };
             if refusal.is_some() {
                 return true;
             }
-            match device.every_queue_submission_in_snapshot_has_completed(submission) {
-                Ok(true) => false,
-                Ok(false) if submitted_at.elapsed() >= longest_a_wait => {
-                    refusal = Some(Error::GpuError(format!(
-                        "frame {} of a node had graphics work not completed {longest_a_wait:?} \
-                         after its submit; the GPU is taken for hung",
+            match gpu.whether_a_batch_completed(
+                &submitted.submission,
+                submitted.submitted_at,
+                || a_value_signaled_is_reached(&submitted.completions_signaled),
+                || {
+                    format!(
+                        "the graphics work of frame {} of a node",
                         frame.frame_number
-                    )));
-                    true
-                }
-                Ok(false) => true,
-                Err(read_failure) => {
-                    refusal = Some(Error::GpuError(format!(
-                        "reading whether frame {} of a node completed on the GPU failed: \
-                         {read_failure}",
-                        frame.frame_number
-                    )));
+                    )
+                },
+            ) {
+                // A frame holds nothing the GPU reads, so one whose writes are
+                // seen complete is let go of while its queue value lands.
+                Ok(BatchCompletionRead::Completed)
+                | Ok(BatchCompletionRead::WritesSeenItsQueueValueLanding) => false,
+                Ok(BatchCompletionRead::StillRunning) => true,
+                Err(refused) => {
+                    refusal = Some(refused);
                     true
                 }
             }
@@ -141,17 +162,16 @@ impl GraphicsFramesInFlightOfOneNode {
         refusal.map_or(Ok(()), Err)
     }
 
-    fn note_a_submission_of(&self, frame_number: u64, submission: GpuQueueSubmissionsSnapshot) {
+    fn note_a_submission_of(&self, frame_number: u64, submitted: GraphicsFrameSubmission) {
         let mut frames = self.frames.lock();
-        let submitted = Some((submission, Instant::now()));
         match frames
             .iter_mut()
             .find(|frame| frame.frame_number == frame_number)
         {
-            Some(frame) => frame.latest_submission = submitted,
+            Some(frame) => frame.latest_submission = Some(submitted),
             None => frames.push_back(GraphicsFrameInFlight {
                 frame_number,
-                latest_submission: submitted,
+                latest_submission: Some(submitted),
             }),
         }
     }
@@ -199,17 +219,12 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     /// refuses.
     pub(crate) fn admit(
         &self,
-        device: &GpuDevice,
+        gpu: &GpuContext,
         node: &Arc<GraphicsFramesInFlightOfOneNode>,
         frame_number: u64,
-        longest_a_wait: Duration,
     ) -> Result<GraphicsFrameAdmission> {
         let mut frames = node.frames.lock();
-        GraphicsFramesInFlightOfOneNode::let_go_of_the_completed(
-            &mut frames,
-            device,
-            longest_a_wait,
-        )?;
+        GraphicsFramesInFlightOfOneNode::let_go_of_the_completed(&mut frames, gpu)?;
         let already_counted = frames
             .iter()
             .any(|frame| frame.frame_number == frame_number);
@@ -248,16 +263,10 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     /// Whether any node of the project has its budget of frames still
     /// running; read without blocking, refused as
     /// [`GraphicsFramesInFlightOfOneNode::frames_still_running`] refuses.
-    pub(crate) fn a_node_is_at_its_budget(
-        &self,
-        device: &GpuDevice,
-        longest_a_wait: Duration,
-    ) -> Result<bool> {
+    pub(crate) fn a_node_is_at_its_budget(&self, gpu: &GpuContext) -> Result<bool> {
         let nodes: Vec<_> = self.nodes.lock().iter().filter_map(Weak::upgrade).collect();
         for node in nodes {
-            if node.frames_still_running(device, longest_a_wait)?
-                >= self.frames_each_node_may_have_in_flight
-            {
+            if node.frames_still_running(gpu)? >= self.frames_each_node_may_have_in_flight {
                 return Ok(true);
             }
         }

@@ -408,10 +408,8 @@ fn wait_while_a_node_is_at_its_graphics_budget(
     loop {
         match project_gpu
             .graphics_frames_in_flight_budget()
-            .a_node_is_at_its_budget(
-                project_gpu.device(),
-                project_gpu.longest_a_wait_on_a_batchs_submission(),
-            ) {
+            .a_node_is_at_its_budget(project_gpu)
+        {
             Ok(false) => return None,
             Ok(true) => {}
             Err(gpu_failure) => {

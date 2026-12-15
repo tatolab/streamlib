@@ -17,10 +17,13 @@ use std::time::{Duration, Instant};
 use super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION;
 use super::pass_list_submission::PassListSubmitted;
 use super::pass_lowering::{LoweredPass, LoweredPassNamed};
+use super::whether_a_batch_completed::BatchCompletionRead;
 use crate::core::context::held_until_queue_submissions_complete::{
     HeldUntilItsQueueSubmissionsComplete, HeldUntilQueueSubmissionsComplete,
 };
-use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionSignaled;
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
+    SurfaceCompletionSignaled, a_value_signaled_is_reached,
+};
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 use crate::vulkan::rhi::RhiCommandRecorder;
 
@@ -75,6 +78,12 @@ pub(super) struct SurfacesAPassListWrites {
 }
 
 impl SurfacesAPassListWrites {
+    /// Whether a value the batch signals on a surface it writes has been
+    /// reached, read without blocking.
+    pub(super) fn a_write_is_seen_complete(&self) -> Result<bool> {
+        a_value_signaled_is_reached(&self.completions_signaled)
+    }
+
     /// What `passes` write, taking the value each written texture's
     /// completion timeline is signaled at. Called under the lock the batch
     /// submits under, right before its submit.
@@ -214,6 +223,16 @@ impl PassListInFlight {
         self.submitted_through
             .as_ref()
             .map(|submitted_through| submitted_through.submission)
+    }
+
+    /// The value the batch's submission signals on the completion timeline
+    /// of each surface it writes; none for a batch of nothing.
+    pub(crate) fn completions_signaled(&self) -> &[SurfaceCompletionSignaled] {
+        self.submitted_through
+            .as_ref()
+            .map_or(&[], |submitted_through| {
+                &submitted_through.submitted.writes.completions_signaled
+            })
     }
 
     /// The value the batch's submission signals on `registration`'s
@@ -529,13 +548,13 @@ impl GpuContext {
         Ok(PassListHandedOff::AtItsSubmit { times, in_flight })
     }
 
-    /// Whether `in_flight`'s submission has completed, read without blocking:
-    /// once it has, its GPU times, with its recorder handed back to the pool
-    /// and every hold whose submission completed let go of; until then, the
-    /// batch handed back. A read that fails, as on a lost device, and a
-    /// submission still running [`Self::longest_a_wait_on_a_batchs_submission`]
-    /// after its submit, which is taken for a hung GPU, are each refused by
-    /// name, and the batch's recorder is held until its submission completes.
+    /// Whether `in_flight`'s submission has completed, read without blocking
+    /// as [`Self::whether_a_pass_list_completed`] reads it: once it has, its
+    /// GPU times, with its recorder handed back to the pool and every hold
+    /// whose submission completed let go of; until then, the batch handed
+    /// back. A read that fails, as on a lost device, and a batch taken for a
+    /// hung GPU are each refused by name, and the batch's recorder is held
+    /// until its submission completes.
     #[tracing::instrument(level = "trace", skip_all, fields(passes = in_flight.pass_names.len()))]
     pub(crate) fn read_the_completion_of_a_pass_list(
         &self,
@@ -567,39 +586,24 @@ impl GpuContext {
     }
 
     /// Whether the submission of `submitted_through` has completed, read
-    /// without blocking; refused by name when the read fails, or when it still
-    /// runs [`Self::longest_a_wait_on_a_batchs_submission`] after its submit.
+    /// without blocking as [`Self::whether_a_batch_completed`] reads it: only
+    /// once its queue value is reached, since its recorder and its GPU times
+    /// are read off and let go of then. A batch whose writes are seen
+    /// complete while its queue value lands is not yet completed, and is not
+    /// taken for hung. Refused by name when a read fails, or when it is taken
+    /// for a hung GPU.
     fn whether_a_pass_list_completed(
         &self,
         submitted_through: &PassListSubmittedThroughARecorder,
     ) -> Result<bool> {
-        #[cfg(all(test, target_os = "linux"))]
-        if self
-            .the_next_pass_list_completion_read_fails
-            .swap(false, std::sync::atomic::Ordering::SeqCst)
-        {
-            return Err(Error::GpuError(
-                "reading whether a batch of graphics draws completed failed: a test failed the \
-                 read, as a lost device fails it"
-                    .to_string(),
-            ));
-        }
-        let completed = self
-            .device
-            .every_queue_submission_in_snapshot_has_completed(&submitted_through.submission)
-            .map_err(|read_failure| {
-                Error::GpuError(format!(
-                    "reading whether a batch of graphics draws completed failed: {read_failure}"
-                ))
-            })?;
-        let longest_a_wait = self.longest_a_wait_on_a_batchs_submission();
-        if !completed && submitted_through.submitted.submitting.elapsed() >= longest_a_wait {
-            return Err(Error::GpuError(format!(
-                "a batch of graphics draws had not completed {longest_a_wait:?} after its \
-                 submit; the GPU is taken for hung"
-            )));
-        }
-        Ok(completed)
+        let submitted = &submitted_through.submitted;
+        let read = self.whether_a_batch_completed(
+            &submitted_through.submission,
+            submitted.submitting,
+            || submitted.writes.a_write_is_seen_complete(),
+            || "a batch of graphics draws".to_string(),
+        )?;
+        Ok(read == BatchCompletionRead::Completed)
     }
 
     /// Run `run_once_submitted` on the submitting thread once the next batch
@@ -611,14 +615,6 @@ impl GpuContext {
         run_once_submitted: impl FnOnce() + Send + 'static,
     ) {
         *self.pass_list_submitted_hook.lock() = Some(Box::new(run_once_submitted));
-    }
-
-    /// Have the next read of a graphics batch's completion fail, as a lost
-    /// device fails it.
-    #[cfg(all(test, target_os = "linux"))]
-    pub(crate) fn fail_the_next_pass_list_completion_read(&self) {
-        self.the_next_pass_list_completion_read_fails
-            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Let go of every hold of a batch of passes whose submission has

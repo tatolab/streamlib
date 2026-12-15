@@ -380,8 +380,8 @@ impl EscalateHandleRegistry {
     /// Read, without blocking, whether each batch of graphics draws the helper
     /// handed off at its submit has completed, as
     /// [`super::graphics::PassListsOfOneHelper::read_the_completion_of_each_batch_handed_off`]
-    /// does; one that failed on the GPU, or ran past the longest a batch's
-    /// submission may run, fails the node, and is refused naming it.
+    /// does; one that failed on the GPU, or is taken for a hung GPU, fails the
+    /// node, and is refused naming it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn read_the_completion_of_each_pass_list_handed_off(
         &self,
