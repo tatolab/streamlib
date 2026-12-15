@@ -486,6 +486,11 @@ pub(crate) enum PassKind {
     /// Every level a texture's transfer destination names filled, each from
     /// the one before, starting from the level its transfer source names.
     MipChainFill,
+    /// Every level and layer of the texture its one transfer destination
+    /// names cleared to this value: the clear the engine records of a
+    /// temporal history's previous view no frame has written, before any
+    /// pass reads it.
+    Clear(ClearValue),
 }
 
 impl PassKind {
@@ -494,16 +499,17 @@ impl PassKind {
         match self {
             Self::Raster(_) => PassStages::RASTER,
             Self::Compute(_) => PassStages::COMPUTE_SHADER,
-            Self::Copy | Self::MipChainFill => PassStages::TRANSFER,
+            Self::Copy | Self::MipChainFill | Self::Clear(_) => PassStages::TRANSFER,
         }
     }
 
-    /// The kernel this pass runs; `None` for a copy or a mip-chain fill.
+    /// The kernel this pass runs; `None` for a copy, a mip-chain fill or a
+    /// clear.
     pub(crate) fn kernel(&self) -> Option<&DeclaredKernel> {
         match self {
             Self::Raster(raster) => Some(&raster.kernel),
             Self::Compute(compute) => Some(&compute.kernel),
-            Self::Copy | Self::MipChainFill => None,
+            Self::Copy | Self::MipChainFill | Self::Clear(_) => None,
         }
     }
 
@@ -514,6 +520,7 @@ impl PassKind {
             Self::Compute(_) => "a compute pass",
             Self::Copy => "a copy",
             Self::MipChainFill => "a mip-chain fill",
+            Self::Clear(_) => "a clear",
         }
     }
 }

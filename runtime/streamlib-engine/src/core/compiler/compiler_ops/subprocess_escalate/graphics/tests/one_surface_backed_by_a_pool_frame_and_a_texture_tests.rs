@@ -100,7 +100,7 @@ fn a_draw_and_a_copy_name_one_surface_with_both_backings(order: CopyOrder) {
         CopyOrder::BeforeTheDraws => batch.copies_before_the_draws.push(copy),
         CopyOrder::AfterTheDraws => batch.copies_after_the_draws.push(copy),
     }
-    let request = run_passes_of(batch);
+    let request = frame_program_of(batch);
     let response = answered(&sandbox, &registry, request);
     assert!(
         matches!(response, EscalateResponse::Ok(_)),

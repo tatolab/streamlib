@@ -19,6 +19,7 @@ use crate::vulkan::rhi::{
 };
 
 mod command_recorder_barriers_and_layout_transitions;
+mod command_recorder_clears;
 mod command_recorder_copies;
 mod command_recorder_dispatch_and_submission;
 mod command_recorder_gpu_timing;
@@ -27,6 +28,7 @@ mod rhi_command_recorder_handle;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use command_recorder_clears::WholeTextureClearedTo;
 pub use rhi_command_recorder_handle::RhiCommandRecorder;
 
 /// Image-to-buffer / buffer-to-image copy region.

@@ -6,6 +6,7 @@
 //! The fixtures the child files share.
 
 use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
+use super::super::gpu_sandbox_test_fixture::a_gpu_sandbox;
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::run_frames_with_the_escalate_gate_held;

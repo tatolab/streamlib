@@ -48,7 +48,7 @@ mod incoming_frame_routing {
     fn an_escalate_request_awaiting_an_answer_is_queued_for_the_escalate_worker() {
         assert_eq!(
             classify_an_incoming_subprocess_frame(&escalate_request_awaiting_an_answer(
-                "run_passes",
+                "declare_frame_program",
                 "r-queued"
             )),
             IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer

@@ -65,7 +65,7 @@ fn drawn_in_frame(
     {
         batch.frame_number = Some(frame_number);
     }
-    let request = run_passes_of(batch);
+    let request = frame_program_of(batch);
     match handle_escalate_op(
         sandbox,
         registry,
@@ -359,7 +359,7 @@ fn a_hung_gpu_fails_the_node_at_its_next_batch() {
     let mut next =
         batch_of_one_under_test(drawing_into("frame-1", &frames[0], "drawn-on-a-hung-gpu"));
     next.frame_number = Some(1);
-    let next = run_passes_of(next);
+    let next = frame_program_of(next);
     let next = handle_escalate_op(
         &sandbox,
         &registry,

@@ -655,7 +655,7 @@ fn a_copy_after_a_batchs_draws_copies_what_they_rendered() {
             destination_surface_id: "copy-batch-copied".to_string(),
         });
     }
-    let request = run_passes_of(batch);
+    let request = frame_program_of(batch);
     let response = handle_escalate_op(
         &sandbox,
         &registry,
@@ -795,7 +795,7 @@ fn a_draw_in_a_batch_reads_what_a_copy_before_the_draws_wrote() {
             destination_surface_id: "copy-before-landing".to_string(),
         });
     }
-    let request = run_passes_of(batch);
+    let request = frame_program_of(batch);
     let response = handle_escalate_op(
         &sandbox,
         &registry,
@@ -909,7 +909,7 @@ fn a_batch_copy_of_a_surface_nothing_wrote_is_refused() {
             destination_surface_id: "copy-unwritten-destination".to_string(),
         });
     }
-    let request = run_passes_of(batch);
+    let request = frame_program_of(batch);
     let response = handle_escalate_op(
         &sandbox,
         &registry,

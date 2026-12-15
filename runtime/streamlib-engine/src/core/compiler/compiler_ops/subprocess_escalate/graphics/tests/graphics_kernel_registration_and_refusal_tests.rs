@@ -124,7 +124,7 @@ fn a_target_cleared_to_a_value_of_another_kind_or_loaded_with_one_is_refused() {
         );
     let refusal_of = |load, clear_value: Option<Vec<f32>>| {
         let mut request = batch_of_one(make_run_req("req-clear", &kernel_id, "clear-target"));
-        if let EscalateRequest::RunPasses(list) = &mut request
+        if let EscalateRequest::DeclareFrameProgram(list) = &mut request
             && let EscalateRequestPass::Draw(draw) = &mut list.passes[0]
         {
             draw.color_targets[0].load = load;
@@ -142,7 +142,7 @@ fn a_target_cleared_to_a_value_of_another_kind_or_loaded_with_one_is_refused() {
     };
     let message = refusal_of(EscalateRequestTargetLoadOp::Clear, Some(vec![1.0]));
     assert!(
-        message.contains("color target 0 is cleared to 1 values"),
+        message.contains("color target 0 clears to 1 value(s); a color texture clears to 4"),
         "got: {message}"
     );
     let message = refusal_of(EscalateRequestTargetLoadOp::Load, Some(vec![0.0; 4]));

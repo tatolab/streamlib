@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 mod acquisition;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod clear_value_of_the_wire;
 mod compute;
 mod computed_value_builds_reports;
 mod device_idle;
@@ -111,7 +113,7 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::CopyDeviceExportStagingBackToSurface(p) => Some(&p.request_id),
         EscalateRequest::RegisterComputeKernel(p) => Some(&p.request_id),
         EscalateRequest::RegisterGraphicsKernel(p) => Some(&p.request_id),
-        EscalateRequest::RunPasses(p) => Some(&p.request_id),
+        EscalateRequest::DeclareFrameProgram(p) => Some(&p.request_id),
         EscalateRequest::RegisterAccelerationStructureBlas(p) => Some(&p.request_id),
         EscalateRequest::RegisterAccelerationStructureTlas(p) => Some(&p.request_id),
         EscalateRequest::RegisterRayTracingKernel(p) => Some(&p.request_id),
@@ -276,9 +278,9 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::RegisterGraphicsKernel(req) => {
             Some(graphics::handle_register_graphics_kernel(sandbox, rid, req))
         }
-        EscalateRequest::RunPasses(req) => {
-            Some(pass_lists::handle_run_passes(sandbox, registry, rid, req))
-        }
+        EscalateRequest::DeclareFrameProgram(req) => Some(
+            pass_lists::handle_declare_frame_program(sandbox, registry, rid, req),
+        ),
         EscalateRequest::CreateGeometryBuffer(req) => Some(
             graphics::handle_create_geometry_buffer(sandbox, registry, rid, req),
         ),
@@ -428,7 +430,7 @@ pub(crate) fn process_bridge_message(
     let decode_started = std::time::Instant::now();
     let parsed = try_parse_escalate_request(value)?;
     let decoded = decode_started.elapsed();
-    let is_a_pass_list = matches!(parsed, Ok(EscalateRequest::RunPasses(_)));
+    let is_a_frame_program = matches!(parsed, Ok(EscalateRequest::DeclareFrameProgram(_)));
     let mut response = match parsed {
         // Fire-and-forget ops (log) return `None` from the handler — no
         // reply is written back to the subprocess.
@@ -437,7 +439,7 @@ pub(crate) fn process_bridge_message(
     };
     // A batch's reply says how long its decode and its whole handling took, so
     // the helper can tell the parent's time from the wire's.
-    if is_a_pass_list && let EscalateResponse::Ok(answered) = &mut response {
+    if is_a_frame_program && let EscalateResponse::Ok(answered) = &mut response {
         answered.parent_decode_ms = Some(milliseconds_of(decoded));
         answered.parent_handled_ms = Some(milliseconds_of(decode_started.elapsed()));
     }

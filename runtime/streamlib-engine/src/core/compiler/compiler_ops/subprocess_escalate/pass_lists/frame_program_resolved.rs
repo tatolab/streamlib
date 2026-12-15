@@ -10,9 +10,13 @@ use std::collections::HashMap;
 use super::super::compute::{DispatchResolvedOnce, resolve_one_dispatch};
 use super::super::graphics::{GraphicsDrawResolvedOnce, resolve_one_graphics_draw};
 use super::super::handle_lifecycle::EscalateHandleRegistry;
-use super::resources_of_a_list::{ResourceDeclared, declared_resources_of_a_list};
+use super::frame_program_declared::{
+    FrameProgramDeclared, PassDeclared, PassKindDeclared, SelectorDeclared,
+    TemporalHistoryFallback, declared_frame_program_of,
+};
+use super::resources_of_a_list::ResourceDeclared;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestDrawPassDraw, EscalateRequestPass, EscalateRequestRunPasses,
+    EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassDraw, EscalateRequestSelectorChooses,
 };
 use crate::core::context::GpuContextLimitedAccess;
 use crate::core::context::pass_declaration::UniformBufferFill;
@@ -21,16 +25,23 @@ use crate::core::error::{Error, Result};
 /// A pass list resolved once, which each tick runs: every resource declared
 /// and its descriptor parsed, and every pass's kernel looked up, its bindings
 /// planned over the list's resources, its geometry checked, its targets'
-/// load and store ops read and its push constants and uniform buffers
-/// decoded. Every place in the list's resources a pass names is checked to be
-/// in the list once, here. What changes from one tick to the next, the frame
-/// each export is handed, the textures each transient and history view names
-/// and the surface each resource resolves to, is resolved by the tick.
+/// load and store ops read, its push constants and uniform buffers decoded
+/// and the values it takes per frame checked against its kernel. Every place
+/// in the list's resources a pass names is checked to be in the list once,
+/// here. What changes from one tick to the next, the frame each export is
+/// handed, the textures each transient and history view names and the
+/// surface each resource resolves to, is resolved by the tick.
 pub(in super::super) struct FrameProgramResolved {
     /// Each resource of the list, by its place in the list.
     pub(super) resources: Vec<ResourceDeclared>,
     /// Each pass of the list, in its order.
-    pub(super) passes: Vec<PassResolvedOnce>,
+    pub(in super::super) passes: Vec<PassResolvedOnce>,
+    /// Each selector of the program, in its order, which each tick sets the
+    /// binding or target it chooses for to read the candidate it chooses.
+    pub(in super::super) selectors: Vec<SelectorDeclared>,
+    /// What each temporal history's previous view reads in a tick no tick
+    /// before has written it, where the program names it.
+    pub(in super::super) history_fallbacks: Vec<TemporalHistoryFallback>,
 }
 
 impl FrameProgramResolved {
@@ -42,11 +53,65 @@ impl FrameProgramResolved {
     }
 }
 
-/// One pass of a list resolved once, and the name it is refused under and
-/// reports its GPU time by.
-pub(super) struct PassResolvedOnce {
-    pub(super) name: String,
+/// One pass of a list resolved once, the name it is refused under and
+/// reports its GPU time by, and what a retained program reads of it: the
+/// enable bit that runs it and the values it takes per frame.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "a one-shot runs every pass with the values it was declared with, so only the \
+                  tests read a pass's enable bit and per-frame slots"
+    )
+)]
+pub(in super::super) struct PassResolvedOnce {
+    pub(in super::super) name: String,
     pub(super) resolved: PassKindResolvedOnce,
+    pub(in super::super) enable_bit: Option<u32>,
+    pub(in super::super) slots: PerFrameSlotsOfOnePass,
+}
+
+/// Which values of one pass a frame program takes per frame in place of
+/// those it was declared with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in super::super) enum PerFrameSlotsOfOnePass {
+    Draw(PerFrameSlotsOfOneDraw),
+    Dispatch(PerFrameSlotsOfOneDispatch),
+    /// A copy or a mip-chain fill, which takes none.
+    TakesNoPerFrameValue,
+}
+
+/// Refuse a per-frame slot naming the push constants, where `push_constants`,
+/// of the kernel `kernel_id`, whose push constants are `push_constant_size`
+/// bytes, where it declares none.
+pub(in super::super) fn refuse_a_push_constants_slot_on_a_kernel_declaring_none(
+    push_constants: bool,
+    push_constant_size: u32,
+    kernel_id: &str,
+) -> Result<()> {
+    if push_constants && push_constant_size == 0 {
+        return Err(Error::GpuError(format!(
+            "a per-frame slot names the push constants of kernel {kernel_id:?}, which declares \
+             none"
+        )));
+    }
+    Ok(())
+}
+
+/// Which values of one draw a frame program takes per frame.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(in super::super) struct PerFrameSlotsOfOneDraw {
+    pub(in super::super) push_constants: bool,
+    /// Each uniform buffer, by the binding the shaders declare it at.
+    pub(in super::super) uniform_buffer_bindings: Vec<u32>,
+    pub(in super::super) draw_counts: bool,
+}
+
+/// Which values of one dispatch a frame program takes per frame.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(in super::super) struct PerFrameSlotsOfOneDispatch {
+    pub(in super::super) push_constants: bool,
+    pub(in super::super) group_count: bool,
 }
 
 /// What one pass of a list resolves to once, by its kind.
@@ -66,6 +131,19 @@ pub(super) enum PassKindResolvedOnce {
 }
 
 impl PassKindResolvedOnce {
+    /// The place in the list's resources the binding or target `chooses`
+    /// names reads; `None` where the pass holds none such.
+    pub(super) fn place_a_selector_chooses(
+        &mut self,
+        chooses: &EscalateRequestSelectorChooses,
+    ) -> Option<&mut u32> {
+        match self {
+            Self::Draw(draw) => draw.place_a_selector_chooses(chooses),
+            Self::Dispatch(dispatch) => dispatch.place_a_selector_chooses(chooses),
+            Self::Copy { .. } | Self::FillMipChain { .. } => None,
+        }
+    }
+
     /// The kind of pass this is, as the wire names it.
     pub(super) fn kind_named(&self) -> &'static str {
         match self {
@@ -179,59 +257,6 @@ impl From<&EscalateRequestDrawPassDraw> for DrawCountsForOneTick {
     }
 }
 
-/// The name a pass is refused under and reports its GPU time by: the one the
-/// helper gave it, else `kind N of this batch` for the Nth pass of its kind,
-/// or nothing for a list of this one pass, whose caller wrote no list.
-fn name_of_the_pass(
-    given: Option<String>,
-    kind: &str,
-    of_its_kind: usize,
-    passes: usize,
-) -> String {
-    match given {
-        Some(name) => name,
-        None if passes == 1 => String::new(),
-        None => format!("{kind} {of_its_kind} of this batch"),
-    }
-}
-
-/// The kind of `pass`, as the wire names it, and the name its caller gave
-/// it, taken out of it.
-fn kind_and_given_name_taken_from(
-    pass: &mut EscalateRequestPass,
-) -> (&'static str, Option<String>) {
-    let (kind, _) = pass.kind_and_given_name();
-    let given_name = match pass {
-        EscalateRequestPass::Draw(draw) => draw.name.take(),
-        EscalateRequestPass::Dispatch(dispatch) => dispatch.name.take(),
-        EscalateRequestPass::Copy(copy) => copy.name.take(),
-        EscalateRequestPass::FillMipChain(fill) => fill.name.take(),
-    };
-    (kind, given_name)
-}
-
-/// Every place in the list's resources `pass` names.
-fn places_in_the_list_named_by(pass: &EscalateRequestPass) -> Vec<u32> {
-    match pass {
-        EscalateRequestPass::Draw(draw) => draw
-            .bindings
-            .iter()
-            .map(|binding| binding.resource)
-            .chain(draw.color_targets.iter().map(|target| target.resource))
-            .chain(draw.depth_target.iter().map(|target| target.resource))
-            .chain(draw.vertex_buffers.iter().map(|buffer| buffer.resource))
-            .chain(draw.index_buffer.iter().map(|buffer| buffer.resource))
-            .collect(),
-        EscalateRequestPass::Dispatch(dispatch) => dispatch
-            .bindings
-            .iter()
-            .map(|binding| binding.resource)
-            .collect(),
-        EscalateRequestPass::Copy(copy) => vec![copy.source, copy.destination],
-        EscalateRequestPass::FillMipChain(fill) => vec![fill.resource],
-    }
-}
-
 /// Refuse `resource`, a place a pass names, unless it is in a list of
 /// `resources_in_the_list` resources.
 fn refuse_a_place_outside_the_list(resource: u32, resources_in_the_list: usize) -> Result<()> {
@@ -254,28 +279,28 @@ pub(super) fn refused_in(name: &str, refusal: Error) -> Error {
     }
 }
 
-/// Resolve the list `request` once, everything about it that holds from one
-/// tick to the next: each resource declared and refused as
-/// [`declared_resources_of_a_list`] refuses it, and each pass, in the list's
+/// Resolve the frame program `request` declares once, everything about it
+/// that holds from one tick to the next: the program declared and refused as
+/// [`declared_frame_program_of`] refuses it, and each pass, in the list's
 /// order, refused under its name for any place it names outside the list's
 /// resources, a decode, an unknown kernel, a binding that does not match the
-/// shaders, and a draw's geometry out of bounds or its target's load op
-/// naming a clear value it does not take. The helper's geometry buffers are
-/// held, when the list draws, from its first draw's check through its last,
-/// and each draw notes the refill generation it was checked under.
+/// shaders, a draw's geometry out of bounds or its target's load op naming a
+/// clear value it does not take, and a per-frame slot naming a value its
+/// kernel does not declare. The helper's geometry buffers are held, when the
+/// list draws, from its first draw's check through its last, and each draw
+/// notes the refill generation it was checked under.
 pub(in super::super) fn resolve_a_frame_program(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
-    request: EscalateRequestRunPasses,
+    request: EscalateRequestDeclareFrameProgram,
 ) -> Result<FrameProgramResolved> {
-    let EscalateRequestRunPasses {
+    let FrameProgramDeclared {
         resources,
         passes,
-        frame_number: _,
-        request_id: _,
-    } = request;
+        selectors,
+        history_fallbacks,
+    } = declared_frame_program_of(request)?;
     let host_gpu_context = sandbox.host_inner();
-    let resources = declared_resources_of_a_list(resources)?;
     // Each place a pass names is in the list, checked before the pass is
     // resolved.
     let surface_id_the_helper_names = |resource: u32| -> Result<&str> {
@@ -289,43 +314,73 @@ pub(in super::super) fn resolve_a_frame_program(
             })
     };
     let mut geometry_buffers = None;
-    let pass_count = passes.len();
-    let mut resolved_passes = Vec::with_capacity(pass_count);
-    let mut passes_of_each_kind: HashMap<&'static str, usize> = HashMap::new();
-    for mut pass in passes {
-        let (kind, given_name) = kind_and_given_name_taken_from(&mut pass);
-        let earlier_passes_of_its_kind = passes_of_each_kind.entry(kind).or_insert(0);
-        let name = name_of_the_pass(given_name, kind, *earlier_passes_of_its_kind, pass_count);
-        *earlier_passes_of_its_kind += 1;
-        let resolved = places_in_the_list_named_by(&pass)
+    let mut resolved_passes = Vec::with_capacity(passes.len());
+    for PassDeclared {
+        name,
+        enable_bit,
+        pass,
+    } in passes
+    {
+        let (resolved, slots) = pass
+            .places_in_the_list_named()
             .into_iter()
             .try_for_each(|resource| refuse_a_place_outside_the_list(resource, resources.len()))
             .and_then(|()| match pass {
-                EscalateRequestPass::Draw(draw) => resolve_one_graphics_draw(
-                    host_gpu_context,
-                    registry,
-                    geometry_buffers.get_or_insert_with(|| registry.hold_the_geometry_buffers()),
-                    *draw,
-                    &surface_id_the_helper_names,
-                )
-                .map(|draw| PassKindResolvedOnce::Draw(Box::new(draw))),
-                EscalateRequestPass::Dispatch(dispatch) => {
-                    resolve_one_dispatch(host_gpu_context, dispatch)
-                        .map(PassKindResolvedOnce::Dispatch)
+                PassKindDeclared::Draw {
+                    mut draw,
+                    render_area,
+                } => {
+                    let slots = std::mem::take(&mut draw.slots);
+                    let draw = resolve_one_graphics_draw(
+                        host_gpu_context,
+                        registry,
+                        geometry_buffers
+                            .get_or_insert_with(|| registry.hold_the_geometry_buffers()),
+                        *draw,
+                        render_area,
+                        &surface_id_the_helper_names,
+                    )?;
+                    let slots = draw.per_frame_slots_of(slots)?;
+                    Ok((
+                        PassKindResolvedOnce::Draw(Box::new(draw)),
+                        PerFrameSlotsOfOnePass::Draw(slots),
+                    ))
                 }
-                EscalateRequestPass::Copy(copy) => Ok(PassKindResolvedOnce::Copy {
-                    source: copy.source,
-                    destination: copy.destination,
-                }),
-                EscalateRequestPass::FillMipChain(fill) => Ok(PassKindResolvedOnce::FillMipChain {
-                    resource: fill.resource,
-                }),
+                PassKindDeclared::Dispatch(mut dispatch) => {
+                    let slots = std::mem::take(&mut dispatch.slots);
+                    let dispatch = resolve_one_dispatch(host_gpu_context, dispatch)?;
+                    let slots = dispatch.per_frame_slots_of(slots)?;
+                    Ok((
+                        PassKindResolvedOnce::Dispatch(dispatch),
+                        PerFrameSlotsOfOnePass::Dispatch(slots),
+                    ))
+                }
+                PassKindDeclared::Copy(copy) => Ok((
+                    PassKindResolvedOnce::Copy {
+                        source: copy.source,
+                        destination: copy.destination,
+                    },
+                    PerFrameSlotsOfOnePass::TakesNoPerFrameValue,
+                )),
+                PassKindDeclared::FillMipChain(fill) => Ok((
+                    PassKindResolvedOnce::FillMipChain {
+                        resource: fill.resource,
+                    },
+                    PerFrameSlotsOfOnePass::TakesNoPerFrameValue,
+                )),
             })
             .map_err(|refusal| refused_in(&name, refusal))?;
-        resolved_passes.push(PassResolvedOnce { name, resolved });
+        resolved_passes.push(PassResolvedOnce {
+            name,
+            resolved,
+            enable_bit,
+            slots,
+        });
     }
     Ok(FrameProgramResolved {
         resources,
         passes: resolved_passes,
+        selectors,
+        history_fallbacks,
     })
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
+use super::super::gpu_sandbox_test_fixture::a_gpu_sandbox;
 use super::super::handle_escalate_op;
 use super::super::handle_lifecycle::{EscalateHandleRegistry, RegisteredHandle};
 use super::super::kernel_shader_stage_source::{SPIRV_MAGIC_LE, registered_shader_stage_source};
@@ -13,7 +14,7 @@ use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphi
 use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use pass_list_under_test::{
     BatchUnderTest, CopyUnderTest, DrawBindingUnderTest, DrawUnderTest, IndexBufferUnderTest,
-    VertexBufferUnderTest, run_passes_of,
+    VertexBufferUnderTest, frame_program_of,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedNodeReaches;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -62,10 +63,12 @@ mod a_batch_written_before_its_queue_signal_lands_tests;
 mod a_checkout_is_answered_once_its_surface_is_written_tests;
 #[cfg(target_os = "linux")]
 mod a_frame_past_the_budget_tests;
+mod a_frame_program_declared_tests;
 #[cfg(target_os = "linux")]
 mod a_helper_torn_down_while_its_batch_runs_tests;
 #[cfg(target_os = "linux")]
 mod a_list_of_draws_dispatches_and_copies_tests;
+mod a_never_written_previous_view_reads_its_fallback_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_handed_off_at_its_submit_tests;
 #[cfg(target_os = "linux")]
@@ -299,9 +302,9 @@ fn batch_of_one_under_test(run: DrawRequest) -> BatchUnderTest {
     }
 }
 
-/// `run` as the `run_passes` op of it alone.
+/// `run` as the `declare_frame_program` op of it alone.
 fn batch_of_one(run: DrawRequest) -> EscalateRequest {
-    run_passes_of(batch_of_one_under_test(run))
+    frame_program_of(batch_of_one_under_test(run))
 }
 
 /// Several draws as one list under `request_id`, for a test to change before
@@ -316,9 +319,9 @@ fn batch_under_test_of(request_id: &str, draws: Vec<DrawRequest>) -> BatchUnderT
     }
 }
 
-/// Several draws as one `run_passes` op under `request_id`.
+/// Several draws as one `declare_frame_program` op under `request_id`.
 fn batch_of(request_id: &str, draws: Vec<DrawRequest>) -> EscalateRequest {
-    run_passes_of(batch_under_test_of(request_id, draws))
+    frame_program_of(batch_under_test_of(request_id, draws))
 }
 
 /// Baseline draw — vertex-fabricating (no vertex buffers, no index buffer),

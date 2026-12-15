@@ -161,8 +161,9 @@ pub(super) struct PassListRecording {
 }
 
 /// A frame's GPU work recorded as one list: draws, dispatches, copies and
-/// mip-chain fills in the order they are added, one request and one
-/// submission. A later pass reads what an earlier one wrote.
+/// mip-chain fills in the order they are added, declared to the engine as a
+/// one-shot frame program, which it runs once and keeps nothing of: one
+/// request and one submission. A later pass reads what an earlier one wrote.
 ///
 /// Leaving the scope normally runs the list; leaving it by a raise runs
 /// nothing, because half a frame is not what the author wrote.
@@ -822,7 +823,7 @@ impl PythonPassList {
                 .map(|held| (held.stand_in.clone(), held.resource.bind(python).clone()))
                 .collect();
             let (mut replied, exported) =
-                exchange_client.run_passes(python, &passes, &named_by_the_engine)?;
+                exchange_client.declare_frame_program(python, &passes, &named_by_the_engine)?;
             let mut exported_frames = Vec::with_capacity(exported.len());
             for frame in exported {
                 let Some((held, exported_through)) = held_by_the_engine

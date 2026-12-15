@@ -6,33 +6,37 @@
 
 use super::resources_of_a_list::declared_resources_of_a_list;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestHistoryView, EscalateRequestPassListResource,
-    EscalateRequestTemporalHistoryView, EscalateRequestTextureHeldByTheEngine,
+    EscalateRequestExtent, EscalateRequestExtentRule, EscalateRequestFrameProgramResource,
+    EscalateRequestHistoryView, EscalateRequestTemporalHistoryView,
+    EscalateRequestTextureHeldByTheEngine, EscalateRequestTextureShapeDeclared,
 };
 
-fn a_transient(name: &str, width: u32) -> EscalateRequestPassListResource {
-    EscalateRequestPassListResource::Transient(EscalateRequestTextureHeldByTheEngine {
-        name: name.to_string(),
-        width,
-        height: 64,
+/// An rgba8 shape a draw renders into and samples, `width` by 64.
+fn a_shape_of_width(width: u32) -> EscalateRequestTextureShapeDeclared {
+    EscalateRequestTextureShapeDeclared {
+        extent_rule: EscalateRequestExtentRule::Fixed(EscalateRequestExtent { width, height: 64 }),
         format: "rgba8_unorm".to_string(),
         usage: vec![
             "render_attachment".to_string(),
             "texture_binding".to_string(),
         ],
+    }
+}
+
+fn a_transient(name: &str, width: u32) -> EscalateRequestFrameProgramResource {
+    EscalateRequestFrameProgramResource::Transient(EscalateRequestTextureHeldByTheEngine {
+        name: name.to_string(),
+        shape: a_shape_of_width(width),
     })
 }
 
-fn a_history_view(name: &str, view: EscalateRequestHistoryView) -> EscalateRequestPassListResource {
-    EscalateRequestPassListResource::History(EscalateRequestTemporalHistoryView {
+fn a_history_view(
+    name: &str,
+    view: EscalateRequestHistoryView,
+) -> EscalateRequestFrameProgramResource {
+    EscalateRequestFrameProgramResource::History(EscalateRequestTemporalHistoryView {
         name: name.to_string(),
-        width: 64,
-        height: 64,
-        format: "rgba8_unorm".to_string(),
-        usage: vec![
-            "render_attachment".to_string(),
-            "texture_binding".to_string(),
-        ],
+        shape: a_shape_of_width(64),
         view,
     })
 }
@@ -50,7 +54,7 @@ fn a_transient_and_a_temporal_history_of_one_name_are_refused_naming_both() {
         a_history_view("trail", EscalateRequestHistoryView::Current),
     ];
 
-    let refusal = match declared_resources_of_a_list(resources.to_vec()) {
+    let refusal = match declared_resources_of_a_list(resources.to_vec(), None) {
         Ok(_) => panic!("one name declared as a transient and as a temporal history"),
         Err(refusal) => refusal.to_string(),
     };
@@ -67,7 +71,7 @@ fn a_transient_and_a_temporal_history_of_one_name_are_refused_naming_both() {
 fn a_transient_declared_in_two_shapes_is_refused_naming_both() {
     let resources = [a_transient("between", 64), a_transient("between", 32)];
 
-    let refusal = match declared_resources_of_a_list(resources.to_vec()) {
+    let refusal = match declared_resources_of_a_list(resources.to_vec(), None) {
         Ok(_) => panic!("one name declared in two shapes"),
         Err(refusal) => refusal.to_string(),
     };
@@ -84,10 +88,15 @@ fn a_transient_declared_in_two_shapes_is_refused_naming_both() {
 fn both_views_of_a_history_and_a_transient_named_twice_are_declared() {
     let resources = [
         a_history_view("trail", EscalateRequestHistoryView::Current),
-        a_history_view("trail", EscalateRequestHistoryView::Previous),
+        a_history_view(
+            "trail",
+            EscalateRequestHistoryView::Previous {
+                when_never_written: None,
+            },
+        ),
         a_transient("between", 64),
         a_transient("between", 64),
     ];
 
-    assert!(declared_resources_of_a_list(resources.to_vec()).is_ok());
+    assert!(declared_resources_of_a_list(resources.to_vec(), None).is_ok());
 }

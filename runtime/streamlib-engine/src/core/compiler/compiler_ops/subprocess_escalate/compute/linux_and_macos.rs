@@ -7,7 +7,10 @@ use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_sampler_choice::kernel_sampler_choices_from_wire;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
-use super::super::pass_lists::DispatchValuesForOneTick;
+use super::super::pass_lists::{
+    DispatchValuesForOneTick, PerFrameSlotsOfOneDispatch,
+    refuse_a_push_constants_slot_on_a_kernel_declaring_none,
+};
 use super::super::surface_bound_kernel_binding::{
     BoundSurfaceUnderKindClashCheck, KernelBindingPlannedOverTheListsResources,
     PlannedSurfaceBoundKernelBinding, TexturesResolvedOnce, reflected_kernel_binding_response,
@@ -15,7 +18,8 @@ use super::super::surface_bound_kernel_binding::{
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateComputeBindingKind, EscalateRequestDispatchPass, EscalateRequestRegisterComputeKernel,
+    EscalateComputeBindingKind, EscalateRequestDispatchPass, EscalateRequestDispatchPassSlots,
+    EscalateRequestRegisterComputeKernel, EscalateRequestSelectorChooses,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
@@ -327,6 +331,46 @@ pub(in super::super) struct DispatchResolvedOnce {
     push_constants: Vec<u8>,
 }
 
+impl DispatchResolvedOnce {
+    /// The values of this dispatch `slots` takes per frame; refused for push
+    /// constants where the kernel declares none.
+    pub(in super::super) fn per_frame_slots_of(
+        &self,
+        slots: EscalateRequestDispatchPassSlots,
+    ) -> crate::core::error::Result<PerFrameSlotsOfOneDispatch> {
+        let EscalateRequestDispatchPassSlots {
+            push_constants,
+            group_count,
+        } = slots;
+        refuse_a_push_constants_slot_on_a_kernel_declaring_none(
+            push_constants,
+            self.kernel.push_constant_size(),
+            &self.kernel_id,
+        )?;
+        Ok(PerFrameSlotsOfOneDispatch {
+            push_constants,
+            group_count,
+        })
+    }
+
+    /// The place in the list's resources the binding `chooses` names reads,
+    /// as [`EscalateRequestSelectorChooses::place_it_chooses_among`] finds
+    /// it; `None` where the dispatch binds none such, and for a target, which
+    /// a dispatch has none of.
+    pub(in super::super) fn place_a_selector_chooses(
+        &mut self,
+        chooses: &EscalateRequestSelectorChooses,
+    ) -> Option<&mut u32> {
+        chooses.place_it_chooses_among(
+            self.bindings
+                .iter_mut()
+                .map(|plan| (plan.name.as_str(), plan.element, &mut plan.target)),
+            std::iter::empty(),
+            None,
+        )
+    }
+}
+
 /// Resolve one dispatch of a list once: its kernel looked up, and every
 /// binding it names planned against the shader's own over the list's
 /// resources, each named by its place in the list, which the list checked;
@@ -346,6 +390,8 @@ pub(in super::super) fn resolve_one_dispatch(
         group_count_y,
         group_count_z,
         push_constants_hex,
+        enable_bit: _,
+        slots: _,
     } = request;
     let push_constants = decode_hex(&push_constants_hex)
         .map_err(|refusal| Error::GpuError(format!("push_constants_hex decode: {refusal}")))?;

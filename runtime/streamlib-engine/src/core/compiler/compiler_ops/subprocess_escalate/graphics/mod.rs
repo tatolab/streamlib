@@ -28,7 +28,8 @@ pub(super) use neither_linux_nor_macos::{
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use one_graphics_draw::{
-    GraphicsDrawResolvedOnce, declare_one_graphics_draw_for_a_tick, resolve_one_graphics_draw,
+    GraphicsDrawResolvedOnce, declare_one_graphics_draw_for_a_tick, every_subresource_of,
+    resolve_one_graphics_draw,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use pass_lists_of_one_helper::{PassListAdmission, PassListsOfOneHelper};

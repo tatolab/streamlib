@@ -66,7 +66,7 @@ fn a_waited_batchs_reply_carries_the_times_of_a_batch_handed_off_before_it_first
                 destination_surface_id: pixel_buffer_frame_id.to_string(),
             });
         }
-        let copying_into_a_pixel_buffer = run_passes_of(copying_into_a_pixel_buffer);
+        let copying_into_a_pixel_buffer = frame_program_of(copying_into_a_pixel_buffer);
         let waited_on = answered(&sandbox, &registry, copying_into_a_pixel_buffer);
         letting_go.join().expect("the letting-go thread");
         gpu.let_go = true;

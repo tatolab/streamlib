@@ -110,7 +110,7 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
             assert_eq!(ok.request_id, "run-draw");
             assert!(
                 ok.timeline_value.is_none(),
-                "run_passes responses carry no timeline"
+                "declare_frame_program responses carry no timeline"
             );
         }
         other => panic!("the draw failed: {other:?}"),

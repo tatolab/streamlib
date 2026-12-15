@@ -77,8 +77,10 @@ impl OneAccessUnderCheck<'_> {
                     resource: self.resource(),
                 })
             }
+            // The clear of a previous view no frame has written is the one
+            // write a previous view takes, recorded before any pass reads it.
             (DeclaredResource::TemporalHistory(_), Some(HistoryView::Previous))
-                if self.access.usage.writes() =>
+                if self.access.usage.writes() && !matches!(self.pass.kind, PassKind::Clear(_)) =>
             {
                 Err(PassDeclarationRefused::WriteOfThePreviousFramesHistory {
                     pass: self.named.clone(),
@@ -598,7 +600,7 @@ fn refuse_uniform_fills_the_kernel_does_not_declare(
     let (kernel, uniform_buffers) = match &pass.kind {
         PassKind::Raster(raster) => (&raster.kernel, &raster.uniform_buffers),
         PassKind::Compute(compute) => (&compute.kernel, &compute.uniform_buffers),
-        PassKind::Copy | PassKind::MipChainFill => return Ok(()),
+        PassKind::Copy | PassKind::MipChainFill | PassKind::Clear(_) => return Ok(()),
     };
     for (index, fill) in uniform_buffers.iter().enumerate() {
         let Some(declared) = kernel.interface.binding(fill.binding) else {

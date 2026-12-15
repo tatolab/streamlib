@@ -39,8 +39,9 @@ pub(super) struct PassRecorder {
 impl PassRecorder {
     /// Record `passes` in order into `recorder`, each raster and compute pass
     /// through the slot of its kernel's descriptor ring at its index in
-    /// `slots`, with a GPU timestamp mark after every pass, so each pass's GPU
-    /// time is its own. A refusal names the pass it came from.
+    /// `slots`, with a GPU timestamp mark after every pass timed on its own,
+    /// so each such pass's GPU time is its own and a clear's is counted in
+    /// the pass after it. A refusal names the pass it came from.
     pub(super) fn record(
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         passes: &[LoweredPassNamed],
@@ -62,6 +63,12 @@ impl PassRecorder {
                         .record_one_mip_chain_fill(recorder, fill)
                         .map_err(in_this_pass)?;
                 }
+                (LoweredPass::Clear(clear), _) => {
+                    recorded.forget_what_compute_passes_touched_last();
+                    recorded
+                        .record_one_clear(recorder, clear)
+                        .map_err(in_this_pass)?;
+                }
                 (LoweredPass::Compute(compute), Some(set)) => recorded
                     .record_one_compute_pass(recorder, compute, *set)
                     .map_err(in_this_pass)?,
@@ -77,7 +84,9 @@ impl PassRecorder {
                     )));
                 }
             }
-            recorder.record_a_gpu_timestamp_mark();
+            if named.pass.is_timed_on_its_own() {
+                recorder.record_a_gpu_timestamp_mark();
+            }
         }
         Ok(recorded)
     }
@@ -232,6 +241,33 @@ impl PassRecorder {
         recorder.record_mip_chain_from_its_first_level(texture, layout_now, layout_at_rest)?;
         self.layout_each_image_landed_in
             .insert(image, layout_at_rest);
+        self.images_written.insert(image);
+        Ok(())
+    }
+
+    /// Record `clear`: every level and layer of its texture cleared to its
+    /// value from wherever the recording has left its image so far, the
+    /// image then written and resting in `TRANSFER_DST_OPTIMAL`, which a
+    /// later pass barriers from.
+    fn record_one_clear(
+        &mut self,
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        clear: &super::pass_lowering::LoweredClear,
+    ) -> Result<()> {
+        let (image, layout_now) = self
+            .layout_so_far(&clear.registration, || clear.registration.current_layout())
+            .ok_or_else(|| {
+                Error::GpuError(format!(
+                    "surface {} names a texture with no image, which has nothing to clear",
+                    clear.surface_id
+                ))
+            })?;
+        let layout_after = recorder.record_clear_of_a_whole_texture(
+            clear.registration.texture(),
+            layout_now,
+            clear.value,
+        )?;
+        self.layout_each_image_landed_in.insert(image, layout_after);
         self.images_written.insert(image);
         Ok(())
     }

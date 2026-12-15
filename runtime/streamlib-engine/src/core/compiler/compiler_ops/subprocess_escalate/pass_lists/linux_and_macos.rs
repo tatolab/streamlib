@@ -2,27 +2,31 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::super::compute::declare_one_dispatch_for_a_tick;
-use super::super::graphics::{PassListAdmission, declare_one_graphics_draw_for_a_tick};
+use super::super::graphics::{
+    PassListAdmission, declare_one_graphics_draw_for_a_tick, every_subresource_of,
+};
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     TexturesResolvedOnce, publish_bound_surface_layouts_to_surface_share,
 };
+use super::frame_program_declared::{SelectorDeclared, TemporalHistoryFallback, WhenNeverWritten};
 use super::frame_program_resolved::{
-    FrameProgramResolved, FrameProgramTick, PassKindResolvedOnce, PassValuesForOneTick, refused_in,
-    resolve_a_frame_program,
+    FrameProgramResolved, FrameProgramTick, PassKindResolvedOnce, PassResolvedOnce,
+    PassValuesForOneTick, refused_in, resolve_a_frame_program,
 };
 use super::resources_of_a_list::{
     FramePickedForAnExport, ResourcesOfAListResolved, resolve_the_resources_of_a_list,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestRunPasses;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestDeclareFrameProgram;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseExportedFrame, EscalateResponseGpuPoolSlotFrame,
     EscalateResponseOk, EscalateResponseTextureLayoutAfterTheRun,
 };
 use crate::core::context::pass_declaration::{
-    AccessUsage, PassDeclaration, PassKind, PassStages, ResourceAccess, SubresourceRange,
+    AccessUsage, ClearValue, PassDeclaration, PassKind, PassStages, ResourceAccess,
+    SubresourceRange,
 };
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::{
@@ -31,14 +35,15 @@ use crate::core::context::{
 };
 use crate::core::error::{Error, Result};
 
-/// Record a list of passes, each a draw, a dispatch, a copy or a mip-chain
-/// fill, in the order it names them: the list resolved once, as
-/// [`resolve_a_frame_program`] resolves it, then run for one tick, as
-/// [`run_one_tick`] runs it, with the values it was resolved with, every
-/// pass recorded into one command buffer and submitted once. A list holding
-/// a draw is answered once the queue has it; any other once its work is
-/// done, so the writes of its dispatches, copies and mip-chain fills are
-/// visible to its caller when the reply arrives.
+/// Record a frame program, a list of passes, each a draw, a dispatch, a copy
+/// or a mip-chain fill, in the order it names them, once: the program
+/// resolved, as [`resolve_a_frame_program`] resolves it, then run for one
+/// tick, as [`run_one_tick`] runs it, with the values it was resolved with,
+/// every pass recorded into one command buffer and submitted once, and
+/// nothing of it kept. A declaration naming a program, to keep, is refused.
+/// A list holding a draw is answered once the queue has it; any other once
+/// its work is done, so the writes of its dispatches, copies and mip-chain
+/// fills are visible to its caller when the reply arrives.
 ///
 /// The reply carries the list's number and the GPU times, pass by pass and by
 /// name, of the helper's earlier lists found complete since its last reply
@@ -52,11 +57,11 @@ use crate::core::error::{Error, Result};
 /// the shaders, a surface this graph cannot resolve, geometry out of bounds, a
 /// kernel run past its ring, raises before the recording opens or aborts it,
 /// so a list either runs whole or submits nothing.
-pub(in super::super) fn handle_run_passes(
+pub(in super::super) fn handle_declare_frame_program(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     request_id: String,
-    request: EscalateRequestRunPasses,
+    request: EscalateRequestDeclareFrameProgram,
 ) -> EscalateResponse {
     let tick = FrameProgramTick {
         frame_number: request.frame_number,
@@ -72,7 +77,7 @@ pub(in super::super) fn handle_run_passes(
 }
 
 /// Run one tick of `resolved` with `tick`'s values, answered as
-/// [`handle_run_passes`] answers a list.
+/// [`handle_declare_frame_program`] answers a list.
 #[cfg(test)]
 pub(in super::super) fn handle_one_tick(
     sandbox: &GpuContextLimitedAccess,
@@ -126,7 +131,7 @@ fn reply_to_one_tick(
         }
         Err(refusal) => EscalateResponse::Err(EscalateResponseErr {
             request_id,
-            message: format!("run_passes failed: {refusal}"),
+            message: format!("declare_frame_program failed: {refusal}"),
         }),
     }
 }
@@ -187,6 +192,13 @@ struct WhatAPassListReads {
 /// the value its submission signals there, which a reader on another device
 /// waits for. Refused, before anything is admitted, for values handed to a
 /// pass the list does not hold or of a kind the pass does not take.
+///
+/// Each previous view of a temporal history no list has written reads its
+/// fallback, where the program names one: its texture cleared to the value
+/// by a clear at the head of the list, before any pass reads it, whose GPU
+/// time counts in the first pass the list declares, or the selector choosing
+/// among it set to its fallback candidate for this tick.
+/// Every other selector reads its first candidate.
 ///
 /// The helper's geometry buffers are held, when the list draws, from the
 /// first draw's declaration through the submit, and the submission is noted
@@ -249,6 +261,21 @@ fn run_one_tick(
         }
     };
     let draws = resolved.draws();
+    let FrameProgramResolved {
+        passes: resolved_passes,
+        selectors,
+        history_fallbacks,
+        ..
+    } = resolved;
+    let fallbacks_this_tick: Vec<&TemporalHistoryFallback> = history_fallbacks
+        .iter()
+        .filter(|fallback| {
+            resources
+                .previous_views_never_written
+                .contains(&(fallback.resource as usize))
+        })
+        .collect();
+    set_each_selector_to_its_choice_this_tick(selectors, resolved_passes, &fallbacks_this_tick)?;
     let mut geometry_buffers = draws.then(|| registry.hold_the_geometry_buffers());
     let mut bound = PassListBoundForOneSubmission::default();
     for (surface_id, held) in resources.held_by_the_engine {
@@ -258,7 +285,31 @@ fn run_one_tick(
     let surface_ids = &resources.surface_ids;
     // Every place a pass names was checked to be in the list as it resolved.
     let surface_id_of = |resource: u32| -> &str { &surface_ids[resource as usize] };
-    for (index, pass) in resolved.passes.iter_mut().enumerate() {
+    // Each never-written previous view that falls back to a clear is
+    // cleared before any pass reads it.
+    let mut histories_cleared: Vec<&str> = Vec::new();
+    for fallback in fallbacks_this_tick {
+        let WhenNeverWritten::Clear(value) = fallback.when_never_written else {
+            continue;
+        };
+        if histories_cleared.contains(&fallback.history.as_str()) {
+            continue;
+        }
+        histories_cleared.push(&fallback.history);
+        let declared = declare_a_clear(
+            host_gpu_context,
+            surface_id_of(fallback.resource),
+            value,
+            &format!(
+                "the clear of the never-written previous view of `{}`",
+                fallback.history
+            ),
+            &mut textures_resolved,
+            &mut bound,
+        )?;
+        bound.push(declared)?;
+    }
+    for (index, pass) in resolved_passes.iter_mut().enumerate() {
         let values = tick.values_by_pass.get(&index);
         let name = pass.name.as_str();
         let declared = match &mut pass.resolved {
@@ -386,6 +437,77 @@ fn run_one_tick(
         times,
         batch_number: numbered.batch_number,
     }))
+}
+
+/// Set the binding or target of `passes` each of `selectors` chooses for to
+/// read the candidate it chooses this tick: the candidate a fallback of
+/// `fallbacks_this_tick`, those of never-written previous views, names for
+/// it, else its first.
+fn set_each_selector_to_its_choice_this_tick(
+    selectors: &[SelectorDeclared],
+    passes: &mut [PassResolvedOnce],
+    fallbacks_this_tick: &[&TemporalHistoryFallback],
+) -> Result<()> {
+    for (index, selector) in selectors.iter().enumerate() {
+        let fallen_back_to =
+            fallbacks_this_tick
+                .iter()
+                .find_map(|fallback| match fallback.when_never_written {
+                    WhenNeverWritten::SelectorCandidate { selector, resource }
+                        if selector == index =>
+                    {
+                        Some(resource)
+                    }
+                    WhenNeverWritten::SelectorCandidate { .. } | WhenNeverWritten::Clear(_) => None,
+                });
+        let chosen = fallen_back_to.unwrap_or(selector.first_candidate);
+        // Each selector's pass was checked to be in the program as it was
+        // declared.
+        let pass = &mut passes[selector.pass];
+        let place = pass
+            .resolved
+            .place_a_selector_chooses(&selector.chooses)
+            .ok_or_else(|| {
+                refused_in(
+                    &pass.name,
+                    Error::GpuError(format!(
+                        "selector `{}` chooses for a binding or target the pass does not hold",
+                        selector.name
+                    )),
+                )
+            })?;
+        *place = chosen;
+    }
+    Ok(())
+}
+
+/// Resolve the texture `surface_id` names through `textures_resolved` and
+/// declare the clear of every level and layer of it to `value` as the clear
+/// pass `name` of `bound`'s list.
+fn declare_a_clear(
+    host_gpu_context: &crate::core::context::GpuContext,
+    surface_id: &str,
+    value: ClearValue,
+    name: &str,
+    textures_resolved: &mut TexturesResolvedOnce,
+    bound: &mut PassListBoundForOneSubmission,
+) -> Result<PassDeclaration> {
+    let registration = textures_resolved.resolve(host_gpu_context, surface_id)?;
+    let every_subresource = every_subresource_of(registration.texture());
+    let resource =
+        bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()));
+    Ok(PassDeclaration {
+        name: name.to_owned(),
+        kind: PassKind::Clear(value),
+        accesses: vec![
+            ResourceAccess::of(
+                resource,
+                AccessUsage::TransferDestination,
+                PassStages::TRANSFER,
+            )
+            .of_subresources(every_subresource),
+        ],
+    })
 }
 
 /// Refuse `tick` for values it hands a pass `resolved` does not hold, and for

@@ -15,28 +15,52 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::acquisition::{
     texture_format_and_usage_of_the_wire,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestAcquireTexture, EscalateRequestExportedTexture, EscalateRequestHistoryView,
-    EscalateRequestPassListResource, EscalateRequestTemporalHistoryView,
-    EscalateRequestTextureHeldByTheEngine,
+    EscalateRequestAcquireTexture, EscalateRequestExportedTexture, EscalateRequestExtent,
+    EscalateRequestExtentRule, EscalateRequestFrameProgramResource, EscalateRequestHistoryView,
+    EscalateRequestTemporalHistoryView, EscalateRequestTextureHeldByTheEngine,
+    EscalateRequestTextureShapeDeclared,
 };
 
 /// `request` with each resource named by a stand-in of `held` named instead as
 /// the resource the stand-in stands for.
 fn with_the_engine_holding(
     request: EscalateRequest,
-    held: &[(&str, EscalateRequestPassListResource)],
+    held: &[(&str, EscalateRequestFrameProgramResource)],
 ) -> EscalateRequest {
-    let EscalateRequest::RunPasses(mut list) = request else {
-        unreachable!("a list under test is a run_passes op")
+    let EscalateRequest::DeclareFrameProgram(mut list) = request else {
+        unreachable!("a list under test is a declare_frame_program op")
     };
     for resource in &mut list.resources {
-        if let EscalateRequestPassListResource::SurfaceId(surface_id) = resource
+        if let EscalateRequestFrameProgramResource::SurfaceId(surface_id) = resource
             && let Some((_, stands_for)) = held.iter().find(|(stand_in, _)| stand_in == surface_id)
         {
             *resource = stands_for.clone();
         }
     }
-    EscalateRequest::RunPasses(list)
+    EscalateRequest::DeclareFrameProgram(list)
+}
+
+/// The side of the square texture [`a_drawn_and_sampled_texture`] names.
+const SIDE_OF_A_DRAWN_AND_SAMPLED_TEXTURE: u32 = 64;
+
+/// The extent rule of a fixed square texture of `side`.
+fn a_fixed_square_of(side: u32) -> EscalateRequestExtentRule {
+    EscalateRequestExtentRule::Fixed(EscalateRequestExtent {
+        width: side,
+        height: side,
+    })
+}
+
+/// A `side`² rgba8 shape a draw renders into and a later draw samples.
+fn a_drawn_and_sampled_square_of(side: u32) -> EscalateRequestTextureShapeDeclared {
+    EscalateRequestTextureShapeDeclared {
+        extent_rule: a_fixed_square_of(side),
+        format: "rgba8_unorm".to_string(),
+        usage: vec![
+            "render_attachment".to_string(),
+            "texture_binding".to_string(),
+        ],
+    }
 }
 
 /// A 64² texture a draw renders into and a later draw samples, as the wire
@@ -44,41 +68,26 @@ fn with_the_engine_holding(
 fn a_drawn_and_sampled_texture(name: &str) -> EscalateRequestTextureHeldByTheEngine {
     EscalateRequestTextureHeldByTheEngine {
         name: name.to_string(),
-        width: 64,
-        height: 64,
-        format: "rgba8_unorm".to_string(),
-        usage: vec![
-            "render_attachment".to_string(),
-            "texture_binding".to_string(),
-        ],
+        shape: a_drawn_and_sampled_square_of(SIDE_OF_A_DRAWN_AND_SAMPLED_TEXTURE),
     }
 }
 
-fn an_export_through(output_pool_key: &str) -> EscalateRequestPassListResource {
-    EscalateRequestPassListResource::Export(EscalateRequestExportedTexture {
+fn an_export_through(output_pool_key: &str) -> EscalateRequestFrameProgramResource {
+    EscalateRequestFrameProgramResource::Export(EscalateRequestExportedTexture {
         output_pool_key: output_pool_key.to_string(),
         rotation_depth: 2,
-        width: 64,
-        height: 64,
-        format: "rgba8_unorm".to_string(),
-        usage: vec![
-            "render_attachment".to_string(),
-            "texture_binding".to_string(),
-        ],
+        shape: a_drawn_and_sampled_square_of(SIDE_OF_A_DRAWN_AND_SAMPLED_TEXTURE),
     })
 }
 
 fn the_history_view(
     name: &str,
     view: EscalateRequestHistoryView,
-) -> EscalateRequestPassListResource {
+) -> EscalateRequestFrameProgramResource {
     let texture = a_drawn_and_sampled_texture(name);
-    EscalateRequestPassListResource::History(EscalateRequestTemporalHistoryView {
+    EscalateRequestFrameProgramResource::History(EscalateRequestTemporalHistoryView {
         name: texture.name,
-        width: texture.width,
-        height: texture.height,
-        format: texture.format,
-        usage: texture.usage,
+        shape: texture.shape,
         view,
     })
 }
@@ -252,7 +261,7 @@ fn a_transient_is_written_and_read_within_a_list_and_held_across_lists() {
                 set_up.the_seed_inverted_twice_through("between"),
                 &[(
                     "between",
-                    EscalateRequestPassListResource::Transient(a_drawn_and_sampled_texture(
+                    EscalateRequestFrameProgramResource::Transient(a_drawn_and_sampled_texture(
                         "between",
                     )),
                 )],
@@ -309,7 +318,12 @@ fn a_frame_reads_the_history_the_frame_before_wrote() {
             )),
             &[(
                 "read",
-                the_history_view("trail", EscalateRequestHistoryView::Previous),
+                the_history_view(
+                    "trail",
+                    EscalateRequestHistoryView::Previous {
+                        when_never_written: None,
+                    },
+                ),
             )],
         ),
     );
@@ -337,7 +351,7 @@ fn held_in_the_drawn_and_sampled_shape(
         .already_held_for_its_pass_lists(
             name,
             held_as,
-            &the_shape_of_a_drawn_and_sampled_texture(a_drawn_and_sampled_texture(name).width),
+            &the_shape_of_a_drawn_and_sampled_texture(SIDE_OF_A_DRAWN_AND_SAMPLED_TEXTURE),
         )
 }
 
@@ -362,10 +376,7 @@ fn the_previous_view_is_written(registry: &EscalateHandleRegistry, name: &str) -
 /// it.
 #[test]
 fn a_history_s_previous_view_is_written_once_a_list_drawing_its_current_view_is_submitted() {
-    let Some(set_up) = inverting_set_up("history-written") else {
-        println!("a_history_s_previous_view_is_written_once: no GPU — skipping");
-        return;
-    };
+    let set_up = inverting_set_up("history-written").expect("the rig must produce a GPU context");
     run_ok(
         &set_up.sandbox,
         &set_up.registry,
@@ -378,7 +389,12 @@ fn a_history_s_previous_view_is_written_once_a_list_drawing_its_current_view_is_
             )),
             &[(
                 "read",
-                the_history_view("echo", EscalateRequestHistoryView::Previous),
+                the_history_view(
+                    "echo",
+                    EscalateRequestHistoryView::Previous {
+                        when_never_written: None,
+                    },
+                ),
             )],
         ),
     );
@@ -457,8 +473,8 @@ fn the_shape_of_a_drawn_and_sampled_texture(
 ) -> crate::core::context::OneOffAcquisitionShape {
     let texture = a_drawn_and_sampled_texture("");
     let (format, usage) = texture_format_and_usage_of_the_wire(
-        &texture.format,
-        &texture.usage,
+        &texture.shape.format,
+        &texture.shape.usage,
         PublishedThroughAPool::NeverPublished,
     )
     .expect("a format and usage the wire names");
@@ -485,9 +501,8 @@ fn a_transient_let_go_of_by_a_failed_escalate_gives_up_its_registrations() {
         return;
     };
     let the_transient_of_width = |width| {
-        EscalateRequestPassListResource::Transient(EscalateRequestTextureHeldByTheEngine {
-            width,
-            height: width,
+        EscalateRequestFrameProgramResource::Transient(EscalateRequestTextureHeldByTheEngine {
+            shape: a_drawn_and_sampled_square_of(width),
             ..a_drawn_and_sampled_texture("between")
         })
     };
@@ -761,16 +776,13 @@ fn where_no_texture_can_cross_the_engine_still_holds_one_and_a_helper_is_refused
 /// list, so the next list skips a batch.
 #[test]
 fn a_list_naming_an_unknown_kernel_is_refused_before_it_is_numbered_or_holds_anything() {
-    let Some(set_up) = inverting_set_up("refusal-order") else {
-        println!("a_list_naming_an_unknown_kernel_is_refused_before: no GPU — skipping");
-        return;
-    };
+    let set_up = inverting_set_up("refusal-order").expect("the rig must produce a GPU context");
     let in_frame = |request: EscalateRequest, frame_number: u64| {
-        let EscalateRequest::RunPasses(mut list) = request else {
-            unreachable!("a list under test is a run_passes op")
+        let EscalateRequest::DeclareFrameProgram(mut list) = request else {
+            unreachable!("a list under test is a declare_frame_program op")
         };
         list.frame_number = Some(frame_number);
-        EscalateRequest::RunPasses(list)
+        EscalateRequest::DeclareFrameProgram(list)
     };
     let a_valid_list = || {
         batch_of_one(sampled_pass_draw_req(
@@ -805,7 +817,7 @@ fn a_list_naming_an_unknown_kernel_is_refused_before_it_is_numbered_or_holds_any
                 )),
                 &[(
                     "scratch",
-                    EscalateRequestPassListResource::Transient(a_drawn_and_sampled_texture(
+                    EscalateRequestFrameProgramResource::Transient(a_drawn_and_sampled_texture(
                         "scratch",
                     )),
                 )],
@@ -865,10 +877,7 @@ fn a_list_drawing_through_a_transient_is_answered_at_its_submit() {
     use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
     use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
-    let Some(set_up) = inverting_set_up("at-its-submit") else {
-        println!("a_list_drawing_through_a_transient_is_answered_at_its_submit: no GPU — skipping");
-        return;
-    };
+    let set_up = inverting_set_up("at-its-submit").expect("the rig must produce a GPU context");
     let sandbox = &set_up.sandbox;
     let host_device = std::sync::Arc::clone(&sandbox.host_inner().device().inner);
     let (picture, _) = picture_whose_writes_signal(sandbox, "at-its-submit-picture");
@@ -894,7 +903,9 @@ fn a_list_drawing_through_a_transient_is_answered_at_its_submit() {
             list,
             &[(
                 "between",
-                EscalateRequestPassListResource::Transient(a_drawn_and_sampled_texture("between")),
+                EscalateRequestFrameProgramResource::Transient(a_drawn_and_sampled_texture(
+                    "between",
+                )),
             )],
         )
     };

@@ -10,8 +10,9 @@ use super::super::super::pass_lists::{
     DispatchValuesForOneTick, FrameProgramTick, PassValuesForOneTick, handle_one_tick,
     resolve_a_frame_program,
 };
-use super::dispatch_under_test::run_passes_of;
+use super::dispatch_under_test::frame_program_of;
 use super::*;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestPass;
 
 /// A dispatch resolved with one group of 8×8 invocations, which brightens
 /// only the corner of a 64² texture, brightens all of it on a tick handing
@@ -22,10 +23,7 @@ use super::*;
 /// held before.
 #[test]
 fn a_tick_s_group_counts_dispatch_in_place_of_those_resolved() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_tick_s_group_counts_dispatch_in_place_of_those_resolved: no GPU — skipping");
-        return;
-    };
+    let sandbox = a_gpu_sandbox();
     let registry = EscalateHandleRegistry::new();
     let brighten = register_slang_kernel(&sandbox, BRIGHTEN_SLANG);
     let held = seeded_chain_textures(&sandbox, ["group-count-source", "group-count-output"]);
@@ -39,7 +37,7 @@ fn a_tick_s_group_counts_dispatch_in_place_of_those_resolved() {
     let mut resolved = resolve_a_frame_program(
         &sandbox,
         &registry,
-        run_passes_of("group-count".to_string(), vec![dispatch]),
+        frame_program_of("group-count".to_string(), vec![dispatch]),
     )
     .expect("the list resolves");
 
@@ -73,5 +71,42 @@ fn a_tick_s_group_counts_dispatch_in_place_of_those_resolved() {
         &pixels,
         CHAIN_BRIGHTENED_RGBA,
         "the output of a tick dispatching 8×8 groups",
+    );
+}
+
+/// A dispatch whose per-frame slot names the push constants of a kernel
+/// declaring none is refused naming the kernel.
+///
+/// Mental-revert: dropping the check accepts the declaration, and a retained
+/// program's later tick hands push constants to a kernel with nowhere to
+/// put them.
+#[test]
+fn a_dispatch_slot_naming_push_constants_its_kernel_does_not_declare_is_refused() {
+    let sandbox = a_gpu_sandbox();
+    let registry = EscalateHandleRegistry::new();
+    let brighten = register_slang_kernel(&sandbox, BRIGHTEN_SLANG);
+    let _held = seeded_chain_textures(&sandbox, ["slot-source", "slot-output"]);
+    let dispatch = batched_dispatch(
+        &brighten,
+        ("unbrightened_image", "slot-source"),
+        ("brightened_image", "slot-output"),
+    );
+    let mut declaration = frame_program_of("push-constant-slot".to_string(), vec![dispatch]);
+    let EscalateRequestPass::Dispatch(wire) = &mut declaration.passes[0] else {
+        unreachable!("the one pass is the dispatch")
+    };
+    wire.slots.push_constants = true;
+
+    let refusal = match resolve_a_frame_program(&sandbox, &registry, declaration) {
+        Ok(_) => panic!("a push-constant slot on a kernel declaring none was resolved"),
+        Err(refusal) => refusal.to_string(),
+    };
+
+    assert_eq!(
+        refusal,
+        format!(
+            "GPU operation failed: a per-frame slot names the push constants of kernel \
+             {brighten:?}, which declares none"
+        )
     );
 }

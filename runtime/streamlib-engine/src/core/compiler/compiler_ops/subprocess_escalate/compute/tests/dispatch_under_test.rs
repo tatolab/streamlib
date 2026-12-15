@@ -1,17 +1,17 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The dispatches a test describes by surface id, and the `run_passes` ops
-//! they become, run as a helper's `kernel.dispatch()` and a pass list of
-//! dispatches run.
+//! The dispatches a test describes by surface id, and the
+//! `declare_frame_program` ops they become, run as a helper's
+//! `kernel.dispatch()` and a pass list of dispatches run.
 
 use super::super::super::handle_lifecycle::EscalateHandleRegistry;
-use super::super::super::pass_lists::handle_run_passes;
+use super::super::super::pass_lists::handle_declare_frame_program;
 use super::super::linux_and_macos::SuppliedComputeBinding;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateComputeBindingKind, EscalateRequestDispatchPass, EscalateRequestDispatchPassBinding,
-    EscalateRequestPass, EscalateRequestPassListResource, EscalateRequestRunPasses,
+    EscalateComputeBindingKind, EscalateRequestDeclareFrameProgram, EscalateRequestDispatchPass,
+    EscalateRequestDispatchPassBinding, EscalateRequestFrameProgramResource, EscalateRequestPass,
 };
 use crate::core::context::GpuContextLimitedAccess;
 
@@ -34,7 +34,7 @@ pub(super) struct BatchedDispatchUnderTest {
     pub(super) push_constants_hex: String,
 }
 
-/// A list of dispatches a test sends as one `run_passes` op.
+/// A list of dispatches a test sends as one `declare_frame_program` op.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct DispatchBatchUnderTest {
     pub(super) dispatches: Vec<BatchedDispatchUnderTest>,
@@ -67,12 +67,12 @@ pub(super) fn supplied_of(
         .collect()
 }
 
-/// `dispatches` as the one `run_passes` op they are, every surface named
-/// once in the list's resources.
-pub(super) fn run_passes_of(
+/// `dispatches` as the one `declare_frame_program` op they are, every surface
+/// named once in the list's resources.
+pub(super) fn frame_program_of(
     request_id: String,
     dispatches: Vec<BatchedDispatchUnderTest>,
-) -> EscalateRequestRunPasses {
+) -> EscalateRequestDeclareFrameProgram {
     let mut surface_ids: Vec<String> = Vec::new();
     let mut resource_of = |surface_id: &str| {
         let index = surface_ids
@@ -103,17 +103,22 @@ pub(super) fn run_passes_of(
                 group_count_y: dispatch.group_count_y,
                 group_count_z: dispatch.group_count_z,
                 push_constants_hex: dispatch.push_constants_hex,
+                enable_bit: None,
+                slots: Default::default(),
             })
         })
         .collect();
-    EscalateRequestRunPasses {
+    EscalateRequestDeclareFrameProgram {
         resources: surface_ids
             .into_iter()
-            .map(EscalateRequestPassListResource::SurfaceId)
+            .map(EscalateRequestFrameProgramResource::SurfaceId)
             .collect(),
         passes,
+        selectors: Vec::new(),
+        extent: None,
         frame_number: None,
         request_id,
+        program: None,
     }
 }
 
@@ -132,11 +137,11 @@ pub(super) fn run_one_dispatch(
         push_constants_hex,
         request_id,
     } = dispatch;
-    handle_run_passes(
+    handle_declare_frame_program(
         sandbox,
         &EscalateHandleRegistry::new(),
         rid,
-        run_passes_of(
+        frame_program_of(
             request_id,
             vec![BatchedDispatchUnderTest {
                 bindings,
@@ -156,10 +161,10 @@ pub(super) fn run_a_dispatch_batch(
     rid: String,
     batch: DispatchBatchUnderTest,
 ) -> EscalateResponse {
-    handle_run_passes(
+    handle_declare_frame_program(
         sandbox,
         &EscalateHandleRegistry::new(),
         rid,
-        run_passes_of(batch.request_id, batch.dispatches),
+        frame_program_of(batch.request_id, batch.dispatches),
     )
 }

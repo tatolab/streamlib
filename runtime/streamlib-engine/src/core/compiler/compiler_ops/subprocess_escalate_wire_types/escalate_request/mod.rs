@@ -16,6 +16,7 @@ mod computed_value_builds_reports;
 mod device_idle;
 mod export_staging;
 mod failure_the_node_reported_of_itself;
+mod frame_program;
 mod function_node_raising_reports;
 mod graphics;
 mod handle_lifecycle;
@@ -24,7 +25,6 @@ mod kernel_sampler;
 mod node_contents_reports;
 mod node_not_ready_reports;
 mod node_store;
-mod pass_list;
 mod port_stream_facts;
 mod process_raising_the_node_reports;
 mod raw_handle_export;
@@ -38,6 +38,7 @@ pub(crate) use computed_value_builds_reports::*;
 pub(crate) use device_idle::*;
 pub(crate) use export_staging::*;
 pub(crate) use failure_the_node_reported_of_itself::*;
+pub(crate) use frame_program::*;
 pub(crate) use function_node_raising_reports::*;
 pub(crate) use graphics::*;
 pub(crate) use handle_lifecycle::*;
@@ -46,7 +47,6 @@ pub(crate) use kernel_sampler::*;
 pub(crate) use node_contents_reports::*;
 pub(crate) use node_not_ready_reports::*;
 pub(crate) use node_store::*;
-pub(crate) use pass_list::*;
 pub(crate) use port_stream_facts::*;
 pub(crate) use process_raising_the_node_reports::*;
 pub(crate) use raw_handle_export::*;
@@ -81,6 +81,9 @@ pub(crate) enum EscalateRequest {
 
     #[serde(rename = "create_geometry_buffer")]
     CreateGeometryBuffer(EscalateRequestCreateGeometryBuffer),
+
+    #[serde(rename = "declare_frame_program")]
+    DeclareFrameProgram(EscalateRequestDeclareFrameProgram),
 
     #[serde(rename = "fail_the_node")]
     FailTheNode(EscalateRequestFailTheNode),
@@ -138,9 +141,6 @@ pub(crate) enum EscalateRequest {
 
     #[serde(rename = "run_cpu_readback_copy")]
     RunCpuReadbackCopy(EscalateRequestRunCpuReadbackCopy),
-
-    #[serde(rename = "run_passes")]
-    RunPasses(EscalateRequestRunPasses),
 
     #[serde(rename = "run_ray_tracing_kernel")]
     RunRayTracingKernel(EscalateRequestRunRayTracingKernel),

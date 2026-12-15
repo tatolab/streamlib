@@ -66,6 +66,8 @@ pub(crate) use device::vulkan_validation_messenger::VulkanValidationMessageCount
 #[cfg(target_os = "linux")]
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::RhiCommandRecorderInner;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use command_recording_and_sync::vulkan_command_recorder::WholeTextureClearedTo;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use command_recording_and_sync::vulkan_command_recorder::{
     ImageCopyRegion, RhiCommandRecorder,
 };

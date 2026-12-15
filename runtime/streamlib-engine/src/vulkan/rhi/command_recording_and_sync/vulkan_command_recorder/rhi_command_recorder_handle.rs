@@ -277,6 +277,19 @@ impl RhiCommandRecorder {
         Ok(resting_layout)
     }
 
+    /// Clear every level and layer of `texture`, in `layout_now`, to `value`,
+    /// answering the layout it leaves the texture in. See
+    /// [`RhiCommandRecorderInner::record_clear_of_a_whole_texture`].
+    pub(crate) fn record_clear_of_a_whole_texture(
+        &mut self,
+        texture: &Texture,
+        layout_now: VulkanLayout,
+        value: WholeTextureClearedTo,
+    ) -> Result<VulkanLayout> {
+        self.host_inner_mut()
+            .record_clear_of_a_whole_texture(texture, layout_now, value)
+    }
+
     /// Fill every mip level of `texture` below level 0 from level 0 on the
     /// GPU, each a linear-filtered blit of the one before. Every level is in
     /// `layout_now` when this is recorded and leaves in `layout_at_rest`. See

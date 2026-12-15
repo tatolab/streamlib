@@ -6,12 +6,19 @@
 //! queue value not reached: the helper's next batch does not take the GPU for
 //! hung, and a later poll retires the batch with its GPU times once its queue
 //! value is reached; its project's step coordinator, reading the budget of
-//! frames in flight, lets its frame go. Read so twice the bound after its
+//! frames in flight, frees its frame's place in the budget and reads the frame
+//! again until its queue value lands. Read so twice the bound after its
 //! submit, or read with no value of it reached past the bound, the GPU is
 //! taken for hung.
+//!
+//! A read that is to find the batch past the bound and under twice it is made
+//! with the batch's age set by the test, so a loaded machine slipping past
+//! twice the bound before the read does not take the GPU for hung.
 
 use std::sync::Arc;
+use std::time::Duration;
 
+use super::super::PassListAdmission;
 use super::a_picture_handed_off_at_its_submit_tests::{
     A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, drawing_into, kernels_drawing_frames,
     picture_whose_writes_signal,
@@ -26,6 +33,23 @@ use crate::core::runtime::{
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SURFACE_ID: &str = "written-before-its-queue-signal-lands";
+
+/// The read of a batch past [`A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER`] and
+/// under twice it with its queue value not reached, whatever the wall clock
+/// read since its submit.
+const FINDS_ITS_QUEUE_VALUE_NOT_REACHED_BETWEEN_THE_BOUND_AND_TWICE_IT:
+    NextBatchCompletionReadUnderTest =
+    NextBatchCompletionReadUnderTest::FindsItsQueueValueNotReachedRunningFor(
+        Duration::from_millis(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER.as_millis() as u64 * 3 / 2),
+    );
+
+/// The read of a batch twice [`A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER`] after
+/// its submit with its queue value not reached.
+const FINDS_ITS_QUEUE_VALUE_NOT_REACHED_TWICE_THE_BOUND_AFTER_ITS_SUBMIT:
+    NextBatchCompletionReadUnderTest =
+    NextBatchCompletionReadUnderTest::FindsItsQueueValueNotReachedRunningFor(
+        Duration::from_millis(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER.as_millis() as u64 * 2),
+    );
 
 /// Draw `kernel_id` into the picture in `frame_number`, where it names one,
 /// held back on the GPU while a checkout of the picture runs out, so the
@@ -55,7 +79,7 @@ fn drawn_past_the_bound_and_seen_written(
         sandbox,
         registry,
         &WhatAHelperPlacedNodeReaches::default(),
-        run_passes_of(batch),
+        frame_program_of(batch),
     )
     .expect("must produce a response");
     host.wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
@@ -119,7 +143,7 @@ fn a_batch_whose_write_is_seen_complete_before_its_queue_value_is_retired_by_a_l
     let (held_back, next) = the_next_batch_after_one_held_back_reading(
         &sandbox,
         &registry,
-        NextBatchCompletionReadUnderTest::FindsItsQueueValueNotReached,
+        FINDS_ITS_QUEUE_VALUE_NOT_REACHED_BETWEEN_THE_BOUND_AND_TWICE_IT,
         A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER,
     );
 
@@ -250,13 +274,14 @@ fn a_batch_with_no_value_of_it_reached_past_the_bound_is_taken_for_hung() {
     assert!(failure.contains("taken for hung"), "{failure}");
 }
 
-/// The project's step coordinator opening the step after the first once no
+/// The project's step coordinator opening each step after the first once no
 /// node is at its budget, after a frame held back past the bound and seen
-/// written, when `read` is what the next read of whether a batch completed
-/// finds; the counted host waits on the GPU it made.
-fn the_step_after_a_frame_held_back_opening(
-    read: NextBatchCompletionReadUnderTest,
-) -> (NextStepOpening, usize) {
+/// written, with no further batch of the node: before each opening, the next
+/// of `reads` is what the next read of whether a batch completed finds. Each
+/// opening, and the counted host waits on the GPU they made.
+fn the_steps_after_a_frame_held_back_opening<const OPENINGS: usize>(
+    reads: [NextBatchCompletionReadUnderTest; OPENINGS],
+) -> ([NextStepOpening; OPENINGS], usize) {
     let sandbox = a_gpu_sandbox();
     let host = sandbox.host_inner();
     let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::Stepped {
@@ -271,29 +296,34 @@ fn the_step_after_a_frame_held_back_opening(
     let registry = EscalateHandleRegistry::new();
     let frames = kernels_drawing_frames(&sandbox, &registry, &[1]);
     drawn_past_the_bound_and_seen_written(&sandbox, &registry, &frames[0], Some(0));
-    host.have_the_next_batch_completion_read_find(read);
     let (_stop_requested, stop_request_arrival) = crossbeam_channel::bounded::<()>(1);
     let waits_before = host.counted_host_waits_on_gpu_work_count();
-    let opening = open_the_step_after_once_no_node_is_at_its_graphics_budget(
-        &project_clock,
-        host,
-        0,
-        &stop_request_arrival,
-    );
+    let mut step_index = 0;
+    let openings = reads.map(|read| {
+        host.have_the_next_batch_completion_read_find(read);
+        let opening = open_the_step_after_once_no_node_is_at_its_graphics_budget(
+            &project_clock,
+            host,
+            step_index,
+            &stop_request_arrival,
+        );
+        step_index += 1;
+        opening
+    });
     let waited = host.counted_host_waits_on_gpu_work_count() - waits_before;
     host.wait_on_a_batchs_submission_at_most(None);
-    (opening, waited)
+    (openings, waited)
 }
 
 /// The step coordinator reads the project's budget of frames in flight and
 /// finds the held-back frame's queue value not reached and the value it
-/// signals on the picture reached: the frame is let go, the next step opens,
-/// and the coordinator did not wait on the GPU.
+/// signals on the picture reached: the frame's place in the budget is freed,
+/// the next step opens, and the coordinator did not wait on the GPU.
 #[test]
 fn the_step_coordinator_lets_go_of_a_frame_whose_write_is_seen_complete() {
-    let (opening, waited) = the_step_after_a_frame_held_back_opening(
-        NextBatchCompletionReadUnderTest::FindsItsQueueValueNotReached,
-    );
+    let ([opening], waited) = the_steps_after_a_frame_held_back_opening([
+        FINDS_ITS_QUEUE_VALUE_NOT_REACHED_BETWEEN_THE_BOUND_AND_TWICE_IT,
+    ]);
     assert!(
         matches!(opening, NextStepOpening::Opened),
         "the next step did not open: {opening:?}"
@@ -306,9 +336,9 @@ fn the_step_coordinator_lets_go_of_a_frame_whose_write_is_seen_complete() {
 /// project's next step fails naming the hang.
 #[test]
 fn the_step_coordinator_takes_a_frame_with_no_value_of_it_reached_past_the_bound_for_hung() {
-    let (opening, _) = the_step_after_a_frame_held_back_opening(
+    let ([opening], _) = the_steps_after_a_frame_held_back_opening([
         NextBatchCompletionReadUnderTest::FindsNoValueOfItReached,
-    );
+    ]);
     match opening {
         NextStepOpening::TheGpuFailed(reason) => assert!(
             reason.contains("frame 0") && reason.contains("taken for hung"),
@@ -316,4 +346,136 @@ fn the_step_coordinator_takes_a_frame_with_no_value_of_it_reached_past_the_bound
         ),
         other => panic!("the next step did not fail on the hung GPU: {other:?}"),
     }
+}
+
+/// The step coordinator frees the place in the budget of a frame whose write
+/// is seen complete, opening the next step, and with no further batch of the
+/// node reads the frame again at the step after: still with its queue value
+/// not reached twice the bound after its submit, the frame is taken for hung,
+/// and the project's next step fails naming it.
+#[test]
+fn the_step_coordinator_takes_a_frame_whose_write_is_seen_complete_for_hung_twice_the_bound_after_its_submit()
+ {
+    let ([first_opening, second_opening], _) = the_steps_after_a_frame_held_back_opening([
+        FINDS_ITS_QUEUE_VALUE_NOT_REACHED_BETWEEN_THE_BOUND_AND_TWICE_IT,
+        FINDS_ITS_QUEUE_VALUE_NOT_REACHED_TWICE_THE_BOUND_AFTER_ITS_SUBMIT,
+    ]);
+    assert!(
+        matches!(first_opening, NextStepOpening::Opened),
+        "the step after the first did not open: {first_opening:?}"
+    );
+    match second_opening {
+        NextStepOpening::TheGpuFailed(reason) => assert!(
+            reason.contains("frame 0")
+                && reason.contains("writes seen complete")
+                && reason.contains("taken for hung"),
+            "the next step failed naming another reason: {reason}"
+        ),
+        other => panic!("the frame still landing was not taken for hung: {other:?}"),
+    }
+}
+
+/// The node's frame `frame_number` admitted against the project's budget and
+/// not submitted, so it counts as running while the admission is held.
+fn admitted_and_not_submitted(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    frame_number: u64,
+) -> PassListAdmission {
+    let mut pass_lists = registry.pass_lists_of_the_helper();
+    let numbered = pass_lists.number_the_next_batch(Some(frame_number));
+    pass_lists
+        .admit(sandbox.host_inner(), numbered)
+        .expect("reading the node's frames")
+}
+
+/// A node with its budget of frames in flight, one of them held back past
+/// the bound and seen written, admits its next frame once the held-back
+/// frame's queue value is read not reached and its write seen complete: the
+/// frame's place in the budget is freed, and the frame is still tracked.
+#[test]
+fn a_frame_whose_write_is_seen_complete_frees_its_place_in_the_budget() {
+    let sandbox = a_gpu_sandbox();
+    let host = sandbox.host_inner();
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, SURFACE_ID);
+    let registry = EscalateHandleRegistry::new();
+    let frames = kernels_drawing_frames(&sandbox, &registry, &[1]);
+    let budget = host
+        .graphics_frames_in_flight_budget()
+        .frames_each_node_may_have_in_flight() as u64;
+    let running: Vec<_> = (1..budget)
+        .map(|frame_number| {
+            let admission = admitted_and_not_submitted(&sandbox, &registry, frame_number);
+            assert!(
+                matches!(admission, PassListAdmission::Admitted(Some(_))),
+                "frame {frame_number} was not admitted under the budget"
+            );
+            admission
+        })
+        .collect();
+    drawn_past_the_bound_and_seen_written(&sandbox, &registry, &frames[0], Some(0));
+    host.have_the_next_batch_completion_read_find(
+        FINDS_ITS_QUEUE_VALUE_NOT_REACHED_BETWEEN_THE_BOUND_AND_TWICE_IT,
+    );
+    let next = admitted_and_not_submitted(&sandbox, &registry, budget);
+    let tracked = registry.pass_lists_of_the_helper().frames_tracked();
+    host.wait_on_a_batchs_submission_at_most(None);
+
+    match &next {
+        PassListAdmission::Admitted(Some(_)) => {}
+        PassListAdmission::Admitted(None) => panic!("the next frame reserved nothing"),
+        PassListAdmission::DroppedAtTheFramesInFlightBudget { frames_in_flight } => panic!(
+            "the next frame was dropped with {frames_in_flight} frames in flight: the frame \
+             whose write is seen complete still counted"
+        ),
+    }
+    assert_eq!(
+        tracked,
+        budget as usize + 1,
+        "the frame whose write is seen complete was not tracked until its queue value lands"
+    );
+    drop(running);
+}
+
+/// A frame whose write is seen complete, tracked while its queue value lands,
+/// is no longer tracked once a read of the budget finds its queue value
+/// reached.
+#[test]
+fn a_frame_whose_queue_value_lands_is_no_longer_tracked() {
+    let sandbox = a_gpu_sandbox();
+    let host = sandbox.host_inner();
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, SURFACE_ID);
+    let registry = EscalateHandleRegistry::new();
+    let frames = kernels_drawing_frames(&sandbox, &registry, &[1]);
+    drawn_past_the_bound_and_seen_written(&sandbox, &registry, &frames[0], Some(0));
+    host.have_the_next_batch_completion_read_find(
+        FINDS_ITS_QUEUE_VALUE_NOT_REACHED_BETWEEN_THE_BOUND_AND_TWICE_IT,
+    );
+    let running_while_landing = registry
+        .pass_lists_of_the_helper()
+        .frames_in_flight(host)
+        .expect("reading the node's frames");
+    let tracked_while_landing = registry.pass_lists_of_the_helper().frames_tracked();
+    host.wait_on_a_batchs_submission_at_most(None);
+    let reading_since = std::time::Instant::now();
+    let mut tracked_once_landed = tracked_while_landing;
+    while tracked_once_landed > 0 && reading_since.elapsed() < Duration::from_secs(10) {
+        registry
+            .pass_lists_of_the_helper()
+            .frames_in_flight(host)
+            .expect("reading the node's frames");
+        tracked_once_landed = registry.pass_lists_of_the_helper().frames_tracked();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+
+    assert_eq!(
+        (running_while_landing, tracked_while_landing),
+        (0, 1),
+        "the frame whose write is seen complete was counted, or not tracked, while its queue \
+         value landed"
+    );
+    assert_eq!(
+        tracked_once_landed, 0,
+        "the frame was still tracked once its queue value was reached"
+    );
 }
