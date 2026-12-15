@@ -35,6 +35,7 @@ use crate::host_rhi::HostTextureExt;
 mod a_dispatch_signals_the_completion_of_what_it_writes_tests;
 #[cfg(target_os = "linux")]
 mod a_dispatch_whose_wait_runs_out_publishes_its_layouts_tests;
+mod a_frame_program_s_imported_pixel_buffer_tests;
 mod a_tick_s_group_count_tests;
 mod batched_compute_dispatch_layout_and_refusal_tests;
 mod batched_compute_dispatch_ordering_and_cost_tests;

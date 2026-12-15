@@ -177,6 +177,13 @@ impl GraphicsDrawResolvedOnce {
         values
     }
 
+    /// Each binding of this draw, planned over the list's resources.
+    pub(in super::super) fn bindings_planned(
+        &self,
+    ) -> &[KernelBindingPlannedOverTheListsResources] {
+        &self.bindings
+    }
+
     /// What the binding or target `chooses` names takes; `None` where the
     /// draw holds none such.
     pub(in super::super) fn what_a_selector_s_place_takes(
