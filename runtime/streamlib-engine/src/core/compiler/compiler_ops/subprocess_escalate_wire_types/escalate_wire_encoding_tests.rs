@@ -162,7 +162,7 @@ fn escalate_request_vectors_round_trip() {
 #[test]
 fn escalate_response_vectors_round_trip() {
     assert_golden_vectors_round_trip!(EscalateResponse:
-        Ok => r#"{"result":"ok","handle_id":"","request_id":"ok.request_id-388","frame_program":{"program_id":389,"epoch":390,"layout_version":1,"arena_bytes":391,"slots":[{"pass":0,"kind":"push_constants","offset":0,"size":16},{"pass":0,"kind":"uniform_buffer","uniform_buffer":"ok.frame_program.slots[1].uniform_buffer-392","offset":16,"size":64},{"pass":0,"kind":"draw_counts","offset":80,"size":28},{"pass":0,"kind":"viewport_scissor","offset":112,"size":40},{"pass":1,"kind":"group_count","offset":160,"size":12}],"selectors":[{"name":"ok.frame_program.selectors[0].name-393","offset":172,"candidates":2}],"histories":["ok.frame_program.histories[0]-394"],"imports":[0,3]}}"#,
+        Ok => r#"{"result":"ok","handle_id":"","request_id":"ok.request_id-388","frame_program":{"program_id":389,"epoch":390,"layout_version":1,"arena_bytes":391,"slots":[{"pass":0,"kind":"push_constants","offset":0,"size":16},{"pass":0,"kind":"uniform_buffer","uniform_buffer":"ok.frame_program.slots[1].uniform_buffer-392","offset":16,"size":64},{"pass":0,"kind":"draw_counts","offset":80,"size":28},{"pass":0,"kind":"viewport_scissor","offset":112,"size":40},{"pass":1,"kind":"group_count","offset":160,"size":12}],"selectors":[{"name":"ok.frame_program.selectors[0].name-393","offset":172,"candidates":2}],"histories":["ok.frame_program.histories[0]-394"],"imports":[0,3],"delta_service_name":"ok.frame_program.delta_service_name-395","answer_service_name":"ok.frame_program.answer_service_name-396"}}"#,
         Err => r#"{"result":"err","message":"err.message-2","request_id":"err.request_id-3"}"#,
         Ok => r#"{"result":"ok","handle_id":"ok.handle_id-4","request_id":"ok.request_id-5","bindings":[{"kind":"sampled_texture","name":"ok.bindings[0].name-6"},{"kind":"storage_image","name":"ok.bindings[1].name-7"}],"bytes_per_row":"ok.bytes_per_row-8","stream_facts":{"family":"image","frame_rate":{"numerator":30000,"denominator":1001}},"dtype":"float32","endpoint_socket_path":"/run/user/1000/streamlib/services/browser-host.sock","exporting_device_uuid":"ok.exporting_device_uuid-9","format":"ok.format-10","height":11,"shared_native_service_failure":"ok.shared_native_service_failure-17","shared_native_service_state":"failed","shape":[1,3,640,640],"staging_byte_size":"ok.staging_byte_size-12","timeline_value":"ok.timeline_value-13","tenant_project_id":"lower-third","usage":["ok.usage[0]-14","ok.usage[1]-15"],"width":16,"writable":false,"node_store_value":{"phase":0.25}}"#,
         Ok => r#"{"result":"ok","handle_id":"","request_id":"ok.request_id-18","texture_layouts_after_the_run":[{"surface_id":"ok.texture_layouts_after_the_run[0].surface_id-19","image_layout":2,"timeline_value":"20"}],"batch_number":21,"exported_frames":[{"resource":0,"handle_id":"ok.exported_frames[0].handle_id-22","gpu_pool_slot_frame":{"pool":"ok.exported_frames[0].gpu_pool_slot_frame.pool-23","slot":24,"generation":"25"},"timeline_value":"20"}]}"#,
@@ -457,6 +457,37 @@ fn absent_optionals_are_omitted_on_a_response() {
     assert_eq!(
         serde_json::to_string(&response).unwrap(),
         r#"{"result":"ok","handle_id":"handle-1","request_id":"request-1"}"#
+    );
+}
+
+/// A retained program's reply where the engine opened the helper no channel
+/// names neither service, so a helper reading the reply it has always read
+/// finds no new key.
+#[test]
+fn a_retained_programs_reply_naming_no_channel_omits_both_service_names() {
+    let golden = r#"{"result":"ok","handle_id":"","request_id":"r","frame_program":{"program_id":1,"epoch":1,"layout_version":1,"arena_bytes":0,"slots":[],"selectors":[],"histories":[],"imports":[]}}"#;
+    let decoded: EscalateResponse = serde_json::from_str(golden).unwrap();
+    let EscalateResponse::Ok(EscalateResponseOk {
+        frame_program: Some(retained),
+        ..
+    }) = &decoded
+    else {
+        panic!("a retained program's reply decodes with its program");
+    };
+    assert_eq!(retained.channel, None);
+    assert_eq!(serde_json::to_string(&decoded).unwrap(), golden);
+}
+
+/// A retained program's reply naming one of its channel's services without
+/// the other is refused as it decodes.
+#[test]
+fn a_retained_programs_reply_naming_half_a_channel_is_refused() {
+    let golden = r#"{"result":"ok","handle_id":"","request_id":"r","frame_program":{"program_id":1,"epoch":1,"layout_version":1,"arena_bytes":0,"slots":[],"selectors":[],"histories":[],"imports":[],"delta_service_name":"d"}}"#;
+    let refusal =
+        serde_json::from_str::<EscalateResponse>(golden).expect_err("half a channel is refused");
+    assert!(
+        refusal.to_string().contains("without the other"),
+        "{refusal}"
     );
 }
 

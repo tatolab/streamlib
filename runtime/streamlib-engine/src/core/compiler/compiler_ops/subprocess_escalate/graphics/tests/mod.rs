@@ -87,6 +87,9 @@ mod a_retained_program_s_batches_tests;
 mod a_retained_program_s_delta_refused_tests;
 #[cfg(target_os = "linux")]
 mod a_retained_program_s_imported_frame_tests;
+mod a_retained_program_ticked_over_its_channel_tests;
+#[cfg(target_os = "linux")]
+mod a_tick_answered_while_the_escalate_worker_is_held_tests;
 mod a_tick_refused_for_its_values_tests;
 #[cfg(target_os = "linux")]
 mod a_write_being_submitted_is_read_with_its_layout_tests;

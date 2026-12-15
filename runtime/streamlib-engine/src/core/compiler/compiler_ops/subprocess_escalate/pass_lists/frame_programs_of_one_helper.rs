@@ -38,9 +38,10 @@ use crate::core::context::{
 };
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
-    FrameProgramAnsweredExportedFrame, FrameProgramAnsweredGpuTime, FrameProgramDelta,
-    FrameProgramDeltaImportedSlot, FrameProgramTickAnswered, FrameProgramTickOutcome,
-    FrameProgramTickRefusal, GpuPoolSlotFrameDescriptorBody,
+    FrameProgramAnsweredExportedFrame, FrameProgramAnsweredGpuTime,
+    FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramDeltaImportedSlot,
+    FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal,
+    GpuPoolSlotFrameDescriptorBody,
 };
 
 /// The frame programs one helper declared under a name, by id, and the
@@ -236,8 +237,11 @@ fn locked(program: &Mutex<FrameProgramRetained>) -> MutexGuard<'_, FrameProgramR
 /// program's next epoch: a program the helper has not declared, or whose
 /// ticks run no declaration, runs it from its next delta, and one whose
 /// ticks run an earlier declaration keeps running that one until a delta
-/// names the new epoch. The reply names the program's id, the epoch and the
-/// layout of its deltas.
+/// names the new epoch. The reply names the program's id, the epoch, the
+/// layout of its deltas and the channel the helper hands them over, which
+/// the helper's first declaration of a retained program creates; a
+/// declaration whose channel cannot be created is refused before anything
+/// is resolved.
 pub(super) fn declare_a_retained_frame_program(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -245,7 +249,19 @@ pub(super) fn declare_a_retained_frame_program(
     request_id: String,
     request: EscalateRequestDeclareFrameProgram,
 ) -> EscalateResponse {
-    match retain_a_declaration(sandbox, registry, frame_program_epochs, request) {
+    let retained = registry
+        .frame_program_channel_of_the_helper()
+        .service_names_created_at_the_first_retained_declaration()
+        .map_err(|refusal| {
+            refused_as_the_program(
+                &frame_program_epochs.identity_of(request.program.as_deref().unwrap_or_default()),
+                refusal,
+            )
+        })
+        .and_then(|channel| {
+            retain_a_declaration(sandbox, registry, frame_program_epochs, request, channel)
+        });
+    match retained {
         Ok(retained) => EscalateResponse::Ok(EscalateResponseOk {
             request_id,
             frame_program: Some(retained),
@@ -272,6 +288,7 @@ fn retain_a_declaration(
     registry: &EscalateHandleRegistry,
     frame_program_epochs: &FrameProgramEpochsOfOneNode,
     request: EscalateRequestDeclareFrameProgram,
+    channel: Option<FrameProgramChannelServiceNames>,
 ) -> Result<EscalateResponseFrameProgramRetained> {
     let name = request.program.clone().unwrap_or_default();
     let identity = frame_program_epochs.identity_of(&name);
@@ -307,7 +324,7 @@ fn retain_a_declaration(
                 .a_registration_released_since(registry)
                 .is_none()
         {
-            return Ok(reply_naming(latest.program_id, latest_declaration));
+            return Ok(reply_naming(latest.program_id, latest_declaration, channel));
         }
     }
     let numbered = frame_program_epochs.number_a_new_declaration_of(&name)?;
@@ -317,7 +334,7 @@ fn retain_a_declaration(
         resolved,
         layout,
     };
-    let reply = reply_naming(numbered.program_id, &declaration);
+    let reply = reply_naming(numbered.program_id, &declaration, channel);
     match kept {
         Some((_, kept)) => {
             let mut kept = locked(&kept);
@@ -418,10 +435,12 @@ fn refused_as_the_program(identity: &str, refusal: Error) -> Error {
     }
 }
 
-/// The reply naming `declaration` of the program `program_id`.
+/// The reply naming `declaration` of the program `program_id`, whose deltas
+/// travel `channel`.
 fn reply_naming(
     program_id: u64,
     declaration: &FrameProgramOfOneEpoch,
+    channel: Option<FrameProgramChannelServiceNames>,
 ) -> EscalateResponseFrameProgramRetained {
     EscalateResponseFrameProgramRetained {
         program_id,
@@ -437,6 +456,7 @@ fn reply_naming(
             .iter()
             .map(|(resource, _)| *resource)
             .collect(),
+        channel,
     }
 }
 
@@ -472,6 +492,19 @@ fn install(
     program.invalidated = None;
 }
 
+/// The answer to `delta` refusing it for naming a program the helper did not
+/// declare.
+pub(crate) fn refused_naming_no_program(delta: &FrameProgramDelta) -> FrameProgramTickAnswered {
+    DeltaRefused::naming_nothing(FrameProgramTickRefusal::NoSuchProgram).written_into(
+        FrameProgramTickAnswered::of(
+            delta.program_id,
+            delta.epoch,
+            delta.tick,
+            FrameProgramTickOutcome::Refused,
+        ),
+    )
+}
+
 /// Run one tick of the retained program the delta `delta` names, with the
 /// values its arena holds, as [`run_one_tick`] runs any program, and answer
 /// it. A delta naming the epoch of a declaration waiting to be installed
@@ -486,7 +519,7 @@ fn install(
 /// published, the CPU's timings, and the GPU time of each pass of the
 /// program's earlier ticks found complete since its last answer that
 /// carried them, by tick and pass.
-pub(in super::super) fn run_a_frame_program_tick(
+pub(crate) fn run_a_frame_program_tick(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     delta: &FrameProgramDelta,
@@ -499,9 +532,7 @@ pub(in super::super) fn run_a_frame_program_tick(
         .frame_programs_of_the_helper()
         .program(delta.program_id)
     else {
-        return refused(DeltaRefused::naming_nothing(
-            FrameProgramTickRefusal::NoSuchProgram,
-        ));
+        return refused_naming_no_program(delta);
     };
     let mut program = locked(&program);
     if program

@@ -3,6 +3,8 @@
 
 //! iceoryx2 Node wrapper for StreamLib runtime.
 
+mod frame_program_channel;
+
 use std::sync::Arc;
 
 use iceoryx2::identifiers::UniqueSubscriberId;
@@ -23,13 +25,19 @@ use super::helper_process_loss_count_board::{
 };
 use super::project_clock_board::{
     ProjectClockBoard, ProjectClockBoardPublishListener, ProjectClockBoardReader,
-    project_clock_board_publish_event_service_name,
 };
 use super::{
     DataChannelPayloadCacheLine, DataChannelSampleUserHeader, MAX_INPUT_PORT_BORROW_QUOTA,
     MAX_PUBLISHERS_PER_CHANNEL,
 };
 use crate::core::error::{Error, Result};
+#[cfg(test)]
+pub(crate) use frame_program_channel::TheNextWaitForTests;
+pub use frame_program_channel::{
+    FrameProgramChannelOfTheEngine, FrameProgramChannelOfTheHelper,
+    FrameProgramChannelServiceNames, FrameProgramChannelWorkerWake,
+    HOW_LONG_A_HELPER_WAITS_FOR_A_TICKS_ANSWER,
+};
 pub use streamlib_ipc_types::{
     ChannelDataServiceLoanedSample, ChannelDataServicePublisher, ChannelDataServiceSample,
     ChannelDataServiceSubscriber, ChannelReservedSlotSubscribeError,
@@ -62,9 +70,12 @@ const LOSS_COUNT_BOARD_MAX_READERS: usize = 1;
 /// behind.
 const LOSS_COUNT_BOARD_MAX_NODES: usize = 2 * ICEORYX2_NODES_ADMITTED_PER_PORT_SLOT;
 
+/// Helper processes one project may hold at once.
+const HELPER_PROCESSES_A_PROJECT_MAY_HOLD: usize = 256;
+
 /// Readers a project clock board admits: one per helper process the project
 /// may hold at once.
-const PROJECT_CLOCK_BOARD_MAX_READERS: usize = 256;
+const PROJECT_CLOCK_BOARD_MAX_READERS: usize = HELPER_PROCESSES_A_PROJECT_MAY_HOLD;
 
 /// Nodes a project clock board admits: its engine's and every reader's, with
 /// the same headroom a channel gives each port slot for a node a crash left
@@ -531,16 +542,15 @@ impl Iceoryx2Node {
         ) -> T,
     ) -> Result<T> {
         let node = self.inner.lock();
-        let iceoryx2_service_name = iceoryx2_service_name_of(
-            &project_clock_board_publish_event_service_name(board_service_name),
-        )?;
-        Ok(create_or_open(
-            node.service_builder(&iceoryx2_service_name)
-                .event()
-                .max_notifiers(1)
-                .max_listeners(PROJECT_CLOCK_BOARD_MAX_READERS)
-                .max_nodes(PROJECT_CLOCK_BOARD_MAX_NODES),
-        ))
+        Ok(create_or_open(each_publish_event_service_builder(
+            &node,
+            board_service_name,
+            EachPublishEventLimits {
+                max_notifiers: 1,
+                max_listeners: PROJECT_CLOCK_BOARD_MAX_READERS,
+                max_nodes: PROJECT_CLOCK_BOARD_MAX_NODES,
+            },
+        )?))
     }
 
     /// Open the clock board a helper's project published, as one of its readers.
@@ -563,6 +573,38 @@ impl Iceoryx2Node {
         };
         ProjectClockBoardReader::reading(service_name.to_string(), service)
     }
+}
+
+/// The name of the event service each publish on the service named
+/// `service_name` notifies.
+fn event_service_name_each_publish_on_notifies(service_name: &str) -> String {
+    format!("{service_name}/each-publish")
+}
+
+/// The notifiers, listeners and nodes the event each publish on a service
+/// notifies admits, which every opener presents.
+#[derive(Debug, Clone, Copy)]
+struct EachPublishEventLimits {
+    max_notifiers: usize,
+    max_listeners: usize,
+    max_nodes: usize,
+}
+
+/// The builder of the event each publish on the service named
+/// `published_service_name` notifies, with `limits`.
+fn each_publish_event_service_builder(
+    node: &Node<ipc_threadsafe::Service>,
+    published_service_name: &str,
+    limits: EachPublishEventLimits,
+) -> Result<iceoryx2::service::builder::event::Builder<ipc_threadsafe::Service>> {
+    Ok(node
+        .service_builder(&iceoryx2_service_name_of(
+            &event_service_name_each_publish_on_notifies(published_service_name),
+        )?)
+        .event()
+        .max_notifiers(limits.max_notifiers)
+        .max_listeners(limits.max_listeners)
+        .max_nodes(limits.max_nodes))
 }
 
 /// `service_name` as a name iceoryx2 accepts, refused by name when it is not one.

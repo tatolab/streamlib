@@ -42,7 +42,11 @@ mod surface_color_conversion;
 mod tests;
 
 pub(crate) use self::frame_program_epochs_of_one_node::FrameProgramEpochsOfOneNode;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(crate) use self::gpu_sandbox_test_fixture::a_gpu_sandbox;
 use self::handle_lifecycle::EscalateHandleRegistry;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use self::pass_lists::{refused_naming_no_program, run_a_frame_program_tick};
 pub(crate) use self::port_stream_facts::WhatAHelperPlacedNodeReaches;
 use super::subprocess_escalate_wire_types::escalate_response::EscalateResponseErr;
 use super::subprocess_escalate_wire_types::{EscalateRequest, EscalateResponse};

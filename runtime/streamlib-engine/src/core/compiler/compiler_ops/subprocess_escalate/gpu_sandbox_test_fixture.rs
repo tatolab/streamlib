@@ -17,6 +17,6 @@ pub(super) fn a_gpu() -> GpuContext {
 }
 
 /// The sandbox over [`a_gpu`].
-pub(super) fn a_gpu_sandbox() -> GpuContextLimitedAccess {
+pub(crate) fn a_gpu_sandbox() -> GpuContextLimitedAccess {
     GpuContextLimitedAccess::new(a_gpu())
 }

@@ -104,7 +104,7 @@ pub(super) fn spawn_the_reader_and_its_two_escalate_workers(
 
 /// Start one named bridge thread carrying the caller's log route, its name
 /// `<thread_name_prefix>-<node run id, shortened>`.
-fn spawn_a_bridge_thread(
+pub(super) fn spawn_a_bridge_thread(
     thread_name_prefix: &str,
     node_run_id: &str,
     what_the_thread_is: &str,

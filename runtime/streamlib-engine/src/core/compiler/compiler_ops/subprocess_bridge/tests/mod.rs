@@ -173,8 +173,16 @@ mod incoming_frame_routing {
 }
 
 mod a_helper_that_stopped_reading_its_socket;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod frame_program_worker_tests;
 mod lifecycle_commands_to_one_subprocess;
 mod reader_and_escalate_workers;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use frame_program_worker_tests::{
+    BridgeWithAFrameProgramChannel, FrameProgramWorkerUnderTest,
+    LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, a_stale_delta_of, the_helpers_side_of,
+};
 
 /// Links handed to a subprocess after its setup command, over a real
 /// socketpair, with no GPU capability in reach.
@@ -514,6 +522,7 @@ fn drop_the_bridge_and_wait_for_its_threads(mut bridge: SubprocessBridge) {
         bridge.escalate_worker_thread.take(),
         bridge.kernel_build_worker_thread.take(),
         bridge.native_escalate_worker_thread.take(),
+        bridge.frame_program_worker.lock().thread.take(),
     ];
     drop(bridge);
     let gave_up_at = std::time::Instant::now() + A_DROPPED_BRIDGES_THREADS_END_WITHIN;
@@ -563,6 +572,7 @@ fn log_frame_does_not_leak_to_lifecycle_channel() {
         sandbox,
         "p-bridge-test".into(),
         WhatAHelperPlacedNodeReaches::default(),
+        None,
     )
     .expect("bridge construction");
 
@@ -617,6 +627,7 @@ fn lifecycle_frame_still_routes_to_lifecycle_channel() {
         sandbox,
         "p-bridge-test".into(),
         WhatAHelperPlacedNodeReaches::default(),
+        None,
     )
     .expect("bridge construction");
 
@@ -656,6 +667,7 @@ fn the_native_escalate_socket_answers_escalates_and_refuses_everything_else() {
         sandbox,
         "p-native-escalate-test".into(),
         WhatAHelperPlacedNodeReaches::default(),
+        None,
     )
     .expect("bridge construction");
 
@@ -776,6 +788,7 @@ fn bridge_drop_releases_a_crashed_helpers_surface_share_registrations() {
             sandbox.clone(),
             format!("p-crash-{cycle}"),
             WhatAHelperPlacedNodeReaches::default(),
+            None,
         )
         .expect("bridge construction");
 

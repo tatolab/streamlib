@@ -3,6 +3,8 @@
 
 mod contents_edits_awaiting_their_answer;
 mod lifecycle_commands_to_one_subprocess;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod subprocess_bridge_frame_program_worker;
 mod subprocess_bridge_link_delivery;
 mod subprocess_bridge_reader_and_escalate_workers;
 
@@ -40,6 +42,13 @@ use super::subprocess_escalate::handle_lifecycle::{
 use super::subprocess_escalate::{
     ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OPS_BUILDING_A_KERNEL, WhatAHelperPlacedNodeReaches,
     process_bridge_message, shared_native_service_lease::SharedNativeServiceLeasesOfOneHelper,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use subprocess_bridge_frame_program_worker::the_engines_frame_program_tick;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use subprocess_bridge_frame_program_worker::{
+    FrameProgramWorkerStarted, start_the_frame_program_worker_at_the_first_retained_declaration,
+    tear_the_frame_program_worker_down,
 };
 use subprocess_bridge_reader_and_escalate_workers::{
     SubprocessBridgeThreads, node_run_id_shortened_for_a_thread_name,
@@ -209,8 +218,10 @@ pub(crate) const OUT_OF_PROCESS_LINK_WIRE_FAILED_RPC: &str = "link_wire_failed";
 const ESCALATE_REQUESTS_QUEUED_PER_HELPER: usize = 256;
 
 /// How long a write to a helper may go without the helper taking a byte before the helper is
-/// given up on as one that stopped reading its socket.
-const HOW_LONG_A_WRITE_WAITS_ON_A_HELPER_THAT_STOPPED_READING: Duration = Duration::from_secs(10);
+/// given up on as one that stopped reading its socket: as long as a helper waits on the answer
+/// to one tick of a frame program.
+const HOW_LONG_A_WRITE_WAITS_ON_A_HELPER_THAT_STOPPED_READING: Duration =
+    crate::iceoryx2::HOW_LONG_A_HELPER_WAITS_FOR_A_TICKS_ANSWER;
 
 /// What handles an escalate request's frame and returns the frame to answer it
 /// with, or `None` for an op answered by nothing.
@@ -219,6 +230,17 @@ const HOW_LONG_A_WRITE_WAITS_ON_A_HELPER_THAT_STOPPED_READING: Duration = Durati
 /// and the worker are exercised without a GPU device.
 type EscalateRequestDispatch =
     Arc<dyn Fn(&serde_json::Value) -> Option<serde_json::Value> + Send + Sync>;
+
+/// What runs the tick a delta of a retained frame program hands over and
+/// answers it.
+///
+/// The engine's own tick in production; a stand-in under test, so the frame
+/// program worker is exercised without a GPU device.
+pub(crate) type FrameProgramTickDispatch = Arc<
+    dyn Fn(&crate::iceoryx2::FrameProgramDelta) -> crate::iceoryx2::FrameProgramTickAnswered
+        + Send
+        + Sync,
+>;
 
 /// Where one frame arriving from the subprocess belongs.
 ///
@@ -444,8 +466,9 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
 }
 
 /// Bridge for one subprocess. Drop the value to tear its threads down: the
-/// socket is shut down, the reader sees EOF, and the escalate worker and the
-/// kernel build worker leave once the reader has.
+/// socket is shut down, the reader sees EOF, the escalate worker and the
+/// kernel build worker leave once the reader has, and the frame program worker,
+/// woken from its wait, leaves on finding the subprocess given up on.
 pub struct SubprocessBridge {
     parent_side: Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
     lifecycle_commands: LifecycleCommandsToOneSubprocess,
@@ -463,6 +486,11 @@ pub struct SubprocessBridge {
     /// sees EOF.
     native_escalate_socket_for_shutting_down: Option<UnixStream>,
     native_escalate_worker_thread: Option<JoinHandle<()>>,
+    /// The worker answering each tick of the helper's retained frame
+    /// programs, started by the helper's first retained declaration where
+    /// the bridge was handed an iceoryx2 node to create their channel on.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    frame_program_worker: Arc<parking_lot::Mutex<FrameProgramWorkerStarted>>,
 }
 
 impl SubprocessBridge {
@@ -479,19 +507,24 @@ impl SubprocessBridge {
             sandbox,
             node_run_id,
             WhatAHelperPlacedNodeReaches::default(),
+            None,
         )
     }
 
     /// Wrap a socketpair parent end and spawn the reader thread, the escalate
     /// worker and the kernel build worker, which dispatch against `sandbox` and
     /// what the helper's node reaches; with `native_escalate_project`, a second worker
-    /// answers the helper's native code over it, against the same registry.
+    /// answers the helper's native code over it, against the same registry; with
+    /// `frame_program_channel_node`, the helper's first declaration of a retained frame
+    /// program creates their shared-memory channel on it and starts a third worker
+    /// answering each tick handed over on it; no such worker runs before.
     pub(crate) fn new(
         stream: UnixStream,
         native_escalate_project: Option<UnixStream>,
         sandbox: GpuContextLimitedAccess,
         node_run_id: String,
         what_the_node_reaches: WhatAHelperPlacedNodeReaches,
+        frame_program_channel_node: Option<crate::iceoryx2::Iceoryx2Node>,
     ) -> Result<Self> {
         let shared_native_service_leases =
             Arc::clone(&what_the_node_reaches.shared_native_service_leases);
@@ -548,6 +581,20 @@ impl SubprocessBridge {
                 }
                 None => (None, None),
             };
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let frame_program_worker = Arc::default();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(frame_program_channel_node) = frame_program_channel_node {
+            start_the_frame_program_worker_at_the_first_retained_declaration(
+                &registry,
+                frame_program_channel_node,
+                &parent_side,
+                the_engines_frame_program_tick(sandbox.clone(), Arc::downgrade(&registry)),
+                &frame_program_worker,
+            );
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        let _ = frame_program_channel_node;
 
         Ok(Self {
             lifecycle_commands: LifecycleCommandsToOneSubprocess::over(
@@ -563,6 +610,8 @@ impl SubprocessBridge {
             kernel_build_worker_thread: Some(kernel_build_worker_thread),
             native_escalate_socket_for_shutting_down,
             native_escalate_worker_thread,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            frame_program_worker,
         })
     }
 
@@ -654,7 +703,14 @@ impl Drop for SubprocessBridge {
         // this path deliberately never blocks on. A build already executing on
         // the kernel build worker releases its own kernel once it sees the helper
         // given up on; the native escalate worker answers builds inline and does not.
+        // The frame program worker is woken from its wait to see the give-up, and
+        // runs no tick after the wait for its running one below.
         self.parent_side.shut_the_socket_down();
+        // Woken to find the helper given up on, and any tick it runs waited
+        // out, so no tick runs while the release below lets go of what ticks
+        // read.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        tear_the_frame_program_worker_down(&self.parent_side, &self.frame_program_worker);
         if let Some(native_escalate_socket) = &self.native_escalate_socket_for_shutting_down {
             let _ = native_escalate_socket.shutdown(std::net::Shutdown::Both);
         }
@@ -666,11 +722,13 @@ impl Drop for SubprocessBridge {
         // service's disconnect watchdog rightly never reclaims them.
         release_everything_a_torn_down_helper_held(&self.sandbox, &self.registry);
         self.shared_native_service_leases.release_every_lease();
-        // Detached, never joined: the OS reaps both on process exit.
+        // Detached, never joined: the OS reaps them on process exit.
         self.frame_demultiplexing_reader_thread.take();
         self.escalate_worker_thread.take();
         self.kernel_build_worker_thread.take();
         self.native_escalate_worker_thread.take();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        self.frame_program_worker.lock().thread.take();
     }
 }
 
@@ -804,3 +862,8 @@ fn read_frame<R: Read>(reader: &mut R) -> Result<serde_json::Value> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(crate) use tests::{
+    BridgeWithAFrameProgramChannel, FrameProgramWorkerUnderTest,
+    LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, a_stale_delta_of, the_helpers_side_of,
+};

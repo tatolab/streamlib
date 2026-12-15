@@ -91,8 +91,8 @@ pub use compute_dispatch_batches::{
 };
 pub use full_access::GpuContextFullAccess;
 pub(crate) use graphics_frames_in_flight_budget::{
-    GraphicsFrameAdmission, GraphicsFrameReservation, GraphicsFramesInFlightBudgetOfOneProject,
-    GraphicsFramesInFlightOfOneNode,
+    GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT, GraphicsFrameAdmission, GraphicsFrameReservation,
+    GraphicsFramesInFlightBudgetOfOneProject, GraphicsFramesInFlightOfOneNode,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use kernels::RayTracingKernelHeldForOneTrace;

@@ -437,6 +437,7 @@ impl NodeInterpreterSpawnHost {
                 store_of_the_node: Some(ctx.host_base().store_of_this_node_opened_on_first_use()),
                 ..self.what_the_node_reaches.clone()
             },
+            Some(ctx.host_base().iceoryx2_node().clone()),
         )?;
 
         // Through the envelope, so the links it carries go out with this

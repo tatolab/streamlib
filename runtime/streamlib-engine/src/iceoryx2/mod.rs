@@ -96,12 +96,16 @@ pub use streamlib_ipc_types::BREADCRUMB_NUMBER_OF_THE_FUNCTION_NODE_A_HELPER_RUN
 pub(crate) use streamlib_ipc_types::bind_an_iceoryx2_listener_outside_every_child_process_start;
 
 pub(crate) use node::ChannelSizing;
+#[cfg(test)]
+pub(crate) use node::TheNextWaitForTests;
 pub use node::{
     ChannelDataServiceLoanedSample, ChannelDataServicePublisher, ChannelDataServiceSample,
     ChannelDataServiceSubscriber, ChannelReservedSlotSubscribeError,
-    ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES, ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE,
-    Iceoryx2Node, Iceoryx2NotifyService, Iceoryx2Service,
-    create_iceoryx2_node_in_engine_owned_domain, engine_owned_iceoryx2_config,
+    FrameProgramChannelOfTheEngine, FrameProgramChannelOfTheHelper,
+    FrameProgramChannelServiceNames, FrameProgramChannelWorkerWake,
+    HOW_LONG_A_HELPER_WAITS_FOR_A_TICKS_ANSWER, ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES,
+    ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE, Iceoryx2Node, Iceoryx2NotifyService,
+    Iceoryx2Service, create_iceoryx2_node_in_engine_owned_domain, engine_owned_iceoryx2_config,
     engine_owned_iceoryx2_prefix_for_this_user, reclaim_dead_iceoryx2_nodes_in_engine_owned_domain,
 };
 pub use output::{ChannelEgressConfig, OutputPortPayloadLoan, OutputWriter, OutputWriterInner};
