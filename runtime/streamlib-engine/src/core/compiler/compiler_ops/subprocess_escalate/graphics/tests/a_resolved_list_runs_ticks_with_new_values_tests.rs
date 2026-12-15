@@ -18,7 +18,7 @@ use super::geometry_buffer_draw_tests::{
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestDrawPassUniformBuffer, EscalateRequestRunPasses,
+    EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassUniformBuffer,
 };
 use crate::core::context::pass_declaration::UniformBufferFill;
 
@@ -43,12 +43,12 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 ";
 
 /// The side of the target the tests draw into.
-const SIDE: u32 = 64;
+pub(super) const SIDE: u32 = 64;
 
-/// The list `request` is, as a `run_passes` op carries it.
-pub(super) fn the_list_of(request: EscalateRequest) -> EscalateRequestRunPasses {
-    let EscalateRequest::RunPasses(list) = request else {
-        unreachable!("a list under test is a run_passes op")
+/// The list `request` is, as a `declare_frame_program` op carries it.
+pub(super) fn the_list_of(request: EscalateRequest) -> EscalateRequestDeclareFrameProgram {
+    let EscalateRequest::DeclareFrameProgram(list) = request else {
+        unreachable!("a list under test is a declare_frame_program op")
     };
     list
 }
@@ -67,7 +67,7 @@ pub(super) fn a_tick_handing_the_first_draw(values: DrawValuesForOneTick) -> Fra
 }
 
 /// The bytes of a `float4` uniform buffer holding `color`.
-fn bytes_of_the_color(color: [f32; 4]) -> Vec<u8> {
+pub(super) fn bytes_of_the_color(color: [f32; 4]) -> Vec<u8> {
     color
         .iter()
         .flat_map(|channel| channel.to_le_bytes())
@@ -123,7 +123,7 @@ pub(super) fn a_uniform_color_draw_resolved(
 
 /// Asserts every pixel of the `SIDE`² `target` is `expected`, within one
 /// step of eight bits.
-fn assert_every_pixel_is(
+pub(super) fn assert_every_pixel_is(
     sandbox: &GpuContextLimitedAccess,
     target: &crate::core::rhi::Texture,
     expected: [u8; 4],
@@ -150,10 +150,7 @@ fn assert_every_pixel_is(
 /// resolved with paints the resolved red on every tick.
 #[test]
 fn a_resolved_list_runs_two_ticks_with_new_push_constants() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_resolved_list_runs_two_ticks_with_new_push_constants: no GPU — skipping");
-        return;
-    };
+    let sandbox = a_gpu_sandbox();
     let registry = EscalateHandleRegistry::new();
     let mut paint =
         register_from_slang("reg-paint-pushed-red", PAINT_THE_PUSHED_RED_FRAGMENT_SLANG);
@@ -202,10 +199,7 @@ fn a_resolved_list_runs_two_ticks_with_new_push_constants() {
 /// resolved with paints the resolved color on the tick that filled another.
 #[test]
 fn a_tick_filling_a_uniform_buffer_by_its_binding_draws_its_bytes() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_tick_filling_a_uniform_buffer_by_its_binding: no GPU — skipping");
-        return;
-    };
+    let sandbox = a_gpu_sandbox();
     let registry = EscalateHandleRegistry::new();
     let (kernel_id, binding) = register_the_uniform_color_kernel(&sandbox, &registry);
     let target = registered_color_target(&sandbox, "uniform-tick-target");
@@ -305,10 +299,7 @@ fn an_indexed_quad_resolved(
 /// when it was resolved draws the refilled index past the vertex buffer.
 #[test]
 fn a_refill_rechecks_the_index_bounds_of_a_resolved_draw() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_refill_rechecks_the_index_bounds_of_a_resolved_draw: no GPU — skipping");
-        return;
-    };
+    let sandbox = a_gpu_sandbox();
     let registry = EscalateHandleRegistry::new();
     let _target = registered_color_target(&sandbox, "refilled-target");
     let (mut resolved, _, index_buffer) =
@@ -359,10 +350,7 @@ fn a_refill_rechecks_the_index_bounds_of_a_resolved_draw() {
 /// resolved, which the helper no longer holds.
 #[test]
 fn a_release_rechecks_the_geometry_of_a_resolved_draw() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_release_rechecks_the_geometry_of_a_resolved_draw: no GPU — skipping");
-        return;
-    };
+    let sandbox = a_gpu_sandbox();
     let registry = EscalateHandleRegistry::new();
     let _target = registered_color_target(&sandbox, "released-target");
     let (mut resolved, vertex_buffer, _) =
@@ -408,10 +396,7 @@ fn a_release_rechecks_the_geometry_of_a_resolved_draw() {
 /// moved it draws the tick's counts unchecked, past the vertex buffer.
 #[test]
 fn a_tick_s_draw_counts_past_the_vertex_buffer_are_refused_naming_the_index() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_tick_s_draw_counts_past_the_vertex_buffer: no GPU — skipping");
-        return;
-    };
+    let sandbox = a_gpu_sandbox();
     let registry = EscalateHandleRegistry::new();
     let _target = registered_color_target(&sandbox, "counted-target");
     let (mut resolved, _, _) = an_indexed_quad_resolved(&sandbox, &registry, "counted-target");

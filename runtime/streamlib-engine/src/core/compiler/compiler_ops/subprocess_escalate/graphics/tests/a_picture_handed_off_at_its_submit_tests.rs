@@ -645,7 +645,7 @@ fn a_batch_copying_into_a_pixel_buffer_is_handed_off_only_once_drawn() {
                 destination_surface_id: pixel_buffer_frame_id.to_string(),
             });
         }
-        let request = run_passes_of(batch);
+        let request = frame_program_of(batch);
         answered(&sandbox, &registry, request)
     };
 

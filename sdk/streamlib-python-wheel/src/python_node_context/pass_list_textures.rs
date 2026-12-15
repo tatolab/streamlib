@@ -93,13 +93,41 @@ pub(crate) enum TemporalHistoryView {
 }
 
 impl TemporalHistoryView {
-    /// The name the wire calls this view by.
-    pub(crate) fn as_wire_name(self) -> &'static str {
+    /// The name a stand-in calls this view by.
+    pub(crate) fn stand_in_name(self) -> &'static str {
         match self {
             Self::Previous => "previous",
             Self::Current => "current",
         }
     }
+
+    /// This view as the wire names it: `"current"`, or a previous view
+    /// naming no value it reads when never written.
+    fn wire_view<'py>(self, python: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        match self {
+            Self::Current => Ok("current".into_pyobject(python)?.into_any()),
+            Self::Previous => {
+                let previous = PyDict::new(python);
+                previous.set_item("previous", PyDict::new(python))?;
+                Ok(previous.into_any())
+            }
+        }
+    }
+}
+
+/// A fixed extent rule of `width` by `height`, as the wire carries one for a
+/// texture the engine holds and for a draw's render area.
+pub(crate) fn fixed_extent_rule_wire_entry<'py>(
+    python: Python<'py>,
+    width: u32,
+    height: u32,
+) -> PyResult<Bound<'py, PyDict>> {
+    let extent = PyDict::new(python);
+    extent.set_item("width", width)?;
+    extent.set_item("height", height)?;
+    let extent_rule = PyDict::new(python);
+    extent_rule.set_item("fixed", extent)?;
+    Ok(extent_rule)
 }
 
 /// The extent, format and usage a list declares a texture the engine holds
@@ -113,12 +141,22 @@ pub(crate) struct DeclaredTextureOfAList {
 }
 
 impl DeclaredTextureOfAList {
-    /// Set the declared extent, format and usage on the wire's `resource`.
-    fn write_onto(&self, resource: &Bound<'_, PyDict>) -> PyResult<()> {
-        resource.set_item("width", self.width)?;
-        resource.set_item("height", self.height)?;
-        resource.set_item("format", &self.format)?;
-        resource.set_item("usage", self.usage.clone())
+    /// Set the declared shape on the wire's `resource`, as an export, a
+    /// transient and a temporal history name it: the extent as a fixed
+    /// extent rule, the format and the usage.
+    fn write_the_shape_onto(
+        &self,
+        python: Python<'_>,
+        resource: &Bound<'_, PyDict>,
+    ) -> PyResult<()> {
+        let shape = PyDict::new(python);
+        shape.set_item(
+            "extent_rule",
+            fixed_extent_rule_wire_entry(python, self.width, self.height)?,
+        )?;
+        shape.set_item("format", &self.format)?;
+        shape.set_item("usage", self.usage.clone())?;
+        resource.set_item("shape", shape)
     }
 }
 
@@ -144,7 +182,7 @@ impl TextureTheEngineHoldsForAList {
         let export = PyDict::new(python);
         export.set_item("output_pool_key", &exported_through.output_pool_key)?;
         export.set_item("rotation_depth", exported_through.rotation_depth)?;
-        declared.write_onto(&export)?;
+        declared.write_the_shape_onto(python, &export)?;
         let resource = PyDict::new(python);
         resource.set_item("export", export)?;
         Ok(Self {
@@ -175,7 +213,7 @@ impl TextureTheEngineHoldsForAList {
         }
         let texture = PyDict::new(python);
         texture.set_item("name", name)?;
-        declared.write_onto(&texture)?;
+        declared.write_the_shape_onto(python, &texture)?;
         let resource = PyDict::new(python);
         let stand_in = match history_view {
             None => {
@@ -183,10 +221,9 @@ impl TextureTheEngineHoldsForAList {
                 declared_in.stand_in_of(format_args!("transient:{name}"))
             }
             Some(view) => {
-                let view = view.as_wire_name();
-                texture.set_item("view", view)?;
+                texture.set_item("view", view.wire_view(python)?)?;
                 resource.set_item("history", texture)?;
-                declared_in.stand_in_of(format_args!("history:{name}:{view}"))
+                declared_in.stand_in_of(format_args!("history:{name}:{}", view.stand_in_name()))
             }
         };
         Ok(Self {

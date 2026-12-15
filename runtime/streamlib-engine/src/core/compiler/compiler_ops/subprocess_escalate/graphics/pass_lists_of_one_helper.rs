@@ -189,4 +189,12 @@ impl PassListsOfOneHelper {
             .as_ref()
             .map_or(Ok(0), |frames| frames.frames_still_running(gpu))
     }
+
+    /// How many of the node's frames its budget tracks, as last read.
+    #[cfg(test)]
+    pub(crate) fn frames_tracked(&self) -> usize {
+        self.frames_in_flight
+            .as_ref()
+            .map_or(0, |frames| frames.frames_tracked())
+    }
 }

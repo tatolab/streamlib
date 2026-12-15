@@ -1,11 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A `run_passes` list of one copy driven through `handle_escalate_op` over a real
-//! device: one test per backing pair, and one per refusal. GPU-gated: each
-//! skips when no device is present.
+//! A `declare_frame_program` list of one copy driven through
+//! `handle_escalate_op` over a real device: one test per backing pair, and one
+//! per refusal. Each fails, naming itself, where the machine produces no GPU
+//! context.
 
 use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::bytes_of_a_registered_texture;
+use super::super::gpu_sandbox_test_fixture::a_gpu;
 use super::super::handle_escalate_op;
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedNodeReaches;
@@ -24,16 +26,6 @@ use crate::vulkan::rhi::ImageCopyRegion;
 const PIXEL_WIDTH: u32 = 32;
 const PIXEL_HEIGHT: u32 = 16;
 const RGBA_BYTE_COUNT: usize = (PIXEL_WIDTH * PIXEL_HEIGHT * 4) as usize;
-
-fn gpu_or_skip(test_name: &str) -> Option<GpuContext> {
-    match GpuContext::init_for_platform_sync() {
-        Ok(gpu) => Some(gpu),
-        Err(_) => {
-            println!("{test_name}: no GPU device — skipping");
-            None
-        }
-    }
-}
 
 /// Bytes that differ pixel to pixel and row to row, so a copy that drops,
 /// shears or repeats rows cannot match by accident.
@@ -166,7 +158,7 @@ fn copy_through_the_escalate_op(
         &WhatAHelperPlacedNodeReaches::default(),
         a_copy_of("copy-1", source_surface_id, destination_surface_id),
     )
-    .expect("run_passes is request/response");
+    .expect("declare_frame_program is request/response");
     match response {
         EscalateResponse::Ok(ok) => {
             assert_eq!(ok.request_id, "copy-1");
@@ -189,9 +181,7 @@ fn assert_refused_saying(outcome: Result<(), String>, reason: &str, surface_name
 
 #[test]
 fn a_pool_frame_copies_into_another_pool_frame() {
-    let Some(gpu) = gpu_or_skip("a_pool_frame_copies_into_another_pool_frame") else {
-        return;
-    };
+    let gpu = a_gpu();
     let source_pixels = a_distinct_byte_pattern(3);
     let (source_id, _source) = a_pool_frame_holding(&gpu, PixelFormat::Rgba32, &source_pixels);
     let (destination_id, destination) =
@@ -206,9 +196,7 @@ fn a_pool_frame_copies_into_another_pool_frame() {
 /// frame's `rgba` and the texture's `rgba8_unorm` are one format.
 #[test]
 fn an_rgba_pool_frame_lands_in_an_rgba8_unorm_texture() {
-    let Some(gpu) = gpu_or_skip("an_rgba_pool_frame_lands_in_an_rgba8_unorm_texture") else {
-        return;
-    };
+    let gpu = a_gpu();
     let source_pixels = a_distinct_byte_pattern(5);
     let (source_id, _source) = a_pool_frame_holding(&gpu, PixelFormat::Rgba32, &source_pixels);
     let destination_id = register_texture_holding(
@@ -233,9 +221,7 @@ fn an_rgba_pool_frame_lands_in_an_rgba8_unorm_texture() {
 
 #[test]
 fn a_texture_copies_into_a_pool_frame_and_keeps_its_layout() {
-    let Some(gpu) = gpu_or_skip("a_texture_copies_into_a_pool_frame_and_keeps_its_layout") else {
-        return;
-    };
+    let gpu = a_gpu();
     let source_pixels = a_distinct_byte_pattern(9);
     let source_id = register_texture_holding(
         &gpu,
@@ -259,11 +245,7 @@ fn a_texture_copies_into_a_pool_frame_and_keeps_its_layout() {
 /// a copy that barriered it from UNDEFINED would be free to discard them.
 #[test]
 fn a_texture_copies_into_a_texture_and_the_source_keeps_its_layout_and_pixels() {
-    let Some(gpu) =
-        gpu_or_skip("a_texture_copies_into_a_texture_and_the_source_keeps_its_layout_and_pixels")
-    else {
-        return;
-    };
+    let gpu = a_gpu();
     let source_pixels = a_distinct_byte_pattern(11);
     let source_id = register_texture_holding(
         &gpu,
@@ -297,9 +279,7 @@ fn a_texture_copies_into_a_texture_and_the_source_keeps_its_layout_and_pixels() 
 
 #[test]
 fn a_format_mismatch_is_refused_by_name() {
-    let Some(gpu) = gpu_or_skip("a_format_mismatch_is_refused_by_name") else {
-        return;
-    };
+    let gpu = a_gpu();
     let (source_id, _source) =
         a_pool_frame_holding(&gpu, PixelFormat::Rgba32, &a_distinct_byte_pattern(1));
     let destination_id = register_texture_holding(
@@ -320,11 +300,7 @@ fn a_format_mismatch_is_refused_by_name() {
 /// their own formats, not just the one-buffer pixel shape they share.
 #[test]
 fn a_unorm_texture_into_an_srgb_texture_is_refused_as_a_format_mismatch() {
-    let Some(gpu) =
-        gpu_or_skip("a_unorm_texture_into_an_srgb_texture_is_refused_as_a_format_mismatch")
-    else {
-        return;
-    };
+    let gpu = a_gpu();
     let source_id = register_texture_holding(
         &gpu,
         a_texture(&gpu, TextureFormat::Rgba8Unorm, every_copy_usage()),
@@ -352,9 +328,7 @@ fn a_unorm_texture_into_an_srgb_texture_is_refused_as_a_format_mismatch() {
 
 #[test]
 fn an_extent_mismatch_is_refused_by_name() {
-    let Some(gpu) = gpu_or_skip("an_extent_mismatch_is_refused_by_name") else {
-        return;
-    };
+    let gpu = a_gpu();
     let (source_id, _source) =
         a_pool_frame_holding(&gpu, PixelFormat::Rgba32, &a_distinct_byte_pattern(1));
     let (destination_id, _destination) = gpu
@@ -371,9 +345,7 @@ fn an_extent_mismatch_is_refused_by_name() {
 
 #[test]
 fn a_retired_frame_is_refused_by_name() {
-    let Some(gpu) = gpu_or_skip("a_retired_frame_is_refused_by_name") else {
-        return;
-    };
+    let gpu = a_gpu();
     let (source_id, _source) =
         a_pool_frame_holding(&gpu, PixelFormat::Rgba32, &a_distinct_byte_pattern(1));
     let (pool_slot, published_generation) =
@@ -398,10 +370,7 @@ fn a_retired_frame_is_refused_by_name() {
 
 #[test]
 fn a_texture_without_copy_dst_is_refused_as_taking_no_write_back() {
-    let Some(gpu) = gpu_or_skip("a_texture_without_copy_dst_is_refused_as_taking_no_write_back")
-    else {
-        return;
-    };
+    let gpu = a_gpu();
     let (source_id, _source) =
         a_pool_frame_holding(&gpu, PixelFormat::Rgba32, &a_distinct_byte_pattern(1));
     let destination_id = register_texture_holding(
@@ -426,11 +395,7 @@ fn a_texture_without_copy_dst_is_refused_as_taking_no_write_back() {
 /// that producer's, and nothing may be copied into it.
 #[test]
 fn a_pool_frame_its_producer_still_owns_is_refused_as_taking_no_write_back() {
-    let Some(gpu) =
-        gpu_or_skip("a_pool_frame_its_producer_still_owns_is_refused_as_taking_no_write_back")
-    else {
-        return;
-    };
+    let gpu = a_gpu();
     let (source_id, _source) =
         a_pool_frame_holding(&gpu, PixelFormat::Rgba32, &a_distinct_byte_pattern(1));
     let destination_pixels = a_distinct_byte_pattern(60);
@@ -452,9 +417,7 @@ fn a_pool_frame_its_producer_still_owns_is_refused_as_taking_no_write_back() {
 
 #[test]
 fn a_texture_nothing_has_written_is_refused_as_a_source() {
-    let Some(gpu) = gpu_or_skip("a_texture_nothing_has_written_is_refused_as_a_source") else {
-        return;
-    };
+    let gpu = a_gpu();
     let source_id = register_texture_holding(
         &gpu,
         a_texture(&gpu, TextureFormat::Rgba8Unorm, every_copy_usage()),
@@ -475,9 +438,7 @@ fn a_texture_nothing_has_written_is_refused_as_a_source() {
 /// than recorded.
 #[test]
 fn a_frame_copied_onto_itself_is_refused_as_one_allocation() {
-    let Some(gpu) = gpu_or_skip("a_frame_copied_onto_itself_is_refused_as_one_allocation") else {
-        return;
-    };
+    let gpu = a_gpu();
     let frame_pixels = a_distinct_byte_pattern(1);
     let (frame_id, frame) = a_pool_frame_holding(&gpu, PixelFormat::Rgba32, &frame_pixels);
 

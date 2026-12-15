@@ -203,7 +203,7 @@ fn escalates_from_one_helper_are_answered_one_at_a_time_in_the_order_they_arrive
     let request_ids: Vec<String> = (0..8).map(|index| format!("r-{index}")).collect();
     for request_id in &request_ids {
         bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
-            "run_passes",
+            "declare_frame_program",
             request_id,
         ));
     }
@@ -242,12 +242,12 @@ fn a_request_past_the_helpers_queue_bound_is_refused_rather_than_stalling_the_re
 
     for queued_index in 0..ESCALATE_REQUESTS_QUEUED_PER_HELPER {
         bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
-            "run_passes",
+            "declare_frame_program",
             &format!("r-queued-{queued_index}"),
         ));
     }
     bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
-        "run_passes",
+        "declare_frame_program",
         "r-past-the-bound",
     ));
     bridge.send_from_the_helper(&serde_json::json!({"rpc": "ready"}));
@@ -349,7 +349,7 @@ fn a_kernel_build_never_delays_a_dispatch_sent_behind_it() {
         "r-build"
     );
     bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
-        "run_passes",
+        "declare_frame_program",
         "r-frame",
     ));
 
@@ -477,7 +477,10 @@ fn a_graphics_kernel_build_never_delays_a_draw_sent_behind_it() {
             .expect("the build reaches its worker"),
         "r-build"
     );
-    bridge.send_from_the_helper(&escalate_request_awaiting_an_answer("run_passes", "r-draw"));
+    bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
+        "declare_frame_program",
+        "r-draw",
+    ));
 
     assert_eq!(
         bridge.request_id_of_the_next_answer_the_helper_reads(),

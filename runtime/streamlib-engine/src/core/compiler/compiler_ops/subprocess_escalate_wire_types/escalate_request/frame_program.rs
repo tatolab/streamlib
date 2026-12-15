@@ -1,33 +1,51 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The one op a helper records GPU work through: a list of passes, each a
-//! draw, a dispatch, a copy or a mip-chain fill, run in the order it names
-//! them over one table of resources.
+//! The one op a helper records GPU work through: a frame program, a list of
+//! passes, each a draw, a dispatch, a copy or a mip-chain fill, run in the
+//! order it names them over one table of resources.
 
 use serde::{Deserialize, Serialize};
 
 use super::{EscalateComputeBindingKind, EscalateGraphicsBindingKind};
 
-/// Passes recorded into one command buffer in the order they are listed: one
-/// submission for the lot. A pass reads what a pass before it wrote. A list
-/// holding a draw is answered once the queue has it; any other is answered
-/// once its work is done, so its writes are visible to the caller. A list with
-/// any pass refused is refused whole, before anything is submitted. An empty
-/// list is accepted and submits nothing.
+/// A frame program declared: passes recorded into one command buffer in the
+/// order they are listed, one submission for the lot. A pass reads what a
+/// pass before it wrote. A declaration naming no `program` is a one-shot: it
+/// runs once, every pass in it, and nothing of it is kept. A one-shot holding
+/// a draw is answered once the queue has it; any other is answered once its
+/// work is done, so its writes are visible to the caller. A declaration with
+/// anything in it refused is refused whole, before anything is submitted. An
+/// empty one is accepted and submits nothing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct EscalateRequestRunPasses {
+pub(crate) struct EscalateRequestDeclareFrameProgram {
+    /// The name a retained frame program is kept under; absent for a
+    /// one-shot. The engine refuses a declaration naming one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) program: Option<String>,
+
     /// Every resource the passes name, each by its place in this array.
-    pub(crate) resources: Vec<EscalateRequestPassListResource>,
+    pub(crate) resources: Vec<EscalateRequestFrameProgramResource>,
 
     /// The passes, run in this order.
     pub(crate) passes: Vec<EscalateRequestPass>,
 
-    /// The call of the node's per-frame function the list is recorded in,
-    /// numbered by the helper: every list of one call is one frame, counted
-    /// against the project's budget of frames in flight. Absent for a list
-    /// recorded outside a frame, which is not counted.
+    /// Each binding or target that chooses among several of the resources,
+    /// by name. A one-shot reads each one's first candidate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) selectors: Vec<EscalateRequestFrameProgramSelector>,
+
+    /// The extent a texture or a draw's render area whose rule is
+    /// `of_the_extent` follows: required where any does, and refused where
+    /// none does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) extent: Option<EscalateRequestExtent>,
+
+    /// The call of the node's per-frame function the declaration runs in,
+    /// numbered by the helper: every run of one call is one frame, counted
+    /// against the project's budget of frames in flight. Absent for one run
+    /// outside a frame, which is not counted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) frame_number: Option<u64>,
 
@@ -35,11 +53,181 @@ pub(crate) struct EscalateRequestRunPasses {
     pub(crate) request_id: String,
 }
 
-/// One resource a pass list names: a surface the helper holds, or a texture
-/// the engine holds for it, named by what it is rather than by an id.
+/// A width and a height, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestExtent {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+}
+
+/// The extent of a texture the engine holds for a frame program, or of a
+/// draw's render area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum EscalateRequestExtentRule {
+    /// This extent, whatever the program's.
+    Fixed(EscalateRequestExtent),
+    /// The program's `extent`, each side shifted right by `shift` and at
+    /// least one pixel.
+    OfTheExtent(EscalateRequestExtentShifted),
+}
+
+impl EscalateRequestExtentRule {
+    /// Whether this rule follows the program's extent.
+    pub(crate) fn follows_the_extent(&self) -> bool {
+        matches!(self, Self::OfTheExtent(_))
+    }
+}
+
+/// How far an extent is shifted from the program's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestExtentShifted {
+    /// The bits each side is shifted right by: 0 for the program's extent,
+    /// 1 for half of it. Below 32.
+    pub(crate) shift: u32,
+}
+
+/// One binding or target of one pass that chooses among `candidates`, each
+/// a resource by its place in the program's resources. The resource the
+/// binding or target names itself is not read: it reads the candidate
+/// chosen, the first in a one-shot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestFrameProgramSelector {
+    /// What the selector is called; unique within the program.
+    pub(crate) name: String,
+
+    /// The pass whose binding or target chooses, by its place in the passes.
+    pub(crate) pass: u32,
+
+    /// The binding or target that chooses.
+    pub(crate) chooses: EscalateRequestSelectorChooses,
+
+    /// The resources it chooses among, by their places in the program's
+    /// resources; at least one.
+    pub(crate) candidates: Vec<u32>,
+}
+
+/// The binding or target of a pass a selector chooses the resource of.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum EscalateRequestPassListResource {
+pub(crate) enum EscalateRequestSelectorChooses {
+    /// A binding of a draw or a dispatch, named as the shaders name it.
+    Binding(EscalateRequestSelectedBinding),
+    /// A draw's color target, by its place in the draw's color targets.
+    ColorTarget(u32),
+    /// A draw's depth target.
+    DepthTarget,
+}
+
+impl EscalateRequestSelectorChooses {
+    /// The place in a program's resources this chooses for in one pass: that
+    /// of the binding among `bindings`, each its name, its element and its
+    /// place, of this name and element, of the color target among
+    /// `color_targets` at this index, or of `depth_target`; `None` where the
+    /// pass holds none such. A dispatch's bindings are each element 0, and it
+    /// has no target.
+    pub(crate) fn place_it_chooses_among<'pass>(
+        &self,
+        bindings: impl IntoIterator<Item = (&'pass str, u32, &'pass mut u32)>,
+        color_targets: impl IntoIterator<Item = &'pass mut u32>,
+        depth_target: Option<&'pass mut u32>,
+    ) -> Option<&'pass mut u32> {
+        match self {
+            Self::Binding(chosen) => bindings
+                .into_iter()
+                .find(|(name, element, _)| *name == chosen.name && *element == chosen.element)
+                .map(|(_, _, place)| place),
+            Self::ColorTarget(index) => color_targets.into_iter().nth(*index as usize),
+            Self::DepthTarget => depth_target,
+        }
+    }
+}
+
+/// A binding a selector chooses the resource of.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestSelectedBinding {
+    /// The shaders' own name for the binding.
+    pub(crate) name: String,
+
+    /// The element of an array of textures the binding entry binds; 0, and
+    /// left out, for a binding of one resource.
+    #[serde(default)]
+    pub(crate) element: u32,
+}
+
+/// What the previous view of a temporal history reads in a frame where no
+/// frame before has written it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum EscalateRequestHistoryWhenNeverWritten {
+    /// The texture cleared to this value: red, green, blue and alpha for a
+    /// color texture, one depth for a depth texture.
+    Clear(Vec<f32>),
+    /// Each binding or target of the selector that reads the previous view
+    /// reads this other candidate of the selector instead.
+    SelectorCandidate(EscalateRequestSelectorCandidate),
+}
+
+/// One candidate of a selector, by the selector's name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestSelectorCandidate {
+    pub(crate) selector: String,
+
+    /// The candidate, by its place in the program's resources.
+    pub(crate) resource: u32,
+}
+
+/// Which values of a draw a retained frame program takes per frame in place
+/// of those it was declared with; none where left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestDrawPassSlots {
+    /// The push constants; the kernel declares some.
+    #[serde(default)]
+    pub(crate) push_constants: bool,
+
+    /// Each uniform buffer, named as the shaders name it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) uniform_buffers: Vec<String>,
+
+    /// The counts the draw reads its vertices, indices and instances by.
+    #[serde(default)]
+    pub(crate) draw_counts: bool,
+}
+
+/// Which values of a dispatch a retained frame program takes per frame in
+/// place of those it was declared with; none where left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestDispatchPassSlots {
+    /// The push constants; the kernel declares some.
+    #[serde(default)]
+    pub(crate) push_constants: bool,
+
+    /// The group counts.
+    #[serde(default)]
+    pub(crate) group_count: bool,
+}
+
+/// Whether `value` is its type's default, as the slots of a pass naming no
+/// per-frame value are, which the wire leaves out.
+fn is_default<Value: Default + PartialEq>(value: &Value) -> bool {
+    *value == Value::default()
+}
+
+/// The enable bits a frame program's passes name: each below this.
+pub(crate) const ENABLE_BITS_OF_A_FRAME_PROGRAM: u32 = 128;
+
+/// One resource a frame program names: a surface the helper holds, or a
+/// texture the engine holds for it, named by what it is rather than by an id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum EscalateRequestFrameProgramResource {
     /// Any surface id the engine can resolve: a texture, a pixel buffer, a
     /// tensor storage buffer, or a geometry buffer the helper holds.
     SurfaceId(String),
@@ -56,6 +244,19 @@ pub(crate) enum EscalateRequestPassListResource {
     History(EscalateRequestTemporalHistoryView),
 }
 
+impl EscalateRequestFrameProgramResource {
+    /// The shape this resource declares the texture the engine holds for it
+    /// in; `None` for a surface the helper holds.
+    pub(crate) fn shape_declared(&self) -> Option<&EscalateRequestTextureShapeDeclared> {
+        match self {
+            Self::SurfaceId(_) => None,
+            Self::Export(export) => Some(&export.shape),
+            Self::Transient(texture) => Some(&texture.shape),
+            Self::History(history) => Some(&history.shape),
+        }
+    }
+}
+
 /// The texture a list exports through the node output pool `output_pool_key`,
 /// as an `acquire_texture` from that pool would name it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,10 +266,7 @@ pub(crate) struct EscalateRequestExportedTexture {
     /// How many slots the pool rotates through before the slots the node's
     /// output links keep.
     pub(crate) rotation_depth: u32,
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) format: String,
-    pub(crate) usage: Vec<String>,
+    pub(crate) shape: EscalateRequestTextureShapeDeclared,
 }
 
 /// A texture the engine holds for a node's lists under `name`, of one shape:
@@ -78,21 +276,32 @@ pub(crate) struct EscalateRequestExportedTexture {
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestTextureHeldByTheEngine {
     pub(crate) name: String,
-    pub(crate) width: u32,
-    pub(crate) height: u32,
+    pub(crate) shape: EscalateRequestTextureShapeDeclared,
+}
+
+/// The extent rule, format and usage a frame program declares a texture the
+/// engine holds for it in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestTextureShapeDeclared {
+    pub(crate) extent_rule: EscalateRequestExtentRule,
     pub(crate) format: String,
     pub(crate) usage: Vec<String>,
 }
 
 /// Which texture of a temporal history a list names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum EscalateRequestHistoryView {
     /// The texture this frame writes.
     Current,
     /// The texture the frame before wrote, which this frame only reads; it
-    /// holds nothing the first frame.
-    Previous,
+    /// holds nothing until a frame has written it, and reads
+    /// `when_never_written` then, where the view names it.
+    Previous {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when_never_written: Option<EscalateRequestHistoryWhenNeverWritten>,
+    },
 }
 
 /// One texture of the temporal history the engine holds for a node's lists
@@ -101,10 +310,7 @@ pub(crate) enum EscalateRequestHistoryView {
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestTemporalHistoryView {
     pub(crate) name: String,
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) format: String,
-    pub(crate) usage: Vec<String>,
+    pub(crate) shape: EscalateRequestTextureShapeDeclared,
     pub(crate) view: EscalateRequestHistoryView,
 }
 
@@ -118,43 +324,23 @@ pub(crate) struct EscalateRequestTextureShape<'request> {
     pub(crate) usage: &'request [String],
 }
 
-impl EscalateRequestExportedTexture {
-    /// The extent, format and usage of the texture the list exports.
-    pub(crate) fn shape(&self) -> EscalateRequestTextureShape<'_> {
+impl EscalateRequestTextureShapeDeclared {
+    /// The format and usage of the texture in `extent`, the one its extent
+    /// rule comes to.
+    pub(crate) fn shape_in(
+        &self,
+        extent: EscalateRequestExtent,
+    ) -> EscalateRequestTextureShape<'_> {
         EscalateRequestTextureShape {
-            width: self.width,
-            height: self.height,
+            width: extent.width,
+            height: extent.height,
             format: &self.format,
             usage: &self.usage,
         }
     }
 }
 
-impl EscalateRequestTextureHeldByTheEngine {
-    /// The extent, format and usage of the texture the engine holds.
-    pub(crate) fn shape(&self) -> EscalateRequestTextureShape<'_> {
-        EscalateRequestTextureShape {
-            width: self.width,
-            height: self.height,
-            format: &self.format,
-            usage: &self.usage,
-        }
-    }
-}
-
-impl EscalateRequestTemporalHistoryView {
-    /// The extent, format and usage of both textures of the history.
-    pub(crate) fn shape(&self) -> EscalateRequestTextureShape<'_> {
-        EscalateRequestTextureShape {
-            width: self.width,
-            height: self.height,
-            format: &self.format,
-            usage: &self.usage,
-        }
-    }
-}
-
-/// One pass of a [`EscalateRequestRunPasses`].
+/// One pass of a [`EscalateRequestDeclareFrameProgram`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub(crate) enum EscalateRequestPass {
@@ -173,14 +359,33 @@ pub(crate) enum EscalateRequestPass {
 }
 
 impl EscalateRequestPass {
-    /// The kind of pass this is, as the wire names it, and the name its
-    /// caller gave it, if any.
-    pub(crate) fn kind_and_given_name(&self) -> (&'static str, Option<&str>) {
+    /// The kind of pass this is, as the wire names it.
+    pub(crate) fn kind_named(&self) -> &'static str {
         match self {
-            Self::Draw(draw) => ("draw", draw.name.as_deref()),
-            Self::Dispatch(dispatch) => ("dispatch", dispatch.name.as_deref()),
-            Self::Copy(copy) => ("copy", copy.name.as_deref()),
-            Self::FillMipChain(fill) => ("fill_mip_chain", fill.name.as_deref()),
+            Self::Draw(_) => "draw",
+            Self::Dispatch(_) => "dispatch",
+            Self::Copy(_) => "copy",
+            Self::FillMipChain(_) => "fill_mip_chain",
+        }
+    }
+
+    /// The name its caller gave the pass, taken out of it.
+    pub(crate) fn take_given_name(&mut self) -> Option<String> {
+        match self {
+            Self::Draw(draw) => draw.name.take(),
+            Self::Dispatch(dispatch) => dispatch.name.take(),
+            Self::Copy(copy) => copy.name.take(),
+            Self::FillMipChain(fill) => fill.name.take(),
+        }
+    }
+
+    /// The enable bit the pass names, if any.
+    pub(crate) fn enable_bit(&self) -> Option<u32> {
+        match self {
+            Self::Draw(draw) => draw.enable_bit,
+            Self::Dispatch(dispatch) => dispatch.enable_bit,
+            Self::Copy(copy) => copy.enable_bit,
+            Self::FillMipChain(fill) => fill.enable_bit,
         }
     }
 }
@@ -327,11 +532,10 @@ pub(crate) struct EscalateRequestDrawPass {
     /// The draw call itself.
     pub(crate) draw: EscalateRequestDrawPassDraw,
 
-    /// Render-area height in pixels.
-    pub(crate) extent_height: u32,
-
-    /// Render-area width in pixels.
-    pub(crate) extent_width: u32,
+    /// The extent the draw renders over: a fixed one, which takes an explicit
+    /// `viewport` and `scissor`, or the program's extent shifted, over the
+    /// whole of which the draw renders.
+    pub(crate) render_area: EscalateRequestExtentRule,
 
     /// Push-constant payload for this draw, lowercase hex: exactly the
     /// kernel's declared `push_constant_size`, or empty when that is 0.
@@ -342,13 +546,25 @@ pub(crate) struct EscalateRequestDrawPass {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) uniform_buffers: Vec<EscalateRequestDrawPassUniformBuffer>,
 
-    /// Required when the kernel declared `dynamic_state = "viewport_scissor"`.
+    /// Required when the kernel declared `dynamic_state = "viewport_scissor"`;
+    /// only with a fixed `render_area`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) scissor: Option<EscalateRequestDrawPassScissor>,
 
-    /// Required when the kernel declared `dynamic_state = "viewport_scissor"`.
+    /// Required when the kernel declared `dynamic_state = "viewport_scissor"`;
+    /// only with a fixed `render_area`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) viewport: Option<EscalateRequestDrawPassViewport>,
+
+    /// The bit of a retained frame program's enable bits that runs the pass,
+    /// below [`ENABLE_BITS_OF_A_FRAME_PROGRAM`]; several passes may name one.
+    /// A one-shot runs every pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) enable_bit: Option<u32>,
+
+    /// Which of the draw's values a retained frame program takes per frame.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub(crate) slots: EscalateRequestDrawPassSlots,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -479,6 +695,17 @@ pub(crate) struct EscalateRequestDispatchPass {
     /// Push-constant payload for this dispatch, lowercase hex: exactly the
     /// kernel's declared push-constant size, or empty when that is 0.
     pub(crate) push_constants_hex: String,
+
+    /// The bit of a retained frame program's enable bits that runs the pass,
+    /// below [`ENABLE_BITS_OF_A_FRAME_PROGRAM`]; several passes may name one.
+    /// A one-shot runs every pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) enable_bit: Option<u32>,
+
+    /// Which of the dispatch's values a retained frame program takes per
+    /// frame.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub(crate) slots: EscalateRequestDispatchPassSlots,
 }
 
 /// One copy of one format and extent, whole, converting and scaling nothing.
@@ -499,6 +726,12 @@ pub(crate) struct EscalateRequestCopyPass {
     /// The resource copied into, by its place in the list's resources: a
     /// texture or a pixel buffer that takes a write-back.
     pub(crate) destination: u32,
+
+    /// The bit of a retained frame program's enable bits that runs the pass,
+    /// below [`ENABLE_BITS_OF_A_FRAME_PROGRAM`]; several passes may name one.
+    /// A one-shot runs every pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) enable_bit: Option<u32>,
 }
 
 /// Every mip level of a texture below level 0 filled from level 0, each a
@@ -517,4 +750,10 @@ pub(crate) struct EscalateRequestFillMipChainPass {
     /// one mip level whose level 0 a pass before this one, or an earlier
     /// list, wrote.
     pub(crate) resource: u32,
+
+    /// The bit of a retained frame program's enable bits that runs the pass,
+    /// below [`ENABLE_BITS_OF_A_FRAME_PROGRAM`]; several passes may name one.
+    /// A one-shot runs every pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) enable_bit: Option<u32>,
 }

@@ -7,6 +7,8 @@
 //! teardown, and a node's frame counted against its project's budget of
 //! frames in flight, both read here, never blocking.
 
+#[cfg(all(test, target_os = "linux"))]
+use std::time::Duration;
 use std::time::Instant;
 
 use super::GpuContext;
@@ -37,6 +39,11 @@ pub(crate) enum NextBatchCompletionReadUnderTest {
     /// The batch's queue value not reached, as a read made after a value it
     /// signals on a surface landed and before its queue value did finds it.
     FindsItsQueueValueNotReached,
+    /// The batch's queue value not reached, as
+    /// [`Self::FindsItsQueueValueNotReached`] finds it, read as submitted this
+    /// long before the read rather than when it was handed to the queue, so
+    /// the batch's age is the test's to set and not the wall clock's.
+    FindsItsQueueValueNotReachedRunningFor(Duration),
     /// No value the batch signals reached, as a read of a batch still running
     /// finds it.
     FindsNoValueOfItReached,
@@ -107,6 +114,13 @@ impl GpuContext {
             && read_under_test != Some(NextBatchCompletionReadUnderTest::FindsNoValueOfItReached);
         let longest_a_wait = self.longest_a_wait_on_a_batchs_submission();
         let running_for = submitted_at.elapsed();
+        #[cfg(all(test, target_os = "linux"))]
+        let running_for = match read_under_test {
+            Some(NextBatchCompletionReadUnderTest::FindsItsQueueValueNotReachedRunningFor(
+                running_for_under_test,
+            )) => running_for_under_test,
+            _ => running_for,
+        };
         if a_write_is_seen_complete {
             let longest_a_queue_value_lands = longest_a_wait.saturating_mul(2);
             if running_for >= longest_a_queue_value_lands {

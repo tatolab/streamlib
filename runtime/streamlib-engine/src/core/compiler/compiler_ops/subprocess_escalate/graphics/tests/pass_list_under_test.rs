@@ -1,19 +1,20 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The draws and copies a test describes by surface id, and the `run_passes`
-//! op they become: every surface named once in the list's resources, the
-//! copies before the draws at its front and those after at its back.
+//! The draws and copies a test describes by surface id, and the
+//! `declare_frame_program` op they become: every surface named once in the
+//! list's resources, the copies before the draws at its front and those after
+//! at its back.
 
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateRequest;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateGraphicsBindingKind, EscalateRequestCopyPass, EscalateRequestDrawPass,
-    EscalateRequestDrawPassBinding, EscalateRequestDrawPassDraw,
+    EscalateGraphicsBindingKind, EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram,
+    EscalateRequestDrawPass, EscalateRequestDrawPassBinding, EscalateRequestDrawPassDraw,
     EscalateRequestDrawPassIndexBuffer, EscalateRequestDrawPassIndexType,
     EscalateRequestDrawPassScissor, EscalateRequestDrawPassUniformBuffer,
-    EscalateRequestDrawPassVertexBuffer, EscalateRequestDrawPassViewport, EscalateRequestPass,
-    EscalateRequestPassListResource, EscalateRequestPassTarget, EscalateRequestRunPasses,
-    EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
+    EscalateRequestDrawPassVertexBuffer, EscalateRequestDrawPassViewport, EscalateRequestExtent,
+    EscalateRequestExtentRule, EscalateRequestFrameProgramResource, EscalateRequestPass,
+    EscalateRequestPassTarget, EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
 };
 
 /// One resource a test's draw binds, by surface id.
@@ -72,7 +73,7 @@ pub(super) struct CopyUnderTest {
 }
 
 /// A list of draws, with copies before and after them, a test sends as one
-/// `run_passes` op.
+/// `declare_frame_program` op.
 #[derive(Debug, Clone)]
 pub(super) struct BatchUnderTest {
     pub(super) request_id: String,
@@ -105,14 +106,15 @@ impl ResourcesUnderTest {
     }
 }
 
-/// `batch` as the one `run_passes` op it is.
-pub(super) fn run_passes_of(batch: BatchUnderTest) -> EscalateRequest {
+/// `batch` as the one `declare_frame_program` op it is.
+pub(super) fn frame_program_of(batch: BatchUnderTest) -> EscalateRequest {
     let mut resources = ResourcesUnderTest::default();
     let mut copy_pass = |copy: &CopyUnderTest, name: String| {
         EscalateRequestPass::Copy(EscalateRequestCopyPass {
             name: Some(name),
             source: resources.of(&copy.source_surface_id),
             destination: resources.of(&copy.destination_surface_id),
+            enable_bit: None,
         })
     };
     let mut passes: Vec<EscalateRequestPass> = batch
@@ -134,15 +136,18 @@ pub(super) fn run_passes_of(batch: BatchUnderTest) -> EscalateRequest {
         ))));
     }
     passes.extend(copies_after);
-    EscalateRequest::RunPasses(EscalateRequestRunPasses {
+    EscalateRequest::DeclareFrameProgram(EscalateRequestDeclareFrameProgram {
         resources: resources
             .surface_ids
             .into_iter()
-            .map(EscalateRequestPassListResource::SurfaceId)
+            .map(EscalateRequestFrameProgramResource::SurfaceId)
             .collect(),
         passes,
+        selectors: Vec::new(),
+        extent: None,
         frame_number: batch.frame_number,
         request_id: batch.request_id,
+        program: None,
     })
 }
 
@@ -227,11 +232,15 @@ fn draw_pass_of(
             }
         }),
         draw: draw.draw.clone(),
-        extent_height: draw.extent_height,
-        extent_width: draw.extent_width,
+        render_area: EscalateRequestExtentRule::Fixed(EscalateRequestExtent {
+            width: draw.extent_width,
+            height: draw.extent_height,
+        }),
         push_constants_hex: draw.push_constants_hex.clone(),
         uniform_buffers: draw.uniform_buffers.clone(),
         scissor: draw.scissor.clone(),
         viewport: draw.viewport.clone(),
+        enable_bit: None,
+        slots: Default::default(),
     }
 }

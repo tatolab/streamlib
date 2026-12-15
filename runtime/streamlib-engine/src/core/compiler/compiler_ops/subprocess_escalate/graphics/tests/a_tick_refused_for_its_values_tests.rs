@@ -42,10 +42,7 @@ fn batch_number_of_a_tick_run(
 /// the refused tick, and the tick after skips a batch.
 #[test]
 fn values_for_a_pass_the_list_does_not_hold_are_refused_before_the_tick_is_numbered() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("values_for_a_pass_the_list_does_not_hold: no GPU — skipping");
-        return;
-    };
+    let sandbox = a_gpu_sandbox();
     let registry = EscalateHandleRegistry::new();
     let (kernel_id, _) = register_the_uniform_color_kernel(&sandbox, &registry);
     let _target = registered_color_target(&sandbox, "past-the-passes-target");
@@ -97,10 +94,7 @@ fn values_for_a_pass_the_list_does_not_hold_are_refused_before_the_tick_is_numbe
 /// draws the tick with the values it was resolved with and answers Ok.
 #[test]
 fn the_values_of_a_dispatch_handed_to_a_draw_are_refused_naming_both_kinds() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("the_values_of_a_dispatch_handed_to_a_draw: no GPU — skipping");
-        return;
-    };
+    let sandbox = a_gpu_sandbox();
     let registry = EscalateHandleRegistry::new();
     let (kernel_id, _) = register_the_uniform_color_kernel(&sandbox, &registry);
     let _target = registered_color_target(&sandbox, "kind-mismatch-target");
@@ -150,10 +144,7 @@ fn the_values_of_a_dispatch_handed_to_a_draw_are_refused_naming_both_kinds() {
 /// skipping any other, draws the tick with the resolved bytes and answers Ok.
 #[test]
 fn a_tick_filling_an_undeclared_or_the_same_uniform_buffer_twice_is_refused() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_tick_filling_an_undeclared_uniform_buffer: no GPU — skipping");
-        return;
-    };
+    let sandbox = a_gpu_sandbox();
     let registry = EscalateHandleRegistry::new();
     let (kernel_id, binding) = register_the_uniform_color_kernel(&sandbox, &registry);
     let _target = registered_color_target(&sandbox, "uniform-refusal-target");

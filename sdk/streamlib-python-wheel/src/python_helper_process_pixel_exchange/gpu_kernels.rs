@@ -11,8 +11,8 @@ use super::{
 };
 use crate::python_node_context::{
     ExchangedNs, PassListTimesTheParentReplied, PythonPassListGpuTimes, ReflectedKernelBinding,
-    gpu_times_of_completed_batches_in, is_the_stand_in_of_a_pass_list_texture,
-    raised_for_a_dropped_batch,
+    fixed_extent_rule_wire_entry, gpu_times_of_completed_batches_in,
+    is_the_stand_in_of_a_pass_list_texture, raised_for_a_dropped_batch,
 };
 
 /// The binding shape a `register_*_kernel` response carries, in slot order.
@@ -132,9 +132,9 @@ pub(crate) struct HelperProcessRayTracingKernelRegistration<'a, 'py> {
     pub(crate) push_constant_size: u32,
 }
 
-/// One dispatch pass of a `run_passes` op, as the wire carries it, each
-/// binding naming its surface by id until the list's resources are numbered;
-/// `name` is the name it reports its GPU time under.
+/// One dispatch pass of a `declare_frame_program` op, as the wire carries
+/// it, each binding naming its surface by id until the list's resources are
+/// numbered; `name` is the name it reports its GPU time under.
 pub(crate) fn dispatch_pass_wire_entry<'py>(
     python: Python<'py>,
     kernel_id: &str,
@@ -157,8 +157,8 @@ pub(crate) fn dispatch_pass_wire_entry<'py>(
     Ok(entry)
 }
 
-/// One copy pass of a `run_passes` op, its two sides named by surface id
-/// until the list's resources are numbered.
+/// One copy pass of a `declare_frame_program` op, its two sides named by
+/// surface id until the list's resources are numbered.
 pub(crate) fn copy_pass_wire_entry<'py>(
     python: Python<'py>,
     source_surface_id: &str,
@@ -175,8 +175,8 @@ pub(crate) fn copy_pass_wire_entry<'py>(
     Ok(entry)
 }
 
-/// One mip-chain fill pass of a `run_passes` op, its texture named by surface
-/// id until the list's resources are numbered.
+/// One mip-chain fill pass of a `declare_frame_program` op, its texture named
+/// by surface id until the list's resources are numbered.
 pub(crate) fn mip_chain_fill_pass_wire_entry<'py>(
     python: Python<'py>,
     surface_id: &str,
@@ -343,8 +343,8 @@ fn target_wire_entry<'py>(
     Ok(target)
 }
 
-/// One draw pass of a `run_passes` op, as the wire carries it, each surface
-/// named by id until the list's resources are numbered.
+/// One draw pass of a `declare_frame_program` op, as the wire carries it,
+/// each surface named by id until the list's resources are numbered.
 pub(crate) fn draw_pass_wire_entry<'py>(
     python: Python<'py>,
     draw: &HelperProcessGraphicsDraw<'_, 'py>,
@@ -420,8 +420,10 @@ pub(crate) fn draw_pass_wire_entry<'py>(
         )?;
     }
     entry.set_item("draw", &draw_call)?;
-    entry.set_item("extent_width", draw.extent_width)?;
-    entry.set_item("extent_height", draw.extent_height)?;
+    entry.set_item(
+        "render_area",
+        fixed_extent_rule_wire_entry(python, draw.extent_width, draw.extent_height)?,
+    )?;
     entry.set_item("push_constants_hex", draw.push_constants_hex)?;
     if !draw.uniform_buffers.is_empty() {
         let uniform_buffers = PyList::empty(python);
@@ -507,7 +509,8 @@ impl HelperProcessGpuExchangeClient {
     }
 
     /// Record `passes`, each built by one of the `*_pass_wire_entry`
-    /// builders, as one `run_passes` op in the parent: one submission for
+    /// builders, as one `declare_frame_program` op in the parent declaring a
+    /// one-shot, which names no program and is run once: one submission for
     /// the lot, counted in the call of the node's per-frame function running
     /// now, where one runs.
     ///
@@ -520,7 +523,7 @@ impl HelperProcessGpuExchangeClient {
     /// round trip as this side timed it from when it sent the request. A list
     /// the parent dropped, its frame past the project's budget of frames in
     /// flight, raises `FrameDroppedAtTheFramesInFlightBudget`.
-    pub(crate) fn run_passes<'py>(
+    pub(crate) fn declare_frame_program<'py>(
         &self,
         python: Python<'py>,
         passes: &[Bound<'py, PyDict>],
@@ -535,7 +538,7 @@ impl HelperProcessGpuExchangeClient {
             named_by,
         } = passes_with_their_resources_numbered(python, passes, held_by_the_engine)?;
         let op = PyDict::new(python);
-        op.set_item("op", "run_passes")?;
+        op.set_item("op", "declare_frame_program")?;
         if let Some(frame_number) =
             crate::python_helper_scheduling_loop::the_frame_this_helper_runs()
         {
@@ -588,15 +591,15 @@ impl HelperProcessGpuExchangeClient {
         Ok((times, exported))
     }
 
-    /// Record `pass` alone as a `run_passes` op, for a call that hands no GPU
-    /// times on: the times its reply carries are kept for the next list's
-    /// reply to hand on.
+    /// Record `pass` alone as a one-shot `declare_frame_program` op, for a
+    /// call that hands no GPU times on: the times its reply carries are kept
+    /// for the next list's reply to hand on.
     pub(crate) fn run_one_pass(
         &self,
         python: Python<'_>,
         pass: &Bound<'_, PyDict>,
     ) -> PyResult<()> {
-        let (replied, _) = self.run_passes(python, std::slice::from_ref(pass), &[])?;
+        let (replied, _) = self.declare_frame_program(python, std::slice::from_ref(pass), &[])?;
         self.keep_the_gpu_times_for_the_next_list(replied.gpu_times_of_completed_batches);
         Ok(())
     }

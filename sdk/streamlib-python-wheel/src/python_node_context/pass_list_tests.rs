@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A pass list against a parent that records each op it is sent: one
-//! `run_passes` op for the list's passes in call order, every surface named
-//! once in its resources, and nothing sent for a list left by a raise, an
-//! empty list, or a pass the list refuses.
+//! `declare_frame_program` op for the list's passes in call order, every
+//! surface named once in its resources, and nothing sent for a list left by
+//! a raise, an empty list, or a pass the list refuses.
 
 use std::ffi::CString;
 use std::sync::Arc;
@@ -203,7 +203,7 @@ fn a_batch_sends_its_draws_in_order_as_one_op() {
 with batch_0 as frame:
     draw_into(frame, first, "middle")
     draw_into(frame, second, "target")
-assert [op["op"] for op in sent] == ["run_passes"], sent
+assert [op["op"] for op in sent] == ["declare_frame_program"], sent
 draws = draws_of(sent[0])
 assert [draw["kernel_id"] for draw in draws] == ["kernel-first", "kernel-second"], draws
 assert [color_targets_of(sent[0], draw) for draw in draws] == [["middle"], ["target"]], draws
@@ -247,7 +247,7 @@ with batch_0 as frame:
     frame.copy("nearness", "depth-out")
 with batch_1 as frame:
     draw_into(frame, second, "target")
-assert [op["op"] for op in sent] == ["run_passes"] * 2, sent
+assert [op["op"] for op in sent] == ["declare_frame_program"] * 2, sent
 first_list = sent[0]
 assert [one_pass["kind"] for one_pass in first_list["passes"]] == ["copy", "draw", "copy"], first_list
 copy_in, _, copy_out = first_list["passes"]
@@ -629,7 +629,7 @@ with batch_0 as frame:
     frame.copy("a", "b", name="first copy")
     frame.copy("b", "c", name="second copy")
 (op,) = sent
-assert op["op"] == "run_passes", op
+assert op["op"] == "declare_frame_program", op
 assert surfaces_of(op) == ["a", "b", "c"], op
 assert [(one_pass["kind"], one_pass["name"], one_pass["source"], one_pass["destination"])
         for one_pass in op["passes"]] == [
@@ -694,17 +694,20 @@ with batch_0 as frame:
     except ValueError as refused:
         assert "another extent" in str(refused), refused
 (op,) = sent
+fixed_64_by_32 = {"fixed": {"width": 64, "height": 32}}
+trail_shape = {"extent_rule": fixed_64_by_32, "format": "rgba16_float", "usage": ["texture_binding"]}
 assert op["resources"] == [
     {"surface_id": "source"},
-    {"export": {"output_pool_key": "pool-of-the-ring", "rotation_depth": 3, "width": 64, "height": 32,
-                "format": "rgba8_unorm", "usage": ["render_attachment", "texture_binding"]}},
-    {"transient": {"name": "between", "width": 64, "height": 32, "format": "rgba16_float",
-                   "usage": ["render_attachment", "texture_binding"]}},
-    {"history": {"name": "trail", "width": 64, "height": 32, "format": "rgba16_float",
-                 "usage": ["texture_binding"], "view": "previous"}},
-    {"history": {"name": "trail", "width": 64, "height": 32, "format": "rgba16_float",
-                 "usage": ["texture_binding"], "view": "current"}},
+    {"export": {"output_pool_key": "pool-of-the-ring", "rotation_depth": 3,
+                "shape": {"extent_rule": fixed_64_by_32, "format": "rgba8_unorm",
+                          "usage": ["render_attachment", "texture_binding"]}}},
+    {"transient": {"name": "between",
+                   "shape": {"extent_rule": fixed_64_by_32, "format": "rgba16_float",
+                             "usage": ["render_attachment", "texture_binding"]}}},
+    {"history": {"name": "trail", "shape": trail_shape, "view": {"previous": {}}}},
+    {"history": {"name": "trail", "shape": trail_shape, "view": "current"}},
 ], op["resources"]
+assert [draw["render_area"] for draw in draws_of(op)] == [{"fixed": {"width": 64, "height": 64}}] * 2, op
 assert [[target["resource"] for target in draw["color_targets"]] for draw in draws_of(op)] == [[1], [2]], op
 (copied,) = [one_pass for one_pass in op["passes"] if one_pass["kind"] == "copy"]
 assert (copied["source"], copied["destination"]) == (3, 4), copied
@@ -773,8 +776,9 @@ with batch_0 as frame:
     previous_of_the_first_list, _ = frame.temporal_history("trail", 64, 32, "rgba16_float", usage)
     draw_into(frame, first, between_of_the_first_list)
 (first_op,) = sent
-assert first_op["resources"][1] == {"transient": {"name": "between", "width": 64, "height": 32,
-    "format": "rgba16_float", "usage": usage}}, "the engine names the transient by its name alone"
+assert first_op["resources"][1] == {"transient": {"name": "between", "shape": {
+    "extent_rule": {"fixed": {"width": 64, "height": 32}}, "format": "rgba16_float", "usage": usage}}}, \
+    "the engine names the transient by its name alone"
 
 for later_batch, passed_from_the_first_list in [
     (batch_1, between_of_the_first_list),
@@ -796,7 +800,8 @@ with batch_3 as frame:
     draw_into(frame, first, between_of_the_third_list)
 third_op = sent[-1]
 assert third_op["resources"][1]["transient"]["name"] == "between", third_op["resources"]
-assert third_op["resources"][1]["transient"]["width"] == 128, third_op["resources"]
+assert third_op["resources"][1]["transient"]["shape"]["extent_rule"]["fixed"]["width"] == 128, \
+    third_op["resources"]
 "#,
     );
 }

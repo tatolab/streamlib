@@ -7,11 +7,15 @@
 
 use std::sync::Arc;
 
+use super::super::clear_value_of_the_wire::clear_value_of_the_wire;
 use super::super::handle_lifecycle::{
     EscalateHandleRegistry, GeometryBuffersReadOrWritten, GeometryRefillGeneration,
 };
 use super::super::hex_encoded_wire_bytes::decode_hex;
-use super::super::pass_lists::{DrawCountsForOneTick, DrawValuesForOneTick};
+use super::super::pass_lists::{
+    DrawCountsForOneTick, DrawValuesForOneTick, PerFrameSlotsOfOneDraw,
+    refuse_a_push_constants_slot_on_a_kernel_declaring_none,
+};
 use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, KernelBindingPlannedOverTheListsResources,
     PlannedSurfaceBoundKernelBinding, SuppliedKernelBindingUnderPlanning, TexturesResolvedOnce,
@@ -23,8 +27,9 @@ use super::geometry_buffers::{
 use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDrawPass, EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexBuffer,
-    EscalateRequestDrawPassUniformBuffer, EscalateRequestDrawPassVertexBuffer,
-    EscalateRequestPassTarget, EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
+    EscalateRequestDrawPassSlots, EscalateRequestDrawPassUniformBuffer,
+    EscalateRequestDrawPassVertexBuffer, EscalateRequestExtent, EscalateRequestPassTarget,
+    EscalateRequestSelectorChooses, EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
 };
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
@@ -62,6 +67,70 @@ pub(in super::super) struct GraphicsDrawResolvedOnce {
     extent: (u32, u32),
     push_constants: Vec<u8>,
     uniform_buffers: Vec<UniformBufferFill>,
+}
+
+impl GraphicsDrawResolvedOnce {
+    /// The values of this draw `slots` takes per frame, each uniform buffer
+    /// by the binding the shaders declare it at; refused for push constants
+    /// where the kernel declares none, and for a uniform buffer the kernel
+    /// does not declare or named twice.
+    pub(in super::super) fn per_frame_slots_of(
+        &self,
+        slots: EscalateRequestDrawPassSlots,
+    ) -> Result<PerFrameSlotsOfOneDraw> {
+        let EscalateRequestDrawPassSlots {
+            push_constants,
+            uniform_buffers,
+            draw_counts,
+        } = slots;
+        refuse_a_push_constants_slot_on_a_kernel_declaring_none(
+            push_constants,
+            self.kernel.push_constant_size(),
+            &self.kernel_id,
+        )?;
+        let declared = uniform_buffers_declared(&self.declared_specs);
+        let mut uniform_buffer_bindings = Vec::with_capacity(uniform_buffers.len());
+        for (index, name) in uniform_buffers.iter().enumerate() {
+            let Some(&(_, binding)) = declared.iter().find(|(declared, _)| declared == name) else {
+                return Err(refusal_of_an_undeclared_uniform_buffer(
+                    &format!("the per-frame slot of uniform buffer `{name}`"),
+                    &self.declared_specs,
+                ));
+            };
+            if uniform_buffers[..index].contains(name) {
+                return Err(Error::GpuError(format!(
+                    "uniform buffer `{name}` has two per-frame slots; a draw names each once"
+                )));
+            }
+            uniform_buffer_bindings.push(binding);
+        }
+        Ok(PerFrameSlotsOfOneDraw {
+            push_constants,
+            uniform_buffer_bindings,
+            draw_counts,
+        })
+    }
+
+    /// The place in the list's resources the binding or target `chooses`
+    /// names reads, as
+    /// [`EscalateRequestSelectorChooses::place_it_chooses_among`] finds it;
+    /// `None` where the draw holds none such.
+    pub(in super::super) fn place_a_selector_chooses(
+        &mut self,
+        chooses: &EscalateRequestSelectorChooses,
+    ) -> Option<&mut u32> {
+        chooses.place_it_chooses_among(
+            self.bindings
+                .iter_mut()
+                .map(|plan| (plan.name.as_str(), plan.element, &mut plan.target)),
+            self.color_targets
+                .iter_mut()
+                .map(|target| &mut target.resource),
+            self.depth_target
+                .as_mut()
+                .map(|target| &mut target.resource),
+        )
+    }
 }
 
 /// The geometry of a draw as last checked: resolved and checked against the
@@ -170,8 +239,10 @@ fn pass_stages_of(stages: crate::core::rhi::GraphicsShaderStageFlags) -> PassSta
 }
 
 /// Every mip level of every layer a draw renders into of `texture`, which a
-/// sampled read reads.
-fn every_subresource_of(texture: &crate::core::rhi::Texture) -> SubresourceRange {
+/// sampled read reads and a whole-texture clear writes.
+pub(in super::super) fn every_subresource_of(
+    texture: &crate::core::rhi::Texture,
+) -> SubresourceRange {
     SubresourceRange {
         mip_levels: 0..texture.mip_level_count(),
         array_layers: 0..texture.shape().drawable_layer_count(),
@@ -182,7 +253,8 @@ fn every_subresource_of(texture: &crate::core::rhi::Texture) -> SubresourceRange
 /// binding planned against the shaders' own over the list's resources, its
 /// geometry resolved and checked against the kernel's vertex input under the
 /// refill generation of `geometry_buffers`, each target's level, layer, load
-/// and store op read, and its push constants and uniform buffers decoded.
+/// and store op read, and its push constants and uniform buffers decoded,
+/// rendering over `render_area`, the extent its render area's rule comes to.
 /// Every place in the list it names is in the list, which the list checked.
 /// `surface_id_the_helper_names` answers the surface id of a resource the
 /// helper names by id, refused for a texture the engine holds; geometry
@@ -192,6 +264,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
     registry: &EscalateHandleRegistry,
     geometry_buffers: &mut GeometryBuffersReadOrWritten,
     request: EscalateRequestDrawPass,
+    render_area: EscalateRequestExtent,
     surface_id_the_helper_names: &dyn Fn(u32) -> Result<&'list str>,
 ) -> Result<GraphicsDrawResolvedOnce> {
     let EscalateRequestDrawPass {
@@ -203,12 +276,13 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
         vertex_buffers,
         index_buffer,
         draw,
-        extent_height,
-        extent_width,
+        render_area: _,
         push_constants_hex,
         uniform_buffers,
         scissor,
         viewport,
+        enable_bit: _,
+        slots: _,
     } = request;
     let push_constants = decode_hex(&push_constants_hex)
         .map_err(|refusal| Error::GpuError(format!("push_constants_hex decode: {refusal}")))?;
@@ -282,10 +356,6 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
         let load = target_load_op(
             target,
             &format!("color target {index}"),
-            |values| match values {
-                [red, green, blue, alpha] => Some(ClearValue::Color([*red, *green, *blue, *alpha])),
-                _ => None,
-            },
             ClearValue::Color([0.0; 4]),
         )?;
         color_targets_resolved.push(target_resolved_once(target, load));
@@ -299,15 +369,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
             let clear_depth = kernel
                 .depth_stencil()
                 .depth_a_never_written_target_clears_to();
-            let load = target_load_op(
-                target,
-                "the depth target",
-                |values| match values {
-                    [depth] => Some(ClearValue::Depth(*depth)),
-                    _ => None,
-                },
-                ClearValue::Depth(clear_depth),
-            )?;
+            let load = target_load_op(target, "the depth target", ClearValue::Depth(clear_depth))?;
             Ok::<_, Error>(target_resolved_once(target, load))
         })
         .transpose()?;
@@ -348,7 +410,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
         depth_target,
         viewport,
         scissor,
-        extent: (extent_width, extent_height),
+        extent: (render_area.width, render_area.height),
         push_constants,
         uniform_buffers,
     })
@@ -712,12 +774,12 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     })
 }
 
-/// The load op `target`, the draw's `role`, starts from: its clear value
-/// read by `clear_value_of`, else `cleared_to_where_it_names_none`.
+/// The load op `target`, the draw's `role`, starts from: its clear value,
+/// read as one of the aspect of `cleared_to_where_it_names_none`, else that
+/// value.
 fn target_load_op(
     target: &EscalateRequestPassTarget,
     role: &str,
-    clear_value_of: impl Fn(&[f32]) -> Option<ClearValue>,
     cleared_to_where_it_names_none: ClearValue,
 ) -> Result<LoadOp> {
     match (target.load, &target.clear_value) {
@@ -725,13 +787,10 @@ fn target_load_op(
             Ok(LoadOp::Clear(cleared_to_where_it_names_none))
         }
         (EscalateRequestTargetLoadOp::Clear, Some(values)) => {
-            clear_value_of(values).map(LoadOp::Clear).ok_or_else(|| {
-                Error::GpuError(format!(
-                    "{role} is cleared to {} values; a color target clears to four, red, \
-                     green, blue and alpha, and a depth target to one",
-                    values.len()
-                ))
-            })
+            let is_depth = matches!(cleared_to_where_it_names_none, ClearValue::Depth(_));
+            clear_value_of_the_wire(values, is_depth)
+                .map(LoadOp::Clear)
+                .map_err(|wrong_count| Error::GpuError(format!("{role} {wrong_count}")))
         }
         (EscalateRequestTargetLoadOp::Load, None) => Ok(LoadOp::Load),
         (EscalateRequestTargetLoadOp::DontCare, None) => Ok(LoadOp::DontCare),

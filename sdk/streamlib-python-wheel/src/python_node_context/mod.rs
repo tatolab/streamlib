@@ -64,7 +64,7 @@ pub(crate) use pass_list_gpu_times::{
     gpu_times_of_completed_batches_in, raised_for_a_dropped_batch,
 };
 pub(crate) use pass_list_textures::{
-    PythonPassListTexture, is_the_stand_in_of_a_pass_list_texture,
+    PythonPassListTexture, fixed_extent_rule_wire_entry, is_the_stand_in_of_a_pass_list_texture,
 };
 pub(crate) use runtime_context::{
     PythonRuntimeContextFullAccess, PythonRuntimeContextLimitedAccess,

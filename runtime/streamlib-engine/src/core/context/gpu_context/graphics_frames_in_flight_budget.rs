@@ -7,10 +7,14 @@
 //!
 //! A frame is one call of a node's per-frame function: every batch of graphics
 //! draws the call submits belongs to it, and it is in flight until the latest
-//! of them completes. A batch that names no frame, drawn outside one, is not
-//! counted. A frame past the budget is dropped while the project's clock runs
-//! on its own; while it runs behind the step barrier none is, and the step
-//! coordinator holds the next step open while any node is at its budget.
+//! of them completes or has its writes seen complete. A frame whose writes are
+//! seen complete no longer counts against the budget and stays tracked until
+//! its queue value lands, so every read of the budget still takes it for a
+//! hung GPU twice the bound after its submit. A batch that names no frame,
+//! drawn outside one, is not counted. A frame past the budget is dropped while
+//! the project's clock runs on its own; while it runs behind the step barrier
+//! none is, and the step coordinator holds the next step open while any node
+//! is at its budget.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -55,6 +59,18 @@ pub(crate) enum GraphicsFrameAdmission {
 struct GraphicsFrameInFlight {
     frame_number: u64,
     latest_submission: Option<GraphicsFrameSubmission>,
+    /// Whether the last read of its latest submission found its writes seen
+    /// complete and its queue value landing: the frame no longer counts
+    /// against the budget, and is read again until its queue value lands.
+    its_writes_are_seen_complete: bool,
+}
+
+impl GraphicsFrameInFlight {
+    /// Whether the frame counts against its node's budget: it is still
+    /// running on the GPU, or admitted and not yet submitted.
+    fn counts_against_the_budget(&self) -> bool {
+        !self.its_writes_are_seen_complete
+    }
 }
 
 /// A frame's latest queue submission, when it was submitted, and the value it
@@ -65,8 +81,8 @@ struct GraphicsFrameSubmission {
     completions_signaled: Vec<SurfaceCompletionSignaled>,
 }
 
-/// One node's frames with graphics work admitted and not known to have
-/// completed.
+/// One node's frames with graphics work admitted and whose queue value has
+/// not been read reached.
 #[derive(Default)]
 pub(crate) struct GraphicsFramesInFlightOfOneNode {
     frames: Mutex<VecDeque<GraphicsFrameInFlight>>,
@@ -113,16 +129,32 @@ impl Drop for GraphicsFrameReservation {
 }
 
 impl GraphicsFramesInFlightOfOneNode {
-    /// How many of the node's frames are still running on the GPU, letting go
-    /// of each whose latest submission completed or has its writes seen
-    /// complete, as [`GpuContext::whether_a_batch_completed`] reads it; never
-    /// blocks. A frame admitted and not yet submitted counts as running. Refused by name when a read
-    /// fails, or when a frame is taken for a hung GPU; the frames are kept
-    /// either way.
+    /// How many of the node's frames are still running on the GPU, reading
+    /// every frame the node has submitted as
+    /// [`GpuContext::whether_a_batch_completed`] reads it; never blocks. A
+    /// frame whose latest submission completed is let go of; one whose writes
+    /// are seen complete is not counted and is kept until its queue value
+    /// lands. A frame admitted and not yet submitted counts as running.
+    /// Refused by name when a read fails, or when a frame is taken for a hung
+    /// GPU; the frames are kept either way.
     pub(crate) fn frames_still_running(&self, gpu: &GpuContext) -> Result<usize> {
         let mut frames = self.frames.lock();
         Self::let_go_of_the_completed(&mut frames, gpu)?;
-        Ok(frames.len())
+        Ok(Self::frames_counted_against_the_budget(&frames))
+    }
+
+    /// How many of the node's frames are tracked, those whose writes are seen
+    /// complete and whose queue value is landing among them, as last read.
+    #[cfg(test)]
+    pub(crate) fn frames_tracked(&self) -> usize {
+        self.frames.lock().len()
+    }
+
+    fn frames_counted_against_the_budget(frames: &VecDeque<GraphicsFrameInFlight>) -> usize {
+        frames
+            .iter()
+            .filter(|frame| frame.counts_against_the_budget())
+            .count()
     }
 
     fn let_go_of_the_completed(
@@ -130,7 +162,7 @@ impl GraphicsFramesInFlightOfOneNode {
         gpu: &GpuContext,
     ) -> Result<()> {
         let mut refusal = None;
-        frames.retain(|frame| {
+        frames.retain_mut(|frame| {
             let Some(submitted) = &frame.latest_submission else {
                 return true;
             };
@@ -148,11 +180,18 @@ impl GraphicsFramesInFlightOfOneNode {
                     )
                 },
             ) {
+                Ok(BatchCompletionRead::Completed) => false,
                 // A frame holds nothing the GPU reads, so one whose writes are
-                // seen complete is let go of while its queue value lands.
-                Ok(BatchCompletionRead::Completed)
-                | Ok(BatchCompletionRead::WritesSeenItsQueueValueLanding) => false,
-                Ok(BatchCompletionRead::StillRunning) => true,
+                // seen complete frees its place in the budget while its queue
+                // value lands, and is read again until it does.
+                Ok(BatchCompletionRead::WritesSeenItsQueueValueLanding) => {
+                    frame.its_writes_are_seen_complete = true;
+                    true
+                }
+                Ok(BatchCompletionRead::StillRunning) => {
+                    frame.its_writes_are_seen_complete = false;
+                    true
+                }
                 Err(refused) => {
                     refusal = Some(refused);
                     true
@@ -168,10 +207,14 @@ impl GraphicsFramesInFlightOfOneNode {
             .iter_mut()
             .find(|frame| frame.frame_number == frame_number)
         {
-            Some(frame) => frame.latest_submission = Some(submitted),
+            Some(frame) => {
+                frame.latest_submission = Some(submitted);
+                frame.its_writes_are_seen_complete = false;
+            }
             None => frames.push_back(GraphicsFrameInFlight {
                 frame_number,
                 latest_submission: Some(submitted),
+                its_writes_are_seen_complete: false,
             }),
         }
     }
@@ -211,7 +254,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     }
 
     /// Whether `node`'s frame `frame_number` may submit its graphics work,
-    /// decided and reserved under the node's one lock: a frame already counted
+    /// decided and reserved under the node's one lock: a frame already tracked
     /// always may, and a new one may while the node has fewer frames than the
     /// budget still running, or while the project's clock runs behind the
     /// step barrier. Read without blocking. A dropped frame is counted;
@@ -228,7 +271,8 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         let already_counted = frames
             .iter()
             .any(|frame| frame.frame_number == frame_number);
-        let frames_in_flight = frames.len();
+        let frames_in_flight =
+            GraphicsFramesInFlightOfOneNode::frames_counted_against_the_budget(&frames);
         if !already_counted
             && frames_in_flight >= self.frames_each_node_may_have_in_flight
             && !self.holds_the_next_step_rather_than_drop()
@@ -242,6 +286,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
             frames.push_back(GraphicsFrameInFlight {
                 frame_number,
                 latest_submission: None,
+                its_writes_are_seen_complete: false,
             });
         }
         Ok(GraphicsFrameAdmission::Admitted(GraphicsFrameReservation {
@@ -263,14 +308,18 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     /// Whether any node of the project has its budget of frames still
     /// running; read without blocking, refused as
     /// [`GraphicsFramesInFlightOfOneNode::frames_still_running`] refuses.
+    /// Every node's frames are read, so a frame whose writes are seen complete
+    /// is taken for a hung GPU here, twice the bound after its submit, with no
+    /// further batch of its node.
     pub(crate) fn a_node_is_at_its_budget(&self, gpu: &GpuContext) -> Result<bool> {
         let nodes: Vec<_> = self.nodes.lock().iter().filter_map(Weak::upgrade).collect();
+        let mut a_node_is_at_its_budget = false;
         for node in nodes {
             if node.frames_still_running(gpu)? >= self.frames_each_node_may_have_in_flight {
-                return Ok(true);
+                a_node_is_at_its_budget = true;
             }
         }
-        Ok(false)
+        Ok(a_node_is_at_its_budget)
     }
 
     /// How many frames past the budget the project has dropped.

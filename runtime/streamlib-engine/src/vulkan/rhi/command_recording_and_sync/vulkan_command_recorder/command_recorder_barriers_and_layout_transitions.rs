@@ -5,6 +5,19 @@
 
 use super::*;
 
+/// Every mip level of every array layer of an image, of `aspect_mask`.
+pub(super) fn every_subresource_of_aspect(
+    aspect_mask: vk::ImageAspectFlags,
+) -> vk::ImageSubresourceRange {
+    vk::ImageSubresourceRange::builder()
+        .aspect_mask(aspect_mask)
+        .base_mip_level(0)
+        .level_count(vk::REMAINING_MIP_LEVELS)
+        .base_array_layer(0)
+        .layer_count(vk::REMAINING_ARRAY_LAYERS)
+        .build()
+}
+
 impl RhiCommandRecorderInner {
     /// Image layout transition. Caller supplies `from_layout` (typically
     /// `registration.current_layout()` from `TextureRegistration`), the
@@ -33,13 +46,7 @@ impl RhiCommandRecorderInner {
             ))
         })?;
 
-        let subresource = vk::ImageSubresourceRange::builder()
-            .aspect_mask(vk::ImageAspectFlags::COLOR)
-            .base_mip_level(0)
-            .level_count(vk::REMAINING_MIP_LEVELS)
-            .base_array_layer(0)
-            .layer_count(vk::REMAINING_ARRAY_LAYERS)
-            .build();
+        let subresource = every_subresource_of_aspect(vk::ImageAspectFlags::COLOR);
 
         let barrier = vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(from_stage.as_vk())
@@ -92,15 +99,7 @@ impl RhiCommandRecorderInner {
             .src_queue_family_index(self.vulkan_device.queue_family_index())
             .dst_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
             .image(image)
-            .subresource_range(
-                vk::ImageSubresourceRange::builder()
-                    .aspect_mask(vk::ImageAspectFlags::COLOR)
-                    .base_mip_level(0)
-                    .level_count(vk::REMAINING_MIP_LEVELS)
-                    .base_array_layer(0)
-                    .layer_count(vk::REMAINING_ARRAY_LAYERS)
-                    .build(),
-            )
+            .subresource_range(every_subresource_of_aspect(vk::ImageAspectFlags::COLOR))
             .build();
         let barriers = [barrier];
         let dep = vk::DependencyInfo::builder()

@@ -302,7 +302,7 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
             destination_surface_id: witness_surface_id.clone(),
         });
     }
-    let held_batch = run_passes_of(held_batch);
+    let held_batch = frame_program_of(held_batch);
     let mut next_batch = draw_into(&red_kernel, &drawn_by_the_next_batch);
     next_batch.vertex_buffers = vec![VertexBufferUnderTest {
         binding: 0,

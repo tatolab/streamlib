@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::compute::handle_register_compute_kernel;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateComputeBindingKind, EscalateRequestDispatchPass, EscalateRequestDispatchPassBinding,
-    EscalateRequestPass, EscalateRequestRegisterComputeKernel, EscalateRequestRunPasses,
+    EscalateComputeBindingKind, EscalateRequestDeclareFrameProgram, EscalateRequestDispatchPass,
+    EscalateRequestDispatchPassBinding, EscalateRequestPass, EscalateRequestRegisterComputeKernel,
 };
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
@@ -93,19 +93,19 @@ fn the_list(
             destination_surface_id: "mixed-copied".to_string(),
         });
     }
-    let EscalateRequest::RunPasses(mut passes) = run_passes_of(list) else {
-        unreachable!("a list under test is a run_passes op")
+    let EscalateRequest::DeclareFrameProgram(mut passes) = frame_program_of(list) else {
+        unreachable!("a list under test is a declare_frame_program op")
     };
-    let resource_of = |passes: &mut EscalateRequestRunPasses, surface_id: &str| {
+    let resource_of = |passes: &mut EscalateRequestDeclareFrameProgram, surface_id: &str| {
         let index = passes
             .resources
             .iter()
             .position(|named| {
-                *named == crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestPassListResource::SurfaceId(surface_id.to_string())
+                *named == crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestFrameProgramResource::SurfaceId(surface_id.to_string())
             })
             .unwrap_or_else(|| {
                 passes.resources.push(
-                    crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestPassListResource::SurfaceId(surface_id.to_string()),
+                    crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestFrameProgramResource::SurfaceId(surface_id.to_string()),
                 );
                 passes.resources.len() - 1
             });
@@ -132,11 +132,13 @@ fn the_list(
         group_count_y: SIDE / 8,
         group_count_z: 1,
         push_constants_hex: String::new(),
+        enable_bit: None,
+        slots: Default::default(),
     });
     // The dispatch runs after the draw and before the copy.
     let at = usize::from(draws_and_copies);
     passes.passes.insert(at, dispatch);
-    EscalateRequest::RunPasses(passes)
+    EscalateRequest::DeclareFrameProgram(passes)
 }
 
 /// Wait until `timeline` reads at least `value`, at most

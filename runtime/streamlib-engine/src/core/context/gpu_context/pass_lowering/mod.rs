@@ -16,6 +16,11 @@ use crate::core::context::surfaces_and_their_stores::surface_backing_resolution:
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::vulkan::rhi::{OffscreenDraw, StagedKernelBindings};
 
+mod whole_texture_clear;
+
+pub(crate) use whole_texture_clear::LoweredClear;
+use whole_texture_clear::lower_a_clear;
+
 /// What one index of a pass list's table names for one submission.
 #[derive(Clone)]
 pub(crate) enum BoundResource {
@@ -399,6 +404,7 @@ pub(crate) enum LoweredPass {
     Compute(Box<LoweredComputePass>),
     Copy(ResolvedSurfaceCopy),
     MipChainFill(LoweredMipChainFill),
+    Clear(LoweredClear),
 }
 
 /// A mip-chain fill lowered: the texture whose levels below level 0 are each
@@ -447,6 +453,13 @@ fn refused_in_the_pass_named(name: &str, refusal: Error) -> Error {
 }
 
 impl LoweredPass {
+    /// Whether the recording marks this pass's GPU time as its own: every
+    /// pass but a clear, which the engine records ahead of the passes a list
+    /// declares, its time counted in the pass after it.
+    pub(crate) fn is_timed_on_its_own(&self) -> bool {
+        !matches!(self, Self::Clear(_))
+    }
+
     /// Every texture this pass names, bound, drawn into or copied, each of
     /// which learns the layout its image ends the recording in.
     pub(crate) fn texture_registrations(&self) -> Vec<&TextureRegistration> {
@@ -486,6 +499,7 @@ impl LoweredPass {
                 .map(|(_, registration)| registration)
                 .collect(),
             Self::MipChainFill(fill) => vec![&fill.registration],
+            Self::Clear(clear) => vec![&clear.registration],
         }
     }
 
@@ -507,7 +521,7 @@ impl LoweredPass {
                     crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS as u32,
                 ))
             }
-            Self::Copy(_) | Self::MipChainFill(_) => None,
+            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => None,
         }
     }
 
@@ -554,6 +568,9 @@ impl GpuContext {
             PassKind::Copy => lower_a_copy(bound, &pass.accesses).map(LoweredPass::Copy),
             PassKind::MipChainFill => {
                 lower_a_mip_chain_fill(bound, &pass.accesses).map(LoweredPass::MipChainFill)
+            }
+            PassKind::Clear(value) => {
+                lower_a_clear(bound, *value, &pass.accesses).map(LoweredPass::Clear)
             }
         }
     }
