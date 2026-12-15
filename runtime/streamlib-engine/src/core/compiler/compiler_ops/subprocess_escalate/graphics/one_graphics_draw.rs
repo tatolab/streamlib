@@ -13,8 +13,9 @@ use super::super::handle_lifecycle::{
 };
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::pass_lists::{
-    DrawCountsForOneTick, DrawValuesForOneTick, PerFrameSlotsOfOneDraw,
-    UniformBufferBytesForOneTick, refuse_a_push_constants_slot_on_a_kernel_declaring_none,
+    DrawCountsForOneTick, DrawValuesForOneTick, PerFrameSlotsOfOneDraw, PerFrameValueKind,
+    UniformBufferBytesForOneTick, WhatASelectorsPlaceTakes,
+    refuse_a_push_constants_slot_on_a_kernel_declaring_none,
 };
 use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, KernelBindingPlannedOverTheListsResources,
@@ -25,6 +26,7 @@ use super::geometry_buffers::{
     GeometryBoundForOneDraw, GeometryOfOneDrawNamed, resolve_and_check_the_geometry_of_one_draw,
 };
 use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
+use super::viewport_and_scissor_checked::why_a_viewport_and_scissor_are_refused;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDrawPass, EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexBuffer,
     EscalateRequestDrawPassSlots, EscalateRequestDrawPassUniformBuffer,
@@ -41,7 +43,8 @@ use crate::core::context::{
 };
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{
-    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec, ScissorRect, Viewport,
+    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec, ScissorRect,
+    SurfaceBoundKernelBindingKind, Viewport,
 };
 use crate::host_rhi::HostTextureExt as _;
 
@@ -64,7 +67,9 @@ pub(in super::super) struct GraphicsDrawResolvedOnce {
     depth_target: Option<TargetResolvedOnce>,
     viewport: Option<Viewport>,
     scissor: Option<ScissorRect>,
-    extent: (u32, u32),
+    /// The width and height of the render area, which a program following
+    /// its extent sets as it follows a new one.
+    pub(in super::super) extent: (u32, u32),
     push_constants: Vec<u8>,
     uniform_buffers: Vec<UniformBufferFill>,
 }
@@ -72,8 +77,10 @@ pub(in super::super) struct GraphicsDrawResolvedOnce {
 impl GraphicsDrawResolvedOnce {
     /// The values of this draw `slots` takes per frame, each uniform buffer
     /// by the binding the shaders declare it at; refused for push constants
-    /// where the kernel declares none, and for a uniform buffer the kernel
-    /// does not declare or named twice.
+    /// where the kernel declares none, for a uniform buffer the kernel does
+    /// not declare or named twice, and for a viewport and scissor the draw
+    /// does not declare both of, or declares as
+    /// [`why_a_viewport_and_scissor_are_refused`] refuses them.
     pub(in super::super) fn per_frame_slots_of(
         &self,
         slots: EscalateRequestDrawPassSlots,
@@ -82,7 +89,25 @@ impl GraphicsDrawResolvedOnce {
             push_constants,
             uniform_buffers,
             draw_counts,
+            viewport_scissor,
         } = slots;
+        if viewport_scissor {
+            let (Some(viewport), Some(scissor)) = (&self.viewport, &self.scissor) else {
+                return Err(Error::GpuError(
+                    "a per-frame slot names the viewport and scissor of a draw that does not \
+                     name both; only a draw whose render area is fixed names them"
+                        .to_string(),
+                ));
+            };
+            if let Some(why) =
+                why_a_viewport_and_scissor_are_refused(viewport, scissor, self.extent)
+            {
+                return Err(Error::GpuError(format!(
+                    "the draw's per-frame viewport and scissor are declared as {viewport:?} and \
+                     {scissor:?}: {why}"
+                )));
+            }
+        }
         refuse_a_push_constants_slot_on_a_kernel_declaring_none(
             push_constants,
             self.kernel.push_constant_size(),
@@ -108,7 +133,74 @@ impl GraphicsDrawResolvedOnce {
             push_constants,
             uniform_buffer_bindings,
             draw_counts,
+            viewport_scissor,
         })
+    }
+
+    /// Each value `slots` takes per frame, in the order a delta's arena lays
+    /// them out, with its bytes: the push constants the kernel declares, each
+    /// uniform buffer as many as it was resolved with, the draw counts, and
+    /// the viewport and scissor.
+    pub(in super::super) fn per_frame_values_of(
+        &self,
+        slots: &PerFrameSlotsOfOneDraw,
+    ) -> Vec<(PerFrameValueKind, u32)> {
+        let mut values: Vec<(PerFrameValueKind, u32)> = PerFrameValueKind::push_constants(
+            slots.push_constants,
+            self.kernel.push_constant_size(),
+        )
+        .into_iter()
+        .collect();
+        for binding in &slots.uniform_buffer_bindings {
+            let name = self
+                .declared_specs
+                .iter()
+                .find(|spec| spec.binding == *binding)
+                .and_then(|spec| spec.name.as_deref())
+                .unwrap_or_default()
+                .to_string();
+            let size = self
+                .uniform_buffers
+                .iter()
+                .find(|fill| fill.binding == *binding)
+                .map_or(0, |fill| fill.bytes.len());
+            values.push((
+                PerFrameValueKind::UniformBuffer {
+                    name,
+                    binding: *binding,
+                },
+                u32::try_from(size).unwrap_or(u32::MAX),
+            ));
+        }
+        values.extend(PerFrameValueKind::DrawCounts.fixed(slots.draw_counts));
+        values.extend(PerFrameValueKind::ViewportScissor.fixed(slots.viewport_scissor));
+        values
+    }
+
+    /// What the binding or target `chooses` names takes; `None` where the
+    /// draw holds none such.
+    pub(in super::super) fn what_a_selector_s_place_takes(
+        &self,
+        chooses: &EscalateRequestSelectorChooses,
+    ) -> Option<WhatASelectorsPlaceTakes> {
+        let attachment_formats = self.kernel.attachment_formats();
+        chooses.place_it_chooses_among(
+            self.bindings.iter().map(|plan| {
+                (
+                    plan.name.as_str(),
+                    plan.element,
+                    what_a_binding_of_the_kind_takes(plan.kind),
+                )
+            }),
+            attachment_formats
+                .color
+                .iter()
+                .zip(&self.color_targets)
+                .map(|(format, _)| WhatASelectorsPlaceTakes::ColorTarget(*format)),
+            self.depth_target
+                .as_ref()
+                .map(|_| WhatASelectorsPlaceTakes::DepthTarget(attachment_formats.depth)),
+        )
     }
 
     /// The place in the list's resources the binding or target `chooses`
@@ -130,6 +222,17 @@ impl GraphicsDrawResolvedOnce {
                 .as_mut()
                 .map(|target| &mut target.resource),
         )
+    }
+}
+
+/// What a binding of `kind` takes.
+pub(in super::super) fn what_a_binding_of_the_kind_takes(
+    kind: SurfaceBoundKernelBindingKind,
+) -> WhatASelectorsPlaceTakes {
+    match kind {
+        SurfaceBoundKernelBindingKind::SampledTexture => WhatASelectorsPlaceTakes::SampledTexture,
+        SurfaceBoundKernelBindingKind::StorageImage => WhatASelectorsPlaceTakes::StorageImage,
+        SurfaceBoundKernelBindingKind::StorageBuffer => WhatASelectorsPlaceTakes::StorageBuffer,
     }
 }
 

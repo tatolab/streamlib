@@ -17,6 +17,8 @@ mod pass_lists_of_one_helper;
 mod pipeline_state_from_wire;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod viewport_and_scissor_checked;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use geometry_buffers::{handle_create_geometry_buffer, handle_refill_geometry_buffer};
@@ -29,7 +31,11 @@ pub(super) use neither_linux_nor_macos::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use one_graphics_draw::{
     GraphicsDrawResolvedOnce, declare_one_graphics_draw_for_a_tick, every_subresource_of,
-    resolve_one_graphics_draw,
+    resolve_one_graphics_draw, what_a_binding_of_the_kind_takes,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) use pass_lists_of_one_helper::{PassListAdmission, PassListsOfOneHelper};
+pub(super) use pass_lists_of_one_helper::{
+    GpuTimesKeptFor, PassListAdmission, PassListsOfOneHelper,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) use viewport_and_scissor_checked::why_a_viewport_and_scissor_are_refused;

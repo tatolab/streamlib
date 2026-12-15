@@ -215,6 +215,7 @@ fn a_one_shot_resolved_records_what_its_program_declares() {
             push_constants: false,
             uniform_buffers: vec!["shade".to_string()],
             draw_counts: true,
+            viewport_scissor: false,
         },
     );
     let EscalateRequestPass::Draw(draw) = &mut one_shot.passes[0] else {
@@ -263,6 +264,7 @@ fn a_one_shot_resolved_records_what_its_program_declares() {
             push_constants: false,
             uniform_buffer_bindings: vec![shade_binding],
             draw_counts: true,
+            viewport_scissor: false,
         })
     );
     assert_eq!(

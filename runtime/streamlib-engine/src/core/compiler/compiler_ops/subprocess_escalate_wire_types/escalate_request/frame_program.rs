@@ -21,7 +21,9 @@ use super::{EscalateComputeBindingKind, EscalateGraphicsBindingKind};
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestDeclareFrameProgram {
     /// The name a retained frame program is kept under; absent for a
-    /// one-shot. The engine refuses a declaration naming one.
+    /// one-shot. A declaration naming one is resolved and kept, and runs no
+    /// tick: each frame of it runs from a delta, laid out as the reply
+    /// names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) program: Option<String>,
 
@@ -123,18 +125,19 @@ pub(crate) enum EscalateRequestSelectorChooses {
 }
 
 impl EscalateRequestSelectorChooses {
-    /// The place in a program's resources this chooses for in one pass: that
-    /// of the binding among `bindings`, each its name, its element and its
-    /// place, of this name and element, of the color target among
-    /// `color_targets` at this index, or of `depth_target`; `None` where the
-    /// pass holds none such. A dispatch's bindings are each element 0, and it
-    /// has no target.
-    pub(crate) fn place_it_chooses_among<'pass>(
+    /// What this chooses for in one pass, as each binding, target or depth
+    /// target answers it: that of the binding among `bindings`, each its
+    /// name, its element and what it answers, of this name and element, of
+    /// the color target among `color_targets` at this index, or of
+    /// `depth_target`; `None` where the pass holds none such. A dispatch has
+    /// no target. The place in a program's resources a binding or target
+    /// reads, and what it takes, are each found through this one match.
+    pub(crate) fn place_it_chooses_among<'name, Place>(
         &self,
-        bindings: impl IntoIterator<Item = (&'pass str, u32, &'pass mut u32)>,
-        color_targets: impl IntoIterator<Item = &'pass mut u32>,
-        depth_target: Option<&'pass mut u32>,
-    ) -> Option<&'pass mut u32> {
+        bindings: impl IntoIterator<Item = (&'name str, u32, Place)>,
+        color_targets: impl IntoIterator<Item = Place>,
+        depth_target: Option<Place>,
+    ) -> Option<Place> {
         match self {
             Self::Binding(chosen) => bindings
                 .into_iter()
@@ -198,6 +201,11 @@ pub(crate) struct EscalateRequestDrawPassSlots {
     /// The counts the draw reads its vertices, indices and instances by.
     #[serde(default)]
     pub(crate) draw_counts: bool,
+
+    /// The viewport and scissor of a draw whose render area is fixed and
+    /// which names both; left out where false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) viewport_scissor: bool,
 }
 
 /// Which values of a dispatch a retained frame program takes per frame in

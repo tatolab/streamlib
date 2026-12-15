@@ -57,15 +57,27 @@ impl PerFrameValueKind {
         }
     }
 
-    /// The bytes of this value whose size its kind fixes; `None` for push
-    /// constants and a uniform buffer, whose kernel sizes them.
-    pub(in super::super) fn fixed_size(&self) -> Option<u32> {
-        match self {
-            Self::DrawCounts => Some(FRAME_PROGRAM_DRAW_COUNTS_BYTES as u32),
-            Self::ViewportScissor => Some(FRAME_PROGRAM_VIEWPORT_SCISSOR_BYTES as u32),
-            Self::GroupCount => Some(FRAME_PROGRAM_GROUP_COUNT_BYTES as u32),
-            Self::PushConstants | Self::UniformBuffer { .. } => None,
-        }
+    /// The push constants of a kernel whose push constants are
+    /// `push_constant_size` bytes, with their bytes; `None` where a pass
+    /// takes them not per frame.
+    pub(in super::super) fn push_constants(
+        taken: bool,
+        push_constant_size: u32,
+    ) -> Option<(Self, u32)> {
+        taken.then_some((Self::PushConstants, push_constant_size))
+    }
+
+    /// This value, of a kind that fixes its size, with its bytes; `None`
+    /// where a pass takes it not per frame, and for push constants and a
+    /// uniform buffer, whose kernel sizes them.
+    pub(in super::super) fn fixed(self, taken: bool) -> Option<(Self, u32)> {
+        let size = match self {
+            Self::DrawCounts => FRAME_PROGRAM_DRAW_COUNTS_BYTES,
+            Self::ViewportScissor => FRAME_PROGRAM_VIEWPORT_SCISSOR_BYTES,
+            Self::GroupCount => FRAME_PROGRAM_GROUP_COUNT_BYTES,
+            Self::PushConstants | Self::UniformBuffer { .. } => return None,
+        };
+        taken.then_some((self, size as u32))
     }
 }
 

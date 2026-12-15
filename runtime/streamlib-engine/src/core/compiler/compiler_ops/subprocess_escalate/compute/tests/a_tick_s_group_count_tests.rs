@@ -52,6 +52,7 @@ fn a_tick_s_group_counts_dispatch_in_place_of_those_resolved() {
                     ..DispatchValuesForOneTick::default()
                 },
             ))],
+            ..FrameProgramTick::default()
         },
     );
     assert!(

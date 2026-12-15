@@ -9,6 +9,7 @@ mod computed_value_builds_reports;
 mod device_idle;
 mod export_staging;
 pub(crate) mod failure_the_node_reported_of_itself;
+mod frame_program_epochs_of_one_node;
 mod function_node_raising_reports;
 #[cfg(all(test, target_os = "linux"))]
 mod gpu_held_back_by_a_test_fixture;
@@ -40,6 +41,7 @@ mod surface_color_conversion;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::frame_program_epochs_of_one_node::FrameProgramEpochsOfOneNode;
 use self::handle_lifecycle::EscalateHandleRegistry;
 pub(crate) use self::port_stream_facts::WhatAHelperPlacedNodeReaches;
 use super::subprocess_escalate_wire_types::escalate_response::EscalateResponseErr;
@@ -278,9 +280,15 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::RegisterGraphicsKernel(req) => {
             Some(graphics::handle_register_graphics_kernel(sandbox, rid, req))
         }
-        EscalateRequest::DeclareFrameProgram(req) => Some(
-            pass_lists::handle_declare_frame_program(sandbox, registry, rid, req),
-        ),
+        EscalateRequest::DeclareFrameProgram(req) => {
+            Some(pass_lists::handle_declare_frame_program(
+                sandbox,
+                registry,
+                &what_the_node_reaches.frame_program_epochs,
+                rid,
+                req,
+            ))
+        }
         EscalateRequest::CreateGeometryBuffer(req) => Some(
             graphics::handle_create_geometry_buffer(sandbox, registry, rid, req),
         ),

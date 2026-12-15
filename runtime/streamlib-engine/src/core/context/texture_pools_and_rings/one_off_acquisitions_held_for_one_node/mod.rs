@@ -443,6 +443,25 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
         self.held_by_handle_id.get(handle_id).map(|(_, held)| held)
     }
 
+    /// Whether the engine holds textures for the node's pass lists under
+    /// `name`, in any shape.
+    pub(crate) fn holds_textures_for_its_pass_lists_under(&self, name: &str) -> bool {
+        self.held_for_its_pass_lists.contains_key(name)
+    }
+
+    /// Let go of the textures the engine holds for the node's pass lists
+    /// under `name`, answering each with the handle id it was held under, each
+    /// owed its release; none where the name holds none.
+    pub(crate) fn let_go_of_what_its_pass_lists_hold_under(
+        &mut self,
+        name: &str,
+    ) -> Vec<(String, HeldAcquisition)> {
+        match self.held_for_its_pass_lists.remove(name) {
+            Some(held) => self.release_held_acquisitions(held.textures.into_handle_ids()),
+            None => Vec::new(),
+        }
+    }
+
     /// Release each acquisition held under `handle_ids`, handing its count
     /// back, answering each released with its id.
     fn release_held_acquisitions(
