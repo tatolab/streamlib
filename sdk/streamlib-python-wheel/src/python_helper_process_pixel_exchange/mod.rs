@@ -50,7 +50,7 @@ pub(crate) use checked_out_surface::{
 use parent_and_surface_share_round_trips::{
     escalate_round_trip_to_parent, hand_a_release_handle_to_the_release_worker,
     refuse_check_out_the_service_declined, required_positive_u32_check_out_metadata_field,
-    response_field,
+    response_field, write_copied_into_by_a_frame_program_onto_escalate_op,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pooled_gpu_frame_claims::pooled_frame_an_acquire_answered;

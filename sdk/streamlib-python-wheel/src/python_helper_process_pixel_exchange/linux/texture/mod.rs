@@ -17,7 +17,7 @@ use crate::python_helper_process_pixel_exchange::{
     AcquireAnswered, HelperProcessGpuExchangeClient, HelperSurfaceHeldAgainstProducerReuse,
     HelperSurfaceReleaseDebt, NodeOutputPoolRequest, escalate_round_trip_to_parent,
     pooled_frame_an_acquire_answered, required_positive_u32_check_out_metadata_field,
-    vk_image_creation_recipe_of_check_out,
+    vk_image_creation_recipe_of_check_out, write_copied_into_by_a_frame_program_onto_escalate_op,
 };
 use crate::python_node_context::{ExportedVkImageCreationRecipe, OpaqueFdExportContract};
 
@@ -390,6 +390,7 @@ impl HelperProcessGpuExchangeClient {
         mip_level_count: u32,
         shape: AcquiredTextureShape,
         node_output_pool: Option<NodeOutputPoolRequest<'_>>,
+        copied_into_by_a_frame_program: bool,
     ) -> PyResult<HelperAcquiredTexture> {
         let op = PyDict::new(python);
         op.set_item("op", "acquire_texture")?;
@@ -403,6 +404,7 @@ impl HelperProcessGpuExchangeClient {
         }
         shape.write_onto_escalate_op(&op)?;
         NodeOutputPoolRequest::write_onto_escalate_op(node_output_pool, python, &op)?;
+        write_copied_into_by_a_frame_program_onto_escalate_op(copied_into_by_a_frame_program, &op)?;
         let response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
         let answered = AcquireAnswered {

@@ -68,6 +68,19 @@ impl NodeOutputPoolRequest<'_> {
     }
 }
 
+/// Write onto an acquire op that the texture is one a frame program copies
+/// into, counted apart from the node's other one-offs; nothing for any other,
+/// which the wire reads as the default.
+pub(super) fn write_copied_into_by_a_frame_program_onto_escalate_op(
+    copied_into_by_a_frame_program: bool,
+    op: &Bound<'_, PyDict>,
+) -> PyResult<()> {
+    if copied_into_by_a_frame_program {
+        op.set_item("copied_into_by_a_frame_program", true)?;
+    }
+    Ok(())
+}
+
 /// Hand the parent's `release_handle` for `handle_id` to the bridge's release
 /// worker and return without waiting on its answer.
 ///

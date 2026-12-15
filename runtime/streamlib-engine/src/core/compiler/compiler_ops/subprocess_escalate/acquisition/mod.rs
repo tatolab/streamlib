@@ -123,6 +123,7 @@ pub(super) fn handle_acquire_texture(
         mip_level_count,
         depth,
         node_output_pool,
+        copied_into_by_a_frame_program,
         texture_shape,
         usage,
     } = request;
@@ -162,11 +163,27 @@ pub(super) fn handle_acquire_texture(
             });
         }
     };
+    let kept_in_the_engine = mip_level_count > 1 || !shape.is_flat();
+    if copied_into_by_a_frame_program && (node_output_pool.is_some() || kept_in_the_engine) {
+        return EscalateResponse::Err(EscalateResponseErr {
+            request_id: rid,
+            message: "acquire_texture: a texture a frame program copies into is a flat texture \
+                      of one level, from no node output pool"
+                .to_string(),
+        });
+    }
     let acquired = match node_output_pool {
         None => registry
             .acquire_a_one_off_for_the_helper_counted_under_its_shape(
                 sandbox,
-                if mip_level_count > 1 || !shape.is_flat() {
+                if copied_into_by_a_frame_program {
+                    OneOffAcquisitionShape::TextureAFrameProgramCopiesInto {
+                        width,
+                        height,
+                        format: parsed_format,
+                        usage: parsed_usage,
+                    }
+                } else if kept_in_the_engine {
                     OneOffAcquisitionShape::TextureKeptInTheEngine {
                         width,
                         height,
