@@ -16,6 +16,7 @@ from ._runtime_lend import runtime_backed_protocol
 
 if TYPE_CHECKING:
     from ._gpu_protocols import ComputeKernel, GeometryBuffer, GraphicsKernel
+    from .array_frame import TensorGpuAttribute
     from .node_output_texture_ring import NodeOutputTextureRing
 
 
@@ -148,10 +149,17 @@ class FrameProgramDeclaration(Protocol):
         ...
 
     def imported(
-        self, name: str, kind: str, format: str, usage: Sequence[str] = ()
+        self,
+        name: str,
+        kind: str,
+        format: str,
+        usage: Sequence[str] = (),
+        shape: Sequence[int] = (),
     ) -> PassListTexture:
-        """An imported slot, which a frame fills with `import_frame`: a `"texture"` or a
-        `"pixel_buffer"` as `kind` says, of `format` and at least `usage`, passed to passes as a
+        """An imported slot, which a frame fills with `import_frame`: a `"texture"`, a
+        `"pixel_buffer"` or a `"storage_buffer"` as `kind` says, of `format`, for a storage buffer
+        its element type such as `"float32"`, of at least `usage` for a texture, and of `shape`
+        for a storage buffer, whose every frame is a tensor of that shape; passed to passes as a
         texture this declaration names. A frame that names none for it imports nothing for it,
         and is refused, naming the pass, where a pass it runs reads it."""
         ...
@@ -350,9 +358,12 @@ class FrameProgramFrame(Protocol):
         written, this frame."""
         ...
 
-    def import_frame(self, imported: PassListTexture, frame: GpuSurfaceHandle | str) -> None:
+    def import_frame(
+        self, imported: PassListTexture, frame: GpuSurfaceHandle | TensorGpuAttribute | str
+    ) -> None:
         """Have the imported slot `imported` read `frame` this frame: a pooled frame this node
-        read or acquired, as its surface handle or its surface id. A slot the frame names no
+        read or acquired, as its surface handle, its surface id, or the GPU attribute of a
+        Tensor a read returned. A slot the frame names no
         frame for imports nothing, and the frame runs where no pass it runs reads the slot: each
         pass naming it disabled, or reading another candidate its selector chooses."""
         ...

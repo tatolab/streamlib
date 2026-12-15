@@ -12,9 +12,9 @@
 use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
 use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_runs};
 use super::retained_frame_program_under_test::{
-    CYAN_RGBA, GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_delta_of, a_draw, a_draw_pass,
-    a_fixed_square, a_program, a_registered_texture, a_surface, an_imported_texture,
-    an_imported_texture_created_for, refusal_of,
+    CYAN_RGBA, GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_camera_frame_painted,
+    a_delta_of, a_draw, a_draw_pass, a_fixed_square, a_program, a_registered_texture, a_surface,
+    an_imported_texture, an_imported_texture_created_for, generation_of, importing, refusal_of,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu;
@@ -28,75 +28,11 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::SurfaceClaimedAgainstProducerReuse;
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::iceoryx2::{
-    FrameProgramDelta, FrameProgramDeltaImportedSlot, FrameProgramTickOutcome,
-    FrameProgramTickRefusal, GpuPoolSlotFrameDescriptorBody,
+    FrameProgramDelta, FrameProgramTickOutcome, FrameProgramTickRefusal,
+    GpuPoolSlotFrameDescriptorBody,
 };
 
 const SIDE: u32 = 64;
-
-/// The frame of the node output pool `camera` a one-shot painting `color`
-/// into it published, as its reply names it.
-fn a_camera_frame_painted(
-    helper: &HelperDeclaringPrograms,
-    color: [f32; 4],
-) -> EscalateResponseGpuPoolSlotFrame {
-    let mut one_shot = a_program(
-        "unused",
-        vec![EscalateRequestFrameProgramResource::Export(
-            EscalateRequestExportedTexture {
-                output_pool_key: "camera".to_string(),
-                rotation_depth: 1,
-                shape: EscalateRequestTextureShapeDeclared {
-                    extent_rule: a_fixed_square(SIDE),
-                    format: "rgba8_unorm".to_string(),
-                    usage: vec![
-                        "render_attachment".to_string(),
-                        "texture_binding".to_string(),
-                    ],
-                },
-            },
-        )],
-        vec![a_draw_pass(a_draw(
-            &helper.paint,
-            0,
-            None,
-            Some(color),
-            a_fixed_square(SIDE),
-        ))],
-        Vec::new(),
-    );
-    one_shot.program = None;
-    let response = answered(
-        &helper.sandbox,
-        &helper.registry,
-        EscalateRequest::DeclareFrameProgram(one_shot),
-    );
-    let EscalateResponse::Ok(ok) = response else {
-        panic!("painting the camera frame was refused: {response:?}");
-    };
-    ok.exported_frames
-        .and_then(|mut frames| frames.pop())
-        .and_then(|frame| frame.gpu_pool_slot_frame)
-        .expect("a frame of a pool whose slots lease claim-table rows names its row")
-}
-
-/// The imported slot naming `frame`, its generation `generation`.
-fn importing(
-    frame: &EscalateResponseGpuPoolSlotFrame,
-    generation: u64,
-) -> FrameProgramDeltaImportedSlot {
-    FrameProgramDeltaImportedSlot {
-        pool: streamlib_surface_client::gpu_pool_uuid_of_its_wire_name(&frame.pool)
-            .expect("a pool's wire name"),
-        slot: frame.slot,
-        pad: 0,
-        generation,
-    }
-}
-
-fn generation_of(frame: &EscalateResponseGpuPoolSlotFrame) -> u64 {
-    frame.generation.parse().expect("a decimal generation")
-}
 
 /// A program sampling an imported rgba8 texture `format` into the
 /// registered texture `seen`.

@@ -172,6 +172,14 @@ pub(super) struct BatchHeldBackUntil {
     pub(super) value: u64,
 }
 
+/// One buffer of the parent-wide map, and the tensor layout of a tensor
+/// storage buffer registered with one.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+struct BufferInTheParentWideMap {
+    buffer: crate::core::rhi::Buffer,
+    tensor_layout: Option<crate::core::rhi::TensorStorageBufferLayout>,
+}
+
 #[derive(Clone)]
 pub struct GpuContext {
     device: Arc<GpuDevice>,
@@ -235,7 +243,7 @@ pub struct GpuContext {
     /// parent-wide map a dispatch in any helper binds another helper's tensor
     /// surface from, and a draw pulls its vertices and indices from.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    buffer_registrations: Arc<Mutex<HashMap<String, crate::core::rhi::Buffer>>>,
+    buffer_registrations: Arc<Mutex<HashMap<String, BufferInTheParentWideMap>>>,
     /// Engine-wide cache of `(src, dst)`-keyed color converters. Per-frame
     /// `ResolvedColorInfo` lives in push constants, so a single cached
     /// converter handles every variation of source color description.

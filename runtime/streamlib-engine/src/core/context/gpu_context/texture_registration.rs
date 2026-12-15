@@ -99,16 +99,59 @@ impl GpuContext {
     }
 
     /// Register a buffer a helper names by surface id — a tensor storage
-    /// buffer or a geometry buffer — under `id` in the parent-wide map.
+    /// buffer or a geometry buffer — under `id` in the parent-wide map, as
+    /// one holding no tensor layout.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn register_buffer_in_the_parent_wide_map(
         &self,
         id: &str,
         buffer: crate::core::rhi::Buffer,
     ) {
+        self.insert_into_the_parent_wide_map(id, buffer, None);
+    }
+
+    /// Register a tensor storage buffer of `tensor_layout` a helper names by
+    /// surface id under `id` in the parent-wide map.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn register_tensor_buffer_in_the_parent_wide_map(
+        &self,
+        id: &str,
+        buffer: crate::core::rhi::Buffer,
+        tensor_layout: crate::core::rhi::TensorStorageBufferLayout,
+    ) {
+        self.insert_into_the_parent_wide_map(id, buffer, Some(tensor_layout));
+    }
+
+    /// Insert `buffer` under `id` in the parent-wide map, with the tensor
+    /// layout of a tensor storage buffer.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn insert_into_the_parent_wide_map(
+        &self,
+        id: &str,
+        buffer: crate::core::rhi::Buffer,
+        tensor_layout: Option<crate::core::rhi::TensorStorageBufferLayout>,
+    ) {
+        self.buffer_registrations.lock().insert(
+            pool_slot_key_of_surface_id(id).to_string(),
+            BufferInTheParentWideMap {
+                buffer,
+                tensor_layout,
+            },
+        );
+    }
+
+    /// Whether the parent-wide map holds under `surface_id` a tensor storage
+    /// buffer of `tensor_layout`, compared where the map holds it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn the_buffer_in_the_parent_wide_map_has_the_layout(
+        &self,
+        surface_id: &str,
+        tensor_layout: &crate::core::rhi::TensorStorageBufferLayout,
+    ) -> bool {
         self.buffer_registrations
             .lock()
-            .insert(pool_slot_key_of_surface_id(id).to_string(), buffer);
+            .get(pool_slot_key_of_surface_id(surface_id))
+            .is_some_and(|registered| registered.tensor_layout.as_ref() == Some(tensor_layout))
     }
 
     /// Remove `id` from the parent-wide buffer map, and tear down the export
@@ -137,7 +180,7 @@ impl GpuContext {
         self.buffer_registrations
             .lock()
             .get(pool_slot_key_of_surface_id(surface_id))
-            .cloned()
+            .map(|registered| registered.buffer.clone())
             .ok_or_else(|| {
                 Error::NotFound(format!(
                     "no buffer is registered under surface id {surface_id:?}"

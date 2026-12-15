@@ -32,6 +32,7 @@ fn an_imported_pixel_buffer() -> EscalateRequestFrameProgramResource {
         kind: EscalateRequestImportedKind::PixelBuffer,
         format: "bgra32".to_string(),
         usage: Vec::new(),
+        shape: Vec::new(),
     })
 }
 

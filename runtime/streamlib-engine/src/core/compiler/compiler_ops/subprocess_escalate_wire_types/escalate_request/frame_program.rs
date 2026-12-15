@@ -278,10 +278,13 @@ pub(crate) enum EscalateRequestImportedKind {
     Texture,
     /// A pixel buffer, bound as a storage buffer or copied from.
     PixelBuffer,
+    /// A tensor storage buffer, its format the element type, bound as a
+    /// storage buffer.
+    StorageBuffer,
 }
 
-/// An imported slot of a retained frame program: the kind, format and usage
-/// every frame a tick names for it is checked to be.
+/// An imported slot of a retained frame program: the kind, format, usage
+/// and shape every frame a tick names for it is checked to be.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestImportedPerFrame {
@@ -289,9 +292,13 @@ pub(crate) struct EscalateRequestImportedPerFrame {
     /// A texture format or a pixel format, as the wire names it.
     pub(crate) format: String,
     /// The usage each frame of a texture holds at least; empty for a pixel
-    /// buffer.
+    /// buffer and a storage buffer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) usage: Vec<String>,
+    /// The shape of each frame of a storage buffer, outermost dimension
+    /// first; empty for a texture and a pixel buffer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) shape: Vec<u64>,
 }
 
 /// The texture a list exports through the node output pool `output_pool_key`,

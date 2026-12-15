@@ -40,6 +40,17 @@ impl TensorElementType {
             .find(|element_type| element_type.wire_name() == wire_name)
     }
 
+    /// The element type a wire name spells; refused, naming every element
+    /// type, for any other string.
+    fn parse_wire_name(wire_name: &str) -> std::result::Result<Self, String> {
+        Self::from_wire_name(wire_name).ok_or_else(|| {
+            format!(
+                "unknown tensor dtype {wire_name:?}; a tensor storage buffer takes one of {}",
+                Self::ALL.map(Self::wire_name).join(", ")
+            )
+        })
+    }
+
     /// Bytes one element occupies.
     pub fn byte_width(self) -> u64 {
         match self {
@@ -110,14 +121,8 @@ impl TensorStorageBufferLayout {
 
     /// Parse a wire `(shape, dtype)` pair, refusing an unknown dtype by name.
     pub fn from_wire(shape: Vec<u64>, dtype_wire_name: &str) -> Result<Self> {
-        let element_type = TensorElementType::from_wire_name(dtype_wire_name).ok_or_else(|| {
-            Error::Configuration(format!(
-                "unknown tensor dtype {dtype_wire_name:?}; a tensor storage buffer takes one of {}",
-                TensorElementType::ALL
-                    .map(TensorElementType::wire_name)
-                    .join(", ")
-            ))
-        })?;
+        let element_type =
+            TensorElementType::parse_wire_name(dtype_wire_name).map_err(Error::Configuration)?;
         Self::new(shape, element_type)
     }
 

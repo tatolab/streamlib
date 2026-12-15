@@ -8,7 +8,7 @@
 //! the scope is left; and the engine's answer.
 
 use parking_lot::Mutex;
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use streamlib::sdk::iceoryx2::{
     FrameProgramArenaValue, FrameProgramDeltaImportedSlot, FrameProgramDrawCounts,
@@ -482,15 +482,27 @@ impl PythonFrameProgramFrame {
     }
 
     /// Have the imported slot `imported` read `frame` this frame: a pooled
-    /// frame this helper read or acquired, as its surface handle or its
-    /// surface id.
+    /// frame this helper read or acquired, as its surface handle, its surface
+    /// id, or a `TensorGpuAttribute` a read returned. A frame of none of these
+    /// kinds is refused with a `TypeError` naming every kind it takes.
     fn import_frame(
         &self,
         imported: &Bound<'_, PythonPassListTexture>,
         frame: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
         let stand_in = &imported.get().stand_in;
-        let surface_id = bound_surface_id("frame", frame)?;
+        let surface_id = bound_surface_id("frame", frame).or_else(|refusal| {
+            if !refusal.is_instance_of::<PyTypeError>(frame.py()) {
+                return Err(refusal);
+            }
+            surface_id_of_a_tensor_attribute(frame)?.ok_or_else(|| {
+                PyTypeError::new_err(format!(
+                    "import_frame takes a GpuSurfaceHandle, a PassListTexture, a surface id \
+                     string or a TensorGpuAttribute, not {}",
+                    crate::python_bag_conversion::python_type_name_for_error_message(frame, "this")
+                ))
+            })
+        })?;
         let descriptor = self
             .program
             .get()
@@ -588,4 +600,18 @@ impl PythonFrameProgramFrame {
             .as_ref()
             .map(|ran| ran.bytes_the_engine_read_from_this_helper)
     }
+}
+
+/// The surface id of `frame` where it is a `TensorGpuAttribute`, the GPU
+/// attribute of a Tensor a read returned, whose `surface_id` names its pooled
+/// frame; `None` for anything else.
+fn surface_id_of_a_tensor_attribute(frame: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+    let tensor_gpu_attribute = frame
+        .py()
+        .import("tatolab.sdk.array_frame")?
+        .getattr("TensorGpuAttribute")?;
+    if !frame.is_instance(&tensor_gpu_attribute)? {
+        return Ok(None);
+    }
+    frame.getattr("surface_id")?.extract().map(Some)
 }

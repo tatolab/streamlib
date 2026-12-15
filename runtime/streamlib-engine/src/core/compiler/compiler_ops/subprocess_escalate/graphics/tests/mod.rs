@@ -88,6 +88,8 @@ mod a_retained_program_s_delta_refused_tests;
 #[cfg(target_os = "linux")]
 mod a_retained_program_s_imported_frame_tests;
 #[cfg(target_os = "linux")]
+mod a_retained_program_s_imported_storage_buffer_tests;
+#[cfg(target_os = "linux")]
 mod a_retained_program_s_unnamed_import_tests;
 mod a_retained_program_ticked_over_its_channel_tests;
 #[cfg(target_os = "linux")]

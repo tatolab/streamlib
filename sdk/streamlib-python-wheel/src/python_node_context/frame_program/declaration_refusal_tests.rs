@@ -102,6 +102,36 @@ assert isinstance(refused, ValueError) and "already named" in str(refused), repr
     );
 }
 
+/// A storage-buffer slot named again in another shape is refused, naming
+/// both shapes, rather than declared in the first shape alone.
+///
+/// Red with the shape left out of the comparison: the second naming is the
+/// slot already held, and frames of the second shape are refused at their
+/// claim.
+#[test]
+fn a_storage_buffer_slot_named_again_in_another_shape_is_refused_naming_both() {
+    let engine = StandInEngine::answering_each(FrameProgramTickOutcome::Submitted);
+    run_against_a_stand_in_parent(
+        &engine,
+        r#"
+def declare_two_shapes():
+    with program.declare() as declaration:
+        declaration.imported("points", "storage_buffer", "float32", shape=[478, 3])
+        declaration.imported("points", "storage_buffer", "float32", shape=[468, 3])
+refused = raised(declare_two_shapes)
+assert isinstance(refused, ValueError), repr(refused)
+assert "(shape [478, 3], then [468, 3])" in str(refused), str(refused)
+
+def declare_two_element_types():
+    with program.declare() as declaration:
+        declaration.imported("points", "storage_buffer", "float32", shape=[478, 3])
+        declaration.imported("points", "storage_buffer", "float16", shape=[478, 3])
+refused = raised(declare_two_element_types)
+assert isinstance(refused, ValueError) and "already named" in str(refused), repr(refused)
+"#,
+    );
+}
+
 /// A declaration is entered once: entering it again inside its own scope is
 /// refused, and once its scope is left every builder is refused, as is
 /// entering it again.

@@ -310,7 +310,7 @@ pub(super) fn declared_frame_program_of(
         .iter()
         .zip(0u32..)
         .filter_map(|(resource, place)| match resource {
-            ResourceDeclared::Imported(expected) => Some((place, *expected)),
+            ResourceDeclared::Imported(expected) => Some((place, expected.clone())),
             ResourceDeclared::SurfaceId(_)
             | ResourceDeclared::Export(..)
             | ResourceDeclared::Transient { .. }

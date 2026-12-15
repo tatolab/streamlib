@@ -10,9 +10,9 @@
 
 use super::retained_frame_program_under_test::{
     BLUE_RGBA, CYAN_RGBA, GREEN, GREEN_RGBA, HelperDeclaringPrograms, MAGENTA_RGBA, RED, RED_RGBA,
-    a_delta_of, a_draw, a_draw_pass, a_drawn_sampled_and_copied_shape, a_fixed_square, a_program,
-    a_registered_texture, a_surface, of_the_extent, refusal_of, taking_its_color_per_frame,
-    with_the_color,
+    a_compute_kernel, a_delta_of, a_draw, a_draw_pass, a_drawn_sampled_and_copied_shape,
+    a_fixed_square, a_program, a_registered_texture, a_surface, of_the_extent, refusal_of,
+    taking_its_color_per_frame, with_the_color,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -20,9 +20,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestDeclareFrameProgram, EscalateRequestDispatchPass,
     EscalateRequestDispatchPassBinding, EscalateRequestExtent, EscalateRequestFrameProgramResource,
     EscalateRequestHistoryView, EscalateRequestHistoryWhenNeverWritten, EscalateRequestPass,
-    EscalateRequestRegisterComputeKernel, EscalateRequestReleaseHandle,
-    EscalateRequestTemporalHistoryView, EscalateRequestTextureHeldByTheEngine,
-    EscalateRequestTextureShapeDeclared,
+    EscalateRequestReleaseHandle, EscalateRequestTemporalHistoryView,
+    EscalateRequestTextureHeldByTheEngine, EscalateRequestTextureShapeDeclared,
 };
 use crate::iceoryx2::{
     FrameProgramPassEnableBits, FrameProgramTickOutcome, FrameProgramTickRefusal,
@@ -413,24 +412,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 /// Register the compute kernel painting its storage image blue, answered
 /// with its id: the same id each time it is registered.
 fn register_the_blue_paint(helper: &HelperDeclaringPrograms) -> String {
-    let registered = answered(
-        &helper.sandbox,
-        &helper.registry,
-        EscalateRequest::RegisterComputeKernel(EscalateRequestRegisterComputeKernel {
-            samplers: Vec::new(),
-            bindings: Vec::new(),
-            push_constant_size: 0,
-            request_id: "register-the-blue-paint".to_string(),
-            source: PAINT_THE_STORAGE_IMAGE_BLUE_SLANG.to_string(),
-            stage: "compute".to_string(),
-            entry_point: String::new(),
-            spv_hex: String::new(),
-        }),
-    );
-    let EscalateResponse::Ok(registered) = registered else {
-        panic!("registering the compute kernel failed: {registered:?}");
-    };
-    registered.handle_id
+    a_compute_kernel(helper, PAINT_THE_STORAGE_IMAGE_BLUE_SLANG)
 }
 
 /// The program `name` dispatching `kernel_id` over the storage image

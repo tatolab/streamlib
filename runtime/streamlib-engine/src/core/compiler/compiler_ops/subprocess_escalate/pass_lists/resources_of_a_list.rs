@@ -32,7 +32,7 @@ use crate::core::context::{
     SurfaceHeldByTheEngine,
 };
 use crate::core::error::{Error, Result};
-use crate::core::rhi::{PixelFormat, TextureFormat, TextureUsages};
+use crate::core::rhi::{PixelFormat, TensorStorageBufferLayout, TextureFormat, TextureUsages};
 
 /// The frame the engine picked for one texture a list exports.
 pub(super) struct FramePickedForAnExport {
@@ -106,9 +106,9 @@ pub(super) enum ResourceDeclared {
 
 /// What a resource is known to be as it is declared, which a selector's
 /// candidate is checked against and every frame an imported slot reads is
-/// checked to be: a texture of a format, created for at least a usage, or a
-/// pixel buffer of a format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// checked to be: a texture of a format, created for at least a usage, a
+/// pixel buffer of a format, or a tensor storage buffer of a layout.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum ResourceKnownAtDeclaration {
     Texture {
         format: TextureFormat,
@@ -117,6 +117,7 @@ pub(super) enum ResourceKnownAtDeclaration {
     PixelBuffer {
         format: PixelFormat,
     },
+    StorageBuffer(TensorStorageBufferLayout),
 }
 
 /// How the engine holds a texture under a name for a node's lists, as one
@@ -151,7 +152,7 @@ impl ResourceDeclared {
                 format: descriptor.format,
                 usage: descriptor.usage,
             }),
-            Self::Imported(expected) => Some(*expected),
+            Self::Imported(expected) => Some(expected.clone()),
         }
     }
 
@@ -345,12 +346,30 @@ pub(super) fn declared_resources_of_a_list(
     Ok(declared)
 }
 
-/// What every frame `imported` reads is checked to be; refused for a format
-/// or usage the wire does not name, for a format and usage that disagree
-/// about depth, and for a pixel buffer naming a usage.
+/// What every frame `imported` reads is checked to be; refused for a usage
+/// named by any kind but a texture, a shape named by any kind but a storage
+/// buffer, a format, usage or shape the wire does not name, and a format and
+/// usage that disagree about depth.
 fn imported_frame_expected_of(
     imported: &EscalateRequestImportedPerFrame,
 ) -> Result<ResourceKnownAtDeclaration> {
+    let kind_named = match imported.kind {
+        EscalateRequestImportedKind::Texture => "texture",
+        EscalateRequestImportedKind::PixelBuffer => "pixel buffer",
+        EscalateRequestImportedKind::StorageBuffer => "storage buffer",
+    };
+    if imported.kind != EscalateRequestImportedKind::Texture && !imported.usage.is_empty() {
+        return Err(Error::GpuError(format!(
+            "an imported {kind_named} names the usage {:?}; only a texture names one",
+            imported.usage
+        )));
+    }
+    if imported.kind != EscalateRequestImportedKind::StorageBuffer && !imported.shape.is_empty() {
+        return Err(Error::GpuError(format!(
+            "an imported {kind_named} names the shape {:?}; only a storage buffer names one",
+            imported.shape
+        )));
+    }
     match imported.kind {
         EscalateRequestImportedKind::Texture => {
             let (format, usage) = texture_format_and_usage_of_the_wire(
@@ -362,16 +381,17 @@ fn imported_frame_expected_of(
             Ok(ResourceKnownAtDeclaration::Texture { format, usage })
         }
         EscalateRequestImportedKind::PixelBuffer => {
-            if !imported.usage.is_empty() {
-                return Err(Error::GpuError(format!(
-                    "an imported pixel buffer names the usage {:?}; only a texture names one",
-                    imported.usage
-                )));
-            }
             let format = PixelFormat::parse_wire_name(&imported.format).map_err(|refusal| {
                 Error::GpuError(format!("an imported pixel buffer's format: {refusal}"))
             })?;
             Ok(ResourceKnownAtDeclaration::PixelBuffer { format })
+        }
+        EscalateRequestImportedKind::StorageBuffer => {
+            TensorStorageBufferLayout::from_wire(imported.shape.clone(), &imported.format)
+                .map(ResourceKnownAtDeclaration::StorageBuffer)
+                .map_err(|refusal| {
+                    Error::GpuError(format!("an imported storage buffer's layout: {refusal}"))
+                })
         }
     }
 }
