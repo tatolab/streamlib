@@ -13,7 +13,7 @@ use super::frame_program_declared_tests::{
     a_brightening_choosing_by, a_color_shape, a_dispatch, a_history_view, a_one_shot, a_surface,
     assert_refused_with, fixed, previous,
 };
-use super::frame_program_resolved::WhatASelectorsPlaceTakes;
+use super::frame_program_resolved::{HowThePlaceNamesIt, WhatASelectorsPlaceTakes};
 use super::resources_of_a_list::ResourceKnownAtDeclaration;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram, EscalateRequestExportedTexture,
@@ -263,17 +263,23 @@ fn an_imported_pixel_buffer_naming_a_usage_is_refused_naming_it() {
 fn a_depth_target_s_candidate_not_created_to_be_a_depth_attachment_is_refused() {
     let depth_target = WhatASelectorsPlaceTakes::DepthTarget(Some(TextureFormat::Depth32Float));
     assert_eq!(
-        depth_target.why_it_does_not_take(ResourceKnownAtDeclaration::Texture {
-            format: TextureFormat::Depth32Float,
-            usage: TextureUsages::DEPTH_ATTACHMENT,
-        }),
+        depth_target.why_it_does_not_take(
+            ResourceKnownAtDeclaration::Texture {
+                format: TextureFormat::Depth32Float,
+                usage: TextureUsages::DEPTH_ATTACHMENT,
+            },
+            HowThePlaceNamesIt::AsASelectorsCandidate
+        ),
         None
     );
     let why = depth_target
-        .why_it_does_not_take(ResourceKnownAtDeclaration::Texture {
-            format: TextureFormat::Depth32Float,
-            usage: TextureUsages::COPY_SRC,
-        })
+        .why_it_does_not_take(
+            ResourceKnownAtDeclaration::Texture {
+                format: TextureFormat::Depth32Float,
+                usage: TextureUsages::COPY_SRC,
+            },
+            HowThePlaceNamesIt::AsASelectorsCandidate,
+        )
         .expect("a depth texture not created to be a depth attachment is refused");
     assert!(
         why.contains("not created to be drawn into as a depth attachment"),
@@ -281,11 +287,39 @@ fn a_depth_target_s_candidate_not_created_to_be_a_depth_attachment_is_refused() 
     );
     assert!(
         depth_target
-            .why_it_does_not_take(ResourceKnownAtDeclaration::Texture {
-                format: TextureFormat::Rgba8Unorm,
-                usage: TextureUsages::DEPTH_ATTACHMENT,
-            })
+            .why_it_does_not_take(
+                ResourceKnownAtDeclaration::Texture {
+                    format: TextureFormat::Rgba8Unorm,
+                    usage: TextureUsages::DEPTH_ATTACHMENT,
+                },
+                HowThePlaceNamesIt::AsASelectorsCandidate
+            )
             .is_some_and(|why| why.contains("draws depth32_float")),
         "a texture of another format is refused naming the depth format"
     );
+}
+
+/// A storage buffer takes no pixel buffer, whether a selector names it as a
+/// candidate or a binding names it: a storage-buffer binding binds only a
+/// tensor storage buffer the graph holds, which no pixel buffer is.
+///
+/// Red with a pixel buffer taken by a storage buffer: no reason is given,
+/// and the binding is refused at every tick that resolves it.
+#[test]
+fn a_storage_buffer_takes_no_pixel_buffer() {
+    let pixel_buffer = ResourceKnownAtDeclaration::PixelBuffer {
+        format: PixelFormat::Bgra32,
+    };
+    for (how_named, relative_clause) in [
+        (HowThePlaceNamesIt::AsASelectorsCandidate, "it chooses for"),
+        (HowThePlaceNamesIt::AsTheResourceItBinds, "it is bound to"),
+    ] {
+        assert_eq!(
+            WhatASelectorsPlaceTakes::StorageBuffer.why_it_does_not_take(pixel_buffer, how_named),
+            Some(format!(
+                "is a pixel buffer, and the storage buffer {relative_clause} binds only a tensor \
+                 storage buffer the graph holds"
+            ))
+        );
+    }
 }

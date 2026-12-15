@@ -6,8 +6,11 @@
 //! resolved with.
 
 use super::super::compute::{DispatchResolvedOnce, resolve_one_dispatch};
-use super::super::graphics::{GraphicsDrawResolvedOnce, resolve_one_graphics_draw};
+use super::super::graphics::{
+    GraphicsDrawResolvedOnce, resolve_one_graphics_draw, what_a_binding_of_the_kind_takes,
+};
 use super::super::handle_lifecycle::{ComputeKernelHold, EscalateHandleRegistry};
+use super::super::surface_bound_kernel_binding::KernelBindingPlannedOverTheListsResources;
 use super::frame_program_declared::{
     FrameProgramDeclared, PassDeclared, PassKindDeclared, SelectorDeclared,
     TemporalHistoryFallback, declared_frame_program_of, extent_the_rule_comes_to,
@@ -330,6 +333,16 @@ impl PassKindResolvedOnce {
         }
     }
 
+    /// Each binding of the pass, planned over the list's resources; none for
+    /// a copy and a mip-chain fill, which bind none.
+    fn bindings_planned(&self) -> &[KernelBindingPlannedOverTheListsResources] {
+        match self {
+            Self::Draw(draw) => draw.bindings_planned(),
+            Self::Dispatch(dispatch) => dispatch.bindings_planned(),
+            Self::Copy { .. } | Self::FillMipChain { .. } => &[],
+        }
+    }
+
     /// The kind of pass this is, as the wire names it.
     pub(super) fn kind_named(&self) -> &'static str {
         match self {
@@ -507,7 +520,9 @@ pub(super) fn refused_in(name: &str, refusal: Error) -> Error {
 /// whose render area follows the extent or whose declared viewport and
 /// scissor [`why_a_viewport_and_scissor_are_refused`] refuses; then each
 /// candidate of each selector, refused as
-/// [`refuse_a_candidate_its_place_does_not_take`] refuses it. The helper's
+/// [`refuse_a_candidate_its_place_does_not_take`] refuses it, and each
+/// binding, refused as [`refuse_a_binding_naming_what_it_does_not_take`]
+/// refuses it. The helper's
 /// geometry buffers are held, when the list draws, from its first draw's
 /// check through its last, and each draw notes the refill generation it was
 /// checked under. Each compute kernel a pass runs and each surface the helper
@@ -654,6 +669,9 @@ pub(in super::super) fn resolve_a_frame_program(
         })?;
         refuse_a_candidate_its_place_does_not_take(selector, pass, &resources)?;
     }
+    for pass in &resolved_passes {
+        refuse_a_binding_naming_what_it_does_not_take(pass, &resources)?;
+    }
     let previous_views_by_reset_bit = previous_views_by_reset_bit(&resources, &histories);
     Ok(FrameProgramResolved {
         program,
@@ -718,7 +736,9 @@ fn refuse_a_candidate_its_place_does_not_take(
         else {
             continue;
         };
-        if let Some(why_not) = takes.why_it_does_not_take(known) {
+        if let Some(why_not) =
+            takes.why_it_does_not_take(known, HowThePlaceNamesIt::AsASelectorsCandidate)
+        {
             return Err(refused_in(
                 &pass.name,
                 Error::GpuError(format!(
@@ -729,6 +749,63 @@ fn refuse_a_candidate_its_place_does_not_take(
         }
     }
     Ok(())
+}
+
+/// Refuse a binding of `pass` naming a resource among `resources` that is
+/// known as it is declared and is not what the binding takes, as
+/// [`WhatASelectorsPlaceTakes::why_it_does_not_take`] reads it, naming the
+/// pass, the binding and the resource. A binding a selector chooses for
+/// names its first candidate, which
+/// [`refuse_a_candidate_its_place_does_not_take`] checked.
+fn refuse_a_binding_naming_what_it_does_not_take(
+    pass: &PassResolvedOnce,
+    resources: &[ResourceDeclared],
+) -> Result<()> {
+    for binding in pass.resolved.bindings_planned() {
+        // Each place a binding names was checked to be in the list as the
+        // pass was resolved; one that is not is known as nothing.
+        let Some(known) = resources
+            .get(binding.target as usize)
+            .and_then(ResourceDeclared::known_at_declaration)
+        else {
+            continue;
+        };
+        if let Some(why_not) = what_a_binding_of_the_kind_takes(binding.kind)
+            .why_it_does_not_take(known, HowThePlaceNamesIt::AsTheResourceItBinds)
+        {
+            let what = if binding.element == 0 {
+                format!("binding `{}`", binding.name)
+            } else {
+                format!("element {} of binding `{}`", binding.element, binding.name)
+            };
+            return Err(refused_in(
+                &pass.name,
+                Error::GpuError(format!(
+                    "{what} names resource {}, which {why_not}",
+                    binding.target
+                )),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// How the binding or target a resource is checked against names it: as a
+/// candidate of the selector choosing for it, or as the resource it binds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HowThePlaceNamesIt {
+    AsASelectorsCandidate,
+    AsTheResourceItBinds,
+}
+
+impl HowThePlaceNamesIt {
+    /// How a refusal names the place from the resource it names.
+    fn relative_clause(self) -> &'static str {
+        match self {
+            Self::AsASelectorsCandidate => "it chooses for",
+            Self::AsTheResourceItBinds => "it is bound to",
+        }
+    }
 }
 
 /// What the binding or target a selector chooses for takes.
@@ -742,39 +819,50 @@ pub(in super::super) enum WhatASelectorsPlaceTakes {
 }
 
 impl WhatASelectorsPlaceTakes {
-    /// Why this place does not take a resource `known` to be what it is;
-    /// `None` where it takes it.
-    pub(super) fn why_it_does_not_take(self, known: ResourceKnownAtDeclaration) -> Option<String> {
+    /// Why this place does not take a resource `known` to be what it is,
+    /// the place named from the resource as `how_named` names it; `None`
+    /// where it takes it. A storage buffer binds only a tensor storage
+    /// buffer the graph holds, which neither a texture nor a pixel buffer
+    /// is.
+    pub(super) fn why_it_does_not_take(
+        self,
+        known: ResourceKnownAtDeclaration,
+        how_named: HowThePlaceNamesIt,
+    ) -> Option<String> {
+        let relative_clause = how_named.relative_clause();
         let ResourceKnownAtDeclaration::Texture { format, usage } = known else {
-            return match self {
-                Self::StorageBuffer => None,
+            return Some(match self {
+                Self::StorageBuffer => format!(
+                    "is a pixel buffer, and the storage buffer {relative_clause} binds only a \
+                     tensor storage buffer the graph holds"
+                ),
                 Self::SampledTexture
                 | Self::StorageImage
                 | Self::ColorTarget(_)
-                | Self::DepthTarget(_) => Some(format!(
-                    "is a pixel buffer, and the {} it chooses for takes a texture",
+                | Self::DepthTarget(_) => format!(
+                    "is a pixel buffer, and the {} {relative_clause} takes a texture",
                     self.named()
-                )),
-            };
+                ),
+            });
         };
         let format_named = format.wire_name();
         match self {
             Self::SampledTexture if !usage.contains(TextureUsages::TEXTURE_BINDING) => {
                 Some(format!(
-                    "is a {format_named} texture not created to be sampled, which the sampled binding it chooses for samples"
+                    "is a {format_named} texture not created to be sampled, which the sampled binding {relative_clause} samples"
                 ))
             }
             Self::StorageImage if !usage.contains(TextureUsages::STORAGE_BINDING) => Some(format!(
-                "is a {format_named} texture not created to be stored to, which the storage image it chooses for stores to"
+                "is a {format_named} texture not created to be stored to, which the storage image {relative_clause} stores to"
             )),
             Self::StorageBuffer => Some(format!(
-                "is a {format_named} texture, and the storage buffer it chooses for takes a buffer"
+                "is a {format_named} texture, and the storage buffer {relative_clause} takes a buffer"
             )),
             Self::ColorTarget(target_format)
                 if target_format != format || !usage.contains(TextureUsages::RENDER_ATTACHMENT) =>
             {
                 Some(format!(
-                    "is a {format_named} texture{}, and the color target it chooses for draws {}",
+                    "is a {format_named} texture{}, and the color target {relative_clause} draws {}",
                     if usage.contains(TextureUsages::RENDER_ATTACHMENT) {
                         ""
                     } else {
@@ -788,7 +876,7 @@ impl WhatASelectorsPlaceTakes {
                     || !usage.contains(TextureUsages::DEPTH_ATTACHMENT) =>
             {
                 Some(format!(
-                    "is a {format_named} texture{}, and the depth target it chooses for draws {}",
+                    "is a {format_named} texture{}, and the depth target {relative_clause} draws {}",
                     if usage.contains(TextureUsages::DEPTH_ATTACHMENT) {
                         ""
                     } else {

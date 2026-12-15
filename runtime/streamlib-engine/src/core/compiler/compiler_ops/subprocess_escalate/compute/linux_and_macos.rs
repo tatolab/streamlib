@@ -359,6 +359,13 @@ impl DispatchResolvedOnce {
         &self.kernel_id
     }
 
+    /// Each binding of this dispatch, planned over the list's resources.
+    pub(in super::super) fn bindings_planned(
+        &self,
+    ) -> &[KernelBindingPlannedOverTheListsResources] {
+        &self.bindings
+    }
+
     /// Each value `slots` takes per frame, in the order a delta's arena lays
     /// them out, with its bytes: the push constants the kernel declares, and
     /// the group counts.
