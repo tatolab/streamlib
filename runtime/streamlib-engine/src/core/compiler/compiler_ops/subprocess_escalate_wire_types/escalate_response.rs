@@ -89,6 +89,25 @@ pub(crate) struct EscalateResponseTextureLayoutAfterTheRun {
     pub(crate) timeline_value: Option<String>,
 }
 
+/// The frame a `run_passes` published for one texture it exports: the
+/// `<slot>#<generation>` id it is published under, the descriptor its writes
+/// carry, and the value the list signals on its `produce_done` timeline once
+/// its writes of it are done.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateResponseExportedFrame {
+    /// The export's place in the list's resources.
+    pub(crate) resource: u32,
+    pub(crate) handle_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) gpu_pool_slot_frame: Option<EscalateResponseGpuPoolSlotFrame>,
+    /// Decimal-string-encoded u64; absent where the texture has no
+    /// `produce_done` timeline, and a reader on another device reads once the
+    /// reply has arrived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) timeline_value: Option<String>,
+}
+
 /// How long the GPU spent on one pass of a completed pass list, by the name
 /// the pass was given.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -237,8 +256,14 @@ pub(crate) struct EscalateResponseOk {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) batch_number: Option<u64>,
 
+    /// The frame a `run_passes` published for each texture it exports, in
+    /// the order its resources name them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) exported_frames: Option<Vec<EscalateResponseExportedFrame>>,
+
     /// Whether a `run_passes` was dropped, its frame past the
-    /// project's budget of frames in flight: nothing of it was submitted.
+    /// project's budget of frames in flight, or a texture it exports finding
+    /// every slot of its node output pool held: nothing of it was submitted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) dropped_at_the_frames_in_flight_budget: Option<bool>,
 

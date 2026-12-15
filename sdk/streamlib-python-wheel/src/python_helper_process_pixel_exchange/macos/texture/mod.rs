@@ -14,8 +14,9 @@ use streamlib_consumer_rhi::{
 use streamlib_gpu_frame_import_client::SurfaceShareTransferredHandle;
 
 use super::super::{
-    HelperCheckedOutSurface, HelperProcessGpuExchangeClient, HelperSurfaceHeldAgainstProducerReuse,
-    HelperSurfaceReleaseDebt, NodeOutputPoolRequest, escalate_round_trip_to_parent,
+    AcquireAnswered, HelperCheckedOutSurface, HelperProcessGpuExchangeClient,
+    HelperSurfaceHeldAgainstProducerReuse, HelperSurfaceReleaseDebt, NodeOutputPoolRequest,
+    escalate_round_trip_to_parent, pooled_frame_an_acquire_answered,
     required_positive_u32_check_out_metadata_field, vk_image_creation_recipe_of_check_out,
 };
 use super::{
@@ -320,15 +321,45 @@ impl HelperProcessGpuExchangeClient {
         NodeOutputPoolRequest::write_onto_escalate_op(node_output_pool, python, &op)?;
         let response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
-        let handle_id: String = response
-            .get_item("handle_id")
-            .map_err(|_| {
-                PyRuntimeError::new_err(
-                    "the parent's acquire_texture response carried no handle_id",
-                )
-            })?
-            .extract()?;
-        self.note_the_pooled_frame_an_acquire_answered(&handle_id, &response)?;
+        let answered = AcquireAnswered {
+            handle_id: response
+                .get_item("handle_id")
+                .map_err(|_| {
+                    PyRuntimeError::new_err(
+                        "the parent's acquire_texture response carried no handle_id",
+                    )
+                })?
+                .extract()?,
+            gpu_pool_slot_frame: pooled_frame_an_acquire_answered(&response),
+            width,
+            height,
+            format: wire_format_name,
+            mip_level_count,
+            shape,
+        };
+        self.texture_an_acquire_answered(python, answered, node_output_pool)
+    }
+
+    /// The texture a parent's answer to an acquire names, checked out and
+    /// imported where it crosses: an `acquire_texture`'s, or a pass list's
+    /// for a frame it exported, which is pooled. A texture acquired from no
+    /// pool owes its release once dropped.
+    pub(crate) fn texture_an_acquire_answered(
+        self: &Arc<Self>,
+        python: Python<'_>,
+        answered: AcquireAnswered<'_, '_>,
+        node_output_pool: Option<NodeOutputPoolRequest<'_>>,
+    ) -> PyResult<HelperCheckedOutSurface> {
+        let AcquireAnswered {
+            handle_id,
+            gpu_pool_slot_frame,
+            width,
+            height,
+            format: wire_format_name,
+            mip_level_count,
+            shape,
+        } = answered;
+        self.note_the_pooled_frame_an_acquire_answered(&handle_id, gpu_pool_slot_frame.as_ref())?;
         let release_to_parent =
             self.release_debt_unless_pooled(python, node_output_pool, &handle_id);
         // A depth texture, a mip chain, a cube and a volume never cross: the

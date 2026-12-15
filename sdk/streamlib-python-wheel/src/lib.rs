@@ -127,6 +127,7 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<python_node_context::PythonAccelerationStructureHandle>()?;
     module.add_class::<python_node_context::PythonGeometryBuffer>()?;
     module.add_class::<python_node_context::PythonPassList>()?;
+    module.add_class::<python_node_context::PythonPassListTexture>()?;
     module.add_class::<python_node_context::PythonLinkInputDataReader>()?;
     module.add_class::<python_node_context::PythonLinkOutputDataWriter>()?;
     module.add_class::<python_node_context::PythonStoreScopedToThisNode>()?;

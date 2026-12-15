@@ -94,6 +94,7 @@ mod mip_chain_draw_fill_and_sampler_tests;
 mod one_surface_backed_by_a_pool_frame_and_a_texture_tests;
 mod pass_list_under_test;
 mod texture_array_draw_tests;
+mod textures_the_engine_holds_for_a_list_tests;
 mod uniform_buffer_draw_tests;
 mod volume_texture_tests;
 #[cfg(target_os = "linux")]

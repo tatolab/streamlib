@@ -138,7 +138,7 @@ pub(super) fn run_passes_of(batch: BatchUnderTest) -> EscalateRequest {
         resources: resources
             .surface_ids
             .into_iter()
-            .map(|surface_id| EscalateRequestPassListResource { surface_id })
+            .map(EscalateRequestPassListResource::SurfaceId)
             .collect(),
         passes,
         frame_number: batch.frame_number,

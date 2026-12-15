@@ -30,6 +30,9 @@ use super::kernels::{
     bound_surface_handles, bound_surface_id, order_tensor_device_writes_ahead_of_the_kernel,
 };
 use super::pass_list_gpu_times::PythonPassListGpuTimes;
+use super::pass_list_textures::{
+    ExportedThroughAPool, PythonPassListTexture, TemporalHistoryView, TextureTheEngineHoldsForAList,
+};
 use super::{gpu_unreachable_from_a_helper_process_error, left_by_a_propagating_exception};
 
 /// What one recorded pass is: a draw of a graphics kernel, counted against
@@ -149,6 +152,11 @@ pub(super) struct PassListRecording {
     building_ms: Option<f64>,
     /// How long the list took, set once it has run.
     times: PassListTimesTheParentReplied,
+    /// The textures the engine holds for the list, in the order declared.
+    held_by_the_engine: Vec<TextureTheEngineHoldsForAList>,
+    /// The frame the list published for each node output pool it exported
+    /// through, by the pool's key, once it has run.
+    exported_frames: Vec<(String, Py<PythonGpuSurfaceHandle>)>,
 }
 
 /// A frame's GPU work recorded as one list: draws, dispatches, copies and
@@ -363,6 +371,120 @@ impl PythonPassList {
     #[getter]
     fn parent_other_ms(&self) -> Option<f64> {
         self.recording.lock().times.parent_other_ms()
+    }
+
+    /// The texture this list exports through `ring`, a node's output ring,
+    /// of `width` by `height` in the ring's format and usage: passed to the
+    /// list's draws, dispatches and copies as a surface handle is. The engine
+    /// picks the ring's slot as it runs the list, as the ring's
+    /// `next_texture_for_this_frame` would, and `exported(ring)` answers the
+    /// frame it published once the scope is left. A list whose ring finds
+    /// every slot held by a consumer is dropped, as a frame past the
+    /// project's budget is.
+    fn export(
+        &self,
+        python: Python<'_>,
+        ring: &Bound<'_, PyAny>,
+        width: u32,
+        height: u32,
+    ) -> PyResult<PythonPassListTexture> {
+        let exported_through = ExportedThroughAPool {
+            output_pool_key: ring.getattr("output_pool_key")?.extract()?,
+            rotation_depth: ring.getattr("depth")?.extract()?,
+        };
+        let format: String = ring.getattr("texture_format")?.extract()?;
+        let usage: Vec<String> = ring.getattr("texture_usage")?.extract()?;
+        self.hold(TextureTheEngineHoldsForAList::exported(
+            python,
+            exported_through,
+            width,
+            height,
+            &format,
+            usage,
+        )?)
+    }
+
+    /// A texture the engine holds for this node's lists under `name`, of
+    /// `width` by `height` in `format` and `usage`, which a pass of a list
+    /// writes and a later pass of it reads: allocated the first frame that
+    /// names it, kept while its shape holds, and allocated again when it
+    /// changes. Two names are two textures.
+    #[pyo3(signature = (name, width, height, format, usage))]
+    fn transient(
+        &self,
+        python: Python<'_>,
+        name: &str,
+        width: u32,
+        height: u32,
+        format: &str,
+        usage: Vec<String>,
+    ) -> PyResult<PythonPassListTexture> {
+        self.hold(TextureTheEngineHoldsForAList::held_under_a_name(
+            python, name, None, width, height, format, usage,
+        )?)
+    }
+
+    /// The two textures of the temporal history the engine holds for this
+    /// node's lists under `name`, of `width` by `height` in `format` and
+    /// `usage`, as `(previous, current)`: this frame writes `current` and
+    /// reads `previous`, which the frame before wrote and the first frame
+    /// finds holding nothing. The two flip once a list naming them is
+    /// submitted.
+    #[pyo3(signature = (name, width, height, format, usage))]
+    fn temporal_history(
+        &self,
+        python: Python<'_>,
+        name: &str,
+        width: u32,
+        height: u32,
+        format: &str,
+        usage: Vec<String>,
+    ) -> PyResult<(PythonPassListTexture, PythonPassListTexture)> {
+        let hold_the_view = |view| {
+            self.hold(TextureTheEngineHoldsForAList::held_under_a_name(
+                python,
+                name,
+                Some(view),
+                width,
+                height,
+                format,
+                usage.clone(),
+            )?)
+        };
+        Ok((
+            hold_the_view(TemporalHistoryView::Previous)?,
+            hold_the_view(TemporalHistoryView::Current)?,
+        ))
+    }
+
+    /// The frame this list published for the texture it exported through
+    /// `ring`, to write to an output pin; raises before the list has run,
+    /// and for a ring the list exported nothing through.
+    fn exported(
+        &self,
+        python: Python<'_>,
+        ring: &Bound<'_, PyAny>,
+    ) -> PyResult<Py<PythonGpuSurfaceHandle>> {
+        let output_pool_key: String = ring.getattr("output_pool_key")?.extract()?;
+        let recording = self.recording.lock();
+        if !recording.closed {
+            return Err(PyRuntimeError::new_err(
+                "this pass list has not run yet; the frame it exports is published once its \
+                 `with` scope is left",
+            ));
+        }
+        recording
+            .exported_frames
+            .iter()
+            .find(|(exported_through, _)| *exported_through == output_pool_key)
+            .map(|(_, frame)| frame.clone_ref(python))
+            .ok_or_else(|| {
+                PyRuntimeError::new_err(format!(
+                    "this pass list exported nothing through the ring of pool \
+                     {output_pool_key:?}; a list exports through a ring it passed to \
+                     `export()` and drew, dispatched or copied into"
+                ))
+            })
     }
 
     /// Add a copy of `source`'s pixels into `destination` to this list, run
@@ -616,6 +738,33 @@ impl PythonPassList {
 }
 
 impl PythonPassList {
+    /// Hold `texture` for the list, answering what its passes name it by; one
+    /// declared again of the same shape is the one already held, and one of
+    /// another shape is refused.
+    fn hold(&self, texture: TextureTheEngineHoldsForAList) -> PyResult<PythonPassListTexture> {
+        let mut recording = self.recording.lock();
+        if recording.closed {
+            return Err(PyRuntimeError::new_err(THIS_LIST_HAS_ALREADY_RUN));
+        }
+        if let Some(held) = recording
+            .held_by_the_engine
+            .iter()
+            .find(|held| held.stand_in == texture.stand_in)
+        {
+            if !held.is_declared_as(&texture) {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "{} is already named in this list with another extent, format or usage; \
+                     a list names each texture of one shape",
+                    texture.stand_in
+                )));
+            }
+            return Ok(held.as_named_in_the_list());
+        }
+        let named = texture.as_named_in_the_list();
+        recording.held_by_the_engine.push(texture);
+        Ok(named)
+    }
+
     /// Add `pass`, refused when the list has run or was never entered:
     /// checked again here, since validating it ran user code, and another
     /// thread may have left the scope meanwhile.
@@ -648,7 +797,43 @@ impl PythonPassList {
                 .iter()
                 .map(|pass| pass.wire_entry.bind(python).clone())
                 .collect();
-            let mut replied = exchange_client.run_passes(python, &passes)?;
+            let held_by_the_engine = std::mem::take(&mut self.recording.lock().held_by_the_engine);
+            let named_by_the_engine: Vec<(String, Bound<'_, PyDict>)> = held_by_the_engine
+                .iter()
+                .map(|held| (held.stand_in.clone(), held.resource.bind(python).clone()))
+                .collect();
+            let (mut replied, exported) =
+                exchange_client.run_passes(python, &passes, &named_by_the_engine)?;
+            let mut exported_frames = Vec::with_capacity(exported.len());
+            for frame in exported {
+                let Some((held, exported_through)) = held_by_the_engine
+                    .iter()
+                    .find(|held| held.stand_in == frame.stand_in)
+                    .and_then(|held| {
+                        held.exported_through
+                            .as_ref()
+                            .map(|exported_through| (held, exported_through))
+                    })
+                else {
+                    return Err(PyRuntimeError::new_err(format!(
+                        "the parent's reply names an exported frame for {}, which this list \
+                         exported nothing through",
+                        frame.stand_in
+                    )));
+                };
+                let handle = super::gpu_context::handle_of_a_frame_a_list_exported(
+                    exchange_client,
+                    python,
+                    held,
+                    exported_through,
+                    &frame.reply,
+                )?;
+                exported_frames.push((
+                    exported_through.output_pool_key.clone(),
+                    Py::new(python, handle)?,
+                ));
+            }
+            self.recording.lock().exported_frames = exported_frames;
             replied.gpu_times_of_completed_batches =
                 exchange_client.gpu_times_kept_then(replied.gpu_times_of_completed_batches);
             return Ok(replied);

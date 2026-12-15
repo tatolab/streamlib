@@ -15,6 +15,17 @@ use streamlib_surface_client::{gpu_pool_uuid_of_its_wire_name, published_frame_i
 use super::HelperProcessGpuExchangeClient;
 use streamlib_gpu_frame_import_client::GpuPoolSlotFrameClaimOfThisImporter;
 
+/// The pool-slot descriptor a parent's answer to an acquire carries, `None`
+/// where it carries none, as an acquire from no pool answers.
+pub(crate) fn pooled_frame_an_acquire_answered<'py>(
+    acquire_response: &Bound<'py, PyAny>,
+) -> Option<Bound<'py, PyAny>> {
+    acquire_response
+        .get_item("gpu_pool_slot_frame")
+        .ok()
+        .filter(|pooled_frame| !pooled_frame.is_none())
+}
+
 impl HelperProcessGpuExchangeClient {
     /// Claim the frame `surface_id` names in its pool's claim table, with no
     /// surface-share request; `None` for a frame no table this helper holds
@@ -61,19 +72,17 @@ impl HelperProcessGpuExchangeClient {
             .map_err(String::from)
     }
 
-    /// Remember the descriptor an acquire from this helper's own output pool
-    /// answered, which its writes of the frame carry.
+    /// Remember `pooled_frame`, the descriptor an acquire from this helper's
+    /// own output pool answered, which its writes of the frame carry; an
+    /// acquire from no pool answers none.
     pub(crate) fn note_the_pooled_frame_an_acquire_answered(
         &self,
         published_frame_id: &str,
-        acquire_response: &Bound<'_, PyAny>,
+        pooled_frame: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
-        let Ok(pooled_frame) = acquire_response.get_item("gpu_pool_slot_frame") else {
+        let Some(pooled_frame) = pooled_frame else {
             return Ok(());
         };
-        if pooled_frame.is_none() {
-            return Ok(());
-        }
         let pool_wire_name: String = pooled_frame.get_item("pool")?.extract()?;
         let pool = gpu_pool_uuid_of_its_wire_name(&pool_wire_name).ok_or_else(|| {
             PyRuntimeError::new_err(format!(

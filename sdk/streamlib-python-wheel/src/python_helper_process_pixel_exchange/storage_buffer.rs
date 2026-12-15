@@ -13,7 +13,8 @@ use streamlib::sdk::rhi::TensorStorageBufferLayout;
 
 use super::{
     HelperCheckedOutStorageBuffer, HelperCheckedOutSurface, HelperProcessGpuExchangeClient,
-    NodeOutputPoolRequest, escalate_round_trip_to_parent, response_field,
+    NodeOutputPoolRequest, escalate_round_trip_to_parent, pooled_frame_an_acquire_answered,
+    response_field,
 };
 
 impl HelperProcessGpuExchangeClient {
@@ -31,7 +32,10 @@ impl HelperProcessGpuExchangeClient {
         let response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
         let surface_id: String = response_field(&response, "handle_id")?.extract()?;
-        self.note_the_pooled_frame_an_acquire_answered(&surface_id, &response)?;
+        self.note_the_pooled_frame_an_acquire_answered(
+            &surface_id,
+            pooled_frame_an_acquire_answered(&response).as_ref(),
+        )?;
         // Bound before the checkout, so a failed checkout or a malformed
         // answer still pays the release instead of stranding the allocation.
         let release_to_parent =

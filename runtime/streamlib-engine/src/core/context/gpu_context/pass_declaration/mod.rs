@@ -11,19 +11,6 @@
 //! recording is open. The order passes are pushed in is the order they run and
 //! the only versioning a resource has.
 
-#![expect(
-    dead_code,
-    reason = "the mip-chain fill pass, the transient, temporal-history and exported resources \
-              and the dependency edges are named by nothing outside the module"
-)]
-#![cfg_attr(
-    not(test),
-    expect(
-        unused_imports,
-        reason = "the re-exports of the parts named by nothing outside the module"
-    )
-)]
-
 mod declare_time_checks;
 mod dependency_edges;
 mod kernel_interface;
@@ -33,12 +20,21 @@ mod pass_declaration_refused;
 #[cfg(test)]
 mod tests;
 
+#[cfg_attr(
+    not(test),
+    expect(
+        unused_imports,
+        reason = "the dependency edges' types, which only the module's tests name"
+    )
+)]
 pub(crate) use dependency_edges::{DependencyHazard, PassDependency};
-pub(crate) use kernel_interface::{KernelBindingInterface, KernelBindingKind, KernelInterface};
+#[cfg(test)]
+pub(crate) use kernel_interface::KernelBindingInterface;
+pub(crate) use kernel_interface::{KernelBindingKind, KernelInterface};
 pub(crate) use pass::{
-    AccessUsage, ClearValue, ComputePass, DeclaredKernel, LoadOp, PassDeclaration, PassKind,
-    PassStages, RasterDraw, RasterPass, ResourceAccess, StorageAccess, StoreOp, SubresourceRange,
-    UniformBufferFill,
+    AccessUsage, ClearValue, ComputePass, DeclaredKernel, LoadOp, NamedResource, PassDeclaration,
+    PassKind, PassStages, RasterDraw, RasterPass, ResourceAccess, StorageAccess, StoreOp,
+    SubresourceRange, UniformBufferFill,
 };
 pub(crate) use pass_declaration_refused::{PassDeclarationRefused, PassNamed};
 
@@ -49,6 +45,7 @@ use crate::core::rhi::{TextureFormat, TextureUsages};
 pub(crate) struct ResourceIndex(u32);
 
 impl ResourceIndex {
+    #[cfg(test)]
     pub(crate) const fn new(index: u32) -> Self {
         Self(index)
     }
@@ -69,6 +66,13 @@ impl std::fmt::Display for ResourceIndex {
 pub(crate) struct PassIndex(u32);
 
 impl PassIndex {
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "called only by the dependency edges, which only the module's tests call"
+        )
+    )]
     pub(crate) const fn new(index: u32) -> Self {
         Self(index)
     }
@@ -171,6 +175,16 @@ pub(crate) enum HistoryView {
     Previous,
 }
 
+impl HistoryView {
+    /// What a refusal calls this view.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Current => "current",
+            Self::Previous => "previous",
+        }
+    }
+}
+
 /// Every resource a list names, each with the name a refusal calls it by.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct ResourceTable {
@@ -206,10 +220,6 @@ impl ResourceTable {
     pub(crate) fn len(&self) -> usize {
         self.resources.len()
     }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.resources.is_empty()
-    }
 }
 
 /// Passes in the order they run, over one table of resources.
@@ -220,14 +230,6 @@ pub(crate) struct PassList {
 }
 
 impl PassList {
-    /// A list of no passes over `resources`.
-    pub(crate) fn over(resources: ResourceTable) -> Self {
-        Self {
-            resources,
-            passes: Vec::new(),
-        }
-    }
-
     /// Add `resource` under `name` to the list's table, answering the index
     /// passes name it by.
     pub(crate) fn declare_resource(
@@ -272,6 +274,10 @@ impl PassList {
     /// Every dependency between the list's passes, derived from what each
     /// reads and writes alone, in declared order: by the later pass, then its
     /// accesses in order. See [`PassDependency`].
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "called only by the module's tests")
+    )]
     pub(crate) fn dependency_edges(&self) -> Vec<PassDependency> {
         dependency_edges::dependency_edges_of(&self.resources, &self.passes)
     }

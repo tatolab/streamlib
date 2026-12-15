@@ -35,13 +35,123 @@ pub(crate) struct EscalateRequestRunPasses {
     pub(crate) request_id: String,
 }
 
-/// One resource a pass list names: a surface the engine resolves by its id.
+/// One resource a pass list names: a surface the helper holds, or a texture
+/// the engine holds for it, named by what it is rather than by an id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct EscalateRequestPassListResource {
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum EscalateRequestPassListResource {
     /// Any surface id the engine can resolve: a texture, a pixel buffer, a
     /// tensor storage buffer, or a geometry buffer the helper holds.
-    pub(crate) surface_id: String,
+    SurfaceId(String),
+    /// The texture of a node output pool the list writes this frame: the
+    /// engine picks the pool's slot as it runs the list, and the reply names
+    /// the frame it published.
+    Export(EscalateRequestExportedTexture),
+    /// A texture the engine holds for the node's lists under a name, written
+    /// and read within a list.
+    Transient(EscalateRequestTextureHeldByTheEngine),
+    /// One of the two textures the engine holds for the node's lists under a
+    /// name and flips each frame: the one this frame writes, or the one the
+    /// frame before wrote.
+    History(EscalateRequestTemporalHistoryView),
+}
+
+/// The texture a list exports through the node output pool `output_pool_key`,
+/// as an `acquire_texture` from that pool would name it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestExportedTexture {
+    pub(crate) output_pool_key: String,
+    /// How many slots the pool rotates through before the slots the node's
+    /// output links keep.
+    pub(crate) rotation_depth: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) format: String,
+    pub(crate) usage: Vec<String>,
+}
+
+/// A texture the engine holds for a node's lists under `name`, of one shape:
+/// allocated the first time the name is named, and again when its shape
+/// changes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestTextureHeldByTheEngine {
+    pub(crate) name: String,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) format: String,
+    pub(crate) usage: Vec<String>,
+}
+
+/// Which texture of a temporal history a list names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum EscalateRequestHistoryView {
+    /// The texture this frame writes.
+    Current,
+    /// The texture the frame before wrote, which this frame only reads; it
+    /// holds nothing the first frame.
+    Previous,
+}
+
+/// One texture of the temporal history the engine holds for a node's lists
+/// under `name`, of one shape.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestTemporalHistoryView {
+    pub(crate) name: String,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) format: String,
+    pub(crate) usage: Vec<String>,
+    pub(crate) view: EscalateRequestHistoryView,
+}
+
+/// The extent, format and usage a list names a texture in, borrowed from the
+/// request that names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct EscalateRequestTextureShape<'request> {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) format: &'request str,
+    pub(crate) usage: &'request [String],
+}
+
+impl EscalateRequestExportedTexture {
+    /// The extent, format and usage of the texture the list exports.
+    pub(crate) fn shape(&self) -> EscalateRequestTextureShape<'_> {
+        EscalateRequestTextureShape {
+            width: self.width,
+            height: self.height,
+            format: &self.format,
+            usage: &self.usage,
+        }
+    }
+}
+
+impl EscalateRequestTextureHeldByTheEngine {
+    /// The extent, format and usage of the texture the engine holds.
+    pub(crate) fn shape(&self) -> EscalateRequestTextureShape<'_> {
+        EscalateRequestTextureShape {
+            width: self.width,
+            height: self.height,
+            format: &self.format,
+            usage: &self.usage,
+        }
+    }
+}
+
+impl EscalateRequestTemporalHistoryView {
+    /// The extent, format and usage of both textures of the history.
+    pub(crate) fn shape(&self) -> EscalateRequestTextureShape<'_> {
+        EscalateRequestTextureShape {
+            width: self.width,
+            height: self.height,
+            format: &self.format,
+            usage: &self.usage,
+        }
+    }
 }
 
 /// One pass of a [`EscalateRequestRunPasses`].

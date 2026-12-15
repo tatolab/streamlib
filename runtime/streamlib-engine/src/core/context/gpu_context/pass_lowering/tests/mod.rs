@@ -9,8 +9,10 @@ mod lowering_refusal_and_target_start_tests;
 use std::sync::Arc;
 
 use super::super::pass_declaration::{
-    AccessUsage, ClearValue, ComputePass, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration,
-    PassKind, PassStages, RasterDraw, RasterPass, ResourceAccess, ResourceIndex, SubresourceRange,
+    AccessUsage, ClearValue, ComputePass, DeclaredKernel, KernelBindingInterface,
+    KernelBindingKind, KernelInterface, LoadOp, NamedResource, PassDeclaration, PassKind,
+    PassStages, RasterDraw, RasterPass, ResourceAccess, ResourceIndex, StorageAccess,
+    SubresourceRange,
 };
 use super::{
     BoundKernel, BoundResource, LoweredPass, LoweredPassNamed, LoweredTarget, LoweredTargetStart,
@@ -161,7 +163,7 @@ fn bound_texture(
     bound: &mut PassListBoundForOneSubmission,
     surface_id: &str,
     registration: &TextureRegistration,
-) -> ResourceIndex {
+) -> NamedResource {
     bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()))
 }
 

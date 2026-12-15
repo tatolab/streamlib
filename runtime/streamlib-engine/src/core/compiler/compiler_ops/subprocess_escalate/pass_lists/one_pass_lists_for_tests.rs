@@ -19,9 +19,7 @@ pub(in super::super) fn a_copy_of(
 ) -> EscalateRequest {
     EscalateRequest::RunPasses(EscalateRequestRunPasses {
         resources: [source_surface_id, destination_surface_id]
-            .map(|surface_id| EscalateRequestPassListResource {
-                surface_id: surface_id.to_string(),
-            })
+            .map(|surface_id| EscalateRequestPassListResource::SurfaceId(surface_id.to_string()))
             .to_vec(),
         passes: vec![EscalateRequestPass::Copy(EscalateRequestCopyPass {
             name: None,
@@ -36,9 +34,9 @@ pub(in super::super) fn a_copy_of(
 /// The list of one fill of `surface_id`'s mip chain under `request_id`.
 pub(in super::super) fn a_mip_chain_fill_of(request_id: &str, surface_id: &str) -> EscalateRequest {
     EscalateRequest::RunPasses(EscalateRequestRunPasses {
-        resources: vec![EscalateRequestPassListResource {
-            surface_id: surface_id.to_string(),
-        }],
+        resources: vec![EscalateRequestPassListResource::SurfaceId(
+            surface_id.to_string(),
+        )],
         passes: vec![EscalateRequestPass::FillMipChain(
             EscalateRequestFillMipChainPass {
                 name: None,

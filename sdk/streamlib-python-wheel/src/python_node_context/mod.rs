@@ -24,6 +24,7 @@ mod pass_list;
 mod pass_list_gpu_times;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod pass_list_tests;
+mod pass_list_textures;
 mod runtime_context;
 mod store_scoped_to_this_node;
 
@@ -62,6 +63,7 @@ pub(crate) use pass_list_gpu_times::{
     FrameDroppedAtTheFramesInFlightBudget, PythonPassListGpuTimes,
     gpu_times_of_completed_batches_in, raised_for_a_dropped_batch,
 };
+pub(crate) use pass_list_textures::PythonPassListTexture;
 pub(crate) use runtime_context::{
     PythonRuntimeContextFullAccess, PythonRuntimeContextLimitedAccess,
     contents_editor_on_runtime_context, contents_report_on_runtime_context,

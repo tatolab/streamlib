@@ -7,7 +7,8 @@
 use super::*;
 
 use super::pass_declaration::{
-    AccessUsage, ClearValue, ComputePass, DeclaredResource, DeclaredResourceKind, LoadOp,
+    AccessUsage, ClearValue, ComputePass, DeclaredResource, DeclaredResourceKind,
+    DeclaredTextureDescriptor, ExportedTexture, HistoryView, LoadOp, NamedResource,
     PassDeclaration, PassIndex, PassKind, PassList, RasterDraw, RasterPass, ResourceAccess,
     ResourceIndex,
 };
@@ -97,9 +98,33 @@ enum BoundAllocation {
 pub(crate) struct PassListBoundForOneSubmission {
     list: PassList,
     bound: Vec<(String, BoundResource)>,
-    index_of_each_surface_allocation: HashMap<(String, BoundAllocation), ResourceIndex>,
+    index_of_each_surface_allocation: HashMap<(String, BoundAllocation), NamedResource>,
     /// The kernel each kernel id a pass names runs, for this submission.
     kernels: HashMap<String, BoundKernel>,
+    /// How the engine holds each surface it holds for the list, by the
+    /// surface id it resolves under; a surface not here is imported.
+    held_by_the_engine: HashMap<String, SurfaceHeldByTheEngine>,
+    /// The one index each temporal history the list names is declared under,
+    /// by its name.
+    index_of_each_history: HashMap<String, ResourceIndex>,
+    /// The resource each view of a temporal history names.
+    each_history_view: HashMap<(ResourceIndex, HistoryView), (String, BoundResource)>,
+}
+
+/// How the engine holds a surface it holds for one pass list, rather than
+/// the helper.
+#[derive(Clone, Debug)]
+pub(crate) enum SurfaceHeldByTheEngine {
+    /// The frame of a node output pool the engine picked for this list.
+    Exported(ExportedTexture),
+    /// A texture held for the node's lists, written and read within one.
+    Transient(DeclaredTextureDescriptor),
+    /// One of the two textures of the temporal history `name`.
+    TemporalHistory {
+        name: String,
+        view: HistoryView,
+        descriptor: DeclaredTextureDescriptor,
+    },
 }
 
 /// The kernel a pass list's kernel id names for one submission.
@@ -110,27 +135,123 @@ pub(crate) enum BoundKernel {
 }
 
 impl PassListBoundForOneSubmission {
-    /// The index of `resource`, resolved for the surface `surface_id`,
-    /// declared as imported the first time the surface is named with that
-    /// allocation; a surface named again with the same allocation keeps its
-    /// one index, and one named with another allocation, as a surface backed
-    /// both by a pool frame and by a registered texture is, takes an index of
-    /// its own, so each pass names the backing it resolved.
+    /// What the list's accesses name `resource`, resolved for the surface
+    /// `surface_id`, by: an index declared as imported the first time the
+    /// surface is named with that allocation; a surface named again with the
+    /// same allocation keeps its one index, and one named with another
+    /// allocation, as a surface backed both by a pool frame and by a
+    /// registered texture is, takes an index of its own, so each pass names
+    /// the backing it resolved.
+    ///
+    /// A surface the engine holds for the list, as [`Self::hold_the_surface`]
+    /// noted, is declared as it holds it: an exported frame or a transient
+    /// under its own index, and both textures of one temporal history under
+    /// the history's one index, each named with the view its surface is.
     pub(crate) fn resource_of_the_surface(
         &mut self,
         surface_id: &str,
         resource: BoundResource,
-    ) -> ResourceIndex {
+    ) -> NamedResource {
         let key = (surface_id.to_owned(), resource.allocation());
-        if let Some(index) = self.index_of_each_surface_allocation.get(&key) {
-            return *index;
+        if let Some(named) = self.index_of_each_surface_allocation.get(&key) {
+            return *named;
         }
-        let index = self
-            .list
-            .declare_resource(surface_id, DeclaredResource::Imported(resource.kind()));
+        let named = match self.held_by_the_engine.get(surface_id) {
+            Some(SurfaceHeldByTheEngine::TemporalHistory {
+                name,
+                view,
+                descriptor,
+            }) => {
+                let (name, view, descriptor) = (name.clone(), *view, *descriptor);
+                self.view_of_the_history(name, view, descriptor, surface_id, resource)
+            }
+            Some(SurfaceHeldByTheEngine::Exported(exported)) => {
+                let declared = DeclaredResource::Exported(exported.clone());
+                self.declare_under_an_index_of_its_own(surface_id, declared, resource)
+            }
+            Some(SurfaceHeldByTheEngine::Transient(descriptor)) => {
+                let declared = DeclaredResource::Transient(*descriptor);
+                self.declare_under_an_index_of_its_own(surface_id, declared, resource)
+            }
+            None => {
+                let declared = DeclaredResource::Imported(resource.kind());
+                self.declare_under_an_index_of_its_own(surface_id, declared, resource)
+            }
+        };
+        self.index_of_each_surface_allocation.insert(key, named);
+        named
+    }
+
+    /// Declare `resource`, resolved for `surface_id`, as `declared` under an
+    /// index of its own.
+    fn declare_under_an_index_of_its_own(
+        &mut self,
+        surface_id: &str,
+        declared: DeclaredResource,
+        resource: BoundResource,
+    ) -> NamedResource {
+        let index = self.list.declare_resource(surface_id, declared);
         self.bound.push((surface_id.to_owned(), resource));
-        self.index_of_each_surface_allocation.insert(key, index);
-        index
+        index.into()
+    }
+
+    /// Note that the engine holds the surface `surface_id` for the list as
+    /// `held`, before any pass names it.
+    pub(crate) fn hold_the_surface(&mut self, surface_id: String, held: SurfaceHeldByTheEngine) {
+        self.held_by_the_engine.insert(surface_id, held);
+    }
+
+    /// `view` of the temporal history `name`, which `resource` resolved for
+    /// `surface_id` is, the history declared under its one index the first
+    /// time either view is named.
+    fn view_of_the_history(
+        &mut self,
+        name: String,
+        view: HistoryView,
+        descriptor: DeclaredTextureDescriptor,
+        surface_id: &str,
+        resource: BoundResource,
+    ) -> NamedResource {
+        let index = match self.index_of_each_history.get(&name) {
+            Some(index) => *index,
+            None => {
+                let index = self
+                    .list
+                    .declare_resource(name.clone(), DeclaredResource::TemporalHistory(descriptor));
+                self.bound.push((surface_id.to_owned(), resource.clone()));
+                self.index_of_each_history.insert(name, index);
+                index
+            }
+        };
+        self.each_history_view
+            .insert((index, view), (surface_id.to_owned(), resource));
+        NamedResource {
+            index,
+            history: Some(view),
+        }
+    }
+
+    /// Each temporal history the list names, by name.
+    pub(crate) fn temporal_histories(&self) -> impl Iterator<Item = &str> {
+        self.index_of_each_history.keys().map(String::as_str)
+    }
+
+    /// The resource `access` names: for a temporal history, the texture of
+    /// the view it names.
+    fn bound_of_the_access(&self, access: &ResourceAccess) -> Result<&(String, BoundResource)> {
+        match access.history {
+            Some(view) => self
+                .each_history_view
+                .get(&(access.resource, view))
+                .ok_or_else(|| {
+                    Error::GpuError(format!(
+                        "the {} view of {} is bound to nothing for this submission",
+                        view.name(),
+                        access.resource
+                    ))
+                }),
+            None => self.bound(access.resource),
+        }
     }
 
     /// Bind `kernel` to `kernel_id` for this submission, for every pass that
@@ -199,6 +320,14 @@ impl PassListBoundForOneSubmission {
         }
         named
             .into_iter()
+            .filter(|index| {
+                // What the engine holds for the node's lists alone is
+                // published nowhere.
+                !matches!(
+                    self.list.resources().get(*index),
+                    Some(DeclaredResource::Transient(_) | DeclaredResource::TemporalHistory(_))
+                )
+            })
             .filter_map(|index| match self.bound(index).ok()? {
                 (surface_id, BoundResource::Texture(registration)) => {
                     Some((surface_id.clone(), registration.clone()))
@@ -400,6 +529,7 @@ impl GpuContext {
         bound: &PassListBoundForOneSubmission,
         pass: &PassDeclaration,
     ) -> Result<LoweredPass> {
+        refuse_one_image_written_under_two_resources(bound, &pass.accesses)?;
         match &pass.kind {
             PassKind::Raster(raster) => self
                 .lower_a_raster_pass(bound, raster, &pass.accesses)
@@ -435,7 +565,7 @@ impl GpuContext {
         let mut depth_target = None;
         let mut color_targets_by_location: Vec<(u32, LoweredTarget<[f32; 4]>)> = Vec::new();
         for access in accesses {
-            let (surface_id, resource) = bound.bound(access.resource)?;
+            let (surface_id, resource) = bound.bound_of_the_access(access)?;
             match (access.usage, resource) {
                 (
                     AccessUsage::SampledRead { binding, element },
@@ -626,7 +756,7 @@ fn lower_a_copy(
             .iter()
             .find(|access| access.usage == usage)
             .ok_or_else(|| Error::GpuError(format!("the copy names no {usage}")))?;
-        let (surface_id, resource) = bound.bound(access.resource)?;
+        let (surface_id, resource) = bound.bound_of_the_access(access)?;
         let backing = resource.as_a_surface_backing().ok_or_else(|| {
             Error::GpuError(format!(
                 "surface {surface_id:?} is a geometry buffer, which no copy reads or writes"
@@ -668,7 +798,7 @@ fn lower_a_compute_pass(
     }
     let mut bindings = Vec::with_capacity(accesses.len());
     for access in accesses {
-        let (surface_id, resource) = bound.bound(access.resource)?;
+        let (surface_id, resource) = bound.bound_of_the_access(access)?;
         let (binding, surface_bound_resource) = match (access.usage, resource) {
             (AccessUsage::SampledRead { binding, .. }, BoundResource::Texture(registration)) => (
                 binding,
@@ -704,6 +834,64 @@ fn lower_a_compute_pass(
     })
 }
 
+/// Refuse a pass naming one image under two resources of its list where it
+/// writes the image through either and the two name a subresource in
+/// common: the declaration checks each resource's reads and writes apart, so
+/// a pass sampling one resource while it writes the other would read the
+/// texture it writes, in a layout neither access is in. Two storage-image
+/// bindings of one image are let through: both hold it in the one general
+/// layout, and which invocation's write a read sees is the shader's own, as
+/// for one image bound at two storage bindings. Two passes naming one image
+/// under two resources need no refusal: the recording tracks each image's
+/// layout, whatever resource names it, and barriers every access.
+///
+/// A helper process's list never reaches this with such a pass: declaring
+/// it, the escalate refuses a draw binding or targeting an image it draws
+/// into, one image bound as two kinds in one run, and a copy whose two sides
+/// are one image, each by comparing the images its surface ids resolve to.
+/// What only this refusal catches is an in-process compute batch, which
+/// declares a resource for each texture registration it binds, so two
+/// registrations of one image bound in one dispatch, one of them written,
+/// are compared nowhere else.
+fn refuse_one_image_written_under_two_resources(
+    bound: &PassListBoundForOneSubmission,
+    accesses: &[ResourceAccess],
+) -> Result<()> {
+    let mut images_named: Vec<(&ResourceAccess, vulkanalia::vk::Image)> = Vec::new();
+    for access in accesses {
+        let (_, BoundResource::Texture(registration)) = bound.bound_of_the_access(access)? else {
+            continue;
+        };
+        let Some(image) = registration.texture().vulkan_inner().image() else {
+            continue;
+        };
+        if let Some((earlier, _)) = images_named.iter().find(|(earlier, earlier_image)| {
+            *earlier_image == image
+                && (earlier.resource, earlier.history) != (access.resource, access.history)
+                && (earlier.usage.writes() || access.usage.writes())
+                && !(matches!(earlier.usage, AccessUsage::StorageImage { .. })
+                    && matches!(access.usage, AccessUsage::StorageImage { .. }))
+                && earlier.subresources.overlaps(&access.subresources)
+        }) {
+            let named = |access: &ResourceAccess| {
+                bound
+                    .list()
+                    .resources()
+                    .name_of(access.resource)
+                    .map_or_else(|| access.resource.to_string(), |name| format!("{name:?}"))
+            };
+            return Err(Error::GpuError(format!(
+                "{} and {} are one texture, which the pass writes through one of them while it \
+                 reads or writes it through the other",
+                named(earlier),
+                named(access)
+            )));
+        }
+        images_named.push((access, image));
+    }
+    Ok(())
+}
+
 /// The mip-chain fill `accesses` name: every level below level 0 of every
 /// layer of one texture, filled from level 0, refused for a texture of one
 /// level, which holds no chain to fill.
@@ -715,7 +903,7 @@ fn lower_a_mip_chain_fill(
         .iter()
         .find(|access| access.usage == AccessUsage::TransferSource)
         .ok_or_else(|| Error::GpuError("the mip-chain fill names no level to fill from".into()))?;
-    let (surface_id, resource) = bound.bound(source.resource)?;
+    let (surface_id, resource) = bound.bound_of_the_access(source)?;
     let BoundResource::Texture(registration) = resource else {
         return Err(Error::GpuError(format!(
             "surface {surface_id} is no texture, so it has no mip chain to fill"

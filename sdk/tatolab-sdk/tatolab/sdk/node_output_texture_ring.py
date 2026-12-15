@@ -3,6 +3,12 @@
 
 """A node's output textures, one engine-pooled slot per frame.
 
+A frame drawn in a pass list declares the ring as the texture it exports, with
+`frame.export(ring, width, height)`, and writes the frame the engine picked
+for it, `frame.exported(ring)`, once the list has run: the engine picks the
+slot as it runs the list, so the node makes no acquire of its own. A frame
+drawn outside a pass list asks `next_texture_for_this_frame` for its slot.
+
 The cross-process sibling of the engine's `TextureRing` (which is
 same-process-only by design — its slots are non-exportable and Path-1-only, so
 no helper can resolve them). This ring names a node output pool the engine
@@ -70,6 +76,22 @@ class NodeOutputTextureRing:
     def depth(self) -> int:
         """How many slots the pool rotates through before its links' mailboxes and borrow quotas."""
         return self._depth
+
+    @property
+    def output_pool_key(self) -> str:
+        """The name of the engine's node output pool this ring publishes through, which a pass
+        list exporting through the ring names it by."""
+        return self._node_output_pool_key
+
+    @property
+    def texture_format(self) -> str:
+        """The format of every texture the ring publishes."""
+        return self._texture_format
+
+    @property
+    def texture_usage(self) -> "list[str]":
+        """The usage of every texture the ring publishes."""
+        return list(self._texture_usage)
 
     def next_texture_for_this_frame(
         self,

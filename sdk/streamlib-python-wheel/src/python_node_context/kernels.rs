@@ -562,9 +562,13 @@ pub(super) fn bound_surface_id(name: &str, bound_to: &Bound<'_, PyAny>) -> PyRes
     if let Ok(handle) = bound_to.extract::<PyRef<'_, PythonGpuSurfaceHandle>>() {
         return handle.surface_id();
     }
+    if let Ok(held) = bound_to.cast::<super::pass_list_textures::PythonPassListTexture>() {
+        return Ok(held.get().stand_in.clone());
+    }
     bound_to.extract::<String>().map_err(|_| {
         PyTypeError::new_err(format!(
-            "binding {name:?} must be a GpuSurfaceHandle or a surface id string"
+            "binding {name:?} must be a GpuSurfaceHandle, a PassListTexture or a surface id \
+             string"
         ))
     })
 }

@@ -14,6 +14,7 @@ from ._runtime_lend import runtime_backed_protocol
 
 if TYPE_CHECKING:
     from ._gpu_protocols import ComputeKernel, GeometryBuffer, GraphicsKernel
+    from .node_output_texture_ring import NodeOutputTextureRing
 
 
 @runtime_backed_protocol
@@ -41,6 +42,23 @@ class PassListGpuTimes(Protocol):
         """The GPU's milliseconds on the list's whole submission. `None` when the GPU's queue
         writes no timestamps."""
         ...
+
+
+@runtime_backed_protocol
+class PassListTexture(Protocol):
+    """A texture one pass list names that the engine holds for it, passed to the list's draws,
+    dispatches and copies as a surface handle is: the frame the list exports through a node's
+    output ring, which the engine picks as it runs the list, a transient, or one texture of a
+    temporal history. It names nothing outside its list."""
+
+    @property
+    def width(self) -> int: ...
+
+    @property
+    def height(self) -> int: ...
+
+    @property
+    def format(self) -> str: ...
 
 
 @runtime_backed_protocol
@@ -161,6 +179,37 @@ class PassList(Protocol):
         submit."""
         ...
 
+    def export(self, ring: NodeOutputTextureRing, width: int, height: int) -> PassListTexture:
+        """The texture this list exports through `ring`, a node's output ring, of `width` by
+        `height` in the ring's format and usage, named in the list's passes as a surface handle
+        is. The engine picks the ring's slot as it runs the list, as the ring's
+        `next_texture_for_this_frame` would, and `exported(ring)` answers the frame it published
+        once the scope is left, for the node to write to its output pin. A list whose ring finds
+        every slot held by a consumer is dropped, as a frame past the project's budget is."""
+        ...
+
+    def transient(self, name: str, width: int, height: int, format: str, usage: list[str]) -> PassListTexture:
+        """A texture the engine holds for this node's lists under `name`, which a pass of a list
+        writes and a later pass of it reads: allocated the first frame that names it, kept while
+        its extent, format and usage hold, and allocated again when one changes. Two names are
+        two textures."""
+        ...
+
+    def temporal_history(
+        self, name: str, width: int, height: int, format: str, usage: list[str]
+    ) -> tuple[PassListTexture, PassListTexture]:
+        """The two textures of the temporal history the engine holds for this node's lists under
+        `name`, as `(previous, current)`: this frame writes `current` and reads `previous`, which
+        the frame before wrote and the first frame finds holding nothing. They flip once a list
+        naming them is submitted."""
+        ...
+
+    def exported(self, ring: NodeOutputTextureRing) -> GpuSurfaceHandle:
+        """The frame this list published for the texture it exported through `ring`, to write to
+        an output pin; raises before the list has run, and for a ring it exported nothing
+        through."""
+        ...
+
     def __enter__(self) -> PassList: ...
     def __exit__(
         self,
@@ -170,8 +219,8 @@ class PassList(Protocol):
     ) -> Literal[False]: ...
     def copy(
         self,
-        source: GpuSurfaceHandle | str,
-        destination: GpuSurfaceHandle | str,
+        source: GpuSurfaceHandle | PassListTexture | str,
+        destination: GpuSurfaceHandle | PassListTexture | str,
         name: str | None = None,
     ) -> None:
         """Add a copy of `source`'s pixels into `destination` to this list, run after every pass
@@ -190,7 +239,7 @@ class PassList(Protocol):
     def dispatch(
         self,
         kernel: ComputeKernel,
-        bindings: dict[str, GpuSurfaceHandle | str],
+        bindings: dict[str, GpuSurfaceHandle | PassListTexture | str],
         group_count: tuple[int, int, int],
         push_constants: bytes | None = None,
         name: str | None = None,
@@ -204,8 +253,11 @@ class PassList(Protocol):
     def draw(
         self,
         kernel: GraphicsKernel,
-        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | bytes],
-        color_targets: Sequence[GpuSurfaceHandle | str],
+        bindings: dict[
+            str,
+            GpuSurfaceHandle | PassListTexture | str | Sequence[GpuSurfaceHandle | PassListTexture | str] | bytes,
+        ],
+        color_targets: Sequence[GpuSurfaceHandle | PassListTexture | str],
         extent: tuple[int, int],
         vertex_count: int | None = None,
         instance_count: int = 1,
@@ -218,8 +270,8 @@ class PassList(Protocol):
         index_count: int | None = None,
         first_index: int = 0,
         vertex_offset: int = 0,
-        depth_target: GpuSurfaceHandle | str | None = None,
-        keep: Sequence[GpuSurfaceHandle | str] | None = None,
+        depth_target: GpuSurfaceHandle | PassListTexture | str | None = None,
+        keep: Sequence[GpuSurfaceHandle | PassListTexture | str] | None = None,
         color_target_mip_levels: Sequence[int] | None = None,
         color_target_array_layers: Sequence[int] | None = None,
         name: str | None = None,
