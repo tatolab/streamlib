@@ -16,6 +16,8 @@ mod checked_out_surface;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod foreign_surface_adoption;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod frame_program_round_trips;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod geometry_buffer_refill;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod gpu_kernels;
@@ -62,8 +64,9 @@ pub(crate) use gpu_kernels::{
     DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH, HelperProcessGraphicsDraw,
     HelperProcessGraphicsDrawIndices, HelperProcessGraphicsKernelRegistration,
     HelperProcessRayTracingKernelRegistration, HelperProcessUniformBufferFill,
-    copy_pass_wire_entry, dispatch_pass_wire_entry, draw_pass_wire_entry,
-    graphics_kernel_registration_op, mip_chain_fill_pass_wire_entry,
+    PassesWithTheirResourcesNumbered, copy_pass_wire_entry, dispatch_pass_wire_entry,
+    draw_pass_wire_entry, graphics_kernel_registration_op, mip_chain_fill_pass_wire_entry,
+    passes_with_their_resources_numbered,
 };
 
 #[cfg(target_os = "linux")]
@@ -288,6 +291,22 @@ pub(crate) struct HelperProcessGpuExchangeClient {
     /// kept for the next `pass_list()` to hand on.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     gpu_times_no_list_handed_on_yet: Mutex<Vec<crate::python_node_context::PythonPassListGpuTimes>>,
+    /// The iceoryx2 node this helper's data plane opened, which its frame
+    /// program channel opens on.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    iceoryx2_node_of_this_helper: std::sync::OnceLock<streamlib::sdk::iceoryx2::Iceoryx2Node>,
+    /// The frame program this node keeps under each name, kept as long as
+    /// the helper process, which hosts this one node (`helper:{node_id}`).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    frame_programs_of_this_node: Mutex<
+        std::collections::HashMap<String, Py<crate::python_node_context::PythonFrameProgram>>,
+    >,
+    /// The channel every delta of this helper's retained frame programs
+    /// travels, once the first declaration's reply named it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    frame_program_channel: Mutex<
+        Option<Arc<crate::helper_process_frame_program_channel::HelperProcessFrameProgramChannel>>,
+    >,
     /// The bound a test sets in place of the one a frame read waits for its
     /// producer's write, to see the read refused while the write is undone.
     #[cfg(all(test, target_os = "linux"))]
@@ -340,6 +359,12 @@ impl HelperProcessGpuExchangeClient {
             geometry_buffer_staging: Mutex::new(None),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             gpu_times_no_list_handed_on_yet: Mutex::new(Vec::new()),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            iceoryx2_node_of_this_helper: std::sync::OnceLock::new(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            frame_programs_of_this_node: Mutex::default(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            frame_program_channel: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
             longest_a_read_waits_for_its_producers_write_a_test_set: Mutex::new(None),
         }

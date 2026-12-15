@@ -44,10 +44,10 @@ fn a_frame_program_delta_is_its_header_resets_imports_and_arena_at_their_offsets
 }
 
 #[test]
-fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_exports_and_gpu_times_at_their_offsets()
+fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_exports_and_gpu_times_at_their_offsets()
  {
     use std::mem::offset_of;
-    assert_eq!(std::mem::size_of::<FrameProgramTickAnswered>(), 1_976);
+    assert_eq!(std::mem::size_of::<FrameProgramTickAnswered>(), 1_984);
     assert_eq!(std::mem::align_of::<FrameProgramTickAnswered>(), 8);
     assert_eq!(
         [
@@ -67,11 +67,12 @@ fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_exports_and_gpu_ti
             offset_of!(FrameProgramTickAnswered, cpu_ns_through_the_submit),
             offset_of!(FrameProgramTickAnswered, gpu_wait_ns),
             offset_of!(FrameProgramTickAnswered, binding_resolution_ns),
+            offset_of!(FrameProgramTickAnswered, bytes_read_from_the_helpers_socket),
             offset_of!(FrameProgramTickAnswered, exported),
             offset_of!(FrameProgramTickAnswered, gpu_times),
         ],
         [
-            0, 8, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 440
+            0, 8, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 96, 448
         ]
     );
     assert_eq!(
@@ -325,5 +326,25 @@ fn an_arena_value_reads_back_at_any_offset_and_never_past_the_arena() {
     assert_eq!(
         FrameProgramGroupCount::read_from_the_arena(&arena, 52),
         Some(group_count)
+    );
+}
+
+#[test]
+fn an_enable_bit_cleared_by_its_number_leaves_every_other_set() {
+    let mut bits = FrameProgramPassEnableBits::ALL;
+    bits.disable(0);
+    bits.disable(70);
+    bits.disable(FrameProgramPassEnableBits::BITS);
+    assert_eq!(bits.words(), [u64::MAX - 1, u64::MAX - (1 << 6)]);
+    assert!(!bits.enables(0) && !bits.enables(70) && bits.enables(1) && bits.enables(127));
+    bits.enable(70);
+    assert!(bits.enables(70), "a bit cleared is set again");
+}
+
+#[test]
+fn a_group_count_is_made_of_its_three_counts_in_order() {
+    assert_eq!(
+        FrameProgramGroupCount::from((4, 2, 1)),
+        FrameProgramGroupCount { x: 4, y: 2, z: 1 }
     );
 }

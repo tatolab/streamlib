@@ -1,0 +1,556 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! One frame of a retained program: the values, extent, enable flags,
+//! selector choices, history resets and imported frames it sets, each set
+//! into the frame's copy of the arena and values the frame before left, at
+//! the places the declaration's reply laid out, which its delta carries once
+//! the scope is left; and the engine's answer.
+
+use parking_lot::Mutex;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::prelude::*;
+use streamlib::sdk::iceoryx2::{
+    FrameProgramArenaValue, FrameProgramDeltaImportedSlot, FrameProgramDrawCounts,
+    FrameProgramGroupCount, FrameProgramViewportScissor,
+};
+
+use super::super::kernels::bound_surface_id;
+use super::super::left_by_a_propagating_exception;
+use super::super::pass_list_textures::PythonPassListTexture;
+use super::handles::{
+    DeclarationOfAProgram, PerFrameValueKind, PythonFrameProgramGpuTimes,
+    PythonFrameProgramSelector, PythonFrameProgramValue,
+};
+use super::{FrameProgramDeclared, FrameProgramValuesHeld, PlaceInTheArena, PythonFrameProgram};
+
+/// What a frame sets, from the values the frame before left.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FramePending {
+    pub(crate) declared_in: DeclarationOfAProgram,
+    pub(crate) held: FrameProgramValuesHeld,
+    pub(crate) history_reset: u64,
+    pub(crate) imported: Vec<Option<FrameProgramDeltaImportedSlot>>,
+}
+
+/// What the engine answered a frame that ran.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct FrameRan {
+    pub(crate) tick: u64,
+    pub(crate) batch_number: u64,
+    pub(crate) gpu_times_of_completed_ticks: Vec<PythonFrameProgramGpuTimes>,
+    pub(crate) cpu_ms_through_the_submit: f64,
+    pub(crate) gpu_wait_ms: f64,
+    pub(crate) binding_resolution_ms: f64,
+    pub(crate) bytes_the_engine_read_from_this_helper: u64,
+}
+
+/// Where one frame stands: what it sets while its scope is open, whether
+/// it was entered, and what the engine answered once it ran.
+#[derive(Default)]
+struct WhereTheFrameStands {
+    pending: Option<FramePending>,
+    entered: bool,
+    ran: Option<FrameRan>,
+}
+
+/// One frame of a frame program: set its values in the scope, and leaving it
+/// sends them to the engine in shared memory and waits for its answer. A
+/// value, the extent, an enable flag or a selector's choice the frame does
+/// not set holds what the frame before left; a history reset and an
+/// imported frame hold for this frame alone. Leaving it by a raise sends
+/// nothing. A frame past the project's budget of frames in flight, or whose
+/// export finds every slot of its ring held, raises
+/// `FrameDroppedAtTheFramesInFlightBudget`; a frame the engine refuses
+/// raises `FrameProgramRefused`, naming why.
+#[pyclass(name = "FrameProgramFrame", module = "tatolab.sdk", frozen)]
+pub(crate) struct PythonFrameProgramFrame {
+    program: Py<PythonFrameProgram>,
+    stands: Mutex<WhereTheFrameStands>,
+}
+
+impl PythonFrameProgramFrame {
+    pub(super) fn of(program: Py<PythonFrameProgram>) -> Self {
+        Self {
+            program,
+            stands: Mutex::default(),
+        }
+    }
+
+    /// Change what this frame sets through `change`, handed the
+    /// declaration it runs; refused outside the scope.
+    fn setting<Answer>(
+        &self,
+        change: impl FnOnce(&FrameProgramDeclared, &mut FramePending) -> PyResult<Answer>,
+    ) -> PyResult<Answer> {
+        let mut stands = self.stands.lock();
+        let Some(pending) = stands.pending.as_mut() else {
+            return Err(PyRuntimeError::new_err(
+                "this frame is set only inside its scope: `with program.frame() as frame:`",
+            ));
+        };
+        let program = self.program.get();
+        let program_state = program.state.lock();
+        let Some(declared) = program_state
+            .declared
+            .as_ref()
+            .filter(|declared| declared.declared_in == pending.declared_in)
+        else {
+            return Err(program.refused(
+                "it was declared again since this frame opened; open the next frame for the new \
+                 declaration",
+            ));
+        };
+        change(declared, pending)
+    }
+
+    /// The places of `value` this frame writes, refused for a value of
+    /// another declaration or kind, or for one whose places are not each of
+    /// `size` bytes; nothing is written before every place is checked.
+    fn places_of<'declared>(
+        declared: &'declared FrameProgramDeclared,
+        value: &PythonFrameProgramValue,
+        kind: PerFrameValueKind,
+        size: usize,
+    ) -> PyResult<&'declared [PlaceInTheArena]> {
+        if value.declared_in != declared.declared_in {
+            return Err(PyValueError::new_err(format!(
+                "per-frame value {:?} belongs to another declaration than this frame runs",
+                value.name
+            )));
+        }
+        if value.kind != kind {
+            return Err(PyValueError::new_err(format!(
+                "per-frame value {:?} holds {}; set it with `{}`",
+                value.name,
+                value.kind.named(),
+                value.kind.set_by()
+            )));
+        }
+        let places = declared
+            .value_places
+            .get(value.index)
+            .map_or(&[][..], Vec::as_slice);
+        if let Some(place) = places.iter().find(|place| place.size as usize != size) {
+            return Err(PyValueError::new_err(format!(
+                "per-frame value {:?} is {} bytes, not {size}",
+                value.name, place.size
+            )));
+        }
+        Ok(places)
+    }
+
+    /// Write `bytes` at each place of `value`.
+    fn write_the_bytes(&self, value: &PythonFrameProgramValue, bytes: &[u8]) -> PyResult<()> {
+        self.setting(|declared, pending| {
+            for place in Self::places_of(declared, value, PerFrameValueKind::Bytes, bytes.len())? {
+                let start = place.offset as usize;
+                if let Some(written) = pending.held.arena.get_mut(start..start + bytes.len()) {
+                    written.copy_from_slice(bytes);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Write `typed` at each place of `value`, of `kind`.
+    fn write_the_value<Value: FrameProgramArenaValue>(
+        &self,
+        value: &PythonFrameProgramValue,
+        kind: PerFrameValueKind,
+        typed: Value,
+    ) -> PyResult<()> {
+        self.setting(|declared, pending| {
+            for place in Self::places_of(declared, value, kind, std::mem::size_of::<Value>())? {
+                typed.write_into_the_arena(&mut pending.held.arena, place.offset as usize);
+            }
+            Ok(())
+        })
+    }
+
+    /// The draw counts `value` holds this frame, at its first place.
+    fn draw_counts_held_by(
+        &self,
+        value: &PythonFrameProgramValue,
+    ) -> PyResult<FrameProgramDrawCounts> {
+        self.setting(|declared, pending| {
+            let places = Self::places_of(
+                declared,
+                value,
+                PerFrameValueKind::DrawCounts,
+                std::mem::size_of::<FrameProgramDrawCounts>(),
+            )?;
+            Ok(places
+                .first()
+                .and_then(|place| {
+                    FrameProgramDrawCounts::read_from_the_arena(
+                        &pending.held.arena,
+                        place.offset as usize,
+                    )
+                })
+                .unwrap_or_default())
+        })
+    }
+}
+
+#[pymethods]
+impl PythonFrameProgramFrame {
+    fn __enter__(python_self: PyRef<'_, Self>) -> PyResult<PyRef<'_, Self>> {
+        {
+            let mut stands = python_self.stands.lock();
+            if stands.entered {
+                return Err(PyRuntimeError::new_err(
+                    "this frame was already entered; open `program.frame()` for the next",
+                ));
+            }
+            stands.entered = true;
+            let program = python_self.program.get();
+            let mut program_state = program.state.lock();
+            let mut arena = std::mem::take(&mut program_state.spare_arena);
+            let Some(declared) = program_state.declared.as_ref() else {
+                return Err(program.refused("it is not declared"));
+            };
+            arena.clear();
+            arena.extend_from_slice(&declared.held.arena);
+            stands.pending = Some(FramePending {
+                declared_in: declared.declared_in,
+                held: FrameProgramValuesHeld {
+                    arena,
+                    enabled: declared.held.enabled,
+                    extent: declared.held.extent,
+                },
+                history_reset: 0,
+                imported: vec![None; declared.import_slots.len()],
+            });
+        }
+        Ok(python_self)
+    }
+
+    /// Send the frame's delta and wait for the engine's answer, unless the
+    /// block was left by a raise. Returns `False` always.
+    #[pyo3(signature = (exception_type = None, exception = None, traceback = None))]
+    fn __exit__(
+        &self,
+        python: Python<'_>,
+        exception_type: Option<&Bound<'_, PyAny>>,
+        exception: Option<&Bound<'_, PyAny>>,
+        traceback: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<bool> {
+        let _ = (exception, traceback);
+        let Some(pending) = self.stands.lock().pending.take() else {
+            return Ok(false);
+        };
+        let program = self.program.get();
+        if left_by_a_propagating_exception(exception_type) {
+            program.keep_a_spare_arena(pending.held.arena);
+            return Ok(false);
+        }
+        let ran = program.run_a_frame(python, pending)?;
+        self.stands.lock().ran = Some(ran);
+        Ok(false)
+    }
+
+    /// Set `value`, per-frame bytes, to `data`.
+    fn set(&self, value: &Bound<'_, PythonFrameProgramValue>, data: &[u8]) -> PyResult<()> {
+        self.write_the_bytes(value.get(), data)
+    }
+
+    /// Set `value`, a draw's counts; a count left `None` holds what it held.
+    #[pyo3(signature = (
+        value,
+        vertex_count = None,
+        instance_count = None,
+        first_vertex = None,
+        first_instance = None,
+        index_count = None,
+        first_index = None,
+        vertex_offset = None,
+    ))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one count of the draw the arena carries"
+    )]
+    fn set_draw_counts(
+        &self,
+        value: &Bound<'_, PythonFrameProgramValue>,
+        vertex_count: Option<u32>,
+        instance_count: Option<u32>,
+        first_vertex: Option<u32>,
+        first_instance: Option<u32>,
+        index_count: Option<u32>,
+        first_index: Option<u32>,
+        vertex_offset: Option<i32>,
+    ) -> PyResult<()> {
+        let value = value.get();
+        let held = self.draw_counts_held_by(value)?;
+        self.write_the_value(
+            value,
+            PerFrameValueKind::DrawCounts,
+            FrameProgramDrawCounts {
+                vertex_count: vertex_count.unwrap_or(held.vertex_count),
+                first_vertex: first_vertex.unwrap_or(held.first_vertex),
+                index_count: index_count.unwrap_or(held.index_count),
+                first_index: first_index.unwrap_or(held.first_index),
+                vertex_offset: vertex_offset.unwrap_or(held.vertex_offset),
+                instance_count: instance_count.unwrap_or(held.instance_count),
+                first_instance: first_instance.unwrap_or(held.first_instance),
+            },
+        )
+    }
+
+    /// Set `value`, a dispatch's group counts, to `group_count`.
+    fn set_group_count(
+        &self,
+        value: &Bound<'_, PythonFrameProgramValue>,
+        group_count: (u32, u32, u32),
+    ) -> PyResult<()> {
+        self.write_the_value(
+            value.get(),
+            PerFrameValueKind::GroupCount,
+            FrameProgramGroupCount::from(group_count),
+        )
+    }
+
+    /// Set `value`, a draw's viewport and scissor: `viewport` as `(x, y,
+    /// width, height, min_depth, max_depth)` and `scissor` as `(x, y, width,
+    /// height)`.
+    fn set_viewport_scissor(
+        &self,
+        value: &Bound<'_, PythonFrameProgramValue>,
+        viewport: (f32, f32, f32, f32, f32, f32),
+        scissor: (i32, i32, u32, u32),
+    ) -> PyResult<()> {
+        self.write_the_value(
+            value.get(),
+            PerFrameValueKind::ViewportScissor,
+            FrameProgramViewportScissor {
+                viewport_x: viewport.0,
+                viewport_y: viewport.1,
+                viewport_width: viewport.2,
+                viewport_height: viewport.3,
+                viewport_min_depth: viewport.4,
+                viewport_max_depth: viewport.5,
+                scissor_x: scissor.0,
+                scissor_y: scissor.1,
+                scissor_width: scissor.2,
+                scissor_height: scissor.3,
+            },
+        )
+    }
+
+    /// Set the extent every texture and render area following the program's
+    /// extent comes to; refused for a program nothing of which follows one.
+    fn set_extent(&self, width: u32, height: u32) -> PyResult<()> {
+        self.setting(|declared, pending| {
+            if !declared.follows_an_extent {
+                return Err(PyValueError::new_err(
+                    "nothing of this program follows its extent; a texture or render area \
+                     declared `_of_the_extent` does",
+                ));
+            }
+            pending.held.extent = [width, height];
+            Ok(())
+        })
+    }
+
+    /// Run the passes the enable flag `flag` names, or skip them.
+    #[pyo3(signature = (flag, enabled = true))]
+    fn enable(&self, flag: &str, enabled: bool) -> PyResult<()> {
+        self.setting(|declared, pending| {
+            let Some(bit) = declared.enable_flags.iter().position(|known| known == flag) else {
+                return Err(PyValueError::new_err(format!(
+                    "no pass of this program is enabled by {flag:?}; its enable flags are {:?}",
+                    declared.enable_flags
+                )));
+            };
+            let bit = u32::try_from(bit).unwrap_or(u32::MAX);
+            if enabled {
+                pending.held.enabled.enable(bit);
+            } else {
+                pending.held.enabled.disable(bit);
+            }
+            Ok(())
+        })
+    }
+
+    /// Have `selector` choose `candidate`: one of its candidates, or its
+    /// place among them.
+    fn choose(
+        &self,
+        selector: &Bound<'_, PythonFrameProgramSelector>,
+        candidate: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        let selector = selector.get();
+        let chosen = match candidate.extract::<usize>() {
+            Ok(place) => place,
+            Err(_) => {
+                let named = bound_surface_id(&selector.name, candidate)?;
+                selector
+                    .candidates
+                    .iter()
+                    .position(|known| *known == named)
+                    .ok_or_else(|| {
+                        PyValueError::new_err(format!(
+                            "{named} is not a candidate of selector {:?}",
+                            selector.name
+                        ))
+                    })?
+            }
+        };
+        self.setting(|declared, pending| {
+            let laid_out = declared
+                .selectors
+                .get(selector.index)
+                .filter(|_| selector.declared_in == declared.declared_in)
+                .ok_or_else(|| {
+                    PyValueError::new_err(format!(
+                        "selector {:?} belongs to another declaration than this frame runs",
+                        selector.name
+                    ))
+                })?;
+            let choice = u8::try_from(chosen)
+                .ok()
+                .filter(|_| chosen < laid_out.candidates.len())
+                .ok_or_else(|| {
+                    PyValueError::new_err(format!(
+                        "selector {:?} chooses among {} candidates, so not candidate {chosen}",
+                        selector.name,
+                        laid_out.candidates.len()
+                    ))
+                })?;
+            if let Some(byte) = pending.held.arena.get_mut(laid_out.offset as usize) {
+                *byte = choice;
+            }
+            Ok(())
+        })
+    }
+
+    /// Have the previous view of the temporal history `name` read its
+    /// fallback this frame, as one never written does.
+    fn reset_history(&self, name: &str) -> PyResult<()> {
+        self.setting(|declared, pending| {
+            let bit = declared
+                .replied
+                .histories
+                .iter()
+                .position(|known| known == name)
+                .and_then(|bit| 1u64.checked_shl(u32::try_from(bit).ok()?))
+                .ok_or_else(|| {
+                    PyValueError::new_err(format!(
+                        "this program names no temporal history {name:?}; it names {:?}",
+                        declared.replied.histories
+                    ))
+                })?;
+            pending.history_reset |= bit;
+            Ok(())
+        })
+    }
+
+    /// Have the imported slot `imported` read `frame` this frame: a pooled
+    /// frame this helper read or acquired, as its surface handle or its
+    /// surface id.
+    fn import_frame(
+        &self,
+        imported: &Bound<'_, PythonPassListTexture>,
+        frame: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        let stand_in = &imported.get().stand_in;
+        let surface_id = bound_surface_id("frame", frame)?;
+        let descriptor = self
+            .program
+            .get()
+            .exchange_client()?
+            .descriptor_of_the_pooled_gpu_frame_named(&surface_id)
+            .ok_or_else(|| {
+                PyValueError::new_err(format!(
+                    "{surface_id} is not a pooled frame this helper read or acquired, so no \
+                     imported slot can name it"
+                ))
+            })?;
+        self.setting(|declared, pending| {
+            let entry = declared
+                .import_slots
+                .iter()
+                .position(|known| known == stand_in)
+                .and_then(|slot| pending.imported.get_mut(slot))
+                .ok_or_else(|| {
+                    PyValueError::new_err("this program declares no such imported slot")
+                })?;
+            *entry = Some(FrameProgramDeltaImportedSlot {
+                pool: descriptor.pool,
+                slot: descriptor.slot,
+                pad: 0,
+                generation: descriptor.generation,
+            });
+            Ok(())
+        })
+    }
+
+    /// The program's count of this frame; `None` until it ran.
+    #[getter]
+    fn tick(&self) -> Option<u64> {
+        self.stands.lock().ran.as_ref().map(|ran| ran.tick)
+    }
+
+    /// The number the frame's submission is counted under among this
+    /// helper's; `None` until it ran.
+    #[getter]
+    fn batch_number(&self) -> Option<u64> {
+        self.stands.lock().ran.as_ref().map(|ran| ran.batch_number)
+    }
+
+    /// The GPU times of the program's earlier frames found complete since the
+    /// last answer that carried them, each named by its `tick`; empty until
+    /// the frame ran.
+    #[getter]
+    fn gpu_times_of_completed_ticks(&self) -> Vec<PythonFrameProgramGpuTimes> {
+        self.stands
+            .lock()
+            .ran
+            .as_ref()
+            .map(|ran| ran.gpu_times_of_completed_ticks.clone())
+            .unwrap_or_default()
+    }
+
+    /// The engine's CPU milliseconds on the frame through its submit,
+    /// recording included; `None` until it ran.
+    #[getter]
+    fn cpu_ms_through_the_submit(&self) -> Option<f64> {
+        self.stands
+            .lock()
+            .ran
+            .as_ref()
+            .map(|ran| ran.cpu_ms_through_the_submit)
+    }
+
+    /// The engine's milliseconds from just before the frame's submit until it
+    /// answered; `None` until it ran.
+    #[getter]
+    fn gpu_wait_ms(&self) -> Option<f64> {
+        self.stands.lock().ran.as_ref().map(|ran| ran.gpu_wait_ms)
+    }
+
+    /// The engine's milliseconds resolving the frame's values and imported
+    /// frames before recording it; `None` until it ran.
+    #[getter]
+    fn binding_resolution_ms(&self) -> Option<f64> {
+        self.stands
+            .lock()
+            .ran
+            .as_ref()
+            .map(|ran| ran.binding_resolution_ms)
+    }
+
+    /// A diagnostic: the bytes the engine had read from this helper's socket
+    /// when it answered the frame, counted from the helper's start. A frame
+    /// sends none, so the count holds from one frame to the next while
+    /// nothing else is sent. `None` until it ran.
+    #[getter]
+    fn bytes_the_engine_read_from_this_helper(&self) -> Option<u64> {
+        self.stands
+            .lock()
+            .ran
+            .as_ref()
+            .map(|ran| ran.bytes_the_engine_read_from_this_helper)
+    }
+}

@@ -20,6 +20,7 @@ from ._gpu_surface_protocols import (
 )
 from ._runtime_lend import runtime_backed_protocol
 
+from ._frame_program_protocol import FrameProgram
 from ._pass_list_protocol import PassList
 
 if TYPE_CHECKING:
@@ -370,6 +371,16 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         """
         ...
 
+    def frame_program(self, name: str) -> FrameProgram:
+        """The retained frame program this node keeps under `name`: declared once with
+        `with program.declare() as declaration:`, through every builder `pass_list()` has, and
+        run each frame with `with program.frame() as frame:`, which hands the engine only the
+        values the frame sets, through shared memory, with nothing sent over the node's socket. A
+        node keeps one program object per name: asking again answers the same one, on either
+        capability.
+        """
+        ...
+
     def escalate(
         self, privileged_callback: Callable[[GpuContextFullAccess], _EscalateResult]
     ) -> _EscalateResult:
@@ -537,6 +548,16 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         round trip, one submission and one fence wait instead of one of each
         per dispatch, and a list holding no draw returns when its work has
         retired. Leaving the scope by a raise runs nothing.
+        """
+        ...
+
+    def frame_program(self, name: str) -> FrameProgram:
+        """The retained frame program this node keeps under `name`: declared once with
+        `with program.declare() as declaration:`, through every builder `pass_list()` has, and
+        run each frame with `with program.frame() as frame:`, which hands the engine only the
+        values the frame sets, through shared memory, with nothing sent over the node's socket. A
+        node keeps one program object per name: asking again answers the same one, on either
+        capability.
         """
         ...
 

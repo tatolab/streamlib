@@ -49,6 +49,13 @@ pub struct FrameProgramGroupCount {
     pub z: u32,
 }
 
+impl From<(u32, u32, u32)> for FrameProgramGroupCount {
+    /// The group counts `(x, y, z)`.
+    fn from((x, y, z): (u32, u32, u32)) -> Self {
+        Self { x, y, z }
+    }
+}
+
 /// The bytes of a draw's counts in a delta's arena.
 pub const FRAME_PROGRAM_DRAW_COUNTS_BYTES: usize = std::mem::size_of::<FrameProgramDrawCounts>();
 /// The bytes of a draw's viewport and scissor in a delta's arena.

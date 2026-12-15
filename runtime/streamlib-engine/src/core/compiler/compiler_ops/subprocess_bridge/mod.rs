@@ -359,6 +359,8 @@ struct ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     /// The id the next command expecting an answer goes out with, shared by
     /// lifecycle commands and link wiring so one id never names two commands.
     next_out_of_process_command_id: AtomicU64,
+    /// Every byte the reader has read from the subprocess's socket.
+    bytes_read_from_the_subprocess: Arc<AtomicU64>,
 }
 
 impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
@@ -397,6 +399,7 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
             links_awaiting_their_wire_reply: LinksAwaitingTheirOutOfProcessWireReply::default(),
             contents_edits_awaiting_their_answer: ContentsEditsAwaitingTheirAnswer::default(),
             next_out_of_process_command_id: AtomicU64::new(1),
+            bytes_read_from_the_subprocess: Arc::default(),
         })
     }
 
@@ -409,6 +412,11 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
 
     fn the_subprocess_was_given_up_on(&self) -> bool {
         self.the_subprocess_was_given_up_on.load(Ordering::SeqCst)
+    }
+
+    /// Every byte the reader has read from the subprocess's socket.
+    fn bytes_read_from_the_subprocess(&self) -> u64 {
+        self.bytes_read_from_the_subprocess.load(Ordering::Relaxed)
     }
 
     /// Give the subprocess up and refuse every link it still owed an answer
@@ -558,7 +566,7 @@ impl SubprocessBridge {
             escalate_worker_thread,
             kernel_build_worker_thread,
         } = spawn_the_reader_and_its_two_escalate_workers(
-            BufReader::new(read_half),
+            read_half,
             Arc::clone(&parent_side),
             Arc::clone(&escalate_request_dispatch),
             lifecycle_tx,
@@ -677,6 +685,13 @@ impl SubprocessBridge {
 
     pub fn is_dead(&self) -> bool {
         self.parent_side.the_subprocess_was_given_up_on()
+    }
+
+    /// A diagnostic: every byte the bridge's reader has read from its
+    /// helper's socket, the count each frame program tick's answer carries.
+    #[cfg(test)]
+    fn bytes_read_from_its_helper(&self) -> u64 {
+        self.parent_side.bytes_read_from_the_subprocess()
     }
 
     /// How a link wired after this subprocess's setup command reaches it, for
