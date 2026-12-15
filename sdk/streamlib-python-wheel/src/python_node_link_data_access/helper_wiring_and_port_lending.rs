@@ -55,11 +55,17 @@ impl PythonNodeLinkDataAccess {
     }
 
     /// Hand the islands this helper feeds the client its runtime context
-    /// opened, which they claim the pooled GPU frames they hold through.
+    /// opened, which they claim the pooled GPU frames they hold through, and
+    /// hand the client this helper's iceoryx2 node, which its frame program
+    /// channel opens on.
     pub(crate) fn note_the_gpu_exchange_client_of_this_helper(
         &self,
         gpu_exchange_client: Arc<HelperProcessGpuExchangeClient>,
     ) {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(node) = self.iceoryx2_node.get() {
+            gpu_exchange_client.note_the_iceoryx2_node_of_this_helper(node.clone());
+        }
         let _ = self
             .gpu_exchange_client_of_this_helper
             .set(gpu_exchange_client);

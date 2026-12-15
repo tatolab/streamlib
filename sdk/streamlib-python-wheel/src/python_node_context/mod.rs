@@ -7,6 +7,8 @@ use pyo3::prelude::*;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod computed_kernel_tests;
 mod format_vocabulary;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod frame_program;
 mod geometry_buffer;
 mod gpu_context;
 mod gpu_surface_check_out_lease;
@@ -29,6 +31,12 @@ mod runtime_context;
 mod store_scoped_to_this_node;
 
 pub(crate) use format_vocabulary::parse_pixel_format_name;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use frame_program::{
+    FrameProgramRefused, PythonFrameProgram, PythonFrameProgramDeclaration,
+    PythonFrameProgramExtentRule, PythonFrameProgramFrame, PythonFrameProgramGpuTimes,
+    PythonFrameProgramSelector, PythonFrameProgramValue,
+};
 pub(crate) use geometry_buffer::{
     PythonGeometryBuffer, create_geometry_buffer_through_the_helper_process_exchange,
 };

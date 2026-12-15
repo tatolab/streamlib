@@ -104,6 +104,13 @@ from ._gpu_surface_protocols import (
     GpuSurfaceDeviceTensorScope as GpuSurfaceDeviceTensorScope,
 )
 from ._gpu_surface_protocols import GpuSurfaceHandle as GpuSurfaceHandle
+from ._frame_program_protocol import FrameProgram as FrameProgram
+from ._frame_program_protocol import FrameProgramDeclaration as FrameProgramDeclaration
+from ._frame_program_protocol import FrameProgramExtentRule as FrameProgramExtentRule
+from ._frame_program_protocol import FrameProgramFrame as FrameProgramFrame
+from ._frame_program_protocol import FrameProgramGpuTimes as FrameProgramGpuTimes
+from ._frame_program_protocol import FrameProgramSelector as FrameProgramSelector
+from ._frame_program_protocol import FrameProgramValue as FrameProgramValue
 from ._pass_list_protocol import PassListGpuTimes as PassListGpuTimes
 from ._pass_list_protocol import PassList as PassList
 from ._pass_list_protocol import PassListTexture as PassListTexture
@@ -296,6 +303,13 @@ __all__ = [
     "State",
     "Stateful",
     "OpaqueFdAllocationExport",
+    "FrameProgram",
+    "FrameProgramDeclaration",
+    "FrameProgramExtentRule",
+    "FrameProgramFrame",
+    "FrameProgramGpuTimes",
+    "FrameProgramSelector",
+    "FrameProgramValue",
     "PassList",
     "PassListGpuTimes",
     "PassListTexture",

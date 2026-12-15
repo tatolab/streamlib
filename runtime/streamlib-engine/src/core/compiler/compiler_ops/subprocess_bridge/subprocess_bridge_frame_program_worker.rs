@@ -21,7 +21,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::{
 use crate::core::context::GpuContextLimitedAccess;
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
-    FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, Iceoryx2Node,
+    FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, FrameProgramTickAnswered,
+    Iceoryx2Node,
 };
 
 /// What fails the helper's node, saying why.
@@ -154,6 +155,7 @@ fn spawn_the_frame_program_worker(
 }
 
 /// Answer each delta on `channel` with what the tick dispatch makes of it,
+/// carrying the bytes the bridge has read from the helper's socket by then,
 /// in arrival order, waiting on the channel between them with no timeout,
 /// until the subprocess is given up on; its bridge's teardown wakes the
 /// wait. Each tick holds the tick-running lock, and a delta taken once the
@@ -174,7 +176,11 @@ fn frame_program_worker_loop(
             match std::panic::catch_unwind(AssertUnwindSafe(|| {
                 (ticking.frame_program_tick_dispatch)(delta)
             })) {
-                Ok(answer) => Some(answer),
+                Ok(answer) => Some(FrameProgramTickAnswered {
+                    bytes_read_from_the_helpers_socket: parent_side
+                        .bytes_read_from_the_subprocess(),
+                    ..answer
+                }),
                 Err(panic) => {
                     panicked = Some(what_a_panic_says(&*panic));
                     None

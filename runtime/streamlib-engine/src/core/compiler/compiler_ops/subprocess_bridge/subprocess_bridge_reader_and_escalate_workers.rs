@@ -3,9 +3,10 @@
 
 //! The bridge's reader thread and the escalate workers it feeds.
 
-use std::io::{BufReader, BufWriter};
+use std::io::{BufReader, BufWriter, Read};
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 
@@ -37,6 +38,28 @@ pub(super) struct SubprocessBridgeThreads {
     pub(super) kernel_build_worker_thread: JoinHandle<()>,
 }
 
+/// The subprocess's socket as the reader reads it, adding each byte read to
+/// a count the bridge's other threads read.
+struct SocketReadCountingEachByte {
+    socket: UnixStream,
+    bytes_read: Arc<AtomicU64>,
+}
+
+impl SocketReadCountingEachByte {
+    /// `socket`, each byte read from it added to `bytes_read`.
+    fn over(socket: UnixStream, bytes_read: Arc<AtomicU64>) -> Self {
+        Self { socket, bytes_read }
+    }
+}
+
+impl Read for SocketReadCountingEachByte {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.socket.read(buffer)?;
+        self.bytes_read.fetch_add(read as u64, Ordering::Relaxed);
+        Ok(read)
+    }
+}
+
 /// One worker's queue as the reader feeds it, with the name a refusal or a
 /// warning calls that worker by.
 struct QueueToOneWorker {
@@ -45,12 +68,13 @@ struct QueueToOneWorker {
 }
 
 /// Spawn the escalate worker and the kernel build worker, then the reader that
-/// feeds them.
+/// feeds them, reading `socket` and counting each byte it reads on
+/// `parent_side`.
 ///
 /// The reader owns the only sender of each worker's queue, so each worker
 /// leaves once the reader has and every request queued for it is taken off.
 pub(super) fn spawn_the_reader_and_its_two_escalate_workers(
-    reader: BufReader<UnixStream>,
+    socket: UnixStream,
     parent_side: Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
     escalate_request_dispatch: EscalateRequestDispatch,
     lifecycle_tx: mpsc::Sender<serde_json::Value>,
@@ -60,6 +84,10 @@ pub(super) fn spawn_the_reader_and_its_two_escalate_workers(
     let (kernel_builds_tx, kernel_builds_rx) =
         mpsc::sync_channel(ESCALATE_REQUESTS_QUEUED_PER_HELPER);
     let node_run_id = parent_side.node_run_id.clone();
+    let reader = BufReader::new(SocketReadCountingEachByte::over(
+        socket,
+        Arc::clone(&parent_side.bytes_read_from_the_subprocess),
+    ));
 
     let escalate_worker_thread = spawn_a_worker_answering_each_queued_request_in_order(
         "br-esc",
@@ -127,7 +155,7 @@ pub(super) fn spawn_a_bridge_thread(
 /// Reader loop: drain the parent-side socket and route every frame, never
 /// waiting on the work a frame asks for.
 fn reader_loop(
-    mut reader: BufReader<UnixStream>,
+    mut reader: BufReader<SocketReadCountingEachByte>,
     parent_side: &ParentSideOfOneSubprocessBridgeSharedByItsThreads,
     escalate_request_dispatch: &EscalateRequestDispatch,
     escalate_worker_queue: QueueToOneWorker,

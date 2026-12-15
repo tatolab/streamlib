@@ -38,7 +38,7 @@ impl BridgeThreadsDrivenFromTheHelperEnd {
             .expect("clone the parent end"),
         );
         let threads = spawn_the_reader_and_its_two_escalate_workers(
-            BufReader::new(parent_read_half),
+            parent_read_half,
             Arc::clone(&parent_side),
             escalate_request_dispatch,
             lifecycle_tx,

@@ -42,6 +42,13 @@ pub(crate) fn is_the_stand_in_of_a_pass_list_texture(surface_id: &str) -> bool {
     surface_id.starts_with(STAND_IN_PREFIX)
 }
 
+/// What the stand-in `stand_in` names the texture by within its list, its
+/// kind and name, as `transient:<name>`; `None` for a surface id.
+pub(crate) fn what_a_stand_in_names(stand_in: &str) -> Option<&str> {
+    let (_, named) = stand_in.strip_prefix(STAND_IN_PREFIX)?.split_once(':')?;
+    Some(named)
+}
+
 /// A texture one pass list names that the engine holds for it, passed to the
 /// list's draws, dispatches and copies as a surface handle is: the frame it
 /// exports through a node's output ring, which the engine picks as it runs
@@ -53,6 +60,8 @@ pub(crate) struct PythonPassListTexture {
     /// What the list's passes name it by until the engine resolves it, unique
     /// to the list that declared it; never a surface id.
     pub(crate) stand_in: String,
+    /// Which texture of a temporal history this is; `None` for any other.
+    pub(crate) history_view: Option<TemporalHistoryView>,
     width: u32,
     height: u32,
     format: String,
@@ -130,6 +139,20 @@ pub(crate) fn fixed_extent_rule_wire_entry<'py>(
     Ok(extent_rule)
 }
 
+/// An extent rule following the program's extent, each side shifted right
+/// by `shift`, as the wire carries one for a texture the engine holds and
+/// for a draw's render area.
+pub(crate) fn of_the_extent_rule_wire_entry(
+    python: Python<'_>,
+    shift: u32,
+) -> PyResult<Bound<'_, PyDict>> {
+    let shifted = PyDict::new(python);
+    shifted.set_item("shift", shift)?;
+    let extent_rule = PyDict::new(python);
+    extent_rule.set_item("of_the_extent", shifted)?;
+    Ok(extent_rule)
+}
+
 /// The extent, format and usage a list declares a texture the engine holds
 /// for it with.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,6 +191,7 @@ pub(crate) struct TextureTheEngineHoldsForAList {
     pub(crate) declared: DeclaredTextureOfAList,
     pub(crate) resource: Py<PyDict>,
     pub(crate) exported_through: Option<ExportedThroughAPool>,
+    pub(crate) history_view: Option<TemporalHistoryView>,
 }
 
 impl TextureTheEngineHoldsForAList {
@@ -191,6 +215,7 @@ impl TextureTheEngineHoldsForAList {
             declared,
             resource: resource.unbind(),
             exported_through: Some(exported_through),
+            history_view: None,
         })
     }
 
@@ -231,6 +256,46 @@ impl TextureTheEngineHoldsForAList {
             declared,
             resource: resource.unbind(),
             exported_through: None,
+            history_view,
+        })
+    }
+
+    /// The imported slot `name` of a frame program the list `declared_in`
+    /// declares: a frame each tick names, a texture or a pixel buffer as
+    /// `kind` says, of `format` and at least `usage`. It holds no extent of
+    /// its own, so it is named as of none.
+    pub(crate) fn imported_slot(
+        python: Python<'_>,
+        declared_in: PassListIdentity,
+        name: &str,
+        kind: &str,
+        format: &str,
+        usage: Vec<String>,
+    ) -> PyResult<Self> {
+        if !matches!(kind, "texture" | "pixel_buffer") {
+            return Err(PyValueError::new_err(format!(
+                "an imported slot is a \"texture\" or a \"pixel_buffer\", not {kind:?}"
+            )));
+        }
+        let imported = PyDict::new(python);
+        imported.set_item("kind", kind)?;
+        imported.set_item("format", format)?;
+        if !usage.is_empty() {
+            imported.set_item("usage", usage.clone())?;
+        }
+        let resource = PyDict::new(python);
+        resource.set_item("imported", imported)?;
+        Ok(Self {
+            stand_in: declared_in.stand_in_of(format_args!("imported:{name}")),
+            declared: DeclaredTextureOfAList {
+                width: 0,
+                height: 0,
+                format: format.to_owned(),
+                usage,
+            },
+            resource: resource.unbind(),
+            exported_through: None,
+            history_view: None,
         })
     }
 
@@ -238,6 +303,7 @@ impl TextureTheEngineHoldsForAList {
     pub(crate) fn as_named_in_the_list(&self) -> PythonPassListTexture {
         PythonPassListTexture {
             stand_in: self.stand_in.clone(),
+            history_view: self.history_view,
             width: self.declared.width,
             height: self.declared.height,
             format: self.declared.format.clone(),

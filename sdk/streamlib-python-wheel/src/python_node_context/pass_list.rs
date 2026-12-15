@@ -43,7 +43,7 @@ use super::{gpu_unreachable_from_a_helper_process_error, left_by_a_propagating_e
     not(any(target_os = "linux", target_os = "macos")),
     expect(dead_code, reason = "only the Linux and macOS builds record passes")
 )]
-enum RecordedPassKind {
+pub(super) enum RecordedPassKind {
     Draw(Py<PythonGraphicsKernel>),
     Dispatch(Py<PythonComputeKernel>),
     CopyOrMipChainFill,
@@ -55,12 +55,12 @@ enum RecordedPassKind {
     not(any(target_os = "linux", target_os = "macos")),
     expect(dead_code, reason = "only the Linux and macOS builds record passes")
 )]
-struct RecordedPass {
-    kind: RecordedPassKind,
-    wire_entry: Py<PyDict>,
+pub(super) struct RecordedPass {
+    pub(super) kind: RecordedPassKind,
+    pub(super) wire_entry: Py<PyDict>,
     /// Ordered when the list runs, not when it records: torch can write
     /// between the two.
-    bound_surface_handles: Vec<Py<PythonGpuSurfaceHandle>>,
+    pub(super) bound_surface_handles: Vec<Py<PythonGpuSurfaceHandle>>,
     /// The targets, geometry buffers and copy sides the entry names by id,
     /// held until the list runs or is discarded: a buffer whose last
     /// reference went would otherwise be released in the parent before the
@@ -757,7 +757,90 @@ impl PythonPassList {
     }
 }
 
+/// What a frame program's declaration recorded through a list: each pass,
+/// in order, and the textures the engine holds for it.
+pub(super) struct RecordedForAFrameProgram {
+    pub(super) passes: Vec<RecordedPass>,
+    pub(super) held_by_the_engine: Vec<TextureTheEngineHoldsForAList>,
+}
+
 impl PythonPassList {
+    /// A list a frame program's declaration records its passes through, open
+    /// as an entered scope is, sent through `helper_process_exchange_client`.
+    pub(super) fn recording_a_frame_program_declaration(
+        helper_process_exchange_client: Option<Arc<HelperProcessGpuExchangeClient>>,
+    ) -> Self {
+        let list = Self::new(helper_process_exchange_client);
+        list.recording.lock().entered_at = Some(std::time::Instant::now());
+        list
+    }
+
+    /// How many passes the list has recorded.
+    pub(super) fn passes_recorded(&self) -> usize {
+        self.recording.lock().passes.len()
+    }
+
+    /// The wire entry of the pass recorded last; `None` before any.
+    pub(super) fn wire_entry_of_the_last_pass<'py>(
+        &self,
+        python: Python<'py>,
+    ) -> Option<Bound<'py, PyDict>> {
+        self.recording
+            .lock()
+            .passes
+            .last()
+            .map(|pass| pass.wire_entry.bind(python).clone())
+    }
+
+    /// The wire resource of the texture the engine holds for the list that
+    /// its passes name by `stand_in`; `None` for one the list does not hold.
+    pub(super) fn resource_held_as<'py>(
+        &self,
+        python: Python<'py>,
+        stand_in: &str,
+    ) -> Option<Bound<'py, PyDict>> {
+        self.recording
+            .lock()
+            .held_by_the_engine
+            .iter()
+            .find(|held| held.stand_in == stand_in)
+            .map(|held| held.resource.bind(python).clone())
+    }
+
+    /// What the list names the imported slot `name` of a frame program by: a
+    /// frame each tick names, of `kind`, `format` and `usage`.
+    pub(super) fn hold_an_imported_slot(
+        &self,
+        python: Python<'_>,
+        name: &str,
+        kind: &str,
+        format: &str,
+        usage: Vec<String>,
+    ) -> PyResult<PythonPassListTexture> {
+        self.hold(TextureTheEngineHoldsForAList::imported_slot(
+            python,
+            self.identity,
+            name,
+            kind,
+            format,
+            usage,
+        )?)
+    }
+
+    /// Close the list and take everything it recorded, for a frame program's
+    /// declaration.
+    pub(super) fn take_for_a_frame_program(&self) -> RecordedForAFrameProgram {
+        let mut recording = self.recording.lock();
+        recording.closed = true;
+        let passes = std::mem::take(&mut recording.passes);
+        let held_by_the_engine = std::mem::take(&mut recording.held_by_the_engine);
+        drop(recording);
+        RecordedForAFrameProgram {
+            passes,
+            held_by_the_engine,
+        }
+    }
+
     /// Hold `texture` for the list, answering what its passes name it by; one
     /// declared again of the same shape is the one already held, and one of
     /// another shape is refused.
@@ -804,24 +887,11 @@ impl PythonPassList {
     ) -> PyResult<PassListTimesTheParentReplied> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
-            for pass in &recorded {
-                if let RecordedPassKind::Dispatch(kernel) = &pass.kind {
-                    kernel.get().refuse_if_released()?;
-                }
-                order_tensor_device_writes_ahead_of_the_kernel(
-                    python,
-                    &pass.bound_surface_handles,
-                )?;
-            }
-            let passes: Vec<Bound<'_, PyDict>> = recorded
-                .iter()
-                .map(|pass| pass.wire_entry.bind(python).clone())
-                .collect();
+            refuse_any_released_kernel(&recorded)?;
+            order_every_tensor_write_ahead_of_the_passes(python, &recorded)?;
+            let passes = wire_entries_of(python, &recorded);
             let held_by_the_engine = std::mem::take(&mut self.recording.lock().held_by_the_engine);
-            let named_by_the_engine: Vec<(String, Bound<'_, PyDict>)> = held_by_the_engine
-                .iter()
-                .map(|held| (held.stand_in.clone(), held.resource.bind(python).clone()))
-                .collect();
+            let named_by_the_engine = named_by_the_engine(python, &held_by_the_engine);
             let (mut replied, exported) =
                 exchange_client.declare_frame_program(python, &passes, &named_by_the_engine)?;
             let mut exported_frames = Vec::with_capacity(exported.len());
@@ -861,6 +931,54 @@ impl PythonPassList {
         let _ = (python, recorded);
         Err(gpu_unreachable_from_a_helper_process_error())
     }
+}
+
+/// Refuse `passes` where a dispatch among them names a kernel released
+/// since it was recorded.
+pub(super) fn refuse_any_released_kernel(passes: &[RecordedPass]) -> PyResult<()> {
+    for pass in passes {
+        if let RecordedPassKind::Dispatch(kernel) = &pass.kind {
+            kernel.get().refuse_if_released()?;
+        }
+    }
+    Ok(())
+}
+
+/// Order every write a tensor library made to a surface `passes` bind ahead
+/// of the passes reading it, as each run of them does: a library can write
+/// between the recording and every run.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn order_every_tensor_write_ahead_of_the_passes(
+    python: Python<'_>,
+    passes: &[RecordedPass],
+) -> PyResult<()> {
+    for pass in passes {
+        order_tensor_device_writes_ahead_of_the_kernel(python, &pass.bound_surface_handles)?;
+    }
+    Ok(())
+}
+
+/// The wire entry of each of `passes`, in order.
+pub(super) fn wire_entries_of<'py>(
+    python: Python<'py>,
+    passes: &[RecordedPass],
+) -> Vec<Bound<'py, PyDict>> {
+    passes
+        .iter()
+        .map(|pass| pass.wire_entry.bind(python).clone())
+        .collect()
+}
+
+/// Each texture of `held_by_the_engine` by the stand-in its passes name it
+/// by, with the resource the wire names it as.
+pub(super) fn named_by_the_engine<'py>(
+    python: Python<'py>,
+    held_by_the_engine: &[TextureTheEngineHoldsForAList],
+) -> Vec<(String, Bound<'py, PyDict>)> {
+    held_by_the_engine
+        .iter()
+        .map(|held| (held.stand_in.clone(), held.resource.bind(python).clone()))
+        .collect()
 }
 
 /// The milliseconds from `earlier` to `later`.

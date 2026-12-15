@@ -197,13 +197,15 @@ pub(crate) fn mip_chain_fill_pass_wire_entry<'py>(
 const PASS_FIELDS_NAMING_A_RESOURCE: [&str; 3] = ["resource", "source", "destination"];
 
 /// `passes`, each surface they name by id replaced by its place in the
-/// resources it answers, every surface named once, in the order first named;
-/// refused for the stand-in of a texture `held_by_the_engine` does not hold,
-/// which another pass list declared.
+/// resources it answers, every surface named once, in the order first named,
+/// then each of `also_named` no pass names; refused for the stand-in of a
+/// texture `held_by_the_engine` does not hold, which another pass list
+/// declared.
 pub(crate) fn passes_with_their_resources_numbered<'py>(
     python: Python<'py>,
     passes: &[Bound<'py, PyDict>],
     held_by_the_engine: &[(String, Bound<'py, PyDict>)],
+    also_named: &[String],
 ) -> PyResult<PassesWithTheirResourcesNumbered<'py>> {
     let mut surface_ids: Vec<String> = Vec::new();
     let mut number = |entry: &Bound<'py, PyDict>| -> PyResult<()> {
@@ -248,6 +250,11 @@ pub(crate) fn passes_with_their_resources_numbered<'py>(
             }
         }
         numbered.append(pass)?;
+    }
+    for named in also_named {
+        if !surface_ids.contains(named) {
+            surface_ids.push(named.clone());
+        }
     }
     let resources = PyList::empty(python);
     for surface_id in &surface_ids {
@@ -536,7 +543,7 @@ impl HelperProcessGpuExchangeClient {
             resources,
             passes,
             named_by,
-        } = passes_with_their_resources_numbered(python, passes, held_by_the_engine)?;
+        } = passes_with_their_resources_numbered(python, passes, held_by_the_engine, &[])?;
         let op = PyDict::new(python);
         op.set_item("op", "declare_frame_program")?;
         if let Some(frame_number) =

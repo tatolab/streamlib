@@ -19,6 +19,8 @@ use crate::python_helper_process_pixel_exchange::{
 };
 use crate::python_node_context::PythonGraphicsKernelRequest;
 use crate::python_node_context::format_vocabulary::parse_pixel_format_name;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::python_node_context::frame_program::PythonFrameProgram;
 use crate::python_node_context::gpu_surface_check_out_lease::PythonGpuSurfaceCheckOutLease;
 use crate::python_node_context::gpu_surface_handle::PythonGpuSurfaceHandle;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -501,6 +503,22 @@ impl PythonGpuContextLimitedAccess {
     /// once its work is done.
     fn pass_list(&self) -> PythonPassList {
         PythonPassList::new(self.helper_process_exchange_client.as_ref().map(Arc::clone))
+    }
+
+    /// The retained frame program this node keeps under `name`: declared
+    /// once with `with program.declare() as declaration:`, through every
+    /// builder `pass_list()` has, and run each frame with `with
+    /// program.frame() as frame:`, which sends the engine only the values
+    /// the frame sets, through shared memory. A node keeps one program
+    /// object per name: asking again answers the same one, on either
+    /// capability.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn frame_program(&self, python: Python<'_>, name: &str) -> PyResult<Py<PythonFrameProgram>> {
+        PythonFrameProgram::of_this_node(
+            python,
+            name,
+            self.helper_process_exchange_client.as_ref().map(Arc::clone),
+        )
     }
 
     /// Run `privileged_callback` with a temporary full-access GPU capability.

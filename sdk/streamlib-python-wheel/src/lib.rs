@@ -8,10 +8,10 @@ mod darwin_close_on_exec_kqueue;
 #[cfg(unix)]
 mod device_refusal_reasons;
 #[cfg_attr(
-    not(test),
+    not(any(target_os = "linux", target_os = "macos")),
     expect(
         dead_code,
-        reason = "only the wheel's tests open a frame program channel; no Python call does"
+        reason = "only the Linux and macOS builds run frame programs"
     )
 )]
 mod helper_process_frame_program_channel;
@@ -136,6 +136,8 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<python_node_context::PythonGeometryBuffer>()?;
     module.add_class::<python_node_context::PythonPassList>()?;
     module.add_class::<python_node_context::PythonPassListTexture>()?;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    add_the_frame_program_classes(module)?;
     module.add_class::<python_node_context::PythonLinkInputDataReader>()?;
     module.add_class::<python_node_context::PythonLinkOutputDataWriter>()?;
     module.add_class::<python_node_context::PythonStoreScopedToThisNode>()?;
@@ -250,4 +252,23 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
         )?)?;
     }
     Ok(())
+}
+
+/// The classes and the refusal a frame program surfaces to Python, on the
+/// platforms that run one.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn add_the_frame_program_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<python_node_context::PythonFrameProgram>()?;
+    module.add_class::<python_node_context::PythonFrameProgramDeclaration>()?;
+    module.add_class::<python_node_context::PythonFrameProgramFrame>()?;
+    module.add_class::<python_node_context::PythonFrameProgramValue>()?;
+    module.add_class::<python_node_context::PythonFrameProgramSelector>()?;
+    module.add_class::<python_node_context::PythonFrameProgramExtentRule>()?;
+    module.add_class::<python_node_context::PythonFrameProgramGpuTimes>()?;
+    module.add(
+        "FrameProgramRefused",
+        module
+            .py()
+            .get_type::<python_node_context::FrameProgramRefused>(),
+    )
 }

@@ -622,3 +622,84 @@ fn a_torn_down_bridges_waiting_frame_program_worker_leaves_with_its_other_thread
 
     bridge.tear_down();
 }
+
+/// The bytes a frame of `frame` takes on the bridge's socket: its length
+/// prefix and its JSON.
+fn bytes_on_the_socket_of(frame: &serde_json::Value) -> u64 {
+    4 + serialized_frame(frame).expect("the frame serializes").len() as u64
+}
+
+/// Wait until the bridge has read `bytes` from its helper's socket, as its
+/// reader reads on a thread of its own.
+#[track_caller]
+fn wait_until_the_bridge_has_read(bridge: &BridgeWithAFrameProgramChannel, bytes: u64) {
+    let gave_up_at = Instant::now() + LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER;
+    while bridge.bridge.bytes_read_from_its_helper() < bytes {
+        assert!(
+            Instant::now() < gave_up_at,
+            "the bridge read {} bytes from its helper, not {bytes}",
+            bridge.bridge.bytes_read_from_its_helper()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// The bridge counts every byte it reads from its helper's socket, and each
+/// tick's answer carries that count as the worker answers it: ticks with
+/// nothing written on the socket between them are answered with the same
+/// count, and a frame written between two ticks is counted whole in the
+/// second's.
+///
+/// Fail-without-fix: an answer that carries no count reads zero, and a
+/// bridge that counts nothing reads zero after the declaration.
+#[test]
+fn each_tick_is_answered_with_the_bytes_its_bridge_read_from_the_helpers_socket() {
+    let mut bridge = BridgeWithAFrameProgramChannel::over(a_gpu_sandbox());
+    let declared = bridge.declare_an_empty_program("counted");
+    let declaration = serde_json::json!({
+        "rpc": "escalate_request",
+        "op": "declare_frame_program",
+        "program": "counted",
+        "resources": [],
+        "passes": [],
+        "request_id": "r-declare",
+    });
+    let read_by_the_declaration = bytes_on_the_socket_of(&declaration);
+    assert_eq!(
+        bridge.bridge.bytes_read_from_its_helper(),
+        read_by_the_declaration,
+        "the declaration is every byte the helper wrote"
+    );
+    let helper = the_helpers_side_of(declared.channel.clone());
+    let tick = |tick| {
+        helper
+            .send_a_delta_and_wait_for_its_answer(
+                a_stale_delta_of(&declared, tick),
+                LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
+            )
+            .expect("the bridge's worker answers the tick")
+    };
+
+    let first = tick(1);
+    let second = tick(2);
+    assert_eq!(
+        [
+            first.bytes_read_from_the_helpers_socket,
+            second.bytes_read_from_the_helpers_socket
+        ],
+        [read_by_the_declaration; 2],
+        "a tick travels in shared memory, so it adds no byte to the socket's count"
+    );
+
+    let log_record = log_frame();
+    bridge.send_from_the_helper(&log_record);
+    let read_with_the_log_record = read_by_the_declaration + bytes_on_the_socket_of(&log_record);
+    wait_until_the_bridge_has_read(&bridge, read_with_the_log_record);
+    assert_eq!(
+        tick(3).bytes_read_from_the_helpers_socket,
+        read_with_the_log_record,
+        "a frame written between two ticks is counted in the second's answer"
+    );
+
+    bridge.tear_down();
+}

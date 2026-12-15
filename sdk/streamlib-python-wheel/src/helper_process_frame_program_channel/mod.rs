@@ -34,6 +34,11 @@ impl HelperProcessFrameProgramChannel {
             .map_err(|refusal| refusal.to_string())
     }
 
+    /// The names this channel was opened by.
+    pub(crate) fn service_names(&self) -> &FrameProgramChannelServiceNames {
+        self.channel.service_names()
+    }
+
     /// Run one tick: a delta, every field zero until `fill` writes it in the
     /// sample loaned for it, handed to the parent, and its answer, waited on
     /// for [`HOW_LONG_A_HELPER_WAITS_FOR_A_TICKS_ANSWER`] at most.
