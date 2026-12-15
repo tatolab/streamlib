@@ -254,15 +254,14 @@ fn a_trace_refuses_a_storage_buffer_binding_by_name() {
             RayTracingBindingKind::StorageBuffer,
         ),
     }];
-    let supplied = [SuppliedKernelBindingUnderPlanning {
+    let supplied = vec![SuppliedKernelBindingUnderPlanning {
         element: 0,
         name: "scene_parameters",
-        target_id: "tensor-in",
+        target: "tensor-in",
         kind_wire_name: EscalateRayTracingBindingKind::StorageBuffer.wire_name(),
     }];
-    let message = plan_supplied_surface_bound_kernel_bindings("trace", &supplied, &declared)
-        .err()
-        .expect("a trace refuses a storage buffer")
+    let message = plan_supplied_surface_bound_kernel_bindings("trace", supplied, &declared)
+        .expect_err("a trace refuses a storage buffer")
         .to_string();
     assert!(
         message.contains(

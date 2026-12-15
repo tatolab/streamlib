@@ -81,6 +81,8 @@ mod surface_check_in_and_out_refused_off_macos;
 mod surface_export_staging;
 mod surface_store_check_in_and_out;
 mod texture_registration;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod whether_a_batch_completed;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use compute_dispatch_batches::{
@@ -115,6 +117,8 @@ pub(super) use pixel_buffer_pool_slot::{
 pub use surface_export_staging::{
     StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency,
 };
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use whether_a_batch_completed::NextBatchCompletionReadUnderTest;
 
 /// Read-once GPU capability snapshot returned by
 /// [`GpuContext::gpu_capabilities`] /
@@ -330,10 +334,11 @@ pub struct GpuContext {
     /// slot and went to wait for one, for a test that holds a kernel's every slot.
     #[cfg(all(test, target_os = "linux"))]
     graphics_batches_waiting_for_a_free_slot: Arc<std::sync::atomic::AtomicUsize>,
-    /// Set by a test that has the next read of a graphics batch's completion
-    /// fail, as a lost device fails it.
+    /// What a test has the next read of whether a batch completed find.
     #[cfg(all(test, target_os = "linux"))]
-    the_next_pass_list_completion_read_fails: Arc<std::sync::atomic::AtomicBool>,
+    the_next_batch_completion_read: Arc<
+        parking_lot::Mutex<Option<whether_a_batch_completed::NextBatchCompletionReadUnderTest>>,
+    >,
     /// What a test runs on the submitting thread once the next batch of
     /// passes is submitted, before it records its completion values.
     #[cfg(all(test, target_os = "linux"))]
@@ -440,9 +445,7 @@ impl GpuContext {
                 std::sync::atomic::AtomicUsize::new(0),
             ),
             #[cfg(all(test, target_os = "linux"))]
-            the_next_pass_list_completion_read_fails: Arc::new(std::sync::atomic::AtomicBool::new(
-                false,
-            )),
+            the_next_batch_completion_read: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             pass_list_submitted_hook: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]

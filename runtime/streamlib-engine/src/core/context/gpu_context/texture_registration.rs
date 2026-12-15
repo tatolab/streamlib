@@ -54,6 +54,22 @@ impl GpuContext {
         self.cache_the_registration(id, registration);
     }
 
+    /// Register a texture allocated to stay in this process, which no other
+    /// process imports, so a batch writing it waits on nothing for a reader
+    /// elsewhere. Its layout starts `UNDEFINED`.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn register_texture_staying_in_the_allocating_process(
+        &self,
+        id: &str,
+        texture: Texture,
+    ) {
+        let registration = TextureRegistration::of_a_texture_staying_in_the_allocating_process(
+            texture,
+            VulkanLayout::UNDEFINED,
+        );
+        self.cache_the_registration(id, registration);
+    }
+
     /// Hold `registration` in the same-process texture cache, keyed by the
     /// pool slot `id` names, so a producer re-registering per published frame
     /// replaces one entry instead of growing one per frame; the published

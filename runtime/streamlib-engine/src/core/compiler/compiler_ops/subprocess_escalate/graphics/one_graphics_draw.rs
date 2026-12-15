@@ -1,0 +1,753 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! One draw of a pass list: resolved once, its kernel, bindings, geometry,
+//! targets and values decided, and declared each tick into the raster pass
+//! of that tick's list, over the surfaces the tick resolves.
+
+use std::sync::Arc;
+
+use super::super::handle_lifecycle::{
+    EscalateHandleRegistry, GeometryBuffersReadOrWritten, GeometryRefillGeneration,
+};
+use super::super::hex_encoded_wire_bytes::decode_hex;
+use super::super::pass_lists::{DrawCountsForOneTick, DrawValuesForOneTick};
+use super::super::surface_bound_kernel_binding::{
+    DeclaredKernelBindingUnderPlanning, KernelBindingPlannedOverTheListsResources,
+    PlannedSurfaceBoundKernelBinding, SuppliedKernelBindingUnderPlanning, TexturesResolvedOnce,
+    plan_supplied_surface_bound_kernel_bindings, resolve_planned_surface_bound_kernel_bindings,
+};
+use super::geometry_buffers::{
+    GeometryBoundForOneDraw, GeometryOfOneDrawNamed, resolve_and_check_the_geometry_of_one_draw,
+};
+use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+    EscalateRequestDrawPass, EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexBuffer,
+    EscalateRequestDrawPassUniformBuffer, EscalateRequestDrawPassVertexBuffer,
+    EscalateRequestPassTarget, EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
+};
+use crate::core::context::pass_declaration::{
+    AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
+    PassStages, RasterDraw, RasterPass, ResourceAccess, StorageAccess, StoreOp, SubresourceRange,
+    UniformBufferFill,
+};
+use crate::core::context::{
+    BoundKernel, BoundResource, PassListBoundForOneSubmission, SurfaceBoundKernelBindingResource,
+};
+use crate::core::error::{Error, Result};
+use crate::core::rhi::{
+    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec, ScissorRect, Viewport,
+};
+use crate::host_rhi::HostTextureExt as _;
+
+/// One draw of a list resolved once: its kernel, the plan of its bindings
+/// over the list's resources, its kind and counts, its geometry as last
+/// checked, the load and store op of each target, and its push constants and
+/// uniform buffers decoded.
+pub(in super::super) struct GraphicsDrawResolvedOnce {
+    kernel_id: String,
+    kernel: Arc<crate::vulkan::rhi::VulkanGraphicsKernel>,
+    declared_specs: Vec<GraphicsBindingSpec>,
+    interface: Arc<KernelInterface>,
+    bindings: Vec<KernelBindingPlannedOverTheListsResources>,
+    vertex_buffers: Vec<EscalateRequestDrawPassVertexBuffer>,
+    index_buffer: Option<EscalateRequestDrawPassIndexBuffer>,
+    kind: EscalateRequestDrawPassDrawKind,
+    counts: DrawCountsForOneTick,
+    geometry_checked: GeometryChecked,
+    color_targets: Vec<TargetResolvedOnce>,
+    depth_target: Option<TargetResolvedOnce>,
+    viewport: Option<Viewport>,
+    scissor: Option<ScissorRect>,
+    extent: (u32, u32),
+    push_constants: Vec<u8>,
+    uniform_buffers: Vec<UniformBufferFill>,
+}
+
+/// The geometry of a draw as last checked: resolved and checked against the
+/// kernel's vertex input, reading by `counts`, while the helper's geometry
+/// buffers were in `under_refill_generation`. A tick reading by those counts
+/// in that generation draws it as it is; any other checks it again.
+struct GeometryChecked {
+    geometry: GeometryBoundForOneDraw,
+    under_refill_generation: GeometryRefillGeneration,
+    counts: DrawCountsForOneTick,
+}
+
+/// One target of a draw resolved once: the resource it renders into, by its
+/// place in the list, the level and layer it renders into, and what it loads
+/// and stores.
+struct TargetResolvedOnce {
+    resource: u32,
+    mip_level: u32,
+    array_layer: u32,
+    load: LoadOp,
+    store: StoreOp,
+}
+
+/// The bytes of each uniform buffer `kernel` declares, from `supplied`: one
+/// for each, named as the shaders name it, at least the bytes they lay it out
+/// over, and none the shaders do not declare.
+fn uniform_buffers_of_one_draw(
+    kernel: &crate::vulkan::rhi::VulkanGraphicsKernel,
+    declared_specs: &[GraphicsBindingSpec],
+    supplied: &[EscalateRequestDrawPassUniformBuffer],
+) -> Result<Vec<UniformBufferFill>> {
+    let declared: Vec<(&str, u32)> = uniform_buffers_declared(declared_specs);
+    for (index, uniform_buffer) in supplied.iter().enumerate() {
+        if !declared
+            .iter()
+            .any(|(name, _)| *name == uniform_buffer.name)
+        {
+            return Err(refusal_of_an_undeclared_uniform_buffer(
+                &format!("uniform buffer `{}`", uniform_buffer.name),
+                declared_specs,
+            ));
+        }
+        if supplied[..index]
+            .iter()
+            .any(|earlier| earlier.name == uniform_buffer.name)
+        {
+            return Err(Error::GpuError(format!(
+                "uniform buffer `{}` was filled twice; a draw fills each once",
+                uniform_buffer.name
+            )));
+        }
+    }
+    declared
+        .iter()
+        .map(|&(name, binding)| {
+            let supplied = supplied.iter().find(|uniform_buffer| uniform_buffer.name == name).ok_or_else(|| {
+                Error::GpuError(format!(
+                    "uniform buffer `{name}` was not filled; it does not persist between draws, \
+                     so every draw supplies its bytes"
+                ))
+            })?;
+            let bytes = decode_hex(&supplied.bytes_hex)
+                .map_err(|refusal| Error::GpuError(format!("uniform buffer `{name}` bytes_hex decode: {refusal}")))?;
+            kernel.refuse_a_short_uniform_fill(binding, bytes.len())?;
+            Ok(UniformBufferFill { binding, bytes })
+        })
+        .collect()
+}
+
+/// The refusal of `supplied`, a uniform buffer a draw names, which the kernel
+/// declaring `declared_specs` does not declare, naming those it does.
+fn refusal_of_an_undeclared_uniform_buffer(
+    supplied: &str,
+    declared_specs: &[GraphicsBindingSpec],
+) -> Error {
+    let declared: Vec<&str> = uniform_buffers_declared(declared_specs)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    Error::GpuError(format!(
+        "{supplied} is not one this kernel declares; it declares {}",
+        crate::core::rhi::quote_declared_shader_binding_names(&declared)
+    ))
+}
+
+/// The name and binding of each uniform buffer `declared_specs` declares.
+fn uniform_buffers_declared(declared_specs: &[GraphicsBindingSpec]) -> Vec<(&str, u32)> {
+    declared_specs
+        .iter()
+        .filter(|spec| spec.kind == GraphicsBindingKind::UniformBuffer)
+        .filter_map(|spec| Some((spec.name.as_deref()?, spec.binding)))
+        .collect()
+}
+
+/// The pipeline stages a graphics binding's stage flags name.
+fn pass_stages_of(stages: crate::core::rhi::GraphicsShaderStageFlags) -> PassStages {
+    use crate::core::rhi::GraphicsShaderStageFlags;
+    let mut pass_stages = PassStages::NONE;
+    if stages.contains(GraphicsShaderStageFlags::VERTEX) {
+        pass_stages = pass_stages | PassStages::VERTEX_SHADER;
+    }
+    if stages.contains(GraphicsShaderStageFlags::FRAGMENT) {
+        pass_stages = pass_stages | PassStages::FRAGMENT_SHADER;
+    }
+    pass_stages
+}
+
+/// Every mip level of every layer a draw renders into of `texture`, which a
+/// sampled read reads.
+fn every_subresource_of(texture: &crate::core::rhi::Texture) -> SubresourceRange {
+    SubresourceRange {
+        mip_levels: 0..texture.mip_level_count(),
+        array_layers: 0..texture.shape().drawable_layer_count(),
+    }
+}
+
+/// Resolve one draw of a list once: its kernel looked up, every named
+/// binding planned against the shaders' own over the list's resources, its
+/// geometry resolved and checked against the kernel's vertex input under the
+/// refill generation of `geometry_buffers`, each target's level, layer, load
+/// and store op read, and its push constants and uniform buffers decoded.
+/// Every place in the list it names is in the list, which the list checked.
+/// `surface_id_the_helper_names` answers the surface id of a resource the
+/// helper names by id, refused for a texture the engine holds; geometry
+/// buffers are the helper's own.
+pub(in super::super) fn resolve_one_graphics_draw<'list>(
+    host_gpu_context: &crate::core::context::GpuContext,
+    registry: &EscalateHandleRegistry,
+    geometry_buffers: &mut GeometryBuffersReadOrWritten,
+    request: EscalateRequestDrawPass,
+    surface_id_the_helper_names: &dyn Fn(u32) -> Result<&'list str>,
+) -> Result<GraphicsDrawResolvedOnce> {
+    let EscalateRequestDrawPass {
+        name: _,
+        kernel_id,
+        bindings,
+        color_targets,
+        depth_target,
+        vertex_buffers,
+        index_buffer,
+        draw,
+        extent_height,
+        extent_width,
+        push_constants_hex,
+        uniform_buffers,
+        scissor,
+        viewport,
+    } = request;
+    let push_constants = decode_hex(&push_constants_hex)
+        .map_err(|refusal| Error::GpuError(format!("push_constants_hex decode: {refusal}")))?;
+    let kernel = host_gpu_context
+        .graphics_kernel_by_id(&kernel_id)
+        .ok_or_else(|| Error::GpuError(format!("no kernel registered under id {kernel_id:?}")))?;
+    let declared_specs = kernel.bindings();
+    let uniform_buffers = uniform_buffers_of_one_draw(&kernel, &declared_specs, &uniform_buffers)?;
+    // A uniform buffer is filled from the draw's own bytes, so the surface
+    // planner neither asks for one nor resolves one.
+    let declared: Vec<DeclaredKernelBindingUnderPlanning<'_>> = declared_specs
+        .iter()
+        .filter(|spec| spec.kind != GraphicsBindingKind::UniformBuffer)
+        .map(|spec| DeclaredKernelBindingUnderPlanning {
+            binding_slot: spec.binding,
+            name: spec.name.as_deref(),
+            kind_wire_name: graphics_binding_kind_to_wire(spec.kind).wire_name(),
+            surface_bound_kind: surface_bound_graphics_binding_kind(spec.kind),
+            count: spec.count,
+        })
+        .collect();
+    let supplied = bindings
+        .into_iter()
+        .map(|wire| SuppliedKernelBindingUnderPlanning {
+            kind_wire_name: wire.kind.wire_name(),
+            name: wire.name,
+            target: wire.resource,
+            element: wire.element,
+        })
+        .collect();
+    let bindings = plan_supplied_surface_bound_kernel_bindings("draw", supplied, &declared)?;
+    let counts = DrawCountsForOneTick::from(&draw);
+    let kind = draw.kind;
+    let under_refill_generation = geometry_buffers.refill_generation();
+    let geometry = resolve_and_check_the_geometry_of_one_draw(
+        registry,
+        geometry_buffers.index_bytes_kept_on_the_host(),
+        kernel.vertex_input(),
+        GeometryOfOneDrawNamed {
+            vertex_buffers: &vertex_buffers,
+            index_buffer: index_buffer.as_ref(),
+            kind: &kind,
+            counts,
+        },
+        surface_id_the_helper_names,
+    )?;
+
+    let every_target = color_targets
+        .iter()
+        .enumerate()
+        .map(|(index, target)| (format!("color target {index}"), target))
+        .chain(
+            depth_target
+                .iter()
+                .map(|target| ("the depth target".to_string(), target)),
+        );
+    for (role, target) in every_target {
+        for (field, value) in [
+            ("mip_level", target.mip_level),
+            ("array_layer", target.array_layer),
+        ] {
+            if value == u32::MAX {
+                return Err(Error::GpuError(format!(
+                    "{role} names {field} {value}, which no texture holds"
+                )));
+            }
+        }
+    }
+    let mut color_targets_resolved = Vec::with_capacity(color_targets.len());
+    for (index, target) in color_targets.iter().enumerate() {
+        let load = target_load_op(
+            target,
+            &format!("color target {index}"),
+            |values| match values {
+                [red, green, blue, alpha] => Some(ClearValue::Color([*red, *green, *blue, *alpha])),
+                _ => None,
+            },
+            ClearValue::Color([0.0; 4]),
+        )?;
+        color_targets_resolved.push(target_resolved_once(target, load));
+    }
+    let depth_target = depth_target
+        .as_ref()
+        .map(|target| {
+            // Cleared, where the draw names no depth, to the depth the
+            // kernel's own test lets every first fragment pass against; a
+            // kernel with no test refuses the target as it records.
+            let clear_depth = kernel
+                .depth_stencil()
+                .depth_a_never_written_target_clears_to();
+            let load = target_load_op(
+                target,
+                "the depth target",
+                |values| match values {
+                    [depth] => Some(ClearValue::Depth(*depth)),
+                    _ => None,
+                },
+                ClearValue::Depth(clear_depth),
+            )?;
+            Ok::<_, Error>(target_resolved_once(target, load))
+        })
+        .transpose()?;
+
+    let viewport = viewport.map(|viewport| Viewport {
+        x: viewport.x,
+        y: viewport.y,
+        width: viewport.width,
+        height: viewport.height,
+        min_depth: viewport.min_depth,
+        max_depth: viewport.max_depth,
+    });
+    let scissor = scissor.map(|scissor| ScissorRect {
+        x: scissor.x,
+        y: scissor.y,
+        width: scissor.width,
+        height: scissor.height,
+    });
+    let interface = Arc::new(KernelInterface::of_graphics_kernel_bindings(
+        &declared_specs,
+    ));
+    Ok(GraphicsDrawResolvedOnce {
+        kernel_id,
+        kernel,
+        declared_specs,
+        interface,
+        bindings,
+        vertex_buffers,
+        index_buffer,
+        kind,
+        counts,
+        geometry_checked: GeometryChecked {
+            geometry,
+            under_refill_generation,
+            counts,
+        },
+        color_targets: color_targets_resolved,
+        depth_target,
+        viewport,
+        scissor,
+        extent: (extent_width, extent_height),
+        push_constants,
+        uniform_buffers,
+    })
+}
+
+/// `target`, which renders into the list's resource it names, resolved once
+/// with its load op `load`.
+fn target_resolved_once(target: &EscalateRequestPassTarget, load: LoadOp) -> TargetResolvedOnce {
+    TargetResolvedOnce {
+        resource: target.resource,
+        mip_level: target.mip_level,
+        array_layer: target.array_layer,
+        load,
+        store: target_store_op(target),
+    }
+}
+
+/// The uniform buffers `resolved` runs with for one tick: each it was
+/// resolved with, or the one of `values` at its binding in its place, each
+/// copied once; refused for a binding the kernel declares no uniform buffer
+/// at, for one filled twice, and for bytes short of the layout the shaders
+/// declare.
+fn uniform_buffers_for_one_tick(
+    resolved: &GraphicsDrawResolvedOnce,
+    values: &[UniformBufferFill],
+) -> Result<Vec<UniformBufferFill>> {
+    for (index, value) in values.iter().enumerate() {
+        if values[..index]
+            .iter()
+            .any(|earlier| earlier.binding == value.binding)
+        {
+            return Err(Error::GpuError(format!(
+                "the uniform buffer at binding {} was filled twice; a tick fills each once",
+                value.binding
+            )));
+        }
+        if !resolved
+            .uniform_buffers
+            .iter()
+            .any(|fill| fill.binding == value.binding)
+        {
+            return Err(refusal_of_an_undeclared_uniform_buffer(
+                &format!("the uniform buffer at binding {}", value.binding),
+                &resolved.declared_specs,
+            ));
+        }
+        resolved
+            .kernel
+            .refuse_a_short_uniform_fill(value.binding, value.bytes.len())?;
+    }
+    Ok(resolved
+        .uniform_buffers
+        .iter()
+        .map(|fill| {
+            values
+                .iter()
+                .find(|value| value.binding == fill.binding)
+                .unwrap_or(fill)
+                .clone()
+        })
+        .collect())
+}
+
+/// Check the geometry of `resolved` again for one tick reading by `counts`,
+/// unless it was last checked reading by them while the helper's geometry
+/// buffers were in the refill generation they are in, and keep what the
+/// check found for the ticks after.
+fn check_the_geometry_for_one_tick<'list>(
+    resolved: &mut GraphicsDrawResolvedOnce,
+    registry: &EscalateHandleRegistry,
+    geometry_buffers: &mut GeometryBuffersReadOrWritten,
+    counts: DrawCountsForOneTick,
+    surface_id_of: &dyn Fn(u32) -> &'list str,
+) -> Result<()> {
+    let refill_generation = geometry_buffers.refill_generation();
+    let checked = &resolved.geometry_checked;
+    if checked.under_refill_generation == refill_generation && checked.counts == counts {
+        return Ok(());
+    }
+    let geometry = resolve_and_check_the_geometry_of_one_draw(
+        registry,
+        geometry_buffers.index_bytes_kept_on_the_host(),
+        resolved.kernel.vertex_input(),
+        GeometryOfOneDrawNamed {
+            vertex_buffers: &resolved.vertex_buffers,
+            index_buffer: resolved.index_buffer.as_ref(),
+            kind: &resolved.kind,
+            counts,
+        },
+        &|resource| Ok(surface_id_of(resource)),
+    )?;
+    resolved.geometry_checked = GeometryChecked {
+        geometry,
+        under_refill_generation: refill_generation,
+        counts,
+    };
+    Ok(())
+}
+
+/// Declare `resolved` for one tick as the raster pass `name` of `bound`'s
+/// list, with `values` in place of those it was resolved with: every
+/// binding and target resolved to the surface `surface_id_of` names for its
+/// resource this tick, each bound in the list's table, and its geometry
+/// checked again where a refill or a release of the helper's geometry
+/// buffers, or this tick's draw counts, may have moved it out of bounds.
+/// Textures resolve through `textures_resolved`, shared by the whole list,
+/// so a surface two draws name is one image the recording can track.
+///
+/// Nothing is staged on the kernel here: each draw stages its own bindings
+/// as the list is lowered.
+pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
+    host_gpu_context: &crate::core::context::GpuContext,
+    registry: &EscalateHandleRegistry,
+    geometry_buffers: &mut GeometryBuffersReadOrWritten,
+    resolved: &mut GraphicsDrawResolvedOnce,
+    values: Option<&DrawValuesForOneTick>,
+    surface_id_of: &dyn Fn(u32) -> &'list str,
+    name: &str,
+    textures_resolved: &mut TexturesResolvedOnce,
+    bound: &mut PassListBoundForOneSubmission,
+) -> Result<PassDeclaration> {
+    let counts = values
+        .and_then(|values| values.draw_counts)
+        .unwrap_or(resolved.counts);
+    check_the_geometry_for_one_tick(resolved, registry, geometry_buffers, counts, surface_id_of)?;
+    let resolved = &*resolved;
+    let geometry = &resolved.geometry_checked.geometry;
+    let kernel = &resolved.kernel;
+    bound.bind_the_kernel(&resolved.kernel_id, || {
+        BoundKernel::Graphics(Arc::clone(kernel))
+    });
+    let push_constants = values
+        .and_then(|values| values.push_constants.clone())
+        .unwrap_or_else(|| resolved.push_constants.clone());
+    let uniform_buffers = match values {
+        Some(values) => uniform_buffers_for_one_tick(resolved, &values.uniform_buffers)?,
+        None => resolved.uniform_buffers.clone(),
+    };
+    let planned = resolved
+        .bindings
+        .iter()
+        .map(|plan| PlannedSurfaceBoundKernelBinding {
+            binding_slot: plan.binding_slot,
+            element: plan.element,
+            kind: plan.kind,
+            name: plan.name.as_str(),
+            target: surface_id_of(plan.target),
+        })
+        .collect();
+    let bound_inputs = resolve_planned_surface_bound_kernel_bindings(
+        host_gpu_context,
+        planned,
+        textures_resolved,
+    )?;
+
+    // A binding reading the very image this draw renders into would sample
+    // pixels the pass is writing, or has discarded on entry when it clears
+    // the target. One image named as two targets would take two outputs at
+    // once. A target carrying no image is its own error, raised where the
+    // attachment is recorded.
+    let mut target_images = Vec::new();
+    let mut resolve_attachment_target = |surface_id: &str, role: &str| {
+        let registration = textures_resolved
+            .resolve(host_gpu_context, surface_id)
+            .map_err(|refusal| {
+                Error::GpuError(format!(
+                    "{role} {surface_id:?} is not something this graph can resolve to a \
+                     device texture: {refusal}"
+                ))
+            })?;
+        let clashing_binding =
+            registration
+                .texture()
+                .vulkan_inner()
+                .image()
+                .and_then(|target_image| {
+                    bound_inputs.iter().find(|input| {
+                        input.surface_bound_resource.bound_image() == Some(target_image)
+                    })
+                });
+        if let Some(clashing) = clashing_binding {
+            return Err(Error::GpuError(format!(
+                "binding `{}` (surface {:?}) and {role} {surface_id:?} name one texture; \
+                 a pass cannot sample a texture it is drawing into",
+                clashing.name, clashing.target_id
+            )));
+        }
+        if let Some(target_image) = registration.texture().vulkan_inner().image() {
+            if let Some((_, earlier_role)) = target_images
+                .iter()
+                .find(|(image, _)| *image == target_image)
+            {
+                return Err(Error::GpuError(format!(
+                    "{role} {surface_id:?} is also this draw's {earlier_role}; each \
+                     target takes its own output, so a draw names a texture as one target only"
+                )));
+            }
+            target_images.push((target_image, role.to_string()));
+        }
+        Ok(registration)
+    };
+    let mut color_targets = Vec::with_capacity(resolved.color_targets.len());
+    for (index, target) in resolved.color_targets.iter().enumerate() {
+        let surface_id = surface_id_of(target.resource);
+        let registration = resolve_attachment_target(surface_id, &format!("color target {index}"))?;
+        color_targets.push((surface_id, registration, target));
+    }
+    let depth_target = resolved
+        .depth_target
+        .as_ref()
+        .map(|target| {
+            let surface_id = surface_id_of(target.resource);
+            resolve_attachment_target(surface_id, "depth target")
+                .map(|registration| (surface_id, registration, target))
+        })
+        .transpose()?;
+
+    let mut accesses = Vec::new();
+    for input in &bound_inputs {
+        let stages = resolved
+            .declared_specs
+            .iter()
+            .find(|spec| spec.binding == input.binding_slot)
+            .map_or(PassStages::NONE, |spec| pass_stages_of(spec.stages));
+        let (resource, usage, subresources) = match &input.surface_bound_resource {
+            SurfaceBoundKernelBindingResource::SampledTexture(registration) => (
+                bound.resource_of_the_surface(
+                    input.target_id,
+                    BoundResource::Texture(registration.clone()),
+                ),
+                AccessUsage::SampledRead {
+                    binding: input.binding_slot,
+                    element: input.element,
+                },
+                every_subresource_of(registration.texture()),
+            ),
+            SurfaceBoundKernelBindingResource::StorageImage(registration) => (
+                bound.resource_of_the_surface(
+                    input.target_id,
+                    BoundResource::Texture(registration.clone()),
+                ),
+                AccessUsage::StorageImage {
+                    binding: input.binding_slot,
+                    access: StorageAccess::ReadWrite,
+                },
+                SubresourceRange {
+                    mip_levels: 0..1,
+                    array_layers: 0..registration.texture().shape().drawable_layer_count(),
+                },
+            ),
+            SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => (
+                bound.resource_of_the_surface(
+                    input.target_id,
+                    BoundResource::StorageBuffer(buffer.clone()),
+                ),
+                AccessUsage::StorageBuffer {
+                    binding: input.binding_slot,
+                    access: StorageAccess::ReadWrite,
+                },
+                SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
+            ),
+        };
+        accesses.push(ResourceAccess::of(resource, usage, stages).of_subresources(subresources));
+    }
+    for vertex_buffer in &geometry.vertex_buffers {
+        let resource = bound.resource_of_the_surface(
+            surface_id_of(vertex_buffer.resource),
+            BoundResource::GeometryBuffer(vertex_buffer.buffer.clone()),
+        );
+        accesses.push(ResourceAccess::of(
+            resource,
+            AccessUsage::VertexBuffer {
+                binding: vertex_buffer.binding,
+                byte_offset: vertex_buffer.offset,
+            },
+            PassStages::VERTEX_INPUT,
+        ));
+    }
+    if let Some(index_buffer) = &geometry.index_buffer {
+        let resource = bound.resource_of_the_surface(
+            surface_id_of(index_buffer.resource),
+            BoundResource::GeometryBuffer(index_buffer.buffer.clone()),
+        );
+        accesses.push(ResourceAccess::of(
+            resource,
+            AccessUsage::IndexBuffer {
+                byte_offset: index_buffer.offset,
+                index_type: index_buffer.index_type,
+            },
+            PassStages::VERTEX_INPUT,
+        ));
+    }
+    for (index, (surface_id, registration, target)) in color_targets.iter().enumerate() {
+        let resource =
+            bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()));
+        let location = u32::try_from(index).map_err(|_| {
+            Error::GpuError("a draw names more color targets than a u32 counts".to_string())
+        })?;
+        accesses.push(
+            ResourceAccess {
+                store: Some(target.store),
+                ..ResourceAccess::target(
+                    resource,
+                    AccessUsage::ColorTarget { location },
+                    target.load,
+                )
+            }
+            .of_subresources(SubresourceRange::level_of_layer(
+                target.mip_level,
+                target.array_layer,
+            )),
+        );
+    }
+    if let Some((surface_id, registration, target)) = &depth_target {
+        let resource =
+            bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()));
+        accesses.push(
+            ResourceAccess {
+                store: Some(target.store),
+                ..ResourceAccess::target(resource, AccessUsage::DepthTarget, target.load)
+            }
+            .of_subresources(SubresourceRange::level_of_layer(
+                target.mip_level,
+                target.array_layer,
+            )),
+        );
+    }
+
+    let raster_draw = match resolved.kind {
+        EscalateRequestDrawPassDrawKind::Draw => RasterDraw::Draw(DrawCall {
+            vertex_count: counts.vertex_count,
+            instance_count: counts.instance_count,
+            first_vertex: counts.first_vertex,
+            first_instance: counts.first_instance,
+            viewport: resolved.viewport,
+            scissor: resolved.scissor,
+        }),
+        EscalateRequestDrawPassDrawKind::DrawIndexed => RasterDraw::DrawIndexed(DrawIndexedCall {
+            index_count: counts.index_count,
+            instance_count: counts.instance_count,
+            first_index: counts.first_index,
+            vertex_offset: counts.vertex_offset,
+            first_instance: counts.first_instance,
+            viewport: resolved.viewport,
+            scissor: resolved.scissor,
+        }),
+    };
+    Ok(PassDeclaration {
+        name: name.to_owned(),
+        kind: PassKind::Raster(RasterPass {
+            kernel: DeclaredKernel {
+                kernel_id: resolved.kernel_id.clone(),
+                interface: Arc::clone(&resolved.interface),
+            },
+            draw: raster_draw,
+            extent: resolved.extent,
+            push_constants,
+            uniform_buffers,
+        }),
+        accesses,
+    })
+}
+
+/// The load op `target`, the draw's `role`, starts from: its clear value
+/// read by `clear_value_of`, else `cleared_to_where_it_names_none`.
+fn target_load_op(
+    target: &EscalateRequestPassTarget,
+    role: &str,
+    clear_value_of: impl Fn(&[f32]) -> Option<ClearValue>,
+    cleared_to_where_it_names_none: ClearValue,
+) -> Result<LoadOp> {
+    match (target.load, &target.clear_value) {
+        (EscalateRequestTargetLoadOp::Clear, None) => {
+            Ok(LoadOp::Clear(cleared_to_where_it_names_none))
+        }
+        (EscalateRequestTargetLoadOp::Clear, Some(values)) => {
+            clear_value_of(values).map(LoadOp::Clear).ok_or_else(|| {
+                Error::GpuError(format!(
+                    "{role} is cleared to {} values; a color target clears to four, red, \
+                     green, blue and alpha, and a depth target to one",
+                    values.len()
+                ))
+            })
+        }
+        (EscalateRequestTargetLoadOp::Load, None) => Ok(LoadOp::Load),
+        (EscalateRequestTargetLoadOp::DontCare, None) => Ok(LoadOp::DontCare),
+        (EscalateRequestTargetLoadOp::Load | EscalateRequestTargetLoadOp::DontCare, Some(_)) => {
+            Err(Error::GpuError(format!(
+                "{role} names a clear value and is not cleared; only a target whose load is \
+                 `clear` takes one"
+            )))
+        }
+    }
+}
+
+/// The store op `target` names.
+fn target_store_op(target: &EscalateRequestPassTarget) -> StoreOp {
+    match target.store {
+        EscalateRequestTargetStoreOp::Store => StoreOp::Store,
+        EscalateRequestTargetStoreOp::Discard => StoreOp::Discard,
+    }
+}

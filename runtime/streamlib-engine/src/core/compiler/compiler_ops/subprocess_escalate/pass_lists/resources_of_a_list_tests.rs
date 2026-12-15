@@ -50,7 +50,7 @@ fn a_transient_and_a_temporal_history_of_one_name_are_refused_naming_both() {
         a_history_view("trail", EscalateRequestHistoryView::Current),
     ];
 
-    let refusal = match declared_resources_of_a_list(&resources) {
+    let refusal = match declared_resources_of_a_list(resources.to_vec()) {
         Ok(_) => panic!("one name declared as a transient and as a temporal history"),
         Err(refusal) => refusal.to_string(),
     };
@@ -67,7 +67,7 @@ fn a_transient_and_a_temporal_history_of_one_name_are_refused_naming_both() {
 fn a_transient_declared_in_two_shapes_is_refused_naming_both() {
     let resources = [a_transient("between", 64), a_transient("between", 32)];
 
-    let refusal = match declared_resources_of_a_list(&resources) {
+    let refusal = match declared_resources_of_a_list(resources.to_vec()) {
         Ok(_) => panic!("one name declared in two shapes"),
         Err(refusal) => refusal.to_string(),
     };
@@ -89,5 +89,5 @@ fn both_views_of_a_history_and_a_transient_named_twice_are_declared() {
         a_transient("between", 64),
     ];
 
-    assert!(declared_resources_of_a_list(&resources).is_ok());
+    assert!(declared_resources_of_a_list(resources.to_vec()).is_ok());
 }

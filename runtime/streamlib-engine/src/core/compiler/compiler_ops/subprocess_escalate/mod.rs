@@ -10,6 +10,8 @@ pub(crate) mod failure_the_node_reported_of_itself;
 mod function_node_raising_reports;
 #[cfg(all(test, target_os = "linux"))]
 mod gpu_held_back_by_a_test_fixture;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod gpu_sandbox_test_fixture;
 mod graphics;
 pub(super) mod handle_lifecycle;
 mod helper_log_record;

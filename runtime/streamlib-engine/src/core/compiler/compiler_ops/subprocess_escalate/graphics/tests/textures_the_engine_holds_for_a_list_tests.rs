@@ -324,6 +324,90 @@ fn a_frame_reads_the_history_the_frame_before_wrote() {
     );
 }
 
+/// What the engine holds for the node's lists under `name`, as `held_as`, in
+/// the shape [`a_drawn_and_sampled_texture`] names; `None` where it holds
+/// nothing so.
+fn held_in_the_drawn_and_sampled_shape(
+    registry: &EscalateHandleRegistry,
+    name: &str,
+    held_as: crate::core::context::HeldForThePassListsAs,
+) -> Option<crate::core::context::HeldForAPassList> {
+    registry
+        .locked_one_off_acquisitions_held_for_the_helper()
+        .already_held_for_its_pass_lists(
+            name,
+            held_as,
+            &the_shape_of_a_drawn_and_sampled_texture(a_drawn_and_sampled_texture(name).width),
+        )
+}
+
+/// Whether the previous texture of the history `name`, held in the shape
+/// [`a_drawn_and_sampled_texture`] names, was written by a list.
+fn the_previous_view_is_written(registry: &EscalateHandleRegistry, name: &str) -> bool {
+    held_in_the_drawn_and_sampled_shape(
+        registry,
+        name,
+        crate::core::context::HeldForThePassListsAs::TemporalHistory,
+    )
+    .expect("the engine holds the history")
+    .previous_view_written
+}
+
+/// A history's previous texture reads as never written after a list that
+/// only reads it, and as written once a list drawing into its current
+/// texture is submitted and the history flips.
+///
+/// Mental-revert: noting the current texture written for every history a
+/// list names reads the history as written after the list that only read
+/// it.
+#[test]
+fn a_history_s_previous_view_is_written_once_a_list_drawing_its_current_view_is_submitted() {
+    let Some(set_up) = inverting_set_up("history-written") else {
+        println!("a_history_s_previous_view_is_written_once: no GPU — skipping");
+        return;
+    };
+    run_ok(
+        &set_up.sandbox,
+        &set_up.registry,
+        with_the_engine_holding(
+            batch_of_one(sampled_pass_draw_req(
+                "",
+                &set_up.inverting,
+                "read",
+                &set_up.target_id,
+            )),
+            &[(
+                "read",
+                the_history_view("echo", EscalateRequestHistoryView::Previous),
+            )],
+        ),
+    );
+    assert!(
+        !the_previous_view_is_written(&set_up.registry, "echo"),
+        "a list only reading the previous texture writes neither"
+    );
+    run_ok(
+        &set_up.sandbox,
+        &set_up.registry,
+        with_the_engine_holding(
+            batch_of_one(sampled_pass_draw_req(
+                "",
+                &set_up.inverting,
+                &set_up.source_id,
+                "written",
+            )),
+            &[(
+                "written",
+                the_history_view("echo", EscalateRequestHistoryView::Current),
+            )],
+        ),
+    );
+    assert!(
+        the_previous_view_is_written(&set_up.registry, "echo"),
+        "the texture the list drew into is the previous one, written, once the history flips"
+    );
+}
+
 /// A list naming one texture under two surface ids, two resources of the
 /// list: a later pass reads, through one id, what an earlier pass drew
 /// through the other.
@@ -469,14 +553,18 @@ fn a_transient_let_go_of_by_a_failed_escalate_gives_up_its_registrations() {
 
 /// A texture the engine holds for a node's lists never leaves the parent: it
 /// takes no cross-process flavor and no timeline pair, the parent's texture
-/// cache resolves it by its id, and letting go of it sends the surface-share
-/// service no release, while letting go of a texture a helper acquired does.
+/// cache resolves it by its id as a texture no other process imports, and
+/// letting go of it sends the surface-share service no release, while a
+/// texture a helper acquired is registered as one another process may import
+/// and letting go of it sends a release.
 ///
 /// Mental-revert: allocating it as a texture a helper receives takes an
 /// exportable flavor and a timeline pair where the device has them, and
 /// refuses it outright where the device exports no DMA-BUF and the format
 /// cannot cross as OPAQUE_FD; holding it as a texture a helper acquired sends
-/// the surface-share service a release of an id it never checked in.
+/// the surface-share service a release of an id it never checked in;
+/// registering it as any flat color texture is registered has a list writing
+/// it wait for the GPU as for a texture another process reads.
 #[test]
 fn a_texture_the_engine_holds_for_a_list_takes_no_export() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -494,34 +582,14 @@ fn a_texture_the_engine_holds_for_a_list_takes_no_export() {
             )
         })
         .expect("a texture the engine holds allocates");
-    let RegisteredHandle::Texture {
-        texture,
-        produce_done,
-        consume_done,
-        ..
-    } = &held
-    else {
-        panic!("a texture the engine holds is held as a pooled texture");
-    };
+    assert_it_takes_no_cross_process_flavor_and_no_timeline_pair(&held);
+    let registered = sandbox
+        .host_inner()
+        .producer_registered_texture_for_surface_id(&handle_id)
+        .expect("the parent's texture cache resolves it by its id");
     assert!(
-        produce_done.is_none() && consume_done.is_none(),
-        "a texture no other process reads has no timeline pair"
-    );
-    let vulkan_texture = crate::host_rhi::HostTextureExt::vulkan_inner(texture.texture());
-    assert!(
-        !vulkan_texture.is_opaque_fd_export(),
-        "a texture no other process reads is no OPAQUE_FD export"
-    );
-    assert!(
-        !vulkan_texture.is_a_dma_buf_image_with_a_tiled_drm_format_modifier(),
-        "a texture no other process reads is no DMA-BUF render target"
-    );
-    assert!(
-        sandbox
-            .host_inner()
-            .producer_registered_texture_for_surface_id(&handle_id)
-            .is_some(),
-        "the parent's texture cache resolves it by its id"
+        !registered.may_cross_a_process(),
+        "a texture no other process reads is registered as one no other process imports"
     );
     assert!(
         !held.owes_a_surface_share_release(),
@@ -557,6 +625,65 @@ fn a_texture_the_engine_holds_for_a_list_takes_no_export() {
             acquired.is_some_and(RegisteredHandle::owes_a_surface_share_release)
         }),
         "a texture a helper acquired owes the surface-share service its release"
+    );
+    assert!(
+        sandbox
+            .host_inner()
+            .producer_registered_texture_for_surface_id(&acquired_handle_id)
+            .expect("the parent's texture cache resolves a texture a helper acquired")
+            .may_cross_a_process(),
+        "a texture a helper acquired is registered as one another process may import"
+    );
+}
+
+/// `held` is a pooled texture with no timeline pair, in memory exported
+/// neither as OPAQUE_FD nor as a DMA-BUF render target.
+#[cfg(target_os = "linux")]
+fn assert_it_takes_no_cross_process_flavor_and_no_timeline_pair(held: &RegisteredHandle) {
+    let RegisteredHandle::Texture {
+        texture,
+        produce_done,
+        consume_done,
+        ..
+    } = held
+    else {
+        panic!("a texture the engine holds is held as a pooled texture");
+    };
+    assert!(
+        produce_done.is_none() && consume_done.is_none(),
+        "a texture no other process reads has no timeline pair"
+    );
+    let vulkan_texture = crate::host_rhi::HostTextureExt::vulkan_inner(texture.texture());
+    assert!(
+        !vulkan_texture.is_opaque_fd_export(),
+        "a texture no other process reads is no OPAQUE_FD export"
+    );
+    assert!(
+        !vulkan_texture.is_a_dma_buf_image_with_a_tiled_drm_format_modifier(),
+        "a texture no other process reads is no DMA-BUF render target"
+    );
+}
+
+/// `held` is a pooled texture with no timeline pair, over no IOSurface.
+#[cfg(target_os = "macos")]
+fn assert_it_takes_no_cross_process_flavor_and_no_timeline_pair(held: &RegisteredHandle) {
+    let RegisteredHandle::Texture {
+        texture,
+        timeline_pair,
+        ..
+    } = held
+    else {
+        panic!("a texture the engine holds is held as a pooled texture");
+    };
+    assert!(
+        timeline_pair.is_none(),
+        "a texture no other process reads has no timeline pair"
+    );
+    assert!(
+        crate::host_rhi::HostTextureExt::vulkan_inner(texture.texture())
+            .backing_iosurface()
+            .is_none(),
+        "a texture no other process reads is over no IOSurface"
     );
 }
 
@@ -622,4 +749,214 @@ fn where_no_texture_can_cross_the_engine_still_holds_one_and_a_helper_is_refused
     if let Err(refused) = held_by_the_engine {
         panic!("the engine holds a texture no helper can receive: {refused}");
     }
+}
+
+/// A list counted in a frame, naming a transient and a kernel no one
+/// registered, is answered with a refusal naming the kernel rather than
+/// dropped, holds no texture for the transient, and is numbered no batch:
+/// the next list is numbered the next batch after the list before.
+///
+/// Mental-revert: admitting the list and resolving its resources before its
+/// passes are resolved holds the transient's texture and numbers the refused
+/// list, so the next list skips a batch.
+#[test]
+fn a_list_naming_an_unknown_kernel_is_refused_before_it_is_numbered_or_holds_anything() {
+    let Some(set_up) = inverting_set_up("refusal-order") else {
+        println!("a_list_naming_an_unknown_kernel_is_refused_before: no GPU — skipping");
+        return;
+    };
+    let in_frame = |request: EscalateRequest, frame_number: u64| {
+        let EscalateRequest::RunPasses(mut list) = request else {
+            unreachable!("a list under test is a run_passes op")
+        };
+        list.frame_number = Some(frame_number);
+        EscalateRequest::RunPasses(list)
+    };
+    let a_valid_list = || {
+        batch_of_one(sampled_pass_draw_req(
+            "",
+            &set_up.inverting,
+            &set_up.source_id,
+            &set_up.target_id,
+        ))
+    };
+    let before = run_ok(
+        &set_up.sandbox,
+        &set_up.registry,
+        in_frame(a_valid_list(), 1),
+    )
+    .batch_number
+    .expect("a list's reply carries its number");
+    let held_before = set_up
+        .registry
+        .locked_one_off_acquisitions_held_for_the_helper()
+        .held_count();
+
+    let refused = answered(
+        &set_up.sandbox,
+        &set_up.registry,
+        in_frame(
+            with_the_engine_holding(
+                batch_of_one(sampled_pass_draw_req(
+                    "",
+                    "no-kernel-under-this-id",
+                    &set_up.source_id,
+                    "scratch",
+                )),
+                &[(
+                    "scratch",
+                    EscalateRequestPassListResource::Transient(a_drawn_and_sampled_texture(
+                        "scratch",
+                    )),
+                )],
+            ),
+            2,
+        ),
+    );
+    let refusal = refusal_message(refused);
+    assert!(
+        refusal.contains("no kernel registered under id \"no-kernel-under-this-id\""),
+        "the list is refused naming the unknown kernel: {refusal}"
+    );
+    assert!(
+        held_in_the_drawn_and_sampled_shape(
+            &set_up.registry,
+            "scratch",
+            crate::core::context::HeldForThePassListsAs::Transient,
+        )
+        .is_none(),
+        "a refused list holds no texture for the transient it names"
+    );
+    assert_eq!(
+        set_up
+            .registry
+            .locked_one_off_acquisitions_held_for_the_helper()
+            .held_count(),
+        held_before,
+        "a refused list holds nothing new"
+    );
+
+    let after = run_ok(
+        &set_up.sandbox,
+        &set_up.registry,
+        in_frame(a_valid_list(), 2),
+    )
+    .batch_number
+    .expect("a list's reply carries its number");
+    assert_eq!(after, before + 1, "the refused list was numbered no batch");
+}
+
+/// A list drawing through a transient into a picture whose writes signal a
+/// completion timeline is answered at its submit while the GPU is held back
+/// from drawing it, and its picture holds the seed once let go; the same list
+/// drawing through a flat color texture registered as one another process may
+/// import, which carries no completion timeline, waits for the GPU instead.
+///
+/// Mental-revert: registering a transient as any flat color texture is
+/// registered has the list drawing it wait for the GPU, refused once the wait
+/// runs out while the GPU is held back.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_list_drawing_through_a_transient_is_answered_at_its_submit() {
+    use super::a_picture_handed_off_at_its_submit_tests::{
+        A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, assert_the_batch_waited_on_the_gpu_while_held_back,
+        picture_whose_writes_signal,
+    };
+    use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
+    use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+
+    let Some(set_up) = inverting_set_up("at-its-submit") else {
+        println!("a_list_drawing_through_a_transient_is_answered_at_its_submit: no GPU — skipping");
+        return;
+    };
+    let sandbox = &set_up.sandbox;
+    let host_device = std::sync::Arc::clone(&sandbox.host_inner().device().inner);
+    let (picture, _) = picture_whose_writes_signal(sandbox, "at-its-submit-picture");
+    let _crossing = sandbox
+        .escalate(|full| {
+            let crossing = full.host_inner().acquire_texture(
+                &TexturePoolDescriptor::new(64, 64, TextureFormat::Rgba8Unorm)
+                    .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING),
+            )?;
+            full.register_texture("at-its-submit-crossing", crossing.texture().clone());
+            Ok(crossing)
+        })
+        .expect("a flat color texture another process may import");
+    let drawing_through = |between: &str| {
+        let list = batch_of(
+            "",
+            vec![
+                sampled_pass_draw_req("", &set_up.inverting, &set_up.source_id, between),
+                sampled_pass_draw_req("", &set_up.inverting, between, "at-its-submit-picture"),
+            ],
+        );
+        with_the_engine_holding(
+            list,
+            &[(
+                "between",
+                EscalateRequestPassListResource::Transient(a_drawn_and_sampled_texture("between")),
+            )],
+        )
+    };
+    let assert_the_picture_holds_the_seed = |why: &str| {
+        let pixels = every_pixel_of(sandbox, picture.texture(), 64);
+        for (pixel_index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+            for (channel, (got, want)) in pixel.iter().zip(SEED_RGBA).enumerate() {
+                assert!(
+                    got.abs_diff(want) <= 1,
+                    "pixel {pixel_index} channel {channel} is {got}, want {want}: {why}"
+                );
+            }
+        }
+    };
+    // The engine holds the transient, and the GPU has run the list that made
+    // it hold it, before the GPU is held back: a later list waits on nothing
+    // an earlier one still has in flight.
+    run_ok(sandbox, &set_up.registry, drawing_through("between"));
+    assert_the_picture_holds_the_seed("the list run before the GPU is held back");
+    let answered_while_held_back = |list: EscalateRequest| {
+        let gate = std::sync::Arc::new(
+            HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+        );
+        sandbox
+            .host_inner()
+            .hold_the_next_pass_list_back_until(std::sync::Arc::clone(&gate), 1);
+        let mut gpu = GpuLetGoOnDrop {
+            host_device: &host_device,
+            timeline: &gate,
+            let_go: false,
+        };
+        sandbox
+            .host_inner()
+            .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+        let waits_before = sandbox.host_inner().counted_host_waits_on_gpu_work_count();
+        let response = answered(sandbox, &set_up.registry, list);
+        let waited = sandbox.host_inner().counted_host_waits_on_gpu_work_count() - waits_before;
+        sandbox
+            .host_inner()
+            .wait_on_a_batchs_submission_at_most(None);
+        gpu.let_go();
+        gpu.drain();
+        (response, waited)
+    };
+
+    let (through_the_transient, waited) = answered_while_held_back(drawing_through("between"));
+    assert!(
+        matches!(through_the_transient, EscalateResponse::Ok(_)),
+        "the list drawing through a transient was not answered at its submit: \
+         {through_the_transient:?}"
+    );
+    assert_eq!(
+        waited, 0,
+        "the list drawing through a transient waited on the GPU"
+    );
+    assert_the_picture_holds_the_seed("the list answered at its submit, once let go");
+
+    let (through_a_crossing_texture, _) =
+        answered_while_held_back(drawing_through("at-its-submit-crossing"));
+    assert_the_batch_waited_on_the_gpu_while_held_back(
+        through_a_crossing_texture,
+        "the list handed off a texture another process may import, which carries no completion \
+         timeline, before the GPU drew it",
+    );
 }

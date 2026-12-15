@@ -231,9 +231,24 @@ impl PassListBoundForOneSubmission {
         }
     }
 
-    /// Each temporal history the list names, by name.
-    pub(crate) fn temporal_histories(&self) -> impl Iterator<Item = &str> {
-        self.index_of_each_history.keys().map(String::as_str)
+    /// Each temporal history the list names, by name, and whether a pass of
+    /// the list writes its current view.
+    pub(crate) fn temporal_histories_and_whether_their_current_view_is_written(
+        &self,
+    ) -> impl Iterator<Item = (&str, bool)> {
+        self.index_of_each_history.iter().map(|(name, index)| {
+            let current_view_written = self
+                .list
+                .passes()
+                .iter()
+                .flat_map(|pass| &pass.accesses)
+                .any(|access| {
+                    access.resource == *index
+                        && access.history == Some(HistoryView::Current)
+                        && access.usage.writes()
+                });
+            (name.as_str(), current_view_written)
+        })
     }
 
     /// The resource `access` names: for a temporal history, the texture of

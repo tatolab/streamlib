@@ -51,9 +51,11 @@ pub(crate) struct PassListNumbered {
 
 impl PassListsOfOneHelper {
     /// Read, without blocking, whether each batch handed off at its submit
-    /// has completed, keeping the GPU times of each that has for the next
-    /// reply. A read that fails, as on a lost device, is refused naming the
-    /// batch it was about; the batches after it stay to be read again.
+    /// has completed, as [`GpuContext::read_the_completion_of_a_pass_list`]
+    /// reads it, keeping the GPU times of each that has for the next reply. A
+    /// read that fails, as on a lost device, or a batch taken for a hung GPU,
+    /// is refused naming the batch it was about; that batch and the ones after
+    /// it stay to be read again.
     pub(crate) fn read_the_completion_of_each_batch_handed_off(
         &mut self,
         gpu: &GpuContext,
@@ -112,10 +114,9 @@ impl PassListsOfOneHelper {
         let frames_of_this_node = Arc::clone(self.frames_of_this_node(gpu));
         Ok(
             match gpu.graphics_frames_in_flight_budget().admit(
-                gpu.device(),
+                gpu,
                 &frames_of_this_node,
                 frame_number,
-                gpu.longest_a_wait_on_a_batchs_submission(),
             )? {
                 GraphicsFrameAdmission::Admitted(reservation) => {
                     PassListAdmission::Admitted(Some(reservation))
@@ -184,8 +185,8 @@ impl PassListsOfOneHelper {
     /// How many of the node's frames are still running on the GPU.
     #[cfg(test)]
     pub(crate) fn frames_in_flight(&self, gpu: &GpuContext) -> Result<usize> {
-        self.frames_in_flight.as_ref().map_or(Ok(0), |frames| {
-            frames.frames_still_running(gpu.device(), gpu.longest_a_wait_on_a_batchs_submission())
-        })
+        self.frames_in_flight
+            .as_ref()
+            .map_or(Ok(0), |frames| frames.frames_still_running(gpu))
     }
 }

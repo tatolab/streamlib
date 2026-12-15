@@ -10,6 +10,7 @@ use super::a_picture_handed_off_at_its_submit_tests::{
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::release_everything_a_torn_down_helper_held;
+use crate::core::context::NextBatchCompletionReadUnderTest;
 
 /// A batch drawn and answered at its submit, then the next read of a batch's
 /// completion failed: the helper's next batch is refused naming the failed
@@ -35,7 +36,7 @@ fn a_batch_found_failed_at_the_helpers_next_batch_fails_the_node() {
 
     sandbox
         .host_inner()
-        .fail_the_next_pass_list_completion_read();
+        .have_the_next_batch_completion_read_find(NextBatchCompletionReadUnderTest::Fails);
     let next = draw(
         &sandbox,
         &registry,
@@ -76,7 +77,7 @@ fn a_batch_found_failed_at_the_helpers_teardown_fails_the_node() {
 
     sandbox
         .host_inner()
-        .fail_the_next_pass_list_completion_read();
+        .have_the_next_batch_completion_read_find(NextBatchCompletionReadUnderTest::Fails);
     release_everything_a_torn_down_helper_held(&sandbox, &registry);
     let failure = registry
         .failure_the_node_reported_of_itself()

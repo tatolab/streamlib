@@ -638,7 +638,7 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
         let Some(declaration) = declared_as_acceleration_structure else {
             surface_supplied.push(SuppliedKernelBindingUnderPlanning {
                 name: wire.name.as_str(),
-                target_id: wire.target_id.as_str(),
+                target: wire.target_id.as_str(),
                 kind_wire_name: wire.kind.wire_name(),
                 element: 0,
             });
@@ -688,7 +688,7 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
         })
         .collect();
     let planned =
-        plan_supplied_surface_bound_kernel_bindings("trace", &surface_supplied, &declared)?;
+        plan_supplied_surface_bound_kernel_bindings("trace", surface_supplied, &declared)?;
     for spec in declared_specs
         .iter()
         .filter(|spec| spec.kind == RayTracingBindingKind::AccelerationStructure)

@@ -57,6 +57,8 @@ use crate::core::rhi::{
 mod a_batch_found_failed_after_its_reply_tests;
 mod a_batch_s_reply_splits_its_time_tests;
 #[cfg(target_os = "linux")]
+mod a_batch_written_before_its_queue_signal_lands_tests;
+#[cfg(target_os = "linux")]
 mod a_checkout_is_answered_once_its_surface_is_written_tests;
 #[cfg(target_os = "linux")]
 mod a_frame_past_the_budget_tests;
@@ -74,6 +76,8 @@ mod a_picture_read_before_the_gpu_draws_it_tests;
 mod a_raster_pass_reads_what_a_compute_pass_wrote_tests;
 #[cfg(target_os = "linux")]
 mod a_raw_handle_export_tests;
+mod a_resolved_list_runs_ticks_with_new_values_tests;
+mod a_tick_refused_for_its_values_tests;
 #[cfg(target_os = "linux")]
 mod a_write_being_submitted_is_read_with_its_layout_tests;
 mod binding_planner_tests;

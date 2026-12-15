@@ -12,7 +12,9 @@ mod one_off_acquisition_count_reservation;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use geometry_buffers_read_or_written::GeometryBuffersReadOrWritten;
+pub(crate) use geometry_buffers_read_or_written::{
+    GeometryBuffersReadOrWritten, GeometryRefillGeneration,
+};
 pub(crate) use index_bytes_kept_on_the_host::{IndexBytesKeptOnTheHost, IndexRangeChecked};
 pub(crate) use node_output_pools_of_one_helper::{
     NodeOutputFrameHandOff, NodeOutputFramePublished, NodeOutputFreshSlotHandOff,
@@ -196,6 +198,20 @@ impl RegisteredHandle {
         false
     }
 
+    /// Whether this is a geometry buffer, made to be bound as vertices,
+    /// indices or both.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn is_geometry_buffer(&self) -> bool {
+        use crate::core::rhi::BufferUsages;
+        matches!(self, Self::Buffer { buffer } if buffer.usages().contains(BufferUsages::VERTEX) || buffer.usages().contains(BufferUsages::INDEX))
+    }
+
+    /// No geometry buffer is made off Linux and macOS.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn is_geometry_buffer(&self) -> bool {
+        false
+    }
+
     /// Whether releasing this handle also owes the parent-wide buffer map an
     /// eviction.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -364,8 +380,8 @@ impl EscalateHandleRegistry {
     /// Read, without blocking, whether each batch of graphics draws the helper
     /// handed off at its submit has completed, as
     /// [`super::graphics::PassListsOfOneHelper::read_the_completion_of_each_batch_handed_off`]
-    /// does; one that failed on the GPU, or ran past the longest a batch's
-    /// submission may run, fails the node, and is refused naming it.
+    /// does; one that failed on the GPU, or is taken for a hung GPU, fails the
+    /// node, and is refused naming it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn read_the_completion_of_each_pass_list_handed_off(
         &self,
@@ -533,11 +549,18 @@ impl EscalateHandleRegistry {
             .release_held_acquisition(handle_id);
         if removed
             .as_ref()
-            .is_some_and(RegisteredHandle::is_index_buffer)
+            .is_some_and(RegisteredHandle::is_geometry_buffer)
         {
-            self.hold_the_geometry_buffers()
-                .index_bytes_kept_on_the_host()
-                .forget(handle_id);
+            let mut geometry_buffers = self.hold_the_geometry_buffers();
+            geometry_buffers.note_a_refill_or_a_release();
+            if removed
+                .as_ref()
+                .is_some_and(RegisteredHandle::is_index_buffer)
+            {
+                geometry_buffers
+                    .index_bytes_kept_on_the_host()
+                    .forget(handle_id);
+            }
         }
         removed
     }
@@ -549,8 +572,12 @@ impl EscalateHandleRegistry {
         let drained = self
             .locked_one_off_acquisitions_held_for_the_helper()
             .release_every_held_acquisition();
-        if drained.iter().any(|(_, handle)| handle.is_index_buffer()) {
+        if drained
+            .iter()
+            .any(|(_, handle)| handle.is_geometry_buffer())
+        {
             let mut geometry_buffers = self.hold_the_geometry_buffers();
+            geometry_buffers.note_a_refill_or_a_release();
             for (handle_id, _) in drained
                 .iter()
                 .filter(|(_, handle)| handle.is_index_buffer())

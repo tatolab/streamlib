@@ -16,6 +16,22 @@ pub(crate) struct GeometryBuffersReadOrWritten {
     /// Covers every submission that read the buffers and may still run;
     /// `None` once a refill saw them all complete.
     latest_submissions_reading_them: Option<GpuQueueSubmissionsSnapshot>,
+    /// Counted up by every refill of any of the buffers and every release of
+    /// one, so a draw resolved under one refill generation checks its
+    /// geometry again under another.
+    refill_generation: GeometryRefillGeneration,
+}
+
+/// A refill generation of a helper's geometry buffers: the same from one
+/// refill or release of any of them to the next.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct GeometryRefillGeneration(u64);
+
+impl GeometryRefillGeneration {
+    /// The generation after this one.
+    pub(crate) fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
 }
 
 impl GeometryBuffersReadOrWritten {
@@ -40,5 +56,17 @@ impl GeometryBuffersReadOrWritten {
     /// Note that every submission that read the buffers so far has completed.
     pub(crate) fn note_every_submission_reading_them_completed(&mut self) {
         self.latest_submissions_reading_them = None;
+    }
+
+    /// The refill generation of the buffers: the same until one of them is
+    /// refilled or released.
+    pub(crate) fn refill_generation(&self) -> GeometryRefillGeneration {
+        self.refill_generation
+    }
+
+    /// Note that one of the buffers is refilled or released, so what a draw
+    /// checked of them before may no longer hold.
+    pub(crate) fn note_a_refill_or_a_release(&mut self) {
+        self.refill_generation = self.refill_generation.next();
     }
 }
