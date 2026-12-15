@@ -19,6 +19,8 @@ use std::sync::Arc;
 use linux::allocate_registered_texture_for_helper;
 #[cfg(target_os = "linux")]
 pub(super) use linux::handle_acquire_image;
+#[cfg(all(test, target_os = "linux"))]
+pub(super) use linux::with_the_device_exporting_nothing;
 #[cfg(target_os = "macos")]
 use macos::allocate_registered_texture_for_helper;
 #[cfg(target_os = "macos")]
@@ -46,6 +48,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateResponseErr, EscalateResponseGpuPoolSlotFrame, EscalateResponseOk,
 };
 use crate::core::context::{GpuContextLimitedAccess, OneOffAcquisitionShape};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::core::context::{TextureCrossProcessImportability, TexturePoolDescriptor};
 use crate::core::rhi::{
     PixelBuffer, PixelFormat, TensorStorageBufferLayout, TextureFormat, TextureShape,
     TextureUsages, texture_usages_to_wire,
@@ -332,8 +336,13 @@ fn allocate_registered_node_output_slot(
     }
 }
 
-/// Allocate one flat texture of one level, registered as a one-off is, for
-/// the engine to hold on a helper's behalf.
+/// Allocate one flat texture of one level for the engine to hold on a
+/// helper's behalf, which only the helper's pass lists name and which never
+/// leaves the parent: device-local memory with no export, whatever the device
+/// exports, no timeline pair and no surface-share entry. Registered in the
+/// parent's texture cache, which resolves the lists' passes, under the id it
+/// answers.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn allocate_a_texture_the_engine_holds_for_the_helper(
     full: &crate::core::context::GpuContextFullAccess,
     width: u32,
@@ -341,15 +350,19 @@ pub(super) fn allocate_a_texture_the_engine_holds_for_the_helper(
     format: TextureFormat,
     usage: TextureUsages,
 ) -> crate::core::error::Result<(String, RegisteredHandle)> {
-    allocate_registered_texture_for_helper(
-        full,
-        width,
-        height,
-        format,
-        usage,
-        1,
-        TextureShape::Flat,
-    )
+    let texture = full.host_inner().acquire_texture(
+        &TexturePoolDescriptor::new(width, height, format)
+            .with_usage(usage)
+            .with_cross_process_importability(
+                TextureCrossProcessImportability::StaysInTheAllocatingProcess,
+            ),
+    )?;
+    let handle_id = uuid::Uuid::new_v4().to_string();
+    full.register_texture(&handle_id, texture.texture_clone());
+    Ok((
+        handle_id,
+        RegisteredHandle::texture_no_other_process_reads(texture),
+    ))
 }
 
 /// Free the slots a node output pool's descriptor change retired now: the

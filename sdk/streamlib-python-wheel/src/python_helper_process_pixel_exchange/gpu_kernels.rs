@@ -7,11 +7,12 @@ use pyo3::types::PyList;
 
 use super::{
     HelperProcessGpuExchangeClient, escalate_round_trip_to_parent,
-    hand_a_release_handle_to_the_release_worker, response_field,
+    hand_a_release_handle_to_the_release_worker, pooled_frame_an_acquire_answered, response_field,
 };
 use crate::python_node_context::{
     ExchangedNs, PassListTimesTheParentReplied, PythonPassListGpuTimes, ReflectedKernelBinding,
-    gpu_times_of_completed_batches_in, raised_for_a_dropped_batch,
+    gpu_times_of_completed_batches_in, is_the_stand_in_of_a_pass_list_texture,
+    raised_for_a_dropped_batch,
 };
 
 /// The binding shape a `register_*_kernel` response carries, in slot order.
@@ -196,7 +197,9 @@ pub(crate) fn mip_chain_fill_pass_wire_entry<'py>(
 const PASS_FIELDS_NAMING_A_RESOURCE: [&str; 3] = ["resource", "source", "destination"];
 
 /// `passes`, each surface they name by id replaced by its place in the
-/// resources it answers, every surface named once, in the order first named.
+/// resources it answers, every surface named once, in the order first named;
+/// refused for the stand-in of a texture `held_by_the_engine` does not hold,
+/// which another pass list declared.
 pub(crate) fn passes_with_their_resources_numbered<'py>(
     python: Python<'py>,
     passes: &[Bound<'py, PyDict>],
@@ -253,6 +256,12 @@ pub(crate) fn passes_with_their_resources_numbered<'py>(
             .find(|(stand_in, _)| stand_in == surface_id)
         {
             Some((_, resource)) => resources.append(resource)?,
+            None if is_the_stand_in_of_a_pass_list_texture(surface_id) => {
+                return Err(pyo3::exceptions::PyRuntimeError::new_err(
+                    "a texture another pass list declared is bound in this one; a list binds \
+                     only the transients, histories and exports it declares itself",
+                ));
+            }
             None => {
                 let resource = PyDict::new(python);
                 resource.set_item("surface_id", surface_id)?;
@@ -548,8 +557,18 @@ impl HelperProcessGpuExchangeClient {
         {
             return Err(raised_for_a_dropped_batch(batch_number));
         }
-        self.note_the_texture_layouts_a_run_left(&run_response);
+        // Each exported frame is noted before the run's layouts are applied,
+        // so the layout and completion value the run names for it land on the
+        // descriptor its writes carry downstream.
         let exported = frames_a_pass_list_exported(&run_response, &named_by)?;
+        for frame in &exported {
+            let published_frame_id: String = frame.reply.get_item("handle_id")?.extract()?;
+            self.note_the_pooled_frame_an_acquire_answered(
+                &published_frame_id,
+                pooled_frame_an_acquire_answered(&frame.reply).as_ref(),
+            )?;
+        }
+        self.note_the_texture_layouts_a_run_left(&run_response);
         let milliseconds = |name: &str| field(name).and_then(|ms| ms.extract::<f64>().ok());
         let times = PassListTimesTheParentReplied {
             batch_number,

@@ -326,8 +326,10 @@ fn shape_of(descriptor: DeclaredTextureDescriptor) -> OneOffAcquisitionShape {
 }
 
 /// The textures the engine holds for the node's lists under `name`: those it
-/// already holds, or, inside the escalate, ones it allocates, each let go of
-/// by a change of its kind or shape released.
+/// already holds, or, inside the escalate, ones it allocates. Every texture
+/// the registry let go of, by a change of its kind or shape or by a refused
+/// allocation, gives up its registrations whether the escalate succeeds or
+/// fails, a failed device wait after the registry let go of it included.
 fn held_for_the_pass_lists(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -342,10 +344,11 @@ fn held_for_the_pass_lists(
     {
         return Ok(held);
     }
+    let mut let_go_of_whatever_the_escalate_answers = Vec::new();
     // The registry's lock is taken inside the escalate, the order every
     // one-off acquisition takes the two in.
-    let (held, let_go_of) = sandbox.escalate(|full| {
-        Ok(registry
+    let held = sandbox.escalate(|full| {
+        let (held, let_go_of_by_the_registry) = registry
             .locked_one_off_acquisitions_held_for_the_helper()
             .held_for_its_pass_lists(name, held_as, &shape, || {
                 allocate_a_texture_the_engine_holds_for_the_helper(
@@ -355,9 +358,13 @@ fn held_for_the_pass_lists(
                     descriptor.format,
                     descriptor.usage,
                 )
-            }))
-    })?;
-    for (handle_id, registered_handle) in let_go_of {
+            });
+        let_go_of_whatever_the_escalate_answers = let_go_of_by_the_registry;
+        #[cfg(test)]
+        registry.refuse_if_this_escalate_holding_textures_for_the_pass_lists_is_to_fail()?;
+        held
+    });
+    for (handle_id, registered_handle) in let_go_of_whatever_the_escalate_answers {
         release_surface_share_and_parent_caches_for_handle(sandbox, &handle_id, &registered_handle);
     }
     held

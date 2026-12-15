@@ -151,6 +151,25 @@ fn run_against_a_stand_in_parent(source: &str) {
                     export_a_raw_handle_of_a_texture,
                 )
                 .unwrap();
+            // What a write of the pooled frame `surface_id` names carries
+            // downstream, as `(image_layout, timeline_value)`; `None` for a
+            // frame the helper knows no descriptor of.
+            let describing_client = Arc::clone(&exchange_client);
+            let descriptor_a_write_carries = pyo3::types::PyCFunction::new_closure(
+                python,
+                None,
+                None,
+                move |arguments, _keywords| -> PyResult<Option<(i32, u64)>> {
+                    let surface_id: String = arguments.get_item(0)?.extract()?;
+                    Ok(describing_client
+                        .descriptor_of_the_pooled_gpu_frame_named(&surface_id)
+                        .map(|descriptor| (descriptor.image_layout, descriptor.timeline_value)))
+                },
+            )
+            .unwrap();
+            globals
+                .set_item("descriptor_a_write_carries", descriptor_a_write_carries)
+                .unwrap();
         }
         globals
             .set_item(
@@ -695,6 +714,89 @@ try:
     raise AssertionError("a ring the list exported nothing through is refused")
 except RuntimeError as refused:
     assert "exported nothing through" in str(refused), refused
+"#,
+    );
+}
+
+/// The frame a list exported carries downstream the layout its run left it in
+/// and the value its submission signals on the frame's `produce_done`
+/// timeline, so a reader on another device waits for the list's writes.
+///
+/// Mental-revert: noting the exported frame only once its handle is built,
+/// after the run's layouts were applied, leaves its descriptor at layout 0
+/// and value 0, and a reader waits on nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_frame_a_list_exported_carries_the_layout_and_completion_value_its_run_left() {
+    run_against_a_stand_in_parent(
+        r#"
+class Ring:
+    output_pool_key = "pool-of-the-ring"
+    depth = 3
+    texture_format = "rgba8_unorm"
+    texture_usage = ["render_attachment", "texture_binding"]
+
+ring = Ring()
+reply_times["exported_frames"] = [{
+    "resource": 1,
+    "handle_id": "slot-of-the-ring#4",
+    "gpu_pool_slot_frame": {"pool": "0f" * 16, "slot": 2, "generation": "4"},
+    "timeline_value": "17",
+}]
+reply_times["texture_layouts_after_the_run"] = [
+    {"surface_id": "slot-of-the-ring#4", "image_layout": 5, "timeline_value": "17"},
+]
+with batch_0 as frame:
+    draw_into(frame, first, frame.export(ring, 64, 32))
+assert frame.exported(ring).surface_id == "slot-of-the-ring#4"
+assert descriptor_a_write_carries("slot-of-the-ring#4") == (5, 17), \
+    descriptor_a_write_carries("slot-of-the-ring#4")
+"#,
+    );
+}
+
+/// A texture one list declared names nothing in another list, even one that
+/// declares a texture of the same name: binding it there is refused before
+/// anything is sent, and each list's own declaration names its own texture.
+///
+/// Mental-revert: naming a list's textures by their names alone has the
+/// second list bind its own `between`, of another extent, where the first
+/// list's was passed.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_texture_one_list_declared_is_refused_in_another_list() {
+    run_against_a_stand_in_parent(
+        r#"
+usage = ["render_attachment", "texture_binding"]
+with batch_0 as frame:
+    between_of_the_first_list = frame.transient("between", 64, 32, "rgba16_float", usage)
+    previous_of_the_first_list, _ = frame.temporal_history("trail", 64, 32, "rgba16_float", usage)
+    draw_into(frame, first, between_of_the_first_list)
+(first_op,) = sent
+assert first_op["resources"][1] == {"transient": {"name": "between", "width": 64, "height": 32,
+    "format": "rgba16_float", "usage": usage}}, "the engine names the transient by its name alone"
+
+for later_batch, passed_from_the_first_list in [
+    (batch_1, between_of_the_first_list),
+    (batch_2, previous_of_the_first_list),
+]:
+    try:
+        with later_batch as frame:
+            frame.transient("between", 128, 64, "rgba16_float", usage)
+            frame.temporal_history("trail", 128, 64, "rgba16_float", usage)
+            draw_into(frame, first, passed_from_the_first_list)
+    except RuntimeError as refused:
+        assert "another pass list" in str(refused), refused
+    else:
+        raise AssertionError("a texture another list declared was bound in this one")
+    assert len(sent) == 1, "a list binding another list's texture sends nothing"
+
+with batch_3 as frame:
+    between_of_the_third_list = frame.transient("between", 128, 64, "rgba16_float", usage)
+    draw_into(frame, first, between_of_the_third_list)
+third_op = sent[-1]
+assert third_op["resources"][1]["transient"]["name"] == "between", third_op["resources"]
+assert third_op["resources"][1]["transient"]["width"] == 128, third_op["resources"]
 "#,
     );
 }

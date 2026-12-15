@@ -242,16 +242,27 @@ impl GpuPoolClaimTablesOfThisImporter {
     }
 
     /// Remember `frame` as the newest of the slot `published_frame_id` names:
-    /// a frame this importer acquired from its own output pool.
+    /// a frame this importer acquired from its own output pool. The frame
+    /// noted again keeps the layout and completion value a run recorded on
+    /// it since.
     pub fn note_an_acquired_pooled_frame(
         &self,
         published_frame_id: &str,
         frame: GpuPoolSlotFrameDescriptorBody,
     ) {
-        if let Some((pool_slot_key, _)) = split_pool_slot_and_frame_generation(published_frame_id) {
-            self.newest_frame_by_pool_slot_key
-                .lock()
-                .insert(pool_slot_key.to_string(), frame);
+        let Some((pool_slot_key, _)) = split_pool_slot_and_frame_generation(published_frame_id)
+        else {
+            return;
+        };
+        let mut newest_frame_by_pool_slot_key = self.newest_frame_by_pool_slot_key.lock();
+        let already_noted = newest_frame_by_pool_slot_key
+            .get(pool_slot_key)
+            .is_some_and(|noted| {
+                (noted.pool, noted.slot, noted.generation)
+                    == (frame.pool, frame.slot, frame.generation)
+            });
+        if !already_noted {
+            newest_frame_by_pool_slot_key.insert(pool_slot_key.to_string(), frame);
         }
     }
 
@@ -708,6 +719,32 @@ mod tests {
                 .descriptor_of_the_frame_named("slot-a#2")
                 .map(|frame| frame.timeline_value),
             Some(11)
+        );
+    }
+
+    #[test]
+    fn noting_an_acquired_frame_again_keeps_what_a_run_stamped_on_it() {
+        let tables = GpuPoolClaimTablesOfThisImporter::default();
+        tables.note_an_acquired_pooled_frame("slot-a#2", the_frame([1u8; 16], 0, 2));
+        tables.note_the_layout_a_run_left("slot-a#2", 5);
+        tables.note_the_timeline_value_a_run_signals("slot-a#2", 17);
+
+        tables.note_an_acquired_pooled_frame("slot-a#2", the_frame([1u8; 16], 0, 2));
+
+        assert_eq!(
+            tables
+                .descriptor_of_the_frame_named("slot-a#2")
+                .map(|frame| (frame.image_layout, frame.timeline_value)),
+            Some((5, 17))
+        );
+
+        tables.note_an_acquired_pooled_frame("slot-a#3", the_frame([1u8; 16], 0, 3));
+        assert_eq!(
+            tables
+                .descriptor_of_the_frame_named("slot-a#3")
+                .map(|frame| (frame.image_layout, frame.timeline_value)),
+            Some((0, 0)),
+            "a newer frame of the slot starts from what its acquire answered"
         );
     }
 

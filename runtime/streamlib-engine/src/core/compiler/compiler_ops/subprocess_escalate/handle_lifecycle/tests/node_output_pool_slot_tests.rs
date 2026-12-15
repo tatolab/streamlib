@@ -106,6 +106,7 @@ fn a_helpers_texture_crosses_on_an_iosurface_and_its_slot_is_held_until_teardown
         Some(RegisteredHandle::Texture {
             texture,
             timeline_pair,
+            ..
         }) => {
             assert!(timeline_pair.is_some());
             texture.slot_id()

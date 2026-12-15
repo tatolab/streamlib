@@ -48,6 +48,10 @@ pub enum TextureCrossProcessImportability {
     /// A private IOSurface the image is created over — a foreign process
     /// rebuilds the image from the surface's Mach port. macOS.
     IOSurface,
+    /// Device-local memory with no export at all, whatever the format: the
+    /// texture never leaves the process that allocates it, so it needs
+    /// nothing the device exports.
+    StaysInTheAllocatingProcess,
 }
 
 /// Request descriptor for acquiring a pooled texture. Constructed through
@@ -771,6 +775,9 @@ impl TexturePool {
         }
 
         let texture = match desc.cross_process_importability {
+            TextureCrossProcessImportability::StaysInTheAllocatingProcess => {
+                self.inner.device.create_texture_local(&texture_desc)?
+            }
             TextureCrossProcessImportability::NotImportable
                 if texture_never_crosses_a_process(
                     desc.format,

@@ -73,6 +73,11 @@ pub(crate) enum RegisteredHandle {
         consume_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
         #[cfg(target_os = "macos")]
         timeline_pair: Option<Arc<crate::apple::surface_share::CrossProcessTimelinePair>>,
+        /// Whether the engine holds the texture for the helper's pass lists
+        /// alone, which is never checked in with the surface-share service;
+        /// a texture a helper acquires is not.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        held_for_the_pass_lists_alone: bool,
     },
     /// Render-target image handed out via `AcquireImage`. The texture
     /// itself returns to its pool when the variant drops; the
@@ -96,6 +101,42 @@ pub(crate) enum RegisteredHandle {
 }
 
 impl RegisteredHandle {
+    /// A pooled texture held with no timeline pair and never checked in with
+    /// the surface-share service, as one no other process reads is.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn texture_no_other_process_reads(texture: PooledTextureHandle) -> Self {
+        Self::Texture {
+            texture,
+            #[cfg(target_os = "linux")]
+            produce_done: None,
+            #[cfg(target_os = "linux")]
+            consume_done: None,
+            #[cfg(target_os = "macos")]
+            timeline_pair: None,
+            held_for_the_pass_lists_alone: true,
+        }
+    }
+
+    /// Whether releasing this handle owes the surface-share service a
+    /// release of its id: every handle on Linux, where each acquire is checked
+    /// in, and a texture or a buffer on macOS, where a pixel buffer's id names
+    /// its pool slot's registration, which outlives the handle. A texture
+    /// the engine holds for the helper's pass lists alone was never checked
+    /// in, and owes none on either.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn owes_a_surface_share_release(&self) -> bool {
+        match self {
+            Self::Texture {
+                held_for_the_pass_lists_alone,
+                ..
+            } => !held_for_the_pass_lists_alone,
+            Self::PixelBuffer(_) => cfg!(target_os = "linux"),
+            #[cfg(target_os = "linux")]
+            Self::Image { .. } => true,
+            Self::Buffer { .. } => true,
+        }
+    }
+
     /// Whether releasing this handle also owes the parent's texture-cache
     /// entry an eviction — textures and images enter it at acquire, pixel
     /// buffers never do.
@@ -212,6 +253,12 @@ pub(crate) struct EscalateHandleRegistry {
     /// geometry buffers, for a test that holds such a submission back.
     #[cfg(test)]
     refills_waiting_for_a_submission_reading_the_geometry: std::sync::atomic::AtomicUsize,
+    /// Whether the next escalate holding textures for the node's pass lists
+    /// fails once it holds them, as one whose device wait fails does, for a
+    /// test of what it let go of.
+    #[cfg(test)]
+    the_next_escalate_holding_textures_for_the_pass_lists_fails_once_they_are_held:
+        std::sync::atomic::AtomicBool,
 }
 
 impl EscalateHandleRegistry {
@@ -248,6 +295,34 @@ impl EscalateHandleRegistry {
     pub(crate) fn refills_waiting_for_a_submission_reading_the_geometry(&self) -> usize {
         self.refills_waiting_for_a_submission_reading_the_geometry
             .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Have the next escalate holding textures for the node's pass lists
+    /// fail once it holds them.
+    #[cfg(test)]
+    pub(crate) fn fail_the_next_escalate_holding_textures_for_the_pass_lists_once_they_are_held(
+        &self,
+    ) {
+        self.the_next_escalate_holding_textures_for_the_pass_lists_fails_once_they_are_held
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Refused once, after
+    /// [`Self::fail_the_next_escalate_holding_textures_for_the_pass_lists_once_they_are_held`].
+    #[cfg(test)]
+    pub(crate) fn refuse_if_this_escalate_holding_textures_for_the_pass_lists_is_to_fail(
+        &self,
+    ) -> crate::core::error::Result<()> {
+        if self
+            .the_next_escalate_holding_textures_for_the_pass_lists_fails_once_they_are_held
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err(crate::core::error::Error::GpuError(
+                "the escalate holding textures for the pass lists failed once it held them"
+                    .to_string(),
+            ));
+        }
+        Ok(())
     }
 
     #[cfg(test)]
@@ -792,9 +867,7 @@ pub(crate) fn release_node_output_pool_slot(
 }
 
 /// Best-effort surface-share release paired with registry eviction, for the
-/// handles registered under their own id: every acquire on Linux, where each
-/// is checked in; a texture or a tensor storage buffer on macOS, where a pixel
-/// buffer's id names its pool slot's registration, which outlives the handle.
+/// handles [`RegisteredHandle::owes_a_surface_share_release`] names.
 ///
 /// The registry drop alone releases the host's strong refcount on the
 /// underlying resource, but the surface-share service still holds the
@@ -810,9 +883,7 @@ pub(super) fn release_surface_share_surface(
     removed_handle: &RegisteredHandle,
 ) {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if (cfg!(target_os = "linux")
-        || removed_handle.is_texture_backed()
-        || removed_handle.is_buffer_backed())
+    if removed_handle.owes_a_surface_share_release()
         && let Some(store) = sandbox.surface_store()
         && let Err(e) = store.release(handle_id)
     {

@@ -5,9 +5,42 @@
 //! the frame of a node output pool the engine picks for a texture the list
 //! exports, a transient, and the two textures of a temporal history.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+
+/// What every stand-in begins with, so a stand-in is told from a surface id.
+const STAND_IN_PREFIX: &str = "pass-list-texture:";
+
+/// The number the next pass list made in this process is told apart by.
+static NEXT_PASS_LIST_NUMBER: AtomicU64 = AtomicU64::new(0);
+
+/// Which pass list declared a texture the engine holds for it: each list made
+/// in this process is a list of its own, so a texture one list declared names
+/// nothing in another, even one declaring a texture of the same name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PassListIdentity(u64);
+
+impl PassListIdentity {
+    /// The identity of a list made now, which no other list in this process
+    /// shares.
+    pub(crate) fn of_a_new_list() -> Self {
+        Self(NEXT_PASS_LIST_NUMBER.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// The stand-in this list names the texture `named` by.
+    fn stand_in_of(self, named: std::fmt::Arguments<'_>) -> String {
+        format!("{STAND_IN_PREFIX}{}:{named}", self.0)
+    }
+}
+
+/// Whether `surface_id` is the stand-in of a texture some pass list declared,
+/// rather than a surface id.
+pub(crate) fn is_the_stand_in_of_a_pass_list_texture(surface_id: &str) -> bool {
+    surface_id.starts_with(STAND_IN_PREFIX)
+}
 
 /// A texture one pass list names that the engine holds for it, passed to the
 /// list's draws, dispatches and copies as a surface handle is: the frame it
@@ -17,8 +50,8 @@ use pyo3::types::PyDict;
 /// frame an export published.
 #[pyclass(name = "PassListTexture", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonPassListTexture {
-    /// What the list's passes name it by until the engine resolves it; never
-    /// a surface id.
+    /// What the list's passes name it by until the engine resolves it, unique
+    /// to the list that declared it; never a surface id.
     pub(crate) stand_in: String,
     width: u32,
     height: u32,
@@ -69,60 +102,70 @@ impl TemporalHistoryView {
     }
 }
 
-/// One texture a list names that the engine holds for it: its stand-in, the
-/// resource the wire names it by, and, for an export, its pool.
-pub(crate) struct TextureTheEngineHoldsForAList {
-    pub(crate) stand_in: String,
+/// The extent, format and usage a list declares a texture the engine holds
+/// for it with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DeclaredTextureOfAList {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) format: String,
     pub(crate) usage: Vec<String>,
+}
+
+impl DeclaredTextureOfAList {
+    /// Set the declared extent, format and usage on the wire's `resource`.
+    fn write_onto(&self, resource: &Bound<'_, PyDict>) -> PyResult<()> {
+        resource.set_item("width", self.width)?;
+        resource.set_item("height", self.height)?;
+        resource.set_item("format", &self.format)?;
+        resource.set_item("usage", self.usage.clone())
+    }
+}
+
+/// One texture a list names that the engine holds for it: its stand-in, what
+/// the list declared it as, the resource the wire names it by, and, for an
+/// export, its pool.
+pub(crate) struct TextureTheEngineHoldsForAList {
+    pub(crate) stand_in: String,
+    pub(crate) declared: DeclaredTextureOfAList,
     pub(crate) resource: Py<PyDict>,
     pub(crate) exported_through: Option<ExportedThroughAPool>,
 }
 
 impl TextureTheEngineHoldsForAList {
-    /// The texture the list exports through the node output pool
-    /// `output_pool_key`, which rotates through `rotation_depth` slots.
+    /// The texture the list `declared_in` exports through the node output
+    /// pool `output_pool_key`, which rotates through `rotation_depth` slots.
     pub(crate) fn exported(
         python: Python<'_>,
+        declared_in: PassListIdentity,
         exported_through: ExportedThroughAPool,
-        width: u32,
-        height: u32,
-        format: &str,
-        usage: Vec<String>,
+        declared: DeclaredTextureOfAList,
     ) -> PyResult<Self> {
         let export = PyDict::new(python);
         export.set_item("output_pool_key", &exported_through.output_pool_key)?;
         export.set_item("rotation_depth", exported_through.rotation_depth)?;
-        export.set_item("width", width)?;
-        export.set_item("height", height)?;
-        export.set_item("format", format)?;
-        export.set_item("usage", usage.clone())?;
+        declared.write_onto(&export)?;
         let resource = PyDict::new(python);
         resource.set_item("export", export)?;
         Ok(Self {
-            stand_in: format!("pass-list-export:{}", exported_through.output_pool_key),
-            width,
-            height,
-            format: format.to_owned(),
-            usage,
+            stand_in: declared_in
+                .stand_in_of(format_args!("export:{}", exported_through.output_pool_key)),
+            declared,
             resource: resource.unbind(),
             exported_through: Some(exported_through),
         })
     }
 
-    /// A texture the engine holds for the node's lists under `name`: a
-    /// transient where `history_view` is `None`, else that view of a temporal
-    /// history.
+    /// A texture the engine holds for the node's lists under `name`, as the
+    /// list `declared_in` names it: a transient where `history_view` is
+    /// `None`, else that view of a temporal history. The engine knows it by
+    /// `name` alone, the same every frame.
     pub(crate) fn held_under_a_name(
         python: Python<'_>,
+        declared_in: PassListIdentity,
         name: &str,
         history_view: Option<TemporalHistoryView>,
-        width: u32,
-        height: u32,
-        format: &str,
-        usage: Vec<String>,
+        declared: DeclaredTextureOfAList,
     ) -> PyResult<Self> {
         if name.is_empty() {
             return Err(PyValueError::new_err(
@@ -132,29 +175,23 @@ impl TextureTheEngineHoldsForAList {
         }
         let texture = PyDict::new(python);
         texture.set_item("name", name)?;
-        texture.set_item("width", width)?;
-        texture.set_item("height", height)?;
-        texture.set_item("format", format)?;
-        texture.set_item("usage", usage.clone())?;
+        declared.write_onto(&texture)?;
         let resource = PyDict::new(python);
         let stand_in = match history_view {
             None => {
                 resource.set_item("transient", texture)?;
-                format!("pass-list-transient:{name}")
+                declared_in.stand_in_of(format_args!("transient:{name}"))
             }
             Some(view) => {
                 let view = view.as_wire_name();
                 texture.set_item("view", view)?;
                 resource.set_item("history", texture)?;
-                format!("pass-list-history:{name}:{view}")
+                declared_in.stand_in_of(format_args!("history:{name}:{view}"))
             }
         };
         Ok(Self {
             stand_in,
-            width,
-            height,
-            format: format.to_owned(),
-            usage,
+            declared,
             resource: resource.unbind(),
             exported_through: None,
         })
@@ -164,16 +201,14 @@ impl TextureTheEngineHoldsForAList {
     pub(crate) fn as_named_in_the_list(&self) -> PythonPassListTexture {
         PythonPassListTexture {
             stand_in: self.stand_in.clone(),
-            width: self.width,
-            height: self.height,
-            format: self.format.clone(),
+            width: self.declared.width,
+            height: self.declared.height,
+            format: self.declared.format.clone(),
         }
     }
 
     /// Whether `other` names the same texture as this, of the same shape.
     pub(crate) fn is_declared_as(&self, other: &Self) -> bool {
-        self.stand_in == other.stand_in
-            && (self.width, self.height, &self.format, &self.usage)
-                == (other.width, other.height, &other.format, &other.usage)
+        self.stand_in == other.stand_in && self.declared == other.declared
     }
 }

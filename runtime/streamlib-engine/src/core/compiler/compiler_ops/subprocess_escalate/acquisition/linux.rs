@@ -54,6 +54,9 @@ pub(super) fn allocate_registered_texture_for_helper(
                         parsed_usage,
                     ),
             };
+            #[cfg(test)]
+            let device_capabilities =
+                the_export_capabilities_a_test_gives_the_device().unwrap_or(device_capabilities);
             let importability = derive_texture_cross_process_importability(
                 parsed_format,
                 parsed_usage,
@@ -102,6 +105,7 @@ pub(super) fn allocate_registered_texture_for_helper(
             texture,
             produce_done,
             consume_done,
+            held_for_the_pass_lists_alone: false,
         },
     ))
 }
@@ -308,6 +312,65 @@ fn timeline_edge_pair_where_the_device_exports_one(
     )))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The export capabilities a test gives the device for the textures this
+    /// thread allocates for a helper; `None` leaves the device's own.
+    static EXPORT_CAPABILITIES_A_TEST_GIVES_THE_DEVICE:
+        std::cell::Cell<Option<TextureExportCapabilitiesOfTheDevice>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// The export capabilities a test gives the device on this thread, if any.
+#[cfg(test)]
+fn the_export_capabilities_a_test_gives_the_device() -> Option<TextureExportCapabilitiesOfTheDevice>
+{
+    EXPORT_CAPABILITIES_A_TEST_GIVES_THE_DEVICE.with(std::cell::Cell::get)
+}
+
+/// Run `allocate` with the device offering no export to every texture this
+/// thread allocates for a helper, whatever the device itself offers.
+#[cfg(test)]
+pub(in super::super) fn with_the_device_exporting_nothing<Allocated>(
+    allocate: impl FnOnce() -> Allocated,
+) -> Allocated {
+    with_the_device_offering(
+        TextureExportCapabilitiesOfTheDevice::of_a_device_exporting_nothing(),
+        allocate,
+    )
+}
+
+/// Run `allocate` with the device offering `capabilities` to every texture
+/// this thread allocates for a helper, whatever the device itself offers.
+/// The thread's previous capabilities come back once `allocate` returns or
+/// unwinds.
+#[cfg(test)]
+fn with_the_device_offering<Allocated>(
+    capabilities: TextureExportCapabilitiesOfTheDevice,
+    allocate: impl FnOnce() -> Allocated,
+) -> Allocated {
+    let _restores_the_previous_capabilities = RestoresTheExportCapabilitiesOfferedBefore {
+        before: EXPORT_CAPABILITIES_A_TEST_GIVES_THE_DEVICE
+            .with(|given| given.replace(Some(capabilities))),
+    };
+    allocate()
+}
+
+/// The export capabilities this thread's device offered before a test gave
+/// it others, which come back when this drops.
+#[cfg(test)]
+struct RestoresTheExportCapabilitiesOfferedBefore {
+    before: Option<TextureExportCapabilitiesOfTheDevice>,
+}
+
+#[cfg(test)]
+impl Drop for RestoresTheExportCapabilitiesOfferedBefore {
+    fn drop(&mut self) {
+        let before = self.before;
+        EXPORT_CAPABILITIES_A_TEST_GIVES_THE_DEVICE.with(|given| given.set(before));
+    }
+}
+
 /// What a device offers a texture that must cross to another process.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct TextureExportCapabilitiesOfTheDevice {
@@ -324,6 +387,17 @@ pub(super) struct TextureExportCapabilitiesOfTheDevice {
 }
 
 impl TextureExportCapabilitiesOfTheDevice {
+    /// A device that exports no DMA-BUF and no OPAQUE_FD image.
+    #[cfg(test)]
+    fn of_a_device_exporting_nothing() -> Self {
+        Self {
+            exports_dma_buf: false,
+            has_a_render_target_modifier_for_the_format: false,
+            has_the_opaque_fd_image_pool: false,
+            exports_the_request_as_an_opaque_fd_image: false,
+        }
+    }
+
     fn allocates_the_request_as_an_opaque_fd_image(self) -> bool {
         self.has_the_opaque_fd_image_pool && self.exports_the_request_as_an_opaque_fd_image
     }
