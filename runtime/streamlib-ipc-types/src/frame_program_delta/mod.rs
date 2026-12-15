@@ -1,0 +1,553 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The two fixed-size records one tick of a retained frame program travels
+//! in: the [`FrameProgramDelta`] a helper hands the engine for each frame,
+//! and the [`FrameProgramTickAnswered`] the engine hands back.
+//!
+//! Both are plain `repr(C)` records of integers and byte arrays, read and
+//! written in place by the engine and every helper, so their sizes, field
+//! offsets and alignments are pinned by the asserts below and by the layout
+//! test, and every multi-byte value travels in the machine's own byte order,
+//! which every supported target holds little-endian.
+
+use iceoryx2::prelude::*;
+
+mod arena_values;
+
+pub use arena_values::{
+    FRAME_PROGRAM_DRAW_COUNTS_BYTES, FRAME_PROGRAM_GROUP_COUNT_BYTES,
+    FRAME_PROGRAM_VIEWPORT_SCISSOR_BYTES, FrameProgramArenaValue, FrameProgramDrawCounts,
+    FrameProgramGroupCount, FrameProgramViewportScissor,
+};
+
+#[cfg(not(target_endian = "little"))]
+compile_error!(
+    "a frame program's delta and answer carry their values little-endian, as every arena value \
+     the helper packs is"
+);
+
+/// The bytes of a delta's arena, which holds the per-frame values of a
+/// program's passes and the candidate each of its selectors chooses.
+pub const FRAME_PROGRAM_DELTA_ARENA_BYTES: usize = 16 * 1024;
+
+/// The imported slots one delta names, at most.
+pub const FRAME_PROGRAM_DELTA_IMPORTED_SLOTS: usize = 16;
+
+/// The passes one program holds, at most: one enable bit each.
+pub const FRAME_PROGRAM_DELTA_PASSES: usize = 128;
+
+/// The temporal histories one program names, at most: one reset bit each.
+pub const FRAME_PROGRAM_DELTA_HISTORIES: usize = 64;
+
+/// The textures one program exports, at most: one exported frame each in an
+/// answer.
+pub const FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES: usize = 8;
+
+/// The GPU times of passes one answer carries, at most.
+pub const FRAME_PROGRAM_ANSWER_GPU_TIMES: usize = 64;
+
+/// The bytes of a GPU pool slot frame's descriptor body an exported frame
+/// carries: the `GPU_POOL_SLOT_FRAME_BODY_USED_BYTES` the body packs.
+pub const FRAME_PROGRAM_ANSWER_EXPORTED_BODY_BYTES: usize =
+    crate::GPU_POOL_SLOT_FRAME_BODY_USED_BYTES;
+
+/// The alignment of each per-frame value in a delta's arena; a selector's
+/// candidate is one byte, packed after every value.
+pub const FRAME_PROGRAM_DELTA_ARENA_VALUE_ALIGNMENT_BYTES: usize = 16;
+
+/// Byte offset of [`FrameProgramDelta::history_reset`].
+pub const FRAME_PROGRAM_DELTA_HISTORY_RESET_OFFSET: usize = 64;
+/// Byte offset of [`FrameProgramDelta::imported`].
+pub const FRAME_PROGRAM_DELTA_IMPORTED_OFFSET: usize = 80;
+/// Byte offset of [`FrameProgramDelta::arena`].
+pub const FRAME_PROGRAM_DELTA_ARENA_OFFSET: usize = 592;
+/// Bytes of one [`FrameProgramDelta`].
+pub const FRAME_PROGRAM_DELTA_BYTES: usize = 16_976;
+
+/// Byte offset of [`FrameProgramTickAnswered::exported`].
+pub const FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET: usize = 88;
+/// Byte offset of [`FrameProgramTickAnswered::gpu_times`].
+pub const FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET: usize = 440;
+/// Bytes of one [`FrameProgramTickAnswered`].
+pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 1_976;
+
+/// One frame of a GPU pool slot a retained program imports for one tick: the
+/// pool's claim-table UUID, the slot's row in it and the generation of the
+/// frame, as a `GpuPoolSlotFrame` descriptor names it. A slot the tick does
+/// not import is all zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ZeroCopySend)]
+#[type_name("FrameProgramDeltaImportedSlot")]
+#[repr(C)]
+pub struct FrameProgramDeltaImportedSlot {
+    pub pool: [u8; 16],
+    pub slot: u32,
+    /// Zero.
+    pub pad: u32,
+    pub generation: u64,
+}
+
+impl FrameProgramDeltaImportedSlot {
+    /// A slot naming no frame.
+    pub const NONE: Self = Self {
+        pool: [0; 16],
+        slot: 0,
+        pad: 0,
+        generation: 0,
+    };
+}
+
+/// The enable bits of a delta, one per enable bit a pass names, bit `n` at
+/// word `n / 64` bit `n % 64`: a pass whose bit is clear is skipped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
+#[type_name("FrameProgramPassEnableBits")]
+#[repr(C)]
+pub struct FrameProgramPassEnableBits {
+    words: [u64; 2],
+}
+
+impl FrameProgramPassEnableBits {
+    /// How many enable bits a delta holds: one per pass a program may hold.
+    pub const BITS: u32 = 2 * u64::BITS;
+    /// Every bit set: every pass runs.
+    pub const ALL: Self = Self::from_words([u64::MAX; 2]);
+    /// No bit set: only a pass naming no enable bit runs.
+    pub const NONE: Self = Self::from_words([0; 2]);
+
+    /// The bits `words` hold, bit `n` at word `n / 64` bit `n % 64`.
+    pub const fn from_words(words: [u64; 2]) -> Self {
+        Self { words }
+    }
+
+    /// The words holding these bits, bit `n` at word `n / 64` bit `n % 64`.
+    pub const fn words(self) -> [u64; 2] {
+        self.words
+    }
+
+    /// Whether the enable bit `bit` is set; a bit past the [`Self::BITS`]
+    /// these hold is not.
+    pub fn enables(self, bit: u32) -> bool {
+        let word = (bit / u64::BITS) as usize;
+        self.words
+            .get(word)
+            .is_some_and(|bits| bits & (1 << (bit % u64::BITS)) != 0)
+    }
+
+    /// Set the enable bit `bit`; a bit past the [`Self::BITS`] these hold is
+    /// left.
+    pub fn enable(&mut self, bit: u32) {
+        let word = (bit / u64::BITS) as usize;
+        if let Some(bits) = self.words.get_mut(word) {
+            *bits |= 1 << (bit % u64::BITS);
+        }
+    }
+}
+
+/// One tick of a retained frame program, as its helper hands it over: which
+/// program and which declaration of it the tick runs, the tick's number and
+/// the frame it runs in, the extent its extent-following textures and render
+/// areas come to, which passes run, which temporal histories read their
+/// fallback, the frame each imported slot names, and the arena of per-frame
+/// values laid out as the declaration's reply laid them out.
+///
+/// The first 64 bytes are its header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ZeroCopySend)]
+#[type_name("FrameProgramDelta")]
+#[repr(C)]
+pub struct FrameProgramDelta {
+    /// The program, as its declaration's reply named it.
+    pub program_id: u64,
+    /// The declaration of the program the tick runs, as its reply named it.
+    pub epoch: u32,
+    /// The layout of the arena the declaration's reply named.
+    pub layout_version: u32,
+    /// The helper's count of the program's ticks.
+    pub tick: u64,
+    /// The call of the node's per-frame function the tick runs in, counted
+    /// against the project's budget of frames in flight; 0 for a tick
+    /// outside a frame, which is not counted.
+    pub frame_number: u64,
+    /// The width and height an extent-following texture or render area comes
+    /// to; zero for a program no rule of which follows an extent.
+    pub extent: [u32; 2],
+    /// The bytes of `arena` the tick fills: the arena the layout lays out.
+    pub arena_bytes_used: u32,
+    /// Zero; a delta naming any flag is refused.
+    pub flags: u32,
+    /// The enable bit of each pass: a pass whose bit is clear is skipped.
+    pub pass_enabled: FrameProgramPassEnableBits,
+    /// One bit per temporal history, in the order the reply names them: a
+    /// history whose bit is set reads its fallback this tick, as one no frame
+    /// has written does.
+    pub history_reset: u64,
+    /// Zero, so the imported slots and the arena start on 16-byte
+    /// boundaries; a delta naming anything here is refused.
+    pub pad: u64,
+    /// The frame each imported slot of the program reads this tick, in the
+    /// order the program declares them.
+    pub imported: [FrameProgramDeltaImportedSlot; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
+    /// The per-frame values and selector choices, at the offsets the layout
+    /// names.
+    pub arena: [u8; FRAME_PROGRAM_DELTA_ARENA_BYTES],
+}
+
+impl FrameProgramDelta {
+    /// A delta of every field zero.
+    pub const fn zeroed() -> Self {
+        Self {
+            program_id: 0,
+            epoch: 0,
+            layout_version: 0,
+            tick: 0,
+            frame_number: 0,
+            extent: [0; 2],
+            arena_bytes_used: 0,
+            flags: 0,
+            pass_enabled: FrameProgramPassEnableBits::NONE,
+            history_reset: 0,
+            pad: 0,
+            imported: [FrameProgramDeltaImportedSlot::NONE; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
+            arena: [0; FRAME_PROGRAM_DELTA_ARENA_BYTES],
+        }
+    }
+}
+
+/// How the engine answered one tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum FrameProgramTickOutcome {
+    /// Submitted to the queue; its work runs on.
+    Submitted = 1,
+    /// Submitted and complete: its writes are visible.
+    Completed = 2,
+    /// Dropped: its frame is past the project's budget of frames in flight.
+    DroppedAtTheFramesInFlightBudget = 3,
+    /// Dropped: every slot of a node output pool it exports through is held.
+    EveryOutputSlotHeld = 4,
+    /// Refused: the delta names a declaration other than the program's
+    /// current one; `current_epoch` names the latest.
+    StaleEpoch = 5,
+    /// Refused: a resource the program names was released since it was
+    /// declared, so it runs no more; the refusal names the resource.
+    Invalidated = 6,
+    /// Refused: the delta or a resource it names was refused, as
+    /// `refusal_reason` says.
+    Refused = 7,
+}
+
+/// A code no [`FrameProgramTickOutcome`] or [`FrameProgramTickRefusal`]
+/// carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnknownFrameProgramCode(pub u32);
+
+impl TryFrom<u32> for FrameProgramTickOutcome {
+    type Error = UnknownFrameProgramCode;
+
+    fn try_from(code: u32) -> Result<Self, Self::Error> {
+        [
+            Self::Submitted,
+            Self::Completed,
+            Self::DroppedAtTheFramesInFlightBudget,
+            Self::EveryOutputSlotHeld,
+            Self::StaleEpoch,
+            Self::Invalidated,
+            Self::Refused,
+        ]
+        .into_iter()
+        .find(|outcome| *outcome as u32 == code)
+        .ok_or(UnknownFrameProgramCode(code))
+    }
+}
+
+/// Why a tick was refused or invalidated, carried beside the outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum FrameProgramTickRefusal {
+    /// Nothing was refused.
+    None = 0,
+    /// No program of the node is numbered `program_id`.
+    NoSuchProgram = 1,
+    /// The delta's layout version or arena bytes are not the layout's, a
+    /// value it lays out is not within its arena, or it names a flag or
+    /// fills a pad.
+    LayoutNotTheProgramsLayout = 2,
+    /// The delta's extent holds no pixel where a rule follows it, or names
+    /// one where none does.
+    ExtentRefused = 3,
+    /// A selector's choice is past its candidates; `refused_subject` is the
+    /// selector.
+    SelectorChoicePastItsCandidates = 4,
+    /// An imported slot names a frame no claim table here publishes;
+    /// `refused_subject` is the import.
+    ImportedFrameNotPublished = 5,
+    /// An imported slot names a frame its slot has since retired;
+    /// `refused_subject` is the import.
+    ImportedFrameRetired = 6,
+    /// An imported frame is not of the kind, format or usage its slot
+    /// declares; `refused_subject` is the import.
+    ImportedFrameOfAnotherShape = 7,
+    /// A static resource the program names was released since it was
+    /// declared; `refused_subject` is the resource.
+    ResourceReleased = 8,
+    /// A kernel a pass runs was released since the program was declared;
+    /// `refused_pass` is the pass.
+    KernelReleased = 9,
+    /// The tick's run was refused; the engine's log names why, and
+    /// `refused_pass` the pass that refused it, where a pass did.
+    RunRefused = 10,
+    /// A draw's viewport or scissor is not finite, holds no pixel, names a
+    /// depth outside [0, 1], or a scissor starts before the render area or
+    /// ends past it; `refused_pass` is the pass.
+    ViewportOrScissorRefused = 11,
+}
+
+impl TryFrom<u32> for FrameProgramTickRefusal {
+    type Error = UnknownFrameProgramCode;
+
+    fn try_from(code: u32) -> Result<Self, Self::Error> {
+        [
+            Self::None,
+            Self::NoSuchProgram,
+            Self::LayoutNotTheProgramsLayout,
+            Self::ExtentRefused,
+            Self::SelectorChoicePastItsCandidates,
+            Self::ImportedFrameNotPublished,
+            Self::ImportedFrameRetired,
+            Self::ImportedFrameOfAnotherShape,
+            Self::ResourceReleased,
+            Self::KernelReleased,
+            Self::RunRefused,
+            Self::ViewportOrScissorRefused,
+        ]
+        .into_iter()
+        .find(|refusal| *refusal as u32 == code)
+        .ok_or(UnknownFrameProgramCode(code))
+    }
+}
+
+/// The place an answer names when it names no pass or subject.
+pub const FRAME_PROGRAM_ANSWER_NAMES_NONE: u32 = u32::MAX;
+
+/// The frame one tick published for one texture its program exports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ZeroCopySend)]
+#[type_name("FrameProgramAnsweredExportedFrame")]
+#[repr(C)]
+pub struct FrameProgramAnsweredExportedFrame {
+    /// The export, by its place among the program's resources.
+    pub export_index: u32,
+    /// The frame's `GpuPoolSlotFrame` descriptor body bytes, its timeline
+    /// value and image layout as the tick leaves it; all zero for a frame no
+    /// claim table covers.
+    pub body: [u8; FRAME_PROGRAM_ANSWER_EXPORTED_BODY_BYTES],
+}
+
+impl FrameProgramAnsweredExportedFrame {
+    /// An entry naming no frame.
+    pub const NONE: Self = Self {
+        export_index: FRAME_PROGRAM_ANSWER_NAMES_NONE,
+        body: [0; FRAME_PROGRAM_ANSWER_EXPORTED_BODY_BYTES],
+    };
+
+    /// The entry naming `frame`, which the export at `export_index`
+    /// published.
+    pub fn of(export_index: u32, frame: &crate::GpuPoolSlotFrameDescriptorBody) -> Self {
+        let mut body = [0u8; FRAME_PROGRAM_ANSWER_EXPORTED_BODY_BYTES];
+        body.copy_from_slice(
+            &frame.to_descriptor_body()[..FRAME_PROGRAM_ANSWER_EXPORTED_BODY_BYTES],
+        );
+        Self { export_index, body }
+    }
+
+    /// The frame this entry names.
+    pub fn gpu_pool_slot_frame(&self) -> crate::GpuPoolSlotFrameDescriptorBody {
+        let mut descriptor_body = [0u8; crate::DATA_CHANNEL_PAYLOAD_DESCRIPTOR_BODY_BYTES];
+        descriptor_body[..FRAME_PROGRAM_ANSWER_EXPORTED_BODY_BYTES].copy_from_slice(&self.body);
+        crate::GpuPoolSlotFrameDescriptorBody::from_descriptor_body(&descriptor_body)
+    }
+}
+
+impl From<FrameProgramDeltaImportedSlot> for crate::GpuPoolSlotFrameDescriptorBody {
+    /// The frame an imported slot names, with no timeline value or layout.
+    fn from(slot: FrameProgramDeltaImportedSlot) -> Self {
+        Self {
+            pool: slot.pool,
+            slot: slot.slot,
+            generation: slot.generation,
+            timeline_value: 0,
+            image_layout: 0,
+        }
+    }
+}
+
+/// How long the GPU spent on one pass of one completed tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ZeroCopySend)]
+#[type_name("FrameProgramAnsweredGpuTime")]
+#[repr(C)]
+pub struct FrameProgramAnsweredGpuTime {
+    pub tick: u64,
+    /// The pass, by its place in the program.
+    pub pass: u16,
+    /// Zero.
+    pub pad: [u8; 6],
+    pub gpu_ns: u64,
+}
+
+impl FrameProgramAnsweredGpuTime {
+    /// An entry naming no time.
+    pub const NONE: Self = Self {
+        tick: 0,
+        pass: 0,
+        pad: [0; 6],
+        gpu_ns: 0,
+    };
+}
+
+/// The engine's answer to one tick: how it went, what it refused and why,
+/// the frame each export published, and the GPU times of earlier ticks found
+/// complete since the last answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ZeroCopySend)]
+#[type_name("FrameProgramTickAnswered")]
+#[repr(C)]
+pub struct FrameProgramTickAnswered {
+    pub program_id: u64,
+    pub tick: u64,
+    /// The epoch the delta named.
+    pub epoch: u32,
+    /// A [`FrameProgramTickOutcome`] code.
+    pub outcome: u32,
+    /// A [`FrameProgramTickRefusal`] code.
+    pub refusal_reason: u32,
+    /// The pass refused, by its place in the program; or
+    /// [`FRAME_PROGRAM_ANSWER_NAMES_NONE`].
+    pub refused_pass: u32,
+    /// The selector, import or resource refused, by its place as
+    /// `refusal_reason` says; or [`FRAME_PROGRAM_ANSWER_NAMES_NONE`].
+    pub refused_subject: u32,
+    /// The program's latest epoch.
+    pub current_epoch: u32,
+    /// How many entries of `exported` are filled.
+    pub exported_count: u32,
+    /// How many entries of `gpu_times` are filled.
+    pub gpu_times_count: u32,
+    /// How many GPU times found complete did not fit.
+    pub gpu_times_lost: u32,
+    /// Zero.
+    pub pad: u32,
+    /// The number the tick's submission is counted under among the helper's.
+    pub batch_number: u64,
+    /// The CPU's time through the submit, recording included, in nanoseconds.
+    pub cpu_ns_through_the_submit: u64,
+    /// The time from just before the submit until the tick was answered, in
+    /// nanoseconds.
+    pub gpu_wait_ns: u64,
+    /// The CPU's time resolving the tick's resources and passes before it was
+    /// recorded, in nanoseconds.
+    pub binding_resolution_ns: u64,
+    pub exported: [FrameProgramAnsweredExportedFrame; FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
+    pub gpu_times: [FrameProgramAnsweredGpuTime; FRAME_PROGRAM_ANSWER_GPU_TIMES],
+}
+
+impl FrameProgramTickAnswered {
+    /// The answer to the tick `tick` of the program `program_id` at `epoch`,
+    /// `outcome`, naming nothing else.
+    pub const fn of(
+        program_id: u64,
+        epoch: u32,
+        tick: u64,
+        outcome: FrameProgramTickOutcome,
+    ) -> Self {
+        Self {
+            program_id,
+            tick,
+            epoch,
+            outcome: outcome as u32,
+            refusal_reason: FrameProgramTickRefusal::None as u32,
+            refused_pass: FRAME_PROGRAM_ANSWER_NAMES_NONE,
+            refused_subject: FRAME_PROGRAM_ANSWER_NAMES_NONE,
+            current_epoch: epoch,
+            exported_count: 0,
+            gpu_times_count: 0,
+            gpu_times_lost: 0,
+            pad: 0,
+            batch_number: 0,
+            cpu_ns_through_the_submit: 0,
+            gpu_wait_ns: 0,
+            binding_resolution_ns: 0,
+            exported: [FrameProgramAnsweredExportedFrame::NONE;
+                FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
+            gpu_times: [FrameProgramAnsweredGpuTime::NONE; FRAME_PROGRAM_ANSWER_GPU_TIMES],
+        }
+    }
+
+    /// This answer refusing for `refusal`, naming `pass` and `subject` where
+    /// it names them, and [`FRAME_PROGRAM_ANSWER_NAMES_NONE`] where not.
+    pub fn refusing(
+        mut self,
+        refusal: FrameProgramTickRefusal,
+        pass: Option<u32>,
+        subject: Option<u32>,
+    ) -> Self {
+        self.refusal_reason = refusal as u32;
+        self.refused_pass = pass.unwrap_or(FRAME_PROGRAM_ANSWER_NAMES_NONE);
+        self.refused_subject = subject.unwrap_or(FRAME_PROGRAM_ANSWER_NAMES_NONE);
+        self
+    }
+
+    /// The outcome the answer carries; `None` for a code no outcome carries.
+    pub fn outcome(&self) -> Option<FrameProgramTickOutcome> {
+        FrameProgramTickOutcome::try_from(self.outcome).ok()
+    }
+
+    /// The refusal the answer carries; `None` for a code no refusal carries.
+    pub fn refusal(&self) -> Option<FrameProgramTickRefusal> {
+        FrameProgramTickRefusal::try_from(self.refusal_reason).ok()
+    }
+
+    /// The filled exported frames.
+    pub fn exported_frames(&self) -> &[FrameProgramAnsweredExportedFrame] {
+        &self.exported[..(self.exported_count as usize).min(FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES)]
+    }
+
+    /// The filled GPU times.
+    pub fn gpu_times_carried(&self) -> &[FrameProgramAnsweredGpuTime] {
+        &self.gpu_times[..(self.gpu_times_count as usize).min(FRAME_PROGRAM_ANSWER_GPU_TIMES)]
+    }
+}
+
+const _: () = assert!(std::mem::size_of::<FrameProgramDeltaImportedSlot>() == 32);
+const _: () = assert!(std::mem::align_of::<FrameProgramDeltaImportedSlot>() == 8);
+const _: () = assert!(std::mem::size_of::<FrameProgramDelta>() == FRAME_PROGRAM_DELTA_BYTES);
+const _: () = assert!(std::mem::align_of::<FrameProgramDelta>() == 8);
+const _: () = assert!(
+    std::mem::offset_of!(FrameProgramDelta, history_reset)
+        == FRAME_PROGRAM_DELTA_HISTORY_RESET_OFFSET
+);
+const _: () = assert!(
+    std::mem::offset_of!(FrameProgramDelta, imported) == FRAME_PROGRAM_DELTA_IMPORTED_OFFSET
+);
+const _: () = assert!(FRAME_PROGRAM_DELTA_IMPORTED_OFFSET.is_multiple_of(16));
+const _: () = assert!(FRAME_PROGRAM_DELTA_ARENA_OFFSET.is_multiple_of(16));
+const _: () = assert!(std::mem::size_of::<FrameProgramPassEnableBits>() == 16);
+const _: () =
+    assert!(std::mem::offset_of!(FrameProgramDelta, arena) == FRAME_PROGRAM_DELTA_ARENA_OFFSET);
+const _: () = assert!(std::mem::size_of::<FrameProgramAnsweredExportedFrame>() == 44);
+const _: () = assert!(std::mem::align_of::<FrameProgramAnsweredExportedFrame>() == 4);
+const _: () = assert!(std::mem::size_of::<FrameProgramAnsweredGpuTime>() == 24);
+const _: () = assert!(std::mem::align_of::<FrameProgramAnsweredGpuTime>() == 8);
+const _: () =
+    assert!(std::mem::size_of::<FrameProgramTickAnswered>() == FRAME_PROGRAM_ANSWER_BYTES);
+const _: () = assert!(std::mem::align_of::<FrameProgramTickAnswered>() == 8);
+const _: () = assert!(
+    std::mem::offset_of!(FrameProgramTickAnswered, exported)
+        == FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET
+);
+const _: () = assert!(
+    std::mem::offset_of!(FrameProgramTickAnswered, gpu_times)
+        == FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET
+);
+const _: () = assert!(FRAME_PROGRAM_DELTA_PASSES == FrameProgramPassEnableBits::BITS as usize);
+const _: () = assert!(FRAME_PROGRAM_DELTA_HISTORIES == u64::BITS as usize);
+const _: () = assert!(FRAME_PROGRAM_DELTA_ARENA_BYTES <= u32::MAX as usize);
+
+#[cfg(test)]
+mod tests;

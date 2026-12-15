@@ -428,7 +428,7 @@ pub(in super::super) fn resolve_one_dispatch(
 pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
     host_gpu_context: &crate::core::context::GpuContext,
     resolved: &DispatchResolvedOnce,
-    values: Option<&DispatchValuesForOneTick>,
+    values: Option<&DispatchValuesForOneTick<'_>>,
     surface_id_of: &dyn Fn(u32) -> &'list str,
     name: &str,
     textures_resolved: &mut TexturesResolvedOnce,
@@ -529,8 +529,8 @@ pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
                 .and_then(|values| values.group_count)
                 .unwrap_or(resolved.group_count),
             push_constants: values
-                .and_then(|values| values.push_constants.clone())
-                .unwrap_or_else(|| resolved.push_constants.clone()),
+                .and_then(|values| values.push_constants)
+                .map_or_else(|| resolved.push_constants.clone(), <[u8]>::to_vec),
             uniform_buffers: Vec::new(),
         }),
         accesses,

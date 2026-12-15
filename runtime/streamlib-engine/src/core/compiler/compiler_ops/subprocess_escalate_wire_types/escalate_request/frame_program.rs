@@ -221,7 +221,8 @@ fn is_default<Value: Default + PartialEq>(value: &Value) -> bool {
 }
 
 /// The enable bits a frame program's passes name: each below this.
-pub(crate) const ENABLE_BITS_OF_A_FRAME_PROGRAM: u32 = 128;
+pub(crate) const ENABLE_BITS_OF_A_FRAME_PROGRAM: u32 =
+    crate::iceoryx2::FrameProgramPassEnableBits::BITS;
 
 /// One resource a frame program names: a surface the helper holds, or a
 /// texture the engine holds for it, named by what it is rather than by an id.

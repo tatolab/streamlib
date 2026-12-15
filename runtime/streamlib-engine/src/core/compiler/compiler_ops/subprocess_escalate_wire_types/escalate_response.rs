@@ -134,6 +134,76 @@ pub(crate) struct EscalateResponseGpuTimesOfACompletedBatch {
     pub(crate) gpu_execution_ms: Option<f64>,
 }
 
+/// A retained frame program a `declare_frame_program` naming one kept: the
+/// id and epoch each of its deltas names it by, and how a delta lays out the
+/// values the program takes per frame.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateResponseFrameProgramRetained {
+    pub(crate) program_id: u64,
+    /// The declaration this reply answers; a delta naming it runs it, the
+    /// first one from the tick it arrives at.
+    pub(crate) epoch: u32,
+    /// The version of the rules each value is packed into the arena by.
+    pub(crate) layout_version: u32,
+    /// The bytes of the arena the layout lays out, which each delta fills.
+    pub(crate) arena_bytes: u32,
+    /// Each per-frame value of each pass, in the program's order.
+    pub(crate) slots: Vec<EscalateResponseFrameProgramSlot>,
+    /// The byte each selector's choice is at, in the program's order.
+    pub(crate) selectors: Vec<EscalateResponseFrameProgramSelectorSlot>,
+    /// Each temporal history the program names, by name: history `n` reads
+    /// its fallback in a delta whose `history_reset` bit `n` is set.
+    pub(crate) histories: Vec<String>,
+    /// The place in the program's resources of each imported slot: imported
+    /// slot `n` of a delta names the frame resource `imports[n]` reads.
+    pub(crate) imports: Vec<u32>,
+}
+
+/// What one per-frame value of a pass is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum EscalateResponseFrameProgramSlotKind {
+    /// The push-constant bytes.
+    PushConstants,
+    /// The bytes of the uniform buffer `uniform_buffer` names.
+    UniformBuffer,
+    /// The vertex count, first vertex, index count, first index, vertex
+    /// offset (signed), instance count and first instance, each four bytes.
+    DrawCounts,
+    /// The viewport's x, y, width, height, min depth and max depth, each a
+    /// four-byte float, then the scissor's x and y (signed), width and
+    /// height, each four bytes.
+    ViewportScissor,
+    /// The three group counts, each four bytes.
+    GroupCount,
+}
+
+/// Where one per-frame value of one pass is in a delta's arena.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateResponseFrameProgramSlot {
+    /// The pass, by its place in the program.
+    pub(crate) pass: u32,
+    pub(crate) kind: EscalateResponseFrameProgramSlotKind,
+    /// The uniform buffer's name, as the shaders name it; only with `kind`
+    /// `uniform_buffer`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) uniform_buffer: Option<String>,
+    pub(crate) offset: u32,
+    pub(crate) size: u32,
+}
+
+/// The byte of a delta's arena one selector's choice is at: the index of the
+/// candidate it chooses this frame among its `candidates`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateResponseFrameProgramSelectorSlot {
+    pub(crate) name: String,
+    pub(crate) offset: u32,
+    pub(crate) candidates: u32,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateResponseOk {
@@ -275,6 +345,10 @@ pub(crate) struct EscalateResponseOk {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) gpu_times_of_completed_batches:
         Option<Vec<EscalateResponseGpuTimesOfACompletedBatch>>,
+
+    /// The retained frame program a `declare_frame_program` naming one kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) frame_program: Option<EscalateResponseFrameProgramRetained>,
 
     /// How long the CPU spent on a `declare_frame_program` until it handed
     /// the recording to the queue, recording included, in milliseconds.

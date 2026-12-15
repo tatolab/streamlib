@@ -70,7 +70,7 @@ pub(in super::super) fn handle_declare_frame_program(
     let resolution_started = std::time::Instant::now();
     let answered = resolve_a_frame_program(sandbox, registry, request).and_then(|mut resolved| {
         let resolving_once = resolution_started.elapsed();
-        run_one_tick(sandbox, registry, &mut resolved, &tick)
+        run_one_tick(sandbox, registry, &mut resolved, tick)
             .map(|answered| answered.with_the_resolving_once_counted(resolving_once))
     });
     reply_to_one_tick(registry, request_id, answered)
@@ -84,7 +84,7 @@ pub(in super::super) fn handle_one_tick(
     registry: &EscalateHandleRegistry,
     request_id: String,
     resolved: &mut FrameProgramResolved,
-    tick: &FrameProgramTick,
+    tick: FrameProgramTick<'_>,
 ) -> EscalateResponse {
     reply_to_one_tick(
         registry,
@@ -217,9 +217,9 @@ fn run_one_tick(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     resolved: &mut FrameProgramResolved,
-    tick: &FrameProgramTick,
+    tick: FrameProgramTick<'_>,
 ) -> Result<OneTickAnswered> {
-    refuse_values_the_passes_do_not_take(resolved, tick)?;
+    refuse_values_the_passes_do_not_take(resolved, &tick)?;
     let host_gpu_context = sandbox.host_inner();
     registry.read_the_completion_of_each_pass_list_handed_off(host_gpu_context)?;
     let (numbered, admission) = {
@@ -310,7 +310,7 @@ fn run_one_tick(
         bound.push(declared)?;
     }
     for (index, pass) in resolved_passes.iter_mut().enumerate() {
-        let values = tick.values_by_pass.get(&index);
+        let values = tick.values_of_the_pass(index);
         let name = pass.name.as_str();
         let declared = match &mut pass.resolved {
             PassKindResolvedOnce::Draw(draw) => declare_one_graphics_draw_for_a_tick(
@@ -515,10 +515,15 @@ fn declare_a_clear(
 /// mip-chain fill take none.
 fn refuse_values_the_passes_do_not_take(
     resolved: &FrameProgramResolved,
-    tick: &FrameProgramTick,
+    tick: &FrameProgramTick<'_>,
 ) -> Result<()> {
-    for (index, values) in &tick.values_by_pass {
-        let pass = resolved.passes.get(*index).ok_or_else(|| {
+    for (index, values) in tick
+        .values_by_pass
+        .iter()
+        .enumerate()
+        .filter_map(|(index, values)| Some((index, values.as_ref()?)))
+    {
+        let pass = resolved.passes.get(index).ok_or_else(|| {
             Error::GpuError(format!(
                 "the tick hands values to pass {index}, and the list holds {} pass(es)",
                 resolved.passes.len()
