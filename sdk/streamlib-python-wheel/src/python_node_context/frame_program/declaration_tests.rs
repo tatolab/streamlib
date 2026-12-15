@@ -5,9 +5,12 @@
 //! wire reads it, and every setter a frame adds, written at the reply's
 //! places.
 
-use streamlib::sdk::iceoryx2::FrameProgramTickOutcome;
+use streamlib::sdk::iceoryx2::{FrameProgramDeltaImportedSlot, FrameProgramTickOutcome};
 
-use super::tests::{StandInEngine, run_against_a_stand_in_parent, words_at};
+use super::tests::{
+    A_FRAME_THIS_HELPER_READ, StandInEngine, THE_SLOT_OF_A_FRAME_THIS_HELPER_READ,
+    run_against_a_stand_in_parent, words_at,
+};
 
 /// A declaration naming a texture, an export and a history following the
 /// program's extent, a fixed history, an imported slot, a selector between
@@ -118,13 +121,6 @@ with program.frame() as frame:
     frame.reset_history("glow")
     frame.import_frame(camera, "camera-slot-3#7")
     frame.enable("bloom", False)
-
-def a_frame_importing_nothing():
-    with program.frame():
-        pass
-importing_nothing = raised(a_frame_importing_nothing)
-assert isinstance(importing_nothing, FrameProgramRefused), repr(importing_nothing)
-assert "imported:camera" in str(importing_nothing), str(importing_nothing)
 "#
         ),
     );
@@ -153,17 +149,45 @@ assert "imported:camera" in str(importing_nothing), str(importing_nothing)
         "the second history the reply names"
     );
     assert_eq!(
-        (
-            delta.imported[0].pool,
-            delta.imported[0].slot,
-            delta.imported[0].generation
-        ),
-        (
-            [1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
-            3,
-            7
-        ),
+        delta.imported[0], THE_SLOT_OF_A_FRAME_THIS_HELPER_READ,
         "the frame it imported"
     );
     assert!(!delta.pass_enabled.enables(0), "the flag it turned off");
+}
+
+/// A frame naming no frame for an import is sent, that slot all zero and
+/// each slot after it at its own place: here the first of two imports is
+/// left unnamed and the second names the frame this helper read.
+///
+/// Red with a frame naming no frame for an import refused: the frame raises
+/// `FrameProgramRefused` and no delta is sent. Red with the named frames
+/// written one after another past an unnamed slot: the second import's
+/// frame lands in the first slot.
+#[test]
+fn a_frame_naming_no_frame_for_an_import_is_sent_with_its_slot_all_zero() {
+    let engine = StandInEngine::answering_each(FrameProgramTickOutcome::Submitted);
+    run_against_a_stand_in_parent(
+        &engine,
+        &format!(
+            r#"
+replies.append(retained(epoch=1, arena_bytes=0, slots=[], imports=[0, 1]))
+with program.declare() as declaration:
+    video = declaration.imported("video", "texture", "rgba8_unorm", ["texture_binding"])
+    mask = declaration.imported("mask", "texture", "rgba8_unorm", ["texture_binding"])
+with program.frame() as frame:
+    frame.import_frame(mask, "{A_FRAME_THIS_HELPER_READ}")
+"#
+        ),
+    );
+
+    let delta = engine.next_delta();
+    assert_eq!(
+        delta.imported[0],
+        FrameProgramDeltaImportedSlot::NONE,
+        "the import the frame names no frame for"
+    );
+    assert_eq!(
+        delta.imported[1], THE_SLOT_OF_A_FRAME_THIS_HELPER_READ,
+        "the frame the second import names, at its own place"
+    );
 }

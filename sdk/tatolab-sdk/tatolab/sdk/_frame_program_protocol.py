@@ -150,9 +150,10 @@ class FrameProgramDeclaration(Protocol):
     def imported(
         self, name: str, kind: str, format: str, usage: Sequence[str] = ()
     ) -> PassListTexture:
-        """An imported slot: a frame each frame of the program names with `import_frame`, a
-        `"texture"` or a `"pixel_buffer"` as `kind` says, of `format` and at least `usage`,
-        passed to passes as a texture this declaration names."""
+        """An imported slot, which a frame fills with `import_frame`: a `"texture"` or a
+        `"pixel_buffer"` as `kind` says, of `format` and at least `usage`, passed to passes as a
+        texture this declaration names. A frame that names none for it imports nothing for it,
+        and is refused, naming the pass, where a pass it runs reads it."""
         ...
 
     def export(self, ring: NodeOutputTextureRing, width: int, height: int) -> PassListTexture:
@@ -351,7 +352,9 @@ class FrameProgramFrame(Protocol):
 
     def import_frame(self, imported: PassListTexture, frame: GpuSurfaceHandle | str) -> None:
         """Have the imported slot `imported` read `frame` this frame: a pooled frame this node
-        read or acquired, as its surface handle or its surface id."""
+        read or acquired, as its surface handle or its surface id. A slot the frame names no
+        frame for imports nothing, and the frame runs where no pass it runs reads the slot: each
+        pass naming it disabled, or reading another candidate its selector chooses."""
         ...
 
     @property

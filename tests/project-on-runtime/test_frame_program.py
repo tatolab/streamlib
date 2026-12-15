@@ -133,11 +133,12 @@ def test_a_render_area_following_the_extent_draws_after_a_resize_and_after_a_dec
 def test_a_frame_an_upstream_node_published_is_imported_and_drawn_each_frame(
     start_tatolabd_running_project,
 ):
-    """Behind the producer of two rendered halves, the reader imports each frame it reads into
-    its program's imported slot and copies it into a texture it holds: the texture holds the
-    producer's two halves."""
+    """Behind the producer of two rendered halves, the reader first runs a frame importing
+    nothing with its copy disabled, then imports each frame it reads into its program's imported
+    slot and copies it into a texture it holds: the texture holds the producer's two halves."""
     observed = run_probe(start_tatolabd_running_project, "ImportingFrameProgramReader")
 
+    assert observed["importing_nothing_ran"] is True, observed
     assert observed["frames_imported"] == 3, observed
     assert observed["halves"] == {"left": [RED], "right": [BLUE]}, observed
 

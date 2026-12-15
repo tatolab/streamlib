@@ -467,14 +467,15 @@ pub(in super::super) fn resolve_one_dispatch(
 /// Declare `resolved` for one tick as the compute pass `name` of `bound`'s
 /// list, with `values` in place of those it was resolved with: every
 /// binding resolved to the surface `surface_id_of` names for its resource
-/// this tick, each bound in the list's table. Textures resolve through
+/// this tick, each bound in the list's table, refused as `surface_id_of`
+/// refuses a resource. Textures resolve through
 /// `textures_resolved`, shared by the whole list, so a surface two passes
 /// name is one image the recording tracks.
 pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
     host_gpu_context: &crate::core::context::GpuContext,
     resolved: &DispatchResolvedOnce,
     values: Option<&DispatchValuesForOneTick<'_>>,
-    surface_id_of: &dyn Fn(u32) -> &'list str,
+    surface_id_of: &dyn Fn(u32) -> crate::core::error::Result<&'list str>,
     name: &str,
     textures_resolved: &mut TexturesResolvedOnce,
     bound: &mut PassListBoundForOneSubmission,
@@ -491,8 +492,8 @@ pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
     let planned: Vec<_> = resolved
         .bindings
         .iter()
-        .map(|plan| (plan, surface_id_of(plan.target)))
-        .collect();
+        .map(|plan| surface_id_of(plan.target).map(|target_id| (plan, target_id)))
+        .collect::<crate::core::error::Result<_>>()?;
     let mut resolved_resources = Vec::with_capacity(planned.len());
     for (plan, target_id) in &planned {
         resolved_resources.push(resolve_surface_bound_kernel_binding_resource(

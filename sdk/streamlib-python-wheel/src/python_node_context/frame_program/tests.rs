@@ -15,8 +15,8 @@ use std::time::Duration;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use streamlib::sdk::iceoryx2::{
-    FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramTickAnswered,
-    FrameProgramTickOutcome, FrameProgramTickRefusal, Iceoryx2Node,
+    FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramDeltaImportedSlot,
+    FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal, Iceoryx2Node,
 };
 
 use super::super::PythonGpuContextLimitedAccess;
@@ -31,6 +31,16 @@ const LONGEST_A_TEST_WAITS: Duration = Duration::from_secs(5);
 /// The published id of the pooled frame the stand-in helper read, which an
 /// imported slot names.
 pub(super) const A_FRAME_THIS_HELPER_READ: &str = "camera-slot-3#7";
+
+/// The imported slot of a delta naming [`A_FRAME_THIS_HELPER_READ`]: the
+/// pool, slot and generation its read carried.
+pub(super) const THE_SLOT_OF_A_FRAME_THIS_HELPER_READ: FrameProgramDeltaImportedSlot =
+    FrameProgramDeltaImportedSlot {
+        pool: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+        slot: 3,
+        pad: 0,
+        generation: 7,
+    };
 
 /// The parent as the helper's exchange client reaches it: each op recorded,
 /// and answered with the next of `replies`, or refused with the next of
