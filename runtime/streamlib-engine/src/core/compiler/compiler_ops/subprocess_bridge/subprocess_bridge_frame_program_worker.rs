@@ -1,0 +1,222 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The bridge's frame program worker: started when the helper's first
+//! declaration of a retained frame program creates its shared-memory
+//! channel, it answers each tick handed over on it, on a thread of its own so
+//! a tick never waits behind a request queued for the escalate worker.
+
+use std::panic::AssertUnwindSafe;
+use std::sync::{Arc, Weak};
+use std::thread::JoinHandle;
+
+use parking_lot::Mutex;
+
+use super::subprocess_bridge_reader_and_escalate_workers::spawn_a_bridge_thread;
+use super::{FrameProgramTickDispatch, ParentSideOfOneSubprocessBridgeSharedByItsThreads};
+use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::EscalateHandleRegistry;
+use crate::core::compiler::compiler_ops::subprocess_escalate::{
+    refused_naming_no_program, run_a_frame_program_tick,
+};
+use crate::core::context::GpuContextLimitedAccess;
+use crate::core::error::{Error, Result};
+use crate::iceoryx2::{
+    FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, Iceoryx2Node,
+};
+
+/// What fails the helper's node, saying why.
+pub(crate) type FailTheNode = Arc<dyn Fn(String) + Send + Sync>;
+
+/// The frame program worker once the helper's channel is created: its
+/// thread, the wake its bridge's teardown ends its wait through, and the
+/// lock each tick it runs holds.
+#[derive(Default)]
+pub(crate) struct FrameProgramWorkerStarted {
+    pub(super) thread: Option<JoinHandle<()>>,
+    pub(super) wake: Option<FrameProgramChannelWorkerWake>,
+    /// Held by the worker around each tick, from its look at whether the
+    /// helper was given up on to its answer; the bridge's teardown takes it
+    /// once the helper is given up on, so no tick runs past it.
+    pub(super) tick_running: Arc<Mutex<()>>,
+    /// How the worker's next wait on its channel ends, for a test.
+    #[cfg(test)]
+    pub(super) its_next_wait: Option<crate::iceoryx2::TheNextWaitForTests>,
+}
+
+/// Wake the frame program worker `frame_program_worker` holds, whose
+/// helper `parent_side` must already have given up on, and wait out the
+/// tick it runs, if it runs one: no tick runs once this returns, and it
+/// never joins the worker.
+pub(super) fn tear_the_frame_program_worker_down(
+    parent_side: &ParentSideOfOneSubprocessBridgeSharedByItsThreads,
+    frame_program_worker: &Mutex<FrameProgramWorkerStarted>,
+) {
+    debug_assert!(parent_side.the_subprocess_was_given_up_on());
+    let tick_running = {
+        let started = frame_program_worker.lock();
+        if let Some(wake) = &started.wake {
+            wake.wake();
+        }
+        Arc::clone(&started.tick_running)
+    };
+    drop(tick_running.lock());
+}
+
+/// The engine's tick of each delta, run against the registry `registry`
+/// points at; a registry gone with its bridge answers every delta refused
+/// for naming no program.
+pub(crate) fn the_engines_frame_program_tick(
+    sandbox: GpuContextLimitedAccess,
+    registry: Weak<EscalateHandleRegistry>,
+) -> FrameProgramTickDispatch {
+    Arc::new(move |delta| match registry.upgrade() {
+        Some(registry) => run_a_frame_program_tick(&sandbox, &registry, delta),
+        None => refused_naming_no_program(delta),
+    })
+}
+
+/// Have the helper's first retained declaration, through `registry`, create
+/// its channel on `iceoryx2_node` and start its frame program worker,
+/// ticking through `frame_program_tick_dispatch`, kept in
+/// `frame_program_worker`. A worker that can answer no more fails the
+/// helper's node through `registry`.
+pub(crate) fn start_the_frame_program_worker_at_the_first_retained_declaration(
+    registry: &Arc<EscalateHandleRegistry>,
+    iceoryx2_node: Iceoryx2Node,
+    parent_side: &Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
+    frame_program_tick_dispatch: FrameProgramTickDispatch,
+    frame_program_worker: &Arc<Mutex<FrameProgramWorkerStarted>>,
+) {
+    let failing_registry = Arc::downgrade(registry);
+    let fail_the_node: FailTheNode = Arc::new(move |reason| {
+        if let Some(registry) = failing_registry.upgrade() {
+            registry.fail_the_node(reason);
+        }
+    });
+    let parent_side = Arc::clone(parent_side);
+    let frame_program_worker = Arc::clone(frame_program_worker);
+    registry
+        .frame_program_channel_of_the_helper()
+        .create_at_the_first_retained_declaration(
+            iceoryx2_node,
+            parent_side.node_run_id.clone(),
+            Box::new(move |channel| {
+                if parent_side.the_subprocess_was_given_up_on() {
+                    return Err(Error::Runtime(format!(
+                        "the helper process hosting '{}' was given up on",
+                        parent_side.node_run_id
+                    )));
+                }
+                let wake = channel.a_wake_of_its_worker()?;
+                #[cfg(test)]
+                let its_next_wait = channel.its_next_wait();
+                // Spawned and kept under one hold, so a teardown that finds no
+                // wake here finds the helper given up on in the worker's first
+                // look.
+                let mut started = frame_program_worker.lock();
+                let tick_running = Arc::clone(&started.tick_running);
+                started.thread = Some(spawn_the_frame_program_worker(
+                    channel,
+                    FrameProgramWorkerTicking {
+                        parent_side,
+                        frame_program_tick_dispatch,
+                        fail_the_node,
+                        tick_running,
+                    },
+                )?);
+                started.wake = Some(wake);
+                #[cfg(test)]
+                {
+                    started.its_next_wait = Some(its_next_wait);
+                }
+                Ok(())
+            }),
+        );
+}
+
+/// What the worker ticks through, and how it fails the node.
+struct FrameProgramWorkerTicking {
+    parent_side: Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
+    frame_program_tick_dispatch: FrameProgramTickDispatch,
+    fail_the_node: FailTheNode,
+    tick_running: Arc<Mutex<()>>,
+}
+
+/// Start the worker answering each tick handed over on `channel`.
+fn spawn_the_frame_program_worker(
+    channel: FrameProgramChannelOfTheEngine,
+    ticking: FrameProgramWorkerTicking,
+) -> Result<JoinHandle<()>> {
+    let node_run_id = ticking.parent_side.node_run_id.clone();
+    spawn_a_bridge_thread("br-frm", &node_run_id, "frame program worker", move || {
+        frame_program_worker_loop(&channel, &ticking);
+    })
+}
+
+/// Answer each delta on `channel` with what the tick dispatch makes of it,
+/// in arrival order, waiting on the channel between them with no timeout,
+/// until the subprocess is given up on; its bridge's teardown wakes the
+/// wait. Each tick holds the tick-running lock, and a delta taken once the
+/// subprocess was given up on is left unanswered. A channel that fails the
+/// worker, or a tick that panics, fails the node, saying so.
+fn frame_program_worker_loop(
+    channel: &FrameProgramChannelOfTheEngine,
+    ticking: &FrameProgramWorkerTicking,
+) {
+    let parent_side = &ticking.parent_side;
+    loop {
+        let mut panicked = None;
+        let answered = channel.answer_each_delta_received(|delta| {
+            let _tick_running = ticking.tick_running.lock();
+            if parent_side.the_subprocess_was_given_up_on() {
+                return None;
+            }
+            match std::panic::catch_unwind(AssertUnwindSafe(|| {
+                (ticking.frame_program_tick_dispatch)(delta)
+            })) {
+                Ok(answer) => Some(answer),
+                Err(panic) => {
+                    panicked = Some(what_a_panic_says(&*panic));
+                    None
+                }
+            }
+        });
+        if let Some(panic) = panicked {
+            return leave_failing_the_node(
+                ticking,
+                Error::Runtime(format!("a tick panicked: {panic}")),
+            );
+        }
+        if let Err(refusal) = answered {
+            return leave_failing_the_node(ticking, refusal);
+        }
+        if parent_side.the_subprocess_was_given_up_on() {
+            return;
+        }
+        if let Err(refusal) = channel.wait_for_a_delta() {
+            return leave_failing_the_node(ticking, refusal);
+        }
+    }
+}
+
+/// What the panic `panic` carries, where it carries a message.
+fn what_a_panic_says(panic: &(dyn std::any::Any + Send)) -> String {
+    panic
+        .downcast_ref::<&str>()
+        .map(|message| message.to_string())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "a panic carrying no message".to_string())
+}
+
+/// Fail the node of a helper not given up on, whose worker `refusal` ends.
+fn leave_failing_the_node(ticking: &FrameProgramWorkerTicking, refusal: Error) {
+    if ticking.parent_side.the_subprocess_was_given_up_on() {
+        return;
+    }
+    let reason = format!(
+        "the frame program worker of '{}' can answer no more ticks: {refusal}",
+        ticking.parent_side.node_run_id
+    );
+    tracing::warn!("{reason}");
+    (ticking.fail_the_node)(reason);
+}

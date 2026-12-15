@@ -29,12 +29,6 @@ pub(crate) type ProjectClockBoardService =
 /// The event service each publish on a project clock board notifies.
 pub(crate) type ProjectClockBoardPublishEventService = EventPortFactory<ipc_threadsafe::Service>;
 
-/// The name of the event service each publish on the board named
-/// `board_service_name` notifies.
-pub(crate) fn project_clock_board_publish_event_service_name(board_service_name: &str) -> String {
-    format!("{board_service_name}/each-publish")
-}
-
 // =============================================================================
 // The engine's board
 // =============================================================================

@@ -135,10 +135,13 @@ pub(crate) struct EscalateResponseGpuTimesOfACompletedBatch {
 }
 
 /// A retained frame program a `declare_frame_program` naming one kept: the
-/// id and epoch each of its deltas names it by, and how a delta lays out the
-/// values the program takes per frame.
+/// id and epoch each of its deltas names it by, how a delta lays out the
+/// values the program takes per frame, and the channel its deltas travel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    try_from = "EscalateResponseFrameProgramRetainedOnTheWire",
+    into = "EscalateResponseFrameProgramRetainedOnTheWire"
+)]
 pub(crate) struct EscalateResponseFrameProgramRetained {
     pub(crate) program_id: u64,
     /// The declaration this reply answers; a delta naming it runs it, the
@@ -158,6 +161,85 @@ pub(crate) struct EscalateResponseFrameProgramRetained {
     /// The place in the program's resources of each imported slot: imported
     /// slot `n` of a delta names the frame resource `imports[n]` reads.
     pub(crate) imports: Vec<u32>,
+    /// The shared-memory channel the helper hands each delta of its
+    /// programs over; `None` where the engine opened the helper no channel.
+    pub(crate) channel: Option<crate::iceoryx2::FrameProgramChannelServiceNames>,
+}
+
+/// [`EscalateResponseFrameProgramRetained`] as the wire carries it: the
+/// channel's two service names each a key of their own, both present or
+/// both absent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EscalateResponseFrameProgramRetainedOnTheWire {
+    program_id: u64,
+    epoch: u32,
+    layout_version: u32,
+    arena_bytes: u32,
+    slots: Vec<EscalateResponseFrameProgramSlot>,
+    selectors: Vec<EscalateResponseFrameProgramSelectorSlot>,
+    histories: Vec<String>,
+    imports: Vec<u32>,
+    /// The service the helper publishes each delta on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    delta_service_name: Option<String>,
+    /// The service the engine publishes each delta's answer on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    answer_service_name: Option<String>,
+}
+
+impl TryFrom<EscalateResponseFrameProgramRetainedOnTheWire>
+    for EscalateResponseFrameProgramRetained
+{
+    type Error = String;
+
+    fn try_from(wire: EscalateResponseFrameProgramRetainedOnTheWire) -> Result<Self, Self::Error> {
+        let channel = match (wire.delta_service_name, wire.answer_service_name) {
+            (Some(delta), Some(answer)) => {
+                Some(crate::iceoryx2::FrameProgramChannelServiceNames { delta, answer })
+            }
+            (None, None) => None,
+            _ => {
+                return Err(
+                    "a retained frame program's reply names one of its channel's two services \
+                     without the other"
+                        .to_string(),
+                );
+            }
+        };
+        Ok(Self {
+            program_id: wire.program_id,
+            epoch: wire.epoch,
+            layout_version: wire.layout_version,
+            arena_bytes: wire.arena_bytes,
+            slots: wire.slots,
+            selectors: wire.selectors,
+            histories: wire.histories,
+            imports: wire.imports,
+            channel,
+        })
+    }
+}
+
+impl From<EscalateResponseFrameProgramRetained> for EscalateResponseFrameProgramRetainedOnTheWire {
+    fn from(retained: EscalateResponseFrameProgramRetained) -> Self {
+        let (delta_service_name, answer_service_name) = match retained.channel {
+            Some(channel) => (Some(channel.delta), Some(channel.answer)),
+            None => (None, None),
+        };
+        Self {
+            program_id: retained.program_id,
+            epoch: retained.epoch,
+            layout_version: retained.layout_version,
+            arena_bytes: retained.arena_bytes,
+            slots: retained.slots,
+            selectors: retained.selectors,
+            histories: retained.histories,
+            imports: retained.imports,
+            delta_service_name,
+            answer_service_name,
+        }
+    }
 }
 
 /// What one per-frame value of a pass is.

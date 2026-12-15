@@ -269,6 +269,11 @@ pub(crate) struct EscalateHandleRegistry {
     /// once and run from a delta each frame; they go away with the helper.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     frame_programs_of_the_helper: super::pass_lists::FrameProgramsOfOneHelper,
+    /// The shared-memory channel the helper's retained frame programs hand
+    /// each tick's delta to the engine through, created at its first
+    /// declaration of one where its bridge says how.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    frame_program_channel_of_the_helper: super::pass_lists::FrameProgramChannelOfOneHelper,
     /// Where a failure of the helper's GPU work, found after the reply that
     /// answered it, fails the node.
     failure_the_node_reported_of_itself: Arc<FailureTheNodeReportedOfItself>,
@@ -390,6 +395,15 @@ impl EscalateHandleRegistry {
         &self,
     ) -> &super::pass_lists::FrameProgramsOfOneHelper {
         &self.frame_programs_of_the_helper
+    }
+
+    /// The channel the helper's retained frame programs hand their deltas
+    /// to the engine through.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn frame_program_channel_of_the_helper(
+        &self,
+    ) -> &super::pass_lists::FrameProgramChannelOfOneHelper {
+        &self.frame_program_channel_of_the_helper
     }
 
     /// The registration the one-off held under `handle_id` is held as; `None`

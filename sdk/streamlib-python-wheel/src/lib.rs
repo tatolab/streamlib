@@ -7,6 +7,14 @@ use pyo3::prelude::*;
 mod darwin_close_on_exec_kqueue;
 #[cfg(unix)]
 mod device_refusal_reasons;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the wheel's tests open a frame program channel; no Python call does"
+    )
+)]
+mod helper_process_frame_program_channel;
 mod helper_process_native_escalate_channel;
 mod python_attached_from_any_thread;
 mod python_bag_conversion;

@@ -53,7 +53,16 @@ pub(super) struct HelperDeclaringPrograms {
 impl HelperDeclaringPrograms {
     /// A helper of the node `node` over `sandbox`, its kernels registered.
     pub(super) fn of_the_node_over(node: &str, sandbox: GpuContextLimitedAccess) -> Self {
-        let registry = EscalateHandleRegistry::new();
+        Self::of_the_node_keeping_its_handles_in(node, sandbox, EscalateHandleRegistry::new())
+    }
+
+    /// A helper of the node `node` over `sandbox` whose handles `registry`
+    /// keeps, its kernels registered.
+    pub(super) fn of_the_node_keeping_its_handles_in(
+        node: &str,
+        sandbox: GpuContextLimitedAccess,
+        registry: Arc<EscalateHandleRegistry>,
+    ) -> Self {
         let (paint, _) = super::a_resolved_list_runs_ticks_with_new_values_tests::register_the_uniform_color_kernel(
             &sandbox, &registry,
         );

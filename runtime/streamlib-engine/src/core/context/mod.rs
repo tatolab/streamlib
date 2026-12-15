@@ -53,11 +53,12 @@ pub(crate) use gpu_context::{
     BoundKernel, BoundResource, LoweredPassNamed, PassListBoundForOneSubmission,
     SurfaceHeldByTheEngine,
 };
+pub(crate) use gpu_context::{
+    GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT, GraphicsFrameAdmission, GraphicsFrameReservation,
+    GraphicsFramesInFlightOfOneNode,
+};
 pub use gpu_context::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess, OutputTextureRegisteredUntilDropped,
-};
-pub(crate) use gpu_context::{
-    GraphicsFrameAdmission, GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_context::{
