@@ -4,19 +4,23 @@
 //! What a retained frame program holds from one frame to the next: a
 //! temporal history whose previous view reads its fallback until a frame
 //! writes it and again when a delta resets it, textures sized by the extent
-//! a delta names, and the textures a re-declaration no longer names let go
-//! of as it is installed.
+//! a delta names, the textures a re-declaration no longer names let go of
+//! as it is installed, and a program run no more once a registration it was
+//! resolved against is released.
 
 use super::retained_frame_program_under_test::{
-    CYAN_RGBA, GREEN, GREEN_RGBA, HelperDeclaringPrograms, MAGENTA_RGBA, RED, RED_RGBA, a_delta_of,
-    a_draw, a_draw_pass, a_drawn_sampled_and_copied_shape, a_fixed_square, a_program,
+    BLUE_RGBA, CYAN_RGBA, GREEN, GREEN_RGBA, HelperDeclaringPrograms, MAGENTA_RGBA, RED, RED_RGBA,
+    a_delta_of, a_draw, a_draw_pass, a_drawn_sampled_and_copied_shape, a_fixed_square, a_program,
     a_registered_texture, a_surface, of_the_extent, refusal_of, taking_its_color_per_frame,
     with_the_color,
 };
+use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram, EscalateRequestExtent,
-    EscalateRequestFrameProgramResource, EscalateRequestHistoryView,
-    EscalateRequestHistoryWhenNeverWritten, EscalateRequestPass,
+    EscalateComputeBindingKind, EscalateRequestAcquireTexture, EscalateRequestCopyPass,
+    EscalateRequestDeclareFrameProgram, EscalateRequestDispatchPass,
+    EscalateRequestDispatchPassBinding, EscalateRequestExtent, EscalateRequestFrameProgramResource,
+    EscalateRequestHistoryView, EscalateRequestHistoryWhenNeverWritten, EscalateRequestPass,
+    EscalateRequestRegisterComputeKernel, EscalateRequestReleaseHandle,
     EscalateRequestTemporalHistoryView, EscalateRequestTextureHeldByTheEngine,
     EscalateRequestTextureShapeDeclared,
 };
@@ -292,4 +296,247 @@ fn a_redeclare_after_a_resize_draws_correctly() {
         "the transient no program names is let go of as the new declaration is installed"
     );
     assert!(held_under("scratch at half"));
+}
+
+/// A texture the helper acquires, `side`² rgba8, drawn into and sampled;
+/// answered with its handle id.
+fn a_texture_the_helper_acquires(helper: &HelperDeclaringPrograms, side: u32) -> String {
+    let acquired = answered(
+        &helper.sandbox,
+        &helper.registry,
+        EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+            format: "rgba8_unorm".to_string(),
+            height: side,
+            mip_level_count: None,
+            depth: None,
+            node_output_pool: None,
+            request_id: "acquire-a-static-import".to_string(),
+            texture_shape: None,
+            usage: vec![
+                "render_attachment".to_string(),
+                "texture_binding".to_string(),
+            ],
+            width: side,
+        }),
+    );
+    let EscalateResponse::Ok(ok) = acquired else {
+        panic!("acquiring the texture failed: {acquired:?}");
+    };
+    ok.handle_id
+}
+
+/// Release `handle_id` as the helper does.
+fn release(helper: &HelperDeclaringPrograms, handle_id: &str) {
+    let released = answered(
+        &helper.sandbox,
+        &helper.registry,
+        EscalateRequest::ReleaseHandle(EscalateRequestReleaseHandle {
+            handle_id: handle_id.to_string(),
+            request_id: "release".to_string(),
+        }),
+    );
+    assert!(
+        matches!(released, EscalateResponse::Ok(_)),
+        "releasing {handle_id} failed: {released:?}"
+    );
+}
+
+/// A program sampling a texture the helper acquired runs until the helper
+/// releases it; its next delta, and every one after, is answered
+/// invalidated naming the texture's place in the program.
+///
+/// Red with the registrations unchecked: the tick after the release runs
+/// the program over a texture the helper no longer holds.
+#[test]
+fn a_released_static_import_invalidates_the_program_naming_it() {
+    let helper = HelperDeclaringPrograms::of_the_node("released_import_node");
+    let acquired = a_texture_the_helper_acquires(&helper, SIDE);
+    let _seen = a_registered_texture(&helper.sandbox, "released-seen", SIDE);
+    let mut painting = a_program(
+        "paint the import",
+        vec![a_surface(&acquired)],
+        vec![a_draw_pass(a_draw(
+            &helper.paint,
+            0,
+            None,
+            Some(RED),
+            a_fixed_square(SIDE),
+        ))],
+        Vec::new(),
+    );
+    painting.program = None;
+    let painted = answered(
+        &helper.sandbox,
+        &helper.registry,
+        EscalateRequest::DeclareFrameProgram(painting),
+    );
+    assert!(matches!(painted, EscalateResponse::Ok(_)), "{painted:?}");
+    let kept = helper.declare_ok(a_program(
+        "reader",
+        vec![a_surface(&acquired), a_surface("released-seen")],
+        vec![a_draw_pass(a_draw(
+            &helper.invert,
+            1,
+            Some(0),
+            None,
+            a_fixed_square(SIDE),
+        ))],
+        Vec::new(),
+    ));
+    helper.tick_ran(&a_delta_of(&kept, 1));
+    helper.assert_every_pixel_of_is("released-seen", CYAN_RGBA, "the acquired red, inverted");
+
+    release(&helper, &acquired);
+    for tick in [2, 3] {
+        let invalidated = helper.tick(&a_delta_of(&kept, tick));
+        assert_eq!(
+            invalidated.outcome(),
+            Some(FrameProgramTickOutcome::Invalidated)
+        );
+        assert_eq!(
+            (refusal_of(&invalidated), invalidated.refused_subject),
+            (Some(FrameProgramTickRefusal::ResourceReleased), 0),
+            "tick {tick} names the released texture"
+        );
+    }
+}
+
+/// Paints every texel of its storage image blue.
+const PAINT_THE_STORAGE_IMAGE_BLUE_SLANG: &str = "\
+[[vk::binding(0, 0)]] [format(\"rgba8\")] RWTexture2D<float4> painted;
+[numthreads(8, 8, 1)]
+void main(uint3 invocation : SV_DispatchThreadID) {
+    painted[invocation.xy] = float4(0.0, 0.0, 1.0, 1.0);
+}
+";
+
+/// Register the compute kernel painting its storage image blue, answered
+/// with its id: the same id each time it is registered.
+fn register_the_blue_paint(helper: &HelperDeclaringPrograms) -> String {
+    let registered = answered(
+        &helper.sandbox,
+        &helper.registry,
+        EscalateRequest::RegisterComputeKernel(EscalateRequestRegisterComputeKernel {
+            samplers: Vec::new(),
+            bindings: Vec::new(),
+            push_constant_size: 0,
+            request_id: "register-the-blue-paint".to_string(),
+            source: PAINT_THE_STORAGE_IMAGE_BLUE_SLANG.to_string(),
+            stage: "compute".to_string(),
+            entry_point: String::new(),
+            spv_hex: String::new(),
+        }),
+    );
+    let EscalateResponse::Ok(registered) = registered else {
+        panic!("registering the compute kernel failed: {registered:?}");
+    };
+    registered.handle_id
+}
+
+/// The program `name` dispatching `kernel_id` over the storage image
+/// `painted`, a `SIDE`² rgba8 texture registered for it, which is answered.
+fn a_blue_painting(
+    helper: &HelperDeclaringPrograms,
+    name: &str,
+    kernel_id: &str,
+    painted: &str,
+) -> (
+    EscalateRequestDeclareFrameProgram,
+    crate::core::context::PooledTextureHandle,
+) {
+    let texture = helper
+        .sandbox
+        .escalate(|full| {
+            let texture = full.host_inner().acquire_texture(
+                &TexturePoolDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
+                    .with_usage(TextureUsages::STORAGE_BINDING | TextureUsages::COPY_SRC),
+            )?;
+            full.register_texture(painted, texture.texture().clone());
+            Ok(texture)
+        })
+        .expect("a storage image");
+    let request = a_program(
+        name,
+        vec![a_surface(painted)],
+        vec![EscalateRequestPass::Dispatch(EscalateRequestDispatchPass {
+            name: None,
+            kernel_id: kernel_id.to_string(),
+            bindings: vec![EscalateRequestDispatchPassBinding {
+                kind: EscalateComputeBindingKind::StorageImage,
+                name: "painted".to_string(),
+                resource: 0,
+            }],
+            group_count_x: SIDE / 8,
+            group_count_y: SIDE / 8,
+            group_count_z: 1,
+            push_constants_hex: String::new(),
+            enable_bit: None,
+            slots: Default::default(),
+        })],
+        Vec::new(),
+    );
+    (request, texture)
+}
+
+/// A program dispatching a compute kernel the helper registered runs until
+/// the helper releases the kernel's last registration; its next delta is
+/// answered invalidated naming the pass that ran the kernel.
+///
+/// Red with the kernel's hold unchecked: the tick after the release runs a
+/// kernel the helper no longer holds, through the program's own reference.
+#[test]
+fn a_released_kernel_invalidates_the_program_naming_its_pass() {
+    let helper = HelperDeclaringPrograms::of_the_node("released_kernel_node");
+    let kernel_id = register_the_blue_paint(&helper);
+    let (request, _painted) = a_blue_painting(&helper, "dispatching", &kernel_id, "kernel-painted");
+    let kept = helper.declare_ok(request);
+    helper.tick_ran(&a_delta_of(&kept, 1));
+    helper.assert_every_pixel_of_is("kernel-painted", BLUE_RGBA, "the kernel paints blue");
+
+    release(&helper, &kernel_id);
+    let invalidated = helper.tick(&a_delta_of(&kept, 2));
+    assert_eq!(
+        invalidated.outcome(),
+        Some(FrameProgramTickOutcome::Invalidated)
+    );
+    assert_eq!(
+        (refusal_of(&invalidated), invalidated.refused_pass),
+        (Some(FrameProgramTickRefusal::KernelReleased), 0)
+    );
+}
+
+/// A program re-declared, the same as its latest, after a kernel it was
+/// resolved against was released and registered again, before any tick saw
+/// the release, is numbered its next epoch, resolved against the kernel as
+/// held now, and its tick runs.
+///
+/// Red with the same declaration keeping its epoch whatever was released
+/// since: the re-declaration is answered with the dead epoch, and its tick
+/// is answered invalidated.
+#[test]
+fn a_program_re_declared_after_a_release_is_numbered_a_new_epoch_and_runs() {
+    let helper = HelperDeclaringPrograms::of_the_node("redeclared_after_a_release_node");
+    let kernel_id = register_the_blue_paint(&helper);
+    let (request, _painted) = a_blue_painting(&helper, "repainting", &kernel_id, "repainted");
+    let first = helper.declare_ok(request.clone());
+    helper.tick_ran(&a_delta_of(&first, 1));
+
+    release(&helper, &kernel_id);
+    assert_eq!(
+        register_the_blue_paint(&helper),
+        kernel_id,
+        "the kernel registered again is named by the same id"
+    );
+    let again = helper.declare_ok(request);
+    assert_eq!(
+        (again.program_id, again.epoch),
+        (first.program_id, first.epoch + 1),
+        "a declaration resolved against a released registration is not the latest's epoch"
+    );
+    helper.tick_ran(&a_delta_of(&again, 2));
+    helper.assert_every_pixel_of_is(
+        "repainted",
+        BLUE_RGBA,
+        "the new epoch runs the kernel as held now",
+    );
 }

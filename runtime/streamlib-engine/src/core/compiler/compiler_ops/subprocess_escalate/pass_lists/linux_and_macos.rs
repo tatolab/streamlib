@@ -35,7 +35,7 @@ use crate::core::context::pass_declaration::{
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::{
     BoundResource, GpuContextLimitedAccess, LoweredPassNamed, PassListBoundForOneSubmission,
-    PassListHandedOff,
+    PassListHandedOff, SurfaceClaimedAgainstProducerReuse,
 };
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::GpuPoolSlotFrameDescriptorBody;
@@ -270,6 +270,9 @@ struct WhatAPassListReads {
     passes: Vec<LoweredPassNamed>,
     bound: PassListBoundForOneSubmission,
     textures_resolved: TexturesResolvedOnce,
+    /// The imported frames the list reads, each held against its producer's
+    /// reuse.
+    imported_frames_claimed: Vec<SurfaceClaimedAgainstProducerReuse>,
 }
 
 /// Run one tick of `resolved`, each pass with `tick`'s values for it in place
@@ -301,17 +304,18 @@ struct WhatAPassListReads {
 /// geometry hold, so the order cannot deadlock. The lock over the helper's
 /// lists is taken alone, before the geometry hold, and after it is let go,
 /// never around either lock. What the list reads is handed to it once
-/// submitted, and held until its submission completes; the frame it is
-/// counted in is reserved before it resolves anything, and let go of unless
-/// it is submitted. Each temporal history the list names is flipped once it
-/// is submitted, its current texture noted written where a pass writes it.
-/// The GPU times of a retained program's submission are kept for the answer
-/// to a later tick of it, and any other's for the next reply.
+/// submitted, and held until its submission completes, the claim on each
+/// frame it imports among it; the frame it is counted in is reserved before
+/// it resolves anything, and let go of unless it is submitted. Each temporal
+/// history the list names is flipped once it is submitted, its current
+/// texture noted written where a pass writes it. The GPU times of a retained
+/// program's submission are kept for the answer to a later tick of it, and
+/// any other's for the next reply.
 pub(super) fn run_one_tick(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     resolved: &mut FrameProgramResolved,
-    tick: FrameProgramTick<'_>,
+    mut tick: FrameProgramTick<'_>,
 ) -> std::result::Result<OneTickAnswered, OneTickRefused> {
     refuse_values_the_passes_do_not_take(resolved, &tick)?;
     let host_gpu_context = sandbox.host_inner();
@@ -346,22 +350,26 @@ pub(super) fn run_one_tick(
         }
     };
     let resolution_started = std::time::Instant::now();
-    let mut resources =
-        match resolve_the_resources_of_a_list(sandbox, registry, &resolved.resources)? {
-            ResourcesOfAListResolved::Resolved(resources) => resources,
-            ResourcesOfAListResolved::EveryOutputSlotHeld { output_pool_key } => {
-                tracing::debug!(
-                    batch_number = numbered.batch_number,
-                    output_pool_key,
-                    "a pass list is dropped: every slot of a node output pool it exports through \
+    let mut resources = match resolve_the_resources_of_a_list(
+        sandbox,
+        registry,
+        &resolved.resources,
+        &tick.imported_surface_ids,
+    )? {
+        ResourcesOfAListResolved::Resolved(resources) => resources,
+        ResourcesOfAListResolved::EveryOutputSlotHeld { output_pool_key } => {
+            tracing::debug!(
+                batch_number = numbered.batch_number,
+                output_pool_key,
+                "a pass list is dropped: every slot of a node output pool it exports through \
                  is held"
-                );
-                return Ok(OneTickAnswered::Dropped {
-                    batch_number: numbered.batch_number,
-                    why: OneTickDropped::EveryOutputSlotHeld,
-                });
-            }
-        };
+            );
+            return Ok(OneTickAnswered::Dropped {
+                batch_number: numbered.batch_number,
+                why: OneTickDropped::EveryOutputSlotHeld,
+            });
+        }
+    };
     // A history the tick resets reads its fallback, as one never written
     // does.
     for &(place, reset_bit) in &resolved.previous_views_by_reset_bit {
@@ -533,6 +541,7 @@ pub(super) fn run_one_tick(
         passes,
         bound,
         textures_resolved,
+        imported_frames_claimed: std::mem::take(&mut tick.imported_frames_claimed),
     }));
     // A list that draws is handed to its readers at its submit where its
     // pictures carry their completion; any other is answered once its work is

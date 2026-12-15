@@ -251,6 +251,10 @@ pub(crate) enum EscalateRequestFrameProgramResource {
     /// name and flips each frame: the one this frame writes, or the one the
     /// frame before wrote.
     History(EscalateRequestTemporalHistoryView),
+    /// A frame of a GPU pool slot a retained program reads, which each tick
+    /// names by its pool, slot and generation; only in a declaration naming
+    /// a program.
+    Imported(EscalateRequestImportedPerFrame),
 }
 
 impl EscalateRequestFrameProgramResource {
@@ -258,12 +262,36 @@ impl EscalateRequestFrameProgramResource {
     /// in; `None` for a surface the helper holds.
     pub(crate) fn shape_declared(&self) -> Option<&EscalateRequestTextureShapeDeclared> {
         match self {
-            Self::SurfaceId(_) => None,
+            Self::SurfaceId(_) | Self::Imported(_) => None,
             Self::Export(export) => Some(&export.shape),
             Self::Transient(texture) => Some(&texture.shape),
             Self::History(history) => Some(&history.shape),
         }
     }
+}
+
+/// What kind of resource an imported slot of a frame program reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum EscalateRequestImportedKind {
+    /// A texture, sampled, stored to or drawn into as its usage allows.
+    Texture,
+    /// A pixel buffer, bound as a storage buffer or copied from.
+    PixelBuffer,
+}
+
+/// An imported slot of a retained frame program: the kind, format and usage
+/// every frame a tick names for it is checked to be.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestImportedPerFrame {
+    pub(crate) kind: EscalateRequestImportedKind,
+    /// A texture format or a pixel format, as the wire names it.
+    pub(crate) format: String,
+    /// The usage each frame of a texture holds at least; empty for a pixel
+    /// buffer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) usage: Vec<String>,
 }
 
 /// The texture a list exports through the node output pool `output_pool_key`,

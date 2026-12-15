@@ -1,0 +1,479 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A retained program's imported slot reads the frame each delta names by
+//! its pool, slot and generation, checked against the generation the slot's
+//! claim-table row publishes: a frame its slot has published past or is
+//! retiring is refused as retired, one past what it publishes as not
+//! published, and one of a format or usage other than the slot declares as
+//! such. A frame read is claimed against its producer's reuse until the tick
+//! reading it completes.
+
+use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
+use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_runs};
+use super::retained_frame_program_under_test::{
+    CYAN_RGBA, GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_delta_of, a_draw, a_draw_pass,
+    a_fixed_square, a_program, a_registered_texture, a_surface, refusal_of,
+};
+use super::*;
+use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+    EscalateRequestExportedTexture, EscalateRequestFrameProgramResource,
+    EscalateRequestImportedKind, EscalateRequestImportedPerFrame,
+    EscalateRequestTextureShapeDeclared,
+};
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
+    EscalateResponseFrameProgramRetained, EscalateResponseGpuPoolSlotFrame,
+};
+use crate::core::context::SurfaceClaimedAgainstProducerReuse;
+use crate::core::test_support::LiveSurfaceShareServiceForATest;
+use crate::iceoryx2::{
+    FrameProgramDelta, FrameProgramDeltaImportedSlot, FrameProgramTickOutcome,
+    FrameProgramTickRefusal, GpuPoolSlotFrameDescriptorBody,
+};
+
+const SIDE: u32 = 64;
+
+/// The frame of the node output pool `camera` a one-shot painting `color`
+/// into it published, as its reply names it.
+fn a_camera_frame_painted(
+    helper: &HelperDeclaringPrograms,
+    color: [f32; 4],
+) -> EscalateResponseGpuPoolSlotFrame {
+    let mut one_shot = a_program(
+        "unused",
+        vec![EscalateRequestFrameProgramResource::Export(
+            EscalateRequestExportedTexture {
+                output_pool_key: "camera".to_string(),
+                rotation_depth: 1,
+                shape: EscalateRequestTextureShapeDeclared {
+                    extent_rule: a_fixed_square(SIDE),
+                    format: "rgba8_unorm".to_string(),
+                    usage: vec![
+                        "render_attachment".to_string(),
+                        "texture_binding".to_string(),
+                    ],
+                },
+            },
+        )],
+        vec![a_draw_pass(a_draw(
+            &helper.paint,
+            0,
+            None,
+            Some(color),
+            a_fixed_square(SIDE),
+        ))],
+        Vec::new(),
+    );
+    one_shot.program = None;
+    let response = answered(
+        &helper.sandbox,
+        &helper.registry,
+        EscalateRequest::DeclareFrameProgram(one_shot),
+    );
+    let EscalateResponse::Ok(ok) = response else {
+        panic!("painting the camera frame was refused: {response:?}");
+    };
+    ok.exported_frames
+        .and_then(|mut frames| frames.pop())
+        .and_then(|frame| frame.gpu_pool_slot_frame)
+        .expect("a frame of a pool whose slots lease claim-table rows names its row")
+}
+
+/// The imported slot naming `frame`, its generation `generation`.
+fn importing(
+    frame: &EscalateResponseGpuPoolSlotFrame,
+    generation: u64,
+) -> FrameProgramDeltaImportedSlot {
+    FrameProgramDeltaImportedSlot {
+        pool: streamlib_surface_client::gpu_pool_uuid_of_its_wire_name(&frame.pool)
+            .expect("a pool's wire name"),
+        slot: frame.slot,
+        pad: 0,
+        generation,
+    }
+}
+
+fn generation_of(frame: &EscalateResponseGpuPoolSlotFrame) -> u64 {
+    frame.generation.parse().expect("a decimal generation")
+}
+
+/// A program sampling an imported rgba8 texture `format` into the
+/// registered texture `seen`.
+fn a_reader_of_a_camera_frame_in(
+    helper: &HelperDeclaringPrograms,
+    name: &str,
+    format: &str,
+    seen: &str,
+) -> EscalateResponseFrameProgramRetained {
+    a_reader_of_a_camera_frame_created_for(helper, name, format, &["texture_binding"], seen)
+}
+
+/// A program sampling an imported texture `format` created for at least
+/// `usage` into the registered texture `seen`.
+fn a_reader_of_a_camera_frame_created_for(
+    helper: &HelperDeclaringPrograms,
+    name: &str,
+    format: &str,
+    usage: &[&str],
+    seen: &str,
+) -> EscalateResponseFrameProgramRetained {
+    helper.declare_ok(a_program(
+        name,
+        vec![
+            EscalateRequestFrameProgramResource::Imported(EscalateRequestImportedPerFrame {
+                kind: EscalateRequestImportedKind::Texture,
+                format: format.to_string(),
+                usage: usage.iter().map(|usage| usage.to_string()).collect(),
+            }),
+            a_surface(seen),
+        ],
+        vec![a_draw_pass(a_draw(
+            &helper.invert,
+            1,
+            Some(0),
+            None,
+            a_fixed_square(SIDE),
+        ))],
+        Vec::new(),
+    ))
+}
+
+/// An imported frame is re-checked each tick against the generation its
+/// slot's claim-table row publishes: the frame published reads, one its
+/// slot has since published past is refused as retired, and one past what
+/// it publishes as not published, each naming the import; a frame of a
+/// format other than its slot declares is refused as such.
+///
+/// Red with the generation check reverted: the retired frame's id resolves
+/// to the slot's texture, and the tick reads the newer frame's green as the
+/// retired one's.
+#[test]
+fn an_import_s_generation_is_rechecked_and_a_retired_frame_is_refused() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "camera_reader",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let _seen = a_registered_texture(&helper.sandbox, "imported-seen", SIDE);
+    let first = a_camera_frame_painted(&helper, RED);
+    let kept =
+        a_reader_of_a_camera_frame_in(&helper, "camera reader", "rgba8_unorm", "imported-seen");
+    let with_the_frame = |tick: u64, frame: &EscalateResponseGpuPoolSlotFrame, generation: u64| {
+        let mut delta: Box<FrameProgramDelta> = a_delta_of(&kept, tick);
+        delta.imported[0] = importing(frame, generation);
+        delta
+    };
+    assert_eq!(kept.imports, vec![0]);
+    helper.tick_ran(&with_the_frame(1, &first, generation_of(&first)));
+    helper.assert_every_pixel_of_is("imported-seen", CYAN_RGBA, "the camera's red, inverted");
+
+    let republished = (0..16)
+        .map(|_| a_camera_frame_painted(&helper, GREEN))
+        .find(|frame| frame.pool == first.pool && frame.slot == first.slot)
+        .expect("the camera's pool hands its first slot out again");
+    assert!(generation_of(&republished) > generation_of(&first));
+
+    let retired = helper.tick(&with_the_frame(2, &first, generation_of(&first)));
+    assert_eq!(retired.outcome(), Some(FrameProgramTickOutcome::Refused));
+    assert_eq!(
+        (refusal_of(&retired), retired.refused_subject),
+        (Some(FrameProgramTickRefusal::ImportedFrameRetired), 0)
+    );
+    let not_yet = helper.tick(&with_the_frame(3, &first, generation_of(&republished) + 1));
+    assert_eq!(
+        (refusal_of(&not_yet), not_yet.refused_subject),
+        (Some(FrameProgramTickRefusal::ImportedFrameNotPublished), 0)
+    );
+    helper.tick_ran(&with_the_frame(
+        4,
+        &republished,
+        generation_of(&republished),
+    ));
+    helper.assert_every_pixel_of_is(
+        "imported-seen",
+        MAGENTA_RGBA,
+        "the camera's republished green, inverted",
+    );
+
+    let of_another_format =
+        a_reader_of_a_camera_frame_in(&helper, "half floats", "rgba16_float", "imported-seen");
+    let mut delta = a_delta_of(&of_another_format, 5);
+    delta.imported[0] = importing(&republished, generation_of(&republished));
+    let refused = helper.tick(&delta);
+    assert_eq!(
+        (refusal_of(&refused), refused.refused_subject),
+        (
+            Some(FrameProgramTickRefusal::ImportedFrameOfAnotherShape),
+            0
+        )
+    );
+}
+
+/// A frame whose slot's claim-table row is retiring it, its generation still
+/// the one the row publishes, is refused as retired, as one the row has
+/// published past is.
+///
+/// Red with the retiring bit unread: the retiring frame passes the
+/// generation check, and the claim taken after it does not see the bit, so
+/// the frame is read.
+#[test]
+fn a_frame_its_row_is_retiring_is_refused_as_retired() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "retiring_reader",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let _seen = a_registered_texture(&helper.sandbox, "retiring-seen", SIDE);
+    let frame = a_camera_frame_painted(&helper, RED);
+    let kept =
+        a_reader_of_a_camera_frame_in(&helper, "retiring reader", "rgba8_unorm", "retiring-seen");
+    let mut delta = a_delta_of(&kept, 1);
+    delta.imported[0] = importing(&frame, generation_of(&frame));
+    helper.tick_ran(&delta);
+    assert!(
+        helper
+            .sandbox
+            .host_inner()
+            .retire_the_frame_a_gpu_pool_slot_row_publishes(&body_of(&frame)),
+        "no claim holds the camera's frame once its reader's tick completed"
+    );
+    let mut delta = a_delta_of(&kept, 2);
+    delta.imported[0] = importing(&frame, generation_of(&frame));
+    let retiring = helper.tick(&delta);
+    assert_eq!(
+        (refusal_of(&retiring), retiring.refused_subject),
+        (Some(FrameProgramTickRefusal::ImportedFrameRetired), 0),
+        "a frame its row is retiring is refused as retired"
+    );
+}
+
+/// A frame created for less than the usage its slot declares is refused as
+/// of another shape: a bgra8 frame drawn into and exported for sampling, a
+/// format no device widens to a storage image as it exports it, read by a
+/// slot declaring it stored to.
+///
+/// Red with the usage unchecked: the frame is read by a slot declaring a
+/// usage it was not created for.
+#[test]
+fn a_frame_created_for_less_than_its_slot_s_usage_is_refused() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "asking_reader",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let _seen = a_registered_texture(&helper.sandbox, "asking-seen", SIDE);
+    let frame = a_sampled_bgra8_frame_exported(&helper);
+    assert!(
+        !texture_of_the_frame_was_created_for(&helper, &frame, TextureUsages::STORAGE_BINDING),
+        "the bgra8 frame is exported for sampling, not to be stored to"
+    );
+    let asking_for_more = a_reader_of_a_camera_frame_created_for(
+        &helper,
+        "asking for more",
+        "bgra8_unorm",
+        &["texture_binding", "storage_binding"],
+        "asking-seen",
+    );
+    let mut delta = a_delta_of(&asking_for_more, 1);
+    delta.imported[0] = importing(&frame, generation_of(&frame));
+    let refused = helper.tick(&delta);
+    assert_eq!(
+        (refusal_of(&refused), refused.refused_subject),
+        (
+            Some(FrameProgramTickRefusal::ImportedFrameOfAnotherShape),
+            0
+        ),
+        "a frame not created to be stored to is refused by a slot storing to it"
+    );
+}
+
+/// The frame of the node output pool `narrow-camera`, `SIDE`² bgra8 drawn
+/// into and exported for sampling, which a one-shot drew.
+fn a_sampled_bgra8_frame_exported(
+    helper: &HelperDeclaringPrograms,
+) -> EscalateResponseGpuPoolSlotFrame {
+    let mut registration =
+        register_from_slang("narrow-bgra8-paint", &frame_number_fragment_slang(200));
+    registration.pipeline_state.attachment_color_formats = vec!["bgra8_unorm".to_string()];
+    let kernel_id =
+        register_graphics_kernel_or_panic(&helper.sandbox, &helper.registry, registration)
+            .handle_id;
+    let mut one_shot = a_program(
+        "unused",
+        vec![EscalateRequestFrameProgramResource::Export(
+            EscalateRequestExportedTexture {
+                output_pool_key: "narrow-camera".to_string(),
+                rotation_depth: 1,
+                shape: EscalateRequestTextureShapeDeclared {
+                    extent_rule: a_fixed_square(SIDE),
+                    format: "bgra8_unorm".to_string(),
+                    usage: vec![
+                        "render_attachment".to_string(),
+                        "texture_binding".to_string(),
+                    ],
+                },
+            },
+        )],
+        vec![a_draw_pass(a_draw(
+            &kernel_id,
+            0,
+            None,
+            None,
+            a_fixed_square(SIDE),
+        ))],
+        Vec::new(),
+    );
+    one_shot.program = None;
+    let response = answered(
+        &helper.sandbox,
+        &helper.registry,
+        EscalateRequest::DeclareFrameProgram(one_shot),
+    );
+    let EscalateResponse::Ok(ok) = response else {
+        panic!("exporting the bgra8 frame was refused: {response:?}");
+    };
+    ok.exported_frames
+        .and_then(|mut frames| frames.pop())
+        .and_then(|frame| frame.gpu_pool_slot_frame)
+        .expect("a frame of a pool whose slots lease claim-table rows names its row")
+}
+
+/// Whether the texture of `frame` was created for at least `usage`.
+fn texture_of_the_frame_was_created_for(
+    helper: &HelperDeclaringPrograms,
+    frame: &EscalateResponseGpuPoolSlotFrame,
+    usage: TextureUsages,
+) -> bool {
+    let host = helper.sandbox.host_inner();
+    let surface_id = host
+        .published_frame_id_of_the_gpu_pool_slot_frame(&body_of(frame))
+        .expect("a frame of a pool this process holds");
+    host.resolve_texture_registration_by_surface_id(&surface_id, None, 0, 0)
+        .expect("the frame's texture is registered")
+        .texture()
+        .was_created_for(usage)
+}
+
+/// The descriptor body of `frame`.
+fn body_of(frame: &EscalateResponseGpuPoolSlotFrame) -> GpuPoolSlotFrameDescriptorBody {
+    importing(frame, generation_of(frame)).into()
+}
+
+/// A frame a tick imports is claimed against its producer's reuse before
+/// the tick resolves it, and the claim is held with what the tick's
+/// submission reads: while the GPU is held back from the tick the claim
+/// lives, and once the submission completes it is let go of.
+///
+/// Red with the claim not taken: no claim is held while the tick's
+/// submission reads the frame, so its producer may hand the slot out again
+/// between the check of its generation and the read.
+#[test]
+fn an_imported_frame_is_claimed_until_the_tick_reading_it_completes() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "claimed_reader",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "claimed-seen");
+    let first = a_camera_frame_painted(&helper, RED);
+    let kept =
+        a_reader_of_a_camera_frame_in(&helper, "claimed reader", "rgba8_unorm", "claimed-seen");
+    let claims_before = SurfaceClaimedAgainstProducerReuse::held_in_this_process();
+
+    let held_back = GpuHeldBack::holding_the_next_list_of(&helper);
+    let mut gpu_held = held_back.guard();
+    let mut delta = a_delta_of(&kept, 1);
+    delta.imported[0] = importing(&first, generation_of(&first));
+    let reading = helper.tick_ran(&delta);
+    assert_eq!(
+        reading.outcome(),
+        Some(FrameProgramTickOutcome::Submitted),
+        "a tick that draws is answered at its submit"
+    );
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::held_in_this_process(),
+        claims_before + 1,
+        "the imported frame is claimed while the tick's submission is held back"
+    );
+
+    gpu_held.let_go();
+    read_until_no_list_runs(&helper);
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::held_in_this_process(),
+        claims_before,
+        "the claim is let go of once the tick's submission completes"
+    );
+}
+
+/// A program reading two imported frames, of `seen`'s draw from the first
+/// and a second checked to be rgba16, both sampled into `seen`.
+fn a_reader_of_two_frames(
+    helper: &HelperDeclaringPrograms,
+    seen: &str,
+) -> EscalateResponseFrameProgramRetained {
+    let imported = |format: &str| {
+        EscalateRequestFrameProgramResource::Imported(EscalateRequestImportedPerFrame {
+            kind: EscalateRequestImportedKind::Texture,
+            format: format.to_string(),
+            usage: vec!["texture_binding".to_string()],
+        })
+    };
+    helper.declare_ok(a_program(
+        "two imports",
+        vec![
+            imported("rgba8_unorm"),
+            imported("rgba16_float"),
+            a_surface(seen),
+        ],
+        vec![a_draw_pass(a_draw(
+            &helper.invert,
+            2,
+            Some(0),
+            None,
+            a_fixed_square(SIDE),
+        ))],
+        Vec::new(),
+    ))
+}
+
+/// A tick refused after it claimed a frame, here for its second import, of
+/// another shape than its slot, lets the claim on the first go with it: the
+/// claims this process holds return to what they were.
+///
+/// Red with the claims a refused tick took kept past it: the first frame's
+/// claim outlives the refusal.
+#[test]
+fn a_tick_refused_after_a_claim_lets_the_claim_go() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "refused_after_a_claim",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let _seen = a_registered_texture(&helper.sandbox, "refused-after-a-claim-seen", SIDE);
+    let frame = a_camera_frame_painted(&helper, RED);
+    let kept = a_reader_of_two_frames(&helper, "refused-after-a-claim-seen");
+    let claims_before = SurfaceClaimedAgainstProducerReuse::held_in_this_process();
+    let mut delta = a_delta_of(&kept, 1);
+    delta.imported[0] = importing(&frame, generation_of(&frame));
+    delta.imported[1] = importing(&frame, generation_of(&frame));
+    let refused = helper.tick(&delta);
+    assert_eq!(
+        (refusal_of(&refused), refused.refused_subject),
+        (
+            Some(FrameProgramTickRefusal::ImportedFrameOfAnotherShape),
+            1
+        ),
+        "the second import, an rgba8 frame in an rgba16 slot, is refused"
+    );
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::held_in_this_process(),
+        claims_before,
+        "the claim the refused tick took on its first import is let go"
+    );
+}

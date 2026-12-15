@@ -93,6 +93,16 @@ impl GpuPoolClaimTable {
         &self.pool_name
     }
 
+    /// The generation the row `row_index` publishes, its retiring bit
+    /// cleared, and whether the row is retiring it; `None` for a row past
+    /// the table's.
+    pub(crate) fn published_generation_of_the_row(&self, row_index: u32) -> Option<(u64, bool)> {
+        self.shared_rows
+            .rows()
+            .get(row_index as usize)
+            .map(GpuPoolClaimTableRow::published_generation_and_retiring)
+    }
+
     /// The shared rows, for handing the table to another process.
     pub(crate) fn shared_rows(&self) -> &GpuPoolClaimTableSharedRows {
         &self.shared_rows

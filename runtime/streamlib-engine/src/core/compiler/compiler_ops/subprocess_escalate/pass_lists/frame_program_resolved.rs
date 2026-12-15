@@ -7,7 +7,7 @@
 
 use super::super::compute::{DispatchResolvedOnce, resolve_one_dispatch};
 use super::super::graphics::{GraphicsDrawResolvedOnce, resolve_one_graphics_draw};
-use super::super::handle_lifecycle::EscalateHandleRegistry;
+use super::super::handle_lifecycle::{ComputeKernelHold, EscalateHandleRegistry};
 use super::frame_program_declared::{
     FrameProgramDeclared, PassDeclared, PassKindDeclared, SelectorDeclared,
     TemporalHistoryFallback, declared_frame_program_of, extent_the_rule_comes_to,
@@ -18,7 +18,9 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassDraw, EscalateRequestExtent,
     EscalateRequestExtentRule, EscalateRequestSelectorChooses,
 };
-use crate::core::context::GpuContextLimitedAccess;
+use crate::core::context::{
+    GpuContextLimitedAccess, OneOffRegistration, SurfaceClaimedAgainstProducerReuse,
+};
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{ScissorRect, TextureFormat, TextureUsages, Viewport};
 use crate::iceoryx2::{FrameProgramDrawCounts, FrameProgramPassEnableBits};
@@ -53,9 +55,75 @@ pub(in super::super) struct FrameProgramResolved {
     /// The place in the program's resources of each previous view of a
     /// temporal history, with the reset bit of its history.
     pub(super) previous_views_by_reset_bit: Vec<(usize, u32)>,
+    /// The place in the program's resources of each imported slot and what
+    /// every frame it reads is checked to be, in the order a delta names
+    /// their frames in.
+    pub(super) imports: Vec<(u32, ResourceKnownAtDeclaration)>,
+    /// What the program was resolved against that the helper may release:
+    /// each compute kernel a pass runs and each surface it names, as held
+    /// when it was resolved.
+    pub(super) resolved_against: Vec<RegistrationResolvedAgainst>,
+}
+
+/// One registration a program was resolved against, by the hold it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum RegistrationResolvedAgainst {
+    /// The compute kernel the pass at `pass` runs.
+    ComputeKernel {
+        pass: usize,
+        kernel_id: String,
+        hold: ComputeKernelHold,
+    },
+    /// The one-off the helper holds under the surface id the resource at
+    /// `resource` names.
+    OneOff {
+        resource: u32,
+        surface_id: String,
+        registration: OneOffRegistration,
+    },
+}
+
+/// A registration a program was resolved against that the helper has
+/// released since, or released and registered again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum RegistrationReleased {
+    ComputeKernel { pass: usize, kernel_id: String },
+    OneOff { resource: u32, surface_id: String },
 }
 
 impl FrameProgramResolved {
+    /// The first registration the program was resolved against that
+    /// `registry`'s helper no longer holds as it held it then; `None` where
+    /// it holds each as it did.
+    pub(super) fn a_registration_released_since(
+        &self,
+        registry: &EscalateHandleRegistry,
+    ) -> Option<RegistrationReleased> {
+        self.resolved_against
+            .iter()
+            .find_map(|resolved_against| match resolved_against {
+                RegistrationResolvedAgainst::ComputeKernel {
+                    pass,
+                    kernel_id,
+                    hold,
+                } => (registry.compute_kernel_hold_of(kernel_id) != Some(*hold)).then(|| {
+                    RegistrationReleased::ComputeKernel {
+                        pass: *pass,
+                        kernel_id: kernel_id.clone(),
+                    }
+                }),
+                RegistrationResolvedAgainst::OneOff {
+                    resource,
+                    surface_id,
+                    registration,
+                } => (registry.one_off_registration_held_under(surface_id) != Some(*registration))
+                    .then(|| RegistrationReleased::OneOff {
+                        resource: *resource,
+                        surface_id: surface_id.clone(),
+                    }),
+            })
+    }
+
     /// Whether any texture or render area of the program follows its
     /// extent.
     pub(super) fn follows_an_extent(&self) -> bool {
@@ -297,6 +365,12 @@ pub(in super::super) struct FrameProgramTick<'values> {
     /// its fallback this tick, as one no tick has written does: bit `n`
     /// resets the program's history `n`.
     pub(in super::super) histories_reset: u64,
+    /// The surface id of the frame each imported slot reads this tick, by
+    /// the place of its resource in the program.
+    pub(in super::super) imported_surface_ids: Vec<(u32, String)>,
+    /// The claim on each imported frame against its producer's reuse, held
+    /// until the tick's submission completes.
+    pub(in super::super) imported_frames_claimed: Vec<SurfaceClaimedAgainstProducerReuse>,
 }
 
 impl FrameProgramTick<'_> {
@@ -436,7 +510,8 @@ pub(super) fn refused_in(name: &str, refusal: Error) -> Error {
 /// [`refuse_a_candidate_its_place_does_not_take`] refuses it. The helper's
 /// geometry buffers are held, when the list draws, from its first draw's
 /// check through its last, and each draw notes the refill generation it was
-/// checked under.
+/// checked under. Each compute kernel a pass runs and each surface the helper
+/// holds that a resource names is noted with the hold it is.
 pub(in super::super) fn resolve_a_frame_program(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -450,6 +525,7 @@ pub(in super::super) fn resolve_a_frame_program(
         selectors,
         history_fallbacks,
         histories,
+        imports,
     } = declared_frame_program_of(request)?;
     let host_gpu_context = sandbox.host_inner();
     // Each place a pass names is in the list, checked before the pass is
@@ -468,6 +544,7 @@ pub(in super::super) fn resolve_a_frame_program(
     let mut geometry_buffers = None;
     let passes_declared = passes.len();
     let mut resolved_passes = Vec::with_capacity(passes_declared);
+    let mut resolved_against = Vec::new();
     for PassDeclared {
         name,
         enable_bit,
@@ -539,6 +616,15 @@ pub(in super::super) fn resolve_a_frame_program(
                 )),
             })
             .map_err(|refusal| refused_in(&name, refusal))?;
+        if let PassKindResolvedOnce::Dispatch(dispatch) = &resolved
+            && let Some(hold) = registry.compute_kernel_hold_of(dispatch.kernel_id())
+        {
+            resolved_against.push(RegistrationResolvedAgainst::ComputeKernel {
+                pass: resolved_passes.len(),
+                kernel_id: dispatch.kernel_id().to_string(),
+                hold,
+            });
+        }
         resolved_passes.push(PassResolvedOnce {
             name,
             resolved,
@@ -548,6 +634,17 @@ pub(in super::super) fn resolve_a_frame_program(
         });
     }
     drop(geometry_buffers);
+    for (resource, declared) in (0u32..).zip(&resources) {
+        if let Some(surface_id) = declared.surface_id_the_helper_names()
+            && let Some(registration) = registry.one_off_registration_held_under(surface_id)
+        {
+            resolved_against.push(RegistrationResolvedAgainst::OneOff {
+                resource,
+                surface_id: surface_id.to_string(),
+                registration,
+            });
+        }
+    }
     for selector in &selectors {
         let pass = resolved_passes.get_mut(selector.pass).ok_or_else(|| {
             Error::GpuError(format!(
@@ -567,6 +664,8 @@ pub(in super::super) fn resolve_a_frame_program(
         history_fallbacks,
         histories,
         previous_views_by_reset_bit,
+        imports,
+        resolved_against,
     })
 }
 
@@ -646,7 +745,18 @@ impl WhatASelectorsPlaceTakes {
     /// Why this place does not take a resource `known` to be what it is;
     /// `None` where it takes it.
     pub(super) fn why_it_does_not_take(self, known: ResourceKnownAtDeclaration) -> Option<String> {
-        let ResourceKnownAtDeclaration::Texture { format, usage } = known;
+        let ResourceKnownAtDeclaration::Texture { format, usage } = known else {
+            return match self {
+                Self::StorageBuffer => None,
+                Self::SampledTexture
+                | Self::StorageImage
+                | Self::ColorTarget(_)
+                | Self::DepthTarget(_) => Some(format!(
+                    "is a pixel buffer, and the {} it chooses for takes a texture",
+                    self.named()
+                )),
+            };
+        };
         let format_named = format.wire_name();
         match self {
             Self::SampledTexture if !usage.contains(TextureUsages::TEXTURE_BINDING) => {
@@ -691,6 +801,17 @@ impl WhatASelectorsPlaceTakes {
             | Self::StorageImage
             | Self::ColorTarget(_)
             | Self::DepthTarget(_) => None,
+        }
+    }
+
+    /// How a refusal names this place.
+    fn named(self) -> &'static str {
+        match self {
+            Self::SampledTexture => "sampled binding",
+            Self::StorageImage => "storage image",
+            Self::StorageBuffer => "storage buffer",
+            Self::ColorTarget(_) => "color target",
+            Self::DepthTarget(_) => "depth target",
         }
     }
 }

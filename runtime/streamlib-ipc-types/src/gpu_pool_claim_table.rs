@@ -126,11 +126,10 @@ impl GpuPoolClaimTableRow {
         generation: u64,
     ) -> Result<(), GpuPoolFrameRecycled> {
         if generation & GPU_POOL_CLAIM_TABLE_RETIRING_GENERATION_BIT != 0 {
-            let published_generation = self.published_generation.load(Ordering::SeqCst);
+            let (published_generation, _) = self.published_generation_and_retiring();
             return Err(GpuPoolFrameRecycled {
                 claimed_generation: generation,
-                published_generation: published_generation
-                    & !GPU_POOL_CLAIM_TABLE_RETIRING_GENERATION_BIT,
+                published_generation,
                 slot_was_retiring: true,
             });
         }
@@ -142,12 +141,12 @@ impl GpuPoolClaimTableRow {
             return Ok(());
         }
         column_count.fetch_sub(1, Ordering::SeqCst);
+        let (published_generation, slot_was_retiring) =
+            generation_and_retiring_of(published_generation);
         Err(GpuPoolFrameRecycled {
             claimed_generation: generation,
-            published_generation: published_generation
-                & !GPU_POOL_CLAIM_TABLE_RETIRING_GENERATION_BIT,
-            slot_was_retiring: published_generation & GPU_POOL_CLAIM_TABLE_RETIRING_GENERATION_BIT
-                != 0,
+            published_generation,
+            slot_was_retiring,
         })
     }
 
@@ -166,6 +165,12 @@ impl GpuPoolClaimTableRow {
     /// The generation the slot publishes, its retiring bit included.
     pub fn published_generation(&self) -> u64 {
         self.published_generation.load(Ordering::SeqCst)
+    }
+
+    /// The generation the slot publishes, its retiring bit cleared, and
+    /// whether the slot is retiring it.
+    pub fn published_generation_and_retiring(&self) -> (u64, bool) {
+        generation_and_retiring_of(self.published_generation())
     }
 
     /// Test whether the slot publishing `published_generation` can be
@@ -212,6 +217,15 @@ impl GpuPoolClaimTableRow {
     pub fn clear_claimant_column(&self, column: GpuPoolClaimantColumn) {
         self.claim_count_by_claimant_column[column.index()].store(0, Ordering::SeqCst);
     }
+}
+
+/// A published generation, its retiring bit cleared, and whether it was
+/// set.
+fn generation_and_retiring_of(published_generation: u64) -> (u64, bool) {
+    (
+        published_generation & !GPU_POOL_CLAIM_TABLE_RETIRING_GENERATION_BIT,
+        published_generation & GPU_POOL_CLAIM_TABLE_RETIRING_GENERATION_BIT != 0,
+    )
 }
 
 #[cfg(all(test, not(loom)))]
@@ -298,6 +312,18 @@ mod tests {
             })
         );
         assert!(!row.is_claimed());
+    }
+
+    #[test]
+    fn a_row_s_published_generation_reads_with_whether_it_is_retiring() {
+        let row = GpuPoolClaimTableRow::unpublished();
+        row.publish_generation(2);
+        assert_eq!(row.published_generation_and_retiring(), (2, false));
+        assert_eq!(
+            row.retire_for_a_rehand(2),
+            GpuPoolSlotRehandTest::RetiredForTheRehand
+        );
+        assert_eq!(row.published_generation_and_retiring(), (2, true));
     }
 
     #[test]

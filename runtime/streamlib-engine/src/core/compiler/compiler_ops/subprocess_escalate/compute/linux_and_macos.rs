@@ -354,6 +354,11 @@ impl DispatchResolvedOnce {
         })
     }
 
+    /// The id of the compute kernel this dispatch runs.
+    pub(in super::super) fn kernel_id(&self) -> &str {
+        &self.kernel_id
+    }
+
     /// Each value `slots` takes per frame, in the order a delta's arena lays
     /// them out, with its bytes: the push constants the kernel declares, and
     /// the group counts.
