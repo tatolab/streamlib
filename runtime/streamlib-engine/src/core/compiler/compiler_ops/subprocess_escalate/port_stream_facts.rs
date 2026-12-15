@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use super::failure_the_node_reported_of_itself::FailureTheNodeReportedOfItself;
+use super::frame_program_epochs_of_one_node::FrameProgramEpochsOfOneNode;
 use super::node_contents_reports::NodeContentsReports;
 use super::node_not_ready_reports::NodeNotReadyReports;
 use super::process_raising_the_node_reports::ProcessRaisingTheNodeReports;
@@ -42,6 +43,9 @@ pub(crate) struct WhatAHelperPlacedNodeReaches {
         Arc<OutputFramesKeptByTheOutputLinksOfOneNode>,
     /// The node's own keys of its project's store; `None` for a helper no node's context spawned.
     pub(crate) store_of_the_node: Option<crate::core::context::StoreOfOneNodeOpenedOnFirstUse>,
+    /// The id and the latest epoch of each frame program the node declared,
+    /// which outlive the helper that declared them.
+    pub(crate) frame_program_epochs: Arc<FrameProgramEpochsOfOneNode>,
 }
 
 /// Replace the stream facts the helper's output port carries.

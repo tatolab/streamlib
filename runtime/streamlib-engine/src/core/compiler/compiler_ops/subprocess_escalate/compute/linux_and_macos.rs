@@ -3,13 +3,14 @@
 
 use std::sync::Arc;
 
+use super::super::graphics::what_a_binding_of_the_kind_takes;
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_sampler_choice::kernel_sampler_choices_from_wire;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::pass_lists::{
-    DispatchValuesForOneTick, PerFrameSlotsOfOneDispatch,
-    refuse_a_push_constants_slot_on_a_kernel_declaring_none,
+    DispatchValuesForOneTick, PerFrameSlotsOfOneDispatch, PerFrameValueKind,
+    WhatASelectorsPlaceTakes, refuse_a_push_constants_slot_on_a_kernel_declaring_none,
 };
 use super::super::surface_bound_kernel_binding::{
     BoundSurfaceUnderKindClashCheck, KernelBindingPlannedOverTheListsResources,
@@ -351,6 +352,38 @@ impl DispatchResolvedOnce {
             push_constants,
             group_count,
         })
+    }
+
+    /// Each value `slots` takes per frame, in the order a delta's arena lays
+    /// them out, with its bytes: the push constants the kernel declares, and
+    /// the group counts.
+    pub(in super::super) fn per_frame_values_of(
+        &self,
+        slots: &PerFrameSlotsOfOneDispatch,
+    ) -> Vec<(PerFrameValueKind, u32)> {
+        PerFrameValueKind::push_constants(slots.push_constants, self.kernel.push_constant_size())
+            .into_iter()
+            .chain(PerFrameValueKind::GroupCount.fixed(slots.group_count))
+            .collect()
+    }
+
+    /// What the binding `chooses` names takes; `None` where the dispatch
+    /// binds none such, and for a target, which a dispatch has none of.
+    pub(in super::super) fn what_a_selector_s_place_takes(
+        &self,
+        chooses: &EscalateRequestSelectorChooses,
+    ) -> Option<WhatASelectorsPlaceTakes> {
+        chooses.place_it_chooses_among(
+            self.bindings.iter().map(|plan| {
+                (
+                    plan.name.as_str(),
+                    plan.element,
+                    what_a_binding_of_the_kind_takes(plan.kind),
+                )
+            }),
+            std::iter::empty(),
+            None,
+        )
     }
 
     /// The place in the list's resources the binding `chooses` names reads,

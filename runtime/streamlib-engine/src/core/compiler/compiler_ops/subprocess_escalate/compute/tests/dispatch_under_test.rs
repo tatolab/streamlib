@@ -5,6 +5,7 @@
 //! `declare_frame_program` ops they become, run as a helper's
 //! `kernel.dispatch()` and a pass list of dispatches run.
 
+use super::super::super::FrameProgramEpochsOfOneNode;
 use super::super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::super::pass_lists::handle_declare_frame_program;
 use super::super::linux_and_macos::SuppliedComputeBinding;
@@ -140,6 +141,7 @@ pub(super) fn run_one_dispatch(
     handle_declare_frame_program(
         sandbox,
         &EscalateHandleRegistry::new(),
+        &FrameProgramEpochsOfOneNode::default(),
         rid,
         frame_program_of(
             request_id,
@@ -164,6 +166,7 @@ pub(super) fn run_a_dispatch_batch(
     handle_declare_frame_program(
         sandbox,
         &EscalateHandleRegistry::new(),
+        &FrameProgramEpochsOfOneNode::default(),
         rid,
         frame_program_of(batch.request_id, batch.dispatches),
     )

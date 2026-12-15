@@ -3,10 +3,11 @@
 
 //! The batches of graphics draws one helper's node handed off at their submit,
 //! each numbered, until their submissions are found complete; the GPU times
-//! read off them, until a reply carries them; and the node's frames counted
-//! against its project's budget of frames in flight.
+//! read off them, until a reply or the answer to a later tick of a retained
+//! program carries them; and the node's frames counted against its project's
+//! budget of frames in flight.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use super::super::milliseconds_of;
@@ -19,10 +20,22 @@ use crate::core::context::{
 };
 use crate::core::error::{Error, Result};
 
-/// One batch handed off at its submit, under its number.
+/// One batch handed off at its submit, under its number, and whose its GPU
+/// times are once it completes.
 struct GraphicsBatchHandedOffAtItsSubmit {
     batch_number: u64,
     in_flight: PassListInFlight,
+    kept_for: GpuTimesKeptFor,
+}
+
+/// Whose a batch's GPU times are: the next reply's, the answer's to a later
+/// tick of the retained frame program the batch ran a tick of, or no one's,
+/// for a tick its program stopped waiting for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GpuTimesKeptFor {
+    TheNextReply,
+    ItsProgram,
+    NoOne,
 }
 
 /// What one helper's batches of graphics draws keep between its requests.
@@ -31,6 +44,10 @@ pub(crate) struct PassListsOfOneHelper {
     next_batch_number: u64,
     handed_off_at_their_submit: VecDeque<GraphicsBatchHandedOffAtItsSubmit>,
     gpu_times_no_reply_carried_yet: Vec<EscalateResponseGpuTimesOfACompletedBatch>,
+    /// The GPU times of completed batches ticks of retained frame programs
+    /// ran, by batch, until the answer to a later tick of their program takes
+    /// them.
+    gpu_times_kept_for_their_programs: HashMap<u64, PassListGpuTimes>,
     frames_in_flight: Option<Arc<GraphicsFramesInFlightOfOneNode>>,
 }
 
@@ -64,16 +81,18 @@ impl PassListsOfOneHelper {
         while let Some(GraphicsBatchHandedOffAtItsSubmit {
             batch_number,
             in_flight,
+            kept_for,
         }) = self.handed_off_at_their_submit.pop_front()
         {
             match gpu.read_the_completion_of_a_pass_list(in_flight) {
                 Ok(PassListCompletionRead::Completed(gpu_times)) => {
-                    self.keep_for_the_next_reply(batch_number, gpu_times);
+                    self.keep_the_gpu_times(batch_number, gpu_times, kept_for);
                 }
                 Ok(PassListCompletionRead::StillRunning(in_flight)) => {
                     still_running.push_back(GraphicsBatchHandedOffAtItsSubmit {
                         batch_number,
                         in_flight,
+                        kept_for,
                     });
                 }
                 Err(read_failure) => {
@@ -137,42 +156,57 @@ impl PassListsOfOneHelper {
         })
     }
 
-    /// Keep `in_flight`, handed off at its submit, until it is found complete.
+    /// Keep `in_flight`, handed off at its submit, until it is found
+    /// complete, its GPU times then kept for whom `kept_for` names.
     pub(crate) fn keep_until_it_completes(
         &mut self,
         batch_number: u64,
         in_flight: PassListInFlight,
+        kept_for: GpuTimesKeptFor,
     ) {
         self.handed_off_at_their_submit
             .push_back(GraphicsBatchHandedOffAtItsSubmit {
                 batch_number,
                 in_flight,
+                kept_for,
             });
     }
 
-    /// Keep the GPU times of batch `batch_number` for the next reply.
-    pub(crate) fn keep_for_the_next_reply(
+    /// Keep the GPU times of the completed batch `batch_number` for whom
+    /// `kept_for` names; those kept for no one are let go of.
+    pub(crate) fn keep_the_gpu_times(
         &mut self,
         batch_number: u64,
         gpu_times: PassListGpuTimes,
+        kept_for: GpuTimesKeptFor,
     ) {
-        self.gpu_times_no_reply_carried_yet
-            .push(EscalateResponseGpuTimesOfACompletedBatch {
-                batch_number,
-                gpu_time_of_each_pass: gpu_times.gpu_time_of_each_pass.map(|pass_times| {
-                    pass_times
-                        .into_iter()
-                        .map(|(name, time)| EscalateResponseGpuTimeOfOnePass {
-                            name,
-                            ms: milliseconds_of(time),
-                        })
-                        .collect()
-                }),
-                gpu_execution_ms: gpu_times.gpu_execution.map(milliseconds_of),
-            });
+        match kept_for {
+            GpuTimesKeptFor::TheNextReply => {
+                self.gpu_times_no_reply_carried_yet.push(
+                    EscalateResponseGpuTimesOfACompletedBatch {
+                        batch_number,
+                        gpu_time_of_each_pass: gpu_times.gpu_time_of_each_pass.map(|pass_times| {
+                            pass_times
+                                .into_iter()
+                                .map(|(name, time)| EscalateResponseGpuTimeOfOnePass {
+                                    name,
+                                    ms: milliseconds_of(time),
+                                })
+                                .collect()
+                        }),
+                        gpu_execution_ms: gpu_times.gpu_execution.map(milliseconds_of),
+                    },
+                );
+            }
+            GpuTimesKeptFor::ItsProgram => {
+                self.gpu_times_kept_for_their_programs
+                    .insert(batch_number, gpu_times);
+            }
+            GpuTimesKeptFor::NoOne => {}
+        }
     }
 
-    /// The GPU times no reply carried yet, for this one to, in the order the
+    /// The GPU times no reply has carried, for this one to, in the order the
     /// batches were numbered.
     pub(crate) fn take_the_gpu_times_for_a_reply(
         &mut self,
@@ -180,6 +214,58 @@ impl PassListsOfOneHelper {
         let mut gpu_times = std::mem::take(&mut self.gpu_times_no_reply_carried_yet);
         gpu_times.sort_by_key(|completed| completed.batch_number);
         gpu_times
+    }
+
+    /// The GPU times of the batch `batch_number`, which ran a tick of a
+    /// retained frame program, where it has completed since; taken, so no
+    /// later answer carries them again.
+    pub(crate) fn take_the_gpu_times_kept_for_its_program(
+        &mut self,
+        batch_number: u64,
+    ) -> Option<PassListGpuTimes> {
+        self.gpu_times_kept_for_their_programs.remove(&batch_number)
+    }
+
+    /// Forget the batches `batch_numbers`, ticks a retained frame program no
+    /// longer waits for the GPU times of: the times of each that completed
+    /// are let go of, and those of each still running will be.
+    pub(crate) fn forget_the_batches(&mut self, batch_numbers: impl IntoIterator<Item = u64>) {
+        for batch_number in batch_numbers {
+            if self
+                .gpu_times_kept_for_their_programs
+                .remove(&batch_number)
+                .is_some()
+            {
+                continue;
+            }
+            if let Some(running) = self
+                .handed_off_at_their_submit
+                .iter_mut()
+                .find(|running| running.batch_number == batch_number)
+            {
+                running.kept_for = GpuTimesKeptFor::NoOne;
+            }
+        }
+    }
+
+    /// How many batches the helper handed off at their submit are still
+    /// running, as last read.
+    #[cfg(test)]
+    pub(crate) fn batches_still_running(&self) -> usize {
+        self.handed_off_at_their_submit.len()
+    }
+
+    /// How many batches the helper keeps GPU times for a retained program
+    /// for: those completed whose times no answer took, and those running
+    /// whose times will be kept.
+    #[cfg(test)]
+    pub(crate) fn batches_kept_for_their_programs(&self) -> usize {
+        self.gpu_times_kept_for_their_programs.len()
+            + self
+                .handed_off_at_their_submit
+                .iter()
+                .filter(|running| running.kept_for == GpuTimesKeptFor::ItsProgram)
+                .count()
     }
 
     /// How many of the node's frames are still running on the GPU.

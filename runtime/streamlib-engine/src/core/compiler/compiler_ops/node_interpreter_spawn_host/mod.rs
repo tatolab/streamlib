@@ -23,7 +23,7 @@ use super::subprocess_bridge::{
     ENGINE_BUILD_ID, ENGINE_BUILD_ID_ENVIRONMENT_VARIABLE, HelperProcessShutdownCommand,
     LifecycleReplyNotReceived, ShutdownCommandsSent, SubprocessBridge, spawn_fd_line_reader,
 };
-use super::subprocess_escalate::WhatAHelperPlacedNodeReaches;
+use super::subprocess_escalate::{FrameProgramEpochsOfOneNode, WhatAHelperPlacedNodeReaches};
 use crate::core::descriptors::NodeDescriptor;
 use crate::core::error::{DeviceRefusal, Error, Result, WhyTheDeviceRefused};
 use crate::core::execution::ExecutionConfig;
@@ -724,6 +724,7 @@ pub(crate) fn spawn_host_for_graph_node(
     let link_wiring = Arc::new(OutOfProcessLinkWiringEnvelope::for_a_far_side_driven_in(
         child_execution_config.execution,
     ));
+    let project_tag = the_project_this_helper_belongs_to.project_tag;
     NodeInterpreterSpawnHost {
         node_class_import_path: node_class_import_path.to_string(),
         node_display_name: node.display_name.clone(),
@@ -758,6 +759,10 @@ pub(crate) fn spawn_host_for_graph_node(
             output_frames_kept_by_its_output_links: link_wiring
                 .output_frames_kept_by_its_output_links(),
             store_of_the_node: None,
+            frame_program_epochs: Arc::new(FrameProgramEpochsOfOneNode::of_the_node(
+                Some(project_tag.get()),
+                node.id.to_string(),
+            )),
         },
         link_wiring,
         its_function_node_is_evaluated_at_setup: false,

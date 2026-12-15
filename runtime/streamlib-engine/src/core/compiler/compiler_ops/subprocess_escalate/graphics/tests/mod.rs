@@ -80,6 +80,11 @@ mod a_raster_pass_reads_what_a_compute_pass_wrote_tests;
 #[cfg(target_os = "linux")]
 mod a_raw_handle_export_tests;
 mod a_resolved_list_runs_ticks_with_new_values_tests;
+mod a_retained_frame_program_tests;
+mod a_retained_program_across_frames_tests;
+#[cfg(target_os = "linux")]
+mod a_retained_program_s_batches_tests;
+mod a_retained_program_s_delta_refused_tests;
 mod a_tick_refused_for_its_values_tests;
 #[cfg(target_os = "linux")]
 mod a_write_being_submitted_is_read_with_its_layout_tests;
@@ -100,6 +105,7 @@ mod mip_chain_draw_fill_and_sampler_tests;
 #[cfg(target_os = "linux")]
 mod one_surface_backed_by_a_pool_frame_and_a_texture_tests;
 mod pass_list_under_test;
+mod retained_frame_program_under_test;
 mod texture_array_draw_tests;
 mod textures_the_engine_holds_for_a_list_tests;
 mod uniform_buffer_draw_tests;

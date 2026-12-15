@@ -57,6 +57,7 @@ pub(super) fn a_tick_handing_the_first_pass(
     FrameProgramTick {
         frame_number: None,
         values_by_pass: vec![Some(values)],
+        ..FrameProgramTick::default()
     }
 }
 

@@ -20,6 +20,9 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::core::context::pass_declaration::ClearValue;
 use crate::core::error::{Error, Result};
+use crate::iceoryx2::{
+    FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES, FRAME_PROGRAM_DELTA_HISTORIES, FRAME_PROGRAM_DELTA_PASSES,
+};
 
 /// A frame program as its declaration declares it: every resource declared,
 /// every pass named, with the binding or target each selector chooses for
@@ -27,10 +30,17 @@ use crate::core::error::{Error, Result};
 /// to an extent, and every selector and history fallback checked against the
 /// resources and passes it names.
 pub(super) struct FrameProgramDeclared {
+    /// The name a retained program is kept under; `None` for a one-shot.
+    pub(super) program: Option<String>,
+    /// The extent the textures and render areas following it come to.
+    pub(super) extent: Option<EscalateRequestExtent>,
     pub(super) resources: Vec<ResourceDeclared>,
     pub(super) passes: Vec<PassDeclared>,
     pub(super) selectors: Vec<SelectorDeclared>,
     pub(super) history_fallbacks: Vec<TemporalHistoryFallback>,
+    /// Each temporal history the program names, by name, in the order its
+    /// resources first name it: the order a delta's reset bits number them.
+    pub(super) histories: Vec<String>,
 }
 
 /// One pass as the program declares it, with the name it is refused under
@@ -137,6 +147,15 @@ impl SelectorDeclared {
             .collect()
     }
 
+    /// The candidate at `index` among this selector's candidates; `None`
+    /// past them.
+    pub(in super::super) fn candidate_at(&self, index: u8) -> Option<u32> {
+        match index {
+            0 => Some(self.first_candidate),
+            later => self.later_candidates.get(usize::from(later) - 1).copied(),
+        }
+    }
+
     /// Whether `resource` is a candidate of this selector.
     fn chooses_among(&self, resource: u32) -> bool {
         self.first_candidate == resource || self.later_candidates.contains(&resource)
@@ -172,13 +191,6 @@ struct PreviousViewOfTheWire {
     history: String,
     when_never_written: Option<EscalateRequestHistoryWhenNeverWritten>,
     is_depth: bool,
-}
-
-/// The refusal of any declaration naming a program.
-fn refusal_of_a_retained_frame_program(program: &str) -> Error {
-    Error::GpuError(format!(
-        "frame program `{program}`: retained frame programs are not offered by this engine"
-    ))
 }
 
 /// The name a pass is refused under and reports its GPU time by: the one the
@@ -242,8 +254,9 @@ pub(super) fn extent_the_rule_comes_to(
 }
 
 /// Declare the frame program `request` declares, before any pass is
-/// resolved. Refused for a declaration naming a program, which the engine
-/// keeps none of; for an extent holding no pixel, or one no texture or
+/// resolved. Refused for a retained program naming a frame number, which
+/// runs no tick as it is declared, or more passes, temporal histories or
+/// exports than a delta and its answer carry; for an extent holding no pixel, or one no texture or
 /// render area follows; for any resource [`declared_resources_of_a_list`]
 /// refuses; for a pass naming an enable bit past
 /// [`ENABLE_BITS_OF_A_FRAME_PROGRAM`]; for a draw whose render area follows
@@ -268,16 +281,25 @@ pub(super) fn declared_frame_program_of(
         passes,
         selectors,
         extent,
-        frame_number: _,
+        frame_number,
         request_id: _,
     } = request;
-    if let Some(program) = program {
-        return Err(refusal_of_a_retained_frame_program(&program));
+    if let Some(program) = &program
+        && let Some(frame_number) = frame_number
+    {
+        return Err(Error::GpuError(format!(
+            "frame program `{program}` names frame {frame_number}; a retained program runs no \
+             tick as it is declared, and each delta names its own frame"
+        )));
     }
     if let Some(extent) = extent {
         refuse_an_extent_no_rule_follows(extent, &resources, &passes)?;
     }
     let mut resources = declared_resources_of_a_list(resources, extent)?;
+    let histories = histories_named_by(&resources);
+    if program.is_some() {
+        refuse_a_program_past_what_a_delta_holds(&resources, &histories, passes.len())?;
+    }
     let previous_views = previous_views_of(&mut resources);
     refuse_previous_views_of_one_history_reading_different_fallbacks(&previous_views)?;
     let mut passes = named_passes_of(passes, extent)?;
@@ -298,11 +320,70 @@ pub(super) fn declared_frame_program_of(
     }
     refuse_a_previous_view_named_outside_its_selector(&mut passes, &selectors, &history_fallbacks)?;
     Ok(FrameProgramDeclared {
+        program,
+        extent,
         resources,
         passes,
         selectors,
         history_fallbacks,
+        histories: histories.into_iter().map(|(_, name)| name).collect(),
     })
+}
+
+/// Each temporal history `resources` name, by name, in the order they first
+/// name it, with the place of the resource that first names it.
+fn histories_named_by(resources: &[ResourceDeclared]) -> Vec<(usize, String)> {
+    let mut histories: Vec<(usize, String)> = Vec::new();
+    for (place, resource) in resources.iter().enumerate() {
+        if let ResourceDeclared::History(history, _) = resource
+            && !histories.iter().any(|(_, named)| *named == history.name)
+        {
+            histories.push((place, history.name.clone()));
+        }
+    }
+    histories
+}
+
+/// Refuse a retained program of `resources`, which name `histories`, and
+/// `passes` passes, holding more passes than a delta's enable bits number,
+/// more temporal histories than its reset bits number, or more exports than
+/// an answer carries frames for, naming the first past each.
+fn refuse_a_program_past_what_a_delta_holds(
+    resources: &[ResourceDeclared],
+    histories: &[(usize, String)],
+    passes: usize,
+) -> Result<()> {
+    if passes > FRAME_PROGRAM_DELTA_PASSES {
+        return Err(Error::GpuError(format!(
+            "pass {FRAME_PROGRAM_DELTA_PASSES} is past the {FRAME_PROGRAM_DELTA_PASSES} passes a \
+             retained program holds; the program declares {passes}"
+        )));
+    }
+    if let Some((place, name)) = histories.get(FRAME_PROGRAM_DELTA_HISTORIES) {
+        return Err(Error::GpuError(format!(
+            "resource {place}, the temporal history `{name}`, is history {} of the program, past \
+             the {FRAME_PROGRAM_DELTA_HISTORIES} a delta's reset bits number",
+            FRAME_PROGRAM_DELTA_HISTORIES + 1
+        )));
+    }
+    let first_export_past = resources
+        .iter()
+        .enumerate()
+        .filter_map(|(place, resource)| match resource {
+            ResourceDeclared::Export(export, _) => Some((place, &export.output_pool_key)),
+            ResourceDeclared::SurfaceId(_)
+            | ResourceDeclared::Transient { .. }
+            | ResourceDeclared::History(..) => None,
+        })
+        .nth(FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES);
+    if let Some((place, output_pool_key)) = first_export_past {
+        return Err(Error::GpuError(format!(
+            "resource {place}, the export through `{output_pool_key}`, is export {} of the \
+             program, past the {FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES} an answer carries frames for",
+            FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES + 1
+        )));
+    }
+    Ok(())
 }
 
 /// Refuse `extent`, the declaration's, where it holds no pixel, and where no

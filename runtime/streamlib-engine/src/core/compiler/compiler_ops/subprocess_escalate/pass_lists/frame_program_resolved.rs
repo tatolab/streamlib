@@ -10,16 +10,18 @@ use super::super::graphics::{GraphicsDrawResolvedOnce, resolve_one_graphics_draw
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::frame_program_declared::{
     FrameProgramDeclared, PassDeclared, PassKindDeclared, SelectorDeclared,
-    TemporalHistoryFallback, declared_frame_program_of,
+    TemporalHistoryFallback, declared_frame_program_of, extent_the_rule_comes_to,
 };
-use super::resources_of_a_list::ResourceDeclared;
+use super::frame_program_delta_layout::{PassTakingValues, PerFrameValueToLayOut};
+use super::resources_of_a_list::{ResourceDeclared, ResourceKnownAtDeclaration};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassDraw, EscalateRequestSelectorChooses,
+    EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassDraw, EscalateRequestExtent,
+    EscalateRequestExtentRule, EscalateRequestSelectorChooses,
 };
 use crate::core::context::GpuContextLimitedAccess;
 use crate::core::error::{Error, Result};
-use crate::core::rhi::{ScissorRect, Viewport};
-use crate::iceoryx2::FrameProgramDrawCounts;
+use crate::core::rhi::{ScissorRect, TextureFormat, TextureUsages, Viewport};
+use crate::iceoryx2::{FrameProgramDrawCounts, FrameProgramPassEnableBits};
 
 /// A pass list resolved once, which each tick runs: every resource declared
 /// and its descriptor parsed, and every pass's kernel looked up, its bindings
@@ -31,6 +33,10 @@ use crate::iceoryx2::FrameProgramDrawCounts;
 /// handed, the textures each transient and history view names and the
 /// surface each resource resolves to, is resolved by the tick.
 pub(in super::super) struct FrameProgramResolved {
+    /// The name a retained program is kept under; `None` for a one-shot.
+    pub(super) program: Option<String>,
+    /// The extent each texture and render area following it comes to.
+    pub(super) extent: Option<EscalateRequestExtent>,
     /// Each resource of the list, by its place in the list.
     pub(super) resources: Vec<ResourceDeclared>,
     /// Each pass of the list, in its order.
@@ -41,9 +47,127 @@ pub(in super::super) struct FrameProgramResolved {
     /// What each temporal history's previous view reads in a tick no tick
     /// before has written it, where the program names it.
     pub(in super::super) history_fallbacks: Vec<TemporalHistoryFallback>,
+    /// Each temporal history the program names, in the order a delta's reset
+    /// bits number them.
+    pub(super) histories: Vec<String>,
+    /// The place in the program's resources of each previous view of a
+    /// temporal history, with the reset bit of its history.
+    pub(super) previous_views_by_reset_bit: Vec<(usize, u32)>,
 }
 
 impl FrameProgramResolved {
+    /// Whether any texture or render area of the program follows its
+    /// extent.
+    pub(super) fn follows_an_extent(&self) -> bool {
+        self.resources
+            .iter()
+            .any(ResourceDeclared::follows_the_extent)
+            || self.passes.iter().any(|pass| {
+                pass.render_area_rule
+                    .is_some_and(|rule| rule.follows_the_extent())
+            })
+    }
+
+    /// Size each texture and render area following the program's extent to
+    /// what its rule comes to in `extent`, which the program then follows;
+    /// answers whether `extent` is another than the one it followed.
+    /// Refused, with nothing resized, for an extent of no pixel and for one
+    /// a rule comes to no pixel in.
+    pub(super) fn follow_the_extent(&mut self, extent: EscalateRequestExtent) -> Result<bool> {
+        if self.extent == Some(extent) {
+            return Ok(false);
+        }
+        if extent.width == 0 || extent.height == 0 {
+            return Err(Error::GpuError(format!(
+                "the extent {}x{} holds no pixel",
+                extent.width, extent.height
+            )));
+        }
+        let resource_sizes = self
+            .resources
+            .iter()
+            .map(|resource| resource.size_at_the_extent(extent))
+            .collect::<Result<Vec<_>>>()?;
+        let render_areas = self
+            .passes
+            .iter()
+            .map(|pass| match pass.render_area_rule {
+                Some(rule) if rule.follows_the_extent() => {
+                    extent_the_rule_comes_to(rule, Some(extent), format_args!("a render area"))
+                        .map(Some)
+                }
+                Some(_) | None => Ok(None),
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for (resource, size) in self.resources.iter_mut().zip(resource_sizes) {
+            if let Some(size) = size {
+                resource.resize_to(size);
+            }
+        }
+        for (pass, render_area) in self.passes.iter_mut().zip(render_areas) {
+            if let (Some(render_area), PassKindResolvedOnce::Draw(draw)) =
+                (render_area, &mut pass.resolved)
+            {
+                draw.extent = (render_area.width, render_area.height);
+            }
+        }
+        self.extent = Some(extent);
+        Ok(true)
+    }
+
+    /// The name of each texture the engine holds for the program under a
+    /// name: each transient and temporal history it names, once.
+    pub(super) fn names_the_engine_holds_textures_under(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for name in self.names_held_under() {
+            if !names.iter().any(|named| named == name) {
+                names.push(name.to_string());
+            }
+        }
+        names
+    }
+
+    /// The name of each texture the engine holds for the program under a
+    /// name, as each resource names it, a name two resources name twice.
+    pub(super) fn names_held_under(&self) -> impl Iterator<Item = &str> {
+        self.resources
+            .iter()
+            .filter_map(ResourceDeclared::name_held_under)
+    }
+
+    /// Each per-frame value of each pass, in the program's order, with its
+    /// bytes, to lay out in a delta's arena.
+    pub(super) fn per_frame_values_to_lay_out(&self) -> Vec<PerFrameValueToLayOut> {
+        let mut values = Vec::new();
+        for (index, pass) in self.passes.iter().enumerate() {
+            let (taken_by, kinds_and_sizes) = match (&pass.resolved, &pass.slots) {
+                (PassKindResolvedOnce::Draw(draw), PerFrameSlotsOfOnePass::Draw(slots)) => {
+                    (PassTakingValues::Draw, draw.per_frame_values_of(slots))
+                }
+                (
+                    PassKindResolvedOnce::Dispatch(dispatch),
+                    PerFrameSlotsOfOnePass::Dispatch(slots),
+                ) => (
+                    PassTakingValues::Dispatch,
+                    dispatch.per_frame_values_of(slots),
+                ),
+                _ => continue,
+            };
+            values.extend(
+                kinds_and_sizes
+                    .into_iter()
+                    .map(|(kind, size)| PerFrameValueToLayOut {
+                        pass: index,
+                        pass_name: pass.name.clone(),
+                        taken_by,
+                        kind,
+                        size,
+                    }),
+            );
+        }
+        values
+    }
+
     /// Whether any pass of the list draws.
     pub(super) fn draws(&self) -> bool {
         self.passes
@@ -55,19 +179,13 @@ impl FrameProgramResolved {
 /// One pass of a list resolved once, the name it is refused under and
 /// reports its GPU time by, and what a retained program reads of it: the
 /// enable bit that runs it and the values it takes per frame.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "a one-shot runs every pass with the values it was declared with, so only the \
-                  tests read a pass's enable bit and per-frame slots"
-    )
-)]
 pub(in super::super) struct PassResolvedOnce {
     pub(in super::super) name: String,
     pub(super) resolved: PassKindResolvedOnce,
     pub(in super::super) enable_bit: Option<u32>,
     pub(in super::super) slots: PerFrameSlotsOfOnePass,
+    /// The extent rule of a draw's render area; `None` for any other pass.
+    pub(super) render_area_rule: Option<EscalateRequestExtentRule>,
 }
 
 /// Which values of one pass a frame program takes per frame in place of
@@ -104,6 +222,7 @@ pub(in super::super) struct PerFrameSlotsOfOneDraw {
     /// Each uniform buffer, by the binding the shaders declare it at.
     pub(in super::super) uniform_buffer_bindings: Vec<u32>,
     pub(in super::super) draw_counts: bool,
+    pub(in super::super) viewport_scissor: bool,
 }
 
 /// Which values of one dispatch a frame program takes per frame.
@@ -158,7 +277,7 @@ impl PassKindResolvedOnce {
 /// in, and for any pass, by its place in the list, the values it runs with in
 /// place of those it was resolved with, borrowed from where the tick reads
 /// them.
-#[derive(Debug, Clone, Default)]
+#[derive(Default)]
 pub(in super::super) struct FrameProgramTick<'values> {
     /// The call of the node's per-frame function the tick runs in, counted
     /// against the project's budget of frames in flight; `None` for a tick
@@ -167,9 +286,28 @@ pub(in super::super) struct FrameProgramTick<'values> {
     /// The values of each pass by its place; a pass past them, or `None`,
     /// runs with those it was resolved with.
     pub(in super::super) values_by_pass: Vec<Option<PassValuesForOneTick<'values>>>,
+    /// The enable bits that run their passes; `None` runs every pass. A pass
+    /// naming no enable bit always runs.
+    pub(in super::super) enable_bits: Option<FrameProgramPassEnableBits>,
+    /// The candidate each selector chooses, by its index among the
+    /// selector's candidates, in the program's order; empty chooses each
+    /// one's first.
+    pub(in super::super) choices: &'values [u8],
+    /// The reset bits of the temporal histories whose previous view reads
+    /// its fallback this tick, as one no tick has written does: bit `n`
+    /// resets the program's history `n`.
+    pub(in super::super) histories_reset: u64,
 }
 
 impl FrameProgramTick<'_> {
+    /// Whether a pass naming `enable_bit` runs this tick.
+    pub(super) fn runs(&self, enable_bit: Option<u32>) -> bool {
+        match (self.enable_bits, enable_bit) {
+            (Some(bits), Some(bit)) => bits.enables(bit),
+            (None, _) | (_, None) => true,
+        }
+    }
+
     /// The values this tick hands the pass at `pass`; `None` where it hands
     /// it none.
     pub(super) fn values_of_the_pass(&self, pass: usize) -> Option<&PassValuesForOneTick<'_>> {
@@ -291,26 +429,35 @@ pub(super) fn refused_in(name: &str, refusal: Error) -> Error {
 /// resources, a decode, an unknown kernel, a binding that does not match the
 /// shaders, a draw's geometry out of bounds or its target's load op naming a
 /// clear value it does not take, and a per-frame slot naming a value its
-/// kernel does not declare. The helper's geometry buffers are held, when the
-/// list draws, from its first draw's check through its last, and each draw
-/// notes the refill generation it was checked under.
+/// kernel does not declare, and a per-frame viewport and scissor on a draw
+/// whose render area follows the extent or whose declared viewport and
+/// scissor [`why_a_viewport_and_scissor_are_refused`] refuses; then each
+/// candidate of each selector, refused as
+/// [`refuse_a_candidate_its_place_does_not_take`] refuses it. The helper's
+/// geometry buffers are held, when the list draws, from its first draw's
+/// check through its last, and each draw notes the refill generation it was
+/// checked under.
 pub(in super::super) fn resolve_a_frame_program(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     request: EscalateRequestDeclareFrameProgram,
 ) -> Result<FrameProgramResolved> {
     let FrameProgramDeclared {
+        program,
+        extent,
         resources,
         passes,
         selectors,
         history_fallbacks,
+        histories,
     } = declared_frame_program_of(request)?;
     let host_gpu_context = sandbox.host_inner();
     // Each place a pass names is in the list, checked before the pass is
     // resolved.
     let surface_id_the_helper_names = |resource: u32| -> Result<&str> {
-        resources[resource as usize]
-            .surface_id_the_helper_names()
+        resources
+            .get(resource as usize)
+            .and_then(ResourceDeclared::surface_id_the_helper_names)
             .ok_or_else(|| {
                 Error::GpuError(format!(
                     "resource {resource} is a texture the engine holds for the list, which is \
@@ -319,13 +466,20 @@ pub(in super::super) fn resolve_a_frame_program(
             })
     };
     let mut geometry_buffers = None;
-    let mut resolved_passes = Vec::with_capacity(passes.len());
+    let passes_declared = passes.len();
+    let mut resolved_passes = Vec::with_capacity(passes_declared);
     for PassDeclared {
         name,
         enable_bit,
         pass,
     } in passes
     {
+        let render_area_rule = match &pass {
+            PassKindDeclared::Draw { draw, .. } => Some(draw.render_area),
+            PassKindDeclared::Dispatch(_)
+            | PassKindDeclared::Copy(_)
+            | PassKindDeclared::FillMipChain(_) => None,
+        };
         let (resolved, slots) = pass
             .places_in_the_list_named()
             .into_iter()
@@ -336,6 +490,16 @@ pub(in super::super) fn resolve_a_frame_program(
                     render_area,
                 } => {
                     let slots = std::mem::take(&mut draw.slots);
+                    if slots.viewport_scissor
+                        && render_area_rule.is_some_and(|rule| rule.follows_the_extent())
+                    {
+                        return Err(Error::GpuError(
+                            "a per-frame slot names the viewport and scissor of a draw whose \
+                             render area follows the program's extent; only a draw whose render \
+                             area is fixed names them"
+                                .to_string(),
+                        ));
+                    }
                     let draw = resolve_one_graphics_draw(
                         host_gpu_context,
                         registry,
@@ -380,12 +544,153 @@ pub(in super::super) fn resolve_a_frame_program(
             resolved,
             enable_bit,
             slots,
+            render_area_rule,
         });
     }
+    drop(geometry_buffers);
+    for selector in &selectors {
+        let pass = resolved_passes.get_mut(selector.pass).ok_or_else(|| {
+            Error::GpuError(format!(
+                "selector `{}` chooses for pass {}, and the program holds {} pass(es)",
+                selector.name, selector.pass, passes_declared
+            ))
+        })?;
+        refuse_a_candidate_its_place_does_not_take(selector, pass, &resources)?;
+    }
+    let previous_views_by_reset_bit = previous_views_by_reset_bit(&resources, &histories);
     Ok(FrameProgramResolved {
+        program,
+        extent,
         resources,
         passes: resolved_passes,
         selectors,
         history_fallbacks,
+        histories,
+        previous_views_by_reset_bit,
     })
+}
+
+/// The place of each previous view among `resources`, with the reset bit of
+/// its history: its place among `histories`.
+fn previous_views_by_reset_bit(
+    resources: &[ResourceDeclared],
+    histories: &[String],
+) -> Vec<(usize, u32)> {
+    resources
+        .iter()
+        .enumerate()
+        .filter_map(|(place, resource)| {
+            let history = resource.history_a_previous_view_reads()?;
+            let reset_bit = histories.iter().position(|named| named == history)?;
+            Some((place, u32::try_from(reset_bit).ok()?))
+        })
+        .collect()
+}
+
+/// Refuse a candidate of `selector`, which chooses for a binding or target
+/// of `pass`, that is known as it is declared and is not what that binding
+/// or target takes, naming the selector, the candidate and what it is not: a
+/// texture created to be sampled for a sampled binding, to be stored to for
+/// a storage image, a pixel buffer for a storage buffer, a texture of the
+/// kernel's color format created to be drawn into for a color target, and
+/// one of its depth format created to be a depth attachment for its depth
+/// target.
+fn refuse_a_candidate_its_place_does_not_take(
+    selector: &SelectorDeclared,
+    pass: &mut PassResolvedOnce,
+    resources: &[ResourceDeclared],
+) -> Result<()> {
+    let takes = match &mut pass.resolved {
+        PassKindResolvedOnce::Draw(draw) => draw.what_a_selector_s_place_takes(&selector.chooses),
+        PassKindResolvedOnce::Dispatch(dispatch) => {
+            dispatch.what_a_selector_s_place_takes(&selector.chooses)
+        }
+        PassKindResolvedOnce::Copy { .. } | PassKindResolvedOnce::FillMipChain { .. } => None,
+    };
+    let Some(takes) = takes else {
+        return Ok(());
+    };
+    for candidate in selector.candidates() {
+        // Each candidate was checked to be in the program as it was
+        // declared; one that is not is known as nothing.
+        let Some(known) = resources
+            .get(candidate as usize)
+            .and_then(ResourceDeclared::known_at_declaration)
+        else {
+            continue;
+        };
+        if let Some(why_not) = takes.why_it_does_not_take(known) {
+            return Err(refused_in(
+                &pass.name,
+                Error::GpuError(format!(
+                    "selector `{}` names resource {candidate} as a candidate, which {why_not}",
+                    selector.name
+                )),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What the binding or target a selector chooses for takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in super::super) enum WhatASelectorsPlaceTakes {
+    SampledTexture,
+    StorageImage,
+    StorageBuffer,
+    ColorTarget(TextureFormat),
+    DepthTarget(Option<TextureFormat>),
+}
+
+impl WhatASelectorsPlaceTakes {
+    /// Why this place does not take a resource `known` to be what it is;
+    /// `None` where it takes it.
+    pub(super) fn why_it_does_not_take(self, known: ResourceKnownAtDeclaration) -> Option<String> {
+        let ResourceKnownAtDeclaration::Texture { format, usage } = known;
+        let format_named = format.wire_name();
+        match self {
+            Self::SampledTexture if !usage.contains(TextureUsages::TEXTURE_BINDING) => {
+                Some(format!(
+                    "is a {format_named} texture not created to be sampled, which the sampled binding it chooses for samples"
+                ))
+            }
+            Self::StorageImage if !usage.contains(TextureUsages::STORAGE_BINDING) => Some(format!(
+                "is a {format_named} texture not created to be stored to, which the storage image it chooses for stores to"
+            )),
+            Self::StorageBuffer => Some(format!(
+                "is a {format_named} texture, and the storage buffer it chooses for takes a buffer"
+            )),
+            Self::ColorTarget(target_format)
+                if target_format != format || !usage.contains(TextureUsages::RENDER_ATTACHMENT) =>
+            {
+                Some(format!(
+                    "is a {format_named} texture{}, and the color target it chooses for draws {}",
+                    if usage.contains(TextureUsages::RENDER_ATTACHMENT) {
+                        ""
+                    } else {
+                        " not created to be drawn into"
+                    },
+                    target_format.wire_name()
+                ))
+            }
+            Self::DepthTarget(depth_format)
+                if depth_format != Some(format)
+                    || !usage.contains(TextureUsages::DEPTH_ATTACHMENT) =>
+            {
+                Some(format!(
+                    "is a {format_named} texture{}, and the depth target it chooses for draws {}",
+                    if usage.contains(TextureUsages::DEPTH_ATTACHMENT) {
+                        ""
+                    } else {
+                        " not created to be drawn into as a depth attachment"
+                    },
+                    depth_format.map_or("no depth", |format| format.wire_name())
+                ))
+            }
+            Self::SampledTexture
+            | Self::StorageImage
+            | Self::ColorTarget(_)
+            | Self::DepthTarget(_) => None,
+        }
+    }
 }

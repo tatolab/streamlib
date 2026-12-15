@@ -70,6 +70,7 @@ fn values_for_a_pass_the_list_does_not_hold_are_refused_before_the_tick_is_numbe
                 None,
                 Some(PassValuesForOneTick::Draw(DrawValuesForOneTick::default())),
             ],
+            ..FrameProgramTick::default()
         },
     ));
     assert!(

@@ -760,6 +760,12 @@ impl VulkanGraphicsKernel {
         self.host_inner().pipeline_state.depth_stencil
     }
 
+    /// The format of each color attachment and of the depth attachment the
+    /// pipeline renders into, as declared at construction.
+    pub fn attachment_formats(&self) -> &crate::core::rhi::AttachmentFormats {
+        &self.host_inner().pipeline_state.attachment_formats
+    }
+
     pub fn set_sampled_texture(
         &self,
         frame_index: u32,

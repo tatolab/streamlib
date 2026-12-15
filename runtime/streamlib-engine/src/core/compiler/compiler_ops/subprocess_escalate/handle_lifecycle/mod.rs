@@ -262,6 +262,10 @@ pub(crate) struct EscalateHandleRegistry {
     /// node's frames counted against its project's budget.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pass_lists_of_the_helper: Mutex<super::graphics::PassListsOfOneHelper>,
+    /// The frame programs the helper declared under a name, each resolved
+    /// once and run from a delta each frame; they go away with the helper.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    frame_programs_of_the_helper: super::pass_lists::FrameProgramsOfOneHelper,
     /// Where a failure of the helper's GPU work, found after the reply that
     /// answered it, fails the node.
     failure_the_node_reported_of_itself: Arc<FailureTheNodeReportedOfItself>,
@@ -375,6 +379,14 @@ impl EscalateHandleRegistry {
         self.pass_lists_of_the_helper
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The frame programs the helper declared under a name.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn frame_programs_of_the_helper(
+        &self,
+    ) -> &super::pass_lists::FrameProgramsOfOneHelper {
+        &self.frame_programs_of_the_helper
     }
 
     /// Read, without blocking, whether each batch of graphics draws the helper
@@ -815,6 +827,9 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
     {
         let _ = registry.read_the_completion_of_each_pass_list_handed_off(sandbox.host_inner());
         *registry.pass_lists_of_the_helper() = super::graphics::PassListsOfOneHelper::default();
+        registry
+            .frame_programs_of_the_helper()
+            .let_go_of_every_program();
     }
     // What the helper's batches of graphics draws read is let go of as soon as
     // their submissions complete, so its slots are not kept for some later batch.

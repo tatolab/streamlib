@@ -27,7 +27,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::pass_declaration::ClearValue;
 
 /// The usage every color texture these tests declare is created with.
-fn drawn_and_sampled() -> Vec<String> {
+pub(super) fn drawn_and_sampled() -> Vec<String> {
     vec![
         "render_attachment".to_string(),
         "texture_binding".to_string(),
@@ -35,7 +35,7 @@ fn drawn_and_sampled() -> Vec<String> {
 }
 
 /// A fixed extent rule of `width` by `height`.
-fn fixed(width: u32, height: u32) -> EscalateRequestExtentRule {
+pub(super) fn fixed(width: u32, height: u32) -> EscalateRequestExtentRule {
     EscalateRequestExtentRule::Fixed(EscalateRequestExtent { width, height })
 }
 
@@ -45,7 +45,9 @@ fn of_the_extent(shift: u32) -> EscalateRequestExtentRule {
 }
 
 /// An rgba16 shape drawn and sampled, by `extent_rule`.
-fn a_color_shape(extent_rule: EscalateRequestExtentRule) -> EscalateRequestTextureShapeDeclared {
+pub(super) fn a_color_shape(
+    extent_rule: EscalateRequestExtentRule,
+) -> EscalateRequestTextureShapeDeclared {
     EscalateRequestTextureShapeDeclared {
         extent_rule,
         format: "rgba16_float".to_string(),
@@ -53,7 +55,7 @@ fn a_color_shape(extent_rule: EscalateRequestExtentRule) -> EscalateRequestTextu
     }
 }
 
-fn a_surface(surface_id: &str) -> EscalateRequestFrameProgramResource {
+pub(super) fn a_surface(surface_id: &str) -> EscalateRequestFrameProgramResource {
     EscalateRequestFrameProgramResource::SurfaceId(surface_id.to_string())
 }
 
@@ -68,7 +70,7 @@ fn a_transient_of(
 }
 
 /// A view of the 64x32 color temporal history `name`.
-fn a_history_view(
+pub(super) fn a_history_view(
     name: &str,
     view: EscalateRequestHistoryView,
 ) -> EscalateRequestFrameProgramResource {
@@ -89,7 +91,7 @@ fn a_history_view_in(
 
 /// The previous view of a history reading `when_never_written` when no
 /// frame has written it.
-fn previous(
+pub(super) fn previous(
     when_never_written: Option<EscalateRequestHistoryWhenNeverWritten>,
 ) -> EscalateRequestHistoryView {
     EscalateRequestHistoryView::Previous { when_never_written }
@@ -107,7 +109,7 @@ fn falls_back_to(selector: &str, resource: u32) -> Option<EscalateRequestHistory
 
 /// A dispatch called `name` binding `source` and `destination`, each to the
 /// resource at the place it names.
-fn a_dispatch(name: &str, source: u32, destination: u32) -> EscalateRequestPass {
+pub(super) fn a_dispatch(name: &str, source: u32, destination: u32) -> EscalateRequestPass {
     EscalateRequestPass::Dispatch(EscalateRequestDispatchPass {
         name: Some(name.to_string()),
         kernel_id: "a kernel no test resolves".to_string(),
@@ -188,7 +190,7 @@ fn a_selector_of_the_source(
 }
 
 /// A one-shot of `resources` and `passes`, naming no program.
-fn a_one_shot(
+pub(super) fn a_one_shot(
     resources: Vec<EscalateRequestFrameProgramResource>,
     passes: Vec<EscalateRequestPass>,
 ) -> EscalateRequestDeclareFrameProgram {
@@ -205,7 +207,7 @@ fn a_one_shot(
 
 /// A one-shot of a source and a destination surface brightened by one
 /// dispatch, choosing its source by `selectors`.
-fn a_brightening_choosing_by(
+pub(super) fn a_brightening_choosing_by(
     selectors: Vec<EscalateRequestFrameProgramSelector>,
 ) -> EscalateRequestDeclareFrameProgram {
     let mut request = a_one_shot(
@@ -241,7 +243,7 @@ fn full_hd() -> Option<EscalateRequestExtent> {
 /// Assert `request` is refused with `refusal`, the whole of what a refusal
 /// of the declaration says.
 #[track_caller]
-fn assert_refused_with(request: EscalateRequestDeclareFrameProgram, refusal: &str) {
+pub(super) fn assert_refused_with(request: EscalateRequestDeclareFrameProgram, refusal: &str) {
     match declared_frame_program_of(request) {
         Ok(_) => panic!("the declaration was declared; it is refused with: {refusal}"),
         Err(refused) => assert_eq!(
@@ -249,22 +251,6 @@ fn assert_refused_with(request: EscalateRequestDeclareFrameProgram, refusal: &st
             format!("GPU operation failed: {refusal}")
         ),
     }
-}
-
-/// A declaration naming a program to keep is refused naming it.
-///
-/// Mental-revert: running a named program as a one-shot answers Ok and keeps
-/// nothing, so the helper's later ticks name a program the engine never
-/// held.
-#[test]
-fn a_declaration_naming_a_program_is_refused_naming_it() {
-    let mut request = a_brightening_choosing_by(Vec::new());
-    request.program = Some("bloom chain".to_string());
-
-    assert_refused_with(
-        request,
-        "frame program `bloom chain`: retained frame programs are not offered by this engine",
-    );
 }
 
 /// Each selector of a program is refused naming it, for a name left empty

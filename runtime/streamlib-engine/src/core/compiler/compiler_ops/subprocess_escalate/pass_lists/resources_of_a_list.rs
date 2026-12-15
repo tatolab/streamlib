@@ -31,6 +31,7 @@ use crate::core::context::{
     SurfaceHeldByTheEngine,
 };
 use crate::core::error::{Error, Result};
+use crate::core::rhi::{TextureFormat, TextureUsages};
 
 /// The frame the engine picked for one texture a list exports.
 pub(super) struct FramePickedForAnExport {
@@ -78,6 +79,17 @@ pub(super) enum ResourceDeclared {
     ),
 }
 
+/// What a resource is known to be as it is declared, which a selector's
+/// candidate is checked against: a texture of a format, created for at least
+/// a usage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ResourceKnownAtDeclaration {
+    Texture {
+        format: TextureFormat,
+        usage: TextureUsages,
+    },
+}
+
 /// How the engine holds a texture under a name for a node's lists, as one
 /// resource of a list declares it.
 #[derive(Clone, Copy, PartialEq)]
@@ -95,6 +107,85 @@ impl ResourceDeclared {
             Self::SurfaceId(surface_id) => Some(surface_id),
             Self::Export(..) | Self::Transient { .. } | Self::History(..) => None,
         }
+    }
+
+    /// What this resource is known to be as it is declared; `None` for a
+    /// surface the helper names, which only a tick resolves.
+    pub(super) fn known_at_declaration(&self) -> Option<ResourceKnownAtDeclaration> {
+        match self {
+            Self::SurfaceId(_) => None,
+            Self::Export(_, descriptor)
+            | Self::Transient { descriptor, .. }
+            | Self::History(_, descriptor) => Some(ResourceKnownAtDeclaration::Texture {
+                format: descriptor.format,
+                usage: descriptor.usage,
+            }),
+        }
+    }
+
+    /// Whether this resource's texture follows the program's extent.
+    pub(super) fn follows_the_extent(&self) -> bool {
+        self.extent_rule()
+            .is_some_and(|rule| rule.follows_the_extent())
+    }
+
+    /// The extent rule of the texture the engine holds for this resource;
+    /// `None` for a resource the engine holds none for.
+    fn extent_rule(&self) -> Option<EscalateRequestExtentRule> {
+        match self {
+            Self::Export(export, _) => Some(export.shape.extent_rule),
+            Self::Transient { extent_rule, .. } => Some(*extent_rule),
+            Self::History(history, _) => Some(history.shape.extent_rule),
+            Self::SurfaceId(_) => None,
+        }
+    }
+
+    /// The size the texture the engine holds for this resource comes to in a
+    /// program of `extent`, where its rule follows the program's; `None`
+    /// where it follows none. Refused as [`extent_the_rule_comes_to`]
+    /// refuses it.
+    pub(super) fn size_at_the_extent(
+        &self,
+        extent: EscalateRequestExtent,
+    ) -> Result<Option<EscalateRequestExtent>> {
+        let Some(rule) = self.extent_rule().filter(|rule| rule.follows_the_extent()) else {
+            return Ok(None);
+        };
+        extent_the_rule_comes_to(rule, Some(extent), format_args!("a texture of the program"))
+            .map(Some)
+    }
+
+    /// Size the texture the engine holds for this resource to `size`; a
+    /// resource the engine holds none for is left.
+    pub(super) fn resize_to(&mut self, size: EscalateRequestExtent) {
+        if let Self::Export(_, descriptor)
+        | Self::Transient { descriptor, .. }
+        | Self::History(_, descriptor) = self
+        {
+            descriptor.width = size.width;
+            descriptor.height = size.height;
+        }
+    }
+
+    /// The name of the temporal history this resource is the previous view
+    /// of; `None` for any other resource.
+    pub(super) fn history_a_previous_view_reads(&self) -> Option<&str> {
+        match self {
+            Self::History(history, _)
+                if matches!(history.view, EscalateRequestHistoryView::Previous { .. }) =>
+            {
+                Some(&history.name)
+            }
+            Self::SurfaceId(_) | Self::Export(..) | Self::Transient { .. } | Self::History(..) => {
+                None
+            }
+        }
+    }
+
+    /// The name the engine holds this resource's texture under for the
+    /// node's lists; `None` for a resource it holds under no name.
+    pub(super) fn name_held_under(&self) -> Option<&str> {
+        self.held_under_a_name().map(|(name, _)| name)
     }
 
     /// The name the engine holds this resource's texture under for the
