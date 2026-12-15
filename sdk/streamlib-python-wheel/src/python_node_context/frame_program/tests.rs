@@ -161,6 +161,16 @@ pub(super) fn answered(
 /// `destination`; and `ring`, a node output ring. The pooled frame
 /// [`A_FRAME_THIS_HELPER_READ`] is one this helper read.
 pub(super) fn run_against_a_stand_in_parent(engine: &StandInEngine, source: &str) {
+    run_against_a_stand_in_parent_preparing(engine, source, |_, _| {});
+}
+
+/// [`run_against_a_stand_in_parent`], `prepare` first handed the helper's
+/// exchange client and the globals the source runs in.
+pub(super) fn run_against_a_stand_in_parent_preparing(
+    engine: &StandInEngine,
+    source: &str,
+    prepare: impl FnOnce(&Arc<HelperProcessGpuExchangeClient>, &Bound<'_, PyDict>),
+) {
     Python::initialize();
     Python::attach(|python| {
         let globals = PyDict::new(python);
@@ -300,6 +310,7 @@ pub(super) fn run_against_a_stand_in_parent(engine: &StandInEngine, source: &str
                 python.get_type::<super::super::ComputeKernelReleased>(),
             )
             .unwrap();
+        prepare(&exchange_client, &globals);
         if let Err(raised) = python.run(&CString::new(source).unwrap(), Some(&globals), None) {
             raised.print(python);
             panic!("the Python under test raised: {raised}");

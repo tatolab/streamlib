@@ -11,6 +11,7 @@ use std::sync::Arc;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use streamlib::sdk::context::GpuPoolSlotFrameDescriptorBody;
 use streamlib::sdk::iceoryx2::{
     FRAME_PROGRAM_ANSWER_NAMES_NONE, FrameProgramDelta, FrameProgramDeltaImportedSlot,
     FrameProgramPassEnableBits, FrameProgramTickAnswered, FrameProgramTickOutcome,
@@ -20,9 +21,11 @@ use streamlib::sdk::iceoryx2::{
 use super::super::gpu_surface_handle::PythonGpuSurfaceHandle;
 use super::super::kernels::order_tensor_device_writes_ahead_of_the_kernel;
 use super::super::pass_list_gpu_times::FrameDroppedAtTheFramesInFlightBudget;
-use super::super::pass_list_textures::what_a_stand_in_names;
+use super::super::pass_list_textures::{
+    DeclaredTextureOfAList, ExportedThroughAPool, what_a_stand_in_names,
+};
 use super::frame::{FramePending, FrameRan};
-use super::handles::PythonFrameProgramGpuTimes;
+use super::handles::{DeclarationOfAProgram, PythonFrameProgramGpuTimes, extent_shifted};
 use super::{
     FrameOneExportPublished, FrameProgramDeclared, FrameProgramState, FramesTheLatestFrameExported,
     HandleOfAnExportedFrame, PassNamesOfATick, PythonFrameProgram, TICKS_WHOSE_PASS_NAMES_ARE_KEPT,
@@ -120,6 +123,13 @@ fn milliseconds(nanoseconds: u64) -> f64 {
 }
 
 impl PythonFrameProgram {
+    /// Run `run` while the next export a test asks for is named, with the
+    /// program's state let go.
+    #[cfg(test)]
+    pub(crate) fn run_while_the_next_export_is_named(&self, run: Box<dyn FnOnce() + Send>) {
+        *self.while_the_next_export_is_named.lock() = Some(run);
+    }
+
     /// Keep `arena`, which no frame holds any more, for the next frame to
     /// copy the held arena into.
     pub(super) fn keep_a_spare_arena(&self, arena: Vec<u8>) {
@@ -130,10 +140,11 @@ impl PythonFrameProgram {
     /// the engine's answer: a frame that ran answers what it took; one
     /// dropped raises `FrameDroppedAtTheFramesInFlightBudget`; one refused,
     /// stale or invalidated raises `FrameProgramRefused`. A frame that ran
-    /// or was dropped leaves its values for the next frame. Every write a
-    /// tensor library made to a surface the program binds, or a selector of
-    /// it can choose, is ordered ahead of the tick first, as a pass list
-    /// orders it ahead of its run.
+    /// or was dropped leaves its values for the next frame; the GPU times an
+    /// answer carries are handed over by the first frame that runs from it
+    /// on. Every write a tensor library made to a surface the program binds,
+    /// or a selector of it can choose, is ordered ahead of the tick first, as
+    /// a pass list orders it ahead of its run.
     pub(super) fn run_a_frame(
         &self,
         python: Python<'_>,
@@ -205,9 +216,11 @@ impl PythonFrameProgram {
             pass_names_of_recent_ticks,
             latest_exported,
             spare_arena,
+            gpu_times_kept_for_the_next_frame_that_runs,
             ..
         } = &mut *state;
-        let gpu_times_of_completed_ticks = gpu_times_named(&answered, pass_names_of_recent_ticks);
+        gpu_times_kept_for_the_next_frame_that_runs
+            .extend(gpu_times_named(&answered, pass_names_of_recent_ticks));
         let Some(declared) = declared
             .as_mut()
             .filter(|declared| declared.declared_in == pending.declared_in)
@@ -232,6 +245,8 @@ impl PythonFrameProgram {
         match answered.outcome() {
             Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed) => {
                 *latest_exported = FramesTheLatestFrameExported {
+                    tick,
+                    extent: declared.held.extent,
                     frames: answered
                         .exported_frames()
                         .iter()
@@ -245,7 +260,9 @@ impl PythonFrameProgram {
                 Ok(FrameRan {
                     tick,
                     batch_number: answered.batch_number,
-                    gpu_times_of_completed_ticks,
+                    gpu_times_of_completed_ticks: std::mem::take(
+                        gpu_times_kept_for_the_next_frame_that_runs,
+                    ),
                     cpu_ms_through_the_submit: milliseconds(answered.cpu_ns_through_the_submit),
                     gpu_wait_ms: milliseconds(answered.gpu_wait_ns),
                     binding_resolution_ms: milliseconds(answered.binding_resolution_ns),
@@ -293,52 +310,45 @@ impl PythonFrameProgram {
     }
 
     /// The handle of the frame the latest frame exported through the ring of
-    /// `output_pool_key`, made the first time it is asked for; the state's
-    /// lock is let go while the pool's claim table is handed over.
+    /// `output_pool_key`, of the extent that frame ran at: made the first
+    /// time it is asked for, and again once closed. The state's lock is let
+    /// go while the pool's claim table is handed over and the handle made;
+    /// a handle made while a later frame ran, or a declaration again, is
+    /// answered and not kept.
     pub(super) fn frame_the_latest_frame_exported(
         &self,
         python: Python<'_>,
         output_pool_key: &str,
     ) -> PyResult<Py<PythonGpuSurfaceHandle>> {
         let exchange_client = Arc::clone(self.exchange_client()?);
-        let (frame, held_index) = {
-            let state = self.state.lock();
-            if let Some(made) = state
-                .latest_exported
+        let ExportToName {
+            frame,
+            exported_as,
+            exported_through,
+            named_in,
+        } = {
+            let mut state = self.state.lock();
+            let FrameProgramState {
+                declared,
+                latest_exported,
+                ..
+            } = &mut *state;
+            latest_exported
+                .handles
+                .retain(|made| !made.handle.get().is_closed());
+            if let Some(made) = latest_exported
                 .handles
                 .iter()
                 .find(|made| made.output_pool_key == output_pool_key)
             {
                 return Ok(made.handle.clone_ref(python));
             }
-            let declared = state.declared.as_ref().ok_or_else(|| {
+            let declared = declared.as_ref().ok_or_else(|| {
                 PyRuntimeError::new_err(
                     "this frame program is not declared, so it exported nothing",
                 )
             })?;
-            state
-                .latest_exported
-                .frames
-                .iter()
-                .find_map(|published| {
-                    let named_by = declared.resources_named_by.get(published.export as usize)?;
-                    let held_index = declared.held_by_the_engine.iter().position(|held| {
-                        held.stand_in == *named_by
-                            && held
-                                .exported_through
-                                .as_ref()
-                                .is_some_and(|through| through.output_pool_key == output_pool_key)
-                    })?;
-                    Some((published.frame, held_index))
-                })
-                .ok_or_else(|| {
-                    PyRuntimeError::new_err(format!(
-                        "frame program {:?} exported nothing through the ring of pool \
-                         {output_pool_key:?} in its latest frame; it exports through a ring \
-                         its declaration passed to `export` once a frame has run",
-                        self.name
-                    ))
-                })?
+            self.export_to_name(declared, latest_exported, output_pool_key)?
         };
         if frame.pool == [0; 16] {
             return Err(self.refused(format_args!(
@@ -347,35 +357,113 @@ impl PythonFrameProgram {
             )));
         }
         let published_frame_id = python
-            .detach(|| exchange_client.published_frame_id_of_a_frame_a_tick_exported(frame))
+            .detach(|| {
+                #[cfg(test)]
+                {
+                    let run_while_named = self.while_the_next_export_is_named.lock().take();
+                    if let Some(run) = run_while_named {
+                        run();
+                    }
+                }
+                exchange_client.published_frame_id_of_a_frame_a_tick_exported(frame)
+            })
             .map_err(|refusal| self.refused(refusal))?;
         let reply = PyDict::new(python);
         reply.set_item("handle_id", &published_frame_id)?;
-        let mut state = self.state.lock();
-        let held = state
-            .declared
-            .as_ref()
-            .and_then(|declared| declared.held_by_the_engine.get(held_index))
-            .ok_or_else(|| self.refused("it was declared again while its export was named"))?;
-        let Some(exported_through) = held.exported_through.as_ref() else {
-            return Err(self.refused("its export names no ring"));
-        };
         let handle = Py::new(
             python,
             super::super::gpu_context::handle_of_a_frame_a_list_exported(
                 &exchange_client,
                 python,
-                held,
-                exported_through,
+                &exported_as,
+                &exported_through,
                 reply.as_any(),
             )?,
         )?;
-        state.latest_exported.handles.push(HandleOfAnExportedFrame {
-            output_pool_key: output_pool_key.to_string(),
-            handle: handle.clone_ref(python),
-        });
+        let mut state = self.state.lock();
+        let still_the_latest = state
+            .declared
+            .as_ref()
+            .is_some_and(|declared| declared.declared_in == named_in.declared_in)
+            && state.latest_exported.tick == named_in.tick;
+        if still_the_latest {
+            state.latest_exported.handles.push(HandleOfAnExportedFrame {
+                output_pool_key: output_pool_key.to_string(),
+                handle: handle.clone_ref(python),
+            });
+        }
         Ok(handle)
     }
+
+    /// The frame the latest frame of `declared`, as `latest_exported` holds
+    /// it, exported through the ring of `output_pool_key`, and what its
+    /// handle is made of; refused for a ring it exported nothing through.
+    fn export_to_name(
+        &self,
+        declared: &FrameProgramDeclared,
+        latest_exported: &FramesTheLatestFrameExported,
+        output_pool_key: &str,
+    ) -> PyResult<ExportToName> {
+        latest_exported
+            .frames
+            .iter()
+            .find_map(|published| {
+                let named_by = declared.resources_named_by.get(published.export as usize)?;
+                let held = declared.held_by_the_engine.iter().find(|held| {
+                    held.stand_in == *named_by
+                        && held
+                            .exported_through
+                            .as_ref()
+                            .is_some_and(|through| through.output_pool_key == output_pool_key)
+                })?;
+                let exported_through = held.exported_through.clone()?;
+                let (width, height) = declared
+                    .textures_following_the_extent
+                    .iter()
+                    .find(|(stand_in, _)| *stand_in == held.stand_in)
+                    .map_or((held.declared.width, held.declared.height), |(_, shift)| {
+                        let [width, height] = latest_exported.extent;
+                        extent_shifted((width, height), *shift)
+                    });
+                Some(ExportToName {
+                    frame: published.frame,
+                    exported_as: DeclaredTextureOfAList {
+                        width,
+                        height,
+                        ..held.declared.clone()
+                    },
+                    exported_through,
+                    named_in: ExportNamedIn {
+                        declared_in: declared.declared_in,
+                        tick: latest_exported.tick,
+                    },
+                })
+            })
+            .ok_or_else(|| {
+                PyRuntimeError::new_err(format!(
+                    "frame program {:?} exported nothing through the ring of pool \
+                     {output_pool_key:?} in its latest frame; it exports through a ring its \
+                     declaration passed to `export` once a frame of that declaration has run",
+                    self.name
+                ))
+            })
+    }
+}
+
+/// The declaration and tick of the latest frame an export was named in.
+struct ExportNamedIn {
+    declared_in: DeclarationOfAProgram,
+    tick: u64,
+}
+
+/// One frame an export published, as its handle is made: the frame, the
+/// extent, format and usage it is of, the ring it went through, and the
+/// frame it was named in.
+struct ExportToName {
+    frame: GpuPoolSlotFrameDescriptorBody,
+    exported_as: DeclaredTextureOfAList,
+    exported_through: ExportedThroughAPool,
+    named_in: ExportNamedIn,
 }
 
 /// The GPU times `answered` carries, grouped by tick, each pass named as the

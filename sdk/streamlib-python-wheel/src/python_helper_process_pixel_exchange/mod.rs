@@ -421,3 +421,7 @@ mod surface_check_out_lease_debt_tests;
 /// the completion value it names.
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod pooled_gpu_frame_claims_tests;
+
+/// Python threads asking for a helper's frame program channel at once.
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod frame_program_round_trips_tests;

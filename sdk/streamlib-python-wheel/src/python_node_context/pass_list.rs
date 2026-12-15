@@ -792,6 +792,13 @@ impl PythonPassList {
             .map(|pass| pass.wire_entry.bind(python).clone())
     }
 
+    /// Drop the pass recorded last, which a frame program's declaration
+    /// refused once the list had recorded it.
+    pub(super) fn forget_the_last_pass(&self) {
+        let forgotten = self.recording.lock().passes.pop();
+        drop(forgotten);
+    }
+
     /// The wire resource of the texture the engine holds for the list that
     /// its passes name by `stand_in`; `None` for one the list does not hold.
     pub(super) fn resource_held_as<'py>(
@@ -856,8 +863,8 @@ impl PythonPassList {
         {
             if !held.is_declared_as(&texture) {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "{} is already named in this list with another extent, format or usage; \
-                     a list names each texture of one shape",
+                    "{} is already named in this list with another extent, format, usage or \
+                     kind; a list names each texture of one shape",
                     texture.stand_in
                 )));
             }
@@ -914,7 +921,7 @@ impl PythonPassList {
                 let handle = super::gpu_context::handle_of_a_frame_a_list_exported(
                     exchange_client,
                     python,
-                    held,
+                    &held.declared,
                     exported_through,
                     &frame.reply,
                 )?;
