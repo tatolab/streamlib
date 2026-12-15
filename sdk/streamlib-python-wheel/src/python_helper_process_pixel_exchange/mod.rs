@@ -160,7 +160,8 @@ impl AcquiredTextureShape {
 pub(crate) struct AcquireAnswered<'format, 'py> {
     pub(crate) handle_id: String,
     /// The pool-slot descriptor of a frame of a node output pool, which its
-    /// writes carry; `None` for a texture acquired from no pool.
+    /// writes carry; `None` for a texture acquired from no pool, and for a
+    /// frame a pass list exported, whose run already noted its descriptor.
     pub(crate) gpu_pool_slot_frame: Option<Bound<'py, PyAny>>,
     pub(crate) width: u32,
     pub(crate) height: u32,

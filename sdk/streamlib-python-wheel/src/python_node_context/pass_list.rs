@@ -31,7 +31,8 @@ use super::kernels::{
 };
 use super::pass_list_gpu_times::PythonPassListGpuTimes;
 use super::pass_list_textures::{
-    ExportedThroughAPool, PythonPassListTexture, TemporalHistoryView, TextureTheEngineHoldsForAList,
+    DeclaredTextureOfAList, ExportedThroughAPool, PassListIdentity, PythonPassListTexture,
+    TemporalHistoryView, TextureTheEngineHoldsForAList,
 };
 use super::{gpu_unreachable_from_a_helper_process_error, left_by_a_propagating_exception};
 
@@ -183,6 +184,8 @@ pub(crate) struct PythonPassList {
     )]
     pub(super) helper_process_exchange_client: Option<Arc<HelperProcessGpuExchangeClient>>,
     pub(super) recording: Mutex<PassListRecording>,
+    /// What tells the textures this list declares from another list's.
+    identity: PassListIdentity,
 }
 
 impl PythonPassList {
@@ -193,6 +196,7 @@ impl PythonPassList {
         Self {
             helper_process_exchange_client,
             recording: Mutex::default(),
+            identity: PassListIdentity::of_a_new_list(),
         }
     }
 }
@@ -392,15 +396,17 @@ impl PythonPassList {
             output_pool_key: ring.getattr("output_pool_key")?.extract()?,
             rotation_depth: ring.getattr("depth")?.extract()?,
         };
-        let format: String = ring.getattr("texture_format")?.extract()?;
-        let usage: Vec<String> = ring.getattr("texture_usage")?.extract()?;
-        self.hold(TextureTheEngineHoldsForAList::exported(
-            python,
-            exported_through,
+        let declared = DeclaredTextureOfAList {
             width,
             height,
-            &format,
-            usage,
+            format: ring.getattr("texture_format")?.extract()?,
+            usage: ring.getattr("texture_usage")?.extract()?,
+        };
+        self.hold(TextureTheEngineHoldsForAList::exported(
+            python,
+            self.identity,
+            exported_through,
+            declared,
         )?)
     }
 
@@ -420,7 +426,16 @@ impl PythonPassList {
         usage: Vec<String>,
     ) -> PyResult<PythonPassListTexture> {
         self.hold(TextureTheEngineHoldsForAList::held_under_a_name(
-            python, name, None, width, height, format, usage,
+            python,
+            self.identity,
+            name,
+            None,
+            DeclaredTextureOfAList {
+                width,
+                height,
+                format: format.to_owned(),
+                usage,
+            },
         )?)
     }
 
@@ -440,15 +455,19 @@ impl PythonPassList {
         format: &str,
         usage: Vec<String>,
     ) -> PyResult<(PythonPassListTexture, PythonPassListTexture)> {
+        let declared = DeclaredTextureOfAList {
+            width,
+            height,
+            format: format.to_owned(),
+            usage,
+        };
         let hold_the_view = |view| {
             self.hold(TextureTheEngineHoldsForAList::held_under_a_name(
                 python,
+                self.identity,
                 name,
                 Some(view),
-                width,
-                height,
-                format,
-                usage.clone(),
+                declared.clone(),
             )?)
         };
         Ok((
