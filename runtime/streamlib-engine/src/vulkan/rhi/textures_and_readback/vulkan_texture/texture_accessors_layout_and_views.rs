@@ -54,6 +54,17 @@ impl HostVulkanTexture {
             .contains(vk::ImageUsageFlags::TRANSFER_SRC)
     }
 
+    /// Whether the image was created for at least `usage`: every Vulkan
+    /// usage flag `usage` comes to among those it was created with. An empty
+    /// `usage` asks for nothing.
+    pub fn was_created_for(&self, usage: crate::core::rhi::TextureUsages) -> bool {
+        usage == crate::core::rhi::TextureUsages::NONE
+            || self
+                .vk_image_meta
+                .vk_image_usage_flags
+                .contains(super::texture_usages_to_vk(usage))
+    }
+
     /// Whether the image was created with SAMPLED usage — the capability a
     /// kernel binding it as a sampled image requires
     /// (VUID-VkWriteDescriptorSet-descriptorType-00337).

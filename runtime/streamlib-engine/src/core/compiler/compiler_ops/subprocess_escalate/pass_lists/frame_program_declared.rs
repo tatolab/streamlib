@@ -9,7 +9,9 @@
 use std::collections::HashMap;
 
 use super::super::clear_value_of_the_wire::clear_value_of_the_wire;
-use super::resources_of_a_list::{ResourceDeclared, declared_resources_of_a_list};
+use super::resources_of_a_list::{
+    ResourceDeclared, ResourceKnownAtDeclaration, declared_resources_of_a_list,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     ENABLE_BITS_OF_A_FRAME_PROGRAM, EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram,
     EscalateRequestDispatchPass, EscalateRequestDrawPass, EscalateRequestExtent,
@@ -21,7 +23,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::pass_declaration::ClearValue;
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
-    FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES, FRAME_PROGRAM_DELTA_HISTORIES, FRAME_PROGRAM_DELTA_PASSES,
+    FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES, FRAME_PROGRAM_DELTA_HISTORIES,
+    FRAME_PROGRAM_DELTA_IMPORTED_SLOTS, FRAME_PROGRAM_DELTA_PASSES,
 };
 
 /// A frame program as its declaration declares it: every resource declared,
@@ -41,6 +44,10 @@ pub(super) struct FrameProgramDeclared {
     /// Each temporal history the program names, by name, in the order its
     /// resources first name it: the order a delta's reset bits number them.
     pub(super) histories: Vec<String>,
+    /// The place in the program's resources of each imported slot and what
+    /// every frame it reads is checked to be, in their order: the order a
+    /// delta names their frames in.
+    pub(super) imports: Vec<(u32, ResourceKnownAtDeclaration)>,
 }
 
 /// One pass as the program declares it, with the name it is refused under
@@ -254,9 +261,11 @@ pub(super) fn extent_the_rule_comes_to(
 }
 
 /// Declare the frame program `request` declares, before any pass is
-/// resolved. Refused for a retained program naming a frame number, which
-/// runs no tick as it is declared, or more passes, temporal histories or
-/// exports than a delta and its answer carry; for an extent holding no pixel, or one no texture or
+/// resolved. Refused for a one-shot naming an imported slot, which only a
+/// retained program's delta names a frame for; for a retained program
+/// naming a frame number, which runs no tick as it is declared, or more
+/// passes, temporal histories, imported slots or exports than a delta and
+/// its answer carry; for an extent holding no pixel, or one no texture or
 /// render area follows; for any resource [`declared_resources_of_a_list`]
 /// refuses; for a pass naming an enable bit past
 /// [`ENABLE_BITS_OF_A_FRAME_PROGRAM`]; for a draw whose render area follows
@@ -297,8 +306,34 @@ pub(super) fn declared_frame_program_of(
     }
     let mut resources = declared_resources_of_a_list(resources, extent)?;
     let histories = histories_named_by(&resources);
-    if program.is_some() {
-        refuse_a_program_past_what_a_delta_holds(&resources, &histories, passes.len())?;
+    let imports: Vec<(u32, ResourceKnownAtDeclaration)> = resources
+        .iter()
+        .zip(0u32..)
+        .filter_map(|(resource, place)| match resource {
+            ResourceDeclared::Imported(expected) => Some((place, *expected)),
+            ResourceDeclared::SurfaceId(_)
+            | ResourceDeclared::Export(..)
+            | ResourceDeclared::Transient { .. }
+            | ResourceDeclared::History(..) => None,
+        })
+        .collect();
+    match &program {
+        Some(_) => {
+            refuse_a_program_past_what_a_delta_holds(
+                &resources,
+                &histories,
+                &imports,
+                passes.len(),
+            )?;
+        }
+        None => {
+            if let Some((place, _)) = imports.first() {
+                return Err(Error::GpuError(format!(
+                    "resource {place} is an imported slot, and the declaration names no program; \
+                     only a retained program's delta names the frame an imported slot reads"
+                )));
+            }
+        }
     }
     let previous_views = previous_views_of(&mut resources);
     refuse_previous_views_of_one_history_reading_different_fallbacks(&previous_views)?;
@@ -327,6 +362,7 @@ pub(super) fn declared_frame_program_of(
         selectors,
         history_fallbacks,
         histories: histories.into_iter().map(|(_, name)| name).collect(),
+        imports,
     })
 }
 
@@ -344,13 +380,15 @@ fn histories_named_by(resources: &[ResourceDeclared]) -> Vec<(usize, String)> {
     histories
 }
 
-/// Refuse a retained program of `resources`, which name `histories`, and
-/// `passes` passes, holding more passes than a delta's enable bits number,
-/// more temporal histories than its reset bits number, or more exports than
-/// an answer carries frames for, naming the first past each.
+/// Refuse a retained program of `resources`, which name `histories` and
+/// import `imports`, and `passes` passes, holding more passes than a
+/// delta's enable bits number, more temporal histories than its reset bits
+/// number, more imported slots than it names frames for, or more exports
+/// than an answer carries frames for, naming the first past each.
 fn refuse_a_program_past_what_a_delta_holds(
     resources: &[ResourceDeclared],
     histories: &[(usize, String)],
+    imports: &[(u32, ResourceKnownAtDeclaration)],
     passes: usize,
 ) -> Result<()> {
     if passes > FRAME_PROGRAM_DELTA_PASSES {
@@ -366,6 +404,13 @@ fn refuse_a_program_past_what_a_delta_holds(
             FRAME_PROGRAM_DELTA_HISTORIES + 1
         )));
     }
+    if let Some((place, _)) = imports.get(FRAME_PROGRAM_DELTA_IMPORTED_SLOTS) {
+        return Err(Error::GpuError(format!(
+            "resource {place}, imported slot {} of the program, is past the \
+             {FRAME_PROGRAM_DELTA_IMPORTED_SLOTS} a delta names frames for",
+            FRAME_PROGRAM_DELTA_IMPORTED_SLOTS + 1
+        )));
+    }
     let first_export_past = resources
         .iter()
         .enumerate()
@@ -373,7 +418,8 @@ fn refuse_a_program_past_what_a_delta_holds(
             ResourceDeclared::Export(export, _) => Some((place, &export.output_pool_key)),
             ResourceDeclared::SurfaceId(_)
             | ResourceDeclared::Transient { .. }
-            | ResourceDeclared::History(..) => None,
+            | ResourceDeclared::History(..)
+            | ResourceDeclared::Imported(_) => None,
         })
         .nth(FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES);
     if let Some((place, output_pool_key)) = first_export_past {
@@ -440,7 +486,8 @@ fn previous_views_of(resources: &mut [ResourceDeclared]) -> Vec<PreviousViewOfTh
             },
             ResourceDeclared::SurfaceId(_)
             | ResourceDeclared::Export(..)
-            | ResourceDeclared::Transient { .. } => None,
+            | ResourceDeclared::Transient { .. }
+            | ResourceDeclared::Imported(_) => None,
         })
         .collect()
 }

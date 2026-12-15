@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What a declaration naming a program declares beyond a one-shot: the
-//! temporal histories a delta's reset bits number, and what such a
-//! declaration is refused for before any pass is resolved: a frame number,
-//! and more passes, histories or exports than a delta and its answer carry.
-//! A selector's candidate is checked against the target it chooses for.
+//! temporal histories a delta's reset bits number and the imported slots it
+//! names frames for, and what such a declaration is refused for before any
+//! pass is resolved: a frame number, and more passes, histories, imported
+//! slots or exports than a delta and its answer carry. A one-shot naming an
+//! imported slot is refused.
 
 use super::frame_program_declared::declared_frame_program_of;
 use super::frame_program_declared_tests::{
@@ -16,9 +17,10 @@ use super::frame_program_resolved::WhatASelectorsPlaceTakes;
 use super::resources_of_a_list::ResourceKnownAtDeclaration;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram, EscalateRequestExportedTexture,
-    EscalateRequestFrameProgramResource, EscalateRequestHistoryView, EscalateRequestPass,
+    EscalateRequestFrameProgramResource, EscalateRequestHistoryView, EscalateRequestImportedKind,
+    EscalateRequestImportedPerFrame, EscalateRequestPass,
 };
-use crate::core::rhi::{TextureFormat, TextureUsages};
+use crate::core::rhi::{PixelFormat, TextureFormat, TextureUsages};
 
 /// `request` naming the program `name`.
 fn named(
@@ -27,6 +29,15 @@ fn named(
 ) -> EscalateRequestDeclareFrameProgram {
     request.program = Some(name.to_string());
     request
+}
+
+/// An imported slot of an rgba8 texture sampled each frame.
+fn an_imported_texture() -> EscalateRequestFrameProgramResource {
+    EscalateRequestFrameProgramResource::Imported(EscalateRequestImportedPerFrame {
+        kind: EscalateRequestImportedKind::Texture,
+        format: "rgba8_unorm".to_string(),
+        usage: vec!["texture_binding".to_string()],
+    })
 }
 
 /// An export through the pool `output_pool_key`.
@@ -50,20 +61,27 @@ fn a_copy() -> EscalateRequestPass {
 
 /// A declaration naming a program is declared, not refused, and records its
 /// name, each temporal history it names once in the order its resources
-/// first name it.
+/// first name it, and the place of each imported slot in order with what
+/// every frame it reads is checked to be, each by its own declaration
+/// whatever resources come between them.
 ///
 /// Red with the refusal of a named declaration restored: the declaration is
 /// refused naming the program.
 #[test]
-fn a_declaration_naming_a_program_records_its_histories() {
+fn a_declaration_naming_a_program_records_its_histories_and_imported_slots() {
     let request = named(
         a_one_shot(
             vec![
-                a_surface("source"),
+                an_imported_texture(),
                 a_history_view("trail", EscalateRequestHistoryView::Current),
                 a_surface("destination"),
                 a_history_view("glow", previous(None)),
                 a_history_view("trail", previous(None)),
+                EscalateRequestFrameProgramResource::Imported(EscalateRequestImportedPerFrame {
+                    kind: EscalateRequestImportedKind::PixelBuffer,
+                    format: "bgra32".to_string(),
+                    usage: Vec::new(),
+                }),
             ],
             vec![a_dispatch("brighten", 0, 2)],
         ),
@@ -77,6 +95,45 @@ fn a_declaration_naming_a_program_records_its_histories() {
 
     assert_eq!(declared.program.as_deref(), Some("bloom chain"));
     assert_eq!(declared.histories, vec!["trail", "glow"]);
+    let [
+        (
+            0,
+            ResourceKnownAtDeclaration::Texture {
+                format: TextureFormat::Rgba8Unorm,
+                usage,
+            },
+        ),
+        (
+            5,
+            ResourceKnownAtDeclaration::PixelBuffer {
+                format: PixelFormat::Bgra32,
+            },
+        ),
+    ] = declared.imports[..]
+    else {
+        panic!(
+            "the imported slots are each resource 0's texture and resource 5's pixel buffer: {:?}",
+            declared.imports
+        );
+    };
+    assert!(usage.contains(TextureUsages::TEXTURE_BINDING));
+}
+
+/// A one-shot naming an imported slot is refused naming the slot's place:
+/// only a retained program's delta names the frame it reads.
+///
+/// Red with the check reverted: the one-shot is declared, and its tick
+/// finds no frame for the slot.
+#[test]
+fn a_one_shot_naming_an_imported_slot_is_refused_naming_it() {
+    assert_refused_with(
+        a_one_shot(
+            vec![a_surface("source"), an_imported_texture()],
+            vec![a_dispatch("brighten", 0, 1)],
+        ),
+        "resource 1 is an imported slot, and the declaration names no program; only a retained \
+         program's delta names the frame an imported slot reads",
+    );
 }
 
 /// A retained program naming a frame number is refused naming it: it runs
@@ -96,13 +153,13 @@ fn a_retained_program_naming_a_frame_number_is_refused_naming_it() {
 }
 
 /// A retained program holding more passes than a delta's enable bits
-/// number, more temporal histories than its reset bits number, or more
-/// exports than an answer carries is refused naming the first past each; one
-/// at each limit is declared.
+/// number, more temporal histories than its reset bits number, more imported
+/// slots than it names frames for, or more exports than an answer carries
+/// is refused naming the first past each; one at each limit is declared.
 ///
 /// Red with each check reverted: the program past the limit is declared,
-/// and a delta cannot run its last pass or reset its last history, or an
-/// answer carry its last export.
+/// and a delta cannot run its last pass, reset its last history, name its
+/// last import or an answer carry its last export.
 #[test]
 fn a_retained_program_past_what_a_delta_holds_is_refused_naming_the_first_past_it() {
     let program_of = |resources: Vec<EscalateRequestFrameProgramResource>, passes: usize| {
@@ -141,6 +198,20 @@ fn a_retained_program_past_what_a_delta_holds_is_refused_naming_the_first_past_i
          64 a delta's reset bits number",
     );
 
+    let imports = |count: usize| {
+        surfaces()
+            .into_iter()
+            .chain((0..count).map(|_| an_imported_texture()))
+            .collect::<Vec<_>>()
+    };
+    if let Err(refusal) = declared_frame_program_of(program_of(imports(16), 1)) {
+        panic!("16 imported slots are declared: {refusal}");
+    }
+    assert_refused_with(
+        program_of(imports(17), 1),
+        "resource 18, imported slot 17 of the program, is past the 16 a delta names frames for",
+    );
+
     let exports = |count: usize| {
         surfaces()
             .into_iter()
@@ -154,6 +225,31 @@ fn a_retained_program_past_what_a_delta_holds_is_refused_naming_the_first_past_i
         program_of(exports(9), 1),
         "resource 10, the export through `pool 8`, is export 9 of the program, past the 8 an \
          answer carries frames for",
+    );
+}
+
+/// An imported pixel buffer naming a usage is refused naming the resource:
+/// only a texture is created for one.
+#[test]
+fn an_imported_pixel_buffer_naming_a_usage_is_refused_naming_it() {
+    let request = named(
+        a_one_shot(
+            vec![
+                a_surface("source"),
+                EscalateRequestFrameProgramResource::Imported(EscalateRequestImportedPerFrame {
+                    kind: EscalateRequestImportedKind::PixelBuffer,
+                    format: "bgra32".to_string(),
+                    usage: vec!["texture_binding".to_string()],
+                }),
+            ],
+            vec![a_dispatch("brighten", 0, 1)],
+        ),
+        "camera",
+    );
+    assert_refused_with(
+        request,
+        "resource 1 of the list: an imported pixel buffer names the usage [\"texture_binding\"]; \
+         only a texture names one",
     );
 }
 

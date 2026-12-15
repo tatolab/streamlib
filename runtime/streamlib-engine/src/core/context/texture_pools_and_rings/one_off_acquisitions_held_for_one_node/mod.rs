@@ -227,7 +227,7 @@ impl OneOffAcquisitionCountsByShapeOfOneNode {
 /// each shape it holds or has reserved, the textures the engine holds for the
 /// node's pass lists among them.
 pub(crate) struct OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
-    held_by_handle_id: HashMap<String, (OneOffAcquisitionShape, HeldAcquisition)>,
+    held_by_handle_id: HashMap<String, HeldUnderAHandleId<HeldAcquisition>>,
     counts_by_shape: OneOffAcquisitionCountsByShapeOfOneNode,
     /// What the engine holds for the node's pass lists, by the name a list
     /// declares it under; each texture is also held, and counted, under a
@@ -236,6 +236,30 @@ pub(crate) struct OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
     /// The generation the next allocation for the node's pass lists is held
     /// under; counted up by every allocation, so no two allocations share one.
     next_generation_held_for_its_pass_lists: HeldForThePassListsGeneration,
+    /// The registration the next acquisition held under a handle id is held
+    /// as; counted up by every hold, so no two holds share one.
+    next_registration: OneOffRegistration,
+}
+
+/// One acquisition held under a handle id: the shape it is counted under,
+/// what is held, and the registration it is held as.
+struct HeldUnderAHandleId<HeldAcquisition> {
+    shape: OneOffAcquisitionShape,
+    held: HeldAcquisition,
+    registration: OneOffRegistration,
+}
+
+/// Which hold of a handle id an acquisition is: each hold of any id is
+/// another, so an id released and held again is held as another
+/// registration, which whatever was resolved against the first tells apart
+/// from it by number alone.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct OneOffRegistration(u64);
+
+impl OneOffRegistration {
+    fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
 }
 
 impl<HeldAcquisition> Default for OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
@@ -245,6 +269,7 @@ impl<HeldAcquisition> Default for OneOffAcquisitionsHeldForOneNode<HeldAcquisiti
             counts_by_shape: OneOffAcquisitionCountsByShapeOfOneNode::default(),
             held_for_its_pass_lists: HashMap::new(),
             next_generation_held_for_its_pass_lists: HeldForThePassListsGeneration::default(),
+            next_registration: OneOffRegistration::default(),
         }
     }
 }
@@ -397,16 +422,25 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
         shape: OneOffAcquisitionShape,
         held: HeldAcquisition,
     ) -> Option<HeldAcquisition> {
-        let (replaced_shape, replaced) = self.held_by_handle_id.insert(handle_id, (shape, held))?;
+        let registration = self.next_registration;
+        self.next_registration = registration.next();
+        let replaced = self.held_by_handle_id.insert(
+            handle_id,
+            HeldUnderAHandleId {
+                shape,
+                held,
+                registration,
+            },
+        )?;
         self.counts_by_shape
-            .count_one_fewer_of_shape(&replaced_shape);
-        Some(replaced)
+            .count_one_fewer_of_shape(&replaced.shape);
+        Some(replaced.held)
     }
 
     /// Release the acquisition held under `handle_id`, handing its count
     /// back; `None` when the id names none.
     pub(crate) fn release_held_acquisition(&mut self, handle_id: &str) -> Option<HeldAcquisition> {
-        let (shape, held) = self.held_by_handle_id.remove(handle_id)?;
+        let HeldUnderAHandleId { shape, held, .. } = self.held_by_handle_id.remove(handle_id)?;
         self.counts_by_shape.count_one_fewer_of_shape(&shape);
         Some(held)
     }
@@ -415,11 +449,11 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
     /// it held; a reservation not yet held keeps its count.
     pub(crate) fn release_every_held_acquisition(&mut self) -> Vec<(String, HeldAcquisition)> {
         self.held_for_its_pass_lists.clear();
-        let released: Vec<(String, (OneOffAcquisitionShape, HeldAcquisition))> =
+        let released: Vec<(String, HeldUnderAHandleId<HeldAcquisition>)> =
             self.held_by_handle_id.drain().collect();
         released
             .into_iter()
-            .map(|(handle_id, (shape, held))| {
+            .map(|(handle_id, HeldUnderAHandleId { shape, held, .. })| {
                 self.counts_by_shape.count_one_fewer_of_shape(&shape);
                 (handle_id, held)
             })
@@ -440,7 +474,17 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
 
     /// The acquisition held under `handle_id`.
     pub(crate) fn held_acquisition(&self, handle_id: &str) -> Option<&HeldAcquisition> {
-        self.held_by_handle_id.get(handle_id).map(|(_, held)| held)
+        self.held_by_handle_id
+            .get(handle_id)
+            .map(|held_under_it| &held_under_it.held)
+    }
+
+    /// The registration the acquisition held under `handle_id` is held as;
+    /// `None` when the id names none.
+    pub(crate) fn registration_held_under(&self, handle_id: &str) -> Option<OneOffRegistration> {
+        self.held_by_handle_id
+            .get(handle_id)
+            .map(|held_under_it| held_under_it.registration)
     }
 
     /// Whether the engine holds textures for the node's pass lists under

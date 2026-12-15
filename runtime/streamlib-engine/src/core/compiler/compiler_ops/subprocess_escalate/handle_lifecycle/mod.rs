@@ -4,6 +4,7 @@
 //! What the parent holds on a helper process's behalf, and the release every
 //! acquire owes — by explicit `release_handle` or at bridge teardown.
 
+mod compute_kernel_registrations_of_one_helper;
 mod geometry_buffers_read_or_written;
 mod index_bytes_kept_on_the_host;
 mod node_output_pool_slots_kept_until_unheld;
@@ -12,6 +13,8 @@ mod one_off_acquisition_count_reservation;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use compute_kernel_registrations_of_one_helper::ComputeKernelHold;
+use compute_kernel_registrations_of_one_helper::ComputeKernelRegistrationsOfOneHelper;
 pub(crate) use geometry_buffers_read_or_written::{
     GeometryBuffersReadOrWritten, GeometryRefillGeneration,
 };
@@ -33,7 +36,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::core::context::{
     GpuContextFullAccess, GpuContextLimitedAccess, OneOffAcquisitionShape,
-    OneOffAcquisitionsHeldForOneNode, PooledTextureHandle,
+    OneOffAcquisitionsHeldForOneNode, OneOffRegistration, PooledTextureHandle,
 };
 use crate::core::rhi::PixelBuffer;
 
@@ -254,7 +257,7 @@ pub(crate) struct EscalateHandleRegistry {
     /// not released; the kernels live in `GpuContext`'s cache, which counts
     /// every helper's registrations, so this is how a torn-down helper's are
     /// let go of.
-    compute_kernel_registrations_held_for_the_helper: Mutex<HashMap<String, usize>>,
+    compute_kernel_registrations_held_for_the_helper: Mutex<ComputeKernelRegistrationsOfOneHelper>,
     /// Held by a batch of draws from its geometry check through its submit, and by a refill.
     geometry_buffers_read_or_written: Mutex<GeometryBuffersReadOrWritten>,
     /// The helper's batches of graphics draws answered at their submit and not
@@ -389,6 +392,23 @@ impl EscalateHandleRegistry {
         &self.frame_programs_of_the_helper
     }
 
+    /// The registration the one-off held under `handle_id` is held as; `None`
+    /// where the helper holds none under it.
+    pub(crate) fn one_off_registration_held_under(
+        &self,
+        handle_id: &str,
+    ) -> Option<OneOffRegistration> {
+        self.locked_one_off_acquisitions_held_for_the_helper()
+            .registration_held_under(handle_id)
+    }
+
+    /// The hold the helper's registrations of the compute kernel `kernel_id`
+    /// make; `None` where it holds none.
+    pub(crate) fn compute_kernel_hold_of(&self, kernel_id: &str) -> Option<ComputeKernelHold> {
+        self.locked_compute_kernel_registrations_held_for_the_helper()
+            .hold_of(kernel_id)
+    }
+
     /// Read, without blocking, whether each batch of graphics draws the helper
     /// handed off at its submit has completed, as
     /// [`super::graphics::PassListsOfOneHelper::read_the_completion_of_each_batch_handed_off`]
@@ -507,35 +527,27 @@ impl EscalateHandleRegistry {
     /// helper, so its teardown releases the registration when the helper never
     /// did.
     pub(super) fn hold_compute_kernel_registration_for_the_helper(&self, kernel_id: &str) {
-        *self
-            .locked_compute_kernel_registrations_held_for_the_helper()
-            .entry(kernel_id.to_string())
-            .or_default() += 1;
+        self.locked_compute_kernel_registrations_held_for_the_helper()
+            .hold_one_more(kernel_id);
     }
 
     /// Stop holding one registration of the compute kernel `kernel_id`,
     /// answering whether the helper held one.
     fn forget_compute_kernel_registration_the_helper_released(&self, kernel_id: &str) -> bool {
-        let mut held = self.locked_compute_kernel_registrations_held_for_the_helper();
-        let Some(registrations) = held.get_mut(kernel_id) else {
-            return false;
-        };
-        *registrations -= 1;
-        if *registrations == 0 {
-            held.remove(kernel_id);
-        }
-        true
+        self.locked_compute_kernel_registrations_held_for_the_helper()
+            .forget_one(kernel_id)
     }
 
     fn take_compute_kernel_registrations_held_for_the_helper(&self) -> HashMap<String, usize> {
-        std::mem::take(&mut *self.locked_compute_kernel_registrations_held_for_the_helper())
+        self.locked_compute_kernel_registrations_held_for_the_helper()
+            .take_every_registration()
     }
 
     /// Taken for one insert, removal or drain, so it recovers rather than
     /// panics when poisoned.
     fn locked_compute_kernel_registrations_held_for_the_helper(
         &self,
-    ) -> MutexGuard<'_, HashMap<String, usize>> {
+    ) -> MutexGuard<'_, ComputeKernelRegistrationsOfOneHelper> {
         self.compute_kernel_registrations_held_for_the_helper
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

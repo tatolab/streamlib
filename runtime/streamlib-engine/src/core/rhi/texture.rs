@@ -338,6 +338,13 @@ impl TextureInner {
         true
     }
 
+    /// Whether the texture was created for at least `usage`, every usage
+    /// it names.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn was_created_for(&self, usage: TextureUsages) -> bool {
+        self.inner.was_created_for(usage)
+    }
+
     /// Whether a kernel may bind this texture as a sampled image (Vulkan:
     /// SAMPLED usage).
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -474,6 +481,14 @@ impl Texture {
     /// directly, which panics for a cdylib caller.
     pub fn supports_transfer_read(&self) -> bool {
         self.host_inner().supports_transfer_read()
+    }
+
+    /// Whether the texture was created for at least `usage`, every usage
+    /// it names. Engine-internal: reads the host's `TextureInner` directly,
+    /// which panics for a cdylib caller.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub fn was_created_for(&self, usage: TextureUsages) -> bool {
+        self.host_inner().was_created_for(usage)
     }
 
     /// Whether a kernel may bind this texture as a sampled image (Vulkan:

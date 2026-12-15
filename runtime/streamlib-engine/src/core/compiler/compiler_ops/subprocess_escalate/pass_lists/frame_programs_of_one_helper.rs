@@ -3,8 +3,8 @@
 
 //! The frame programs one helper declared under a name, each resolved once
 //! and kept, and each frame of one run from the fixed-size delta its helper
-//! hands over: checked against the program's epoch, read into one tick's
-//! values, and run by
+//! hands over: checked against the program's epoch and the registrations it
+//! was resolved against, read into one tick's values, and run by
 //! [`run_one_tick`], the one executor of every frame program.
 
 use std::collections::{HashMap, VecDeque};
@@ -20,11 +20,12 @@ use super::frame_program_delta_layout::{
 };
 use super::frame_program_resolved::{
     FrameProgramResolved, FrameProgramTick, PassKindResolvedOnce, PassValuesForOneTick,
-    resolve_a_frame_program,
+    RegistrationReleased, resolve_a_frame_program,
 };
 use super::linux_and_macos::{
     OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, run_one_tick,
 };
+use super::resources_of_a_list::ResourceKnownAtDeclaration;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestExtent,
@@ -32,11 +33,14 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseFrameProgramRetained, EscalateResponseOk,
 };
-use crate::core::context::GpuContextLimitedAccess;
+use crate::core::context::{
+    FrameOfAGpuPoolSlotNotRead, GpuContextLimitedAccess, SurfaceClaimedAgainstProducerReuse,
+};
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
     FrameProgramAnsweredExportedFrame, FrameProgramAnsweredGpuTime, FrameProgramDelta,
-    FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal,
+    FrameProgramDeltaImportedSlot, FrameProgramTickAnswered, FrameProgramTickOutcome,
+    FrameProgramTickRefusal, GpuPoolSlotFrameDescriptorBody,
 };
 
 /// The frame programs one helper declared under a name, by id, and the
@@ -49,12 +53,15 @@ pub(crate) struct FrameProgramsOfOneHelper {
 }
 
 /// One retained program: the declaration its ticks run, the one installed at
-/// the first delta naming its epoch, and the ticks whose GPU times no answer
-/// has carried.
+/// the first delta naming its epoch, why it runs no more, and the ticks whose
+/// GPU times no answer has carried.
 struct FrameProgramRetained {
     name: String,
     current: Option<FrameProgramOfOneEpoch>,
     pending: Option<FrameProgramOfOneEpoch>,
+    /// Why the program runs no more: a registration it was resolved against
+    /// was released.
+    invalidated: Option<DeltaRefused>,
     ticks_awaiting_their_gpu_times: VecDeque<TickAwaitingItsGpuTimes>,
 }
 
@@ -79,8 +86,8 @@ struct TickAwaitingItsGpuTimes {
 /// queue writing no timestamps leaves them uncarried.
 const TICKS_AWAITING_THEIR_GPU_TIMES: usize = 256;
 
-/// Why a tick was refused: the refusal, and the pass or the selector it
-/// names, by its place, where it names one.
+/// Why a tick was refused: the refusal, and the pass or the selector,
+/// import or resource it names, by its place, where it names one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DeltaRefused {
     refusal: FrameProgramTickRefusal,
@@ -224,7 +231,8 @@ fn locked(program: &Mutex<FrameProgramRetained>) -> MutexGuard<'_, FrameProgramR
 /// was. A declaration naming a texture the engine holds for a one-shot of
 /// the helper under a name is refused naming it: a retained program and a
 /// one-shot never share a name. A declaration the same as the program's
-/// latest is answered with that one's epoch. Any other is numbered the
+/// latest, which no registration it was resolved against has been released
+/// from since, is answered with that one's epoch. Any other is numbered the
 /// program's next epoch: a program the helper has not declared, or whose
 /// ticks run no declaration, runs it from its next delta, and one whose
 /// ticks run an earlier declaration keeps running that one until a delta
@@ -293,6 +301,11 @@ fn retain_a_declaration(
         if let Some(latest_declaration) = latest_declaration
             && latest_declaration.epoch == latest.epoch
             && latest_declaration.declared_as == declared_as
+            && kept.invalidated.is_none()
+            && latest_declaration
+                .resolved
+                .a_registration_released_since(registry)
+                .is_none()
         {
             return Ok(reply_naming(latest.program_id, latest_declaration));
         }
@@ -332,6 +345,7 @@ fn retain_a_declaration(
                 name,
                 current: None,
                 pending: None,
+                invalidated: None,
                 ticks_awaiting_their_gpu_times: VecDeque::new(),
             };
             install(
@@ -417,7 +431,12 @@ fn reply_naming(
         slots: declaration.layout.slots_of_the_reply(),
         selectors: declaration.layout.selectors_of_the_reply(),
         histories: declaration.resolved.histories.clone(),
-        imports: Vec::new(),
+        imports: declaration
+            .resolved
+            .imports
+            .iter()
+            .map(|(resource, _)| *resource)
+            .collect(),
     }
 }
 
@@ -450,6 +469,7 @@ fn install(
         release_surface_share_and_parent_caches_for_handle(sandbox, &handle_id, &registered_handle);
     }
     program.current = Some(declaration);
+    program.invalidated = None;
 }
 
 /// Run one tick of the retained program the delta `delta` names, with the
@@ -457,11 +477,12 @@ fn install(
 /// it. A delta naming the epoch of a declaration waiting to be installed
 /// installs it first. Answered, before anything is resolved: refused for a
 /// program the helper did not declare; stale for an epoch other than the
-/// one the program runs, naming its latest; and refused as
-/// [`tick_of_the_delta`] refuses a delta, leaving the program as it was
-/// apart from installing the declaration the delta's epoch names. A tick
-/// refused as it runs names the pass that refused it. The answer names the
-/// frame each export
+/// one the program runs, naming its latest; invalidated for a program a
+/// registration it was resolved against has been released since, naming
+/// it, from then on; and refused as [`tick_of_the_delta`] refuses a delta,
+/// leaving the program as it was apart from installing the declaration the
+/// delta's epoch names. A tick refused as it runs names the pass that
+/// refused it. The answer names the frame each export
 /// published, the CPU's timings, and the GPU time of each pass of the
 /// program's earlier ticks found complete since its last answer that
 /// carried them, by tick and pass.
@@ -499,6 +520,7 @@ pub(in super::super) fn run_a_frame_program_tick(
     let FrameProgramRetained {
         name,
         current,
+        invalidated,
         ticks_awaiting_their_gpu_times,
         ..
     } = &mut *program;
@@ -514,7 +536,31 @@ pub(in super::super) fn run_a_frame_program_tick(
         answered.current_epoch = latest_epoch;
         answered
     };
-    let tick = match tick_of_the_delta(current, delta) {
+    if invalidated.is_none()
+        && let Some(released) = current.resolved.a_registration_released_since(registry)
+    {
+        tracing::warn!(
+            program = name.as_str(),
+            ?released,
+            "a frame program runs no more: a registration it was resolved against was released"
+        );
+        *invalidated = Some(match released {
+            RegistrationReleased::ComputeKernel { pass, .. } => {
+                DeltaRefused::naming_the_pass(FrameProgramTickRefusal::KernelReleased, Some(pass))
+            }
+            RegistrationReleased::OneOff { resource, .. } => DeltaRefused {
+                refusal: FrameProgramTickRefusal::ResourceReleased,
+                pass: None,
+                subject: Some(resource),
+            },
+        });
+    }
+    if let Some(invalidated) = *invalidated {
+        return with_the_latest_epoch(
+            invalidated.written_into(answer(FrameProgramTickOutcome::Invalidated)),
+        );
+    }
+    let tick = match tick_of_the_delta(sandbox, current, delta) {
         Ok(tick) => tick,
         Err(refusal) => {
             tracing::debug!(
@@ -573,9 +619,14 @@ pub(in super::super) fn run_a_frame_program_tick(
 /// layout's, or a value not within the arena; for an extent where nothing
 /// follows one; for a selector's choice past its candidates; for a draw's
 /// viewport and scissor [`why_a_viewport_and_scissor_are_refused`] refuses
-/// over its render area; and for an extent the program cannot follow,
-/// which it follows last, once every refusal before it has passed.
+/// over its render area; for an imported frame no claim table here
+/// publishes, one retired since, one its producer has since rehanded, or
+/// one of a kind, format or usage other than its slot's; and for an extent
+/// the program cannot follow, which it follows last, once every refusal
+/// before it has passed. Each imported frame is claimed against its
+/// producer's reuse for the tick.
 fn tick_of_the_delta<'delta>(
+    sandbox: &GpuContextLimitedAccess,
     current: &mut FrameProgramOfOneEpoch,
     delta: &'delta FrameProgramDelta,
 ) -> std::result::Result<FrameProgramTick<'delta>, DeltaRefused> {
@@ -617,6 +668,16 @@ fn tick_of_the_delta<'delta>(
         }
     }
     refuse_a_viewport_or_scissor_of_the_tick(resolved, &values_by_pass)?;
+    let mut imported_surface_ids = Vec::with_capacity(resolved.imports.len());
+    let mut imported_frames_claimed = Vec::with_capacity(resolved.imports.len());
+    for (import, ((place, expected), slot)) in
+        resolved.imports.iter().zip(&delta.imported).enumerate()
+    {
+        let (surface_id, claimed) = imported_frame_claimed(sandbox, *slot, *expected)
+            .map_err(|refusal| DeltaRefused::naming_the_subject(refusal, import))?;
+        imported_surface_ids.push((*place, surface_id));
+        imported_frames_claimed.push(claimed);
+    }
     if follows_an_extent {
         current
             .resolved
@@ -629,6 +690,8 @@ fn tick_of_the_delta<'delta>(
         enable_bits: Some(delta.pass_enabled),
         choices,
         histories_reset: delta.history_reset,
+        imported_surface_ids,
+        imported_frames_claimed,
     })
 }
 
@@ -662,6 +725,60 @@ fn refuse_a_viewport_or_scissor_of_the_tick(
         }
     }
     Ok(())
+}
+
+/// The surface id of the frame `slot` names, claimed against its producer's
+/// reuse, while its pool slot still publishes it, as the claim table here
+/// reads it, checked to be what `expected` names: a texture of its format
+/// created for at least its usage, or a pixel buffer of its format. A frame
+/// its producer rehanded between the table's reading and the claim is
+/// refused as retired.
+fn imported_frame_claimed(
+    sandbox: &GpuContextLimitedAccess,
+    slot: FrameProgramDeltaImportedSlot,
+    expected: ResourceKnownAtDeclaration,
+) -> std::result::Result<(String, SurfaceClaimedAgainstProducerReuse), FrameProgramTickRefusal> {
+    let host_gpu_context = sandbox.host_inner();
+    let surface_id = host_gpu_context
+        .frame_id_of_a_gpu_pool_slot_frame_still_published(&GpuPoolSlotFrameDescriptorBody {
+            pool: slot.pool,
+            slot: slot.slot,
+            generation: slot.generation,
+            timeline_value: 0,
+            image_layout: 0,
+        })
+        .map_err(|not_read| {
+            tracing::debug!(?not_read, "an imported frame is refused");
+            match not_read {
+                FrameOfAGpuPoolSlotNotRead::NotPublished(_) => {
+                    FrameProgramTickRefusal::ImportedFrameNotPublished
+                }
+                FrameOfAGpuPoolSlotNotRead::Retired(_) => {
+                    FrameProgramTickRefusal::ImportedFrameRetired
+                }
+            }
+        })?;
+    let claimed = sandbox
+        .claim_surface_against_producer_reuse(&surface_id)
+        .map_err(|refusal| {
+            tracing::debug!(%refusal, surface_id, "an imported frame's claim is refused");
+            FrameProgramTickRefusal::ImportedFrameRetired
+        })?;
+    let of_its_shape = match expected {
+        ResourceKnownAtDeclaration::Texture { format, usage } => host_gpu_context
+            .resolve_texture_registration_by_surface_id(&surface_id, None, 0, 0)
+            .is_ok_and(|registration| {
+                registration.texture().format() == format
+                    && registration.texture().was_created_for(usage)
+            }),
+        ResourceKnownAtDeclaration::PixelBuffer { format } => host_gpu_context
+            .get_pixel_buffer(&surface_id)
+            .is_ok_and(|buffer| buffer.format() == format),
+    };
+    if !of_its_shape {
+        return Err(FrameProgramTickRefusal::ImportedFrameOfAnotherShape);
+    }
+    Ok((surface_id, claimed))
 }
 
 /// The answer to the tick `delta` names, which ran as `run`.

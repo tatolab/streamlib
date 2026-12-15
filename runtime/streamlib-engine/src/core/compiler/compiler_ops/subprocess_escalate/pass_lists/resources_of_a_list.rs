@@ -19,7 +19,8 @@ use std::collections::HashMap;
 use super::frame_program_declared::extent_the_rule_comes_to;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestExportedTexture, EscalateRequestExtent, EscalateRequestExtentRule,
-    EscalateRequestFrameProgramResource, EscalateRequestHistoryView, EscalateRequestNodeOutputPool,
+    EscalateRequestFrameProgramResource, EscalateRequestHistoryView, EscalateRequestImportedKind,
+    EscalateRequestImportedPerFrame, EscalateRequestNodeOutputPool,
     EscalateRequestTemporalHistoryView, EscalateRequestTextureShape,
     EscalateRequestTextureShapeDeclared,
 };
@@ -31,7 +32,7 @@ use crate::core::context::{
     SurfaceHeldByTheEngine,
 };
 use crate::core::error::{Error, Result};
-use crate::core::rhi::{TextureFormat, TextureUsages};
+use crate::core::rhi::{PixelFormat, TextureFormat, TextureUsages};
 
 /// The frame the engine picked for one texture a list exports.
 pub(super) struct FramePickedForAnExport {
@@ -77,16 +78,23 @@ pub(super) enum ResourceDeclared {
         EscalateRequestTemporalHistoryView,
         DeclaredTextureDescriptor,
     ),
+    /// An imported slot, whose frame each tick names, and what every frame
+    /// it reads is checked to be.
+    Imported(ResourceKnownAtDeclaration),
 }
 
 /// What a resource is known to be as it is declared, which a selector's
-/// candidate is checked against: a texture of a format, created for at least
-/// a usage.
+/// candidate is checked against and every frame an imported slot reads is
+/// checked to be: a texture of a format, created for at least a usage, or a
+/// pixel buffer of a format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ResourceKnownAtDeclaration {
     Texture {
         format: TextureFormat,
         usage: TextureUsages,
+    },
+    PixelBuffer {
+        format: PixelFormat,
     },
 }
 
@@ -105,7 +113,9 @@ impl ResourceDeclared {
     pub(super) fn surface_id_the_helper_names(&self) -> Option<&str> {
         match self {
             Self::SurfaceId(surface_id) => Some(surface_id),
-            Self::Export(..) | Self::Transient { .. } | Self::History(..) => None,
+            Self::Export(..) | Self::Transient { .. } | Self::History(..) | Self::Imported(_) => {
+                None
+            }
         }
     }
 
@@ -120,6 +130,7 @@ impl ResourceDeclared {
                 format: descriptor.format,
                 usage: descriptor.usage,
             }),
+            Self::Imported(expected) => Some(*expected),
         }
     }
 
@@ -136,7 +147,7 @@ impl ResourceDeclared {
             Self::Export(export, _) => Some(export.shape.extent_rule),
             Self::Transient { extent_rule, .. } => Some(*extent_rule),
             Self::History(history, _) => Some(history.shape.extent_rule),
-            Self::SurfaceId(_) => None,
+            Self::SurfaceId(_) | Self::Imported(_) => None,
         }
     }
 
@@ -176,9 +187,11 @@ impl ResourceDeclared {
             {
                 Some(&history.name)
             }
-            Self::SurfaceId(_) | Self::Export(..) | Self::Transient { .. } | Self::History(..) => {
-                None
-            }
+            Self::SurfaceId(_)
+            | Self::Export(..)
+            | Self::Transient { .. }
+            | Self::History(..)
+            | Self::Imported(_) => None,
         }
     }
 
@@ -213,7 +226,7 @@ impl ResourceDeclared {
                     descriptor: *descriptor,
                 },
             )),
-            Self::SurfaceId(_) | Self::Export(..) => None,
+            Self::SurfaceId(_) | Self::Export(..) | Self::Imported(_) => None,
         }
     }
 }
@@ -289,6 +302,9 @@ pub(super) fn declared_resources_of_a_list(
                 PublishedThroughAPool::NeverPublished,
             )
             .map(|descriptor| ResourceDeclared::History(history, descriptor)),
+            EscalateRequestFrameProgramResource::Imported(imported) => {
+                imported_frame_expected_of(&imported).map(ResourceDeclared::Imported)
+            }
         }
         .map_err(|refusal| refused_as_the_resource(index, refusal))?;
         if let Some((name, held)) = resource_declared.held_under_a_name() {
@@ -306,6 +322,37 @@ pub(super) fn declared_resources_of_a_list(
         declared.push(resource_declared);
     }
     Ok(declared)
+}
+
+/// What every frame `imported` reads is checked to be; refused for a format
+/// or usage the wire does not name, for a format and usage that disagree
+/// about depth, and for a pixel buffer naming a usage.
+fn imported_frame_expected_of(
+    imported: &EscalateRequestImportedPerFrame,
+) -> Result<ResourceKnownAtDeclaration> {
+    match imported.kind {
+        EscalateRequestImportedKind::Texture => {
+            let (format, usage) = texture_format_and_usage_of_the_wire(
+                &imported.format,
+                &imported.usage,
+                PublishedThroughAPool::NeverPublished,
+            )
+            .map_err(Error::GpuError)?;
+            Ok(ResourceKnownAtDeclaration::Texture { format, usage })
+        }
+        EscalateRequestImportedKind::PixelBuffer => {
+            if !imported.usage.is_empty() {
+                return Err(Error::GpuError(format!(
+                    "an imported pixel buffer names the usage {:?}; only a texture names one",
+                    imported.usage
+                )));
+            }
+            let format = PixelFormat::parse_wire_name(&imported.format).map_err(|refusal| {
+                Error::GpuError(format!("an imported pixel buffer's format: {refusal}"))
+            })?;
+            Ok(ResourceKnownAtDeclaration::PixelBuffer { format })
+        }
+    }
 }
 
 /// How a refusal names the extent rule `rule`.
@@ -355,6 +402,7 @@ pub(super) fn resolve_the_resources_of_a_list(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     declared: &[ResourceDeclared],
+    imported_surface_ids: &[(u32, String)],
 ) -> Result<ResourcesOfAListResolved> {
     let mut resolved = ResourcesOfAList {
         surface_ids: Vec::with_capacity(declared.len()),
@@ -366,6 +414,18 @@ pub(super) fn resolve_the_resources_of_a_list(
         let refused_as = |refusal: Error| refused_as_the_resource(index, refusal);
         let (surface_id, held) = match declared {
             ResourceDeclared::SurfaceId(surface_id) => (surface_id.clone(), None),
+            ResourceDeclared::Imported(_) => (
+                imported_surface_ids
+                    .iter()
+                    .find(|(place, _)| *place as usize == index)
+                    .map(|(_, surface_id)| surface_id.clone())
+                    .ok_or_else(|| {
+                        refused_as(Error::GpuError(
+                            "the tick names no frame for this imported slot".to_string(),
+                        ))
+                    })?,
+                None,
+            ),
             ResourceDeclared::Export(export, descriptor) => {
                 let published = match hand_off_node_output_frame(
                     sandbox,

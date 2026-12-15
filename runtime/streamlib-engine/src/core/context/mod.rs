@@ -85,7 +85,7 @@ pub(crate) use texture_pools_and_rings::one_off_acquisitions_counted_for_one_nat
 };
 pub(crate) use texture_pools_and_rings::one_off_acquisitions_held_for_one_node::{
     HeldForAPassList, HeldForThePassListsAs, OneOffAcquisitionShape,
-    OneOffAcquisitionsHeldForOneNode,
+    OneOffAcquisitionsHeldForOneNode, OneOffRegistration,
 };
 // Exported rather than crate-private so a test about deviceless pacing can open
 // the arm it means. The chain's probe takes the first arm that opens, so a test
@@ -123,6 +123,7 @@ pub use surfaces_and_their_stores::rgba_or_bgra_image_frame_to_pooled_rgba_conve
 pub use surfaces_and_their_stores::surface_check_out_lease_registry::{
     SurfaceCheckOutLeaseHandOff, SurfaceCheckOutLeaseHolderId, SurfaceCheckOutLeaseRegistry,
 };
+pub(crate) use surfaces_and_their_stores::surface_claimed_against_producer_reuse::FrameOfAGpuPoolSlotNotRead;
 pub use surfaces_and_their_stores::surface_claimed_against_producer_reuse::SurfaceClaimedAgainstProducerReuse;
 pub(crate) use surfaces_and_their_stores::surface_share_wire_verbs::SurfaceShareRegistrationsByRuntime;
 pub use surfaces_and_their_stores::surface_store::SurfaceStore;
