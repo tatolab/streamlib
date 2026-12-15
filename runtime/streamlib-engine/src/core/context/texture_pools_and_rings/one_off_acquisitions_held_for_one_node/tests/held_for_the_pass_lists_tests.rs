@@ -301,3 +301,103 @@ fn a_change_of_kind_alone_lets_go_before_it_reserves() {
         ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE - 1
     );
 }
+
+/// A transient keeps its generation while its shape holds, and a
+/// reallocation, after its shape changes or as the other kind, holds it
+/// under a new one.
+///
+/// Mental-revert: holding every allocation under one generation answers the
+/// widened transient's generation as the narrow one's, though its texture is
+/// another.
+#[test]
+fn a_transient_reallocated_bumps_its_generation() {
+    let mut held: OneOffAcquisitionsHeldForOneNode<usize> =
+        OneOffAcquisitionsHeldForOneNode::default();
+    let mut allocations = NumberedAllocations::default();
+    let narrow = a_texture_of_width(64);
+    let wide = a_texture_of_width(128);
+    let mut held_as = |held_as: HeldForThePassListsAs, shape: &OneOffAcquisitionShape| {
+        held.held_for_its_pass_lists("glow", held_as, shape, || allocations.next())
+            .0
+            .expect("the transient")
+    };
+
+    let first = held_as(HeldForThePassListsAs::Transient, &narrow);
+    let kept = held_as(HeldForThePassListsAs::Transient, &narrow);
+    let widened = held_as(HeldForThePassListsAs::Transient, &wide);
+    let as_a_history = held_as(HeldForThePassListsAs::TemporalHistory, &wide);
+
+    assert_eq!(
+        kept.generation, first.generation,
+        "a transient kept in its shape keeps its generation"
+    );
+    assert_ne!(widened.current_handle_id, first.current_handle_id);
+    assert!(
+        widened.generation > first.generation,
+        "a transient reallocated in another shape is held under a new generation: {:?} after {:?}",
+        widened.generation,
+        first.generation
+    );
+    assert!(
+        as_a_history.generation > widened.generation,
+        "a name reallocated as the other kind is held under a new generation: {:?} after {:?}",
+        as_a_history.generation,
+        widened.generation
+    );
+}
+
+/// A temporal history's previous texture reads as never written from its
+/// allocation, through a flip after a list that did not write its current
+/// texture, until a list writes its current texture and the history flips.
+///
+/// Mental-revert: noting the current texture written without flipping, or
+/// flipping without carrying what was written, reads the previous texture as
+/// written or unwritten in the wrong frame.
+#[test]
+fn a_history_s_previous_reads_as_never_written_until_a_list_writes_its_current_view_and_flips() {
+    let mut held: OneOffAcquisitionsHeldForOneNode<usize> =
+        OneOffAcquisitionsHeldForOneNode::default();
+    let mut allocations = NumberedAllocations::default();
+    let shape = a_texture_of_width(64);
+    let mut frame = |held: &mut OneOffAcquisitionsHeldForOneNode<usize>| {
+        held.held_for_its_pass_lists(
+            "trail",
+            HeldForThePassListsAs::TemporalHistory,
+            &shape,
+            || allocations.next(),
+        )
+        .0
+        .expect("the history")
+    };
+
+    assert!(
+        !frame(&mut held).previous_view_written,
+        "a history just allocated holds nothing written"
+    );
+    held.flip_the_temporal_history("trail");
+    assert!(
+        !frame(&mut held).previous_view_written,
+        "a list that did not write the current texture leaves the previous one unwritten"
+    );
+    held.note_the_current_view_of_the_temporal_history_written("trail");
+    assert!(
+        !frame(&mut held).previous_view_written,
+        "the texture written is still the current one until the history flips"
+    );
+    held.flip_the_temporal_history("trail");
+    let after_the_flip = frame(&mut held);
+    assert!(
+        after_the_flip.previous_view_written,
+        "the texture the list wrote is the previous one once the history flips"
+    );
+    held.flip_the_temporal_history("trail");
+    assert!(
+        !frame(&mut held).previous_view_written,
+        "the other texture, which no list wrote, is the previous one after the next flip"
+    );
+    assert!(
+        !frame(&mut held).previous_view_written
+            && frame(&mut held).generation == after_the_flip.generation,
+        "a flip keeps the history's generation"
+    );
+}

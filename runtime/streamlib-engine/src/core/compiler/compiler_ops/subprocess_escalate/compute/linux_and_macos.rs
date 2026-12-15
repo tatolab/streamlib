@@ -7,8 +7,10 @@ use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_sampler_choice::kernel_sampler_choices_from_wire;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
+use super::super::pass_lists::DispatchValuesForOneTick;
 use super::super::surface_bound_kernel_binding::{
-    BoundSurfaceUnderKindClashCheck, TexturesResolvedOnce, reflected_kernel_binding_response,
+    BoundSurfaceUnderKindClashCheck, KernelBindingPlannedOverTheListsResources,
+    PlannedSurfaceBoundKernelBinding, TexturesResolvedOnce, reflected_kernel_binding_response,
     refuse_one_image_bound_as_two_kinds, resolve_surface_bound_kernel_binding_resource,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
@@ -212,22 +214,14 @@ pub(in super::super) fn handle_register_compute_kernel(
 }
 
 /// One binding a dispatch supplies: the shader's name for it, the kind the
-/// caller believes is there, and the surface it names.
+/// caller believes is there, and what it targets: the surface id a run
+/// resolves, or the place in a pass list's resources each tick of the list
+/// resolves a surface for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct SuppliedComputeBinding<'a> {
-    pub(super) name: &'a str,
+pub(super) struct SuppliedComputeBinding<Name, Target> {
+    pub(super) name: Name,
     pub(super) kind: EscalateComputeBindingKind,
-    pub(super) target_id: &'a str,
-}
-
-/// What one validated binding resolved to: the slot to write, the kind to
-/// write it as, and the surface to look up.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) struct PlannedComputeBinding<'a> {
-    pub(super) binding: u32,
-    pub(super) kind: SurfaceBoundKernelBindingKind,
-    pub(super) name: &'a str,
-    pub(super) target_id: &'a str,
+    pub(super) target: Target,
 }
 
 /// Match a dispatch's supplied bindings against the kernel's declared ones.
@@ -246,10 +240,10 @@ pub(super) struct PlannedComputeBinding<'a> {
 /// - **unbindable kind** — a declared kind no surface can be named for
 ///   (uniform buffers, samplerless images). Checked here so the plan is total
 ///   before any `set_*` call mutates the kernel's staged bindings.
-pub(super) fn plan_supplied_compute_bindings<'a>(
-    supplied: &[SuppliedComputeBinding<'a>],
-    declared: &'a [crate::core::rhi::ComputeBindingSpec],
-) -> crate::core::error::Result<Vec<PlannedComputeBinding<'a>>> {
+pub(super) fn plan_supplied_compute_bindings<Name: AsRef<str>, Target>(
+    supplied: Vec<SuppliedComputeBinding<Name, Target>>,
+    declared: &[crate::core::rhi::ComputeBindingSpec],
+) -> crate::core::error::Result<Vec<PlannedSurfaceBoundKernelBinding<Name, Target>>> {
     use crate::core::error::Error;
     use crate::core::rhi::ComputeBindingKind;
 
@@ -259,12 +253,12 @@ pub(super) fn plan_supplied_compute_bindings<'a>(
     let shader_declares = || crate::core::rhi::quote_declared_shader_binding_names(&declared_names);
 
     let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    for wire in supplied {
-        if !seen.insert(wire.name) {
+    for wire in &supplied {
+        if !seen.insert(wire.name.as_ref()) {
             return Err(Error::GpuError(format!(
                 "binding `{}` was supplied twice; this shader declares {}, each supplied \
                  exactly once per dispatch",
-                wire.name,
+                wire.name.as_ref(),
                 shader_declares()
             )));
         }
@@ -282,21 +276,21 @@ pub(super) fn plan_supplied_compute_bindings<'a>(
 
     let mut planned = Vec::with_capacity(supplied.len());
     for wire in supplied {
+        let name = wire.name.as_ref();
         let spec = declared
             .iter()
-            .find(|s| s.name.as_deref() == Some(wire.name))
+            .find(|spec| spec.name.as_deref() == Some(name))
             .ok_or_else(|| {
                 Error::GpuError(format!(
-                    "binding `{}` is not one this shader declares; it declares {}",
-                    wire.name,
+                    "binding `{name}` is not one this shader declares; it declares {}",
                     shader_declares()
                 ))
             })?;
         let supplied_kind = compute_binding_kind_from_wire(wire.kind);
         if spec.kind != supplied_kind {
             return Err(Error::GpuError(format!(
-                "binding `{}` was supplied as {:?} but this shader declares it {:?}",
-                wire.name, supplied_kind, spec.kind
+                "binding `{name}` was supplied as {:?} but this shader declares it {:?}",
+                supplied_kind, spec.kind
             )));
         }
         let surface_bound_kind = match spec.kind {
@@ -305,83 +299,128 @@ pub(super) fn plan_supplied_compute_bindings<'a>(
             ComputeBindingKind::StorageBuffer => SurfaceBoundKernelBindingKind::StorageBuffer,
             ComputeBindingKind::SampledImage | ComputeBindingKind::UniformBuffer => {
                 return Err(Error::GpuError(format!(
-                    "binding `{}` is {}, which a dispatch cannot bind by surface id",
-                    wire.name,
+                    "binding `{name}` is {}, which a dispatch cannot bind by surface id",
                     compute_binding_kind_to_wire(spec.kind).wire_name()
                 )));
             }
         };
-        planned.push(PlannedComputeBinding {
-            binding: spec.binding,
+        planned.push(PlannedSurfaceBoundKernelBinding {
+            binding_slot: spec.binding,
+            element: 0,
             kind: surface_bound_kind,
             name: wire.name,
-            target_id: wire.target_id,
+            target: wire.target,
         });
     }
     Ok(planned)
 }
 
-/// Resolve one dispatch of a pass list, its kernel and every binding it names
-/// planned against the shader's own, into the compute pass `name` of `bound`'s
-/// list, each surface it names bound in the list's table. Textures resolve
-/// through `textures_resolved`, shared by the whole list, so a surface two
-/// passes name is one image the recording tracks.
-pub(in super::super) fn declare_one_dispatch<'list>(
+/// One dispatch of a list resolved once: its kernel, the plan of its
+/// bindings over the list's resources, its group counts and its push
+/// constants decoded.
+pub(in super::super) struct DispatchResolvedOnce {
+    kernel_id: String,
+    kernel: Arc<crate::vulkan::rhi::VulkanComputeKernel>,
+    interface: Arc<crate::core::context::pass_declaration::KernelInterface>,
+    bindings: Vec<KernelBindingPlannedOverTheListsResources>,
+    group_count: [u32; 3],
+    push_constants: Vec<u8>,
+}
+
+/// Resolve one dispatch of a list once: its kernel looked up, and every
+/// binding it names planned against the shader's own over the list's
+/// resources, each named by its place in the list, which the list checked;
+/// its push constants decoded.
+pub(in super::super) fn resolve_one_dispatch(
     host_gpu_context: &crate::core::context::GpuContext,
-    req: &EscalateRequestDispatchPass,
-    surface_id_of: &dyn Fn(u32) -> crate::core::error::Result<&'list str>,
+    request: EscalateRequestDispatchPass,
+) -> crate::core::error::Result<DispatchResolvedOnce> {
+    use crate::core::context::pass_declaration::KernelInterface;
+    use crate::core::error::Error;
+
+    let EscalateRequestDispatchPass {
+        name: _,
+        kernel_id,
+        bindings,
+        group_count_x,
+        group_count_y,
+        group_count_z,
+        push_constants_hex,
+    } = request;
+    let push_constants = decode_hex(&push_constants_hex)
+        .map_err(|refusal| Error::GpuError(format!("push_constants_hex decode: {refusal}")))?;
+    let kernel = host_gpu_context
+        .compute_kernel_by_id(&kernel_id)
+        .ok_or_else(|| Error::GpuError(format!("no kernel registered under id {kernel_id:?}")))?;
+    let supplied = bindings
+        .into_iter()
+        .map(|wire| SuppliedComputeBinding {
+            name: wire.name,
+            kind: wire.kind,
+            target: wire.resource,
+        })
+        .collect();
+    let declared = kernel.host_inner().bindings();
+    let bindings = plan_supplied_compute_bindings(supplied, declared)?;
+    let interface = Arc::new(KernelInterface::of_compute_kernel_bindings(declared));
+    Ok(DispatchResolvedOnce {
+        kernel_id,
+        kernel,
+        interface,
+        bindings,
+        group_count: [group_count_x, group_count_y, group_count_z],
+        push_constants,
+    })
+}
+
+/// Declare `resolved` for one tick as the compute pass `name` of `bound`'s
+/// list, with `values` in place of those it was resolved with: every
+/// binding resolved to the surface `surface_id_of` names for its resource
+/// this tick, each bound in the list's table. Textures resolve through
+/// `textures_resolved`, shared by the whole list, so a surface two passes
+/// name is one image the recording tracks.
+pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
+    host_gpu_context: &crate::core::context::GpuContext,
+    resolved: &DispatchResolvedOnce,
+    values: Option<&DispatchValuesForOneTick>,
+    surface_id_of: &dyn Fn(u32) -> &'list str,
     name: &str,
     textures_resolved: &mut TexturesResolvedOnce,
     bound: &mut PassListBoundForOneSubmission,
 ) -> crate::core::error::Result<PassDeclaration> {
     use crate::core::context::pass_declaration::{
-        AccessUsage, ComputePass, DeclaredKernel, KernelInterface, PassKind, PassStages,
-        ResourceAccess, StorageAccess, SubresourceRange,
+        AccessUsage, ComputePass, DeclaredKernel, PassKind, PassStages, ResourceAccess,
+        StorageAccess, SubresourceRange,
     };
-    use crate::core::error::Error;
 
-    let push_constants = decode_hex(&req.push_constants_hex)
-        .map_err(|e| Error::GpuError(format!("push_constants_hex decode: {e}")))?;
-    let kernel = host_gpu_context
-        .compute_kernel_by_id(&req.kernel_id)
-        .ok_or_else(|| {
-            Error::GpuError(format!("no kernel registered under id {:?}", req.kernel_id))
-        })?;
-    bound.bind_the_kernel(&req.kernel_id, || BoundKernel::Compute(Arc::clone(&kernel)));
-    let supplied = req
+    let kernel = &resolved.kernel;
+    bound.bind_the_kernel(&resolved.kernel_id, || {
+        BoundKernel::Compute(Arc::clone(kernel))
+    });
+    let planned: Vec<_> = resolved
         .bindings
         .iter()
-        .map(|wire| {
-            Ok(SuppliedComputeBinding {
-                name: wire.name.as_str(),
-                kind: wire.kind,
-                target_id: surface_id_of(wire.resource)?,
-            })
-        })
-        .collect::<crate::core::error::Result<Vec<_>>>()?;
-    // Borrowed, not cloned: this runs per frame, and the specs live on the
-    // kernel for its whole life.
-    let declared = kernel.host_inner().bindings();
-    let planned = plan_supplied_compute_bindings(&supplied, declared)?;
-    let mut resolved = Vec::with_capacity(planned.len());
-    for binding in &planned {
-        resolved.push(resolve_surface_bound_kernel_binding_resource(
+        .map(|plan| (plan, surface_id_of(plan.target)))
+        .collect();
+    let mut resolved_resources = Vec::with_capacity(planned.len());
+    for (plan, target_id) in &planned {
+        resolved_resources.push(resolve_surface_bound_kernel_binding_resource(
             host_gpu_context,
-            binding.kind,
-            binding.name,
-            binding.target_id,
+            plan.kind,
+            &plan.name,
+            target_id,
             textures_resolved,
         )?);
     }
     refuse_one_image_bound_as_two_kinds(
         "a dispatch",
-        &resolved
+        &resolved_resources
             .iter()
             .zip(&planned)
             .map(
-                |(surface_bound_resource, plan)| BoundSurfaceUnderKindClashCheck {
-                    name: plan.name,
-                    target_id: plan.target_id,
+                |(surface_bound_resource, (plan, target_id))| BoundSurfaceUnderKindClashCheck {
+                    name: &plan.name,
+                    target_id,
                     surface_bound_resource,
                 },
             )
@@ -389,7 +428,7 @@ pub(in super::super) fn declare_one_dispatch<'list>(
     )?;
 
     let mut accesses = Vec::with_capacity(planned.len());
-    for (plan, surface_bound_resource) in planned.iter().zip(resolved) {
+    for ((plan, target_id), surface_bound_resource) in planned.iter().zip(resolved_resources) {
         let (resource, usage, subresources) = match surface_bound_resource {
             SurfaceBoundKernelBindingResource::SampledTexture(registration) => {
                 let every_level_of_every_layer = SubresourceRange {
@@ -397,12 +436,9 @@ pub(in super::super) fn declare_one_dispatch<'list>(
                     array_layers: 0..registration.texture().shape().array_layer_count(),
                 };
                 (
-                    bound.resource_of_the_surface(
-                        plan.target_id,
-                        BoundResource::Texture(registration),
-                    ),
+                    bound.resource_of_the_surface(target_id, BoundResource::Texture(registration)),
                     AccessUsage::SampledRead {
-                        binding: plan.binding,
+                        binding: plan.binding_slot,
                         element: 0,
                     },
                     every_level_of_every_layer,
@@ -414,21 +450,18 @@ pub(in super::super) fn declare_one_dispatch<'list>(
                     array_layers: 0..registration.texture().shape().array_layer_count(),
                 };
                 (
-                    bound.resource_of_the_surface(
-                        plan.target_id,
-                        BoundResource::Texture(registration),
-                    ),
+                    bound.resource_of_the_surface(target_id, BoundResource::Texture(registration)),
                     AccessUsage::StorageImage {
-                        binding: plan.binding,
+                        binding: plan.binding_slot,
                         access: StorageAccess::ReadWrite,
                     },
                     level_0_of_every_layer,
                 )
             }
             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => (
-                bound.resource_of_the_surface(plan.target_id, BoundResource::StorageBuffer(buffer)),
+                bound.resource_of_the_surface(target_id, BoundResource::StorageBuffer(buffer)),
                 AccessUsage::StorageBuffer {
-                    binding: plan.binding,
+                    binding: plan.binding_slot,
                     access: StorageAccess::ReadWrite,
                 },
                 SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
@@ -443,11 +476,15 @@ pub(in super::super) fn declare_one_dispatch<'list>(
         name: name.to_owned(),
         kind: PassKind::Compute(ComputePass {
             kernel: DeclaredKernel {
-                kernel_id: req.kernel_id.clone(),
-                interface: Arc::new(KernelInterface::of_compute_kernel_bindings(declared)),
+                kernel_id: resolved.kernel_id.clone(),
+                interface: Arc::clone(&resolved.interface),
             },
-            group_count: [req.group_count_x, req.group_count_y, req.group_count_z],
-            push_constants,
+            group_count: values
+                .and_then(|values| values.group_count)
+                .unwrap_or(resolved.group_count),
+            push_constants: values
+                .and_then(|values| values.push_constants.clone())
+                .unwrap_or_else(|| resolved.push_constants.clone()),
             uniform_buffers: Vec::new(),
         }),
         accesses,

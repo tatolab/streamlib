@@ -33,6 +33,11 @@ pub(crate) struct TextureRegistrationInner {
     /// texture another process imports with one; `None` for every other.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) completion_timeline: Option<Arc<SurfaceCompletionTimeline>>,
+    /// Whether the texture was allocated to stay in this process, as
+    /// [`crate::core::context::TextureCrossProcessImportability::StaysInTheAllocatingProcess`]
+    /// allocates one: no other process imports it, whatever its format and
+    /// shape.
+    pub(crate) stays_in_the_allocating_process: bool,
 }
 
 /// Per-surface registration record held by
@@ -70,6 +75,24 @@ impl TextureRegistration {
             texture,
             current_layout: AtomicI32::new(initial_layout.0),
             completion_timeline,
+            stays_in_the_allocating_process: false,
+        };
+        Self::from_arc_into_raw(Arc::new(inner))
+    }
+
+    /// Construct a registration with an initial layout of a texture allocated
+    /// to stay in this process, which no other process imports and whose
+    /// writes signal no completion timeline.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn of_a_texture_staying_in_the_allocating_process(
+        texture: Texture,
+        initial_layout: VulkanLayout,
+    ) -> Self {
+        let inner = TextureRegistrationInner {
+            texture,
+            current_layout: AtomicI32::new(initial_layout.0),
+            completion_timeline: None,
+            stays_in_the_allocating_process: true,
         };
         Self::from_arc_into_raw(Arc::new(inner))
     }
@@ -77,7 +100,10 @@ impl TextureRegistration {
     /// Construct a registration on platforms without Vulkan layout tracking.
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     pub fn new(texture: Texture) -> Self {
-        let inner = TextureRegistrationInner { texture };
+        let inner = TextureRegistrationInner {
+            texture,
+            stays_in_the_allocating_process: false,
+        };
         Self::from_arc_into_raw(Arc::new(inner))
     }
 
@@ -119,13 +145,16 @@ impl TextureRegistration {
         &self.host_inner().texture
     }
 
-    /// Whether another process may import the texture: none can a depth texture, a mip chain,
-    /// a cube or a volume, which stay in the process that allocates them, nor a null handle.
+    /// Whether another process may import the texture: none can a texture
+    /// allocated to stay in this process, a depth texture, a mip chain, a cube
+    /// or a volume, which stay in the process that allocates them, nor a null
+    /// handle.
     pub(crate) fn may_cross_a_process(&self) -> bool {
         if self.handle.is_null() {
             return false;
         }
-        !self.host_inner().texture.never_crosses_a_process()
+        let inner = self.host_inner();
+        !inner.stays_in_the_allocating_process && !inner.texture.never_crosses_a_process()
     }
 
     /// The timeline the texture's writes signal as they complete; `None` for
@@ -244,8 +273,9 @@ mod tests {
         gpu.device().create_texture(&desc).ok()
     }
 
-    /// Only a flat color texture may be imported by another process, so a
-    /// batch publishes the layout of that one alone to the surface store.
+    /// Only a flat color texture not allocated to stay in its process may be
+    /// imported by another process, so a batch publishes the layout of that
+    /// one alone to the surface store.
     #[test]
     fn only_a_flat_color_texture_may_cross_a_process() {
         let Ok(gpu) = GpuContext::init_for_platform() else {
@@ -291,6 +321,20 @@ mod tests {
         assert!(
             !depth.may_cross_a_process(),
             "a depth texture stays in its process"
+        );
+        let flat_staying_in_this_process =
+            TextureRegistration::of_a_texture_staying_in_the_allocating_process(
+                gpu.device()
+                    .create_texture_local(
+                        &TextureDescriptor::new(64, 64, TextureFormat::Rgba8Unorm)
+                            .with_usage(TextureUsages::TEXTURE_BINDING),
+                    )
+                    .expect("a flat color texture staying in this process"),
+                VulkanLayout::UNDEFINED,
+            );
+        assert!(
+            !flat_staying_in_this_process.may_cross_a_process(),
+            "a flat color texture allocated to stay in its process stays there"
         );
     }
 

@@ -10,6 +10,8 @@ mod linux_and_macos;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod neither_linux_nor_macos;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod one_graphics_draw;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lists_of_one_helper;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pipeline_state_from_wire;
@@ -19,10 +21,14 @@ mod tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use geometry_buffers::{handle_create_geometry_buffer, handle_refill_geometry_buffer};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) use linux_and_macos::{declare_one_graphics_draw, handle_register_graphics_kernel};
+pub(super) use linux_and_macos::handle_register_graphics_kernel;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) use neither_linux_nor_macos::{
     handle_create_geometry_buffer, handle_refill_geometry_buffer, handle_register_graphics_kernel,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) use one_graphics_draw::{
+    GraphicsDrawResolvedOnce, declare_one_graphics_draw_for_a_tick, resolve_one_graphics_draw,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use pass_lists_of_one_helper::{PassListAdmission, PassListsOfOneHelper};

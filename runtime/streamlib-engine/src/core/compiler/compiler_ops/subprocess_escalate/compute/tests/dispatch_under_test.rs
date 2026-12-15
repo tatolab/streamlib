@@ -56,20 +56,20 @@ pub(super) struct OneDispatchUnderTest {
 /// `bindings` as the binding planner takes them.
 pub(super) fn supplied_of(
     bindings: &[DispatchBindingUnderTest],
-) -> Vec<SuppliedComputeBinding<'_>> {
+) -> Vec<SuppliedComputeBinding<&str, &str>> {
     bindings
         .iter()
         .map(|binding| SuppliedComputeBinding {
-            name: &binding.name,
+            name: binding.name.as_str(),
             kind: binding.kind,
-            target_id: &binding.target_id,
+            target: binding.target_id.as_str(),
         })
         .collect()
 }
 
 /// `dispatches` as the one `run_passes` op they are, every surface named
 /// once in the list's resources.
-fn run_passes_of(
+pub(super) fn run_passes_of(
     request_id: String,
     dispatches: Vec<BatchedDispatchUnderTest>,
 ) -> EscalateRequestRunPasses {

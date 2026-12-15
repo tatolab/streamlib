@@ -6,8 +6,6 @@
 //! output pool the engine picks for a texture the list exports, and a texture
 //! the engine holds for the node's lists under a name.
 
-use std::collections::HashMap;
-
 use super::super::acquisition::{
     PublishedThroughAPool, allocate_a_texture_the_engine_holds_for_the_helper,
     hand_off_node_output_frame, texture_format_and_usage_of_the_wire,
@@ -58,27 +56,47 @@ pub(super) enum ResourcesOfAListResolved {
 
 /// One resource of a list as the list declares it, its texture's descriptor
 /// parsed: resolving it allocates what it names.
-pub(super) enum ResourceDeclared<'request> {
-    SurfaceId(&'request str),
-    Export(
-        &'request EscalateRequestExportedTexture,
-        DeclaredTextureDescriptor,
-    ),
+pub(super) enum ResourceDeclared {
+    SurfaceId(String),
+    Export(EscalateRequestExportedTexture, DeclaredTextureDescriptor),
     Transient {
-        name: &'request str,
+        name: String,
         descriptor: DeclaredTextureDescriptor,
     },
     History(
-        &'request EscalateRequestTemporalHistoryView,
+        EscalateRequestTemporalHistoryView,
         DeclaredTextureDescriptor,
     ),
 }
 
-/// Where a list first declared a name it holds a texture under, and as what.
-struct NameDeclared {
-    resource: usize,
-    held_as: HeldForThePassListsAs,
-    descriptor: DeclaredTextureDescriptor,
+impl ResourceDeclared {
+    /// The surface id a surface the helper names is resolved under; `None`
+    /// for a texture the engine holds, whose surface each tick resolves.
+    pub(super) fn surface_id_the_helper_names(&self) -> Option<&str> {
+        match self {
+            Self::SurfaceId(surface_id) => Some(surface_id),
+            Self::Export(..) | Self::Transient { .. } | Self::History(..) => None,
+        }
+    }
+
+    /// The name the engine holds this resource's texture under for the
+    /// node's lists, how it holds it and the texture's descriptor; `None`
+    /// for a resource the engine holds under no name.
+    fn held_under_a_name(
+        &self,
+    ) -> Option<(&str, HeldForThePassListsAs, DeclaredTextureDescriptor)> {
+        match self {
+            Self::Transient { name, descriptor } => {
+                Some((name, HeldForThePassListsAs::Transient, *descriptor))
+            }
+            Self::History(history, descriptor) => Some((
+                &history.name,
+                HeldForThePassListsAs::TemporalHistory,
+                *descriptor,
+            )),
+            Self::SurfaceId(_) | Self::Export(..) => None,
+        }
+    }
 }
 
 /// Each resource of `resources` as the list declares it; refused, before
@@ -88,37 +106,27 @@ struct NameDeclared {
 /// declared as a transient and as a temporal history, or in two shapes,
 /// naming both declarations.
 pub(super) fn declared_resources_of_a_list(
-    resources: &[EscalateRequestPassListResource],
-) -> Result<Vec<ResourceDeclared<'_>>> {
-    let mut declared_names: HashMap<&str, NameDeclared> = HashMap::new();
-    let mut declared = Vec::with_capacity(resources.len());
-    for (index, resource) in resources.iter().enumerate() {
+    resources: Vec<EscalateRequestPassListResource>,
+) -> Result<Vec<ResourceDeclared>> {
+    let mut declared: Vec<ResourceDeclared> = Vec::with_capacity(resources.len());
+    for (index, resource) in resources.into_iter().enumerate() {
         let refused_as =
             |refusal: Error| Error::GpuError(format!("resource {index} of the list: {refusal}"));
-        declared.push(match resource {
+        let resource_declared = match resource {
             EscalateRequestPassListResource::SurfaceId(surface_id) => {
                 ResourceDeclared::SurfaceId(surface_id)
             }
-            EscalateRequestPassListResource::Export(export) => ResourceDeclared::Export(
-                export,
-                descriptor_of(export.shape(), PublishedThroughAPool::Published)
-                    .map_err(refused_as)?,
-            ),
+            EscalateRequestPassListResource::Export(export) => {
+                let descriptor = descriptor_of(export.shape(), PublishedThroughAPool::Published)
+                    .map_err(refused_as)?;
+                ResourceDeclared::Export(export, descriptor)
+            }
             EscalateRequestPassListResource::Transient(texture) => {
                 let descriptor =
                     descriptor_of(texture.shape(), PublishedThroughAPool::NeverPublished)
                         .map_err(refused_as)?;
-                refuse_a_name_declared_two_ways(
-                    &mut declared_names,
-                    &texture.name,
-                    NameDeclared {
-                        resource: index,
-                        held_as: HeldForThePassListsAs::Transient,
-                        descriptor,
-                    },
-                )?;
                 ResourceDeclared::Transient {
-                    name: &texture.name,
+                    name: texture.name,
                     descriptor,
                 }
             }
@@ -126,76 +134,74 @@ pub(super) fn declared_resources_of_a_list(
                 let descriptor =
                     descriptor_of(history.shape(), PublishedThroughAPool::NeverPublished)
                         .map_err(refused_as)?;
-                refuse_a_name_declared_two_ways(
-                    &mut declared_names,
-                    &history.name,
-                    NameDeclared {
-                        resource: index,
-                        held_as: HeldForThePassListsAs::TemporalHistory,
-                        descriptor,
-                    },
-                )?;
                 ResourceDeclared::History(history, descriptor)
             }
-        });
+        };
+        refuse_a_name_declared_two_ways(&declared, index, &resource_declared)?;
+        declared.push(resource_declared);
     }
     Ok(declared)
 }
 
-/// Note that the list declares `name` as `declared`; refused, naming both
-/// declarations, when an earlier resource of the list declares it as the
-/// other kind or in another shape.
-fn refuse_a_name_declared_two_ways<'request>(
-    declared_names: &mut HashMap<&'request str, NameDeclared>,
-    name: &'request str,
-    declared: NameDeclared,
+/// Refuse `resource`, the resource `index` of a list, naming both
+/// declarations, when it declares a name the engine holds a texture under
+/// that the first of `earlier` to declare it declares as the other kind or in
+/// another shape.
+fn refuse_a_name_declared_two_ways(
+    earlier: &[ResourceDeclared],
+    index: usize,
+    resource: &ResourceDeclared,
 ) -> Result<()> {
-    match declared_names.get(name) {
-        None => {
-            declared_names.insert(name, declared);
-            Ok(())
-        }
-        Some(earlier)
-            if (earlier.held_as, earlier.descriptor) == (declared.held_as, declared.descriptor) =>
-        {
-            Ok(())
-        }
-        Some(earlier) => Err(Error::GpuError(format!(
-            "resource {} of the list declares `{name}` a {} of {}, and resource {} declares it \
-             a {} of {}; a list declares each name it holds a texture under one way",
-            earlier.resource,
-            earlier.held_as.named(),
-            shape_of(earlier.descriptor),
-            declared.resource,
-            declared.held_as.named(),
-            shape_of(declared.descriptor)
-        ))),
+    let Some((name, held_as, descriptor)) = resource.held_under_a_name() else {
+        return Ok(());
+    };
+    let Some((earlier_index, (_, earlier_held_as, earlier_descriptor))) = earlier
+        .iter()
+        .enumerate()
+        .filter_map(|(earlier_index, earlier)| {
+            earlier
+                .held_under_a_name()
+                .map(|held| (earlier_index, held))
+        })
+        .find(|(_, (earlier_name, ..))| *earlier_name == name)
+    else {
+        return Ok(());
+    };
+    if (earlier_held_as, earlier_descriptor) == (held_as, descriptor) {
+        return Ok(());
     }
+    Err(Error::GpuError(format!(
+        "resource {earlier_index} of the list declares `{name}` a {} of {}, and resource {index} \
+         declares it a {} of {}; a list declares each name it holds a texture under one way",
+        earlier_held_as.named(),
+        shape_of(earlier_descriptor),
+        held_as.named(),
+        shape_of(descriptor)
+    )))
 }
 
-/// Resolve each resource of `resources`: a surface id as it is, an export to
-/// the next frame of its node output pool, picked as an `acquire_texture`
-/// from that pool picks it, and a transient or a view of a temporal history to
-/// the texture the engine holds for the node's lists under its name,
-/// allocated, inside the escalate, only the first time the name is named and
-/// when its kind or shape changes. Every resource is declared, and refused as
-/// [`declared_resources_of_a_list`] refuses it, before any is resolved.
+/// Resolve each resource of `declared`, as [`declared_resources_of_a_list`]
+/// declared it, for one tick: a surface id as it is, an export to the next
+/// frame of its node output pool, picked as an `acquire_texture` from that
+/// pool picks it, and a transient or a view of a temporal history to the
+/// texture the engine holds for the node's lists under its name, allocated,
+/// inside the escalate, only the first time the name is named and when its
+/// kind or shape changes.
 pub(super) fn resolve_the_resources_of_a_list(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
-    resources: &[EscalateRequestPassListResource],
+    declared: &[ResourceDeclared],
 ) -> Result<ResourcesOfAListResolved> {
-    let declared = declared_resources_of_a_list(resources)?;
     let mut resolved = ResourcesOfAList {
-        surface_ids: Vec::with_capacity(resources.len()),
+        surface_ids: Vec::with_capacity(declared.len()),
         held_by_the_engine: Vec::new(),
         frames_picked_for_its_exports: Vec::new(),
     };
-    for (index, declared) in declared.into_iter().enumerate() {
+    for (index, declared) in declared.iter().enumerate() {
         let refused_as =
             |refusal: Error| Error::GpuError(format!("resource {index} of the list: {refusal}"));
         let (surface_id, held) = match declared {
-            ResourceDeclared::SurfaceId(surface_id) => (surface_id.to_owned(), None),
+            ResourceDeclared::SurfaceId(surface_id) => (surface_id.clone(), None),
             ResourceDeclared::Export(export, descriptor) => {
                 let published = match hand_off_node_output_frame(
                     sandbox,
@@ -235,7 +241,7 @@ pub(super) fn resolve_the_resources_of_a_list(
                     Some(SurfaceHeldByTheEngine::Exported(ExportedTexture {
                         output_pool_key: export.output_pool_key.clone(),
                         rotation_depth: export.rotation_depth,
-                        descriptor,
+                        descriptor: *descriptor,
                     })),
                 )
             }
@@ -245,12 +251,12 @@ pub(super) fn resolve_the_resources_of_a_list(
                     registry,
                     name,
                     HeldForThePassListsAs::Transient,
-                    descriptor,
+                    *descriptor,
                 )
                 .map_err(refused_as)?;
                 (
                     held.current_handle_id,
-                    Some(SurfaceHeldByTheEngine::Transient(descriptor)),
+                    Some(SurfaceHeldByTheEngine::Transient(*descriptor)),
                 )
             }
             ResourceDeclared::History(history, descriptor) => {
@@ -259,29 +265,38 @@ pub(super) fn resolve_the_resources_of_a_list(
                     registry,
                     &history.name,
                     HeldForThePassListsAs::TemporalHistory,
-                    descriptor,
+                    *descriptor,
                 )
                 .map_err(refused_as)?;
                 let (surface_id, view) = match history.view {
                     EscalateRequestHistoryView::Current => {
                         (held.current_handle_id, HistoryView::Current)
                     }
-                    EscalateRequestHistoryView::Previous => (
-                        held.previous_handle_id.ok_or_else(|| {
-                            refused_as(Error::GpuError(format!(
-                                "the temporal history `{}` holds no previous texture",
-                                history.name
-                            )))
-                        })?,
-                        HistoryView::Previous,
-                    ),
+                    EscalateRequestHistoryView::Previous => {
+                        if !held.previous_view_written {
+                            tracing::debug!(
+                                history = history.name,
+                                "a list reads the previous view of a temporal history no list \
+                                 has written"
+                            );
+                        }
+                        (
+                            held.previous_handle_id.ok_or_else(|| {
+                                refused_as(Error::GpuError(format!(
+                                    "the temporal history `{}` holds no previous texture",
+                                    history.name
+                                )))
+                            })?,
+                            HistoryView::Previous,
+                        )
+                    }
                 };
                 (
                     surface_id,
                     Some(SurfaceHeldByTheEngine::TemporalHistory {
                         name: history.name.clone(),
                         view,
-                        descriptor,
+                        descriptor: *descriptor,
                     }),
                 )
             }

@@ -39,14 +39,14 @@ const A_TINTING_KERNELS_BINDINGS: &[(u32, &str, GraphicsBindingKind)] =
 
 fn supplied_graphics_bindings<'a>(
     entries: &'a [(&'a str, EscalateGraphicsBindingKind, &'a str)],
-) -> Vec<SuppliedKernelBindingUnderPlanning<'a>> {
+) -> Vec<SuppliedKernelBindingUnderPlanning<&'a str, &'a str>> {
     entries
         .iter()
         .map(
             |(name, kind, target_id)| SuppliedKernelBindingUnderPlanning {
                 element: 0,
-                name,
-                target_id,
+                name: *name,
+                target: *target_id,
                 kind_wire_name: kind.wire_name(),
             },
         )
@@ -59,9 +59,8 @@ fn draw_plan_refusal(
 ) -> String {
     let declared = declared_graphics_bindings(declared);
     let supplied = supplied_graphics_bindings(supplied);
-    plan_supplied_surface_bound_kernel_bindings("draw", &supplied, &declared)
-        .err()
-        .expect("expected the plan to be refused")
+    plan_supplied_surface_bound_kernel_bindings("draw", supplied, &declared)
+        .expect_err("expected the plan to be refused")
         .to_string()
 }
 
@@ -80,7 +79,7 @@ fn a_complete_draw_resolves_every_name_to_its_slot() {
             "surface-in",
         ),
     ]);
-    let planned = plan_supplied_surface_bound_kernel_bindings("draw", &supplied, &declared)
+    let planned = plan_supplied_surface_bound_kernel_bindings("draw", supplied, &declared)
         .expect("a complete, correctly-typed draw");
 
     // Resolution is by name, so the order the caller supplied them in
@@ -89,7 +88,7 @@ fn a_complete_draw_resolves_every_name_to_its_slot() {
     assert_eq!(planned[0].name, "painted_output");
     assert_eq!(planned[0].binding_slot, 1);
     assert_eq!(planned[0].kind, SurfaceBoundKernelBindingKind::StorageImage);
-    assert_eq!(planned[0].target_id, "surface-out");
+    assert_eq!(planned[0].target, "surface-out");
     assert_eq!(planned[1].name, "source_image");
     assert_eq!(planned[1].binding_slot, 0);
     assert_eq!(
@@ -254,7 +253,7 @@ fn a_storage_buffer_binding_plans_as_a_storage_buffer() {
             "tensor-in",
         ),
     ]);
-    let planned = plan_supplied_surface_bound_kernel_bindings("draw", &supplied, &declared)
+    let planned = plan_supplied_surface_bound_kernel_bindings("draw", supplied, &declared)
         .expect("a storage buffer is a bindable kind");
     assert_eq!(planned[1].name, "detection_scores");
     assert_eq!(planned[1].binding_slot, 1);
@@ -262,14 +261,15 @@ fn a_storage_buffer_binding_plans_as_a_storage_buffer() {
         planned[1].kind,
         SurfaceBoundKernelBindingKind::StorageBuffer
     );
-    assert_eq!(planned[1].target_id, "tensor-in");
+    assert_eq!(planned[1].target, "tensor-in");
 }
 
 /// A kernel with no bindings at all draws — the empty case is not an
 /// error, and the "missing" rule has nothing to fire on.
 #[test]
 fn a_kernel_declaring_nothing_needs_nothing_supplied() {
-    let planned = plan_supplied_surface_bound_kernel_bindings("draw", &[], &[])
-        .expect("an unbound kernel draws");
+    let planned =
+        plan_supplied_surface_bound_kernel_bindings::<&str, &str>("draw", Vec::new(), &[])
+            .expect("an unbound kernel draws");
     assert!(planned.is_empty());
 }

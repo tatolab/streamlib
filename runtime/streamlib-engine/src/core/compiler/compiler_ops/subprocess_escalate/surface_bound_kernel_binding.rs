@@ -35,10 +35,12 @@ pub(super) fn publish_bound_surface_layouts_to_surface_share(
 }
 
 /// One binding a draw or a trace supplied, as the planner reads it — whichever
-/// wire array it arrived in.
-pub(super) struct SuppliedKernelBindingUnderPlanning<'a> {
-    pub(super) name: &'a str,
-    pub(super) target_id: &'a str,
+/// wire array it arrived in — named `name` and naming `target`: the surface
+/// id a run resolves, or the place in a pass list's resources each tick of
+/// the list resolves a surface for.
+pub(super) struct SuppliedKernelBindingUnderPlanning<Name, Target> {
+    pub(super) name: Name,
+    pub(super) target: Target,
     pub(super) kind_wire_name: &'static str,
     /// The element of an array binding it fills; 0 for a binding of one
     /// resource.
@@ -63,14 +65,21 @@ pub(super) struct DeclaredKernelBindingUnderPlanning<'a> {
 }
 
 /// What one validated binding resolved to: the slot and element to write, the
-/// kind to write it as, and the surface to look up.
-pub(super) struct PlannedSurfaceBoundKernelBinding<'a> {
+/// kind to write it as, its name, and what it targets, as it was supplied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PlannedSurfaceBoundKernelBinding<Name, Target> {
     pub(super) binding_slot: u32,
     pub(super) element: u32,
     pub(super) kind: SurfaceBoundKernelBindingKind,
-    pub(super) name: &'a str,
-    pub(super) target_id: &'a str,
+    pub(super) name: Name,
+    pub(super) target: Target,
 }
+
+/// One binding planned once over a pass list's resources, naming the
+/// resource it binds by its place in the list, whose surface each tick of the
+/// list resolves.
+pub(super) type KernelBindingPlannedOverTheListsResources =
+    PlannedSurfaceBoundKernelBinding<String, u32>;
 
 /// One planned binding carried together with the resource it names.
 ///
@@ -127,11 +136,11 @@ pub(super) fn refuse_a_kernel_binding_name_supplied_twice<'a>(
 /// Bindings do not persist on a kernel, so one run supplies all of them or
 /// none. `invocation_noun` is what one run of this pipeline kind is called, so
 /// the refusals read as the caller's op does.
-pub(super) fn plan_supplied_surface_bound_kernel_bindings<'a>(
+pub(super) fn plan_supplied_surface_bound_kernel_bindings<Name: AsRef<str>, Target>(
     invocation_noun: &str,
-    supplied: &[SuppliedKernelBindingUnderPlanning<'a>],
-    declared: &[DeclaredKernelBindingUnderPlanning<'a>],
-) -> crate::core::error::Result<Vec<PlannedSurfaceBoundKernelBinding<'a>>> {
+    supplied: Vec<SuppliedKernelBindingUnderPlanning<Name, Target>>,
+    declared: &[DeclaredKernelBindingUnderPlanning<'_>],
+) -> crate::core::error::Result<Vec<PlannedSurfaceBoundKernelBinding<Name, Target>>> {
     use crate::core::error::Error;
 
     let declared_names: Vec<&str> = declared.iter().filter_map(|d| d.name).collect();
@@ -141,7 +150,9 @@ pub(super) fn plan_supplied_surface_bound_kernel_bindings<'a>(
 
     let seen = refuse_a_kernel_binding_name_supplied_twice(
         invocation_noun,
-        supplied.iter().map(|entry| (entry.name, entry.element)),
+        supplied
+            .iter()
+            .map(|entry| (entry.name.as_ref(), entry.element)),
         &declared_names,
     )?;
 
@@ -164,30 +175,35 @@ pub(super) fn plan_supplied_surface_bound_kernel_bindings<'a>(
     for entry in supplied {
         let declaration = declared
             .iter()
-            .find(|d| d.name == Some(entry.name))
+            .find(|declaration| declaration.name == Some(entry.name.as_ref()))
             .ok_or_else(|| {
                 Error::GpuError(format!(
                     "binding `{}` is not one this kernel declares; it declares {}",
-                    entry.name,
+                    entry.name.as_ref(),
                     kernel_declares()
                 ))
             })?;
         if declaration.kind_wire_name != entry.kind_wire_name {
             return Err(Error::GpuError(format!(
                 "binding `{}` was supplied as {} but this kernel declares it {}",
-                entry.name, entry.kind_wire_name, declaration.kind_wire_name
+                entry.name.as_ref(),
+                entry.kind_wire_name,
+                declaration.kind_wire_name
             )));
         }
         let kind = declaration.surface_bound_kind.ok_or_else(|| {
             Error::GpuError(format!(
                 "binding `{}` is {}, which a {invocation_noun} cannot bind by surface id",
-                entry.name, declaration.kind_wire_name
+                entry.name.as_ref(),
+                declaration.kind_wire_name
             ))
         })?;
         if entry.element >= declaration.count {
             return Err(Error::GpuError(format!(
                 "binding `{}` holds {} resources, so it has no element {}",
-                entry.name, declaration.count, entry.element
+                entry.name.as_ref(),
+                declaration.count,
+                entry.element
             )));
         }
         planned.push(PlannedSurfaceBoundKernelBinding {
@@ -195,7 +211,7 @@ pub(super) fn plan_supplied_surface_bound_kernel_bindings<'a>(
             element: entry.element,
             kind,
             name: entry.name,
-            target_id: entry.target_id,
+            target: entry.target,
         });
     }
     Ok(planned)
@@ -305,7 +321,7 @@ fn resolve_tensor_storage_buffer(
 /// before the GPU has run frees the memory out from under it.
 pub(super) fn resolve_planned_surface_bound_kernel_bindings<'a>(
     host_gpu_context: &crate::core::context::GpuContext,
-    planned: Vec<PlannedSurfaceBoundKernelBinding<'a>>,
+    planned: Vec<PlannedSurfaceBoundKernelBinding<&'a str, &'a str>>,
     textures_resolved: &mut TexturesResolvedOnce,
 ) -> crate::core::error::Result<Vec<ResolvedSurfaceBoundKernelBinding<'a>>> {
     let mut resolved = Vec::with_capacity(planned.len());
@@ -314,14 +330,14 @@ pub(super) fn resolve_planned_surface_bound_kernel_bindings<'a>(
             host_gpu_context,
             binding.kind,
             binding.name,
-            binding.target_id,
+            binding.target,
             textures_resolved,
         )?;
         resolved.push(ResolvedSurfaceBoundKernelBinding {
             binding_slot: binding.binding_slot,
             element: binding.element,
             name: binding.name,
-            target_id: binding.target_id,
+            target_id: binding.target,
             surface_bound_resource,
         });
     }

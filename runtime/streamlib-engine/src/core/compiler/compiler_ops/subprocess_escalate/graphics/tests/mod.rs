@@ -74,6 +74,8 @@ mod a_picture_read_before_the_gpu_draws_it_tests;
 mod a_raster_pass_reads_what_a_compute_pass_wrote_tests;
 #[cfg(target_os = "linux")]
 mod a_raw_handle_export_tests;
+mod a_resolved_list_runs_ticks_with_new_values_tests;
+mod a_tick_refused_for_its_values_tests;
 #[cfg(target_os = "linux")]
 mod a_write_being_submitted_is_read_with_its_layout_tests;
 mod binding_planner_tests;

@@ -341,7 +341,8 @@ fn allocate_registered_node_output_slot(
 /// leaves the parent: device-local memory with no export, whatever the device
 /// exports, no timeline pair and no surface-share entry. Registered in the
 /// parent's texture cache, which resolves the lists' passes, under the id it
-/// answers.
+/// answers, as a texture no other process imports, so a list writing it is
+/// answered at its submit as far as this texture goes.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn allocate_a_texture_the_engine_holds_for_the_helper(
     full: &crate::core::context::GpuContextFullAccess,
@@ -358,7 +359,8 @@ pub(super) fn allocate_a_texture_the_engine_holds_for_the_helper(
             ),
     )?;
     let handle_id = uuid::Uuid::new_v4().to_string();
-    full.register_texture(&handle_id, texture.texture_clone());
+    full.host_inner()
+        .register_texture_staying_in_the_allocating_process(&handle_id, texture.texture_clone());
     Ok((
         handle_id,
         RegisteredHandle::texture_no_other_process_reads(texture),

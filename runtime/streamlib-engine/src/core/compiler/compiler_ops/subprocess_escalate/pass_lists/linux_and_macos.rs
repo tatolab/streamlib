@@ -1,20 +1,22 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::super::compute::declare_one_dispatch;
-use super::super::graphics::{PassListAdmission, declare_one_graphics_draw};
+use super::super::compute::declare_one_dispatch_for_a_tick;
+use super::super::graphics::{PassListAdmission, declare_one_graphics_draw_for_a_tick};
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     TexturesResolvedOnce, publish_bound_surface_layouts_to_surface_share,
 };
+use super::frame_program_resolved::{
+    FrameProgramResolved, FrameProgramTick, PassKindResolvedOnce, PassValuesForOneTick, refused_in,
+    resolve_a_frame_program,
+};
 use super::resources_of_a_list::{
     FramePickedForAnExport, ResourcesOfAListResolved, resolve_the_resources_of_a_list,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestPass, EscalateRequestRunPasses,
-};
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestRunPasses;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseExportedFrame, EscalateResponseGpuPoolSlotFrame,
     EscalateResponseOk, EscalateResponseTextureLayoutAfterTheRun,
@@ -30,10 +32,12 @@ use crate::core::context::{
 use crate::core::error::{Error, Result};
 
 /// Record a list of passes, each a draw, a dispatch, a copy or a mip-chain
-/// fill, in the order it names them: every pass resolved and checked, then all
-/// of them recorded into one command buffer and submitted once. A list
-/// holding a draw is answered once the queue has it; any other once its work
-/// is done, so the writes of its dispatches, copies and mip-chain fills are
+/// fill, in the order it names them: the list resolved once, as
+/// [`resolve_a_frame_program`] resolves it, then run for one tick, as
+/// [`run_one_tick`] runs it, with the values it was resolved with, every
+/// pass recorded into one command buffer and submitted once. A list holding
+/// a draw is answered once the queue has it; any other once its work is
+/// done, so the writes of its dispatches, copies and mip-chain fills are
 /// visible to its caller when the reply arrives.
 ///
 /// The reply carries the list's number and the GPU times, pass by pass and by
@@ -51,18 +55,54 @@ use crate::core::error::{Error, Result};
 pub(in super::super) fn handle_run_passes(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
-    rid: String,
-    req: EscalateRequestRunPasses,
+    request_id: String,
+    request: EscalateRequestRunPasses,
 ) -> EscalateResponse {
-    match run_the_pass_list(sandbox, registry, &req) {
-        Ok(PassListAnswered::Run(PassListRun {
+    let tick = FrameProgramTick {
+        frame_number: request.frame_number,
+        ..FrameProgramTick::default()
+    };
+    let resolution_started = std::time::Instant::now();
+    let answered = resolve_a_frame_program(sandbox, registry, request).and_then(|mut resolved| {
+        let resolving_once = resolution_started.elapsed();
+        run_one_tick(sandbox, registry, &mut resolved, &tick)
+            .map(|answered| answered.with_the_resolving_once_counted(resolving_once))
+    });
+    reply_to_one_tick(registry, request_id, answered)
+}
+
+/// Run one tick of `resolved` with `tick`'s values, answered as
+/// [`handle_run_passes`] answers a list.
+#[cfg(test)]
+pub(in super::super) fn handle_one_tick(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    request_id: String,
+    resolved: &mut FrameProgramResolved,
+    tick: &FrameProgramTick,
+) -> EscalateResponse {
+    reply_to_one_tick(
+        registry,
+        request_id,
+        run_one_tick(sandbox, registry, resolved, tick),
+    )
+}
+
+/// The reply to the request `request_id` for one tick of a list `answered`.
+fn reply_to_one_tick(
+    registry: &EscalateHandleRegistry,
+    request_id: String,
+    answered: Result<OneTickAnswered>,
+) -> EscalateResponse {
+    match answered {
+        Ok(OneTickAnswered::Run(PassListRun {
             texture_layouts_after_the_run,
             exported_frames,
             binding_resolution,
             times,
             batch_number,
         })) => EscalateResponse::Ok(EscalateResponseOk {
-            request_id: rid,
+            request_id,
             texture_layouts_after_the_run: Some(texture_layouts_after_the_run),
             exported_frames: (!exported_frames.is_empty()).then_some(exported_frames),
             batch_number: Some(batch_number),
@@ -76,26 +116,40 @@ pub(in super::super) fn handle_run_passes(
             binding_resolution_ms: Some(milliseconds_of(binding_resolution)),
             ..Default::default()
         }),
-        Ok(PassListAnswered::DroppedAtTheFramesInFlightBudget { batch_number }) => {
+        Ok(OneTickAnswered::DroppedAtTheFramesInFlightBudget { batch_number }) => {
             EscalateResponse::Ok(EscalateResponseOk {
-                request_id: rid,
+                request_id,
                 batch_number: Some(batch_number),
                 dropped_at_the_frames_in_flight_budget: Some(true),
                 ..Default::default()
             })
         }
-        Err(e) => EscalateResponse::Err(EscalateResponseErr {
-            request_id: rid,
-            message: format!("run_passes failed: {e}"),
+        Err(refusal) => EscalateResponse::Err(EscalateResponseErr {
+            request_id,
+            message: format!("run_passes failed: {refusal}"),
         }),
     }
 }
 
-/// How a list was answered: run, or dropped before anything of it was
-/// submitted.
-enum PassListAnswered {
+/// How a tick of a list was answered: run, or dropped before anything of it
+/// was submitted.
+enum OneTickAnswered {
     Run(PassListRun),
     DroppedAtTheFramesInFlightBudget { batch_number: u64 },
+}
+
+impl OneTickAnswered {
+    /// This answer with `resolving_once`, the CPU's time resolving the list
+    /// before its tick, counted in its time resolving the list.
+    fn with_the_resolving_once_counted(self, resolving_once: std::time::Duration) -> Self {
+        match self {
+            Self::Run(run) => Self::Run(PassListRun {
+                binding_resolution: run.binding_resolution + resolving_once,
+                ..run
+            }),
+            dropped @ Self::DroppedAtTheFramesInFlightBudget { .. } => dropped,
+        }
+    }
 }
 
 /// What a list run hands back: the layout each surface it names landed in,
@@ -122,53 +176,43 @@ struct WhatAPassListReads {
     textures_resolved: TexturesResolvedOnce,
 }
 
-/// The name a pass is refused under and reports its GPU time by: the one the
-/// helper gave it, else `kind N of this batch` for the Nth pass of its kind,
-/// or nothing for a list of this one pass, whose caller wrote no list.
-fn name_of_the_pass(given: Option<&str>, kind: &str, of_its_kind: usize, passes: usize) -> String {
-    match given {
-        Some(name) => name.to_owned(),
-        None if passes == 1 => String::new(),
-        None => format!("{kind} {of_its_kind} of this batch"),
-    }
-}
-
-/// `refusal`, prefixed by `name` where it is not empty.
-fn refused_in(name: &str, refusal: Error) -> Error {
-    if name.is_empty() {
-        refusal
-    } else {
-        Error::GpuError(format!("{name}: {refusal}"))
-    }
-}
-
-/// Resolve every pass of the list into one pass list in its order, lower it,
-/// record it as one submission, and publish the layout each surface it names
-/// landed in once it is submitted, so a refused list leaves the published
-/// layouts as they arrived. The reply names, for each surface the list writes
-/// with a `produce_done` timeline, the value its submission signals there,
-/// which a reader on another device waits for.
+/// Run one tick of `resolved`, each pass with `tick`'s values for it in place
+/// of those it was resolved with: the tick admitted against the project's
+/// budget of frames in flight, each resource resolved for it, every pass
+/// declared over the surfaces it resolved into one pass list in the list's
+/// order, the list lowered and recorded as one submission, and the layout
+/// each surface it names landed in published once it is submitted, so a
+/// refused tick leaves the published layouts as they arrived. The reply
+/// names, for each surface the list writes with a `produce_done` timeline,
+/// the value its submission signals there, which a reader on another device
+/// waits for. Refused, before anything is admitted, for values handed to a
+/// pass the list does not hold or of a kind the pass does not take.
 ///
 /// The helper's geometry buffers are held, when the list draws, from the
-/// first draw's check through the submit, and the submission is noted as one
-/// reading them, which a refill waits for. They are taken before the
+/// first draw's declaration through the submit, and the submission is noted
+/// as one reading them, which a refill waits for; a draw's geometry is
+/// checked again where a refill or a release since it was last checked, or
+/// the tick's draw counts, may have moved it. They are taken before the
 /// context's lock over pass lists, and nothing takes that lock before a
 /// geometry hold, so the order cannot deadlock. The lock over the helper's
 /// lists is taken alone, before the geometry hold, and after it is let go,
 /// never around either lock. What the list reads is handed to it once
 /// submitted, and held until its submission completes; the frame it is
 /// counted in is reserved before it resolves anything, and let go of unless
-/// it is submitted.
-fn run_the_pass_list(
+/// it is submitted. Each temporal history the list names is flipped once it
+/// is submitted, its current texture noted written where a pass writes it.
+fn run_one_tick(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
-    req: &EscalateRequestRunPasses,
-) -> Result<PassListAnswered> {
+    resolved: &mut FrameProgramResolved,
+    tick: &FrameProgramTick,
+) -> Result<OneTickAnswered> {
+    refuse_values_the_passes_do_not_take(resolved, tick)?;
     let host_gpu_context = sandbox.host_inner();
     registry.read_the_completion_of_each_pass_list_handed_off(host_gpu_context)?;
     let (numbered, admission) = {
         let mut pass_lists = registry.pass_lists_of_the_helper();
-        let numbered = pass_lists.number_the_next_batch(req.frame_number);
+        let numbered = pass_lists.number_the_next_batch(tick.frame_number);
         (numbered, pass_lists.admit(host_gpu_context, numbered))
     };
     let frame_reservation = match admission
@@ -184,13 +228,13 @@ fn run_the_pass_list(
                     .frames_dropped(),
                 "a pass list is dropped: its frame is past the project's budget"
             );
-            return Ok(PassListAnswered::DroppedAtTheFramesInFlightBudget {
+            return Ok(OneTickAnswered::DroppedAtTheFramesInFlightBudget {
                 batch_number: numbered.batch_number,
             });
         }
     };
     let resolution_started = std::time::Instant::now();
-    let resources = match resolve_the_resources_of_a_list(sandbox, registry, &req.resources)? {
+    let resources = match resolve_the_resources_of_a_list(sandbox, registry, &resolved.resources)? {
         ResourcesOfAListResolved::Resolved(resources) => resources,
         ResourcesOfAListResolved::EveryOutputSlotHeld { output_pool_key } => {
             tracing::debug!(
@@ -199,90 +243,65 @@ fn run_the_pass_list(
                 "a pass list is dropped: every slot of a node output pool it exports through \
                  is held"
             );
-            return Ok(PassListAnswered::DroppedAtTheFramesInFlightBudget {
+            return Ok(OneTickAnswered::DroppedAtTheFramesInFlightBudget {
                 batch_number: numbered.batch_number,
             });
         }
     };
-    let draws = req
-        .passes
-        .iter()
-        .any(|pass| matches!(pass, EscalateRequestPass::Draw(_)));
+    let draws = resolved.draws();
     let mut geometry_buffers = draws.then(|| registry.hold_the_geometry_buffers());
     let mut bound = PassListBoundForOneSubmission::default();
     for (surface_id, held) in resources.held_by_the_engine {
         bound.hold_the_surface(surface_id, held);
     }
     let mut textures_resolved = TexturesResolvedOnce::default();
-    let surface_id_of = |resource: u32| -> Result<&str> {
-        resources
-            .surface_ids
-            .get(resource as usize)
-            .map(String::as_str)
-            .ok_or_else(|| {
-                Error::GpuError(format!(
-                    "resource {resource} is not in the list's resources, which hold {}",
-                    req.resources.len()
-                ))
-            })
-    };
-    let mut passes_of_each_kind: std::collections::HashMap<&'static str, usize> =
-        std::collections::HashMap::new();
-    for pass in &req.passes {
-        let (kind, given_name) = pass.kind_and_given_name();
-        let earlier_passes_of_its_kind = passes_of_each_kind.entry(kind).or_insert(0);
-        let name = name_of_the_pass(
-            given_name,
-            kind,
-            *earlier_passes_of_its_kind,
-            req.passes.len(),
-        );
-        *earlier_passes_of_its_kind += 1;
-        let declared = match pass {
-            EscalateRequestPass::Draw(draw) => declare_one_graphics_draw(
+    let surface_ids = &resources.surface_ids;
+    // Every place a pass names was checked to be in the list as it resolved.
+    let surface_id_of = |resource: u32| -> &str { &surface_ids[resource as usize] };
+    for (index, pass) in resolved.passes.iter_mut().enumerate() {
+        let values = tick.values_by_pass.get(&index);
+        let name = pass.name.as_str();
+        let declared = match &mut pass.resolved {
+            PassKindResolvedOnce::Draw(draw) => declare_one_graphics_draw_for_a_tick(
                 host_gpu_context,
                 registry,
-                geometry_buffers
-                    .as_mut()
-                    .expect("a list that draws holds the geometry buffers")
-                    .index_bytes_kept_on_the_host(),
+                geometry_buffers.get_or_insert_with(|| registry.hold_the_geometry_buffers()),
                 draw,
+                values.and_then(PassValuesForOneTick::of_a_draw),
                 &surface_id_of,
-                &name,
+                name,
                 &mut textures_resolved,
                 &mut bound,
             ),
-            EscalateRequestPass::Dispatch(dispatch) => declare_one_dispatch(
+            PassKindResolvedOnce::Dispatch(dispatch) => declare_one_dispatch_for_a_tick(
                 host_gpu_context,
                 dispatch,
+                values.and_then(PassValuesForOneTick::of_a_dispatch),
                 &surface_id_of,
-                &name,
+                name,
                 &mut textures_resolved,
                 &mut bound,
             ),
-            EscalateRequestPass::Copy(copy) => surface_id_of(copy.source).and_then(|source| {
-                declare_a_copy(
-                    host_gpu_context,
-                    source,
-                    surface_id_of(copy.destination)?,
-                    &name,
-                    &mut textures_resolved,
-                    &mut bound,
-                )
-            }),
-            EscalateRequestPass::FillMipChain(fill) => {
-                surface_id_of(fill.resource).and_then(|surface_id| {
-                    declare_a_mip_chain_fill(
-                        host_gpu_context,
-                        surface_id,
-                        &name,
-                        &mut textures_resolved,
-                        &mut bound,
-                    )
-                })
-            }
+            PassKindResolvedOnce::Copy {
+                source,
+                destination,
+            } => declare_a_copy(
+                host_gpu_context,
+                surface_id_of(*source),
+                surface_id_of(*destination),
+                name,
+                &mut textures_resolved,
+                &mut bound,
+            ),
+            PassKindResolvedOnce::FillMipChain { resource } => declare_a_mip_chain_fill(
+                host_gpu_context,
+                surface_id_of(*resource),
+                name,
+                &mut textures_resolved,
+                &mut bound,
+            ),
         }
-        .map_err(|refusal| refused_in(&name, refusal))?;
+        .map_err(|refusal| refused_in(name, refusal))?;
         bound.push(declared)?;
     }
     let passes = host_gpu_context.lower_the_pass_list(&bound)?;
@@ -305,7 +324,12 @@ fn run_the_pass_list(
         // Flipped once the frame writing it is submitted: the next frame
         // reads what this one wrote.
         let mut held_for_the_helper = registry.locked_one_off_acquisitions_held_for_the_helper();
-        for history in bound.temporal_histories() {
+        for (history, current_view_written) in
+            bound.temporal_histories_and_whether_their_current_view_is_written()
+        {
+            if current_view_written {
+                held_for_the_helper.note_the_current_view_of_the_temporal_history_written(history);
+            }
             held_for_the_helper.flip_the_temporal_history(history);
         }
     }
@@ -354,13 +378,41 @@ fn run_the_pass_list(
             times
         }
     };
-    Ok(PassListAnswered::Run(PassListRun {
+    Ok(OneTickAnswered::Run(PassListRun {
         texture_layouts_after_the_run,
         exported_frames,
         binding_resolution,
         times,
         batch_number: numbered.batch_number,
     }))
+}
+
+/// Refuse `tick` for values it hands a pass `resolved` does not hold, and for
+/// values of one kind of pass handed a pass of another; a copy and a
+/// mip-chain fill take none.
+fn refuse_values_the_passes_do_not_take(
+    resolved: &FrameProgramResolved,
+    tick: &FrameProgramTick,
+) -> Result<()> {
+    for (index, values) in &tick.values_by_pass {
+        let pass = resolved.passes.get(*index).ok_or_else(|| {
+            Error::GpuError(format!(
+                "the tick hands values to pass {index}, and the list holds {} pass(es)",
+                resolved.passes.len()
+            ))
+        })?;
+        let pass_kind = pass.resolved.kind_named();
+        if values.kind_named() != pass_kind {
+            return Err(refused_in(
+                &pass.name,
+                Error::GpuError(format!(
+                    "the tick hands pass {index}, a {pass_kind}, the values of a {}",
+                    values.kind_named()
+                )),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The frame published for each texture a list exports, each with the value

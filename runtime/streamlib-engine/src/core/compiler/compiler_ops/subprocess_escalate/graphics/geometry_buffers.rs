@@ -23,10 +23,12 @@ use super::super::handle_lifecycle::{
     EscalateHandleRegistry, GeometryBuffersReadOrWritten, IndexBytesKeptOnTheHost,
     IndexRangeChecked, RegisteredHandle,
 };
+use super::super::pass_lists::DrawCountsForOneTick;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateGeometryBufferUsage, EscalateRequestCreateGeometryBuffer, EscalateRequestDrawPass,
-    EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexType,
+    EscalateGeometryBufferUsage, EscalateRequestCreateGeometryBuffer,
+    EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexBuffer,
+    EscalateRequestDrawPassIndexType, EscalateRequestDrawPassVertexBuffer,
     EscalateRequestRefillGeometryBuffer,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
@@ -164,6 +166,7 @@ fn refill_geometry_buffer(
     }
     let mut geometry_buffers =
         hold_the_geometry_buffers_once_no_submission_reading_them_runs(sandbox, registry)?;
+    geometry_buffers.note_a_refill_or_a_release();
     let index_bytes_kept_on_the_host = geometry_buffers.index_bytes_kept_on_the_host();
     let host_copy = index_bytes_kept_on_the_host
         .host_copy_range_to_refill_forgetting_the_last_check(
@@ -300,18 +303,18 @@ fn buffer_usages_of_the_wire(usage: &[EscalateGeometryBufferUsage]) -> BufferUsa
 
 /// One vertex buffer a draw binds: the kernel's binding it fills, the buffer
 /// and the byte offset vertex 0 starts at.
-pub(super) struct VertexBufferBoundForOneDraw<'draw> {
-    /// The surface id the helper holds it under.
-    pub(super) surface_id: &'draw str,
+pub(super) struct VertexBufferBoundForOneDraw {
+    /// Its place in the list's resources.
+    pub(super) resource: u32,
     pub(super) binding: u32,
     pub(super) buffer: Buffer,
     pub(super) offset: u64,
 }
 
 /// The index buffer an indexed draw reads from.
-pub(super) struct IndexBufferBoundForOneDraw<'draw> {
-    /// The surface id the helper holds it under, which names its host copy.
-    pub(super) surface_id: &'draw str,
+pub(super) struct IndexBufferBoundForOneDraw {
+    /// Its place in the list's resources.
+    pub(super) resource: u32,
     pub(super) buffer: Buffer,
     pub(super) offset: u64,
     pub(super) index_type: IndexType,
@@ -319,22 +322,33 @@ pub(super) struct IndexBufferBoundForOneDraw<'draw> {
 
 /// Every geometry buffer one draw binds, resolved and checked against the
 /// kernel's vertex input. Holding it keeps each buffer alive across the render.
-pub(super) struct GeometryBoundForOneDraw<'draw> {
-    pub(super) vertex_buffers: Vec<VertexBufferBoundForOneDraw<'draw>>,
-    pub(super) index_buffer: Option<IndexBufferBoundForOneDraw<'draw>>,
+pub(super) struct GeometryBoundForOneDraw {
+    pub(super) vertex_buffers: Vec<VertexBufferBoundForOneDraw>,
+    pub(super) index_buffer: Option<IndexBufferBoundForOneDraw>,
+}
+
+/// The geometry one draw names: the buffers it pulls vertices and indices
+/// from, each by its place in the list's resources, and the kind of draw
+/// call that reads them and the counts it reads by.
+#[derive(Clone, Copy)]
+pub(super) struct GeometryOfOneDrawNamed<'draw> {
+    pub(super) vertex_buffers: &'draw [EscalateRequestDrawPassVertexBuffer],
+    pub(super) index_buffer: Option<&'draw EscalateRequestDrawPassIndexBuffer>,
+    pub(super) kind: &'draw EscalateRequestDrawPassDrawKind,
+    pub(super) counts: DrawCountsForOneTick,
 }
 
 /// Resolve the draw's vertex and index buffers and check that every vertex
 /// and instance the draw reads lies inside them, before anything binds. The
 /// caller holds the helper's geometry buffers from here through the draw's
 /// submit.
-pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
+pub(super) fn resolve_and_check_the_geometry_of_one_draw<'list>(
     registry: &EscalateHandleRegistry,
     index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,
     vertex_input: &VertexInputState,
-    req: &EscalateRequestDrawPass,
-    surface_id_of: &dyn Fn(u32) -> Result<&'draw str>,
-) -> Result<GeometryBoundForOneDraw<'draw>> {
+    named: GeometryOfOneDrawNamed<'_>,
+    surface_id_of: &dyn Fn(u32) -> Result<&'list str>,
+) -> Result<GeometryBoundForOneDraw> {
     let (declared_bindings, declared_attributes): (&[VertexInputBinding], &[VertexInputAttribute]) =
         match vertex_input {
             VertexInputState::None => (&[], &[]),
@@ -344,8 +358,8 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
             } => (bindings, attributes),
         };
 
-    let mut vertex_buffers = Vec::with_capacity(req.vertex_buffers.len());
-    for supplied in &req.vertex_buffers {
+    let mut vertex_buffers = Vec::with_capacity(named.vertex_buffers.len());
+    for supplied in named.vertex_buffers {
         if !declared_bindings
             .iter()
             .any(|declared| declared.binding == supplied.binding)
@@ -359,7 +373,7 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
         }
         if vertex_buffers
             .iter()
-            .any(|bound: &VertexBufferBoundForOneDraw<'_>| bound.binding == supplied.binding)
+            .any(|bound: &VertexBufferBoundForOneDraw| bound.binding == supplied.binding)
         {
             return Err(Error::Configuration(format!(
                 "vertex_buffers names binding {} twice",
@@ -381,7 +395,7 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
             .unwrap_or(1);
         let offset = parse_byte_offset_inside(&what, &supplied.offset, &buffer, alignment)?;
         vertex_buffers.push(VertexBufferBoundForOneDraw {
-            surface_id,
+            resource: supplied.resource,
             binding: supplied.binding,
             buffer,
             offset,
@@ -399,8 +413,8 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
         )));
     }
 
-    let is_indexed = matches!(req.draw.kind, EscalateRequestDrawPassDrawKind::DrawIndexed);
-    let index_buffer = match (&req.index_buffer, is_indexed) {
+    let is_indexed = matches!(named.kind, EscalateRequestDrawPassDrawKind::DrawIndexed);
+    let index_buffer = match (named.index_buffer, is_indexed) {
         (Some(supplied), true) => {
             let index_type = match supplied.index_type {
                 EscalateRequestDrawPassIndexType::Uint16 => IndexType::Uint16,
@@ -420,7 +434,7 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
                 index_type.byte_size(),
             )?;
             Some(IndexBufferBoundForOneDraw {
-                surface_id,
+                resource: supplied.resource,
                 buffer,
                 offset,
                 index_type,
@@ -450,7 +464,8 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'draw>(
         index_bytes_kept_on_the_host,
         declared_bindings,
         declared_attributes,
-        req,
+        named.counts,
+        surface_id_of,
     )?;
     Ok(geometry)
 }
@@ -533,15 +548,15 @@ fn elements_readable_from_one_vertex_buffer(
     }
 }
 
-fn check_every_vertex_and_instance_the_draw_reads_is_in_bounds(
-    geometry: &GeometryBoundForOneDraw<'_>,
+fn check_every_vertex_and_instance_the_draw_reads_is_in_bounds<'list>(
+    geometry: &GeometryBoundForOneDraw,
     index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,
     declared_bindings: &[VertexInputBinding],
     declared_attributes: &[VertexInputAttribute],
-    req: &EscalateRequestDrawPass,
+    counts: DrawCountsForOneTick,
+    surface_id_of: &dyn Fn(u32) -> Result<&'list str>,
 ) -> Result<()> {
-    let draw = &req.draw;
-    let instances_read_end = u64::from(draw.first_instance) + u64::from(draw.instance_count);
+    let instances_read_end = u64::from(counts.first_instance) + u64::from(counts.instance_count);
     let mut vertices_readable = u64::MAX;
     for bound in &geometry.vertex_buffers {
         let Some(declared) = declared_bindings
@@ -562,7 +577,7 @@ fn check_every_vertex_and_instance_the_draw_reads_is_in_bounds(
                 return Err(Error::Configuration(format!(
                     "the draw reads instances {}..{instances_read_end} and vertex binding {} \
                      holds {readable} instance(s)",
-                    draw.first_instance, bound.binding
+                    counts.first_instance, bound.binding
                 )));
             }
             VertexInputRate::Instance => {}
@@ -571,21 +586,22 @@ fn check_every_vertex_and_instance_the_draw_reads_is_in_bounds(
 
     match &geometry.index_buffer {
         None => {
-            let vertices_read_end = u64::from(draw.first_vertex) + u64::from(draw.vertex_count);
+            let vertices_read_end = u64::from(counts.first_vertex) + u64::from(counts.vertex_count);
             if vertices_read_end > vertices_readable {
                 return Err(Error::Configuration(format!(
                     "the draw reads vertices {}..{vertices_read_end} and its vertex buffers hold \
                      {vertices_readable} vertex(es)",
-                    draw.first_vertex
+                    counts.first_vertex
                 )));
             }
         }
         Some(index_buffer) => check_every_index_names_a_vertex_the_buffers_hold(
             index_buffer,
+            surface_id_of(index_buffer.resource)?,
             index_bytes_kept_on_the_host,
-            draw.first_index,
-            draw.index_count,
-            draw.vertex_offset,
+            counts.first_index,
+            counts.index_count,
+            counts.vertex_offset,
             vertices_readable,
         )?,
     }
@@ -595,9 +611,11 @@ fn check_every_vertex_and_instance_the_draw_reads_is_in_bounds(
 /// Read the draw's indices out of the index buffer's host copy and refuse
 /// the first one that, offset by `vertex_offset`, names a vertex the vertex
 /// buffers do not hold. A range that passed since the buffer last changed,
-/// against the same vertices, is not read again.
+/// against the same vertices, is not read again. `surface_id` is the one the
+/// helper holds the index buffer under, which names its host copy.
 fn check_every_index_names_a_vertex_the_buffers_hold(
-    index_buffer: &IndexBufferBoundForOneDraw<'_>,
+    index_buffer: &IndexBufferBoundForOneDraw,
+    surface_id: &str,
     index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,
     first_index: u32,
     index_count: u32,
@@ -627,7 +645,7 @@ fn check_every_index_names_a_vertex_the_buffers_hold(
         vertex_offset,
         vertices_readable,
     };
-    index_bytes_kept_on_the_host.check_unless_already_passed(index_buffer.surface_id, range, |index_bytes_read| {
+    index_bytes_kept_on_the_host.check_unless_already_passed(surface_id, range, |index_bytes_read| {
         let first_out_of_bounds = match index_buffer.index_type {
             IndexType::Uint16 => first_index_naming_no_vertex(
                 index_bytes_read,
