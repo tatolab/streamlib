@@ -7,11 +7,9 @@
 //! at a binding, or one filled twice, is refused before anything is
 //! submitted.
 
-use std::collections::HashMap;
-
 use super::super::super::pass_lists::{
     DispatchValuesForOneTick, DrawValuesForOneTick, FrameProgramResolved, FrameProgramTick,
-    PassValuesForOneTick, handle_one_tick,
+    PassValuesForOneTick, UniformBufferBytesForOneTick, handle_one_tick,
 };
 use super::a_resolved_list_runs_ticks_with_new_values_tests::{
     a_tick_handing_the_first_draw, a_tick_handing_the_first_pass, a_uniform_color_draw_resolved,
@@ -19,14 +17,13 @@ use super::a_resolved_list_runs_ticks_with_new_values_tests::{
 };
 use super::geometry_buffer_draw_tests::registered_color_target;
 use super::*;
-use crate::core::context::pass_declaration::UniformBufferFill;
 
 /// The number of the batch the tick `tick` of `resolved` is answered under.
 fn batch_number_of_a_tick_run(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     resolved: &mut FrameProgramResolved,
-    tick: &FrameProgramTick,
+    tick: FrameProgramTick<'_>,
 ) -> u64 {
     match handle_one_tick(sandbox, registry, "run".to_string(), resolved, tick) {
         EscalateResponse::Ok(ok) => ok.batch_number.expect("a tick's reply carries its number"),
@@ -57,7 +54,7 @@ fn values_for_a_pass_the_list_does_not_hold_are_refused_before_the_tick_is_numbe
         &sandbox,
         &registry,
         &mut resolved,
-        &FrameProgramTick::default(),
+        FrameProgramTick::default(),
     );
 
     let refusal = refusal_message(handle_one_tick(
@@ -65,12 +62,14 @@ fn values_for_a_pass_the_list_does_not_hold_are_refused_before_the_tick_is_numbe
         &registry,
         "past-the-passes".to_string(),
         &mut resolved,
-        &FrameProgramTick {
+        FrameProgramTick {
             frame_number: None,
-            values_by_pass: HashMap::from([(
-                3,
-                PassValuesForOneTick::Draw(DrawValuesForOneTick::default()),
-            )]),
+            values_by_pass: vec![
+                None,
+                None,
+                None,
+                Some(PassValuesForOneTick::Draw(DrawValuesForOneTick::default())),
+            ],
         },
     ));
     assert!(
@@ -82,7 +81,7 @@ fn values_for_a_pass_the_list_does_not_hold_are_refused_before_the_tick_is_numbe
         &sandbox,
         &registry,
         &mut resolved,
-        &FrameProgramTick::default(),
+        FrameProgramTick::default(),
     );
     assert_eq!(after, before + 1, "the refused tick was numbered no batch");
 }
@@ -109,7 +108,7 @@ fn the_values_of_a_dispatch_handed_to_a_draw_are_refused_naming_both_kinds() {
         &sandbox,
         &registry,
         &mut resolved,
-        &FrameProgramTick::default(),
+        FrameProgramTick::default(),
     );
 
     let refusal = refusal_message(handle_one_tick(
@@ -117,7 +116,7 @@ fn the_values_of_a_dispatch_handed_to_a_draw_are_refused_naming_both_kinds() {
         &registry,
         "kind-mismatch".to_string(),
         &mut resolved,
-        &a_tick_handing_the_first_pass(PassValuesForOneTick::Dispatch(DispatchValuesForOneTick {
+        a_tick_handing_the_first_pass(PassValuesForOneTick::Dispatch(DispatchValuesForOneTick {
             group_count: Some([1, 1, 1]),
             ..DispatchValuesForOneTick::default()
         })),
@@ -131,7 +130,7 @@ fn the_values_of_a_dispatch_handed_to_a_draw_are_refused_naming_both_kinds() {
         &sandbox,
         &registry,
         &mut resolved,
-        &FrameProgramTick::default(),
+        FrameProgramTick::default(),
     );
     assert_eq!(after, before + 1, "the refused tick was numbered no batch");
 }
@@ -155,17 +154,17 @@ fn a_tick_filling_an_undeclared_or_the_same_uniform_buffer_twice_is_refused() {
         "uniform-refusal-target",
         [0.2, 0.0, 0.0, 1.0],
     );
-    let filled = |binding: u32| UniformBufferFill {
+    let filled = |binding: u32| UniformBufferBytesForOneTick {
         binding,
-        bytes: vec![0; 16],
+        bytes: &[0; 16],
     };
-    let mut refusal_of = |uniform_buffers: Vec<UniformBufferFill>| {
+    let mut refusal_of = |uniform_buffers: Vec<UniformBufferBytesForOneTick<'_>>| {
         refusal_message(handle_one_tick(
             &sandbox,
             &registry,
             "uniform-refusal".to_string(),
             &mut resolved,
-            &a_tick_handing_the_first_draw(DrawValuesForOneTick {
+            a_tick_handing_the_first_draw(DrawValuesForOneTick {
                 uniform_buffers,
                 ..DrawValuesForOneTick::default()
             }),

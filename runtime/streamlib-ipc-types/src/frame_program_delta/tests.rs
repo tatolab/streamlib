@@ -1,0 +1,329 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+
+#[test]
+fn a_frame_program_delta_is_its_header_resets_imports_and_arena_at_their_offsets() {
+    use std::mem::offset_of;
+    assert_eq!(std::mem::size_of::<FrameProgramDelta>(), 16_976);
+    assert_eq!(std::mem::align_of::<FrameProgramDelta>(), 8);
+    assert_eq!(
+        [
+            offset_of!(FrameProgramDelta, program_id),
+            offset_of!(FrameProgramDelta, epoch),
+            offset_of!(FrameProgramDelta, layout_version),
+            offset_of!(FrameProgramDelta, tick),
+            offset_of!(FrameProgramDelta, frame_number),
+            offset_of!(FrameProgramDelta, extent),
+            offset_of!(FrameProgramDelta, arena_bytes_used),
+            offset_of!(FrameProgramDelta, flags),
+            offset_of!(FrameProgramDelta, pass_enabled),
+            offset_of!(FrameProgramDelta, history_reset),
+            offset_of!(FrameProgramDelta, pad),
+            offset_of!(FrameProgramDelta, imported),
+            offset_of!(FrameProgramDelta, arena),
+        ],
+        [0, 8, 12, 16, 24, 32, 40, 44, 48, 64, 72, 80, 592]
+    );
+    assert_eq!(std::mem::size_of::<FrameProgramDeltaImportedSlot>(), 32);
+    assert_eq!(
+        [
+            offset_of!(FrameProgramDeltaImportedSlot, pool),
+            offset_of!(FrameProgramDeltaImportedSlot, slot),
+            offset_of!(FrameProgramDeltaImportedSlot, pad),
+            offset_of!(FrameProgramDeltaImportedSlot, generation),
+        ],
+        [0, 16, 20, 24]
+    );
+    assert_eq!(
+        // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
+        unsafe { <FrameProgramDelta as ZeroCopySend>::type_name() },
+        "FrameProgramDelta"
+    );
+}
+
+#[test]
+fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_exports_and_gpu_times_at_their_offsets()
+ {
+    use std::mem::offset_of;
+    assert_eq!(std::mem::size_of::<FrameProgramTickAnswered>(), 1_976);
+    assert_eq!(std::mem::align_of::<FrameProgramTickAnswered>(), 8);
+    assert_eq!(
+        [
+            offset_of!(FrameProgramTickAnswered, program_id),
+            offset_of!(FrameProgramTickAnswered, tick),
+            offset_of!(FrameProgramTickAnswered, epoch),
+            offset_of!(FrameProgramTickAnswered, outcome),
+            offset_of!(FrameProgramTickAnswered, refusal_reason),
+            offset_of!(FrameProgramTickAnswered, refused_pass),
+            offset_of!(FrameProgramTickAnswered, refused_subject),
+            offset_of!(FrameProgramTickAnswered, current_epoch),
+            offset_of!(FrameProgramTickAnswered, exported_count),
+            offset_of!(FrameProgramTickAnswered, gpu_times_count),
+            offset_of!(FrameProgramTickAnswered, gpu_times_lost),
+            offset_of!(FrameProgramTickAnswered, pad),
+            offset_of!(FrameProgramTickAnswered, batch_number),
+            offset_of!(FrameProgramTickAnswered, cpu_ns_through_the_submit),
+            offset_of!(FrameProgramTickAnswered, gpu_wait_ns),
+            offset_of!(FrameProgramTickAnswered, binding_resolution_ns),
+            offset_of!(FrameProgramTickAnswered, exported),
+            offset_of!(FrameProgramTickAnswered, gpu_times),
+        ],
+        [
+            0, 8, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 440
+        ]
+    );
+    assert_eq!(
+        [
+            std::mem::size_of::<FrameProgramAnsweredExportedFrame>(),
+            offset_of!(FrameProgramAnsweredExportedFrame, export_index),
+            offset_of!(FrameProgramAnsweredExportedFrame, body),
+        ],
+        [44, 0, 4]
+    );
+    assert_eq!(
+        [
+            std::mem::size_of::<FrameProgramAnsweredGpuTime>(),
+            offset_of!(FrameProgramAnsweredGpuTime, tick),
+            offset_of!(FrameProgramAnsweredGpuTime, pass),
+            offset_of!(FrameProgramAnsweredGpuTime, gpu_ns),
+        ],
+        [24, 0, 8, 16]
+    );
+    assert_eq!(
+        // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
+        unsafe { <FrameProgramTickAnswered as ZeroCopySend>::type_name() },
+        "FrameProgramTickAnswered"
+    );
+}
+
+#[test]
+fn enable_bits_are_read_and_set_by_their_number() {
+    let mut bits = FrameProgramPassEnableBits::NONE;
+    bits.enable(0);
+    bits.enable(70);
+    bits.enable(127);
+    bits.enable(FrameProgramPassEnableBits::BITS);
+    assert_eq!(bits.words(), [1, (1 << 6) | (1 << 63)]);
+    assert_eq!(
+        FrameProgramPassEnableBits::from_words(bits.words()),
+        bits,
+        "the words a helper packs read back as the bits"
+    );
+    assert!(bits.enables(70) && bits.enables(127) && !bits.enables(1));
+    assert!(
+        !bits.enables(FrameProgramPassEnableBits::BITS),
+        "a delta holds 128 enable bits"
+    );
+    assert_eq!(FrameProgramPassEnableBits::BITS, 128);
+    assert_eq!(
+        FrameProgramPassEnableBits::BITS as usize,
+        FRAME_PROGRAM_DELTA_PASSES
+    );
+    assert!(
+        (0..FrameProgramPassEnableBits::BITS)
+            .all(|bit| FrameProgramPassEnableBits::ALL.enables(bit))
+    );
+    let mut delta = FrameProgramDelta::zeroed();
+    delta.pass_enabled = bits;
+    assert!(delta.pass_enabled.enables(70));
+    assert_eq!(
+        // SAFETY: reads the pinned name of a record of two words.
+        unsafe { <FrameProgramPassEnableBits as ZeroCopySend>::type_name() },
+        "FrameProgramPassEnableBits"
+    );
+}
+
+/// A refusal is written into an answer through one builder: a pass or a
+/// subject named, and the sentinel where it names none.
+#[test]
+fn a_refusal_names_its_pass_and_subject_or_the_sentinel() {
+    let answered = FrameProgramTickAnswered::of(1, 2, 3, FrameProgramTickOutcome::Refused)
+        .refusing(FrameProgramTickRefusal::RunRefused, Some(4), None);
+    assert_eq!(answered.outcome(), Some(FrameProgramTickOutcome::Refused));
+    assert_eq!(
+        answered.refusal(),
+        Some(FrameProgramTickRefusal::RunRefused)
+    );
+    assert_eq!(
+        (answered.refused_pass, answered.refused_subject),
+        (4, FRAME_PROGRAM_ANSWER_NAMES_NONE)
+    );
+    let answered = FrameProgramTickAnswered::of(1, 2, 3, FrameProgramTickOutcome::Invalidated)
+        .refusing(FrameProgramTickRefusal::ResourceReleased, None, Some(7));
+    assert_eq!(
+        (answered.refused_pass, answered.refused_subject),
+        (FRAME_PROGRAM_ANSWER_NAMES_NONE, 7)
+    );
+}
+
+/// An exported frame carries a GPU pool slot frame's descriptor body and
+/// reads it back whole; an imported slot names the frame of the same body.
+#[test]
+fn an_exported_frame_and_an_imported_slot_carry_a_pool_slot_frame() {
+    let frame = crate::GpuPoolSlotFrameDescriptorBody {
+        pool: [9; 16],
+        slot: 3,
+        generation: 41,
+        timeline_value: 77,
+        image_layout: 5,
+    };
+    let exported = FrameProgramAnsweredExportedFrame::of(2, &frame);
+    assert_eq!(exported.export_index, 2);
+    assert_eq!(exported.gpu_pool_slot_frame(), frame);
+    let imported = FrameProgramDeltaImportedSlot {
+        pool: [9; 16],
+        slot: 3,
+        pad: 0,
+        generation: 41,
+    };
+    assert_eq!(
+        crate::GpuPoolSlotFrameDescriptorBody::from(imported),
+        crate::GpuPoolSlotFrameDescriptorBody {
+            timeline_value: 0,
+            image_layout: 0,
+            ..frame
+        }
+    );
+}
+
+#[test]
+fn an_answer_s_outcome_and_refusal_codes_read_back_as_what_they_name() {
+    for outcome in [
+        FrameProgramTickOutcome::Submitted,
+        FrameProgramTickOutcome::Completed,
+        FrameProgramTickOutcome::DroppedAtTheFramesInFlightBudget,
+        FrameProgramTickOutcome::EveryOutputSlotHeld,
+        FrameProgramTickOutcome::StaleEpoch,
+        FrameProgramTickOutcome::Invalidated,
+        FrameProgramTickOutcome::Refused,
+    ] {
+        assert_eq!(
+            FrameProgramTickAnswered::of(1, 2, 3, outcome).outcome(),
+            Some(outcome)
+        );
+        assert_eq!(
+            FrameProgramTickOutcome::try_from(outcome as u32),
+            Ok(outcome)
+        );
+    }
+    assert_eq!(
+        FrameProgramTickOutcome::try_from(0),
+        Err(UnknownFrameProgramCode(0))
+    );
+    for code in 0..=11 {
+        let refusal = FrameProgramTickRefusal::try_from(code).expect("a refusal's code");
+        assert_eq!(refusal as u32, code);
+        let mut answered = FrameProgramTickAnswered::of(1, 2, 3, FrameProgramTickOutcome::Refused);
+        answered.refusal_reason = code;
+        assert_eq!(answered.refusal(), Some(refusal));
+    }
+    assert_eq!(
+        FrameProgramTickRefusal::try_from(12),
+        Err(UnknownFrameProgramCode(12))
+    );
+}
+
+#[test]
+fn each_arena_value_is_its_four_byte_fields_in_order_with_no_padding() {
+    use std::mem::offset_of;
+    assert_eq!(
+        [
+            FRAME_PROGRAM_DRAW_COUNTS_BYTES,
+            offset_of!(FrameProgramDrawCounts, vertex_count),
+            offset_of!(FrameProgramDrawCounts, first_vertex),
+            offset_of!(FrameProgramDrawCounts, index_count),
+            offset_of!(FrameProgramDrawCounts, first_index),
+            offset_of!(FrameProgramDrawCounts, vertex_offset),
+            offset_of!(FrameProgramDrawCounts, instance_count),
+            offset_of!(FrameProgramDrawCounts, first_instance),
+        ],
+        [28, 0, 4, 8, 12, 16, 20, 24]
+    );
+    assert_eq!(
+        [
+            FRAME_PROGRAM_VIEWPORT_SCISSOR_BYTES,
+            offset_of!(FrameProgramViewportScissor, viewport_x),
+            offset_of!(FrameProgramViewportScissor, viewport_y),
+            offset_of!(FrameProgramViewportScissor, viewport_width),
+            offset_of!(FrameProgramViewportScissor, viewport_height),
+            offset_of!(FrameProgramViewportScissor, viewport_min_depth),
+            offset_of!(FrameProgramViewportScissor, viewport_max_depth),
+            offset_of!(FrameProgramViewportScissor, scissor_x),
+            offset_of!(FrameProgramViewportScissor, scissor_y),
+            offset_of!(FrameProgramViewportScissor, scissor_width),
+            offset_of!(FrameProgramViewportScissor, scissor_height),
+        ],
+        [40, 0, 4, 8, 12, 16, 20, 24, 28, 32, 36]
+    );
+    assert_eq!(
+        [
+            FRAME_PROGRAM_GROUP_COUNT_BYTES,
+            offset_of!(FrameProgramGroupCount, x),
+            offset_of!(FrameProgramGroupCount, y),
+            offset_of!(FrameProgramGroupCount, z),
+        ],
+        [12, 0, 4, 8]
+    );
+}
+
+/// A value written at an unaligned offset reads back as written, its bytes
+/// little-endian in its fields' order; one that does not end within the
+/// arena is neither written nor read.
+#[test]
+fn an_arena_value_reads_back_at_any_offset_and_never_past_the_arena() {
+    let mut arena = [0u8; 64];
+    let counts = FrameProgramDrawCounts {
+        vertex_count: 3,
+        first_vertex: 1,
+        index_count: 6,
+        first_index: 2,
+        vertex_offset: -4,
+        instance_count: 2,
+        first_instance: 5,
+    };
+    assert!(counts.write_into_the_arena(&mut arena, 1));
+    assert_eq!(&arena[1..5], &3u32.to_le_bytes());
+    assert_eq!(&arena[17..21], &(-4i32).to_le_bytes());
+    assert_eq!(
+        FrameProgramDrawCounts::read_from_the_arena(&arena, 1),
+        Some(counts)
+    );
+    let viewport_and_scissor = FrameProgramViewportScissor {
+        viewport_x: 8.0,
+        viewport_y: 4.0,
+        viewport_width: 32.0,
+        viewport_height: 16.0,
+        viewport_min_depth: 0.0,
+        viewport_max_depth: 1.0,
+        scissor_x: 1,
+        scissor_y: 2,
+        scissor_width: 30,
+        scissor_height: 14,
+    };
+    assert!(viewport_and_scissor.write_into_the_arena(&mut arena, 24));
+    assert_eq!(&arena[32..36], &32.0f32.to_le_bytes());
+    assert_eq!(
+        FrameProgramViewportScissor::read_from_the_arena(&arena, 24),
+        Some(viewport_and_scissor)
+    );
+    let untouched = arena;
+    let group_count = FrameProgramGroupCount { x: 4, y: 5, z: 6 };
+    assert!(!group_count.write_into_the_arena(&mut arena, 53));
+    assert_eq!(arena, untouched, "a value past the arena writes nothing");
+    assert!(!group_count.write_into_the_arena(&mut arena, usize::MAX));
+    assert_eq!(
+        FrameProgramGroupCount::read_from_the_arena(&arena, 53),
+        None
+    );
+    assert_eq!(
+        FrameProgramGroupCount::read_from_the_arena(&arena, usize::MAX),
+        None
+    );
+    assert!(group_count.write_into_the_arena(&mut arena, 52));
+    assert_eq!(
+        FrameProgramGroupCount::read_from_the_arena(&arena, 52),
+        Some(group_count)
+    );
+}

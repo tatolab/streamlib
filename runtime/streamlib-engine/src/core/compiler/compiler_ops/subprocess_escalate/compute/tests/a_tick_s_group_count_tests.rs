@@ -4,8 +4,6 @@
 //! A dispatch resolved once runs a tick with the group counts the tick hands
 //! it in place of those it was resolved with.
 
-use std::collections::HashMap;
-
 use super::super::super::pass_lists::{
     DispatchValuesForOneTick, FrameProgramTick, PassValuesForOneTick, handle_one_tick,
     resolve_a_frame_program,
@@ -46,15 +44,14 @@ fn a_tick_s_group_counts_dispatch_in_place_of_those_resolved() {
         &registry,
         "group-count".to_string(),
         &mut resolved,
-        &FrameProgramTick {
+        FrameProgramTick {
             frame_number: None,
-            values_by_pass: HashMap::from([(
-                0,
-                PassValuesForOneTick::Dispatch(DispatchValuesForOneTick {
+            values_by_pass: vec![Some(PassValuesForOneTick::Dispatch(
+                DispatchValuesForOneTick {
                     group_count: Some([8, 8, 1]),
                     ..DispatchValuesForOneTick::default()
-                }),
-            )]),
+                },
+            ))],
         },
     );
     assert!(

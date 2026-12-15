@@ -23,6 +23,7 @@ mod channel_egress_admission;
 mod channel_service_slot_limits;
 mod data_channel_sample;
 mod engine_owned_iceoryx2_domain;
+mod frame_program_delta;
 mod gpu_pool_claim_table;
 #[cfg(all(target_os = "macos", not(loom)))]
 mod gpu_pool_claim_table_mach_memory_entry;
@@ -71,6 +72,22 @@ pub use engine_owned_iceoryx2_domain::{
     bind_an_iceoryx2_listener_outside_every_child_process_start, channel_data_service_builder,
     create_iceoryx2_node_in_domain, create_the_reserved_slot_subscriber_of,
     engine_owned_iceoryx2_prefix_for_this_user, iceoryx2_config_for_domain,
+};
+pub use frame_program_delta::{
+    FRAME_PROGRAM_ANSWER_BYTES, FRAME_PROGRAM_ANSWER_EXPORTED_BODY_BYTES,
+    FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES, FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET,
+    FRAME_PROGRAM_ANSWER_GPU_TIMES, FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET,
+    FRAME_PROGRAM_ANSWER_NAMES_NONE, FRAME_PROGRAM_DELTA_ARENA_BYTES,
+    FRAME_PROGRAM_DELTA_ARENA_OFFSET, FRAME_PROGRAM_DELTA_ARENA_VALUE_ALIGNMENT_BYTES,
+    FRAME_PROGRAM_DELTA_BYTES, FRAME_PROGRAM_DELTA_HISTORIES,
+    FRAME_PROGRAM_DELTA_HISTORY_RESET_OFFSET, FRAME_PROGRAM_DELTA_IMPORTED_OFFSET,
+    FRAME_PROGRAM_DELTA_IMPORTED_SLOTS, FRAME_PROGRAM_DELTA_PASSES,
+    FRAME_PROGRAM_DRAW_COUNTS_BYTES, FRAME_PROGRAM_GROUP_COUNT_BYTES,
+    FRAME_PROGRAM_VIEWPORT_SCISSOR_BYTES, FrameProgramAnsweredExportedFrame,
+    FrameProgramAnsweredGpuTime, FrameProgramArenaValue, FrameProgramDelta,
+    FrameProgramDeltaImportedSlot, FrameProgramDrawCounts, FrameProgramGroupCount,
+    FrameProgramPassEnableBits, FrameProgramTickAnswered, FrameProgramTickOutcome,
+    FrameProgramTickRefusal, FrameProgramViewportScissor, UnknownFrameProgramCode,
 };
 pub use gpu_pool_claim_table::{
     GPU_POOL_CLAIM_TABLE_BYTES, GPU_POOL_CLAIM_TABLE_CLAIMANT_COLUMNS,

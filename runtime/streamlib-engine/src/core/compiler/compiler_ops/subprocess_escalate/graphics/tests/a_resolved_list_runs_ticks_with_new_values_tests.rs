@@ -6,11 +6,9 @@
 //! a draw's geometry is checked again once a refill or a release may have
 //! moved it, or once a tick reads it by other counts.
 
-use std::collections::HashMap;
-
 use super::super::super::pass_lists::{
     DrawCountsForOneTick, DrawValuesForOneTick, FrameProgramResolved, FrameProgramTick,
-    PassValuesForOneTick, handle_one_tick, resolve_a_frame_program,
+    PassValuesForOneTick, UniformBufferBytesForOneTick, handle_one_tick, resolve_a_frame_program,
 };
 use super::geometry_buffer_draw_tests::{
     LEFT_HALF_QUAD_INDICES, corner_bytes, index_bytes, indexed_quad_draw_req,
@@ -20,7 +18,6 @@ use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassUniformBuffer,
 };
-use crate::core::context::pass_declaration::UniformBufferFill;
 
 /// Paints every pixel the red its push constant names, out of 255.
 const PAINT_THE_PUSHED_RED_FRAGMENT_SLANG: &str = "\
@@ -54,15 +51,19 @@ pub(super) fn the_list_of(request: EscalateRequest) -> EscalateRequestDeclareFra
 }
 
 /// A tick handing pass 0 `values`.
-pub(super) fn a_tick_handing_the_first_pass(values: PassValuesForOneTick) -> FrameProgramTick {
+pub(super) fn a_tick_handing_the_first_pass(
+    values: PassValuesForOneTick<'_>,
+) -> FrameProgramTick<'_> {
     FrameProgramTick {
         frame_number: None,
-        values_by_pass: HashMap::from([(0, values)]),
+        values_by_pass: vec![Some(values)],
     }
 }
 
 /// A tick handing pass 0 of a draw `values`.
-pub(super) fn a_tick_handing_the_first_draw(values: DrawValuesForOneTick) -> FrameProgramTick {
+pub(super) fn a_tick_handing_the_first_draw(
+    values: DrawValuesForOneTick<'_>,
+) -> FrameProgramTick<'_> {
     a_tick_handing_the_first_pass(PassValuesForOneTick::Draw(values))
 }
 
@@ -166,8 +167,9 @@ fn a_resolved_list_runs_two_ticks_with_new_push_constants() {
         .expect("the list resolves");
 
     for (tick, pushed_red) in [(0, None), (1, Some(40u32)), (2, Some(200u32))] {
+        let pushed = pushed_red.map(u32::to_le_bytes);
         let values = DrawValuesForOneTick {
-            push_constants: pushed_red.map(|red| red.to_le_bytes().to_vec()),
+            push_constants: pushed.as_ref().map(|pushed| &pushed[..]),
             ..DrawValuesForOneTick::default()
         };
         let answered = handle_one_tick(
@@ -175,7 +177,7 @@ fn a_resolved_list_runs_two_ticks_with_new_push_constants() {
             &registry,
             format!("tick-{tick}"),
             &mut resolved,
-            &a_tick_handing_the_first_draw(values),
+            a_tick_handing_the_first_draw(values),
         );
         assert!(
             matches!(answered, EscalateResponse::Ok(_)),
@@ -216,10 +218,10 @@ fn a_tick_filling_a_uniform_buffer_by_its_binding_draws_its_bytes() {
         &registry,
         "filled".to_string(),
         &mut resolved,
-        &a_tick_handing_the_first_draw(DrawValuesForOneTick {
-            uniform_buffers: vec![UniformBufferFill {
+        a_tick_handing_the_first_draw(DrawValuesForOneTick {
+            uniform_buffers: vec![UniformBufferBytesForOneTick {
                 binding,
-                bytes: bytes_of_the_color([0.0, 0.6, 0.0, 1.0]),
+                bytes: &bytes_of_the_color([0.0, 0.6, 0.0, 1.0]),
             }],
             ..DrawValuesForOneTick::default()
         }),
@@ -240,7 +242,7 @@ fn a_tick_filling_a_uniform_buffer_by_its_binding_draws_its_bytes() {
         &registry,
         "resolved-with".to_string(),
         &mut resolved,
-        &FrameProgramTick::default(),
+        FrameProgramTick::default(),
     );
     assert!(
         matches!(resolved_with, EscalateResponse::Ok(_)),
@@ -309,7 +311,7 @@ fn a_refill_rechecks_the_index_bounds_of_a_resolved_draw() {
         &registry,
         "before-the-refill".to_string(),
         &mut resolved,
-        &FrameProgramTick::default(),
+        FrameProgramTick::default(),
     );
     assert!(
         matches!(first, EscalateResponse::Ok(_)),
@@ -333,7 +335,7 @@ fn a_refill_rechecks_the_index_bounds_of_a_resolved_draw() {
         &registry,
         "after-the-refill".to_string(),
         &mut resolved,
-        &FrameProgramTick::default(),
+        FrameProgramTick::default(),
     ));
     assert!(
         refusal.contains("index 5 (value 9, vertex_offset 0) names vertex 9"),
@@ -360,7 +362,7 @@ fn a_release_rechecks_the_geometry_of_a_resolved_draw() {
         &registry,
         "before-the-release".to_string(),
         &mut resolved,
-        &FrameProgramTick::default(),
+        FrameProgramTick::default(),
     );
     assert!(
         matches!(first, EscalateResponse::Ok(_)),
@@ -376,7 +378,7 @@ fn a_release_rechecks_the_geometry_of_a_resolved_draw() {
         &registry,
         "after-the-release".to_string(),
         &mut resolved,
-        &FrameProgramTick::default(),
+        FrameProgramTick::default(),
     ));
     assert!(
         refusal.contains(&format!(
@@ -415,7 +417,7 @@ fn a_tick_s_draw_counts_past_the_vertex_buffer_are_refused_naming_the_index() {
         &registry,
         "past-the-vertices".to_string(),
         &mut resolved,
-        &a_tick_handing_the_first_draw(DrawValuesForOneTick {
+        a_tick_handing_the_first_draw(DrawValuesForOneTick {
             draw_counts: Some(past_the_vertices),
             ..DrawValuesForOneTick::default()
         }),
@@ -429,7 +431,7 @@ fn a_tick_s_draw_counts_past_the_vertex_buffer_are_refused_naming_the_index() {
         &registry,
         "resolved-with".to_string(),
         &mut resolved,
-        &FrameProgramTick::default(),
+        FrameProgramTick::default(),
     );
     assert!(
         matches!(resolved_with, EscalateResponse::Ok(_)),

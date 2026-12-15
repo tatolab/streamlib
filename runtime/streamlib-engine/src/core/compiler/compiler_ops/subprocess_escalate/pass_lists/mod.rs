@@ -11,6 +11,14 @@ mod frame_program_declared;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod frame_program_declared_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+#[expect(
+    dead_code,
+    reason = "no declaration is retained, so nothing answers with a layout or reads a delta"
+)]
+mod frame_program_delta_layout;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod frame_program_delta_layout_tests;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod frame_program_resolved;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod linux_and_macos;
@@ -30,7 +38,7 @@ pub(super) use frame_program_resolved::PerFrameSlotsOfOnePass;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use frame_program_resolved::{
     DispatchValuesForOneTick, DrawCountsForOneTick, DrawValuesForOneTick,
-    PerFrameSlotsOfOneDispatch, PerFrameSlotsOfOneDraw,
+    PerFrameSlotsOfOneDispatch, PerFrameSlotsOfOneDraw, UniformBufferBytesForOneTick,
     refuse_a_push_constants_slot_on_a_kernel_declaring_none,
 };
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

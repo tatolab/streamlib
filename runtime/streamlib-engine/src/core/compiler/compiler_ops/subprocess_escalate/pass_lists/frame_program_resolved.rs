@@ -5,8 +5,6 @@
 //! the next decided, and what one tick hands it in place of the values it was
 //! resolved with.
 
-use std::collections::HashMap;
-
 use super::super::compute::{DispatchResolvedOnce, resolve_one_dispatch};
 use super::super::graphics::{GraphicsDrawResolvedOnce, resolve_one_graphics_draw};
 use super::super::handle_lifecycle::EscalateHandleRegistry;
@@ -19,8 +17,9 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassDraw, EscalateRequestSelectorChooses,
 };
 use crate::core::context::GpuContextLimitedAccess;
-use crate::core::context::pass_declaration::UniformBufferFill;
 use crate::core::error::{Error, Result};
+use crate::core::rhi::{ScissorRect, Viewport};
+use crate::iceoryx2::FrameProgramDrawCounts;
 
 /// A pass list resolved once, which each tick runs: every resource declared
 /// and its descriptor parsed, and every pass's kernel looked up, its bindings
@@ -157,33 +156,37 @@ impl PassKindResolvedOnce {
 
 /// What one tick of a resolved list hands it: the frame the tick is counted
 /// in, and for any pass, by its place in the list, the values it runs with in
-/// place of those it was resolved with.
+/// place of those it was resolved with, borrowed from where the tick reads
+/// them.
 #[derive(Debug, Clone, Default)]
-pub(in super::super) struct FrameProgramTick {
+pub(in super::super) struct FrameProgramTick<'values> {
     /// The call of the node's per-frame function the tick runs in, counted
     /// against the project's budget of frames in flight; `None` for a tick
     /// outside a frame, which is not counted.
     pub(in super::super) frame_number: Option<u64>,
-    pub(in super::super) values_by_pass: HashMap<usize, PassValuesForOneTick>,
+    /// The values of each pass by its place; a pass past them, or `None`,
+    /// runs with those it was resolved with.
+    pub(in super::super) values_by_pass: Vec<Option<PassValuesForOneTick<'values>>>,
+}
+
+impl FrameProgramTick<'_> {
+    /// The values this tick hands the pass at `pass`; `None` where it hands
+    /// it none.
+    pub(super) fn values_of_the_pass(&self, pass: usize) -> Option<&PassValuesForOneTick<'_>> {
+        self.values_by_pass.get(pass).and_then(Option::as_ref)
+    }
 }
 
 /// The values one pass runs with for one tick in place of those it was
 /// resolved with, by the kind of pass that takes them; a copy and a mip-chain
 /// fill take none.
 #[derive(Debug, Clone)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "no wire op carries the values a tick hands a pass, so only the tests hand them"
-    )
-)]
-pub(in super::super) enum PassValuesForOneTick {
-    Draw(DrawValuesForOneTick),
-    Dispatch(DispatchValuesForOneTick),
+pub(in super::super) enum PassValuesForOneTick<'values> {
+    Draw(DrawValuesForOneTick<'values>),
+    Dispatch(DispatchValuesForOneTick<'values>),
 }
 
-impl PassValuesForOneTick {
+impl<'values> PassValuesForOneTick<'values> {
     /// The kind of pass that takes these values, as the wire names it.
     pub(super) fn kind_named(&self) -> &'static str {
         match self {
@@ -193,7 +196,7 @@ impl PassValuesForOneTick {
     }
 
     /// The values of a draw, `None` for those of any other pass.
-    pub(super) fn of_a_draw(&self) -> Option<&DrawValuesForOneTick> {
+    pub(super) fn of_a_draw(&self) -> Option<&DrawValuesForOneTick<'values>> {
         match self {
             Self::Draw(values) => Some(values),
             Self::Dispatch(_) => None,
@@ -201,7 +204,7 @@ impl PassValuesForOneTick {
     }
 
     /// The values of a dispatch, `None` for those of any other pass.
-    pub(super) fn of_a_dispatch(&self) -> Option<&DispatchValuesForOneTick> {
+    pub(super) fn of_a_dispatch(&self) -> Option<&DispatchValuesForOneTick<'values>> {
         match self {
             Self::Dispatch(values) => Some(values),
             Self::Draw(_) => None,
@@ -212,36 +215,38 @@ impl PassValuesForOneTick {
 /// The values one draw runs with for one tick; each left out keeps the
 /// resolved one.
 #[derive(Debug, Clone, Default)]
-pub(in super::super) struct DrawValuesForOneTick {
+pub(in super::super) struct DrawValuesForOneTick<'values> {
     /// The push-constant bytes.
-    pub(in super::super) push_constants: Option<Vec<u8>>,
+    pub(in super::super) push_constants: Option<&'values [u8]>,
     /// The bytes of uniform buffers, each by its binding.
-    pub(in super::super) uniform_buffers: Vec<UniformBufferFill>,
+    pub(in super::super) uniform_buffers: Vec<UniformBufferBytesForOneTick<'values>>,
     /// The counts the draw reads by, which its geometry is checked against.
     pub(in super::super) draw_counts: Option<DrawCountsForOneTick>,
+    /// The viewport and scissor of a draw that names both.
+    pub(in super::super) viewport_and_scissor: Option<(Viewport, ScissorRect)>,
+}
+
+/// The bytes one uniform buffer of a draw is filled with for one tick, by
+/// the binding the shaders declare it at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in super::super) struct UniformBufferBytesForOneTick<'values> {
+    pub(in super::super) binding: u32,
+    pub(in super::super) bytes: &'values [u8],
 }
 
 /// The values one dispatch runs with for one tick; each left out keeps the
 /// resolved one.
 #[derive(Debug, Clone, Default)]
-pub(in super::super) struct DispatchValuesForOneTick {
+pub(in super::super) struct DispatchValuesForOneTick<'values> {
     /// The push-constant bytes.
-    pub(in super::super) push_constants: Option<Vec<u8>>,
+    pub(in super::super) push_constants: Option<&'values [u8]>,
     /// The group counts.
     pub(in super::super) group_count: Option<[u32; 3]>,
 }
 
-/// The counts one draw reads its vertices, indices and instances by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in super::super) struct DrawCountsForOneTick {
-    pub(in super::super) vertex_count: u32,
-    pub(in super::super) first_vertex: u32,
-    pub(in super::super) index_count: u32,
-    pub(in super::super) first_index: u32,
-    pub(in super::super) vertex_offset: i32,
-    pub(in super::super) instance_count: u32,
-    pub(in super::super) first_instance: u32,
-}
+/// The counts one draw reads its vertices, indices and instances by, as a
+/// delta's arena carries them.
+pub(in super::super) type DrawCountsForOneTick = FrameProgramDrawCounts;
 
 impl From<&EscalateRequestDrawPassDraw> for DrawCountsForOneTick {
     fn from(draw: &EscalateRequestDrawPassDraw) -> Self {

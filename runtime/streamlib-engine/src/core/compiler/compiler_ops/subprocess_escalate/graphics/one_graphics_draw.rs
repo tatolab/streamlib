@@ -14,7 +14,7 @@ use super::super::handle_lifecycle::{
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::pass_lists::{
     DrawCountsForOneTick, DrawValuesForOneTick, PerFrameSlotsOfOneDraw,
-    refuse_a_push_constants_slot_on_a_kernel_declaring_none,
+    UniformBufferBytesForOneTick, refuse_a_push_constants_slot_on_a_kernel_declaring_none,
 };
 use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, KernelBindingPlannedOverTheListsResources,
@@ -435,7 +435,7 @@ fn target_resolved_once(target: &EscalateRequestPassTarget, load: LoadOp) -> Tar
 /// declare.
 fn uniform_buffers_for_one_tick(
     resolved: &GraphicsDrawResolvedOnce,
-    values: &[UniformBufferFill],
+    values: &[UniformBufferBytesForOneTick<'_>],
 ) -> Result<Vec<UniformBufferFill>> {
     for (index, value) in values.iter().enumerate() {
         if values[..index]
@@ -468,8 +468,13 @@ fn uniform_buffers_for_one_tick(
             values
                 .iter()
                 .find(|value| value.binding == fill.binding)
-                .unwrap_or(fill)
-                .clone()
+                .map_or_else(
+                    || fill.clone(),
+                    |value| UniformBufferFill {
+                        binding: value.binding,
+                        bytes: value.bytes.to_vec(),
+                    },
+                )
         })
         .collect())
 }
@@ -526,7 +531,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     registry: &EscalateHandleRegistry,
     geometry_buffers: &mut GeometryBuffersReadOrWritten,
     resolved: &mut GraphicsDrawResolvedOnce,
-    values: Option<&DrawValuesForOneTick>,
+    values: Option<&DrawValuesForOneTick<'_>>,
     surface_id_of: &dyn Fn(u32) -> &'list str,
     name: &str,
     textures_resolved: &mut TexturesResolvedOnce,
@@ -543,8 +548,8 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
         BoundKernel::Graphics(Arc::clone(kernel))
     });
     let push_constants = values
-        .and_then(|values| values.push_constants.clone())
-        .unwrap_or_else(|| resolved.push_constants.clone());
+        .and_then(|values| values.push_constants)
+        .map_or_else(|| resolved.push_constants.clone(), <[u8]>::to_vec);
     let uniform_buffers = match values {
         Some(values) => uniform_buffers_for_one_tick(resolved, &values.uniform_buffers)?,
         None => resolved.uniform_buffers.clone(),
@@ -739,14 +744,18 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
         );
     }
 
+    let (viewport, scissor) = match values.and_then(|values| values.viewport_and_scissor) {
+        Some((viewport, scissor)) => (Some(viewport), Some(scissor)),
+        None => (resolved.viewport, resolved.scissor),
+    };
     let raster_draw = match resolved.kind {
         EscalateRequestDrawPassDrawKind::Draw => RasterDraw::Draw(DrawCall {
             vertex_count: counts.vertex_count,
             instance_count: counts.instance_count,
             first_vertex: counts.first_vertex,
             first_instance: counts.first_instance,
-            viewport: resolved.viewport,
-            scissor: resolved.scissor,
+            viewport,
+            scissor,
         }),
         EscalateRequestDrawPassDrawKind::DrawIndexed => RasterDraw::DrawIndexed(DrawIndexedCall {
             index_count: counts.index_count,
@@ -754,8 +763,8 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
             first_index: counts.first_index,
             vertex_offset: counts.vertex_offset,
             first_instance: counts.first_instance,
-            viewport: resolved.viewport,
-            scissor: resolved.scissor,
+            viewport,
+            scissor,
         }),
     };
     Ok(PassDeclaration {
