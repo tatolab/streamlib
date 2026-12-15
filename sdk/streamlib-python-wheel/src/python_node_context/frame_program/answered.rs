@@ -123,13 +123,6 @@ fn milliseconds(nanoseconds: u64) -> f64 {
 }
 
 impl PythonFrameProgram {
-    /// Run `run` while the next export a test asks for is named, with the
-    /// program's state let go.
-    #[cfg(test)]
-    pub(crate) fn run_while_the_next_export_is_named(&self, run: Box<dyn FnOnce() + Send>) {
-        *self.while_the_next_export_is_named.lock() = Some(run);
-    }
-
     /// Keep `arena`, which no frame holds any more, for the next frame to
     /// copy the held arena into.
     pub(super) fn keep_a_spare_arena(&self, arena: Vec<u8>) {
@@ -359,12 +352,7 @@ impl PythonFrameProgram {
         let published_frame_id = python
             .detach(|| {
                 #[cfg(test)]
-                {
-                    let run_while_named = self.while_the_next_export_is_named.lock().take();
-                    if let Some(run) = run_while_named {
-                        run();
-                    }
-                }
+                self.while_the_next_export_is_named.run_taken();
                 exchange_client.published_frame_id_of_a_frame_a_tick_exported(frame)
             })
             .map_err(|refusal| self.refused(refusal))?;

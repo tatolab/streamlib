@@ -11,6 +11,8 @@ mod answered;
 mod declaration;
 mod declaration_pass_recording;
 #[cfg(test)]
+mod declaration_reentrancy_tests;
+#[cfg(test)]
 mod declaration_refusal_tests;
 mod declaration_resources;
 mod declaration_sent;
@@ -183,6 +185,28 @@ pub(crate) struct FrameProgramState {
     pub(crate) a_frame_is_open: bool,
 }
 
+/// What a test runs once, at the place a hook of the program names, set
+/// before and taken as it runs.
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct TestHookRunOnce(Mutex<Option<Box<dyn FnOnce() + Send>>>);
+
+#[cfg(test)]
+impl TestHookRunOnce {
+    /// Run `run` the next time the hook's place is reached.
+    pub(super) fn set(&self, run: Box<dyn FnOnce() + Send>) {
+        *self.0.lock() = Some(run);
+    }
+
+    /// Run what was set, once, with the hook's lock let go.
+    pub(super) fn run_taken(&self) {
+        let run = self.0.lock().take();
+        if let Some(run) = run {
+            run();
+        }
+    }
+}
+
 /// A frame's GPU work declared once and run each frame from a delta: its
 /// passes, their resources and every value they read are resolved by the
 /// engine as the program is declared, so a frame sends only the values it
@@ -201,7 +225,11 @@ pub(crate) struct PythonFrameProgram {
     /// What a test runs while the next export it asks for is named, with
     /// the program's state let go.
     #[cfg(test)]
-    pub(crate) while_the_next_export_is_named: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    pub(super) while_the_next_export_is_named: TestHookRunOnce,
+    /// What a test runs while the next declaration's channel is acquired,
+    /// before the declaration is kept, with the GIL let go.
+    #[cfg(test)]
+    pub(super) while_the_next_declaration_is_kept: TestHookRunOnce,
 }
 
 impl PythonFrameProgram {
@@ -245,7 +273,9 @@ impl PythonFrameProgram {
             helper_process_exchange_client,
             state: Mutex::default(),
             #[cfg(test)]
-            while_the_next_export_is_named: Mutex::default(),
+            while_the_next_export_is_named: TestHookRunOnce::default(),
+            #[cfg(test)]
+            while_the_next_declaration_is_kept: TestHookRunOnce::default(),
         })
     }
 

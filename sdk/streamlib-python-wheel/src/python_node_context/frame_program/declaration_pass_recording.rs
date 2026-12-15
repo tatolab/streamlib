@@ -16,6 +16,7 @@ use streamlib::sdk::iceoryx2::FRAME_PROGRAM_DELTA_PASSES;
 
 use super::declaration::{
     PassKind, PythonFrameProgramDeclaration, SelectorUse, SlotOfAPass, SlotTakenByAPass,
+    refused_once_closed,
 };
 use super::handles::{PerFrameValueKind, PythonFrameProgramSelector, PythonFrameProgramValue};
 
@@ -46,7 +47,43 @@ impl TakenByThePass {
     }
 }
 
+/// The builder of a pass running on a declaration, noted as running until
+/// this drops, on every path the builder leaves by.
+#[must_use = "the builder counts as running only while this is held"]
+pub(super) struct PassBuilderRunningOnTheDeclaration<'declaration> {
+    declaration: &'declaration PythonFrameProgramDeclaration,
+}
+
+impl Drop for PassBuilderRunningOnTheDeclaration<'_> {
+    fn drop(&mut self) {
+        self.declaration.recording.lock().builder_running = None;
+    }
+}
+
 impl PythonFrameProgramDeclaration {
+    /// Note the builder of a pass of `kind` as the builder running on the declaration until what
+    /// this answers drops: refused for a declaration sent or discarded, and,
+    /// naming both, while another builder of it runs, as one does when what
+    /// a builder reads of its arguments, a generator of targets or a
+    /// sequence of buffers, calls another, or when another thread does.
+    pub(super) fn a_builder_runs(
+        &self,
+        kind: PassKind,
+    ) -> PyResult<PassBuilderRunningOnTheDeclaration<'_>> {
+        let mut recording = self.recording.lock();
+        refused_once_closed(&recording)?;
+        if let Some(running) = recording.builder_running {
+            return Err(PyRuntimeError::new_err(format!(
+                "`{}` was called on this declaration while `{}` runs; record each pass on its \
+                 own",
+                kind.wire_name(),
+                running.wire_name()
+            )));
+        }
+        recording.builder_running = Some(kind);
+        Ok(PassBuilderRunningOnTheDeclaration { declaration: self })
+    }
+
     /// `bound`, a binding's value or a target, with a selector put in place
     /// by its first candidate and noted in `taken` as choosing `chooses` of
     /// the pass: refused for a selector of another declaration, and for one

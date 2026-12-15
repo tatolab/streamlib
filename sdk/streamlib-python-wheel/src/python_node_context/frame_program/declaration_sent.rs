@@ -245,7 +245,8 @@ impl PythonFrameProgram {
 
     /// Open the channel `replied` names and keep the declaration as the one
     /// this program's frames run, which exported nothing until a frame of it
-    /// runs.
+    /// runs; refused as superseded where a later epoch of the program was
+    /// kept while the channel was acquired.
     #[expect(
         clippy::too_many_arguments,
         reason = "each is one part of the declaration the program keeps"
@@ -269,6 +270,8 @@ impl PythonFrameProgram {
             .exchange_client()?
             .frame_program_channel_named(python, service_names)
             .map_err(|refusal| self.refused(refusal))?;
+        #[cfg(test)]
+        python.detach(|| self.while_the_next_declaration_is_kept.run_taken());
         let named_by = numbered.named_by;
         let import_slots = replied
             .imports
@@ -333,7 +336,20 @@ impl PythonFrameProgram {
             recorded_passes: recorded.passes,
             replied,
         };
+        let (program_id, epoch) = (declared.replied.program_id, declared.replied.epoch);
         let mut state = self.state.lock();
+        let kept_since = state
+            .declared
+            .as_ref()
+            .filter(|kept| kept.replied.program_id == program_id)
+            .map(|kept| kept.replied.epoch)
+            .filter(|kept_epoch| *kept_epoch > epoch);
+        if let Some(kept_epoch) = kept_since {
+            return Err(self.refused(format_args!(
+                "its declaration of epoch {epoch} was superseded: epoch {kept_epoch} was kept \
+                 while its reply was read, and the program runs that one"
+            )));
+        }
         state.declared = Some(declared);
         state.latest_exported = FramesTheLatestFrameExported::default();
         Ok(())

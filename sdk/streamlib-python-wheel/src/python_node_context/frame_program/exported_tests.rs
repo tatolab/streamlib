@@ -195,7 +195,8 @@ assert latest.surface_id == "slot-of-the-ring#2", latest.surface_id
             let globals = globals.clone().unbind();
             program
                 .get()
-                .run_while_the_next_export_is_named(Box::new(move || {
+                .while_the_next_export_is_named
+                .set(Box::new(move || {
                     Python::attach(|python| {
                         python
                             .run(

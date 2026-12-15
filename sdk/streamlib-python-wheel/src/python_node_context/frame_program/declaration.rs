@@ -126,6 +126,8 @@ pub(crate) struct DeclarationRecording {
     pub(crate) extent_rule_of_each_texture: Vec<(String, Option<u32>)>,
     pub(crate) entered: bool,
     pub(crate) closed: bool,
+    /// The builder of a pass running on the declaration, while one runs.
+    pub(super) builder_running: Option<PassKind>,
 }
 
 /// The scope one declaration of a frame program is recorded in: draws,
@@ -147,12 +149,17 @@ pub(crate) struct PythonFrameProgramDeclaration {
 const THIS_DECLARATION_IS_CLOSED: &str = "this declaration was sent or discarded; open a new \
      `program.declare()` scope to declare the program again";
 
+/// Refuse `recording` once its declaration was sent or discarded.
+pub(super) fn refused_once_closed(recording: &DeclarationRecording) -> PyResult<()> {
+    if recording.closed {
+        return Err(PyRuntimeError::new_err(THIS_DECLARATION_IS_CLOSED));
+    }
+    Ok(())
+}
+
 impl PythonFrameProgramDeclaration {
     pub(super) fn refuse_once_closed(&self) -> PyResult<()> {
-        if self.recording.lock().closed {
-            return Err(PyRuntimeError::new_err(THIS_DECLARATION_IS_CLOSED));
-        }
-        Ok(())
+        refused_once_closed(&self.recording.lock())
     }
 
     /// The program's extent the rule `shift` follows, refused where the
@@ -318,9 +325,7 @@ impl PythonFrameProgramDeclaration {
     fn __enter__(python_self: PyRef<'_, Self>) -> PyResult<PyRef<'_, Self>> {
         {
             let mut recording = python_self.recording.lock();
-            if recording.closed {
-                return Err(PyRuntimeError::new_err(THIS_DECLARATION_IS_CLOSED));
-            }
+            refused_once_closed(&recording)?;
             if recording.entered {
                 return Err(PyRuntimeError::new_err(
                     "this declaration was already entered; a declaration's scope is entered \
@@ -333,7 +338,10 @@ impl PythonFrameProgramDeclaration {
     }
 
     /// Send the declaration, unless the block was left by a raise, which
-    /// propagates as it was. Returns `False` always.
+    /// propagates as it was; refused, naming it, while a builder of the
+    /// declaration runs. An exit refused while another thread's builder runs
+    /// leaves the declaration open and unsent, so a declaration is recorded
+    /// on one thread. Returns `False` always.
     #[pyo3(signature = (exception_type = None, exception = None, traceback = None))]
     fn __exit__(
         &self,
@@ -347,6 +355,13 @@ impl PythonFrameProgramDeclaration {
             let mut recording = self.recording.lock();
             if recording.closed {
                 return Ok(false);
+            }
+            if let Some(running) = recording.builder_running {
+                return Err(PyRuntimeError::new_err(format!(
+                    "this declaration's scope was left while `{}` runs; leave it once its \
+                     passes are recorded",
+                    running.wire_name()
+                )));
             }
             std::mem::replace(
                 &mut *recording,
@@ -422,7 +437,7 @@ impl PythonFrameProgramDeclaration {
         name: Option<&str>,
         enabled_by: Option<&str>,
     ) -> PyResult<()> {
-        self.refuse_once_closed()?;
+        let _running = self.a_builder_runs(PassKind::Copy)?;
         let arguments = PyDict::new(python);
         arguments.set_item("source", source)?;
         arguments.set_item("destination", destination)?;
@@ -448,7 +463,7 @@ impl PythonFrameProgramDeclaration {
         name: Option<&str>,
         enabled_by: Option<&str>,
     ) -> PyResult<()> {
-        self.refuse_once_closed()?;
+        let _running = self.a_builder_runs(PassKind::FillMipChain)?;
         let arguments = PyDict::new(python);
         arguments.set_item("texture", texture)?;
         arguments.set_item("name", name)?;
@@ -482,7 +497,7 @@ impl PythonFrameProgramDeclaration {
         name: Option<&str>,
         enabled_by: Option<&str>,
     ) -> PyResult<()> {
-        self.refuse_once_closed()?;
+        let _running = self.a_builder_runs(PassKind::Dispatch)?;
         let mut taken = TakenByThePass::of_the_pass(self.list.get().passes_recorded());
         let bindings = self.bindings_of_the_pass(python, bindings, false, &mut taken)?;
         let push_constants = self.push_constants_of_the_pass(python, push_constants, &mut taken)?;
@@ -582,7 +597,7 @@ impl PythonFrameProgramDeclaration {
         draw_counts: Option<&Bound<'_, PythonFrameProgramValue>>,
         viewport_scissor: Option<&Bound<'_, PythonFrameProgramValue>>,
     ) -> PyResult<()> {
-        self.refuse_once_closed()?;
+        let _running = self.a_builder_runs(PassKind::Draw)?;
         let mut taken = TakenByThePass::of_the_pass(self.list.get().passes_recorded());
         let pass = taken.pass;
         let (extent, follows_the_extent) = match extent.cast::<PythonFrameProgramExtentRule>() {
