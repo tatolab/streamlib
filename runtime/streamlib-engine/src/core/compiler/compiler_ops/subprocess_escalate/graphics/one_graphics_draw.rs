@@ -27,6 +27,7 @@ use super::geometry_buffers::{
     GeometryBoundForOneDraw, GeometryOfOneDrawNamed, resolve_and_check_the_geometry_of_one_draw,
 };
 use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
+use super::uniform_buffer_patched_at::{patched_at_checked, patched_for_one_tick};
 use super::viewport_and_scissor_checked::why_a_viewport_and_scissor_are_refused;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDrawPass, EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexBuffer,
@@ -117,7 +118,7 @@ impl GraphicsDrawResolvedOnce {
         )?;
         let declared = uniform_buffers_declared(&self.declared_specs);
         let mut uniform_buffers_taken = Vec::with_capacity(uniform_buffers.len());
-        for (index, EscalateRequestPerFrameUniformBuffer { name, value }) in
+        for (index, EscalateRequestPerFrameUniformBuffer { name, value, at }) in
             uniform_buffers.iter().enumerate()
         {
             let Some(&(_, binding)) = declared.iter().find(|(declared, _)| declared == name) else {
@@ -134,9 +135,21 @@ impl GraphicsDrawResolvedOnce {
                     "uniform buffer `{name}` has two per-frame slots; a draw names each once"
                 )));
             }
+            let at = at
+                .as_ref()
+                .map(|at| {
+                    let declared_bytes = self
+                        .uniform_buffers
+                        .iter()
+                        .find(|fill| fill.binding == binding)
+                        .map_or(0, |fill| fill.bytes.len());
+                    patched_at_checked(name, declared_bytes, at)
+                })
+                .transpose()?;
             uniform_buffers_taken.push(PerFrameUniformBufferOfOneDraw {
                 binding,
                 value: *value,
+                at,
             });
         }
         Ok(PerFrameSlotsOfOneDraw {
@@ -161,7 +174,7 @@ impl GraphicsDrawResolvedOnce {
         )
         .into_iter()
         .collect();
-        for PerFrameUniformBufferOfOneDraw { binding, value } in &slots.uniform_buffers {
+        for PerFrameUniformBufferOfOneDraw { binding, value, at } in &slots.uniform_buffers {
             let name = self
                 .declared_specs
                 .iter()
@@ -169,16 +182,20 @@ impl GraphicsDrawResolvedOnce {
                 .and_then(|spec| spec.name.as_deref())
                 .unwrap_or_default()
                 .to_string();
-            let size = self
-                .uniform_buffers
-                .iter()
-                .find(|fill| fill.binding == *binding)
-                .map_or(0, |fill| fill.bytes.len());
+            let size = match at {
+                Some(at) => at.bytes as usize,
+                None => self
+                    .uniform_buffers
+                    .iter()
+                    .find(|fill| fill.binding == *binding)
+                    .map_or(0, |fill| fill.bytes.len()),
+            };
             values.push(PerFrameValueOfAPass {
                 value: *value,
                 kind: PerFrameValueKind::UniformBuffer {
                     name,
                     binding: *binding,
+                    at: at.as_ref().map(|at| Arc::clone(&at.offsets)),
                 },
                 size: u32::try_from(size).unwrap_or(u32::MAX),
             });
@@ -578,11 +595,13 @@ fn uniform_buffers_for_one_tick(
                 &resolved.declared_specs,
             ));
         }
-        resolved
-            .kernel
-            .refuse_a_short_uniform_fill(value.binding, value.bytes.len())?;
+        if value.at.is_empty() {
+            resolved
+                .kernel
+                .refuse_a_short_uniform_fill(value.binding, value.bytes.len())?;
+        }
     }
-    Ok(resolved
+    resolved
         .uniform_buffers
         .iter()
         .map(|fill| {
@@ -590,14 +609,27 @@ fn uniform_buffers_for_one_tick(
                 .iter()
                 .find(|value| value.binding == fill.binding)
                 .map_or_else(
-                    || fill.clone(),
-                    |value| UniformBufferFill {
-                        binding: value.binding,
-                        bytes: value.bytes.to_vec(),
+                    || Ok(fill.clone()),
+                    |value| {
+                        let bytes = if value.at.is_empty() {
+                            value.bytes.to_vec()
+                        } else {
+                            patched_for_one_tick(&fill.bytes, value).ok_or_else(|| {
+                                Error::GpuError(format!(
+                                    "the value patched into the uniform buffer at binding {} \
+                                     ends past its declared bytes",
+                                    value.binding
+                                ))
+                            })?
+                        };
+                        Ok(UniformBufferFill {
+                            binding: value.binding,
+                            bytes,
+                        })
                     },
                 )
         })
-        .collect())
+        .collect()
 }
 
 /// Check the geometry of `resolved` again for one tick reading by `counts`,

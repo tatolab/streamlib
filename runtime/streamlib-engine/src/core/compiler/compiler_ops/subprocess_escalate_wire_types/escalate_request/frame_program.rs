@@ -212,12 +212,24 @@ pub(crate) struct EscalateRequestDrawPassSlots {
 
 /// One uniform buffer of a draw a retained frame program takes per frame:
 /// its name, as the shaders name it, and the number of the per-frame value
-/// it reads.
+/// it reads; the whole buffer, or, `at` the offsets it names, a few bytes of
+/// it, the rest holding the bytes it was declared with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestPerFrameUniformBuffer {
     pub(crate) name: String,
     pub(crate) value: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) at: Option<EscalateRequestUniformBufferPatchedAt>,
+}
+
+/// Where a per-frame value of `bytes` bytes is written into a uniform
+/// buffer's declared bytes each frame: at each of `offsets`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestUniformBufferPatchedAt {
+    pub(crate) offsets: Vec<u32>,
+    pub(crate) bytes: u32,
 }
 
 /// Which values of a dispatch a retained frame program takes per frame in

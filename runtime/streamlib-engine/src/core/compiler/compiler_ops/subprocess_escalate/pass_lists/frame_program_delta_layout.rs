@@ -6,6 +6,7 @@
 //! and read back out of each delta's arena into the values of its tick.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::frame_program_resolved::{
     DispatchValuesForOneTick, DrawValuesForOneTick, PassValuesForOneTick,
@@ -37,10 +38,12 @@ pub(in super::super) enum PerFrameValueKind {
     /// The push constants of a draw or a dispatch.
     PushConstants,
     /// A draw's uniform buffer, by the name and the binding the shaders
-    /// declare it at.
+    /// declare it at: the whole of it, or, `at` the offsets it names, a
+    /// value written into the bytes it was declared with.
     UniformBuffer {
         name: String,
         binding: u32,
+        at: Option<Arc<[u32]>>,
     },
     DrawCounts,
     ViewportScissor,
@@ -52,7 +55,10 @@ impl PerFrameValueKind {
     fn named(&self) -> String {
         match self {
             Self::PushConstants => "push constants".to_string(),
-            Self::UniformBuffer { name, .. } => format!("uniform buffer `{name}`"),
+            Self::UniformBuffer { name, at: None, .. } => format!("uniform buffer `{name}`"),
+            Self::UniformBuffer {
+                name, at: Some(_), ..
+            } => format!("value patched into uniform buffer `{name}`"),
             Self::DrawCounts => "draw counts".to_string(),
             Self::ViewportScissor => "viewport and scissor".to_string(),
             Self::GroupCount => "group counts".to_string(),
@@ -327,11 +333,12 @@ impl FrameProgramDeltaLayout {
                 }
                 (
                     PassValuesForOneTick::Draw(draw),
-                    PerFrameValueKind::UniformBuffer { binding, .. },
+                    PerFrameValueKind::UniformBuffer { binding, at, .. },
                 ) => {
                     draw.uniform_buffers.push(UniformBufferBytesForOneTick {
                         binding: *binding,
                         bytes: bytes()?,
+                        at: at.clone().unwrap_or_else(|| Arc::from([])),
                     });
                 }
                 (PassValuesForOneTick::Draw(draw), PerFrameValueKind::DrawCounts) => {

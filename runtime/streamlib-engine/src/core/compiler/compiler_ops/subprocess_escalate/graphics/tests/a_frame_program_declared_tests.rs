@@ -25,17 +25,18 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::core::context::pass_declaration::ClearValue;
 
-/// A one-shot of one draw painting `color` from its uniform buffer `shade`
-/// into `target`, its draw's per-frame values `slots`.
 /// The uniform buffer `name` of a draw, read per frame from the value
 /// numbered `value`.
 fn a_uniform_buffer_reading(name: &str, value: u32) -> EscalateRequestPerFrameUniformBuffer {
     EscalateRequestPerFrameUniformBuffer {
         name: name.to_string(),
         value,
+        at: None,
     }
 }
 
+/// A one-shot of one draw painting `color` from its uniform buffer `shade`
+/// into `target`, its draw's per-frame values `slots`.
 fn a_uniform_color_one_shot(
     kernel_id: &str,
     target: &str,
@@ -277,6 +278,7 @@ fn a_one_shot_resolved_records_what_its_program_declares() {
             uniform_buffers: vec![PerFrameUniformBufferOfOneDraw {
                 binding: shade_binding,
                 value: 0,
+                at: None,
             }],
             draw_counts: Some(1),
             viewport_scissor: None,

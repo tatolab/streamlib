@@ -5,6 +5,8 @@
 //! the next decided, and what one tick hands it in place of the values it was
 //! resolved with.
 
+use std::sync::Arc;
+
 use super::super::compute::{DispatchResolvedOnce, resolve_one_dispatch};
 use super::super::graphics::{
     GraphicsDrawResolvedOnce, resolve_one_graphics_draw, what_a_binding_of_the_kind_takes,
@@ -319,11 +321,22 @@ pub(in super::super) struct PerFrameSlotsOfOneDraw {
 }
 
 /// One uniform buffer of a draw a frame program takes per frame: the
-/// binding the shaders declare it at, and the number of the value it reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// binding the shaders declare it at, the number of the value it reads, and
+/// where that value is written into its declared bytes, or `None` where it
+/// is the whole buffer.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(in super::super) struct PerFrameUniformBufferOfOneDraw {
     pub(in super::super) binding: u32,
     pub(in super::super) value: u32,
+    pub(in super::super) at: Option<UniformBufferPatchedAt>,
+}
+
+/// Where a per-frame value of `bytes` bytes is written into a uniform
+/// buffer's declared bytes each frame: at each of `offsets`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in super::super) struct UniformBufferPatchedAt {
+    pub(in super::super) offsets: Arc<[u32]>,
+    pub(in super::super) bytes: u32,
 }
 
 /// Which values of one dispatch a frame program takes per frame, each by
@@ -494,11 +507,14 @@ pub(in super::super) struct DrawValuesForOneTick<'values> {
 }
 
 /// The bytes one uniform buffer of a draw is filled with for one tick, by
-/// the binding the shaders declare it at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// the binding the shaders declare it at: the whole buffer where `at` names
+/// no offset, or written over the bytes it was declared with at each offset
+/// `at` names.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(in super::super) struct UniformBufferBytesForOneTick<'values> {
     pub(in super::super) binding: u32,
     pub(in super::super) bytes: &'values [u8],
+    pub(in super::super) at: Arc<[u32]>,
 }
 
 /// The values one dispatch runs with for one tick; each left out keeps the

@@ -303,6 +303,7 @@ pub(super) fn taking_its_color_per_frame(
     draw.slots.uniform_buffers = vec![EscalateRequestPerFrameUniformBuffer {
         name: "shade".to_string(),
         value: 0,
+        at: None,
     }];
     draw
 }

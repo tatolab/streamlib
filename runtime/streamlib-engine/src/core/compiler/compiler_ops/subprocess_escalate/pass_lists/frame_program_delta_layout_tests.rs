@@ -61,6 +61,7 @@ fn shade_uniform_buffer() -> PerFrameValueKind {
     PerFrameValueKind::UniformBuffer {
         name: "shade".to_string(),
         binding: 3,
+        at: None,
     }
 }
 
@@ -562,4 +563,56 @@ fn one_value_read_at_two_sizes_or_as_two_kinds_is_refused_naming_both_passes() {
         ),
         "{two_kinds}"
     );
+}
+
+/// A value two draws write into their uniform buffers' declared bytes is
+/// laid out once, by its own bytes rather than the buffers', and each draw
+/// is handed it with the offsets it is written at.
+///
+/// Red with the offsets left behind: each draw is handed the value as its
+/// whole uniform buffer.
+#[test]
+fn a_value_patched_into_two_draws_uniform_buffers_is_laid_out_once_and_handed_with_its_offsets() {
+    let patched = |offsets: &[u32]| PerFrameValueKind::UniformBuffer {
+        name: "pixelCB".to_string(),
+        binding: 1,
+        at: Some(std::sync::Arc::from(offsets)),
+    };
+    let layout = lay_out_the_arena(
+        vec![
+            a_value_numbered(
+                0,
+                0,
+                "materialx",
+                PassTakingValues::Draw,
+                patched(&[16, 288]),
+                12,
+            ),
+            a_value_numbered(
+                0,
+                1,
+                "materialx",
+                PassTakingValues::Draw,
+                patched(&[16]),
+                12,
+            ),
+        ],
+        Vec::new(),
+    )
+    .expect("the layout fits");
+    assert_eq!(layout.arena_bytes, 12, "the eye, once");
+
+    let arena: Vec<u8> = (1..=12).collect();
+    let values = layout
+        .values_of_the_arena(&arena, 2)
+        .expect("every value is within the arena");
+    for (pass, offsets) in [(0, vec![16, 288]), (1, vec![16])] {
+        let Some(PassValuesForOneTick::Draw(draw)) = &values[pass] else {
+            panic!("pass {pass} is handed a draw's values: {values:?}");
+        };
+        assert_eq!(draw.uniform_buffers.len(), 1);
+        assert_eq!(draw.uniform_buffers[0].binding, 1);
+        assert_eq!(draw.uniform_buffers[0].bytes, &arena[..]);
+        assert_eq!(&*draw.uniform_buffers[0].at, &offsets[..], "pass {pass}");
+    }
 }

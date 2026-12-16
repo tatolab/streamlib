@@ -223,6 +223,7 @@ fn a_tick_filling_a_uniform_buffer_by_its_binding_draws_its_bytes() {
             uniform_buffers: vec![UniformBufferBytesForOneTick {
                 binding,
                 bytes: &bytes_of_the_color([0.0, 0.6, 0.0, 1.0]),
+                at: std::sync::Arc::from([]),
             }],
             ..DrawValuesForOneTick::default()
         }),

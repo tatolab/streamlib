@@ -49,7 +49,7 @@ pub(super) use frame_program_resolved::PerFrameSlotsOfOnePass;
 pub(super) use frame_program_resolved::{
     DispatchValuesForOneTick, DrawCountsForOneTick, DrawValuesForOneTick,
     PerFrameSlotsOfOneDispatch, PerFrameSlotsOfOneDraw, PerFrameUniformBufferOfOneDraw,
-    UniformBufferBytesForOneTick, WhatASelectorsPlaceTakes,
+    UniformBufferBytesForOneTick, UniformBufferPatchedAt, WhatASelectorsPlaceTakes,
     refuse_a_push_constants_slot_on_a_kernel_declaring_none,
 };
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
