@@ -120,7 +120,8 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
     }
     refuse_a_unit_that_would_take_the_machine_s_runtime(&runtime_unit)?;
     let out_root = repository_root.join(&arguments.out);
-    std::fs::create_dir_all(&out_root)?;
+    std::fs::create_dir_all(&out_root)
+        .with_context(|| format!("creating {}", out_root.display()))?;
     let mut results = StressBenchmarkResults::new(MeasuredOn {
         commit: the_checkout_s_commit(&repository_root),
         uncommitted_changes: the_checkout_has_uncommitted_changes(&repository_root),
@@ -128,28 +129,59 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         device: None,
         driver: the_gpu_driver_version(),
     });
-    for stress_project in &stress_projects {
+    run_each_stress_project(
+        &stress_projects,
+        &out_root,
+        &mut results,
+        |stress_project, out| {
+            run_one_stress_project(
+                &repository_root,
+                &runtime_unit,
+                stress_project,
+                out,
+                &durations,
+                arguments.print_each_frame,
+            )
+        },
+    )?;
+    println!(
+        "written to {} and {}",
+        out_root.join(RESULTS_FILE_NAME).display(),
+        out_root.join(RESULTS_SUMMARY_FILE_NAME).display()
+    );
+    let failed = results.failed();
+    anyhow::ensure!(
+        failed.is_empty(),
+        "{} of {} stress project(s) failed: {}",
+        failed.len(),
+        results.stress_projects.len(),
+        failed.join(", ")
+    );
+    Ok(())
+}
+
+/// Run each of `stress_projects` with `run_one`, its out directory under `out_root`, into
+/// `results`, writing them under `out_root` as each ends, so a run cut short keeps what it
+/// measured; a stress project that fails is reported beside the others, which still run.
+fn run_each_stress_project(
+    stress_projects: &[String],
+    out_root: &Path,
+    results: &mut StressBenchmarkResults,
+    mut run_one: impl FnMut(&str, &Path) -> Result<StressProjectMeasurement>,
+) -> Result<()> {
+    for stress_project in stress_projects {
         let out = out_root.join(stress_project);
-        let outcome = match run_one_stress_project(
-            &repository_root,
-            &runtime_unit,
-            stress_project,
-            &out,
-            &durations,
-            arguments.print_each_frame,
-        ) {
+        let outcome = match run_one(stress_project, &out) {
             Ok(measurement) => {
                 println!("{}", measurement.report());
-                std::fs::write(
-                    out.join("stress-benchmark.json"),
-                    serde_json::to_string_pretty(&measurement)? + "\n",
-                )?;
+                let written = out.join(RESULTS_FILE_NAME);
+                std::fs::write(&written, serde_json::to_string_pretty(&measurement)? + "\n")
+                    .with_context(|| format!("writing {}", written.display()))?;
                 if results.measured_on.device.is_none() {
                     results.measured_on.device.clone_from(&measurement.device);
                 }
                 StressProjectOutcome::Measured(measurement)
             }
-            // A stress project that fails is reported beside the others, which still run.
             Err(failure) => {
                 eprintln!("the stress project {stress_project} failed: {failure:#}");
                 StressProjectOutcome::Failed {
@@ -160,20 +192,26 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         results
             .stress_projects
             .insert(stress_project.clone(), outcome);
+        write_the_results(out_root, results)?;
     }
-    let written = out_root.join("stress-benchmark.json");
-    std::fs::write(&written, serde_json::to_string_pretty(&results)? + "\n")?;
-    let summary = out_root.join("stress-benchmark.md");
-    std::fs::write(&summary, results.markdown_summary())?;
-    println!("written to {} and {}", written.display(), summary.display());
-    let failed = results.failed();
-    anyhow::ensure!(
-        failed.is_empty(),
-        "{} of {} stress project(s) failed: {}",
-        failed.len(),
-        results.stress_projects.len(),
-        failed.join(", ")
-    );
+    Ok(())
+}
+
+/// The file a run's results, and each stress project's measurement in its own directory, are
+/// written to.
+const RESULTS_FILE_NAME: &str = "stress-benchmark.json";
+
+/// The file a run's results are written to as a Markdown table.
+const RESULTS_SUMMARY_FILE_NAME: &str = "stress-benchmark.md";
+
+/// Write `results` under `out_root`, as JSON and as a Markdown table.
+fn write_the_results(out_root: &Path, results: &StressBenchmarkResults) -> Result<()> {
+    let written = out_root.join(RESULTS_FILE_NAME);
+    std::fs::write(&written, serde_json::to_string_pretty(results)? + "\n")
+        .with_context(|| format!("writing {}", written.display()))?;
+    let summary = out_root.join(RESULTS_SUMMARY_FILE_NAME);
+    std::fs::write(&summary, results.markdown_summary())
+        .with_context(|| format!("writing {}", summary.display()))?;
     Ok(())
 }
 
@@ -581,7 +619,7 @@ fn run_one_stress_project(
     if out.exists() {
         std::fs::remove_dir_all(out)?;
     }
-    std::fs::create_dir_all(out)?;
+    std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
     let project = out.join("project");
     let staged = stage_the_stress_project(
         repository_root,
