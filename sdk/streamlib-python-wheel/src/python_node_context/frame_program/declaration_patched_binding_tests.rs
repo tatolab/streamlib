@@ -73,8 +73,9 @@ with program.frame() as frame:
     assert_eq!(&delta.arena[0..12], &[7u8; 12], "the eye, written once");
 }
 
-/// Offsets past the declared bytes, none at all, and a value of another
-/// kind than bytes are refused in the node, naming the binding's value.
+/// Offsets past the declared bytes, none at all, offsets the value would
+/// overlap itself at, a value of no bytes, and a value of another kind than
+/// bytes are refused in the node, naming the binding's value.
 #[test]
 fn a_patch_the_declared_bytes_cannot_hold_is_refused_in_the_node() {
     let engine = StandInEngine::answering_each(FrameProgramTickOutcome::Submitted);
@@ -90,6 +91,13 @@ with program.declare() as declaration:
     assert "per-frame value \"eye\" of 12 bytes at byte 8 ends at byte 20, past the 16 bytes it is written into" in str(past), str(past)
     nowhere = raised(lambda: declaration.patched(bytes(16), eye, []))
     assert isinstance(nowhere, ValueError) and "at no offset" in str(nowhere), str(nowhere)
+    overlapping = raised(lambda: declaration.patched(bytes(64), eye, [0, 8]))
+    assert isinstance(overlapping, ValueError), repr(overlapping)
+    assert "per-frame value \"eye\" of 12 bytes at bytes 0 and 8 overlaps itself" in str(overlapping), str(overlapping)
+    nothing = declaration.per_frame_bytes("nothing", b"")
+    no_bytes = raised(lambda: declaration.patched(bytes(16), nothing, [0]))
+    assert isinstance(no_bytes, ValueError), repr(no_bytes)
+    assert "per-frame value \"nothing\" is 0 bytes" in str(no_bytes), str(no_bytes)
     not_bytes = raised(lambda: declaration.patched(bytes(64), counts, [0]))
     assert isinstance(not_bytes, ValueError), repr(not_bytes)
 "#,

@@ -404,7 +404,8 @@ impl PythonFrameProgramDeclaration {
     /// `data`, declared once as a draw's uniform buffer, with `value`, per-frame
     /// bytes of this declaration, written into it at each of the byte offsets
     /// `at` every frame: passed as a draw's uniform-buffer binding. Refused for
-    /// no offset, and for an offset the value would end past `data` at.
+    /// a value of no bytes, for no offset, for an offset the value would end
+    /// past `data` at, and for two offsets it would overlap itself at.
     fn patched(
         &self,
         data: Vec<u8>,
@@ -413,6 +414,12 @@ impl PythonFrameProgramDeclaration {
     ) -> PyResult<PythonFrameProgramPatchedBytes> {
         let taken =
             self.value_of_this_declaration(value, PerFrameValueKind::Bytes, "patched bytes")?;
+        if taken.initial.is_empty() {
+            return Err(PyValueError::new_err(format!(
+                "per-frame value {:?} is 0 bytes; patched bytes take at least one",
+                taken.name
+            )));
+        }
         if at.is_empty() {
             return Err(PyValueError::new_err(format!(
                 "per-frame value {:?} is written into the bytes at no offset; name at least one",
@@ -433,6 +440,20 @@ impl PythonFrameProgramDeclaration {
                 )));
             };
             place.copy_from_slice(&taken.initial);
+        }
+        let mut sorted = at.clone();
+        sorted.sort_unstable();
+        if let Some(pair) = sorted
+            .windows(2)
+            .find(|pair| pair[0] as usize + taken.initial.len() > pair[1] as usize)
+        {
+            return Err(PyValueError::new_err(format!(
+                "per-frame value {:?} of {} bytes at bytes {} and {} overlaps itself",
+                taken.name,
+                taken.initial.len(),
+                pair[0],
+                pair[1]
+            )));
         }
         Ok(PythonFrameProgramPatchedBytes {
             declared_in: self.declared_in,
