@@ -6,7 +6,7 @@
 //! checkout.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use streamlib_project_repository::{
@@ -60,11 +60,28 @@ pub struct StagedStressProject {
     pub scene_render_count: usize,
 }
 
-/// Stage `stress_project`'s comp document as the project at `project`.
+/// The folder under the cargo target directory each package the stress projects take from the
+/// checkout is built in, a target directory of its own per package.
+const PACKAGE_BUILDS_FOLDER: &str = "stress-benchmark-package-builds";
+
+/// Where each package a stress project takes from the checkout builds its compiled library:
+/// under `cargo_target_directory`, the `CARGO_TARGET_DIR` set, or else the checkout's `target`.
+pub fn package_build_root(
+    repository_root: &Path,
+    cargo_target_directory: Option<std::ffi::OsString>,
+) -> PathBuf {
+    cargo_target_directory
+        .map_or_else(|| repository_root.join("target"), PathBuf::from)
+        .join(PACKAGE_BUILDS_FOLDER)
+}
+
+/// Stage `stress_project`'s comp document as the project at `project`, its packages built under
+/// `package_builds`.
 pub fn stage_the_stress_project(
     repository_root: &Path,
     stress_project: &str,
     project: &Path,
+    package_builds: &Path,
 ) -> Result<StagedStressProject> {
     let graph_path = repository_root
         .join(STRESS_PROJECTS_DIRECTORY)
@@ -109,7 +126,7 @@ pub fn stage_the_stress_project(
     std::fs::write(project.join(".python-version"), "3.12\n")?;
     std::fs::write(
         project.join("pyproject.toml"),
-        pyproject_for(repository_root, stress_project, &node_types)?,
+        pyproject_for(repository_root, stress_project, &node_types, package_builds)?,
     )?;
     Ok(StagedStressProject {
         scene_render_count: node_types
@@ -134,6 +151,7 @@ pub fn pyproject_for(
     repository_root: &Path,
     stress_project: &str,
     node_types: &[&str],
+    package_builds: &Path,
 ) -> Result<String> {
     let path_of = |folder: &str| repository_root.join(folder).display().to_string();
     let mut dependencies = vec!["tatolab-sdk".to_owned()];
@@ -161,6 +179,18 @@ pub fn pyproject_for(
     // Python changed since the last stage would run as it was built then: each is reinstalled
     // at every sync.
     let reinstalled = dependencies.clone();
+    // Several packages name their compiled library `_native`; sharing one target directory, a
+    // package's build can take another's library that cargo counts as fresh.
+    let build_variables: toml::Table = dependencies
+        .iter()
+        .map(|distribution| {
+            let target_directory = package_builds.join(distribution).display().to_string();
+            (
+                distribution.clone(),
+                toml::Value::Table(toml::toml! { CARGO_TARGET_DIR = target_directory }),
+            )
+        })
+        .collect();
     let pyproject = toml::toml! {
         [project]
         name = (format!("stress-{stress_project}"))
@@ -171,6 +201,7 @@ pub fn pyproject_for(
         [tool.uv]
         sources = (sources)
         reinstall-package = (reinstalled)
+        extra-build-variables = (build_variables)
     };
     Ok(toml::to_string(&pyproject)?)
 }

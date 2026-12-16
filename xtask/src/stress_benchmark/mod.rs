@@ -27,7 +27,7 @@ use clap::Args;
 use self::inference_overlap::{chrome_trace, inferences_of_the_window};
 use self::measurement::{StressProjectMeasurement, each_frame_table};
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
-use self::staging::stage_the_stress_project;
+use self::staging::{package_build_root, stage_the_stress_project};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     GraphNodeComponentsOnTheWire, NodeHealthOnTheWire, NodeStateOnTheWire,
 };
@@ -445,7 +445,12 @@ fn run_one_stress_project(
     }
     std::fs::create_dir_all(out)?;
     let project = out.join("project");
-    let staged = stage_the_stress_project(repository_root, stress_project, &project)?;
+    let staged = stage_the_stress_project(
+        repository_root,
+        stress_project,
+        &project,
+        &package_build_root(repository_root, std::env::var_os("CARGO_TARGET_DIR")),
+    )?;
     let runtime = RuntimeUnderItsOwnRoot::start(runtime_unit, &out.join("tatolabd.log"))?;
     let project_argument = project.display().to_string();
     let opened = runtime.tatolab(&["open", "--dir", &project_argument])?;
