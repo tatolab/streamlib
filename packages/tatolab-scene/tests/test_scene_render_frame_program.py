@@ -16,13 +16,15 @@ from typing import Any
 import pytest
 
 from scene_render_frame_program_stand_in import ARENA_OVERFLOW
-from scene_render_stand_ins import GpuStandIn, ValueInput, a_scene_render, kernel_labeled, the_room
+from scene_render_stand_ins import GpuStandIn, RecordingKernel, ValueInput, a_scene_render, kernel_labeled, the_room
 from tatolab.sdk import NodeOutputTextureRing
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render_frame_passes import TONE_MAP_PUSH_CONSTANT_FORMAT, FramePass
 from tatolab.scene.scene_render_frame_program import (
     ARENA_BYTES_FOR_VALUES,
     DECLARATION_RETRIED_AFTER_FRAMES,
+    FRAME_PROGRAM_DELTA_ARENA_BYTES,
+    WARNING_INTERVAL_SECONDS,
     Counts,
     FramePlan,
     PerFrame,
@@ -349,3 +351,62 @@ def test_a_declaration_raising_for_a_bug_in_the_node_raises(tmp_path: Path):
     with pytest.raises(ValueError, match="a bug in what the node declares"):
         each_frame(ctx)
     assert ctx.not_ready == [] and render.writes == []
+
+
+def a_frame_whose_uniform_buffer_is_past_the_arena(eye: int) -> FramePlan:
+    """One MaterialX draw whose uniform buffer, past the arena, follows an eye at `eye`."""
+    kernel = RecordingKernel({"fragment_source": "[[vk::binding(0, 0)]] cbuffer pixelCB"})
+    values = struct.pack("<i", eye) + bytes(ARENA_BYTES_FOR_VALUES)
+    return FramePlan([FramePass("materialx", kernel, {"bindings": {"pixelCB": PerFrame(values)}, "push_constants": PerFrame(bytes(64))})])
+
+
+def warnings_of(monkeypatch: pytest.MonkeyPatch) -> "list[tuple[str, dict[str, Any]]]":
+    import tatolab.scene.scene_render_frame_program as frame_program_module
+
+    warned: "list[tuple[str, dict[str, Any]]]" = []
+    monkeypatch.setattr(frame_program_module.log, "warning", lambda message, **attrs: warned.append((message, attrs)))
+    return warned
+
+
+def test_a_value_declared_as_it_is_that_changes_each_frame_warns_once_then_once_an_interval(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import tatolab.scene.scene_render_frame_program as frame_program_module
+
+    warned = warnings_of(monkeypatch)
+    now = [100.0]
+    monkeypatch.setattr(frame_program_module, "_seconds_now", lambda: now[0])
+    program, gpu = SceneFrameProgram("spilled"), GpuStandIn()
+    for eye in range(10):
+        program.run(gpu, a_frame_whose_uniform_buffer_is_past_the_arena(eye))
+        now[0] += 0.1
+
+    assert len(gpu.frame_programs["spilled"].declarations) == 10, "each frame declares the program again"
+    assert len(warned) == 1, warned
+    message, attrs = warned[0]
+    needed = ARENA_BYTES_FOR_VALUES + 16 + 64
+    assert message == (
+        f"Scene Render declares its frame program again each frame: the uniform buffer `pixelCB` of "
+        f"pass `materialx`, {ARENA_BYTES_FOR_VALUES + 4} bytes, changes, and is declared as it is "
+        f"since the frame's per-frame values need {needed} bytes, past the {ARENA_BYTES_FOR_VALUES} "
+        f"of the {FRAME_PROGRAM_DELTA_ARENA_BYTES}-byte arena they may take"
+    ), message
+    assert attrs["declarations_since_the_last_warning"] == 1
+
+    now[0] += WARNING_INTERVAL_SECONDS
+    program.run(gpu, a_frame_whose_uniform_buffer_is_past_the_arena(11))
+
+    assert len(warned) == 2, "warned again once the interval passed"
+    assert warned[1][1]["declarations_since_the_last_warning"] == 9, "the eight held back and this one"
+
+
+def test_values_that_fit_the_arena_changing_each_frame_never_warn(monkeypatch: pytest.MonkeyPatch):
+    warned = warnings_of(monkeypatch)
+    program, gpu = SceneFrameProgram("fitting"), GpuStandIn()
+    kernel = RecordingKernel({"fragment_source": "[[vk::binding(0, 0)]] cbuffer pixelCB"})
+    for eye in range(10):
+        values = PerFrame(struct.pack("<i", eye) + bytes(252))
+        program.run(gpu, FramePlan([FramePass("materialx", kernel, {"bindings": {"pixelCB": values}})]))
+
+    assert len(gpu.frame_programs["fitting"].declarations) == 1
+    assert warned == []
