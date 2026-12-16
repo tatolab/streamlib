@@ -61,7 +61,6 @@ from test_scene_render_stepped_pictures import RECORDED_HASHES, SELECTED_DEVICE_
 pytestmark = pytest.mark.requires_gpu
 
 PICTURES_REPORTED_TIMEOUT_SECONDS = 600.0
-#: The count each frame's record carries of the bytes of requests the engine read from the node.
 #: The fewest pictures of the final stretch a video still playing into a camera card changes:
 #: more than the one change a single frame landing and then holding makes.
 CHANGES_OF_A_VIDEO_STILL_PLAYING = 3
