@@ -423,3 +423,23 @@ def test_the_editor_view_binds_the_landing_texture_the_frame_shows(tmp_path: Pat
     shown = frame_draw["bindings"]["card_video_0"]
     assert shown.copied_from == "guest-video"
     assert editor_draw["bindings"]["card_video_0"] is shown, "the editor view shows the frame the stage camera does"
+
+
+def test_a_mask_of_a_new_size_the_gpu_refuses_leaves_the_slot_showing_the_mask_before_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(tatolab.scene.scene_render.log, "warning", lambda message, **attrs: None)
+    cards = ValueInput([CardElement("/World/Guest", video=Frame("video-1"), mask=Frame("mask-1", 8, 4))])
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    shown_first = color_kernel.draws[-1]["bindings"]["card_mask_0"]
+    assert shown_first.copied_from == "mask-1"
+
+    cards.value = [CardElement("/World/Guest", mask=Frame("mask-2", 16, 8))]
+    ctx.gpu_limited_access.refusing = "r8_unorm"
+    each_frame(ctx)
+
+    shown = color_kernel.draws[-1]["bindings"]["card_mask_0"]
+    assert shown is shown_first and not shown.closed, "the slot keeps the mask before the one refused"

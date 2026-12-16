@@ -116,8 +116,8 @@ def ReportsHowManyPicturesDiffer(
     picture: InputPin[Annotated[Texture, StreamDelivery("newest")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Hashes the first `PICTURES_COUNTED` pictures it receives and reports how many distinct
-    ones they were. The fully transparent pictures the runtime sends in Scene Render's place
-    until the scene arrives are left out."""
+    ones they were, all of them and the later half's. The fully transparent pictures the
+    runtime sends in Scene Render's place until the scene arrives are left out."""
     hashes: "list[str]" = []
     done = False
 
@@ -142,7 +142,14 @@ def ReportsHowManyPicturesDiffer(
             return
         if len(hashes) >= PICTURES_COUNTED:
             done = True
-            report({"pictures": len(hashes), "distinct": len(set(hashes))})
+            report(
+                {
+                    "pictures": len(hashes),
+                    "distinct": len(set(hashes)),
+                    # Past the start, where the scene drawn before the first video frame is one.
+                    "distinct_in_the_later_half": len(set(hashes[PICTURES_COUNTED // 2 :])),
+                }
+            )
 
     return each_frame
 

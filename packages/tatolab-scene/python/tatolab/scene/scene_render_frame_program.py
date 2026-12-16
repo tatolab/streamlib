@@ -21,8 +21,9 @@ from itertools import count
 from typing import Any, Callable, Iterator
 
 #: The bytes of a delta's arena the per-frame values may take, short of its 16 KiB for the
-#: selectors' bytes after them, and the alignment each value takes in it. Past it, the largest
-#: values are declared as they are, and a frame that changes one declares the program again.
+#: selectors' bytes after them, and the alignment each value takes in it. Past it, the values
+#: taking the most of it are declared as they are, and a frame that changes one declares the
+#: program again.
 ARENA_BYTES_FOR_VALUES = 15 * 1024
 ARENA_VALUE_ALIGNMENT = 16
 
@@ -229,38 +230,46 @@ def _entries(plan: FramePlan) -> "Iterator[tuple[str, Any]]":
         yield "copy", copy
 
 
-def _per_frame_values_of(value: Any, found: "list[PerFrame]") -> None:
-    """Note in `found` each `PerFrame` within `value`, once."""
+def _per_frame_values_of(value: Any, found: "list[PerFrame]", uses: "dict[int, int]") -> None:
+    """Note in `found` each `PerFrame` within `value`, once, and count in `uses`, by its id,
+    each place `value` takes it: the engine lays a value out in the arena once for each."""
     if isinstance(value, PerFrame):
         if not any(value is seen for seen in found):
             found.append(value)
+        uses[id(value)] = uses.get(id(value), 0) + 1
     elif isinstance(value, dict):
         for each in value.values():
-            _per_frame_values_of(each, found)
+            _per_frame_values_of(each, found, uses)
     elif isinstance(value, (list, tuple)):
         for each in value:
-            _per_frame_values_of(each, found)
+            _per_frame_values_of(each, found, uses)
 
 
 def _aligned(size: int) -> int:
     return -(-size // ARENA_VALUE_ALIGNMENT) * ARENA_VALUE_ALIGNMENT
 
 
-def _declare_the_largest_as_they_are(plan: FramePlan) -> None:
-    """Replace, in each pass of `plan`, the largest values it marks as taken per frame with
-    their bytes, until the rest fit `ARENA_BYTES_FOR_VALUES`."""
+def _declare_those_taking_the_most_of_the_arena_as_they_are(plan: FramePlan) -> None:
+    """Replace, in each pass of `plan`, the values it marks as taken per frame that take the
+    most of the arena with their bytes, until the rest fit `ARENA_BYTES_FOR_VALUES`. A value
+    takes its aligned size once for each place a pass takes it, as the engine lays it out."""
     found: "list[PerFrame]" = []
+    uses: "dict[int, int]" = {}
     for each in plan.passes:
-        _per_frame_values_of(each.arguments, found)
-    total = sum(_aligned(len(value.data)) for value in found)
+        _per_frame_values_of(each.arguments, found, uses)
+
+    def taken(value: PerFrame) -> int:
+        return _aligned(len(value.data)) * uses[id(value)]
+
+    total = sum(taken(value) for value in found)
     if total <= ARENA_BYTES_FOR_VALUES:
         return
     as_they_are: "set[int]" = set()
-    for value in sorted(found, key=lambda value: len(value.data), reverse=True):
+    for value in sorted(found, key=taken, reverse=True):
         if total <= ARENA_BYTES_FOR_VALUES:
             break
         as_they_are.add(id(value))
-        total -= _aligned(len(value.data))
+        total -= taken(value)
 
     def replaced(value: Any) -> Any:
         if isinstance(value, PerFrame):
@@ -280,7 +289,7 @@ def structure_of(plan: FramePlan) -> "tuple[tuple[Any, ...], _Marked]":
     """What of `plan` declares its program, everything a frame cannot change, and what it marks
     as changing, in the order the program's declaration names them. Values past the arena's
     budget are declared as they are, as part of the structure."""
-    _declare_the_largest_as_they_are(plan)
+    _declare_those_taking_the_most_of_the_arena_as_they_are(plan)
     marked = _Marked()
     structure = []
     for kind, entry in _entries(plan):
