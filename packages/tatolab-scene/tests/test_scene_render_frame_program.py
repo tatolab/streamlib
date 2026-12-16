@@ -389,8 +389,8 @@ def test_a_value_declared_as_it_is_that_changes_each_frame_warns_once_then_once_
     message, attrs = warned[0]
     needed = ARENA_BYTES_FOR_VALUES + 16 + 64
     assert message == (
-        f"Scene Render declares its frame program again each frame: the uniform buffer `pixelCB` of "
-        f"pass `materialx`, {ARENA_BYTES_FOR_VALUES + 4} bytes, changes, and is declared as it is "
+        f"Scene Render declares its frame program again: the uniform buffer `pixelCB` of pass 0 "
+        f"(`materialx`), {ARENA_BYTES_FOR_VALUES + 4} bytes, changes, and is declared as it is "
         f"since the frame's per-frame values need {needed} bytes, past the {ARENA_BYTES_FOR_VALUES} "
         f"of the {FRAME_PROGRAM_DELTA_ARENA_BYTES}-byte arena they may take"
     ), message
@@ -400,7 +400,32 @@ def test_a_value_declared_as_it_is_that_changes_each_frame_warns_once_then_once_
     program.run(gpu, a_frame_whose_uniform_buffer_is_past_the_arena(11))
 
     assert len(warned) == 2, "warned again once the interval passed"
+    assert warned[1][0].startswith("Scene Render declares its frame program again each frame: "), warned[1][0]
     assert warned[1][1]["declarations_since_the_last_warning"] == 9, "the eight held back and this one"
+
+
+def test_values_declared_as_they_are_that_hold_never_warn_however_alike_their_passes_are_named(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # Two MaterialX draws of one name each hold a value past the arena of its own that never
+    # changes; the program is declared again for a pass added, which no value declared as it is
+    # caused.
+    warned = warnings_of(monkeypatch)
+    kernel = RecordingKernel({"fragment_source": "[[vk::binding(0, 0)]] cbuffer pixelCB"})
+    first, second = bytes([1]) * (ARENA_BYTES_FOR_VALUES + 16), bytes([2]) * (ARENA_BYTES_FOR_VALUES + 16)
+
+    def a_frame(added: bool) -> FramePlan:
+        draws = [FramePass("materialx", kernel, {"bindings": {"pixelCB": PerFrame(values)}}) for values in (first, second)]
+        return FramePlan(draws + ([FramePass("tone map", kernel, {"bindings": {"pixelCB": bytes(16)}})] if added else []))
+
+    program, gpu = SceneFrameProgram("alike"), GpuStandIn()
+    program.run(gpu, a_frame(False))
+    _, marked = structure_of(a_frame(True))
+    assert len(marked.as_they_are) == 2, "both values are declared as they are"
+    program.run(gpu, a_frame(True))
+
+    assert len(gpu.frame_programs["alike"].declarations) == 2, "declared again for the pass added"
+    assert warned == []
 
 
 def test_values_that_fit_the_arena_changing_each_frame_never_warn(monkeypatch: pytest.MonkeyPatch):

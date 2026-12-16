@@ -306,7 +306,7 @@ def test_fifty_materials_seen_from_an_orbiting_camera_run_each_frame_from_one_de
 
     records = frames_since_the_last_kernel_ready(tatolabd.stderr_text.splitlines())[SETTLING_FRAMES:]
     measured = records[:MEASURED_FRAMES]
-    assert "Scene Render declares its frame program again each frame" not in tatolabd.stderr_text
+    assert "Scene Render declares its frame program again" not in tatolabd.stderr_text
     counts = request_bytes_of_each_frame(measured)
     assert len(set(counts)) == 1, (
         f"a frame of the orbiting camera asked the engine something over the node's socket, as "

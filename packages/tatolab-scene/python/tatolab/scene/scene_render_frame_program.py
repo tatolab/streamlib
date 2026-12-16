@@ -276,15 +276,22 @@ class _Marked:
 
 @dataclass(frozen=True)
 class DeclaredAsItIs:
-    """A per-frame value declared as it is: what it feeds, the first place a pass takes it, and
-    its bytes."""
+    """A per-frame value declared as it is: the first pass taking it, by its place in the plan
+    and its name, the place that pass takes it at, and its bytes."""
 
+    pass_place: int
     pass_name: str
     place: str
     data: bytes
 
+    @property
+    def key(self) -> "tuple[int, str]":
+        """What tells it from every other value declared as it is: its pass's place in the plan
+        and the place that pass takes it at."""
+        return (self.pass_place, self.place)
+
     def named(self) -> str:
-        return f"the {self.place} of pass `{self.pass_name}`, {len(self.data)} bytes"
+        return f"the {self.place} of pass {self.pass_place} (`{self.pass_name}`), {len(self.data)} bytes"
 
 
 def _walked(value: Any, marked: _Marked, mark: "Callable[[Any], Any] | None") -> Any:
@@ -406,11 +413,11 @@ def _declare_those_taking_the_most_of_the_arena_as_they_are(plan: FramePlan) -> 
     plan's per-frame values needed."""
     found: "dict[int, tuple[PerFrame, str]]" = {}
     counts: "list[Counts]" = []
-    names: "dict[int, str]" = {}
-    for each in plan.passes:
+    first_taken_by: "dict[int, tuple[int, str]]" = {}
+    for pass_place, each in enumerate(plan.passes):
         before = set(found)
         _per_frame_values_of(each.arguments, found, counts)
-        names.update({key: each.name for key in found if key not in before})
+        first_taken_by.update({key: (pass_place, each.name) for key in found if key not in before})
 
     def taken(value: PerFrame) -> int:
         return _aligned(len(value.data))
@@ -423,7 +430,7 @@ def _declare_those_taking_the_most_of_the_arena_as_they_are(plan: FramePlan) -> 
     for value, place in sorted(found.values(), key=lambda found_at: taken(found_at[0]), reverse=True):
         if total <= ARENA_BYTES_FOR_VALUES:
             break
-        as_they_are[id(value)] = DeclaredAsItIs(names[id(value)], place, value.data)
+        as_they_are[id(value)] = DeclaredAsItIs(*first_taken_by[id(value)], place, value.data)
         total -= taken(value)
 
     def as_it_is_where_chosen(value: PerFrame, place: str) -> Any:
@@ -534,20 +541,18 @@ class SceneFrameProgram:
         """Warn that the program is declared again because a value declared as it is changed:
         the first time, then at most once each `WARNING_INTERVAL_SECONDS` while it keeps
         happening."""
-        before = {(each.pass_name, each.place): each.data for each in self._as_they_are}
-        changed = [
-            each
-            for each in marked.as_they_are
-            if before.get((each.pass_name, each.place), each.data) != each.data
-        ]
+        before = {each.key: each.data for each in self._as_they_are}
+        changed = [each for each in marked.as_they_are if before.get(each.key, each.data) != each.data]
         if not changed:
             return
         self._declared_again_unwarned += 1
         now = _seconds_now()
         if self._warned_at is not None and now - self._warned_at < WARNING_INTERVAL_SECONDS:
             return
+        # Once it repeats, the program is declared again frame after frame.
+        repeating = self._warned_at is not None or self._declared_again_unwarned > 1
         log.warning(
-            f"Scene Render declares its frame program again each frame: "
+            f"Scene Render declares its frame program again{' each frame' if repeating else ''}: "
             f"{', '.join(each.named() for each in changed)}, changes, and is declared as it is since "
             f"the frame's per-frame values need {marked.bytes_needed} bytes, past the "
             f"{ARENA_BYTES_FOR_VALUES} of the {FRAME_PROGRAM_DELTA_ARENA_BYTES}-byte arena they may take",
