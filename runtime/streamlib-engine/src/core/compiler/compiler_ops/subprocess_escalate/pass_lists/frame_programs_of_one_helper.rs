@@ -913,7 +913,7 @@ fn carry_the_gpu_times_found_complete(
             .zip(completed.gpu_time_of_each_pass.iter().flatten())
         {
             // A place an answer cannot name, at or past the whole tick's
-            // sentinel, is counted lost: no program holds that many passes.
+            // sentinel, is counted lost.
             match u16::try_from(*pass).ok().and_then(|pass| {
                 FrameProgramAnsweredGpuTime::of_a_pass(awaiting.tick, pass, nanoseconds_of(*time))
             }) {

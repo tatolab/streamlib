@@ -10,7 +10,8 @@
 use super::retained_frame_program_under_test::{
     BLUE, BLUE_RGBA, CYAN_RGBA, GREEN, GREEN_RGBA, HelperDeclaringPrograms, MAGENTA_RGBA, RED,
     RED_RGBA, a_delta_of, a_draw, a_draw_pass, a_fixed_square, a_program, a_registered_texture,
-    a_surface, choosing, enabled_by, refusal_of, taking_its_color_per_frame, with_the_color,
+    a_surface, choosing, enabled_by, paint_once, refusal_of, taking_its_color_per_frame,
+    with_the_color,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -287,32 +288,6 @@ fn a_disabled_pass_is_skipped() {
     }
 }
 
-/// A one-shot painting `color` into the registered texture `target`.
-fn paint_once(helper: &HelperDeclaringPrograms, target: &str, color: [f32; 4]) {
-    let mut one_shot = a_program(
-        "unused",
-        vec![a_surface(target)],
-        vec![a_draw_pass(a_draw(
-            &helper.paint,
-            0,
-            None,
-            Some(color),
-            a_fixed_square(SIDE),
-        ))],
-        Vec::new(),
-    );
-    one_shot.program = None;
-    let response = answered(
-        &helper.sandbox,
-        &helper.registry,
-        EscalateRequest::DeclareFrameProgram(one_shot),
-    );
-    assert!(
-        matches!(response, EscalateResponse::Ok(_)),
-        "painting {target} was refused: {response:?}"
-    );
-}
-
 /// A selector named `name` choosing among `candidates` for `chooses` of
 /// pass 0.
 fn a_selector(
@@ -347,8 +322,8 @@ fn a_toggle_switches_the_selected_binding() {
     let helper = HelperDeclaringPrograms::of_the_node("toggle_node");
     let _pictures = ["bloomed", "unbloomed", "lit-card", "unlit-card"]
         .map(|surface_id| a_registered_texture(&helper.sandbox, surface_id, SIDE));
-    paint_once(&helper, "bloomed", RED);
-    paint_once(&helper, "unbloomed", GREEN);
+    paint_once(&helper, a_surface("bloomed"), RED, SIDE);
+    paint_once(&helper, a_surface("unbloomed"), GREEN, SIDE);
     let kept = helper.declare_ok(a_program(
         "toggles",
         ["bloomed", "unbloomed", "lit-card", "unlit-card"]

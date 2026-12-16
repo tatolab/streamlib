@@ -10,18 +10,18 @@
 
 use super::retained_frame_program_under_test::{
     BLUE_RGBA, CYAN_RGBA, GREEN, GREEN_RGBA, HelperDeclaringPrograms, MAGENTA_RGBA, RED, RED_RGBA,
-    a_compute_kernel, a_delta_of, a_draw, a_draw_pass, a_drawn_sampled_and_copied_shape,
+    a_compute_kernel, a_copy, a_delta_of, a_draw, a_draw_pass, a_drawn_sampled_and_copied_shape,
     a_fixed_square, a_program, a_registered_texture, a_surface, of_the_extent, refusal_of,
     taking_its_color_per_frame, with_the_color,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateComputeBindingKind, EscalateRequestAcquireTexture, EscalateRequestCopyPass,
-    EscalateRequestDeclareFrameProgram, EscalateRequestDispatchPass,
-    EscalateRequestDispatchPassBinding, EscalateRequestExtent, EscalateRequestFrameProgramResource,
-    EscalateRequestHistoryView, EscalateRequestHistoryWhenNeverWritten, EscalateRequestPass,
-    EscalateRequestReleaseHandle, EscalateRequestTemporalHistoryView,
-    EscalateRequestTextureHeldByTheEngine, EscalateRequestTextureShapeDeclared,
+    EscalateComputeBindingKind, EscalateRequestAcquireTexture, EscalateRequestDeclareFrameProgram,
+    EscalateRequestDispatchPass, EscalateRequestDispatchPassBinding, EscalateRequestExtent,
+    EscalateRequestFrameProgramResource, EscalateRequestHistoryView,
+    EscalateRequestHistoryWhenNeverWritten, EscalateRequestPass, EscalateRequestReleaseHandle,
+    EscalateRequestTemporalHistoryView, EscalateRequestTextureHeldByTheEngine,
+    EscalateRequestTextureShapeDeclared,
 };
 use crate::iceoryx2::{
     FrameProgramPassEnableBits, FrameProgramTickOutcome, FrameProgramTickRefusal,
@@ -53,17 +53,6 @@ fn a_transient(
     EscalateRequestFrameProgramResource::Transient(EscalateRequestTextureHeldByTheEngine {
         name: name.to_string(),
         shape,
-    })
-}
-
-/// A copy of the resource at `source` into the one at `destination`, run by
-/// `enable_bit` where it names one.
-fn a_copy(source: u32, destination: u32, enable_bit: Option<u32>) -> EscalateRequestPass {
-    EscalateRequestPass::Copy(EscalateRequestCopyPass {
-        name: None,
-        source,
-        destination,
-        enable_bit,
     })
 }
 

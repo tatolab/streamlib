@@ -4,9 +4,9 @@
 //! What a declaration naming a program declares beyond a one-shot: the
 //! temporal histories a delta's reset bits number and the imported slots it
 //! names frames for, and what such a declaration is refused for before any
-//! pass is resolved: a frame number, and more passes, histories, imported
-//! slots or exports than a delta and its answer carry. A one-shot naming an
-//! imported slot is refused.
+//! pass is resolved: a frame number, and more histories, imported slots or
+//! exports than a delta and its answer carry; it holds any number of passes.
+//! A one-shot naming an imported slot is refused.
 
 use super::frame_program_declared::declared_frame_program_of;
 use super::frame_program_declared_tests::{
@@ -156,14 +156,16 @@ fn a_retained_program_naming_a_frame_number_is_refused_naming_it() {
     );
 }
 
-/// A retained program holding more passes than a delta's enable bits
-/// number, more temporal histories than its reset bits number, more imported
-/// slots than it names frames for, or more exports than an answer carries
-/// is refused naming the first past each; one at each limit is declared.
+/// A retained program holding more temporal histories than a delta's reset
+/// bits number, more imported slots than it names frames for, or more
+/// exports than an answer carries is refused naming the first past each;
+/// one at each limit is declared, and one of more passes than a delta's
+/// enable bits number is declared, the bits numbering enable flags.
 ///
 /// Red with each check reverted: the program past the limit is declared,
-/// and a delta cannot run its last pass, reset its last history, name its
-/// last import or an answer carry its last export.
+/// and a delta cannot reset its last history, name its last import or an
+/// answer carry its last export. Red with the passes counted against the
+/// enable bits: the program of 200 passes is refused.
 #[test]
 fn a_retained_program_past_what_a_delta_holds_is_refused_naming_the_first_past_it() {
     let program_of = |resources: Vec<EscalateRequestFrameProgramResource>, passes: usize| {
@@ -174,13 +176,9 @@ fn a_retained_program_past_what_a_delta_holds_is_refused_naming_the_first_past_i
     };
     let surfaces = || vec![a_surface("source"), a_surface("destination")];
 
-    if let Err(refusal) = declared_frame_program_of(program_of(surfaces(), 128)) {
-        panic!("128 passes are declared: {refusal}");
+    if let Err(refusal) = declared_frame_program_of(program_of(surfaces(), 200)) {
+        panic!("200 passes are declared: {refusal}");
     }
-    assert_refused_with(
-        program_of(surfaces(), 129),
-        "pass 128 is past the 128 passes a retained program holds; the program declares 129",
-    );
 
     let histories = |count: usize| {
         surfaces()

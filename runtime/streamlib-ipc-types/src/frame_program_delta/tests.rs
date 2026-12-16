@@ -127,7 +127,7 @@ fn enable_bits_are_read_and_set_by_their_number() {
     assert_eq!(FrameProgramPassEnableBits::BITS, 128);
     assert_eq!(
         FrameProgramPassEnableBits::BITS as usize,
-        FRAME_PROGRAM_DELTA_PASSES
+        FRAME_PROGRAM_DELTA_ENABLE_BITS
     );
     assert!(
         (0..FrameProgramPassEnableBits::BITS)
@@ -167,7 +167,7 @@ fn a_refusal_names_its_pass_and_subject_or_the_sentinel() {
 }
 
 /// The GPU's time on a whole tick rides among the times of its passes, in an
-/// entry naming the sentinel pass no program holds.
+/// entry naming the sentinel place, which no entry of a pass names.
 #[test]
 fn a_whole_tick_s_gpu_time_is_an_entry_naming_the_whole_tick_sentinel_pass() {
     let whole = FrameProgramAnsweredGpuTime::of_the_whole_tick(9, 1_500);
@@ -185,10 +185,6 @@ fn a_whole_tick_s_gpu_time_is_an_entry_naming_the_whole_tick_sentinel_pass() {
         "no pass takes the sentinel's place"
     );
     assert_eq!(FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS, u16::MAX);
-    assert!(
-        FRAME_PROGRAM_DELTA_PASSES < usize::from(FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS),
-        "no program holds a pass at the sentinel's place"
-    );
 }
 
 /// An exported frame carries a GPU pool slot frame's descriptor body and

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
-use streamlib::sdk::iceoryx2::FRAME_PROGRAM_DELTA_PASSES;
+use streamlib::sdk::iceoryx2::FRAME_PROGRAM_DELTA_ENABLE_BITS;
 
 use super::declaration::{
     PassKind, PythonFrameProgramDeclaration, SelectorUse, SlotOfAPass, SlotTakenByAPass,
@@ -284,7 +284,8 @@ impl PythonFrameProgramDeclaration {
     }
 
     /// The enable bit of the flag `flag`: the one it has, or the next for a
-    /// flag no pass names, refused past the most a program names.
+    /// flag no pass names, refused as `FrameProgramRefused` past the most a
+    /// program names.
     fn enable_bit_of(&self, flag: &str) -> PyResult<usize> {
         let recording = self.recording.lock();
         match recording
@@ -293,11 +294,11 @@ impl PythonFrameProgramDeclaration {
             .position(|known| known == flag)
         {
             Some(bit) => Ok(bit),
-            None if recording.enable_flags.len() >= FRAME_PROGRAM_DELTA_PASSES => {
-                Err(PyValueError::new_err(format!(
+            None if recording.enable_flags.len() >= FRAME_PROGRAM_DELTA_ENABLE_BITS => {
+                Err(self.program.get().refused(format_args!(
                     "enable flag {flag:?} would be this program's {}th; a program names at most \
-                     {FRAME_PROGRAM_DELTA_PASSES}",
-                    FRAME_PROGRAM_DELTA_PASSES + 1
+                     {FRAME_PROGRAM_DELTA_ENABLE_BITS}",
+                    FRAME_PROGRAM_DELTA_ENABLE_BITS + 1
                 )))
             }
             None => Ok(recording.enable_flags.len()),

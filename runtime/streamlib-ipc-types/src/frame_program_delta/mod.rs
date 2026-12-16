@@ -34,8 +34,9 @@ pub const FRAME_PROGRAM_DELTA_ARENA_BYTES: usize = 16 * 1024;
 /// The imported slots one delta names, at most.
 pub const FRAME_PROGRAM_DELTA_IMPORTED_SLOTS: usize = 16;
 
-/// The passes one program holds, at most: one enable bit each.
-pub const FRAME_PROGRAM_DELTA_PASSES: usize = 128;
+/// The enable bits one program's passes name, at most: one per enable flag,
+/// which any number of its passes share.
+pub const FRAME_PROGRAM_DELTA_ENABLE_BITS: usize = 128;
 
 /// The temporal histories one program names, at most: one reset bit each.
 pub const FRAME_PROGRAM_DELTA_HISTORIES: usize = 64;
@@ -74,7 +75,8 @@ pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 2_008;
 
 /// The pass an entry of [`FrameProgramTickAnswered::gpu_times`] names when it
 /// carries the GPU's time on its tick's whole submission rather than on one
-/// pass: past every place a program's passes take.
+/// pass. An answer names no pass at or past this place; the time of such a
+/// pass is counted in [`FrameProgramTickAnswered::gpu_times_lost`].
 pub const FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS: u16 = u16::MAX;
 
 /// One frame of a GPU pool slot a retained program imports for one tick: the
@@ -112,7 +114,8 @@ pub struct FrameProgramPassEnableBits {
 }
 
 impl FrameProgramPassEnableBits {
-    /// How many enable bits a delta holds: one per pass a program may hold.
+    /// How many enable bits a delta holds: one per enable flag a program's
+    /// passes may name.
     pub const BITS: u32 = 2 * u64::BITS;
     /// Every bit set: every pass runs.
     pub const ALL: Self = Self::from_words([u64::MAX; 2]);
@@ -188,7 +191,8 @@ pub struct FrameProgramDelta {
     pub arena_bytes_used: u32,
     /// Zero; a delta naming any flag is refused.
     pub flags: u32,
-    /// The enable bit of each pass: a pass whose bit is clear is skipped.
+    /// The enable bits the passes name: a pass whose bit is clear is
+    /// skipped.
     pub pass_enabled: FrameProgramPassEnableBits,
     /// One bit per temporal history, in the order the reply names them: a
     /// history whose bit is set reads its fallback this tick, as one no frame
@@ -427,7 +431,7 @@ impl FrameProgramAnsweredGpuTime {
 
     /// The entry carrying the GPU's time on the pass at `pass` of `tick`,
     /// `gpu_ns`; `None` for the place of the whole tick's sentinel, which no
-    /// pass takes.
+    /// entry of a pass names.
     pub const fn of_a_pass(tick: u64, pass: u16, gpu_ns: u64) -> Option<Self> {
         if pass == FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS {
             return None;
@@ -620,7 +624,7 @@ const _: () = assert!(
     std::mem::offset_of!(FrameProgramTickAnswered, gpu_times)
         == FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET
 );
-const _: () = assert!(FRAME_PROGRAM_DELTA_PASSES == FrameProgramPassEnableBits::BITS as usize);
+const _: () = assert!(FRAME_PROGRAM_DELTA_ENABLE_BITS == FrameProgramPassEnableBits::BITS as usize);
 const _: () = assert!(FRAME_PROGRAM_DELTA_HISTORIES == u64::BITS as usize);
 const _: () = assert!(FRAME_PROGRAM_DELTA_ARENA_BYTES <= u32::MAX as usize);
 
