@@ -21,11 +21,16 @@ pub(super) fn patched_at_checked(
     at: &EscalateRequestUniformBufferPatchedAt,
 ) -> Result<UniformBufferPatchedAt> {
     let EscalateRequestUniformBufferPatchedAt { offsets, bytes } = at;
-    if *bytes == 0 || offsets.is_empty() {
+    if *bytes == 0 {
         return Err(Error::GpuError(format!(
-            "the per-frame value patched into uniform buffer `{name}` is {bytes} bytes at {} \
-             offsets; it takes at least one byte at one offset",
-            offsets.len()
+            "the per-frame value patched into uniform buffer `{name}` is 0 bytes; it takes at \
+             least one"
+        )));
+    }
+    if offsets.is_empty() {
+        return Err(Error::GpuError(format!(
+            "the per-frame value patched into uniform buffer `{name}` is written at no offset; \
+             it takes at least one"
         )));
     }
     for offset in offsets {

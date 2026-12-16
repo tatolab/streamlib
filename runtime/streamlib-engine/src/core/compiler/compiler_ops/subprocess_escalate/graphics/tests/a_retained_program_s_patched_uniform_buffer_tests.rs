@@ -145,3 +145,52 @@ fn a_patch_past_the_buffer_or_overlapping_itself_is_refused_at_declare() {
         "{overlapping}"
     );
 }
+
+/// A value of no bytes, and one written at no offset, are refused at
+/// declare naming the buffer, each for what it lacks.
+#[test]
+fn a_patch_of_no_bytes_is_refused_at_declare() {
+    let helper = HelperDeclaringPrograms::of_the_node("empty_patch_node");
+    let _target = a_registered_texture(&helper.sandbox, "empty-patch-target", SIDE);
+
+    let no_bytes = helper
+        .declare(green_with_a_value_patched_at(
+            &helper,
+            "no-bytes",
+            "empty-patch-target",
+            vec![0],
+            0,
+        ))
+        .expect_err("a value of no bytes is refused");
+    assert!(
+        no_bytes.contains(
+            "the per-frame value patched into uniform buffer `shade` is 0 bytes; it takes at \
+             least one"
+        ),
+        "{no_bytes}"
+    );
+}
+
+/// A value written at no offset is refused at declare naming the buffer.
+#[test]
+fn a_patch_at_no_offset_is_refused_at_declare() {
+    let helper = HelperDeclaringPrograms::of_the_node("nowhere_patch_node");
+    let _target = a_registered_texture(&helper.sandbox, "nowhere-patch-target", SIDE);
+
+    let nowhere = helper
+        .declare(green_with_a_value_patched_at(
+            &helper,
+            "nowhere",
+            "nowhere-patch-target",
+            Vec::new(),
+            4,
+        ))
+        .expect_err("a value written nowhere is refused");
+    assert!(
+        nowhere.contains(
+            "the per-frame value patched into uniform buffer `shade` is written at no offset; it \
+             takes at least one"
+        ),
+        "{nowhere}"
+    );
+}
