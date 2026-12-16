@@ -1,0 +1,31 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""What a Scene Render frame program's runtime tests read out of a run's standard error: the lines
+each frame records, and those saying how its Preview Surfaces' MaterialX kernels came to be
+ready."""
+
+import re
+
+#: The count each frame's record carries of the bytes of requests the engine read from the node.
+REQUEST_BYTES_IN_A_RECORD = re.compile(
+    r"Scene Render drew a frame .*?\bbytes_of_the_requests_the_engine_read_from_this_helper=(\d+)"
+)
+#: A line Scene Render writes as it asks for the kernel of a Preview Surface's MaterialX shader.
+A_PREVIEW_SURFACE_SHADER_GENERATED = "Scene Render generated the MaterialX shader of a Preview Surface"
+#: A line Scene Render writes as the kernel of a Preview Surface's MaterialX shader is ready.
+A_MATERIALX_KERNEL_READY = "through their MaterialX shader, its kernel ready"
+#: The start of a line Scene Render writes as it draws its Preview Surfaces in its own shading
+#: rather than through MaterialX.
+PREVIEW_SURFACES_IN_THEIR_OWN_SHADING = "Scene Render draws its Preview Surfaces in its own shading"
+
+
+def frames_since_every_preview_surface_kernel_is_ready(stderr_lines: "list[str]") -> "list[str]":
+    """The records of Scene Render's frames after the kernel of every Preview Surface shader it
+    generated is ready, a line saying so for each shader generated; none while a shader's kernel
+    is still to be ready, or before any shader is generated."""
+    generated = sum(A_PREVIEW_SURFACE_SHADER_GENERATED in line for line in stderr_lines)
+    readied = [index for index, line in enumerate(stderr_lines) if A_MATERIALX_KERNEL_READY in line]
+    if generated == 0 or len(readied) < generated:
+        return []
+    return [line for line in stderr_lines[readied[-1] + 1 :] if REQUEST_BYTES_IN_A_RECORD.search(line)]

@@ -46,6 +46,11 @@ from scene_render_frame_program_projects import (
     write_the_stand_in_scene_seen_from_a_still_camera,
     write_the_virtual_set,
 )
+from scene_render_frame_program_records import (
+    PREVIEW_SURFACES_IN_THEIR_OWN_SHADING,
+    REQUEST_BYTES_IN_A_RECORD,
+    frames_since_every_preview_surface_kernel_is_ready,
+)
 from scene_render_stepped_probes import PICTURES_HASHED
 from scene_render_stepped_projects import the_stand_in_scene_drawn_on_a_stepped_clock
 from scene_render_stepped_stand_in_scene import write_the_stand_in_scene
@@ -57,9 +62,6 @@ pytestmark = pytest.mark.requires_gpu
 
 PICTURES_REPORTED_TIMEOUT_SECONDS = 600.0
 #: The count each frame's record carries of the bytes of requests the engine read from the node.
-REQUEST_BYTES_IN_A_RECORD = re.compile(
-    r"Scene Render drew a frame .*?\bbytes_of_the_requests_the_engine_read_from_this_helper=(\d+)"
-)
 #: The fewest pictures of the final stretch a video still playing into a camera card changes:
 #: more than the one change a single frame landing and then holding makes.
 CHANGES_OF_A_VIDEO_STILL_PLAYING = 3
@@ -264,21 +266,11 @@ def test_face_points_arriving_each_tick_are_imported_asking_the_engine_nothing(
 EPOCH_IN_A_RECORD = re.compile(r"Scene Render drew a frame .*?\bframe_program_epoch=(\d+)")
 #: The bytes of per-frame values each frame's record says its program lays out in its arena.
 VALUE_BYTES_IN_A_RECORD = re.compile(r"Scene Render drew a frame .*?\bframe_program_value_bytes=(\d+)")
-#: A line Scene Render writes as the kernel of a Preview Surface's MaterialX shader is ready.
-A_MATERIALX_KERNEL_READY = "through their MaterialX shader, its kernel ready"
 #: The frames after the last MaterialX kernel is ready before the measured ones, for the
 #: declaration that takes it up, and the frames measured.
 SETTLING_FRAMES, MEASURED_FRAMES = 30, 120
 #: Longest the 50 materials' kernels and the measured frames may take.
 ORBITING_FRAMES_TIMEOUT_SECONDS = 900.0
-
-
-def frames_since_the_last_kernel_ready(stderr_lines: "list[str]") -> "list[str]":
-    """The records of Scene Render's frames after the last line saying a MaterialX kernel is
-    ready, or after the first line where none is yet."""
-    readied = [index for index, line in enumerate(stderr_lines) if A_MATERIALX_KERNEL_READY in line]
-    since = stderr_lines[readied[-1] + 1 :] if readied else []
-    return [line for line in since if REQUEST_BYTES_IN_A_RECORD.search(line)]
 
 
 def test_fifty_materials_seen_from_an_orbiting_camera_run_each_frame_from_one_declaration(
@@ -291,19 +283,25 @@ def test_fifty_materials_seen_from_an_orbiting_camera_run_each_frame_from_one_de
     )
     write_the_virtual_set(project_directory)
     tatolabd = start_tatolabd_running_project(run)
-    tatolabd.await_stderr_containing(A_MATERIALX_KERNEL_READY, timeout=ORBITING_FRAMES_TIMEOUT_SECONDS)
     deadline = time.monotonic() + ORBITING_FRAMES_TIMEOUT_SECONDS
-    while len(frames_since_the_last_kernel_ready(tatolabd.stderr_text.splitlines())) < SETTLING_FRAMES + MEASURED_FRAMES:
+    while (
+        len(frames_since_every_preview_surface_kernel_is_ready(tatolabd.stderr_text.splitlines()))
+        < SETTLING_FRAMES + MEASURED_FRAMES
+    ):
+        assert PREVIEW_SURFACES_IN_THEIR_OWN_SHADING not in tatolabd.stderr_text, tatolabd.recent_stderr()
         assert time.monotonic() < deadline, (
-            f"Scene Render did not draw {SETTLING_FRAMES + MEASURED_FRAMES} frames after its last "
-            f"MaterialX kernel was ready within {ORBITING_FRAMES_TIMEOUT_SECONDS}s"
+            f"Scene Render did not draw {SETTLING_FRAMES + MEASURED_FRAMES} frames after every "
+            f"Preview Surface's MaterialX kernel was ready within {ORBITING_FRAMES_TIMEOUT_SECONDS}s"
         )
         time.sleep(1.0)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    records = frames_since_the_last_kernel_ready(tatolabd.stderr_text.splitlines())[SETTLING_FRAMES:]
+    records = frames_since_every_preview_surface_kernel_is_ready(tatolabd.stderr_text.splitlines())[SETTLING_FRAMES:]
     measured = records[:MEASURED_FRAMES]
+    assert PREVIEW_SURFACES_IN_THEIR_OWN_SHADING not in tatolabd.stderr_text, (
+        "every Preview Surface is drawn through its MaterialX shader"
+    )
     assert "Scene Render declares its frame program again" not in tatolabd.stderr_text
     counts = request_bytes_of_each_frame(measured)
     assert len(set(counts)) == 1, (
