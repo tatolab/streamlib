@@ -188,3 +188,31 @@ fn several_stress_projects_run_in_the_order_named_and_all_runs_every_one() {
         "{refusal}"
     );
 }
+
+/// `tatolab projects` lists ID, NAME, STATE, NODES and PROJECT, and a staged stress project's
+/// name, `Stress: <name>`, holds a space.
+///
+/// Mental-revert: reading the third word as the state reads the name's second word, and never
+/// sees the project fail or run.
+#[test]
+fn a_project_s_state_is_read_from_its_listing_line() {
+    let failed =
+        "P6d0a4b2e  Stress: virtual-set-1080p  failed  -  /stress/virtual-set-1080p/project";
+    assert_eq!(
+        ProjectState::of(Some(failed)),
+        ProjectState::Failed(failed.to_owned())
+    );
+    assert_eq!(
+        ProjectState::of(Some(
+            "P6d0a4b2e  Stress: two-scene-renders  running (degraded)  3  /stress/project"
+        )),
+        ProjectState::Running
+    );
+    assert_eq!(
+        ProjectState::of(Some(
+            "P6d0a4b2e  Stress: virtual-set-4k  preparing  -  /stress/project"
+        )),
+        ProjectState::Other
+    );
+    assert_eq!(ProjectState::of(None), ProjectState::Other);
+}

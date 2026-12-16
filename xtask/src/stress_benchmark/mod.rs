@@ -32,7 +32,7 @@ use clap::Args;
 
 use self::first_frames::{
     FirstFramesPass, FirstFramesWait, LOG_RECORDS_QUOTED, after_the_pass,
-    end_of_the_log_of_the_nodes_not_drawing,
+    end_of_the_log_of_the_nodes_not_drawing, with_the_end_of_the_log,
 };
 use self::inference_overlap::{chrome_trace, inferences_of_the_window};
 use self::measurement::{StressProjectMeasurement, each_frame_table};
@@ -53,8 +53,8 @@ pub const STRESS_PROJECTS_DIRECTORY: &str = "tests/project-on-runtime/stress-pro
 /// The lines `tatolab projects` heads its listing with.
 const PROJECTS_HEADER_LINES: usize = 1;
 
-/// The column of `tatolab projects` that holds a project's state.
-const PROJECTS_STATE_COLUMN: usize = 2;
+/// Every state `tatolab projects` lists a project in.
+const PROJECT_STATES: [&str; 5] = ["running", "closed", "failed", "preparing", "closing"];
 
 /// Where a test build of the runtime keeps the machine's directories, and the port its local API
 /// listens on; `streamlib_runtime_client_contract` names them only in a test build.
@@ -386,21 +386,21 @@ impl RuntimeUnderItsOwnRoot {
         Ok(listed
             .lines()
             .skip(PROJECTS_HEADER_LINES)
-            .find(|line| line.split_whitespace().nth(PROJECTS_STATE_COLUMN).is_some())
+            .find(|line| !line.trim().is_empty())
             .map(str::to_owned))
     }
 
-    /// The `tatolab projects` line of the project, if it failed.
-    fn failed_project(&self) -> Result<Option<String>> {
-        Ok(self
-            .the_project_line()?
-            .filter(|line| line.split_whitespace().nth(PROJECTS_STATE_COLUMN) == Some("failed")))
+    /// The project's state, as `tatolab projects` lists it.
+    fn the_project_state(&self) -> Result<(Option<String>, ProjectState)> {
+        let line = self.the_project_line()?;
+        let state = ProjectState::of(line.as_deref());
+        Ok((line, state))
     }
 
-    /// The first node of the project that is not running, ready and healthy, as `tatolab graph`
-    /// shows it, or `None` once every node is.
-    fn a_node_not_ready(&self) -> Result<Option<NodeNotReady>> {
-        let Some(line) = self.the_project_line()? else {
+    /// The first node of the project, listed as `project_line` by `tatolab projects`, that is
+    /// not running, ready and healthy, as `tatolab graph` shows it, or `None` once every node is.
+    fn a_node_not_ready(&self, project_line: Option<&str>) -> Result<Option<NodeNotReady>> {
+        let Some(line) = project_line else {
             return Ok(Some(NodeNotReady::StillStarting(
                 "the project is not listed yet".to_owned(),
             )));
@@ -419,9 +419,40 @@ impl RuntimeUnderItsOwnRoot {
     }
 }
 
+/// A project's state, as `tatolab projects` lists it.
+#[derive(Debug, PartialEq)]
+pub(super) enum ProjectState {
+    /// Failed, with the line listing it.
+    Failed(String),
+    /// Loaded and running, past its preparing.
+    Running,
+    /// Not listed yet, preparing, or closing.
+    Other,
+}
+
+impl ProjectState {
+    /// The state of the project `tatolab projects` lists as `line`, if it lists one.
+    fn of(line: Option<&str>) -> Self {
+        let Some(line) = line else {
+            return Self::Other;
+        };
+        // The name before the state may hold spaces, so the state is the first word after the
+        // id that names one.
+        let state = line
+            .split_whitespace()
+            .skip(1)
+            .find(|word| PROJECT_STATES.contains(word));
+        match state {
+            Some("failed") => Self::Failed(line.to_owned()),
+            Some("running") => Self::Running,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// Why a node is not running, ready and healthy.
 #[derive(Debug, PartialEq)]
-pub enum NodeNotReady {
+pub(super) enum NodeNotReady {
     /// Still coming up: not running yet, or running and not ready.
     StillStarting(String),
     /// Failed, raising, or stopping, which a measurement of it would hide.
@@ -578,51 +609,44 @@ fn run_one_stress_project(
             .into_iter()
             .map(|record| record.node_run_id)
             .collect();
-        let project_line = runtime.the_project_line()?;
-        let project_state = project_line
-            .as_deref()
-            .and_then(|line| line.split_whitespace().nth(PROJECTS_STATE_COLUMN));
-        let failed_project = project_line
-            .as_deref()
-            .filter(|_| project_state == Some("failed"));
+        let (project_line, project_state) = runtime.the_project_state()?;
         let node_not_ready = if drawing.len() < staged.scene_render_count {
-            runtime.a_node_not_ready()?
+            runtime.a_node_not_ready(project_line.as_deref())?
         } else {
             None
         };
         let pass = FirstFramesPass {
             drawing: drawing.len(),
             scene_render_count: staged.scene_render_count,
-            failed_project,
-            project_running: project_state == Some("running"),
+            project: &project_state,
             node_not_ready: node_not_ready.as_ref(),
             waited: opened_at.elapsed(),
             bound: first_frames_within,
         };
-        let end_of_the_log = || -> Result<Vec<String>> {
-            let project_log = match std::fs::read_to_string(&log) {
-                Ok(project_log) => project_log,
-                Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => String::new(),
-                Err(refused) => return Err(refused).context("reading the project log"),
-            };
-            Ok(end_of_the_log_of_the_nodes_not_drawing(
-                &project_log,
-                &drawing,
-                LOG_RECORDS_QUOTED,
-            ))
-        };
-        match after_the_pass(&pass, &end_of_the_log()?) {
+        match after_the_pass(&pass) {
             FirstFramesWait::Drawn => break,
             FirstFramesWait::KeepWaiting => std::thread::sleep(Duration::from_secs(2)),
             FirstFramesWait::GiveUp(why) => {
-                bail!("{why}\nsee {}", project.join(".tatolab/logs").display())
+                // Read only on giving up, so a log that cannot be read never ends a wait.
+                let quoted = match std::fs::read_to_string(&log) {
+                    Ok(project_log) => with_the_end_of_the_log(
+                        &why,
+                        &end_of_the_log_of_the_nodes_not_drawing(
+                            &project_log,
+                            &drawing,
+                            LOG_RECORDS_QUOTED,
+                        ),
+                    ),
+                    Err(unread) => format!("{why}; the project log could not be read: {unread}"),
+                };
+                bail!("{quoted}\nsee {}", project.join(".tatolab/logs").display())
             }
         }
     }
     // A model node may still be loading its weights after Scene Render's first frame; the
     // measurement is of every node running.
     loop {
-        match runtime.a_node_not_ready()? {
+        match runtime.a_node_not_ready(runtime.the_project_line()?.as_deref())? {
             None => break,
             Some(NodeNotReady::Unhealthy(why)) => bail!("a node is unhealthy: {why}"),
             Some(NodeNotReady::StillStarting(why)) => anyhow::ensure!(
@@ -653,13 +677,13 @@ fn run_one_stress_project(
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    if let Some(failed) = runtime.failed_project()? {
+    if let (_, ProjectState::Failed(failed)) = runtime.the_project_state()? {
         bail!(
             "the project failed while it was measured: {failed}; see {}",
             project.join(".tatolab/logs").display()
         );
     }
-    if let Some(not_ready) = runtime.a_node_not_ready()? {
+    if let Some(not_ready) = runtime.a_node_not_ready(runtime.the_project_line()?.as_deref())? {
         bail!("a node was not running, ready and healthy when the window ended: {not_ready}");
     }
     let removed = runtime.tatolab(&["rm", "--dir", &project_argument])?;

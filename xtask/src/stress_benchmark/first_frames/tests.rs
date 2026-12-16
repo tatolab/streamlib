@@ -13,34 +13,22 @@ fn pass<'a>(
     FirstFramesPass {
         drawing,
         scene_render_count: 1,
-        failed_project: None,
-        project_running: true,
+        project: &ProjectState::Running,
         node_not_ready,
         waited,
         bound: BOUND,
     }
 }
 
-fn end_of_the_log() -> Vec<String> {
-    vec![
-        "[error] Traceback (most recent call last):".to_owned(),
-        "[error] AttributeError: module 'tatolab.scene._native' has no attribute 'DrawingTextures'"
-            .to_owned(),
-    ]
-}
-
 #[test]
 fn the_wait_ends_once_every_scene_render_draws_and_waits_while_a_node_starts() {
     let starting = NodeNotReady::StillStarting("scene_render is Pending and Healthy".to_owned());
     assert_eq!(
-        after_the_pass(&pass(1, None, Duration::from_secs(5)), &end_of_the_log()),
+        after_the_pass(&pass(1, None, Duration::from_secs(5))),
         FirstFramesWait::Drawn
     );
     assert_eq!(
-        after_the_pass(
-            &pass(0, Some(&starting), Duration::from_secs(5)),
-            &end_of_the_log()
-        ),
+        after_the_pass(&pass(0, Some(&starting), Duration::from_secs(5))),
         FirstFramesWait::KeepWaiting
     );
 }
@@ -48,18 +36,28 @@ fn the_wait_ends_once_every_scene_render_draws_and_waits_while_a_node_starts() {
 /// Mental-revert: a wait that gives up only on a failed project waits out its whole bound on a
 /// node whose helper cannot import its module.
 #[test]
-fn a_node_that_cannot_start_ends_the_wait_at_once_naming_it_and_quoting_its_log() {
+fn a_node_that_cannot_start_ends_the_wait_at_once_naming_it() {
     let raising = NodeNotReady::Unhealthy(
         "scene_render: its helper raised: AttributeError: DrawingTextures".to_owned(),
     );
-    let FirstFramesWait::GiveUp(why) = after_the_pass(
-        &pass(0, Some(&raising), Duration::from_secs(5)),
-        &end_of_the_log(),
-    ) else {
+    let FirstFramesWait::GiveUp(why) =
+        after_the_pass(&pass(0, Some(&raising), Duration::from_secs(5)))
+    else {
         panic!("an unhealthy node ends the wait");
     };
-    assert!(why.contains("scene_render"), "{why}");
-    assert!(why.contains("has no attribute 'DrawingTextures'"), "{why}");
+    assert!(why.contains("scene_render: its helper raised"), "{why}");
+}
+
+#[test]
+fn a_failed_project_ends_the_wait_naming_its_listing() {
+    let failed = ProjectState::Failed("P1 Stress failed its venv did not sync".to_owned());
+    let FirstFramesWait::GiveUp(why) = after_the_pass(&FirstFramesPass {
+        project: &failed,
+        ..pass(0, None, Duration::from_secs(5))
+    }) else {
+        panic!("a failed project ends the wait");
+    };
+    assert!(why.contains("its venv did not sync"), "{why}");
 }
 
 /// While its project is prepared, the runtime holds each node as written and reports it
@@ -75,13 +73,10 @@ fn a_node_held_while_its_project_is_prepared_is_waited_on() {
             .to_owned(),
     );
     let preparing = FirstFramesPass {
-        project_running: false,
+        project: &ProjectState::Other,
         ..pass(0, Some(&held), Duration::from_secs(5))
     };
-    assert_eq!(
-        after_the_pass(&preparing, &end_of_the_log()),
-        FirstFramesWait::KeepWaiting
-    );
+    assert_eq!(after_the_pass(&preparing), FirstFramesWait::KeepWaiting);
 }
 
 /// Mental-revert: an unbounded wait keeps waiting on a node that never draws and never reports
@@ -90,20 +85,37 @@ fn a_node_held_while_its_project_is_prepared_is_waited_on() {
 fn a_scene_render_that_never_draws_ends_the_wait_at_its_bound_naming_the_node_not_ready() {
     let starting = NodeNotReady::StillStarting("scene_render is Restarting and Healthy".to_owned());
     assert_eq!(
-        after_the_pass(
-            &pass(0, Some(&starting), BOUND - Duration::from_secs(1)),
-            &end_of_the_log()
-        ),
+        after_the_pass(&pass(0, Some(&starting), BOUND - Duration::from_secs(1))),
         FirstFramesWait::KeepWaiting
     );
-    let FirstFramesWait::GiveUp(why) =
-        after_the_pass(&pass(0, Some(&starting), BOUND), &end_of_the_log())
-    else {
+    let FirstFramesWait::GiveUp(why) = after_the_pass(&pass(0, Some(&starting), BOUND)) else {
         panic!("the wait ends at its bound");
     };
     assert!(why.contains("0 of 1 Scene Render(s) drew within"), "{why}");
     assert!(why.contains("scene_render is Restarting"), "{why}");
-    assert!(why.contains("DrawingTextures"), "{why}");
+}
+
+/// Mental-revert: a give-up that drops the log's end names the node but not the error it
+/// raised.
+#[test]
+fn a_give_up_quotes_the_end_of_the_log_after_why() {
+    let end_of_the_log = [
+        "[error] Traceback (most recent call last):".to_owned(),
+        "[error] AttributeError: module 'tatolab.scene._native' has no attribute \
+         'DrawingTextures'"
+            .to_owned(),
+    ];
+    assert_eq!(
+        with_the_end_of_the_log("scene_render cannot start", &end_of_the_log),
+        "scene_render cannot start; the end of the log:\n  \
+         [error] Traceback (most recent call last):\n  \
+         [error] AttributeError: module 'tatolab.scene._native' has no attribute \
+         'DrawingTextures'"
+    );
+    assert_eq!(
+        with_the_end_of_the_log("scene_render cannot start", &[]),
+        "scene_render cannot start; the project log holds no record of a node not drawing"
+    );
 }
 
 #[test]
