@@ -123,11 +123,12 @@ impl PythonFrameProgramDeclaration {
         Ok(())
     }
 
-    /// An imported slot: a frame each frame of the program names with
-    /// `import_frame`, a `"texture"` or a `"pixel_buffer"` as `kind` says,
-    /// of `format` and at least `usage`, passed to passes as a texture this
-    /// declaration names.
-    #[pyo3(signature = (name, kind, format, usage = Vec::new()))]
+    /// An imported slot, which a frame fills with `import_frame`: a
+    /// `"texture"`, a `"pixel_buffer"` or a `"storage_buffer"` as `kind`
+    /// says, of `format`, for a storage buffer its element type, of at least
+    /// `usage` for a texture and of `shape` for a storage buffer, passed to
+    /// passes as a texture this declaration names.
+    #[pyo3(signature = (name, kind, format, usage = Vec::new(), shape = Vec::new()))]
     fn imported(
         &self,
         python: Python<'_>,
@@ -135,12 +136,13 @@ impl PythonFrameProgramDeclaration {
         kind: &str,
         format: &str,
         usage: Vec<String>,
+        shape: Vec<u64>,
     ) -> PyResult<PythonPassListTexture> {
         self.refuse_once_closed()?;
         let named = self
             .list
             .get()
-            .hold_an_imported_slot(python, name, kind, format, usage)?;
+            .hold_an_imported_slot(python, name, kind, format, usage, shape)?;
         let mut recording = self.recording.lock();
         if !recording.imports.contains(&named.stand_in) {
             recording.imports.push(named.stand_in.clone());

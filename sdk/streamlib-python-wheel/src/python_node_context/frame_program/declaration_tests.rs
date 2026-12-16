@@ -191,3 +191,91 @@ with program.frame() as frame:
         "the frame the second import names, at its own place"
     );
 }
+
+/// An imported storage buffer is sent by its kind, element type and shape,
+/// and a frame imports into it a `TensorGpuAttribute` a read returned, by
+/// the pooled frame its surface id names; anything else naming a
+/// `surface_id`, such as a Texture read, is refused as a binding of no
+/// surface is.
+///
+/// Red with only textures and pixel buffers imported: the declaration
+/// raises `ValueError` naming the kind. Red with a Tensor's attribute not
+/// taken: `import_frame` raises `TypeError`. Red with any object's
+/// `surface_id` taken: the stand-in for a Texture read is imported.
+#[test]
+fn a_storage_buffer_import_is_sent_and_takes_a_tensor_attribute_a_read_returned() {
+    let engine = StandInEngine::answering_each(FrameProgramTickOutcome::Submitted);
+    run_against_a_stand_in_parent(
+        &engine,
+        &format!(
+            r#"
+import sys
+if {sdk_root:?} not in sys.path:
+    sys.path.insert(0, {sdk_root:?})
+from tatolab.sdk.array_frame import TensorGpuAttribute
+
+class TensorGpuAttributeReadWithNoClaim(TensorGpuAttribute):
+    def __init__(self, surface_id, dtype, shape):
+        object.__setattr__(self, "surface_id", surface_id)
+        object.__setattr__(self, "dtype", dtype)
+        object.__setattr__(self, "shape", tuple(shape))
+
+replies.append(retained(epoch=1, arena_bytes=0, slots=[], imports=[0]))
+with program.declare() as declaration:
+    points = declaration.imported("points", "storage_buffer", "float32", shape=[478, 3])
+assert sent[-1]["resources"] == [{{"imported": {{"kind": "storage_buffer", "format": "float32", "shape": [478, 3]}}}}], sent[-1]
+
+def importing_a_texture_read():
+    with program.frame() as frame:
+        frame.import_frame(points, types.SimpleNamespace(surface_id="{A_FRAME_THIS_HELPER_READ}"))
+refused = raised(importing_a_texture_read)
+assert isinstance(refused, TypeError), repr(refused)
+
+with program.frame() as frame:
+    frame.import_frame(points, TensorGpuAttributeReadWithNoClaim("{A_FRAME_THIS_HELPER_READ}", "float32", (478, 3)))
+"#,
+            sdk_root = concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-sdk"),
+        ),
+    );
+
+    let delta = engine.next_delta();
+    assert_eq!(
+        delta.imported[0], THE_SLOT_OF_A_FRAME_THIS_HELPER_READ,
+        "the pooled frame the Tensor's attribute names"
+    );
+}
+
+/// A frame of none of the kinds `import_frame` takes is refused with a
+/// `TypeError` naming each of them, a `TensorGpuAttribute` among them.
+///
+/// Red with the binding's own refusal raised: the message names only a
+/// GpuSurfaceHandle, a PassListTexture and a surface id string.
+#[test]
+fn import_frame_refuses_a_frame_naming_every_kind_it_takes() {
+    let engine = StandInEngine::answering_each(FrameProgramTickOutcome::Submitted);
+    run_against_a_stand_in_parent(
+        &engine,
+        &format!(
+            r#"
+import sys
+if {sdk_root:?} not in sys.path:
+    sys.path.insert(0, {sdk_root:?})
+
+replies.append(retained(epoch=1, arena_bytes=0, slots=[], imports=[0]))
+with program.declare() as declaration:
+    points = declaration.imported("points", "storage_buffer", "float32", shape=[478, 3])
+
+def importing_a_number():
+    with program.frame() as frame:
+        frame.import_frame(points, 42)
+refused = raised(importing_a_number)
+assert isinstance(refused, TypeError), repr(refused)
+assert str(refused) == (
+    "import_frame takes a GpuSurfaceHandle, a PassListTexture, a surface id string or a "
+    "TensorGpuAttribute, not int"
+), str(refused)
+"#,
+            sdk_root = concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-sdk"),
+        ),
+    );
+}

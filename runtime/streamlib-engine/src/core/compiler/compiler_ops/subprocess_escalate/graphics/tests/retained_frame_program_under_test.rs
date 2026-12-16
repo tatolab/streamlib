@@ -15,7 +15,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestDrawPass, EscalateRequestDrawPassBinding,
     EscalateRequestDrawPassSlots, EscalateRequestDrawPassUniformBuffer, EscalateRequestExtent,
-    EscalateRequestExtentRule, EscalateRequestExtentShifted, EscalateRequestFrameProgramResource,
+    EscalateRequestExportedTexture, EscalateRequestExtentRule, EscalateRequestExtentShifted,
+    EscalateRequestFrameProgramResource, EscalateRequestRegisterComputeKernel,
     EscalateRequestFrameProgramSelector, EscalateRequestImportedKind,
     EscalateRequestImportedPerFrame, EscalateRequestPass, EscalateRequestPassTarget,
     EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
@@ -23,9 +24,11 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseFrameProgramRetained, EscalateResponseFrameProgramSlotKind,
+    EscalateResponseGpuPoolSlotFrame,
 };
 use crate::iceoryx2::{
-    FrameProgramDelta, FrameProgramPassEnableBits, FrameProgramTickAnswered,
+    FrameProgramDelta, FrameProgramDeltaImportedSlot, FrameProgramPassEnableBits,
+    FrameProgramTickAnswered,
     FrameProgramTickOutcome, FrameProgramTickRefusal,
 };
 
@@ -323,6 +326,7 @@ pub(super) fn an_imported_texture_created_for(
         kind: EscalateRequestImportedKind::Texture,
         format: format.to_string(),
         usage: usage.iter().map(|usage| usage.to_string()).collect(),
+        shape: Vec::new(),
     })
 }
 
@@ -397,4 +401,94 @@ pub(super) fn choosing(
         .find(|selector| selector.name == name)
         .unwrap_or_else(|| panic!("the program declares selector `{name}`: {retained:?}"));
     delta.arena[selector.offset as usize] = index;
+}
+
+/// The side of the frames [`a_camera_frame_painted`] paints.
+pub(super) const CAMERA_FRAME_SIDE: u32 = 64;
+
+/// The frame of the node output pool `camera` a one-shot painting `color`
+/// into it published, as its reply names it.
+pub(super) fn a_camera_frame_painted(
+    helper: &HelperDeclaringPrograms,
+    color: [f32; 4],
+) -> EscalateResponseGpuPoolSlotFrame {
+    let mut one_shot = a_program(
+        "unused",
+        vec![EscalateRequestFrameProgramResource::Export(
+            EscalateRequestExportedTexture {
+                output_pool_key: "camera".to_string(),
+                rotation_depth: 1,
+                shape: EscalateRequestTextureShapeDeclared {
+                    extent_rule: a_fixed_square(CAMERA_FRAME_SIDE),
+                    format: "rgba8_unorm".to_string(),
+                    usage: vec![
+                        "render_attachment".to_string(),
+                        "texture_binding".to_string(),
+                    ],
+                },
+            },
+        )],
+        vec![a_draw_pass(a_draw(
+            &helper.paint,
+            0,
+            None,
+            Some(color),
+            a_fixed_square(CAMERA_FRAME_SIDE),
+        ))],
+        Vec::new(),
+    );
+    one_shot.program = None;
+    let response = answered(
+        &helper.sandbox,
+        &helper.registry,
+        EscalateRequest::DeclareFrameProgram(one_shot),
+    );
+    let EscalateResponse::Ok(ok) = response else {
+        panic!("painting the camera frame was refused: {response:?}");
+    };
+    ok.exported_frames
+        .and_then(|mut frames| frames.pop())
+        .and_then(|frame| frame.gpu_pool_slot_frame)
+        .expect("a frame of a pool whose slots lease claim-table rows names its row")
+}
+
+/// The imported slot naming `frame`, its generation `generation`.
+pub(super) fn importing(
+    frame: &EscalateResponseGpuPoolSlotFrame,
+    generation: u64,
+) -> FrameProgramDeltaImportedSlot {
+    FrameProgramDeltaImportedSlot {
+        pool: streamlib_surface_client::gpu_pool_uuid_of_its_wire_name(&frame.pool)
+            .expect("a pool's wire name"),
+        slot: frame.slot,
+        pad: 0,
+        generation,
+    }
+}
+
+/// The generation `frame` names.
+pub(super) fn generation_of(frame: &EscalateResponseGpuPoolSlotFrame) -> u64 {
+    frame.generation.parse().expect("a decimal generation")
+}
+
+/// The compute kernel of `source`, registered for `helper`.
+pub(super) fn a_compute_kernel(helper: &HelperDeclaringPrograms, source: &str) -> String {
+    let response = answered(
+        &helper.sandbox,
+        &helper.registry,
+        EscalateRequest::RegisterComputeKernel(EscalateRequestRegisterComputeKernel {
+            samplers: Vec::new(),
+            bindings: Vec::new(),
+            push_constant_size: 0,
+            request_id: "register a compute kernel".to_string(),
+            source: source.to_string(),
+            stage: "compute".to_string(),
+            entry_point: String::new(),
+            spv_hex: String::new(),
+        }),
+    );
+    let EscalateResponse::Ok(ok) = response else {
+        panic!("registering a compute kernel was refused: {response:?}");
+    };
+    ok.handle_id
 }

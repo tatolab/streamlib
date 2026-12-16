@@ -736,7 +736,7 @@ fn tick_of_the_delta<'delta>(
         if *slot == FrameProgramDeltaImportedSlot::NONE {
             continue;
         }
-        let (surface_id, claimed) = imported_frame_claimed(sandbox, *slot, *expected)
+        let (surface_id, claimed) = imported_frame_claimed(sandbox, *slot, expected)
             .map_err(|refusal| DeltaRefused::naming_the_subject(refusal, import))?;
         imported_surface_ids.push((*place, surface_id));
         imported_frames_claimed.push(claimed);
@@ -793,13 +793,13 @@ fn refuse_a_viewport_or_scissor_of_the_tick(
 /// The surface id of the frame `slot` names, claimed against its producer's
 /// reuse, while its pool slot still publishes it, as the claim table here
 /// reads it, checked to be what `expected` names: a texture of its format
-/// created for at least its usage, or a pixel buffer of its format. A frame
-/// its producer rehanded between the table's reading and the claim is
-/// refused as retired.
+/// created for at least its usage, a pixel buffer of its format, or a tensor
+/// storage buffer of its layout. A frame its producer rehanded between the
+/// table's reading and the claim is refused as retired.
 fn imported_frame_claimed(
     sandbox: &GpuContextLimitedAccess,
     slot: FrameProgramDeltaImportedSlot,
-    expected: ResourceKnownAtDeclaration,
+    expected: &ResourceKnownAtDeclaration,
 ) -> std::result::Result<(String, SurfaceClaimedAgainstProducerReuse), FrameProgramTickRefusal> {
     let host_gpu_context = sandbox.host_inner();
     let surface_id = host_gpu_context
@@ -831,12 +831,15 @@ fn imported_frame_claimed(
         ResourceKnownAtDeclaration::Texture { format, usage } => host_gpu_context
             .resolve_texture_registration_by_surface_id(&surface_id, None, 0, 0)
             .is_ok_and(|registration| {
-                registration.texture().format() == format
-                    && registration.texture().was_created_for(usage)
+                registration.texture().format() == *format
+                    && registration.texture().was_created_for(*usage)
             }),
         ResourceKnownAtDeclaration::PixelBuffer { format } => host_gpu_context
             .get_pixel_buffer(&surface_id)
-            .is_ok_and(|buffer| buffer.format() == format),
+            .is_ok_and(|buffer| buffer.format() == *format),
+        ResourceKnownAtDeclaration::StorageBuffer(layout) => {
+            host_gpu_context.the_buffer_in_the_parent_wide_map_has_the_layout(&surface_id, layout)
+        }
     };
     if !of_its_shape {
         return Err(FrameProgramTickRefusal::ImportedFrameOfAnotherShape);

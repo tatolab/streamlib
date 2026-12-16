@@ -737,7 +737,7 @@ fn refuse_a_candidate_its_place_does_not_take(
             continue;
         };
         if let Some(why_not) =
-            takes.why_it_does_not_take(known, HowThePlaceNamesIt::AsASelectorsCandidate)
+            takes.why_it_does_not_take(&known, HowThePlaceNamesIt::AsASelectorsCandidate)
         {
             return Err(refused_in(
                 &pass.name,
@@ -771,7 +771,7 @@ fn refuse_a_binding_naming_what_it_does_not_take(
             continue;
         };
         if let Some(why_not) = what_a_binding_of_the_kind_takes(binding.kind)
-            .why_it_does_not_take(known, HowThePlaceNamesIt::AsTheResourceItBinds)
+            .why_it_does_not_take(&known, HowThePlaceNamesIt::AsTheResourceItBinds)
         {
             let what = if binding.element == 0 {
                 format!("binding `{}`", binding.name)
@@ -823,27 +823,32 @@ impl WhatASelectorsPlaceTakes {
     /// the place named from the resource as `how_named` names it; `None`
     /// where it takes it. A storage buffer binds only a tensor storage
     /// buffer the graph holds, which neither a texture nor a pixel buffer
-    /// is.
+    /// is, and every other place takes a texture.
     pub(super) fn why_it_does_not_take(
         self,
-        known: ResourceKnownAtDeclaration,
+        known: &ResourceKnownAtDeclaration,
         how_named: HowThePlaceNamesIt,
     ) -> Option<String> {
         let relative_clause = how_named.relative_clause();
-        let ResourceKnownAtDeclaration::Texture { format, usage } = known else {
-            return Some(match self {
-                Self::StorageBuffer => format!(
+        let takes_a_storage_buffer = matches!(self, Self::StorageBuffer);
+        let (format, usage) = match known {
+            ResourceKnownAtDeclaration::Texture { format, usage } => (*format, *usage),
+            ResourceKnownAtDeclaration::PixelBuffer { .. } if takes_a_storage_buffer => {
+                return Some(format!(
                     "is a pixel buffer, and the storage buffer {relative_clause} binds only a \
                      tensor storage buffer the graph holds"
-                ),
-                Self::SampledTexture
-                | Self::StorageImage
-                | Self::ColorTarget(_)
-                | Self::DepthTarget(_) => format!(
-                    "is a pixel buffer, and the {} {relative_clause} takes a texture",
-                    self.named()
-                ),
-            });
+                ));
+            }
+            ResourceKnownAtDeclaration::StorageBuffer(_) if takes_a_storage_buffer => return None,
+            ResourceKnownAtDeclaration::PixelBuffer { .. } => {
+                return Some(self.taking_a_texture("a pixel buffer", relative_clause));
+            }
+            ResourceKnownAtDeclaration::StorageBuffer(layout) => {
+                return Some(self.taking_a_texture(
+                    &format!("a {} storage buffer", layout.element_type()),
+                    relative_clause,
+                ));
+            }
         };
         let format_named = format.wire_name();
         match self {
@@ -890,6 +895,15 @@ impl WhatASelectorsPlaceTakes {
             | Self::ColorTarget(_)
             | Self::DepthTarget(_) => None,
         }
+    }
+
+    /// Why this place, which takes a texture, does not take `what_it_is`, as
+    /// `relative_clause` names the place from it.
+    fn taking_a_texture(self, what_it_is: &str, relative_clause: &str) -> String {
+        format!(
+            "is {what_it_is}, and the {} {relative_clause} takes a texture",
+            self.named()
+        )
     }
 
     /// How a refusal names this place.

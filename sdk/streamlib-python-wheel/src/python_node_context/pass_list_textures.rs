@@ -192,9 +192,11 @@ pub(crate) struct TextureTheEngineHoldsForAList {
     pub(crate) resource: Py<PyDict>,
     pub(crate) exported_through: Option<ExportedThroughAPool>,
     pub(crate) history_view: Option<TemporalHistoryView>,
-    /// The kind of an imported slot, `"texture"` or `"pixel_buffer"`;
-    /// `None` for any other texture.
+    /// The kind of an imported slot, `"texture"`, `"pixel_buffer"` or
+    /// `"storage_buffer"`; `None` for any other texture.
     pub(crate) imported_slot_kind: Option<String>,
+    /// The shape of an imported storage buffer; empty for any other texture.
+    pub(crate) imported_slot_shape: Vec<u64>,
 }
 
 impl TextureTheEngineHoldsForAList {
@@ -220,6 +222,7 @@ impl TextureTheEngineHoldsForAList {
             exported_through: Some(exported_through),
             history_view: None,
             imported_slot_kind: None,
+            imported_slot_shape: Vec::new(),
         })
     }
 
@@ -262,12 +265,15 @@ impl TextureTheEngineHoldsForAList {
             exported_through: None,
             history_view,
             imported_slot_kind: None,
+            imported_slot_shape: Vec::new(),
         })
     }
 
     /// The imported slot `name` of a frame program the list `declared_in`
-    /// declares: a frame each tick names, a texture or a pixel buffer as
-    /// `kind` says, of `format` and at least `usage`. It holds no extent of
+    /// declares: a frame a tick names, a texture, a pixel buffer or a tensor
+    /// storage buffer as `kind` says, of `format`, for a storage buffer its
+    /// element type, of at least `usage` for a texture and of `shape` for a
+    /// storage buffer. It holds no extent of
     /// its own, so it is named as of none.
     pub(crate) fn imported_slot(
         python: Python<'_>,
@@ -276,10 +282,12 @@ impl TextureTheEngineHoldsForAList {
         kind: &str,
         format: &str,
         usage: Vec<String>,
+        shape: Vec<u64>,
     ) -> PyResult<Self> {
-        if !matches!(kind, "texture" | "pixel_buffer") {
+        if !matches!(kind, "texture" | "pixel_buffer" | "storage_buffer") {
             return Err(PyValueError::new_err(format!(
-                "an imported slot is a \"texture\" or a \"pixel_buffer\", not {kind:?}"
+                "an imported slot is a \"texture\", a \"pixel_buffer\" or a \"storage_buffer\", \
+                 not {kind:?}"
             )));
         }
         let imported = PyDict::new(python);
@@ -287,6 +295,9 @@ impl TextureTheEngineHoldsForAList {
         imported.set_item("format", format)?;
         if !usage.is_empty() {
             imported.set_item("usage", usage.clone())?;
+        }
+        if !shape.is_empty() {
+            imported.set_item("shape", shape.clone())?;
         }
         let resource = PyDict::new(python);
         resource.set_item("imported", imported)?;
@@ -302,6 +313,7 @@ impl TextureTheEngineHoldsForAList {
             exported_through: None,
             history_view: None,
             imported_slot_kind: Some(kind.to_owned()),
+            imported_slot_shape: shape,
         })
     }
 
@@ -317,10 +329,25 @@ impl TextureTheEngineHoldsForAList {
     }
 
     /// Whether `other` names the same texture as this, of the same shape
-    /// and, for an imported slot, of the same kind.
+    /// and, for an imported slot, of the same kind and, for a storage
+    /// buffer, the same element type and shape.
     pub(crate) fn is_declared_as(&self, other: &Self) -> bool {
         self.stand_in == other.stand_in
             && self.declared == other.declared
             && self.imported_slot_kind == other.imported_slot_kind
+            && self.imported_slot_shape == other.imported_slot_shape
+    }
+
+    /// How a refusal names the imported storage-buffer shapes of this and
+    /// `other` where they differ: ` (shape [..], then [..])`; empty where
+    /// they agree.
+    pub(crate) fn both_shapes_where_they_differ(&self, other: &Self) -> String {
+        if self.imported_slot_shape == other.imported_slot_shape {
+            return String::new();
+        }
+        format!(
+            " (shape {:?}, then {:?})",
+            self.imported_slot_shape, other.imported_slot_shape
+        )
     }
 }

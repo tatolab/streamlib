@@ -7,8 +7,9 @@
 use super::resources_of_a_list::declared_resources_of_a_list;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestExtent, EscalateRequestExtentRule, EscalateRequestFrameProgramResource,
-    EscalateRequestHistoryView, EscalateRequestTemporalHistoryView,
-    EscalateRequestTextureHeldByTheEngine, EscalateRequestTextureShapeDeclared,
+    EscalateRequestHistoryView, EscalateRequestImportedKind, EscalateRequestImportedPerFrame,
+    EscalateRequestTemporalHistoryView, EscalateRequestTextureHeldByTheEngine,
+    EscalateRequestTextureShapeDeclared,
 };
 
 /// An rgba8 shape a draw renders into and samples, `width` by 64.
@@ -99,4 +100,65 @@ fn both_views_of_a_history_and_a_transient_named_twice_are_declared() {
     ];
 
     assert!(declared_resources_of_a_list(resources.to_vec(), None).is_ok());
+}
+
+/// An imported slot of `kind`, `format`, `usage` and `shape`.
+fn an_imported(
+    kind: EscalateRequestImportedKind,
+    format: &str,
+    usage: &[&str],
+    shape: &[u64],
+) -> EscalateRequestFrameProgramResource {
+    EscalateRequestFrameProgramResource::Imported(EscalateRequestImportedPerFrame {
+        kind,
+        format: format.to_string(),
+        usage: usage.iter().map(|usage| usage.to_string()).collect(),
+        shape: shape.to_vec(),
+    })
+}
+
+/// An imported slot names a usage only as a texture and a shape only as a
+/// storage buffer, and a storage buffer names its shape: anything else is
+/// refused as the list declares it, naming the kind.
+///
+/// Red with the shape read only for a storage buffer: a texture naming a
+/// shape is declared, the shape dropped.
+#[test]
+fn an_imported_slot_names_a_usage_only_as_a_texture_and_a_shape_only_as_a_storage_buffer() {
+    use EscalateRequestImportedKind::{PixelBuffer, StorageBuffer, Texture};
+    for (imported, refused_for) in [
+        (
+            an_imported(PixelBuffer, "bgra32", &["texture_binding"], &[]),
+            "an imported pixel buffer names the usage",
+        ),
+        (
+            an_imported(StorageBuffer, "float32", &["texture_binding"], &[3]),
+            "an imported storage buffer names the usage",
+        ),
+        (
+            an_imported(Texture, "rgba8_unorm", &["texture_binding"], &[3]),
+            "an imported texture names the shape [3]",
+        ),
+        (
+            an_imported(StorageBuffer, "float32", &[], &[]),
+            "needs at least one dimension",
+        ),
+        (
+            an_imported(StorageBuffer, "float64", &[], &[3]),
+            "unknown tensor dtype \"float64\"",
+        ),
+    ] {
+        let refusal = match declared_resources_of_a_list(vec![imported], None) {
+            Ok(_) => panic!("the slot was declared; expected a refusal naming {refused_for:?}"),
+            Err(refusal) => refusal.to_string(),
+        };
+        assert!(refusal.contains(refused_for), "{refusal}");
+    }
+    assert!(
+        declared_resources_of_a_list(
+            vec![an_imported(StorageBuffer, "float32", &[], &[478, 3])],
+            None
+        )
+        .is_ok()
+    );
 }

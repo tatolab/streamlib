@@ -20,7 +20,9 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestFrameProgramResource, EscalateRequestHistoryView, EscalateRequestImportedKind,
     EscalateRequestImportedPerFrame, EscalateRequestPass,
 };
-use crate::core::rhi::{PixelFormat, TextureFormat, TextureUsages};
+use crate::core::rhi::{
+    PixelFormat, TensorElementType, TensorStorageBufferLayout, TextureFormat, TextureUsages,
+};
 
 /// `request` naming the program `name`.
 fn named(
@@ -37,6 +39,7 @@ fn an_imported_texture() -> EscalateRequestFrameProgramResource {
         kind: EscalateRequestImportedKind::Texture,
         format: "rgba8_unorm".to_string(),
         usage: vec!["texture_binding".to_string()],
+        shape: Vec::new(),
     })
 }
 
@@ -81,6 +84,7 @@ fn a_declaration_naming_a_program_records_its_histories_and_imported_slots() {
                     kind: EscalateRequestImportedKind::PixelBuffer,
                     format: "bgra32".to_string(),
                     usage: Vec::new(),
+                    shape: Vec::new(),
                 }),
             ],
             vec![a_dispatch("brighten", 0, 2)],
@@ -240,6 +244,7 @@ fn an_imported_pixel_buffer_naming_a_usage_is_refused_naming_it() {
                     kind: EscalateRequestImportedKind::PixelBuffer,
                     format: "bgra32".to_string(),
                     usage: vec!["texture_binding".to_string()],
+                    shape: Vec::new(),
                 }),
             ],
             vec![a_dispatch("brighten", 0, 1)],
@@ -264,7 +269,7 @@ fn a_depth_target_s_candidate_not_created_to_be_a_depth_attachment_is_refused() 
     let depth_target = WhatASelectorsPlaceTakes::DepthTarget(Some(TextureFormat::Depth32Float));
     assert_eq!(
         depth_target.why_it_does_not_take(
-            ResourceKnownAtDeclaration::Texture {
+            &ResourceKnownAtDeclaration::Texture {
                 format: TextureFormat::Depth32Float,
                 usage: TextureUsages::DEPTH_ATTACHMENT,
             },
@@ -274,7 +279,7 @@ fn a_depth_target_s_candidate_not_created_to_be_a_depth_attachment_is_refused() 
     );
     let why = depth_target
         .why_it_does_not_take(
-            ResourceKnownAtDeclaration::Texture {
+            &ResourceKnownAtDeclaration::Texture {
                 format: TextureFormat::Depth32Float,
                 usage: TextureUsages::COPY_SRC,
             },
@@ -288,7 +293,7 @@ fn a_depth_target_s_candidate_not_created_to_be_a_depth_attachment_is_refused() 
     assert!(
         depth_target
             .why_it_does_not_take(
-                ResourceKnownAtDeclaration::Texture {
+                &ResourceKnownAtDeclaration::Texture {
                     format: TextureFormat::Rgba8Unorm,
                     usage: TextureUsages::DEPTH_ATTACHMENT,
                 },
@@ -315,11 +320,48 @@ fn a_storage_buffer_takes_no_pixel_buffer() {
         (HowThePlaceNamesIt::AsTheResourceItBinds, "it is bound to"),
     ] {
         assert_eq!(
-            WhatASelectorsPlaceTakes::StorageBuffer.why_it_does_not_take(pixel_buffer, how_named),
+            WhatASelectorsPlaceTakes::StorageBuffer.why_it_does_not_take(&pixel_buffer, how_named),
             Some(format!(
                 "is a pixel buffer, and the storage buffer {relative_clause} binds only a tensor \
                  storage buffer the graph holds"
             ))
         );
     }
+}
+
+/// An imported storage buffer is taken by a storage buffer alone: every
+/// place taking a texture refuses it, naming its element type.
+///
+/// Red with a storage buffer taken by every place: no reason is given, and a
+/// sampled binding or a target resolves a tensor as a texture at every tick.
+#[test]
+fn a_storage_buffer_is_taken_by_a_storage_buffer_alone() {
+    let storage_buffer = ResourceKnownAtDeclaration::StorageBuffer(
+        TensorStorageBufferLayout::new(vec![478, 3], TensorElementType::Float32)
+            .expect("a layout of two dimensions"),
+    );
+    let how_named = HowThePlaceNamesIt::AsTheResourceItBinds;
+    for (place, named) in [
+        (WhatASelectorsPlaceTakes::SampledTexture, "sampled binding"),
+        (WhatASelectorsPlaceTakes::StorageImage, "storage image"),
+        (
+            WhatASelectorsPlaceTakes::ColorTarget(TextureFormat::Rgba8Unorm),
+            "color target",
+        ),
+        (
+            WhatASelectorsPlaceTakes::DepthTarget(Some(TextureFormat::Depth32Float)),
+            "depth target",
+        ),
+    ] {
+        assert_eq!(
+            place.why_it_does_not_take(&storage_buffer, how_named),
+            Some(format!(
+                "is a float32 storage buffer, and the {named} it is bound to takes a texture"
+            ))
+        );
+    }
+    assert_eq!(
+        WhatASelectorsPlaceTakes::StorageBuffer.why_it_does_not_take(&storage_buffer, how_named),
+        None
+    );
 }

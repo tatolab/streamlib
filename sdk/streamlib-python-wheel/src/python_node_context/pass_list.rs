@@ -815,7 +815,7 @@ impl PythonPassList {
     }
 
     /// What the list names the imported slot `name` of a frame program by: a
-    /// frame each tick names, of `kind`, `format` and `usage`.
+    /// frame a tick names, of `kind`, `format`, `usage` and `shape`.
     pub(super) fn hold_an_imported_slot(
         &self,
         python: Python<'_>,
@@ -823,6 +823,7 @@ impl PythonPassList {
         kind: &str,
         format: &str,
         usage: Vec<String>,
+        shape: Vec<u64>,
     ) -> PyResult<PythonPassListTexture> {
         self.hold(TextureTheEngineHoldsForAList::imported_slot(
             python,
@@ -831,6 +832,7 @@ impl PythonPassList {
             kind,
             format,
             usage,
+            shape,
         )?)
     }
 
@@ -863,9 +865,10 @@ impl PythonPassList {
         {
             if !held.is_declared_as(&texture) {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "{} is already named in this list with another extent, format, usage or \
-                     kind; a list names each texture of one shape",
-                    texture.stand_in
+                    "{} is already named in this list with another extent, format, usage, kind \
+                     or shape{}; a list names each texture of one shape",
+                    texture.stand_in,
+                    held.both_shapes_where_they_differ(&texture)
                 )));
             }
             return Ok(held.as_named_in_the_list());
