@@ -462,7 +462,6 @@ def test_each_frame_s_record_carries_the_epoch_of_the_program_it_ran(tmp_path: P
     )
 
 
-
 #: Where a MaterialX draw's uniform buffer holds the eye in each of its two materials' values, as
 #: a hand-built layout of known offsets lays them out.
 EYE_OFFSETS = (16, 288)

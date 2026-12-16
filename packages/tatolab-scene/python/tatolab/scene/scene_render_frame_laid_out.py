@@ -157,8 +157,7 @@ def with_per_frame_uniforms(passes: "list[FramePass]", eyes: "dict[bytes, PerFra
     for each in passes:
         bindings = dict(each.arguments["bindings"])
         values = bindings.get(PIXEL_UNIFORM_BUFFER)
-        if isinstance(values, BytesSeenFromTheEye) and the_eye_at_each_offset(values) is not None:
-            eye = the_eye_at_each_offset(values)
+        if isinstance(values, BytesSeenFromTheEye) and (eye := the_eye_at_each_offset(values)) is not None:
             bindings[PIXEL_UNIFORM_BUFFER] = PerFrameAt(bytes(values), eyes.setdefault(eye, PerFrame(eye)), values.eye_at)
         elif isinstance(values, bytes):
             bindings[PIXEL_UNIFORM_BUFFER] = PerFrame(bytes(values))

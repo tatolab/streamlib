@@ -49,6 +49,7 @@ from scene_render_frame_program_projects import (
 from scene_render_stepped_probes import PICTURES_HASHED
 from scene_render_stepped_projects import the_stand_in_scene_drawn_on_a_stepped_clock
 from scene_render_stepped_stand_in_scene import write_the_stand_in_scene
+from tatolab.scene.scene_render_frame_program import ARENA_BYTES_FOR_VALUES
 from test_moq_gateway_nodes import set_input_values_while_playing
 from test_scene_render_stepped_pictures import RECORDED_HASHES, SELECTED_DEVICE_LOG_LINE, host_cpu_model
 
@@ -263,9 +264,6 @@ def test_face_points_arriving_each_tick_are_imported_asking_the_engine_nothing(
 EPOCH_IN_A_RECORD = re.compile(r"Scene Render drew a frame .*?\bframe_program_epoch=(\d+)")
 #: The bytes of per-frame values each frame's record says its program lays out in its arena.
 VALUE_BYTES_IN_A_RECORD = re.compile(r"Scene Render drew a frame .*?\bframe_program_value_bytes=(\d+)")
-#: The bytes of a delta's arena the per-frame values may take: 16 KiB, short of 1 KiB for the
-#: selectors after them.
-ARENA_BYTES_FOR_VALUES = 15 * 1024
 #: A line Scene Render writes as the kernel of a Preview Surface's MaterialX shader is ready.
 A_MATERIALX_KERNEL_READY = "through their MaterialX shader, its kernel ready"
 #: The frames after the last MaterialX kernel is ready before the measured ones, for the

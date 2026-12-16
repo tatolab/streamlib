@@ -7,9 +7,10 @@ the values that frame sets.
 Each frame Scene Render lays its frame out as a `FramePlan`: its passes and copies in order, as
 `FramePass`es and `FrameCopy`s, naming the textures the program holds by the `ProgramTexture`,
 `HistoryView` and `ProgramExport` that stand for them, and marking what changes from one frame
-to the next: `PerFrame` bytes, `PerFrameAt` bytes written into others declared once, a `Choice` among candidates, a draw's `Counts`, a render area that
-is `ExtentOf` the program's, an enable flag a pass names, the frame each `ProgramImport` reads and
-the extent itself. Everything else is the program's structure. `SceneFrameProgram` declares the program again only when that structure
+to the next: `PerFrame` bytes, `PerFrameAt` bytes written into others declared once, a `Choice`
+among candidates, a draw's `Counts`, a render area that is `ExtentOf` the program's, an enable
+flag a pass names, the frame each `ProgramImport` reads and the extent itself. Everything else is
+the program's structure. `SceneFrameProgram` declares the program again only when that structure
 changes, and otherwise runs the frame from the marked values alone, which reach the engine through
 shared memory with nothing sent over the node's socket.
 """
