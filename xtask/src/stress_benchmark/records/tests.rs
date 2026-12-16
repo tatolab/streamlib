@@ -104,3 +104,23 @@ fn the_window_selects_the_records_taken_in_it_and_refuses_being_empty() {
     assert_eq!(selected, [10, 19]);
     assert!(MeasuredWindow::new(20, 20).is_err());
 }
+
+#[test]
+fn a_frame_record_carries_its_frame_program_epoch_when_it_names_one() {
+    let with_an_epoch = r#"{"host_ts":1,"message":"Scene Render drew a frame","node_run_id":"P1","attrs":{"whole_frame_ms":10.0,"frame_program_epoch":2}}"#;
+    assert_eq!(
+        FrameRecord::from_log_line(with_an_epoch)
+            .unwrap()
+            .unwrap()
+            .frame_program_epoch,
+        Some(2)
+    );
+    let without_one = r#"{"host_ts":1,"message":"Scene Render drew a frame","node_run_id":"P1","attrs":{"whole_frame_ms":10.0}}"#;
+    assert_eq!(
+        FrameRecord::from_log_line(without_one)
+            .unwrap()
+            .unwrap()
+            .frame_program_epoch,
+        None
+    );
+}

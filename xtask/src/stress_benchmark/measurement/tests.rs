@@ -16,6 +16,7 @@ fn frame(node: &str, host_ms: u64, period_ms: f64, gpu_ms: f64) -> FrameRecord {
         gpu_ms: Some(gpu_ms),
         submission_split: SubmissionSplit::default(),
         submission: None,
+        frame_program_epoch: None,
     }
 }
 
