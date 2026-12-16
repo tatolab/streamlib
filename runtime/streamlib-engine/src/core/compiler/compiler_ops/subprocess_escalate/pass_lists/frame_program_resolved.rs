@@ -148,6 +148,35 @@ impl FrameProgramResolved {
         if self.extent == Some(extent) {
             return Ok(false);
         }
+        let SizesAtTheExtent {
+            resources: resource_sizes,
+            render_areas,
+        } = self.sizes_at_the_extent(extent)?;
+        for (resource, size) in self.resources.iter_mut().zip(resource_sizes) {
+            if let Some(size) = size {
+                resource.resize_to(size);
+            }
+        }
+        for (pass, render_area) in self.passes.iter_mut().zip(render_areas) {
+            if let (Some(render_area), PassKindResolvedOnce::Draw(draw)) =
+                (render_area, &mut pass.resolved)
+            {
+                draw.extent = (render_area.width, render_area.height);
+            }
+        }
+        self.extent = Some(extent);
+        Ok(true)
+    }
+
+    /// Whether the program can follow `extent`, as
+    /// [`Self::follow_the_extent`] refuses it, leaving the program as it is.
+    pub(super) fn can_follow_the_extent(&self, extent: EscalateRequestExtent) -> bool {
+        self.extent == Some(extent) || self.sizes_at_the_extent(extent).is_ok()
+    }
+
+    /// The size each resource and the render area of each pass come to at
+    /// `extent`; refused as [`Self::follow_the_extent`] refuses it.
+    fn sizes_at_the_extent(&self, extent: EscalateRequestExtent) -> Result<SizesAtTheExtent> {
         if extent.width == 0 || extent.height == 0 {
             return Err(Error::GpuError(format!(
                 "the extent {}x{} holds no pixel",
@@ -170,20 +199,10 @@ impl FrameProgramResolved {
                 Some(_) | None => Ok(None),
             })
             .collect::<Result<Vec<_>>>()?;
-        for (resource, size) in self.resources.iter_mut().zip(resource_sizes) {
-            if let Some(size) = size {
-                resource.resize_to(size);
-            }
-        }
-        for (pass, render_area) in self.passes.iter_mut().zip(render_areas) {
-            if let (Some(render_area), PassKindResolvedOnce::Draw(draw)) =
-                (render_area, &mut pass.resolved)
-            {
-                draw.extent = (render_area.width, render_area.height);
-            }
-        }
-        self.extent = Some(extent);
-        Ok(true)
+        Ok(SizesAtTheExtent {
+            resources: resource_sizes,
+            render_areas,
+        })
     }
 
     /// The name of each texture the engine holds for the program under a
@@ -354,6 +373,14 @@ impl PassKindResolvedOnce {
     }
 }
 
+/// The size each resource of a program and the render area of each of its
+/// passes come to at one extent, by place; `None` for one following no
+/// extent.
+struct SizesAtTheExtent {
+    resources: Vec<Option<EscalateRequestExtent>>,
+    render_areas: Vec<Option<EscalateRequestExtent>>,
+}
+
 /// What one tick of a resolved list hands it: the frame the tick is counted
 /// in, and for any pass, by its place in the list, the values it runs with in
 /// place of those it was resolved with, borrowed from where the tick reads
@@ -384,6 +411,9 @@ pub(in super::super) struct FrameProgramTick<'values> {
     /// The claim on each imported frame against its producer's reuse, held
     /// until the tick's submission completes.
     pub(in super::super) imported_frames_claimed: Vec<SurfaceClaimedAgainstProducerReuse>,
+    /// The extent the tick follows, which the program follows back where
+    /// the tick is not submitted; `None` for a program following none.
+    pub(in super::super) extent_to_follow: Option<EscalateRequestExtent>,
 }
 
 impl FrameProgramTick<'_> {

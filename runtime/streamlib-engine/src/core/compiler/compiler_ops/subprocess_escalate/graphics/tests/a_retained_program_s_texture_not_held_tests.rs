@@ -3,9 +3,10 @@
 
 //! A tick whose transient the engine cannot hold is refused naming that
 //! resource, so a helper can tell which texture of its program the GPU
-//! refused; the next tick holds it and runs. A tick that ran carries how
-//! long its delta took to read, and once its submission completes an answer
-//! carries the GPU's time on the whole tick beside each pass's.
+//! refused, and leaves what the last accepted tick held; the next tick holds
+//! it and runs. A tick that ran carries how long its delta took to read, and
+//! once its submission completes an answer carries the GPU's time on the whole
+//! tick beside each pass's.
 
 use super::a_retained_program_s_batches_tests::read_until_no_list_runs;
 use super::retained_frame_program_under_test::{
@@ -17,6 +18,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestDeclareFrameProgram, EscalateRequestExtent, EscalateRequestFrameProgramResource,
     EscalateRequestTextureHeldByTheEngine,
 };
+use crate::core::context::{HeldForThePassListsAs, OneOffAcquisitionShape};
+use crate::core::rhi::{TextureFormat, TextureUsages};
 use crate::iceoryx2::{
     FRAME_PROGRAM_ANSWER_NAMES_NONE, FrameProgramTickOutcome, FrameProgramTickRefusal,
 };
@@ -110,19 +113,18 @@ fn a_transient_the_engine_cannot_hold_refuses_its_tick_naming_the_resource() {
     );
 }
 
-/// A tick refused for a texture the engine held at another shape, a resize
-/// it cannot hold, holds none it allocated before it: the transient the
-/// resize reallocated ahead of the one refused is let go of, so its memory
-/// is free for the next tick, which allocates both again and runs. A tick
-/// refused for a texture held for the first time leaves what it allocated
-/// before held, for a program declared again without that texture. The
-/// test's hook fails the escalate once it holds the replacement, as a failed
-/// device wait does, so the refused name holds what that escalate held.
+/// A tick refused for a texture the engine cannot hold leaves the program as
+/// the last accepted tick left it: on a resize it cannot hold, every name it
+/// resized, the refused one included, holds its texture at the last accepted
+/// extent again and none at the new one, and the next tick at the new extent
+/// allocates both and runs; on the first tick of a program declared again,
+/// the names it held for the first time hold nothing. The test's hook fails
+/// the escalate once it holds the replacement, as a failed device wait does.
 ///
-/// Red with what a refused resolution allocated kept: the first transient
-/// stays held at the new extent.
+/// Red with what a refused resize allocated let go of along with what the
+/// names held before: the first transient holds nothing, at either extent.
 #[test]
-fn a_tick_refused_for_a_texture_not_held_lets_go_of_what_it_allocated() {
+fn a_tick_refused_for_a_texture_not_held_leaves_what_the_last_accepted_tick_held() {
     let helper = HelperDeclaringPrograms::of_the_node("rolled_back_node");
     let _seen = a_registered_texture(&helper.sandbox, "rolled-back-seen", SIDE);
     let mut request = a_program_painting_through_a_transient(
@@ -158,8 +160,30 @@ fn a_tick_refused_for_a_texture_not_held_lets_go_of_what_it_allocated() {
             .locked_one_off_acquisitions_held_for_the_helper()
             .holds_textures_for_its_pass_lists_under(name)
     };
+    let held_at = |name: &str, side: u32| {
+        helper
+            .registry
+            .locked_one_off_acquisitions_held_for_the_helper()
+            .already_held_for_its_pass_lists(
+                name,
+                HeldForThePassListsAs::Transient,
+                &OneOffAcquisitionShape::Texture {
+                    width: side,
+                    height: side,
+                    format: TextureFormat::Rgba8Unorm,
+                    usage: TextureUsages::RENDER_ATTACHMENT
+                        | TextureUsages::TEXTURE_BINDING
+                        | TextureUsages::COPY_SRC
+                        | TextureUsages::COPY_DST,
+                },
+            )
+            .is_some()
+    };
     helper.tick_ran(&at_the_extent(1, SIDE));
-    assert!(held("rolled-back-first") && held("rolled-back-second"));
+    assert!(
+        held_at("rolled-back-first", SIDE) && held_at("rolled-back-second", SIDE),
+        "the accepted tick holds both transients at its extent"
+    );
 
     helper
         .registry
@@ -170,16 +194,13 @@ fn a_tick_refused_for_a_texture_not_held_lets_go_of_what_it_allocated() {
         (Some(FrameProgramTickRefusal::ResourceNotHeld), 2),
         "the second transient, resource 2, is not held"
     );
-    assert!(
-        !held("rolled-back-first"),
-        "the first transient, reallocated before the refusal, is let go of"
-    );
-    // The hook fails the escalate once it holds the replacement, as a failed
-    // device wait does, so the refused name holds that replacement.
-    assert!(
-        held("rolled-back-second"),
-        "the refused transient holds what its failed escalate held"
-    );
+    for name in ["rolled-back-first", "rolled-back-second"] {
+        assert!(
+            held_at(name, SIDE) && !held_at(name, SIDE / 2),
+            "{name}, resized by the refused tick, holds its texture at the last accepted extent \
+             and none at the new one"
+        );
+    }
 
     helper.tick_ran(&at_the_extent(3, SIDE / 2));
     assert!(held("rolled-back-first") && held("rolled-back-second"));
@@ -217,9 +238,8 @@ fn a_tick_refused_for_a_texture_not_held_lets_go_of_what_it_allocated() {
         Some(FrameProgramTickRefusal::ResourceNotHeld)
     );
     assert!(
-        held("rolled-back-third") && held("rolled-back-fourth"),
-        "a texture held for the first time refused leaves the one allocated before it held, \
-         and holds what its failed escalate held"
+        !held("rolled-back-third") && !held("rolled-back-fourth"),
+        "the names the refused tick held for the first time hold nothing"
     );
 }
 

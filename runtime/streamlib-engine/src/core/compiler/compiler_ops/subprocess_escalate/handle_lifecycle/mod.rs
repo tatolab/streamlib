@@ -5,6 +5,8 @@
 //! acquire owes — by explicit `release_handle` or at bridge teardown.
 
 mod compute_kernel_registrations_of_one_helper;
+#[cfg(test)]
+mod failures_a_test_injects;
 mod geometry_buffers_read_or_written;
 mod index_bytes_kept_on_the_host;
 mod node_output_pool_slots_kept_until_unheld;
@@ -291,6 +293,10 @@ pub(crate) struct EscalateHandleRegistry {
     #[cfg(test)]
     the_escalate_holding_textures_for_the_pass_lists_that_fails_once_they_are_held:
         std::sync::atomic::AtomicUsize,
+    /// Whether the next tick of the helper's lists fails once its submission
+    /// is queued, as one whose hand-off or wait fails does.
+    #[cfg(test)]
+    the_next_tick_fails_once_submitted: std::sync::atomic::AtomicBool,
 }
 
 impl EscalateHandleRegistry {
@@ -327,49 +333,6 @@ impl EscalateHandleRegistry {
     pub(crate) fn refills_waiting_for_a_submission_reading_the_geometry(&self) -> usize {
         self.refills_waiting_for_a_submission_reading_the_geometry
             .load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    /// Have the next escalate holding textures for the node's pass lists
-    /// fail once it holds them.
-    #[cfg(test)]
-    pub(crate) fn fail_the_next_escalate_holding_textures_for_the_pass_lists_once_they_are_held(
-        &self,
-    ) {
-        self.fail_the_escalate_holding_textures_for_the_pass_lists_once_they_are_held(1);
-    }
-
-    /// Have the `which`th escalate holding textures for the node's pass lists
-    /// from now, the first at 1, fail once it holds them.
-    #[cfg(test)]
-    pub(crate) fn fail_the_escalate_holding_textures_for_the_pass_lists_once_they_are_held(
-        &self,
-        which: usize,
-    ) {
-        self.the_escalate_holding_textures_for_the_pass_lists_that_fails_once_they_are_held
-            .store(which, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    /// Refused once, by the escalate
-    /// [`Self::fail_the_escalate_holding_textures_for_the_pass_lists_once_they_are_held`]
-    /// names.
-    #[cfg(test)]
-    pub(crate) fn refuse_if_this_escalate_holding_textures_for_the_pass_lists_is_to_fail(
-        &self,
-    ) -> crate::core::error::Result<()> {
-        let counted_down = self
-            .the_escalate_holding_textures_for_the_pass_lists_that_fails_once_they_are_held
-            .try_update(
-                std::sync::atomic::Ordering::SeqCst,
-                std::sync::atomic::Ordering::SeqCst,
-                |which| which.checked_sub(1),
-            );
-        if counted_down == Ok(1) {
-            return Err(crate::core::error::Error::GpuError(
-                "the escalate holding textures for the pass lists failed once it held them"
-                    .to_string(),
-            ));
-        }
-        Ok(())
     }
 
     #[cfg(test)]

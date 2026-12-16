@@ -22,6 +22,7 @@ use super::frame_programs_of_one_helper::{
 use super::resources_of_a_list::{
     FramePickedForAnExport, ResourcesOfAListResolved, resolve_the_resources_of_a_list,
 };
+use super::tick_in_flight::TickInFlight;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestDeclareFrameProgram;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
@@ -324,12 +325,30 @@ struct WhatAPassListReads {
 /// texture noted written where a pass writes it. The GPU times of a retained
 /// program's submission are kept for the answer to a later tick of it, and
 /// any other's for the next reply.
+///
+/// The tick follows the extent it carries, and is held by a
+/// [`TickInFlight`] until its submission is queued: from there the extent
+/// and what it replaced for the node's lists stay as it left them, and a
+/// failure after leaves them so. Refused or dropped before, by whatever
+/// refuses or drops it, a pass, an import it names no frame for, a texture
+/// the engine cannot hold, a lowering or submit failure or every slot of an
+/// export's pool held, it leaves the program as the last accepted tick left
+/// it: every texture it allocated is let go of, the extent is followed back,
+/// a name it resized holds its texture at the last accepted shape again,
+/// histories and their written views included, and a name it held for the
+/// first time holds nothing. Two kinds of name held a texture before the
+/// tick and hold nothing after, their textures let go of during the tick: a
+/// name it changed to the other kind in the shape it held, and one whose
+/// kept texture gave way at a shape's limit.
 pub(super) fn run_one_tick(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     resolved: &mut FrameProgramResolved,
     mut tick: FrameProgramTick<'_>,
 ) -> std::result::Result<OneTickAnswered, OneTickRefused> {
+    let mut tick_in_flight =
+        TickInFlight::following(sandbox, registry, resolved, tick.extent_to_follow)?;
+    let resolved = &mut *tick_in_flight.resolved;
     refuse_values_the_passes_do_not_take(resolved, &tick)?;
     let host_gpu_context = sandbox.host_inner();
     registry.read_the_completion_of_each_pass_list_handed_off(host_gpu_context)?;
@@ -368,6 +387,7 @@ pub(super) fn run_one_tick(
         registry,
         &resolved.resources,
         &tick.imported_surface_ids,
+        &mut tick_in_flight.replaced,
     )? {
         ResourcesOfAListResolved::Resolved(resources) => resources,
         ResourcesOfAListResolved::EveryOutputSlotHeld { output_pool_key } => {
@@ -389,6 +409,8 @@ pub(super) fn run_one_tick(
             });
         }
     };
+    #[cfg(test)]
+    super::tick_test_hooks::run_what_is_to_run_between_resolution_and_the_passes();
     // A history the tick resets reads its fallback, as one never written
     // does.
     for &(place, reset_bit) in &resolved.previous_views_by_reset_bit {
@@ -543,6 +565,7 @@ pub(super) fn run_one_tick(
         }
     }
     drop(geometry_buffers);
+    tick_in_flight.submitted();
     {
         // Flipped once the frame writing it is submitted: the next frame
         // reads what this one wrote.
@@ -614,6 +637,8 @@ pub(super) fn run_one_tick(
             times
         }
     };
+    #[cfg(test)]
+    registry.refuse_if_this_tick_is_to_fail_once_submitted()?;
     Ok(OneTickAnswered::Run(PassListRun {
         texture_layouts_after_the_run,
         exported_frames,

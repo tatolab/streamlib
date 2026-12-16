@@ -12,8 +12,7 @@ use super::super::acquisition::{
 };
 use super::super::handle_lifecycle::{
     EscalateHandleRegistry, NodeOutputFramePublished, NodeOutputSlotDescriptor,
-    NodeOutputTextureDescriptor, let_go_of_what_the_pass_lists_hold_under,
-    release_each_handle_let_go_of,
+    NodeOutputTextureDescriptor, release_each_handle_let_go_of,
 };
 use std::collections::HashMap;
 
@@ -30,7 +29,7 @@ use crate::core::context::pass_declaration::{
 };
 use crate::core::context::{
     GpuContextLimitedAccess, HeldForAPassList, HeldForThePassListsAs, OneOffAcquisitionShape,
-    SurfaceHeldByTheEngine,
+    ReplacedByOneTick, SurfaceHeldByTheEngine,
 };
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{PixelFormat, TensorStorageBufferLayout, TextureFormat, TextureUsages};
@@ -447,17 +446,16 @@ fn refuse_a_name_declared_two_ways(
 /// from that pool picks it, and a transient or a view of a temporal history
 /// to the texture the engine holds for the node's lists under its name,
 /// allocated, inside the escalate, only the first time the name is named and
-/// when its kind or shape changes. A texture the engine cannot hold answers
-/// [`ResourcesOfAListResolved::TextureNotHeld`]; where it held that name at
-/// another shape, as a resize the GPU cannot hold, every texture this
-/// resolution allocated before it is let go of too, so the list holds
-/// nothing at a size it cannot draw at, while a name held for the first time
-/// that cannot be leaves the rest held for a list drawn without it.
+/// when its kind or shape changes, what it held before kept in
+/// `replaced_by_the_tick`. A texture the engine cannot hold answers
+/// [`ResourcesOfAListResolved::TextureNotHeld`], what the resolution held
+/// before it left for the tick's settlement to undo.
 pub(super) fn resolve_the_resources_of_a_list(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     declared: &[ResourceDeclared],
     imported_surface_ids: &[(u32, String)],
+    replaced_by_the_tick: &mut ReplacedByOneTick,
 ) -> Result<ResourcesOfAListResolved> {
     let mut resolved = ResourcesOfAList {
         surfaces: Vec::with_capacity(declared.len()),
@@ -465,9 +463,6 @@ pub(super) fn resolve_the_resources_of_a_list(
         frames_picked_for_its_exports: Vec::new(),
         previous_views_never_written: Vec::new(),
     };
-    // The names this resolution allocated textures under, let go of should
-    // a later one not be held.
-    let mut allocated_under: Vec<&str> = Vec::new();
     for (index, declared) in declared.iter().enumerate() {
         let refused_as = |refusal: Error| refused_as_the_resource(index, refusal);
         let (surface_id, held) = match declared {
@@ -530,14 +525,14 @@ pub(super) fn resolve_the_resources_of_a_list(
             ResourceDeclared::Transient {
                 name, descriptor, ..
             } => {
-                let held = match held_or_let_go(
+                let held = match held_for_the_pass_lists(
                     sandbox,
                     registry,
                     index,
                     name,
                     HeldForThePassListsAs::Transient,
                     *descriptor,
-                    &mut allocated_under,
+                    replaced_by_the_tick,
                 ) {
                     Ok(held) => held,
                     Err(not_held) => return Ok(not_held),
@@ -548,14 +543,14 @@ pub(super) fn resolve_the_resources_of_a_list(
                 )
             }
             ResourceDeclared::History(history, descriptor) => {
-                let held = match held_or_let_go(
+                let held = match held_for_the_pass_lists(
                     sandbox,
                     registry,
                     index,
                     &history.name,
                     HeldForThePassListsAs::TemporalHistory,
                     *descriptor,
-                    &mut allocated_under,
+                    replaced_by_the_tick,
                 ) {
                     Ok(held) => held,
                     Err(not_held) => return Ok(not_held),
@@ -637,40 +632,35 @@ fn shape_of(descriptor: DeclaredTextureDescriptor) -> OneOffAcquisitionShape {
 
 /// The textures the engine holds for the node's lists under `name`, the
 /// list's resource at `index`: those it already holds at `descriptor`'s
-/// shape, or, inside the escalate, ones it allocates, `name` then noted in
-/// `allocated_under`. Every texture the registry let go of, by a change of
-/// its kind or shape or by a refused allocation, gives up its registrations
-/// whether the escalate succeeds or fails, a failed device wait after the
-/// registry let go of it included. Refused as
-/// [`ResourcesOfAListResolved::TextureNotHeld`]; where the engine held
-/// `name` at another shape, as a resize the GPU cannot hold, every name of
-/// `allocated_under` is let go of first.
-fn held_or_let_go<'declared>(
+/// shape, or, inside the escalate, ones it allocates, what it held before
+/// kept in `replaced_by_the_tick`. Every texture the registry let go of, by a
+/// change of its kind in its shape, a kept texture giving way or a refused
+/// allocation, gives up its registrations whether the escalate succeeds or
+/// fails, a failed device wait after the registry let go of it included.
+/// Refused as [`ResourcesOfAListResolved::TextureNotHeld`].
+fn held_for_the_pass_lists(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     index: usize,
-    name: &'declared str,
+    name: &str,
     held_as: HeldForThePassListsAs,
     descriptor: DeclaredTextureDescriptor,
-    allocated_under: &mut Vec<&'declared str>,
+    replaced_by_the_tick: &mut ReplacedByOneTick,
 ) -> std::result::Result<HeldForAPassList, ResourcesOfAListResolved> {
     let shape = shape_of(descriptor);
-    let held_at_another_shape = {
-        let held_for_the_helper = registry.locked_one_off_acquisitions_held_for_the_helper();
-        if let Some(held) =
-            held_for_the_helper.already_held_for_its_pass_lists(name, held_as, &shape)
-        {
-            return Ok(held);
-        }
-        held_for_the_helper.holds_textures_for_its_pass_lists_under(name)
-    };
+    if let Some(held) = registry
+        .locked_one_off_acquisitions_held_for_the_helper()
+        .already_held_for_its_pass_lists(name, held_as, &shape)
+    {
+        return Ok(held);
+    }
     let mut let_go_of_whatever_the_escalate_answers = Vec::new();
     // The registry's lock is taken inside the escalate, the order every
     // one-off acquisition takes the two in.
     let held = sandbox.escalate(|full| {
         let (held, let_go_of_by_the_registry) = registry
             .locked_one_off_acquisitions_held_for_the_helper()
-            .held_for_its_pass_lists(name, held_as, &shape, || {
+            .held_for_its_pass_lists(name, held_as, &shape, replaced_by_the_tick, || {
                 allocate_a_texture_the_engine_holds_for_the_helper(
                     full,
                     descriptor.width,
@@ -681,27 +671,19 @@ fn held_or_let_go<'declared>(
             });
         let_go_of_whatever_the_escalate_answers = let_go_of_by_the_registry;
         #[cfg(test)]
-        registry.refuse_if_this_escalate_holding_textures_for_the_pass_lists_is_to_fail()?;
+        {
+            if let Ok(held) = &held {
+                super::tick_test_hooks::note_the_handle_id_held_for_the_lists(
+                    &held.current_handle_id,
+                );
+            }
+            registry.refuse_if_this_escalate_holding_textures_for_the_pass_lists_is_to_fail()?;
+        }
         held
     });
     release_each_handle_let_go_of(sandbox, let_go_of_whatever_the_escalate_answers);
-    match held {
-        Ok(held) => {
-            allocated_under.push(name);
-            Ok(held)
-        }
-        Err(refusal) => {
-            if held_at_another_shape {
-                let_go_of_what_the_pass_lists_hold_under(
-                    sandbox,
-                    registry,
-                    allocated_under.iter().copied(),
-                );
-            }
-            Err(ResourcesOfAListResolved::TextureNotHeld {
-                resource: index,
-                refusal: refused_as_the_resource(index, refusal),
-            })
-        }
-    }
+    held.map_err(|refusal| ResourcesOfAListResolved::TextureNotHeld {
+        resource: index,
+        refusal: refused_as_the_resource(index, refusal),
+    })
 }
