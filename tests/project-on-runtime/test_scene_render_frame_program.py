@@ -12,11 +12,15 @@ count holds over the run's later frames while every picture is the one
 it plays, its camera standing still, draws its new size with no request: its picture at the new
 size is the one a Scene Render started at that size draws, and the count holds across the resize.
 A video playing into a camera card of the scene lands each of its frames with no request either,
-while the pictures show it, and so do new face points arriving each tick.
+while the pictures show it, and so do new face points arriving each tick. And the virtual set
+with 50 cubes of Preview Surfaces of their own, its camera orbiting, which changes the values
+of every material's draw each frame, runs frame after frame from one declaration of its program:
+its epoch holds, and so does the count.
 """
 
 import json
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -34,11 +38,13 @@ from scene_render_frame_program_probes import (
 from scene_render_frame_program_projects import (
     HEIGHT,
     RESIZED_WIDTH,
+    the_fifty_materials_from_an_orbiting_camera,
     the_stand_in_scene_with_a_video_playing_into_its_camera_card,
     the_stand_in_scene_with_face_points_arriving,
     the_stand_in_scene_held_steady_at_the_first_width,
     the_stand_in_scene_held_steady_at_the_resized_width,
     write_the_stand_in_scene_seen_from_a_still_camera,
+    write_the_virtual_set,
 )
 from scene_render_stepped_probes import PICTURES_HASHED
 from scene_render_stepped_projects import the_stand_in_scene_drawn_on_a_stepped_clock
@@ -251,3 +257,56 @@ def test_face_points_arriving_each_tick_are_imported_asking_the_engine_nothing(
     assert drawn_over[-LATER_FRAMES_HOLDING_ONE_COUNT:] == [FACE_POINT_COUNT] * LATER_FRAMES_HOLDING_ONE_COUNT, (
         f"each later frame drew its live faces over the {FACE_POINT_COUNT} points imported: {drawn_over}"
     )
+
+
+#: The epoch of the frame program each frame's record says it ran.
+EPOCH_IN_A_RECORD = re.compile(r"Scene Render drew a frame .*?\bframe_program_epoch=(\d+)")
+#: A line Scene Render writes as the kernel of a Preview Surface's MaterialX shader is ready.
+A_MATERIALX_KERNEL_READY = "through their MaterialX shader, its kernel ready"
+#: The frames after the last MaterialX kernel is ready before the measured ones, for the
+#: declaration that takes it up, and the frames measured.
+SETTLING_FRAMES, MEASURED_FRAMES = 30, 120
+#: Longest the 50 materials' kernels and the measured frames may take.
+ORBITING_FRAMES_TIMEOUT_SECONDS = 900.0
+
+
+def frames_since_the_last_kernel_ready(stderr_lines: "list[str]") -> "list[str]":
+    """The records of Scene Render's frames after the last line saying a MaterialX kernel is
+    ready, or after the first line where none is yet."""
+    readied = [index for index, line in enumerate(stderr_lines) if A_MATERIALX_KERNEL_READY in line]
+    since = stderr_lines[readied[-1] + 1 :] if readied else []
+    return [line for line in since if REQUEST_BYTES_IN_A_RECORD.search(line)]
+
+
+def test_fifty_materials_seen_from_an_orbiting_camera_run_each_frame_from_one_declaration(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+    tmp_path: Path,
+):
+    project_directory = tmp_path / "fifty-materials-orbiting"
+    run = write_a_one_comp_project_of_a_suite_comp_function(
+        project_directory, the_fifty_materials_from_an_orbiting_camera
+    )
+    write_the_virtual_set(project_directory)
+    tatolabd = start_tatolabd_running_project(run)
+    tatolabd.await_stderr_containing(A_MATERIALX_KERNEL_READY, timeout=ORBITING_FRAMES_TIMEOUT_SECONDS)
+    deadline = time.monotonic() + ORBITING_FRAMES_TIMEOUT_SECONDS
+    while len(frames_since_the_last_kernel_ready(tatolabd.stderr_text.splitlines())) < SETTLING_FRAMES + MEASURED_FRAMES:
+        assert time.monotonic() < deadline, (
+            f"Scene Render did not draw {SETTLING_FRAMES + MEASURED_FRAMES} frames after its last "
+            f"MaterialX kernel was ready within {ORBITING_FRAMES_TIMEOUT_SECONDS}s"
+        )
+        time.sleep(1.0)
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
+
+    records = frames_since_the_last_kernel_ready(tatolabd.stderr_text.splitlines())[SETTLING_FRAMES:]
+    measured = records[:MEASURED_FRAMES]
+    assert "Scene Render declares its frame program again each frame" not in tatolabd.stderr_text
+    counts = request_bytes_of_each_frame(measured)
+    assert len(set(counts)) == 1, (
+        f"a frame of the orbiting camera asked the engine something over the node's socket, as "
+        f"declaring the program again does: {counts}"
+    )
+    epochs = [int(found.group(1)) for line in measured if (found := EPOCH_IN_A_RECORD.search(line))]
+    assert len(epochs) == MEASURED_FRAMES, f"{len(epochs)} of {MEASURED_FRAMES} records name their epoch"
+    assert len(set(epochs)) == 1, f"the program was declared again while the camera moved: {epochs}"

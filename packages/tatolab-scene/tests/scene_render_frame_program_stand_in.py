@@ -215,6 +215,11 @@ class FrameProgramStandIn:
         # Every declaration sent, those refused counted too.
         self.declarations_sent = 0
 
+    @property
+    def epoch(self) -> "int | None":
+        """As the engine numbers them: 1 for the first declaration, one more for each after."""
+        return len(self.declarations) or None
+
     def declare(self, extent: "tuple[int, int] | None" = None) -> DeclarationStandIn:
         return DeclarationStandIn(self, extent)
 

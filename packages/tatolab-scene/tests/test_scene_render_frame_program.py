@@ -410,3 +410,22 @@ def test_values_that_fit_the_arena_changing_each_frame_never_warn(monkeypatch: p
 
     assert len(gpu.frame_programs["fitting"].declarations) == 1
     assert warned == []
+
+
+def test_each_frame_s_record_carries_the_epoch_of_the_program_it_ran(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import tatolab.scene.scene_render_timings as timings_module
+
+    records: "list[dict[str, Any]]" = []
+    monkeypatch.setattr(
+        timings_module.log, "debug", lambda message, **attrs: records.append(attrs) if message == "Scene Render drew a frame" else None
+    )
+    anti_aliasing = ValueInput(False)
+    each_frame, ctx, states, _, _ = a_scene_render(anti_aliasing=anti_aliasing, record_each_frame=ValueInput(True))
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+    anti_aliasing.value = True
+    each_frame(ctx)
+
+    assert [record.get("frame_program_epoch") for record in records] == [1, 1, 2]
+

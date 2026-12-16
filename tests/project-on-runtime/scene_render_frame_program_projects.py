@@ -4,11 +4,13 @@
 """The stand-in scene drawn by Scene Render from a camera that stands still, each frame recorded,
 into the node that reports the picture it holds steady at each size: at one width, or another;
 or with a video playing into a camera card of the scene, into the node that reports how many of
-its pictures differ; or with new face points arriving each tick."""
+its pictures differ; or with new face points arriving each tick. And the virtual set with 50
+cubes, each with a Preview Surface of its own, drawn from a camera orbiting it."""
 
 import hashlib
 import json
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -127,3 +129,51 @@ def write_the_stand_in_scene_seen_from_a_still_camera(project_directory: Path, w
         + "\n",
         encoding="utf-8",
     )
+
+
+#: The stress project of the virtual set with 50 cubes, each bound to a Preview Surface of its own
+#: over 12 shaders, its camera orbiting the desk one time code a frame.
+FIFTY_MATERIALS_CAMERA_ORBITING = (
+    Path(__file__).resolve().parent / "stress-projects/virtual-set-50-materials-camera-orbiting.comp.json"
+)
+#: The virtual set's scene folder, and the asset its scene is named by in a comp.
+VIRTUAL_SET_SCENES = Path(__file__).resolve().parents[2] / "examples/virtual-set/scenes"
+VIRTUAL_SET_SCENE_ASSET = "17a9acc7-80bd-4da7-ad14-61cfa9e5f153"
+#: The size the orbiting camera's frames are drawn at.
+ORBITING_WIDTH, ORBITING_HEIGHT = 960, 540
+
+
+def the_overrides_of_the_fifty_materials() -> str:
+    """The layer the 50-material stress project lays over the virtual set: its cubes, their
+    materials, and the camera's orbit."""
+    comp = json.loads(FIFTY_MATERIALS_CAMERA_ORBITING.read_text(encoding="utf-8"))
+    (scene,) = [node for node in comp["nodes"] if node["type"] == "tatolab.scene:Scene"]
+    return scene["input_values"]["overrides"]
+
+
+@graph_generator
+def the_fifty_materials_from_an_orbiting_camera(comp_builder: CompBuilder) -> None:
+    """The virtual set with 50 cubes of Preview Surfaces of their own, drawn by Scene Render from
+    its camera orbiting the desk, a new time code each frame, each frame recorded."""
+    scene = comp_builder.add(
+        Scene,
+        name="scene",
+        input_values={"scene": Asset(VIRTUAL_SET_SCENE_ASSET), "overrides": the_overrides_of_the_fifty_materials()},
+    )
+    scene_render = comp_builder.add(
+        SceneRender,
+        name="scene_render",
+        input_values={
+            "width": ORBITING_WIDTH,
+            "height": ORBITING_HEIGHT,
+            "play_camera_time_samples": True,
+            "record_each_frame": True,
+        },
+    )
+    comp_builder.connect(scene.output("stage"), scene_render.input("scene"))
+
+
+def write_the_virtual_set(project_directory: Path) -> None:
+    """Copy the virtual set's scene, props and textures, with their asset sidecars, into
+    `project_directory`."""
+    shutil.copytree(VIRTUAL_SET_SCENES, project_directory / "scenes")

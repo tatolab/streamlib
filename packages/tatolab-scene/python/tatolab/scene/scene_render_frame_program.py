@@ -497,6 +497,12 @@ class SceneFrameProgram:
         )
         self._warned_at, self._declared_again_unwarned = now, 0
 
+    @property
+    def epoch(self) -> "int | None":
+        """The epoch of the program's latest declaration, which rises by one with each; `None`
+        before the first."""
+        return None if self._program is None else self._program.epoch
+
     def exported(self, ring: Any) -> Any:
         """The frame the latest frame exported through `ring`."""
         return self._program.exported(ring)

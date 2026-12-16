@@ -410,6 +410,9 @@ class PassesDrawn:
     #: Of those, the bytes of the requests the node waited on an answer to, its log records
     #: left out.
     bytes_of_the_requests_the_engine_read_from_this_helper: "int | None" = None
+    #: A diagnostic: the epoch of the frame program the frame ran, which rises by one each time
+    #: the program is declared again; `None` for a pass list.
+    frame_program_epoch: "int | None" = None
 
 
 #: The most submissions a `PassTimesArrivingLater` awaits the GPU times of.
@@ -492,11 +495,11 @@ def draw_the_passes(
     )
 
 
-def passes_drawn_of_a_frame(frame: Any, opened_at: float) -> PassesDrawn:
+def passes_drawn_of_a_frame(frame: Any, opened_at: float, epoch: "int | None" = None) -> PassesDrawn:
     """How one frame of the frame program went, as `draw_the_passes` answers a pass list: its
     split, as the frame answers it, and the GPU's times on the latest earlier frame whose times
     arrived with it, each pass's by its name, and on its whole submission; the frame was opened
-    at `opened_at`, a `time.perf_counter()`."""
+    at `opened_at`, a `time.perf_counter()`, and ran the program's declaration of `epoch`."""
     arrived = list(frame.gpu_times_of_completed_ticks)
     latest = arrived[-1] if arrived else None
     return PassesDrawn(
@@ -514,6 +517,7 @@ def passes_drawn_of_a_frame(frame: Any, opened_at: float) -> PassesDrawn:
         opened_at,
         frame.bytes_the_engine_read_from_this_helper,
         frame.bytes_of_the_requests_the_engine_read_from_this_helper,
+        epoch,
     )
 
 

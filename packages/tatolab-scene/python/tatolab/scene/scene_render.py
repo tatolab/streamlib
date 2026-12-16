@@ -953,7 +953,7 @@ def SceneRender(
             frame_refused = False
             if refused is None:
                 ctx.report_ready()
-        passes_drawn = passes_drawn_of_a_frame(ran, opened_at)
+        passes_drawn = passes_drawn_of_a_frame(ran, opened_at, frame_program.epoch)
         card_images.landed()
         shadows.drawn()
         finish.drawn(drawn_with, extent)

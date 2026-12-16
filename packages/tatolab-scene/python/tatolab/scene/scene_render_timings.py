@@ -155,6 +155,7 @@ class EachFrameRecorded:
                     "bytes_of_the_requests_the_engine_read_from_this_helper",
                     passes.bytes_of_the_requests_the_engine_read_from_this_helper,
                 ),
+                ("frame_program_epoch", passes.frame_program_epoch),
             ):
                 if count is not None:
                     attributes[name] = count
