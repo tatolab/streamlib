@@ -319,21 +319,25 @@ fn scene_render_over(
     })
 }
 
-/// The frame program's epochs over `frames`, in the order they were drawn, from those whose
-/// record names one; `None` when none does.
+/// The frame program's epochs over `frames`, in the order the log holds them, which is the order
+/// they were drawn in, from those whose record names one; `None` when none does.
 fn frame_program_epochs_of(frames: &[&FrameRecord]) -> Option<FrameProgramEpochs> {
-    let mut in_order: Vec<(u64, u64)> = frames
-        .iter()
-        .filter_map(|frame| Some((frame.host_ns, frame.frame_program_epoch?)))
-        .collect();
-    in_order.sort_unstable();
-    let epochs: Vec<u64> = in_order.into_iter().map(|(_, epoch)| epoch).collect();
-    Some(FrameProgramEpochs {
-        first_epoch: *epochs.first()?,
-        last_epoch: *epochs.last()?,
-        rises: epochs.windows(2).filter(|pair| pair[1] > pair[0]).count(),
-        frames: epochs.len(),
-    })
+    let mut epochs = frames.iter().filter_map(|frame| frame.frame_program_epoch);
+    let first_epoch = epochs.next()?;
+    let mut counted = FrameProgramEpochs {
+        first_epoch,
+        last_epoch: first_epoch,
+        rises: 0,
+        frames: 1,
+    };
+    for epoch in epochs {
+        if epoch > counted.last_epoch {
+            counted.rises += 1;
+        }
+        counted.last_epoch = epoch;
+        counted.frames += 1;
+    }
+    Some(counted)
 }
 
 /// Each frame of `frames` and where its submission spent its time, one tab-separated line a

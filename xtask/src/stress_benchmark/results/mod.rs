@@ -111,7 +111,10 @@ impl StressBenchmarkResults {
             let measurement = match outcome {
                 StressProjectOutcome::Measured(measurement) => measurement,
                 StressProjectOutcome::Failed { why } => {
-                    failures.push(format!("- **{name}** failed: {why}"));
+                    failures.push(format!(
+                        "- **{name}** failed; the end of why:\n\n```text\n{}\n```",
+                        the_end_of(why)
+                    ));
                     continue;
                 }
             };
@@ -143,7 +146,7 @@ impl StressBenchmarkResults {
             lines.push(String::new());
             lines.extend(failures);
         }
-        lines.join("\n") + "\n"
+        at_most_summary_characters(lines.join("\n") + "\n")
     }
 }
 
@@ -155,6 +158,48 @@ pub fn driver_version_in(nvidia_smi_output: &str) -> Option<String> {
         .map(str::trim)
         .find(|line| !line.is_empty())
         .map(str::to_owned)
+}
+
+/// The most lines of why a stress project failed the summary shows.
+pub const FAILURE_LINES_SHOWN: usize = 20;
+
+/// The most characters of why a stress project failed the summary shows.
+pub const FAILURE_CHARACTERS_SHOWN: usize = 4_000;
+
+/// The most characters of a summary: below the 65,536 of a pull request comment, with room for
+/// the lines the comment adds around it.
+pub const SUMMARY_CHARACTERS_AT_MOST: usize = 60_000;
+
+/// The end of `why`, a failure's whole chain: its last `FAILURE_LINES_SHOWN` lines, cut to its
+/// last `FAILURE_CHARACTERS_SHOWN` characters, with `…` where anything is left out.
+fn the_end_of(why: &str) -> String {
+    let lines: Vec<&str> = why.lines().collect();
+    let mut left_out = lines.len() > FAILURE_LINES_SHOWN;
+    let kept = lines[lines.len().saturating_sub(FAILURE_LINES_SHOWN)..].join("\n");
+    let characters = kept.chars().count();
+    let kept: String = if characters > FAILURE_CHARACTERS_SHOWN {
+        left_out = true;
+        kept.chars()
+            .skip(characters - FAILURE_CHARACTERS_SHOWN)
+            .collect()
+    } else {
+        kept
+    };
+    if left_out { format!("…{kept}") } else { kept }
+}
+
+/// `summary`, cut to `SUMMARY_CHARACTERS_AT_MOST` characters, naming where the rest is.
+fn at_most_summary_characters(summary: String) -> String {
+    const THE_REST: &str = "\n\n… The summary is cut here; the stress-benchmark artifact holds \
+                            the results whole.\n";
+    if summary.chars().count() <= SUMMARY_CHARACTERS_AT_MOST {
+        return summary;
+    }
+    let kept: String = summary
+        .chars()
+        .take(SUMMARY_CHARACTERS_AT_MOST - THE_REST.chars().count())
+        .collect();
+    kept + THE_REST
 }
 
 /// A spread's median and 99th percentile, in milliseconds.

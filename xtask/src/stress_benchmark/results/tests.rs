@@ -131,7 +131,8 @@ fn the_markdown_summary_has_a_row_for_each_scene_render_and_names_each_failure()
         "{summary}"
     );
     assert!(
-        summary.contains("**virtual-set-4k** failed: a node cannot start"),
+        summary.contains("**virtual-set-4k** failed")
+            && summary.contains("a node cannot start before every Scene Render draws"),
         "{summary}"
     );
 }
@@ -154,4 +155,56 @@ fn the_driver_version_is_the_first_gpu_s_that_nvidia_smi_prints() {
     );
     assert_eq!(driver_version_in("\n"), None);
     assert_eq!(driver_version_in(""), None);
+}
+
+/// A failure's chain can quote a whole traceback; a comment past 65,536 characters is refused.
+///
+/// Mental-revert: quoting why whole lets one failed stress project's log refuse the comment.
+#[test]
+fn a_failure_s_why_is_cut_to_its_end() {
+    let long_lines: String = (1..=100)
+        .map(|line| format!("line {line}\n"))
+        .collect::<String>();
+    let cut = the_end_of(long_lines.trim_end());
+    assert!(cut.starts_with('…'), "{cut}");
+    assert_eq!(cut.lines().count(), FAILURE_LINES_SHOWN);
+    assert!(cut.ends_with("line 100"), "{cut}");
+    assert!(!cut.contains("line 80\n"), "{cut}");
+
+    let one_long_line = format!("{}the error", "é".repeat(10_000));
+    let cut = the_end_of(&one_long_line);
+    assert_eq!(cut.chars().count(), FAILURE_CHARACTERS_SHOWN + 1);
+    assert!(cut.starts_with('…') && cut.ends_with("the error"), "{cut}");
+
+    assert_eq!(the_end_of("short"), "short");
+}
+
+#[test]
+fn the_summary_is_cut_below_a_comment_s_limit_naming_where_the_rest_is() {
+    let mut results = results();
+    for index in 0..40 {
+        results.stress_projects.insert(
+            format!("failed-{index}"),
+            StressProjectOutcome::Failed {
+                why: "x".repeat(10_000),
+            },
+        );
+    }
+    let summary = results.markdown_summary();
+    assert!(
+        summary.chars().count() <= SUMMARY_CHARACTERS_AT_MOST,
+        "{}",
+        summary.chars().count()
+    );
+    assert!(
+        summary.contains("the stress-benchmark artifact"),
+        "{}",
+        &summary[summary.len() - 300..]
+    );
+    let short = results_summary_of_a_short_run();
+    assert!(!short.contains("the stress-benchmark artifact"), "{short}");
+}
+
+fn results_summary_of_a_short_run() -> String {
+    results().markdown_summary()
 }
