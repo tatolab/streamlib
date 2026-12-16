@@ -75,6 +75,13 @@ pub fn package_build_root(
         .join(PACKAGE_BUILDS_FOLDER)
 }
 
+/// The comp document of `stress_project` in the checkout at `repository_root`.
+pub fn stress_comp_path(repository_root: &Path, stress_project: &str) -> PathBuf {
+    repository_root
+        .join(STRESS_PROJECTS_DIRECTORY)
+        .join(format!("{stress_project}.comp.json"))
+}
+
 /// Stage `stress_project`'s comp document as the project at `project`, its packages built under
 /// `package_builds`.
 pub fn stage_the_stress_project(
@@ -83,9 +90,7 @@ pub fn stage_the_stress_project(
     project: &Path,
     package_builds: &Path,
 ) -> Result<StagedStressProject> {
-    let graph_path = repository_root
-        .join(STRESS_PROJECTS_DIRECTORY)
-        .join(format!("{stress_project}.comp.json"));
+    let graph_path = stress_comp_path(repository_root, stress_project);
     let graph_text = std::fs::read_to_string(&graph_path)
         .with_context(|| format!("no stress project at {}", graph_path.display()))?;
     let graph: serde_json::Value = serde_json::from_str(&graph_text)?;
