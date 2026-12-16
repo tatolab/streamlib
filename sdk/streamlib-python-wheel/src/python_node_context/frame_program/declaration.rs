@@ -24,7 +24,7 @@ use super::super::pass_list_textures::{
     PythonPassListTexture, of_the_extent_rule_wire_entry, what_a_stand_in_names,
 };
 use super::PythonFrameProgram;
-use super::declaration_pass_recording::TakenByThePass;
+use super::declaration_pass_recording::{PerFrameValueNumbering, TakenByThePass};
 use super::handles::{
     DeclarationOfAProgram, PerFrameValueKind, PythonFrameProgramExtentRule,
     PythonFrameProgramPatchedBytes, PythonFrameProgramSelector, PythonFrameProgramValue,
@@ -116,6 +116,9 @@ pub(crate) struct DeclarationRecording {
     /// The use of each selector, one each, by its place.
     pub(crate) selector_uses: Vec<Option<SelectorUse>>,
     pub(crate) slots_taken: Vec<SlotTakenByAPass>,
+    /// The number each per-frame value the passes' wire entries name is
+    /// named by, kept across the declaration's passes.
+    pub(crate) per_frame_value_numbering: PerFrameValueNumbering,
     pub(crate) enable_flags: Vec<String>,
     pub(crate) pass_names: Vec<Arc<str>>,
     /// How many passes of each kind were recorded, for naming the next

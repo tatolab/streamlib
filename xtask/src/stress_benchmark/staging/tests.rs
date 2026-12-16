@@ -91,6 +91,36 @@ fn a_stress_project_s_project_uuid_is_the_same_on_every_run_and_differs_by_stres
     assert_ne!(project_uuid_of("a"), project_uuid_of("b"));
 }
 
+/// No stress project's comp carries the asset id of the project it is
+/// staged as: the project's root comp places its `main` comp by that id, so
+/// a comp of the project's own id holds itself as a fragment, a cycle the
+/// runtime refuses to load.
+#[test]
+fn no_stress_comp_carries_the_asset_id_of_the_project_it_is_staged_as() {
+    let repository_root = crate::workspace_root().expect("the repository root");
+    let stress_projects =
+        super::super::every_stress_project(&repository_root).expect("the stress projects");
+    assert!(
+        !stress_projects.is_empty(),
+        "the stress projects' comps are read"
+    );
+    for stress_project in stress_projects {
+        let comp: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(stress_comp_path(&repository_root, &stress_project)).unwrap(),
+        )
+        .unwrap();
+        let asset = comp["asset"]
+            .as_str()
+            .and_then(|asset| Uuid::parse_str(asset).ok())
+            .unwrap_or_else(|| panic!("{stress_project}'s comp carries an asset UUID"));
+        assert_ne!(
+            asset,
+            project_uuid_of(&stress_project),
+            "{stress_project} carries the asset id of the project it is staged as"
+        );
+    }
+}
+
 #[test]
 fn every_stress_project_stages_with_its_scene_renders_counted() {
     let repository_root = crate::workspace_root().expect("the repository root");

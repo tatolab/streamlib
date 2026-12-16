@@ -265,6 +265,7 @@ class FrameProgramDeclaration(Protocol):
             | PassListTexture
             | FrameProgramSelector
             | FrameProgramValue
+            | FrameProgramPatchedBytes
             | str
             | Sequence[GpuSurfaceHandle | PassListTexture | FrameProgramSelector | str]
             | bytes,

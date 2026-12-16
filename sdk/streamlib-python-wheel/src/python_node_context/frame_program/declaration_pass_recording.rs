@@ -275,10 +275,15 @@ impl PythonFrameProgramDeclaration {
         self.list
             .bind(python)
             .call_method(kind.wire_name(), (), Some(arguments))?;
+        let numbered_before = self.recording.lock().per_frame_value_numbering.len();
         if let Err(refusal) =
             self.finish_the_last_pass(python, kind, enable_bit, &mut taken.slots, finish)
         {
             self.list.get().forget_the_last_pass();
+            self.recording
+                .lock()
+                .per_frame_value_numbering
+                .truncate(numbered_before);
             return Err(refusal);
         }
         let mut recording = self.recording.lock();
@@ -353,9 +358,13 @@ impl PythonFrameProgramDeclaration {
         }
         if !slots.is_empty() {
             let wire_slots = {
-                let recording = self.recording.lock();
-                let mut numbered = NumberedPerFrameValues::of(&recording.slots_taken)?;
-                wire_slots_of(python, kind, slots, &mut numbered)?
+                let mut recording = self.recording.lock();
+                wire_slots_of(
+                    python,
+                    kind,
+                    slots,
+                    &mut recording.per_frame_value_numbering,
+                )?
             };
             entry.set_item("slots", wire_slots)?;
         }
@@ -365,34 +374,41 @@ impl PythonFrameProgramDeclaration {
 
 /// The number the wire names each per-frame value of a program by: one for
 /// each declared value and the bytes it is declared with, in the order the
-/// passes first take them, so every pass taking a value declared with the
-/// same bytes names one number the engine lays out once, and a value of
-/// draw counts each draw declares with counts of its own is laid out once
-/// for each.
-struct NumberedPerFrameValues<'recorded> {
-    numbered: Vec<(usize, &'recorded [u8])>,
+/// passes' wire entries first name them, so every pass taking a value
+/// declared with the same bytes names one number the engine lays out once,
+/// and a value of draw counts each draw declares with counts of its own is
+/// laid out once for each. A number once given is kept for the program's
+/// every later pass.
+#[derive(Default)]
+pub(crate) struct PerFrameValueNumbering {
+    numbered: Vec<(usize, Vec<u8>)>,
 }
 
-impl<'recorded> NumberedPerFrameValues<'recorded> {
-    /// The values the passes recorded before took, `slots_taken`, numbered.
-    fn of(slots_taken: &'recorded [SlotTakenByAPass]) -> PyResult<Self> {
-        let mut numbered = Self {
-            numbered: Vec::new(),
-        };
-        for taken in slots_taken {
-            numbered.number_of(taken)?;
-        }
-        Ok(numbered)
+impl PerFrameValueNumbering {
+    /// How many values are numbered.
+    fn len(&self) -> usize {
+        self.numbered.len()
+    }
+
+    /// Forget every value numbered after the first `numbered`, as a pass
+    /// refused once it named them leaves the declaration as it was.
+    fn truncate(&mut self, numbered: usize) {
+        self.numbered.truncate(numbered);
     }
 
     /// The number of the value `taken` reads, numbering it next where no
-    /// pass before took it; refused past the values a `u32` numbers.
-    fn number_of(&mut self, taken: &'recorded SlotTakenByAPass) -> PyResult<u32> {
-        let key = (taken.declared_value_index, taken.initial.as_slice());
-        let place = match self.numbered.iter().position(|known| *known == key) {
+    /// pass before named it; refused past the values a `u32` numbers.
+    fn number_of(&mut self, taken: &SlotTakenByAPass) -> PyResult<u32> {
+        let place = match self
+            .numbered
+            .iter()
+            .position(|(declared_value_index, initial)| {
+                *declared_value_index == taken.declared_value_index && *initial == taken.initial
+            }) {
             Some(place) => place,
             None => {
-                self.numbered.push(key);
+                self.numbered
+                    .push((taken.declared_value_index, taken.initial.clone()));
                 self.numbered.len() - 1
             }
         };
@@ -408,14 +424,14 @@ impl<'recorded> NumberedPerFrameValues<'recorded> {
 /// The `slots` a pass of `kind` takes per frame, as its wire entry names
 /// them: each by the number `numbered` gives the value it reads, numbered
 /// in the order the wire names them.
-fn wire_slots_of<'py, 'recorded>(
+fn wire_slots_of<'py>(
     python: Python<'py>,
     kind: PassKind,
-    slots: &'recorded [SlotTakenByAPass],
-    numbered: &mut NumberedPerFrameValues<'recorded>,
+    slots: &[SlotTakenByAPass],
+    numbered: &mut PerFrameValueNumbering,
 ) -> PyResult<Bound<'py, PyDict>> {
     let wire_slots = PyDict::new(python);
-    let number_of = |wanted: &SlotOfAPass, numbered: &mut NumberedPerFrameValues<'recorded>| {
+    let number_of = |wanted: &SlotOfAPass, numbered: &mut PerFrameValueNumbering| {
         slots
             .iter()
             .find(|taken| taken.slot == *wanted)
