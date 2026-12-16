@@ -308,6 +308,9 @@ pub enum FrameProgramTickRefusal {
     /// depth outside [0, 1], or a scissor starts before the render area or
     /// ends past it; `refused_pass` is the pass.
     ViewportOrScissorRefused = 11,
+    /// A pass the tick runs reads an imported slot the delta names no frame
+    /// for; `refused_pass` is the pass, and `refused_subject` the import.
+    ImportedSlotNamesNoFrame = 12,
 }
 
 impl TryFrom<u32> for FrameProgramTickRefusal {
@@ -327,6 +330,7 @@ impl TryFrom<u32> for FrameProgramTickRefusal {
             Self::KernelReleased,
             Self::RunRefused,
             Self::ViewportOrScissorRefused,
+            Self::ImportedSlotNamesNoFrame,
         ]
         .into_iter()
         .find(|refusal| *refusal as u32 == code)

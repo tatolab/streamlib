@@ -526,6 +526,41 @@ assert "declaration 3" in str(stale) and "latest is 4" in str(stale), str(stale)
     );
 }
 
+/// A frame refused because a pass it runs reads an import the frame names
+/// no frame for raises naming the pass and the import by their declared
+/// names.
+///
+/// Red with the refusal read as any refused run: the message names the pass
+/// and leaves the engine's log to name the import.
+#[test]
+fn a_frame_refused_for_an_import_it_names_no_frame_for_names_the_pass_and_the_import() {
+    let engine = StandInEngine::answering(|delta| {
+        answered(delta, FrameProgramTickOutcome::Refused).refusing(
+            FrameProgramTickRefusal::ImportedSlotNamesNoFrame,
+            Some(0),
+            Some(0),
+        )
+    });
+    run_against_a_stand_in_parent(
+        &engine,
+        r#"
+replies.append(retained(epoch=1, arena_bytes=0, slots=[], imports=[0]))
+with program.declare() as declaration:
+    camera = declaration.imported("camera", "texture", "rgba8_unorm", ["texture_binding"])
+    declaration.draw(lit, bindings={"source_image": camera, "values": bytes(16)}, color_targets=["target"], extent=(64, 32), vertex_count=3, push_constants=bytes(16), name="show the camera")
+def run_a_frame():
+    with program.frame():
+        pass
+refused = raised(run_a_frame)
+assert isinstance(refused, FrameProgramRefused), repr(refused)
+assert (
+    'pass "show the camera" reads imported:camera, and this frame names no frame for it; '
+    "a frame imports one with `import_frame`"
+) in str(refused), str(refused)
+"#,
+    );
+}
+
 /// Declaring the program again sends a new declaration, whose epoch the
 /// next frame names, and a value of the earlier declaration is refused in
 /// it.

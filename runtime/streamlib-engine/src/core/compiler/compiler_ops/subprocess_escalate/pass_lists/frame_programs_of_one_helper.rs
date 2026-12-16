@@ -121,6 +121,17 @@ impl DeltaRefused {
         }
     }
 
+    fn naming_the_pass_and_the_subject(
+        refusal: FrameProgramTickRefusal,
+        pass: Option<usize>,
+        subject: usize,
+    ) -> Self {
+        Self {
+            subject: u32::try_from(subject).ok(),
+            ..Self::naming_the_pass(refusal, pass)
+        }
+    }
+
     /// `answered` refusing as this says.
     fn written_into(self, answered: FrameProgramTickAnswered) -> FrameProgramTickAnswered {
         answered.refusing(self.refusal, self.pass, self.subject)
@@ -623,16 +634,33 @@ pub(crate) fn run_a_frame_program_tick(
             dropped.batch_number = batch_number;
             dropped
         }
-        Err(OneTickRefused { pass, refusal }) => {
+        Err(OneTickRefused {
+            pass,
+            refusal,
+            resource_imported_naming_no_frame,
+        }) => {
             tracing::warn!(
                 program = name.as_str(),
                 tick = delta.tick,
                 pass,
                 "a tick of a frame program is refused: {refusal}"
             );
-            refused(DeltaRefused::naming_the_pass(
-                FrameProgramTickRefusal::RunRefused,
-                pass,
+            let import = resource_imported_naming_no_frame.and_then(|resource| {
+                current
+                    .resolved
+                    .imports
+                    .iter()
+                    .position(|(place, _)| *place == resource)
+            });
+            refused(import.map_or_else(
+                || DeltaRefused::naming_the_pass(FrameProgramTickRefusal::RunRefused, pass),
+                |import| {
+                    DeltaRefused::naming_the_pass_and_the_subject(
+                        FrameProgramTickRefusal::ImportedSlotNamesNoFrame,
+                        pass,
+                        import,
+                    )
+                },
             ))
         }
     };
