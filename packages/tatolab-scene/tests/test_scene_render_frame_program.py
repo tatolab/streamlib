@@ -118,6 +118,19 @@ def test_values_past_the_arena_are_declared_as_they_are_and_the_rest_taken_per_f
     assert dict(dict(arguments)["bindings"])["pixelCB"] == large.data, "declared as it is"
 
 
+def test_a_value_within_a_tuple_past_the_arena_is_declared_as_it_is():
+    # The budget counts a value a tuple holds, so the value it leaves out is the one declared as
+    # it is: taken out of the arena, not left in it uncounted.
+    small, large = PerFrame(bytes(64)), PerFrame(bytes(ARENA_BYTES_FOR_VALUES))
+    plan = FramePlan([FramePass("materialx", object(), {"bindings": {"pixelCB": (large,)}, "push_constants": small})])
+
+    structure, marked = structure_of(plan)
+
+    assert marked.values == [small], "the largest value is left out of the arena"
+    ((_, _, _, _, arguments),) = structure
+    assert dict(dict(arguments)["bindings"])["pixelCB"] == (large.data,), "declared as it is"
+
+
 def test_a_value_shared_by_many_passes_takes_the_arena_once_for_each_and_is_declared_as_it_is():
     # The engine lays a value out once for each pass taking it: twenty passes taking one
     # kilobyte each need twenty kilobytes, past the arena though the value is one.

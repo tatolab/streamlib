@@ -262,19 +262,30 @@ def _entries(plan: FramePlan) -> "Iterator[tuple[str, Any]]":
         yield "copy", copy
 
 
+def _with_each_per_frame(value: Any, visit: "Callable[[PerFrame], Any]") -> Any:
+    """`value` with each `PerFrame` within it, in a dict, a list or a tuple, replaced by what
+    `visit` makes of it, in order: the one walk the arena's budget counts values by and
+    declares them as they are by."""
+    if isinstance(value, PerFrame):
+        return visit(value)
+    if isinstance(value, dict):
+        return {name: _with_each_per_frame(each, visit) for name, each in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_with_each_per_frame(each, visit) for each in value)
+    return value
+
+
 def _per_frame_values_of(value: Any, found: "list[PerFrame]", uses: "dict[int, int]") -> None:
     """Note in `found` each `PerFrame` within `value`, once, and count in `uses`, by its id,
     each place `value` takes it: the engine lays a value out in the arena once for each."""
-    if isinstance(value, PerFrame):
-        if not any(value is seen for seen in found):
-            found.append(value)
-        uses[id(value)] = uses.get(id(value), 0) + 1
-    elif isinstance(value, dict):
-        for each in value.values():
-            _per_frame_values_of(each, found, uses)
-    elif isinstance(value, (list, tuple)):
-        for each in value:
-            _per_frame_values_of(each, found, uses)
+
+    def noted(each: PerFrame) -> PerFrame:
+        if not any(each is seen for seen in found):
+            found.append(each)
+        uses[id(each)] = uses.get(id(each), 0) + 1
+        return each
+
+    _with_each_per_frame(value, noted)
 
 
 def _aligned(size: int) -> int:
@@ -303,17 +314,12 @@ def _declare_those_taking_the_most_of_the_arena_as_they_are(plan: FramePlan) -> 
         as_they_are.add(id(value))
         total -= taken(value)
 
-    def replaced(value: Any) -> Any:
-        if isinstance(value, PerFrame):
-            return value.data if id(value) in as_they_are else value
-        if isinstance(value, dict):
-            return {name: replaced(each) for name, each in value.items()}
-        if isinstance(value, list):
-            return [replaced(each) for each in value]
-        return value
+    def as_it_is_where_chosen(value: PerFrame) -> Any:
+        return value.data if id(value) in as_they_are else value
 
     plan.passes = [
-        type(each)(each.name, each.kernel, replaced(each.arguments), each.enabled_by) for each in plan.passes
+        type(each)(each.name, each.kernel, _with_each_per_frame(each.arguments, as_it_is_where_chosen), each.enabled_by)
+        for each in plan.passes
     ]
 
 
