@@ -42,14 +42,22 @@ impl GpuContext {
     ///
     /// The share is taken before the frame's generation is checked, and the
     /// check waits out any hand-off in progress, so a hand-off either sees the
-    /// share or retires the id before the check refuses it. A frame no pool in
-    /// this process published has no backing here to share, and the claim
-    /// holds none.
+    /// share or retires the id before the check refuses it. The share is the
+    /// backing [`Self::same_process_backing_of_surface`] finds, or else the
+    /// tensor storage buffer the parent-wide map holds for the frame's slot,
+    /// which a node output pool of tensors counts as a holder as it counts a
+    /// binding's. A frame no pool in this process published has no backing
+    /// here to share, and the claim holds none.
     pub(crate) fn claim_surface_against_producer_reuse(
         &self,
         surface_id: &str,
     ) -> Result<SurfaceClaimedAgainstProducerReuse> {
         let same_process_backing_share = self.same_process_backing_of_surface(surface_id);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let same_process_backing_share = same_process_backing_share.or_else(|| {
+            self.buffer_of_the_slot_in_the_parent_wide_map(surface_id)
+                .map(ResolvedSurfaceBacking::StorageBuffer)
+        });
         self.refuse_a_retired_frame_id(surface_id)?;
         #[cfg(test)]
         CLAIMS_HELD_IN_THIS_PROCESS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
