@@ -141,3 +141,49 @@ fn a_value_laid_out_once_for_several_passes_has_one_place() {
     );
     assert_eq!(laid_out.initial_arena, vec![1; 16]);
 }
+
+/// Two draws taking one value of bytes as their push constants and
+/// another, of the same size, as their uniform buffer, the first draw
+/// bringing both: each value is named by one number in both draws' slots,
+/// the numbers the first draw named them by.
+///
+/// Red with the numbers built again from the order the passes recorded
+/// their slots in: the second draw names the uniform buffer by the push
+/// constants' number and the push constants by the uniform buffer's, so
+/// the engine lays them out at one place.
+#[test]
+fn values_a_pass_brings_keep_the_numbers_it_named_them_by_in_later_passes() {
+    let engine = StandInEngine::answering_each(FrameProgramTickOutcome::Submitted);
+    run_against_a_stand_in_parent(
+        &engine,
+        r#"
+replies.append(retained(
+    epoch=1,
+    arena_bytes=32,
+    slots=[
+        slot(0, "push_constants", 0, 16),
+        slot(0, "uniform_buffer", 16, 16, uniform_buffer="values"),
+        slot(1, "push_constants", 0, 16),
+        slot(1, "uniform_buffer", 16, 16, uniform_buffer="values"),
+    ],
+))
+with program.declare() as declaration:
+    pushed = declaration.per_frame_bytes("pushed", bytes([1] * 16))
+    uniform = declaration.per_frame_bytes("uniform", bytes([2] * 16))
+    for _ in range(2):
+        declaration.draw(
+            lit,
+            bindings={"source_image": "surface-a", "values": uniform},
+            color_targets=["target"],
+            extent=(8, 8),
+            vertex_count=3,
+            push_constants=pushed,
+        )
+slots = [draw["slots"] for draw in sent[-1]["passes"]]
+assert slots[0] == slots[1] == {
+    "push_constants": 0,
+    "uniform_buffers": [{"name": "values", "per_frame_value_number": 1}],
+}, slots
+"#,
+    );
+}
