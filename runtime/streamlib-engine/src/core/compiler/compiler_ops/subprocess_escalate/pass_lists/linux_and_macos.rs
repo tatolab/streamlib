@@ -195,12 +195,15 @@ impl OneTickAnswered {
     }
 }
 
-/// Why a tick's run was refused, and the pass, by its place in the list,
-/// that refused it, where one did.
+/// Why a tick's run was refused, and the pass, by its place in the list, that
+/// refused it, where one did.
 #[derive(Debug)]
 pub(super) struct OneTickRefused {
     pub(super) pass: Option<usize>,
     pub(super) refusal: Error,
+    /// Where the pass read an imported slot the tick names no frame for, that
+    /// slot's place among the list's resources.
+    pub(super) resource_imported_naming_no_frame: Option<u32>,
 }
 
 impl From<Error> for OneTickRefused {
@@ -208,6 +211,7 @@ impl From<Error> for OneTickRefused {
         Self {
             pass: None,
             refusal,
+            resource_imported_naming_no_frame: None,
         }
     }
 }
@@ -410,8 +414,12 @@ pub(super) fn run_one_tick(
     // Every place a pass names was checked to be in the list as it resolved;
     // an imported slot the tick names no frame for is refused where it is
     // read.
-    let surface_id_of =
-        |resource: u32| -> Result<&str> { surfaces[resource as usize].surface_id(resource) };
+    let resource_imported_naming_no_frame = std::cell::Cell::new(None);
+    let surface_id_of = |resource: u32| -> Result<&str> {
+        surfaces[resource as usize]
+            .surface_id(resource)
+            .inspect_err(|_| resource_imported_naming_no_frame.set(Some(resource)))
+    };
     // Each never-written previous view that falls back to a clear is
     // cleared before any pass reads it.
     let mut histories_cleared: Vec<&str> = Vec::new();
@@ -442,6 +450,7 @@ pub(super) fn run_one_tick(
             continue;
         }
         passes_run.push(index);
+        resource_imported_naming_no_frame.set(None);
         let values = tick.values_of_the_pass(index);
         let name = pass.name.as_str();
         match &mut pass.resolved {
@@ -494,6 +503,7 @@ pub(super) fn run_one_tick(
         .map_err(|refusal| OneTickRefused {
             pass: Some(index),
             refusal: refused_in(name, refusal),
+            resource_imported_naming_no_frame: resource_imported_naming_no_frame.take(),
         })?;
     }
     let passes = host_gpu_context.lower_the_pass_list(&bound)?;
@@ -649,6 +659,7 @@ fn set_each_selector_to_its_choice_this_tick(
                         selector.name
                     )),
                 ),
+                resource_imported_naming_no_frame: None,
             })?;
         *place = chosen;
     }

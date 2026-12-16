@@ -114,6 +114,12 @@ pub(crate) fn why_a_tick_was_refused(
              [0, 1], or reaches past its render area",
             pass()
         ),
+        Some(FrameProgramTickRefusal::ImportedSlotNamesNoFrame) => format!(
+            "{} reads {}, and this frame names no frame for it; a frame imports one with \
+             `import_frame`",
+            pass(),
+            import()
+        ),
     }
 }
 

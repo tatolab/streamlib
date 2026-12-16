@@ -52,10 +52,12 @@ fn a_program_reading_the_import_when_enabled(
 
 /// A tick naming no frame for an import runs where the pass reading it is
 /// disabled, leaving what the passes it runs draw; enabled, the pass is
-/// refused, naming it.
+/// refused, naming it and the import.
 ///
 /// Red with every slot claimed: the all-zero slot is refused as a frame no
-/// claim table publishes, naming the import, and the tick runs nothing.
+/// claim table publishes, naming the import, and the tick runs nothing. Red
+/// with the read answered as any refused run: the refusal names the pass
+/// and no import.
 #[test]
 fn a_tick_naming_no_frame_for_an_import_runs_unless_a_pass_it_runs_reads_it() {
     let gpu = a_gpu();
@@ -85,9 +87,17 @@ fn a_tick_naming_no_frame_for_an_import_runs_unless_a_pass_it_runs_reads_it() {
     let refused = helper.tick(&enabled);
     assert_eq!(refused.outcome(), Some(FrameProgramTickOutcome::Refused));
     assert_eq!(
-        (refusal_of(&refused), refused.refused_pass),
-        (Some(FrameProgramTickRefusal::RunRefused), 1),
-        "the pass reading the import the tick names no frame for is refused"
+        (
+            refusal_of(&refused),
+            refused.refused_pass,
+            refused.refused_subject
+        ),
+        (
+            Some(FrameProgramTickRefusal::ImportedSlotNamesNoFrame),
+            1,
+            0
+        ),
+        "the pass reading the import the tick names no frame for is refused, naming the import"
     );
 }
 
