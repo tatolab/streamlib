@@ -76,6 +76,18 @@ impl PythonFrameProgramValue {
     }
 }
 
+/// Bytes a draw takes as a uniform buffer, declared once, with a per-frame
+/// value of bytes written into them at each of its offsets every frame:
+/// passed as a draw's uniform-buffer binding.
+#[pyclass(name = "FrameProgramPatchedBytes", module = "tatolab.sdk", frozen)]
+pub(crate) struct PythonFrameProgramPatchedBytes {
+    pub(crate) declared_in: DeclarationOfAProgram,
+    /// The declared bytes, the value's first bytes at each offset.
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) value: Py<PythonFrameProgramValue>,
+    pub(crate) patched_at_offsets: Vec<u32>,
+}
+
 /// A binding or target of one pass that chooses, each frame, which of its
 /// candidates it reads or writes: the first until a frame chooses another,
 /// and whichever a frame chose last after.

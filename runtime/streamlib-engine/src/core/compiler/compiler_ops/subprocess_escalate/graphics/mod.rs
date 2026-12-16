@@ -18,6 +18,8 @@ mod pipeline_state_from_wire;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod uniform_buffer_patched_at;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod viewport_and_scissor_checked;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

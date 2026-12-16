@@ -112,8 +112,8 @@ impl RetainedDeclarationReplied {
 /// arena, and the arena every value's first bytes fill.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ArenaLaidOut {
-    /// Each value's places, one for each pass naming it, by its place among
-    /// the declaration's values.
+    /// Each value's places, each once however many passes read it there, by
+    /// its place among the declaration's values.
     pub(crate) value_places: Vec<Vec<PlaceInTheArena>>,
     /// Each selector's choice's byte, by its place among the declaration's.
     pub(crate) selector_offsets: Vec<u32>,
@@ -173,7 +173,9 @@ pub(crate) fn lay_out_the_arena(
                 laid_out.pass
             ));
         };
-        let value_name = values.get(taken.value).map_or("", String::as_str);
+        let value_name = values
+            .get(taken.declared_value_index)
+            .map_or("", String::as_str);
         if taken.initial.len() != laid_out.size as usize {
             return Err(format!(
                 "per-frame value {value_name:?} holds {} bytes, and the engine lays out {} for \
@@ -194,11 +196,16 @@ pub(crate) fn lay_out_the_arena(
             ));
         };
         place.copy_from_slice(&taken.initial);
-        if let Some(places) = value_places.get_mut(taken.value) {
-            places.push(PlaceInTheArena {
-                offset: laid_out.offset,
-                size: laid_out.size,
-            });
+        let place = PlaceInTheArena {
+            offset: laid_out.offset,
+            size: laid_out.size,
+        };
+        // Several passes reading one value read it at one place, which a
+        // frame writes once.
+        if let Some(places) = value_places.get_mut(taken.declared_value_index)
+            && !places.contains(&place)
+        {
+            places.push(place);
         }
     }
     if let Some(left_out) = slots_taken.iter().find(|taken| {

@@ -9,7 +9,7 @@ use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_sampler_choice::kernel_sampler_choices_from_wire;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::pass_lists::{
-    DispatchValuesForOneTick, PerFrameSlotsOfOneDispatch, PerFrameValueKind,
+    DispatchValuesForOneTick, PerFrameSlotsOfOneDispatch, PerFrameValueKind, PerFrameValueOfAPass,
     WhatASelectorsPlaceTakes, refuse_a_push_constants_slot_on_a_kernel_declaring_none,
 };
 use super::super::surface_bound_kernel_binding::{
@@ -372,7 +372,7 @@ impl DispatchResolvedOnce {
     pub(in super::super) fn per_frame_values_of(
         &self,
         slots: &PerFrameSlotsOfOneDispatch,
-    ) -> Vec<(PerFrameValueKind, u32)> {
+    ) -> Vec<PerFrameValueOfAPass> {
         PerFrameValueKind::push_constants(slots.push_constants, self.kernel.push_constant_size())
             .into_iter()
             .chain(PerFrameValueKind::GroupCount.fixed(slots.group_count))

@@ -15,13 +15,13 @@ from __future__ import annotations
 import struct
 import time
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, Iterable, Sequence
 
 import numpy
 
 from tatolab.sdk import RuntimeContextLimitedAccess
 
-from .scene_render_frame_program import ExtentOf, PerFrame, ProgramTexture, plainly
+from .scene_render_frame_program import BytesSeenFromTheEye, ExtentOf, PerFrame, ProgramTexture, plainly
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 
 #: The light reaching the camera, linear and unscaled by exposure: values past 1 are kept for the
@@ -309,6 +309,29 @@ class FramePass:
     arguments: "dict[str, Any]"
     enabled_by: "str | None" = None
 
+    @staticmethod
+    def seen_from_the_eye_at(
+        values: bytes, shader: Any, first_material: "int | None" = None, materials: "Iterable[int]" = ()
+    ) -> bytes:
+        """`values`, a MaterialX draw's uniform buffer as `shader`'s uniforms lay it out, marked
+        with the byte offsets its `u_viewPosition` lies at: once, or, for a shader holding the
+        values of `shader.slots` surfaces in slots after the draw's first material
+        `first_material`, once in the slot of each of `materials`. Unmarked where the shader
+        holds no eye."""
+        member = next((each for each in shader.uniforms.members if each.name == "u_viewPosition"), None)
+        if member is None or member.type_name != "vector3":
+            return values
+        if not shader.slots or first_material is None:
+            return BytesSeenFromTheEye(values, (member.offset,))
+        first_slot = len(values) - shader.slots * shader.uniforms.size
+        return BytesSeenFromTheEye(
+            values,
+            tuple(
+                first_slot + (material - first_material) * shader.uniforms.size + member.offset
+                for material in materials
+            ),
+        )
+
 
 def tone_map_pass(
     kernel: Any,
@@ -410,6 +433,12 @@ class PassesDrawn:
     #: Of those, the bytes of the requests the node waited on an answer to, its log records
     #: left out.
     bytes_of_the_requests_the_engine_read_from_this_helper: "int | None" = None
+    #: A diagnostic: the epoch of the frame program the frame ran, which rises by one each time
+    #: the program is declared again; `None` for a pass list.
+    frame_program_epoch: "int | None" = None
+    #: A diagnostic: the bytes of the per-frame values the frame laid out in its delta's arena;
+    #: `None` for a pass list.
+    frame_program_value_bytes: "int | None" = None
 
 
 #: The most submissions a `PassTimesArrivingLater` awaits the GPU times of.
@@ -492,11 +521,14 @@ def draw_the_passes(
     )
 
 
-def passes_drawn_of_a_frame(frame: Any, opened_at: float) -> PassesDrawn:
+def passes_drawn_of_a_frame(
+    frame: Any, opened_at: float, epoch: "int | None" = None, value_bytes: "int | None" = None
+) -> PassesDrawn:
     """How one frame of the frame program went, as `draw_the_passes` answers a pass list: its
     split, as the frame answers it, and the GPU's times on the latest earlier frame whose times
     arrived with it, each pass's by its name, and on its whole submission; the frame was opened
-    at `opened_at`, a `time.perf_counter()`."""
+    at `opened_at`, a `time.perf_counter()`, and ran the program's declaration of `epoch` from
+    `value_bytes` of per-frame values."""
     arrived = list(frame.gpu_times_of_completed_ticks)
     latest = arrived[-1] if arrived else None
     return PassesDrawn(
@@ -514,6 +546,8 @@ def passes_drawn_of_a_frame(frame: Any, opened_at: float) -> PassesDrawn:
         opened_at,
         frame.bytes_the_engine_read_from_this_helper,
         frame.bytes_of_the_requests_the_engine_read_from_this_helper,
+        epoch,
+        value_bytes,
     )
 
 

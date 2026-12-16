@@ -109,6 +109,7 @@ from ._frame_program_protocol import FrameProgramDeclaration as FrameProgramDecl
 from ._frame_program_protocol import FrameProgramExtentRule as FrameProgramExtentRule
 from ._frame_program_protocol import FrameProgramFrame as FrameProgramFrame
 from ._frame_program_protocol import FrameProgramGpuTimes as FrameProgramGpuTimes
+from ._frame_program_protocol import FrameProgramPatchedBytes as FrameProgramPatchedBytes
 from ._frame_program_protocol import FrameProgramSelector as FrameProgramSelector
 from ._frame_program_protocol import FrameProgramValue as FrameProgramValue
 from ._pass_list_protocol import PassListGpuTimes as PassListGpuTimes
@@ -308,6 +309,7 @@ __all__ = [
     "FrameProgramExtentRule",
     "FrameProgramFrame",
     "FrameProgramGpuTimes",
+    "FrameProgramPatchedBytes",
     "FrameProgramSelector",
     "FrameProgramValue",
     "PassList",

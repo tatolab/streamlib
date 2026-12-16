@@ -92,6 +92,7 @@ mod a_retained_program_s_delta_refused_tests;
 mod a_retained_program_s_imported_frame_tests;
 #[cfg(target_os = "linux")]
 mod a_retained_program_s_imported_storage_buffer_tests;
+mod a_retained_program_s_patched_uniform_buffer_tests;
 #[cfg(target_os = "linux")]
 mod a_retained_program_s_storage_buffer_selector_tests;
 #[cfg(target_os = "linux")]

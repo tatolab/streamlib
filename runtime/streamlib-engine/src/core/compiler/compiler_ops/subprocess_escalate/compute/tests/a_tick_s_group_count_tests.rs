@@ -10,7 +10,9 @@ use super::super::super::pass_lists::{
 };
 use super::dispatch_under_test::frame_program_of;
 use super::*;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestPass;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+    EscalateRequestPass, PerFrameValueNumber,
+};
 
 /// A dispatch resolved with one group of 8×8 invocations, which brightens
 /// only the corner of a 64² texture, brightens all of it on a tick handing
@@ -93,7 +95,7 @@ fn a_dispatch_slot_naming_push_constants_its_kernel_does_not_declare_is_refused(
     let EscalateRequestPass::Dispatch(wire) = &mut declaration.passes[0] else {
         unreachable!("the one pass is the dispatch")
     };
-    wire.slots.push_constants = true;
+    wire.slots.push_constants = Some(PerFrameValueNumber(0));
 
     let refusal = match resolve_a_frame_program(&sandbox, &registry, declaration) {
         Ok(_) => panic!("a push-constant slot on a kernel declaring none was resolved"),

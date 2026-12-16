@@ -7,29 +7,43 @@ the values that frame sets.
 Each frame Scene Render lays its frame out as a `FramePlan`: its passes and copies in order, as
 `FramePass`es and `FrameCopy`s, naming the textures the program holds by the `ProgramTexture`,
 `HistoryView` and `ProgramExport` that stand for them, and marking what changes from one frame
-to the next: `PerFrame` bytes, a `Choice` among candidates, a draw's `Counts`, a render area that
-is `ExtentOf` the program's, an enable flag a pass names, the frame each `ProgramImport` reads and
-the extent itself. Everything else is the program's structure. `SceneFrameProgram` declares the program again only when that structure
+to the next: `PerFrame` bytes, `PerFrameAt` bytes written into others declared once, a `Choice`
+among candidates, a draw's `Counts`, a render area that is `ExtentOf` the program's, an enable
+flag a pass names, the frame each `ProgramImport` reads and the extent itself. Everything else is
+the program's structure. `SceneFrameProgram` declares the program again only when that structure
 changes, and otherwise runs the frame from the marked values alone, which reach the engine through
 shared memory with nothing sent over the node's socket.
 """
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from itertools import count
 from typing import Any, Callable, Iterator
 
-#: The bytes of a delta's arena the per-frame values may take, short of its 16 KiB for the
-#: selectors' bytes after them, and the alignment each value takes in it. Past it, the values
-#: taking the most of it are declared as they are, and a frame that changes one declares the
-#: program again.
-ARENA_BYTES_FOR_VALUES = 15 * 1024
+from tatolab.sdk import log
+
+#: The bytes of a delta's arena, which holds a frame's per-frame values and the choice of each
+#: selector after them.
+FRAME_PROGRAM_DELTA_ARENA_BYTES = 16 * 1024
+
+#: The bytes of the arena the per-frame values may take, short of the whole for the selectors'
+#: bytes after them, and the alignment each value takes in it. Past it, the values taking the
+#: most of it are declared as they are, and a frame that changes one declares the program again.
+ARENA_BYTES_FOR_VALUES = FRAME_PROGRAM_DELTA_ARENA_BYTES - 1024
 ARENA_VALUE_ALIGNMENT = 16
 
 #: The frames a structure whose declaration was refused is drawn without before it is declared
 #: again, for a refusal that may not recur, such as the GPU's memory or the node's socket failing.
 DECLARATION_RETRIED_AFTER_FRAMES = 60
+
+#: The least time between two warnings that a value declared as it is changed and declared the
+#: program again, while it keeps happening.
+WARNING_INTERVAL_SECONDS = 5.0
+
+#: The clock the warnings are spaced by.
+_seconds_now = time.monotonic
 
 #: Numbers each `ProgramTexture` in the order made, the order the program declares them in, so
 #: the engine allocates them in that order.
@@ -100,6 +114,47 @@ class PerFrame:
     object passed to several passes is one value they share."""
 
     data: bytes
+
+
+class BytesSeenFromTheEye(bytes):
+    """A uniform buffer's bytes that hold the eye's position, three float32s, at each byte offset
+    of `eye_at`: the bytes a frame program declares once, the eye written into them per frame."""
+
+    eye_at: "tuple[int, ...]"
+
+    def __new__(cls, data: bytes, eye_at: "tuple[int, ...]") -> "BytesSeenFromTheEye":
+        marked = super().__new__(cls, data)
+        marked.eye_at = tuple(eye_at)
+        return marked
+
+
+#: The bytes of the eye's position a uniform buffer holds: three float32s.
+EYE_BYTES = 12
+
+
+@dataclass(eq=False)
+class PerFrameAt:
+    """A uniform buffer's bytes declared once, `data`, with `value`, bytes a frame may change,
+    written into them at each byte offset of `at`. The bytes `data` holds at those offsets are
+    `value`'s, and none other of its bytes changes from one frame to the next."""
+
+    data: bytes
+    value: PerFrame
+    at: "tuple[int, ...]"
+
+    def written(self) -> bytes:
+        """`data` with `value`'s bytes this frame at each offset."""
+        written = bytearray(self.data)
+        for offset in self.at:
+            written[offset : offset + len(self.value.data)] = self.value.data
+        return bytes(written)
+
+    def declared_once(self) -> bytes:
+        """`data` with the bytes `value` is written into zero: what holds from frame to frame."""
+        declared = bytearray(self.data)
+        for offset in self.at:
+            declared[offset : offset + len(self.value.data)] = bytes(len(self.value.data))
+        return bytes(declared)
 
 
 @dataclass(eq=False)
@@ -212,6 +267,32 @@ class _Marked:
     choices: "list[Choice]" = field(default_factory=list)
     counts: "list[Counts]" = field(default_factory=list)
     textures: "list[Any]" = field(default_factory=list)
+    #: The values the plan marked that are declared as they are, past the arena, and the bytes
+    #: its per-frame values needed.
+    as_they_are: "list[DeclaredAsItIs]" = field(default_factory=list)
+    bytes_needed: int = 0
+    #: The bytes of the per-frame values the plan lays out, those declared as they are left out.
+    bytes_laid_out: int = 0
+
+
+@dataclass(frozen=True)
+class DeclaredAsItIs:
+    """A per-frame value declared as it is: the first pass taking it, by its place in the plan
+    and its name, the place that pass takes it at, and its bytes."""
+
+    pass_place: int
+    pass_name: str
+    place: str
+    data: bytes
+
+    @property
+    def key(self) -> "tuple[int, str]":
+        """What tells it from every other value declared as it is: its pass's place in the plan
+        and the place that pass takes it at."""
+        return (self.pass_place, self.place)
+
+    def named(self) -> str:
+        return f"the {self.place} of pass {self.pass_place} (`{self.pass_name}`), {len(self.data)} bytes"
 
 
 def _walked(value: Any, marked: _Marked, mark: "Callable[[Any], Any] | None") -> Any:
@@ -223,6 +304,11 @@ def _walked(value: Any, marked: _Marked, mark: "Callable[[Any], Any] | None") ->
             marked.values.append(value)
         place = next(index for index, seen in enumerate(marked.values) if seen is value)
         return ("per frame", place, len(value.data)) if mark is None else mark(value)
+    if isinstance(value, PerFrameAt):
+        written_in = _walked(value.value, marked, mark)
+        if mark is None:
+            return ("per frame at", value.declared_once(), written_in, tuple(value.at))
+        return mark((value, written_in))
     if isinstance(value, Choice):
         candidates = tuple(_walked(candidate, marked, mark) for candidate in value.candidates)
         marked.choices.append(value)
@@ -262,73 +348,112 @@ def _entries(plan: FramePlan) -> "Iterator[tuple[str, Any]]":
         yield "copy", copy
 
 
-def _with_each_per_frame(value: Any, visit: "Callable[[PerFrame], Any]") -> Any:
+#: The bytes of a draw's counts in the arena, which the engine lays out once for each `Counts` a
+#: plan names.
+ARENA_DRAW_COUNTS_BYTES = 28
+
+
+def _with_each_per_frame(
+    value: Any,
+    visit: "Callable[[PerFrame, str], Any]",
+    counted: "Callable[[Counts], Any] | None" = None,
+    place: str = "",
+) -> Any:
     """`value` with each `PerFrame` within it, in a dict, a list or a tuple, replaced by what
-    `visit` makes of it, in order: the one walk the arena's budget counts values by and
-    declares them as they are by."""
+    `visit` makes of it and the place a pass takes it at, its push constants or a uniform buffer
+    by its name, in order, and each `Counts` within it handed to `counted` where given: the one
+    walk the arena's budget counts values by and declares them as they are by. The `PerFrame` a
+    `PerFrameAt` writes is visited at the place of the bytes it is written into, and where the
+    visit replaces it, those bytes are taken whole with it written in."""
     if isinstance(value, PerFrame):
-        return visit(value)
+        return visit(value, place)
+    if isinstance(value, PerFrameAt):
+        visited = visit(value.value, place)
+        return value if visited is value.value else value.written()
+    if isinstance(value, Counts):
+        if counted is not None:
+            counted(value)
+        return value
     if isinstance(value, dict):
-        return {name: _with_each_per_frame(each, visit) for name, each in value.items()}
+        return {
+            name: _with_each_per_frame(each, visit, counted, _place_named(name) or place)
+            for name, each in value.items()
+        }
     if isinstance(value, (list, tuple)):
-        return type(value)(_with_each_per_frame(each, visit) for each in value)
+        return type(value)(_with_each_per_frame(each, visit, counted, place) for each in value)
     return value
 
 
-def _per_frame_values_of(value: Any, found: "list[PerFrame]", uses: "dict[int, int]") -> None:
-    """Note in `found` each `PerFrame` within `value`, once, and count in `uses`, by its id,
-    each place `value` takes it: the engine lays a value out in the arena once for each."""
+def _place_named(name: str) -> str:
+    """The place a pass's argument or binding `name` takes a value at, or nothing for the bindings
+    themselves."""
+    return {"push_constants": "push constants", "bindings": ""}.get(name, f"uniform buffer `{name}`")
 
-    def noted(each: PerFrame) -> PerFrame:
-        if not any(each is seen for seen in found):
-            found.append(each)
-        uses[id(each)] = uses.get(id(each), 0) + 1
+
+def _per_frame_values_of(value: Any, found: "dict[int, tuple[PerFrame, str]]", counts: "list[Counts]") -> None:
+    """Note in `found`, by its id, each `PerFrame` within `value` and the first place it is taken
+    at, once however many places take it, as the engine lays a value out once for every pass
+    taking it; and in `counts` each `Counts`, each of which is a value of its own."""
+
+    def noted(each: PerFrame, place: str) -> PerFrame:
+        found.setdefault(id(each), (each, place))
         return each
 
-    _with_each_per_frame(value, noted)
+    _with_each_per_frame(value, noted, counts.append)
 
 
 def _aligned(size: int) -> int:
     return -(-size // ARENA_VALUE_ALIGNMENT) * ARENA_VALUE_ALIGNMENT
 
 
-def _declare_those_taking_the_most_of_the_arena_as_they_are(plan: FramePlan) -> None:
+def _declare_those_taking_the_most_of_the_arena_as_they_are(plan: FramePlan) -> "tuple[list[DeclaredAsItIs], int]":
     """Replace, in each pass of `plan`, the values it marks as taken per frame that take the
-    most of the arena with their bytes, until the rest fit `ARENA_BYTES_FOR_VALUES`. A value
-    takes its aligned size once for each place a pass takes it, as the engine lays it out."""
-    found: "list[PerFrame]" = []
-    uses: "dict[int, int]" = {}
-    for each in plan.passes:
-        _per_frame_values_of(each.arguments, found, uses)
+    most of the arena with their bytes, until the rest and the draws' counts fit
+    `ARENA_BYTES_FOR_VALUES`. A value takes its aligned size once, however many passes take it,
+    as the engine lays it out. Answers the values declared as they are, and the bytes the
+    plan's per-frame values needed."""
+    found: "dict[int, tuple[PerFrame, str]]" = {}
+    counts: "list[Counts]" = []
+    first_taken_by: "dict[int, tuple[int, str]]" = {}
+    for pass_place, each in enumerate(plan.passes):
+        before = set(found)
+        _per_frame_values_of(each.arguments, found, counts)
+        first_taken_by.update({key: (pass_place, each.name) for key in found if key not in before})
 
     def taken(value: PerFrame) -> int:
-        return _aligned(len(value.data)) * uses[id(value)]
+        return _aligned(len(value.data))
 
-    total = sum(taken(value) for value in found)
+    total = sum(taken(value) for value, _ in found.values()) + len(counts) * _aligned(ARENA_DRAW_COUNTS_BYTES)
+    needed = total
     if total <= ARENA_BYTES_FOR_VALUES:
-        return
-    as_they_are: "set[int]" = set()
-    for value in sorted(found, key=taken, reverse=True):
+        return [], needed
+    as_they_are: "dict[int, DeclaredAsItIs]" = {}
+    for value, place in sorted(found.values(), key=lambda found_at: taken(found_at[0]), reverse=True):
         if total <= ARENA_BYTES_FOR_VALUES:
             break
-        as_they_are.add(id(value))
+        as_they_are[id(value)] = DeclaredAsItIs(*first_taken_by[id(value)], place, value.data)
         total -= taken(value)
 
-    def as_it_is_where_chosen(value: PerFrame) -> Any:
+    def as_it_is_where_chosen(value: PerFrame, place: str) -> Any:
         return value.data if id(value) in as_they_are else value
 
     plan.passes = [
         type(each)(each.name, each.kernel, _with_each_per_frame(each.arguments, as_it_is_where_chosen), each.enabled_by)
         for each in plan.passes
     ]
+    return list(as_they_are.values()), needed
 
 
 def structure_of(plan: FramePlan) -> "tuple[tuple[Any, ...], _Marked]":
     """What of `plan` declares its program, everything a frame cannot change, and what it marks
     as changing, in the order the program's declaration names them. Values past the arena's
     budget are declared as they are, as part of the structure."""
-    _declare_those_taking_the_most_of_the_arena_as_they_are(plan)
-    marked = _Marked()
+    as_they_are, bytes_needed = _declare_those_taking_the_most_of_the_arena_as_they_are(plan)
+    marked = _Marked(
+        as_they_are=as_they_are,
+        bytes_needed=bytes_needed,
+        bytes_laid_out=bytes_needed - sum(_aligned(len(each.data)) for each in as_they_are),
+    )
     structure = []
     for kind, entry in _entries(plan):
         if kind == "copy":
@@ -362,6 +487,12 @@ class SceneFrameProgram:
         # The structure whose declaration was refused last, so a frame of it is not declared
         # again until its frames are past `DECLARATION_RETRIED_AFTER_FRAMES`.
         self._structure_refused: "_StructureRefused | None" = None
+        # The values the declaration made declared as they are, and the declarations a change of
+        # one made since the last warning, and when that was.
+        self._as_they_are: "list[DeclaredAsItIs]" = []
+        self._declared_again_unwarned = 0
+        self._warned_at: "float | None" = None
+        self._value_bytes: "int | None" = None
 
     def run(self, gpu: Any, plan: FramePlan) -> Any:
         """Run `plan` as one frame on `gpu`, declaring the program first where its structure
@@ -371,12 +502,15 @@ class SceneFrameProgram:
         if self._program is None:
             self._program = gpu.frame_program(self._name)
         structure, marked = structure_of(plan)
+        self._value_bytes = marked.bytes_laid_out
         if structure != self._structure:
             refused = self._structure_refused
             if refused is not None and refused.structure == structure:
                 refused.frames_since += 1
                 if refused.frames_since < DECLARATION_RETRIED_AFTER_FRAMES:
                     raise ProgramDeclarationRefused(refused.reason, first_for_its_structure=False)
+            if self._structure is not None:
+                self._warn_of_a_value_declared_as_it_is_that_changed(marked)
             try:
                 self._declare(plan, marked)
             except RuntimeError as raised:
@@ -387,6 +521,7 @@ class SceneFrameProgram:
                 self._structure_refused = _StructureRefused(structure, reason)
                 raise ProgramDeclarationRefused(reason, first_for_its_structure=first) from raised
             self._structure, self._structure_refused = structure, None
+            self._as_they_are = marked.as_they_are
         try:
             with self._program.frame() as frame:
                 self._set_the_values(frame, plan, marked)
@@ -402,6 +537,43 @@ class SceneFrameProgram:
             self._set = {}
             raise
         return frame
+
+    def _warn_of_a_value_declared_as_it_is_that_changed(self, marked: _Marked) -> None:
+        """Warn that the program is declared again because a value declared as it is changed:
+        the first time, then at most once each `WARNING_INTERVAL_SECONDS` while it keeps
+        happening."""
+        before = {each.key: each.data for each in self._as_they_are}
+        changed = [each for each in marked.as_they_are if before.get(each.key, each.data) != each.data]
+        if not changed:
+            return
+        self._declared_again_unwarned += 1
+        now = _seconds_now()
+        if self._warned_at is not None and now - self._warned_at < WARNING_INTERVAL_SECONDS:
+            return
+        # Declared again more than once since the warning before, the program is declared
+        # again frame after frame.
+        repeating = self._declared_again_unwarned > 1
+        log.warning(
+            f"Scene Render declares its frame program again{' each frame' if repeating else ''}: "
+            f"{', '.join(each.named() for each in changed)}, changes, and is declared as it is since "
+            f"the frame's per-frame values need {marked.bytes_needed} bytes, past the "
+            f"{ARENA_BYTES_FOR_VALUES} of the {FRAME_PROGRAM_DELTA_ARENA_BYTES}-byte arena they may take",
+            program=self._name,
+            declarations_since_the_last_warning=self._declared_again_unwarned,
+        )
+        self._warned_at, self._declared_again_unwarned = now, 0
+
+    @property
+    def value_bytes(self) -> "int | None":
+        """The bytes of the per-frame values the latest frame laid out in a delta's arena, each
+        once at its alignment; `None` before the first frame."""
+        return self._value_bytes
+
+    @property
+    def epoch(self) -> "int | None":
+        """The epoch of the program's latest declaration, which rises by one with each; `None`
+        before the first."""
+        return None if self._program is None else self._program.epoch
 
     def exported(self, ring: Any) -> Any:
         """The frame the latest frame exported through `ring`."""
@@ -443,6 +615,9 @@ class SceneFrameProgram:
                     if id(value) not in values:
                         values[id(value)] = declaration.per_frame_bytes(f"value {len(values)}", value.data)
                     return values[id(value)]
+                if isinstance(value, tuple) and isinstance(value[0], PerFrameAt):
+                    written_into, value_written = value
+                    return declaration.patched(written_into.written(), value_written, list(written_into.at))
                 if isinstance(value, tuple) and isinstance(value[0], Choice):
                     choice, candidates = value
                     selector = declaration.selector(f"choice {len(choices)}", list(candidates))
@@ -525,6 +700,8 @@ def plainly(value: Any) -> Any:
     takes the frame's values as they are."""
     if isinstance(value, PerFrame):
         return value.data
+    if isinstance(value, PerFrameAt):
+        return value.written()
     if isinstance(value, Choice):
         return plainly(value.candidates[value.chosen])
     if isinstance(value, dict):

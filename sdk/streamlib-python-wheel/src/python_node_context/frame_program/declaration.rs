@@ -27,7 +27,8 @@ use super::PythonFrameProgram;
 use super::declaration_pass_recording::TakenByThePass;
 use super::handles::{
     DeclarationOfAProgram, PerFrameValueKind, PythonFrameProgramExtentRule,
-    PythonFrameProgramSelector, PythonFrameProgramValue, arena_bytes_of, extent_shifted,
+    PythonFrameProgramPatchedBytes, PythonFrameProgramSelector, PythonFrameProgramValue,
+    arena_bytes_of, extent_shifted,
 };
 
 /// Which value of one pass a program takes per frame.
@@ -41,14 +42,17 @@ pub(crate) enum SlotOfAPass {
 }
 
 /// One value a pass takes per frame: the pass, by its place in the program,
-/// which of its values, the declared value it takes it through, and the
-/// bytes it holds until a frame sets them.
+/// which of its values, the declared value it takes it through, by its
+/// place among the declaration's values, the bytes it holds until a frame
+/// sets them, and the offsets it is written at into a uniform buffer's
+/// declared bytes, none where it is the whole of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SlotTakenByAPass {
     pub(crate) pass: usize,
     pub(crate) slot: SlotOfAPass,
-    pub(crate) value: usize,
+    pub(crate) declared_value_index: usize,
     pub(crate) initial: Vec<u8>,
+    pub(crate) patched_at_offsets: Vec<u32>,
 }
 
 /// What kind of pass one pass of a program is.
@@ -398,6 +402,68 @@ impl PythonFrameProgramDeclaration {
         self.declare_a_value(name, PerFrameValueKind::Bytes, initial)
     }
 
+    /// `data`, declared once as a draw's uniform buffer, with `value`, per-frame
+    /// bytes of this declaration, written into it at each of the byte offsets
+    /// `at` every frame: passed as a draw's uniform-buffer binding. Refused for
+    /// a value of no bytes, for no offset, for an offset the value would end
+    /// past `data` at, and for two offsets it would overlap itself at.
+    fn patched(
+        &self,
+        data: Vec<u8>,
+        value: &Bound<'_, PythonFrameProgramValue>,
+        at: Vec<u32>,
+    ) -> PyResult<PythonFrameProgramPatchedBytes> {
+        let taken =
+            self.value_of_this_declaration(value, PerFrameValueKind::Bytes, "patched bytes")?;
+        if taken.initial.is_empty() {
+            return Err(PyValueError::new_err(format!(
+                "per-frame value {:?} is 0 bytes; patched bytes take at least one",
+                taken.name
+            )));
+        }
+        if at.is_empty() {
+            return Err(PyValueError::new_err(format!(
+                "per-frame value {:?} is written into the bytes at no offset; name at least one",
+                taken.name
+            )));
+        }
+        let mut bytes = data;
+        let declared = bytes.len();
+        for offset in &at {
+            let start = *offset as usize;
+            let Some(place) = bytes.get_mut(start..start + taken.initial.len()) else {
+                return Err(PyValueError::new_err(format!(
+                    "per-frame value {:?} of {} bytes at byte {start} ends at byte {}, past the \
+                     {declared} bytes it is written into",
+                    taken.name,
+                    taken.initial.len(),
+                    start + taken.initial.len()
+                )));
+            };
+            place.copy_from_slice(&taken.initial);
+        }
+        let mut sorted = at.clone();
+        sorted.sort_unstable();
+        if let Some(pair) = sorted
+            .windows(2)
+            .find(|pair| pair[0] as usize + taken.initial.len() > pair[1] as usize)
+        {
+            return Err(PyValueError::new_err(format!(
+                "per-frame value {:?} of {} bytes at bytes {} and {} overlaps itself",
+                taken.name,
+                taken.initial.len(),
+                pair[0],
+                pair[1]
+            )));
+        }
+        Ok(PythonFrameProgramPatchedBytes {
+            declared_in: self.declared_in,
+            bytes,
+            value: value.clone().unbind(),
+            patched_at_offsets: at,
+        })
+    }
+
     /// A draw's counts, taken per frame: passed as a draw's `draw_counts`,
     /// holding the counts the draw names until a frame sets them.
     fn per_frame_draw_counts(&self, name: &str) -> PyResult<PythonFrameProgramValue> {
@@ -511,8 +577,9 @@ impl PythonFrameProgramDeclaration {
                 taken.slots.push(SlotTakenByAPass {
                     pass: taken.pass,
                     slot: SlotOfAPass::GroupCount,
-                    value: value.index,
+                    declared_value_index: value.index,
                     initial: value.initial.clone(),
+                    patched_at_offsets: Vec::new(),
                 });
                 FrameProgramGroupCount::read_from_the_arena(&value.initial, 0).unwrap_or_default()
             }
@@ -702,8 +769,9 @@ impl PythonFrameProgramDeclaration {
                     slots.push(SlotTakenByAPass {
                         pass,
                         slot: SlotOfAPass::DrawCounts,
-                        value: value.index,
+                        declared_value_index: value.index,
                         initial: arena_bytes_of(draw_counts_named_by(&draw)?),
+                        patched_at_offsets: Vec::new(),
                     });
                 }
                 if let Some(value) = viewport_scissor {
@@ -724,8 +792,9 @@ impl PythonFrameProgramDeclaration {
                     slots.push(SlotTakenByAPass {
                         pass,
                         slot: SlotOfAPass::ViewportScissor,
-                        value: value.index,
+                        declared_value_index: value.index,
                         initial: arena_bytes_of(whole_extent),
+                        patched_at_offsets: Vec::new(),
                     });
                 }
                 Ok(())

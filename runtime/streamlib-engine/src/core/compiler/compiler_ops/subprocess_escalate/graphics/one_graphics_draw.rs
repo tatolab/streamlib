@@ -13,7 +13,8 @@ use super::super::handle_lifecycle::{
 };
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::pass_lists::{
-    DrawCountsForOneTick, DrawValuesForOneTick, PerFrameSlotsOfOneDraw, PerFrameValueKind,
+    DrawCountsForOneTick, DrawValuesForOneTick, PerFrameSlotsOfOneDraw,
+    PerFrameUniformBufferOfOneDraw, PerFrameValueKind, PerFrameValueOfAPass,
     UniformBufferBytesForOneTick, WhatASelectorsPlaceTakes,
     refuse_a_push_constants_slot_on_a_kernel_declaring_none,
 };
@@ -26,12 +27,14 @@ use super::geometry_buffers::{
     GeometryBoundForOneDraw, GeometryOfOneDrawNamed, resolve_and_check_the_geometry_of_one_draw,
 };
 use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
+use super::uniform_buffer_patched_at::{patched_at_checked, patched_for_one_tick};
 use super::viewport_and_scissor_checked::why_a_viewport_and_scissor_are_refused;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDrawPass, EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexBuffer,
     EscalateRequestDrawPassSlots, EscalateRequestDrawPassUniformBuffer,
     EscalateRequestDrawPassVertexBuffer, EscalateRequestExtent, EscalateRequestPassTarget,
-    EscalateRequestSelectorChooses, EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
+    EscalateRequestPerFrameUniformBuffer, EscalateRequestSelectorChooses,
+    EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
 };
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
@@ -91,7 +94,7 @@ impl GraphicsDrawResolvedOnce {
             draw_counts,
             viewport_scissor,
         } = slots;
-        if viewport_scissor {
+        if viewport_scissor.is_some() {
             let (Some(viewport), Some(scissor)) = (&self.viewport, &self.scissor) else {
                 return Err(Error::GpuError(
                     "a per-frame slot names the viewport and scissor of a draw that does not \
@@ -114,24 +117,49 @@ impl GraphicsDrawResolvedOnce {
             &self.kernel_id,
         )?;
         let declared = uniform_buffers_declared(&self.declared_specs);
-        let mut uniform_buffer_bindings = Vec::with_capacity(uniform_buffers.len());
-        for (index, name) in uniform_buffers.iter().enumerate() {
+        let mut uniform_buffers_taken = Vec::with_capacity(uniform_buffers.len());
+        for (
+            index,
+            EscalateRequestPerFrameUniformBuffer {
+                name,
+                per_frame_value_number,
+                patched_at_offsets,
+            },
+        ) in uniform_buffers.iter().enumerate()
+        {
             let Some(&(_, binding)) = declared.iter().find(|(declared, _)| declared == name) else {
                 return Err(refusal_of_an_undeclared_uniform_buffer(
                     &format!("the per-frame slot of uniform buffer `{name}`"),
                     &self.declared_specs,
                 ));
             };
-            if uniform_buffers[..index].contains(name) {
+            if uniform_buffers[..index]
+                .iter()
+                .any(|earlier| earlier.name == *name)
+            {
                 return Err(Error::GpuError(format!(
                     "uniform buffer `{name}` has two per-frame slots; a draw names each once"
                 )));
             }
-            uniform_buffer_bindings.push(binding);
+            let patched_at_offsets = patched_at_offsets
+                .as_ref()
+                .map(|patched_at_offsets| {
+                    patched_at_checked(
+                        name,
+                        self.declared_uniform_buffer_bytes(binding) as usize,
+                        patched_at_offsets,
+                    )
+                })
+                .transpose()?;
+            uniform_buffers_taken.push(PerFrameUniformBufferOfOneDraw {
+                binding,
+                per_frame_value_number: *per_frame_value_number,
+                patched_at_offsets,
+            });
         }
         Ok(PerFrameSlotsOfOneDraw {
             push_constants,
-            uniform_buffer_bindings,
+            uniform_buffers: uniform_buffers_taken,
             draw_counts,
             viewport_scissor,
         })
@@ -144,14 +172,19 @@ impl GraphicsDrawResolvedOnce {
     pub(in super::super) fn per_frame_values_of(
         &self,
         slots: &PerFrameSlotsOfOneDraw,
-    ) -> Vec<(PerFrameValueKind, u32)> {
-        let mut values: Vec<(PerFrameValueKind, u32)> = PerFrameValueKind::push_constants(
+    ) -> Vec<PerFrameValueOfAPass> {
+        let mut values: Vec<PerFrameValueOfAPass> = PerFrameValueKind::push_constants(
             slots.push_constants,
             self.kernel.push_constant_size(),
         )
         .into_iter()
         .collect();
-        for binding in &slots.uniform_buffer_bindings {
+        for PerFrameUniformBufferOfOneDraw {
+            binding,
+            per_frame_value_number,
+            patched_at_offsets,
+        } in &slots.uniform_buffers
+        {
             let name = self
                 .declared_specs
                 .iter()
@@ -159,22 +192,36 @@ impl GraphicsDrawResolvedOnce {
                 .and_then(|spec| spec.name.as_deref())
                 .unwrap_or_default()
                 .to_string();
-            let size = self
-                .uniform_buffers
-                .iter()
-                .find(|fill| fill.binding == *binding)
-                .map_or(0, |fill| fill.bytes.len());
-            values.push((
-                PerFrameValueKind::UniformBuffer {
+            let size = match patched_at_offsets {
+                Some(patched_at_offsets) => patched_at_offsets.bytes,
+                None => self.declared_uniform_buffer_bytes(*binding),
+            };
+            values.push(PerFrameValueOfAPass {
+                per_frame_value_number: *per_frame_value_number,
+                kind: PerFrameValueKind::UniformBuffer {
                     name,
                     binding: *binding,
+                    patched_at_offsets: patched_at_offsets
+                        .as_ref()
+                        .map(|patched_at_offsets| Arc::clone(&patched_at_offsets.offsets)),
                 },
-                u32::try_from(size).unwrap_or(u32::MAX),
-            ));
+                size,
+            });
         }
         values.extend(PerFrameValueKind::DrawCounts.fixed(slots.draw_counts));
         values.extend(PerFrameValueKind::ViewportScissor.fixed(slots.viewport_scissor));
         values
+    }
+
+    /// The bytes the uniform buffer at `binding` was declared with; none for
+    /// a binding the draw declares no uniform buffer at.
+    fn declared_uniform_buffer_bytes(&self, binding: u32) -> u32 {
+        self.uniform_buffers
+            .iter()
+            .find(|fill| fill.binding == binding)
+            .map_or(0, |fill| {
+                u32::try_from(fill.bytes.len()).unwrap_or(u32::MAX)
+            })
     }
 
     /// Each binding of this draw, planned over the list's resources.
@@ -567,11 +614,13 @@ fn uniform_buffers_for_one_tick(
                 &resolved.declared_specs,
             ));
         }
-        resolved
-            .kernel
-            .refuse_a_short_uniform_fill(value.binding, value.bytes.len())?;
+        if value.patched_at_offsets.is_none() {
+            resolved
+                .kernel
+                .refuse_a_short_uniform_fill(value.binding, value.bytes.len())?;
+        }
     }
-    Ok(resolved
+    resolved
         .uniform_buffers
         .iter()
         .map(|fill| {
@@ -579,14 +628,29 @@ fn uniform_buffers_for_one_tick(
                 .iter()
                 .find(|value| value.binding == fill.binding)
                 .map_or_else(
-                    || fill.clone(),
-                    |value| UniformBufferFill {
-                        binding: value.binding,
-                        bytes: value.bytes.to_vec(),
+                    || Ok(fill.clone()),
+                    |value| {
+                        let bytes = match &value.patched_at_offsets {
+                            None => value.bytes.to_vec(),
+                            Some(patched_at_offsets) => {
+                                patched_for_one_tick(&fill.bytes, value.bytes, patched_at_offsets)
+                                    .ok_or_else(|| {
+                                    Error::GpuError(format!(
+                                        "the value patched into the uniform buffer at binding {} \
+                                     ends past its declared bytes",
+                                        value.binding
+                                    ))
+                                })?
+                            }
+                        };
+                        Ok(UniformBufferFill {
+                            binding: value.binding,
+                            bytes,
+                        })
                     },
                 )
         })
-        .collect())
+        .collect()
 }
 
 /// Check the geometry of `resolved` again for one tick reading by `counts`,

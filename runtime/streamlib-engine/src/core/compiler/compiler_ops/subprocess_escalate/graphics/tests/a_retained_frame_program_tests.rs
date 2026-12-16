@@ -20,6 +20,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestHistoryView, EscalateRequestPass, EscalateRequestSelectedBinding,
     EscalateRequestSelectorChooses, EscalateRequestTemporalHistoryView,
     EscalateRequestTextureHeldByTheEngine, EscalateRequestTextureShapeDeclared,
+    PerFrameValueNumber,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramSlotKind;
 use crate::iceoryx2::{
@@ -180,7 +181,7 @@ fn arena_values_reach_the_draw() {
         Some(RED),
         a_fixed_square(SIDE),
     ));
-    draw.slots.draw_counts = true;
+    draw.slots.draw_counts = Some(PerFrameValueNumber(1));
     let kept = helper.declare_ok(a_program(
         "arena",
         vec![a_surface("arena-target")],
