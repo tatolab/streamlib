@@ -275,10 +275,15 @@ impl PythonFrameProgramDeclaration {
         self.list
             .bind(python)
             .call_method(kind.wire_name(), (), Some(arguments))?;
+        let numbered_before = self.recording.lock().per_frame_value_numbering.len();
         if let Err(refusal) =
             self.finish_the_last_pass(python, kind, enable_bit, &mut taken.slots, finish)
         {
             self.list.get().forget_the_last_pass();
+            self.recording
+                .lock()
+                .per_frame_value_numbering
+                .truncate(numbered_before);
             return Err(refusal);
         }
         let mut recording = self.recording.lock();
@@ -380,6 +385,17 @@ pub(crate) struct PerFrameValueNumbering {
 }
 
 impl PerFrameValueNumbering {
+    /// How many values are numbered.
+    fn len(&self) -> usize {
+        self.numbered.len()
+    }
+
+    /// Forget every value numbered after the first `numbered`, as a pass
+    /// refused once it named them leaves the declaration as it was.
+    fn truncate(&mut self, numbered: usize) {
+        self.numbered.truncate(numbered);
+    }
+
     /// The number of the value `taken` reads, numbering it next where no
     /// pass before named it; refused past the values a `u32` numbers.
     fn number_of(&mut self, taken: &SlotTakenByAPass) -> PyResult<u32> {
