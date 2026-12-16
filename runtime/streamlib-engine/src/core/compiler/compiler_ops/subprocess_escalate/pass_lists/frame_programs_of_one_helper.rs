@@ -655,7 +655,8 @@ pub(crate) fn run_a_frame_program_tick(
 /// one of a kind, format or usage other than its slot's; and for an extent
 /// the program cannot follow, which it follows last, once every refusal
 /// before it has passed. Each imported frame is claimed against its
-/// producer's reuse for the tick.
+/// producer's reuse for the tick; an imported slot that is all zero names
+/// no frame, and the tick imports nothing for it.
 fn tick_of_the_delta<'delta>(
     sandbox: &GpuContextLimitedAccess,
     current: &mut FrameProgramOfOneEpoch,
@@ -704,6 +705,9 @@ fn tick_of_the_delta<'delta>(
     for (import, ((place, expected), slot)) in
         resolved.imports.iter().zip(&delta.imported).enumerate()
     {
+        if *slot == FrameProgramDeltaImportedSlot::NONE {
+            continue;
+        }
         let (surface_id, claimed) = imported_frame_claimed(sandbox, *slot, *expected)
             .map_err(|refusal| DeltaRefused::naming_the_subject(refusal, import))?;
         imported_surface_ids.push((*place, surface_id));

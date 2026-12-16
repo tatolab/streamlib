@@ -16,7 +16,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestDeclareFrameProgram, EscalateRequestDrawPass, EscalateRequestDrawPassBinding,
     EscalateRequestDrawPassSlots, EscalateRequestDrawPassUniformBuffer, EscalateRequestExtent,
     EscalateRequestExtentRule, EscalateRequestExtentShifted, EscalateRequestFrameProgramResource,
-    EscalateRequestFrameProgramSelector, EscalateRequestPass, EscalateRequestPassTarget,
+    EscalateRequestFrameProgramSelector, EscalateRequestImportedKind,
+    EscalateRequestImportedPerFrame, EscalateRequestPass, EscalateRequestPassTarget,
     EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
     EscalateRequestTextureShapeDeclared,
 };
@@ -306,6 +307,23 @@ pub(super) fn enabled_by(mut draw: EscalateRequestDrawPass, bit: u32) -> Escalat
 
 pub(super) fn a_draw_pass(draw: EscalateRequestDrawPass) -> EscalateRequestPass {
     EscalateRequestPass::Draw(Box::new(draw))
+}
+
+/// An imported slot of a texture of `format`, created to be sampled.
+pub(super) fn an_imported_texture(format: &str) -> EscalateRequestFrameProgramResource {
+    an_imported_texture_created_for(format, &["texture_binding"])
+}
+
+/// An imported slot of a texture of `format`, created for at least `usage`.
+pub(super) fn an_imported_texture_created_for(
+    format: &str,
+    usage: &[&str],
+) -> EscalateRequestFrameProgramResource {
+    EscalateRequestFrameProgramResource::Imported(EscalateRequestImportedPerFrame {
+        kind: EscalateRequestImportedKind::Texture,
+        format: format.to_string(),
+        usage: usage.iter().map(|usage| usage.to_string()).collect(),
+    })
 }
 
 /// The program `name` of `resources`, `passes` and `selectors`.

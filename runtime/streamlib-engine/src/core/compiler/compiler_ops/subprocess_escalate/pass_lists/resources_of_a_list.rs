@@ -41,15 +41,36 @@ pub(super) struct FramePickedForAnExport {
     pub(super) published: NodeOutputFramePublished,
 }
 
-/// Every resource of a list, by the surface id its passes name it by.
+/// Every resource of a list, by the surface its passes name it by.
 pub(super) struct ResourcesOfAList {
-    pub(super) surface_ids: Vec<String>,
+    pub(super) surfaces: Vec<SurfaceOfAResourceThisTick>,
     /// How the engine holds each surface it holds for the list.
     pub(super) held_by_the_engine: Vec<(String, SurfaceHeldByTheEngine)>,
     pub(super) frames_picked_for_its_exports: Vec<FramePickedForAnExport>,
     /// The place in the list's resources of each previous view of a
     /// temporal history no list has written.
     pub(super) previous_views_never_written: Vec<usize>,
+}
+
+/// The surface one resource of a list names this tick: a surface id, or
+/// none, for an imported slot the tick names no frame for.
+pub(super) enum SurfaceOfAResourceThisTick {
+    Named(String),
+    ImportedNamingNoFrame,
+}
+
+impl SurfaceOfAResourceThisTick {
+    /// The surface id the resource at `resource` names this tick; refused,
+    /// naming the resource, for an imported slot the tick names no frame
+    /// for.
+    pub(super) fn surface_id(&self, resource: u32) -> Result<&str> {
+        match self {
+            Self::Named(surface_id) => Ok(surface_id),
+            Self::ImportedNamingNoFrame => Err(Error::GpuError(format!(
+                "the tick names no frame for the imported resource {resource}"
+            ))),
+        }
+    }
 }
 
 /// What resolving a list's resources came to.
@@ -392,12 +413,13 @@ fn refuse_a_name_declared_two_ways(
 }
 
 /// Resolve each resource of `declared`, as [`declared_resources_of_a_list`]
-/// declared it, for one tick: a surface id as it is, an export to the next
-/// frame of its node output pool, picked as an `acquire_texture` from that
-/// pool picks it, and a transient or a view of a temporal history to the
-/// texture the engine holds for the node's lists under its name, allocated,
-/// inside the escalate, only the first time the name is named and when its
-/// kind or shape changes.
+/// declared it, for one tick: a surface id as it is, an imported slot to the
+/// frame the tick names for it, or to none where it names none, an export to
+/// the next frame of its node output pool, picked as an `acquire_texture`
+/// from that pool picks it, and a transient or a view of a temporal history
+/// to the texture the engine holds for the node's lists under its name,
+/// allocated, inside the escalate, only the first time the name is named and
+/// when its kind or shape changes.
 pub(super) fn resolve_the_resources_of_a_list(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -405,7 +427,7 @@ pub(super) fn resolve_the_resources_of_a_list(
     imported_surface_ids: &[(u32, String)],
 ) -> Result<ResourcesOfAListResolved> {
     let mut resolved = ResourcesOfAList {
-        surface_ids: Vec::with_capacity(declared.len()),
+        surfaces: Vec::with_capacity(declared.len()),
         held_by_the_engine: Vec::new(),
         frames_picked_for_its_exports: Vec::new(),
         previous_views_never_written: Vec::new(),
@@ -414,18 +436,18 @@ pub(super) fn resolve_the_resources_of_a_list(
         let refused_as = |refusal: Error| refused_as_the_resource(index, refusal);
         let (surface_id, held) = match declared {
             ResourceDeclared::SurfaceId(surface_id) => (surface_id.clone(), None),
-            ResourceDeclared::Imported(_) => (
-                imported_surface_ids
+            ResourceDeclared::Imported(_) => {
+                let Some((_, surface_id)) = imported_surface_ids
                     .iter()
                     .find(|(place, _)| *place as usize == index)
-                    .map(|(_, surface_id)| surface_id.clone())
-                    .ok_or_else(|| {
-                        refused_as(Error::GpuError(
-                            "the tick names no frame for this imported slot".to_string(),
-                        ))
-                    })?,
-                None,
-            ),
+                else {
+                    resolved
+                        .surfaces
+                        .push(SurfaceOfAResourceThisTick::ImportedNamingNoFrame);
+                    continue;
+                };
+                (surface_id.clone(), None)
+            }
             ResourceDeclared::Export(export, descriptor) => {
                 let published = match hand_off_node_output_frame(
                     sandbox,
@@ -531,7 +553,9 @@ pub(super) fn resolve_the_resources_of_a_list(
         if let Some(held) = held {
             resolved.held_by_the_engine.push((surface_id.clone(), held));
         }
-        resolved.surface_ids.push(surface_id);
+        resolved
+            .surfaces
+            .push(SurfaceOfAResourceThisTick::Named(surface_id));
     }
     Ok(ResourcesOfAListResolved::Resolved(resolved))
 }

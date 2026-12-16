@@ -129,9 +129,10 @@ def ImportingFrameProgramReader(
     ctx: RuntimeContextFullAccess,
     video_from_upstream: InputPin[Annotated[Texture, StreamDelivery("ordered")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Declares a program copying an imported slot into a texture it holds, then imports each
-    frame it reads from upstream into the slot and runs a frame; once `FRAMES_IMPORTED` have run,
-    reports the halves of its texture."""
+    """Declares a program copying an imported slot into a texture it holds, and runs a first
+    frame with the copy disabled and nothing imported; then imports each frame it reads from
+    upstream into the slot and runs a frame with the copy enabled; once `FRAMES_IMPORTED` have
+    run, reports the halves of its texture."""
     gpu = ctx.gpu_full_access
     copy = _kernel(gpu, COPY_WHAT_IT_SAMPLES_FRAGMENT, 0, "frame-program-copy-the-import")
     target = gpu.acquire_texture(SIDE, SIDE, FORMAT, TARGET_USAGE)
@@ -145,18 +146,25 @@ def ImportingFrameProgramReader(
             extent=(SIDE, SIDE),
             vertex_count=3,
             name="copy the import",
+            enabled_by="copy",
         )
     imported = 0
+    importing_nothing_ran = False
     reported = False
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal imported, reported
+        nonlocal imported, importing_nothing_ran, reported
         del frame_ctx
         frame = video_from_upstream.read()
         if frame is None or reported:
             return
         try:
+            if not importing_nothing_ran:
+                with program.frame() as program_frame:
+                    program_frame.enable("copy", False)
+                importing_nothing_ran = True
             with program.frame() as program_frame:
+                program_frame.enable("copy", True)
                 program_frame.import_frame(upstream, frame.surface_id)
             imported += 1
         except BaseException:  # noqa: BLE001 — reported for the asserting test
@@ -166,7 +174,13 @@ def ImportingFrameProgramReader(
         if imported < FRAMES_IMPORTED:
             return
         reported = True
-        _report(lambda: {"frames_imported": imported, "halves": _halves_of(target)})
+        _report(
+            lambda: {
+                "importing_nothing_ran": importing_nothing_ran,
+                "frames_imported": imported,
+                "halves": _halves_of(target),
+            }
+        )
 
     return each_frame
 

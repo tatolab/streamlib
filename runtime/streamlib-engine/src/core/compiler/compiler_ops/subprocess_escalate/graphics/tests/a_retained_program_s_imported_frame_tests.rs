@@ -13,13 +13,13 @@ use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal
 use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_runs};
 use super::retained_frame_program_under_test::{
     CYAN_RGBA, GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_delta_of, a_draw, a_draw_pass,
-    a_fixed_square, a_program, a_registered_texture, a_surface, refusal_of,
+    a_fixed_square, a_program, a_registered_texture, a_surface, an_imported_texture,
+    an_imported_texture_created_for, refusal_of,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestExportedTexture, EscalateRequestFrameProgramResource,
-    EscalateRequestImportedKind, EscalateRequestImportedPerFrame,
     EscalateRequestTextureShapeDeclared,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
@@ -121,11 +121,7 @@ fn a_reader_of_a_camera_frame_created_for(
     helper.declare_ok(a_program(
         name,
         vec![
-            EscalateRequestFrameProgramResource::Imported(EscalateRequestImportedPerFrame {
-                kind: EscalateRequestImportedKind::Texture,
-                format: format.to_string(),
-                usage: usage.iter().map(|usage| usage.to_string()).collect(),
-            }),
+            an_imported_texture_created_for(format, usage),
             a_surface(seen),
         ],
         vec![a_draw_pass(a_draw(
@@ -416,18 +412,11 @@ fn a_reader_of_two_frames(
     helper: &HelperDeclaringPrograms,
     seen: &str,
 ) -> EscalateResponseFrameProgramRetained {
-    let imported = |format: &str| {
-        EscalateRequestFrameProgramResource::Imported(EscalateRequestImportedPerFrame {
-            kind: EscalateRequestImportedKind::Texture,
-            format: format.to_string(),
-            usage: vec!["texture_binding".to_string()],
-        })
-    };
     helper.declare_ok(a_program(
         "two imports",
         vec![
-            imported("rgba8_unorm"),
-            imported("rgba16_float"),
+            an_imported_texture("rgba8_unorm"),
+            an_imported_texture("rgba16_float"),
             a_surface(seen),
         ],
         vec![a_draw_pass(a_draw(

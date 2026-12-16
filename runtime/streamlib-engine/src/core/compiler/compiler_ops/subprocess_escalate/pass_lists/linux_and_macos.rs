@@ -406,9 +406,12 @@ pub(super) fn run_one_tick(
         bound.hold_the_surface(surface_id, held);
     }
     let mut textures_resolved = TexturesResolvedOnce::default();
-    let surface_ids = &resources.surface_ids;
-    // Every place a pass names was checked to be in the list as it resolved.
-    let surface_id_of = |resource: u32| -> &str { &surface_ids[resource as usize] };
+    let surfaces = &resources.surfaces;
+    // Every place a pass names was checked to be in the list as it resolved;
+    // an imported slot the tick names no frame for is refused where it is
+    // read.
+    let surface_id_of =
+        |resource: u32| -> Result<&str> { surfaces[resource as usize].surface_id(resource) };
     // Each never-written previous view that falls back to a clear is
     // cleared before any pass reads it.
     let mut histories_cleared: Vec<&str> = Vec::new();
@@ -422,7 +425,7 @@ pub(super) fn run_one_tick(
         histories_cleared.push(&fallback.history);
         let declared = declare_a_clear(
             host_gpu_context,
-            surface_id_of(fallback.resource),
+            surface_id_of(fallback.resource)?,
             value,
             &format!(
                 "the clear of the never-written previous view of `{}`",
@@ -465,21 +468,27 @@ pub(super) fn run_one_tick(
             PassKindResolvedOnce::Copy {
                 source,
                 destination,
-            } => declare_a_copy(
-                host_gpu_context,
-                surface_id_of(*source),
-                surface_id_of(*destination),
-                name,
-                &mut textures_resolved,
-                &mut bound,
-            ),
-            PassKindResolvedOnce::FillMipChain { resource } => declare_a_mip_chain_fill(
-                host_gpu_context,
-                surface_id_of(*resource),
-                name,
-                &mut textures_resolved,
-                &mut bound,
-            ),
+            } => surface_id_of(*source).and_then(|source| {
+                declare_a_copy(
+                    host_gpu_context,
+                    source,
+                    surface_id_of(*destination)?,
+                    name,
+                    &mut textures_resolved,
+                    &mut bound,
+                )
+            }),
+            PassKindResolvedOnce::FillMipChain { resource } => {
+                surface_id_of(*resource).and_then(|resource| {
+                    declare_a_mip_chain_fill(
+                        host_gpu_context,
+                        resource,
+                        name,
+                        &mut textures_resolved,
+                        &mut bound,
+                    )
+                })
+            }
         }
         .and_then(|declared| bound.push(declared))
         .map_err(|refusal| OneTickRefused {

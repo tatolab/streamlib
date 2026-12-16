@@ -598,7 +598,7 @@ fn check_the_geometry_for_one_tick<'list>(
     registry: &EscalateHandleRegistry,
     geometry_buffers: &mut GeometryBuffersReadOrWritten,
     counts: DrawCountsForOneTick,
-    surface_id_of: &dyn Fn(u32) -> &'list str,
+    surface_id_of: &dyn Fn(u32) -> Result<&'list str>,
 ) -> Result<()> {
     let refill_generation = geometry_buffers.refill_generation();
     let checked = &resolved.geometry_checked;
@@ -615,7 +615,7 @@ fn check_the_geometry_for_one_tick<'list>(
             kind: &resolved.kind,
             counts,
         },
-        &|resource| Ok(surface_id_of(resource)),
+        surface_id_of,
     )?;
     resolved.geometry_checked = GeometryChecked {
         geometry,
@@ -630,9 +630,10 @@ fn check_the_geometry_for_one_tick<'list>(
 /// binding and target resolved to the surface `surface_id_of` names for its
 /// resource this tick, each bound in the list's table, and its geometry
 /// checked again where a refill or a release of the helper's geometry
-/// buffers, or this tick's draw counts, may have moved it out of bounds.
-/// Textures resolve through `textures_resolved`, shared by the whole list,
-/// so a surface two draws name is one image the recording can track.
+/// buffers, or this tick's draw counts, may have moved it out of bounds; a
+/// resource `surface_id_of` refuses is refused as it refuses it. Textures
+/// resolve through `textures_resolved`, shared by the whole list, so a
+/// surface two draws name is one image the recording can track.
 ///
 /// Nothing is staged on the kernel here: each draw stages its own bindings
 /// as the list is lowered.
@@ -642,7 +643,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     geometry_buffers: &mut GeometryBuffersReadOrWritten,
     resolved: &mut GraphicsDrawResolvedOnce,
     values: Option<&DrawValuesForOneTick<'_>>,
-    surface_id_of: &dyn Fn(u32) -> &'list str,
+    surface_id_of: &dyn Fn(u32) -> Result<&'list str>,
     name: &str,
     textures_resolved: &mut TexturesResolvedOnce,
     bound: &mut PassListBoundForOneSubmission,
@@ -667,14 +668,16 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     let planned = resolved
         .bindings
         .iter()
-        .map(|plan| PlannedSurfaceBoundKernelBinding {
-            binding_slot: plan.binding_slot,
-            element: plan.element,
-            kind: plan.kind,
-            name: plan.name.as_str(),
-            target: surface_id_of(plan.target),
+        .map(|plan| {
+            Ok(PlannedSurfaceBoundKernelBinding {
+                binding_slot: plan.binding_slot,
+                element: plan.element,
+                kind: plan.kind,
+                name: plan.name.as_str(),
+                target: surface_id_of(plan.target)?,
+            })
         })
-        .collect();
+        .collect::<Result<_>>()?;
     let bound_inputs = resolve_planned_surface_bound_kernel_bindings(
         host_gpu_context,
         planned,
@@ -729,7 +732,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     };
     let mut color_targets = Vec::with_capacity(resolved.color_targets.len());
     for (index, target) in resolved.color_targets.iter().enumerate() {
-        let surface_id = surface_id_of(target.resource);
+        let surface_id = surface_id_of(target.resource)?;
         let registration = resolve_attachment_target(surface_id, &format!("color target {index}"))?;
         color_targets.push((surface_id, registration, target));
     }
@@ -737,7 +740,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
         .depth_target
         .as_ref()
         .map(|target| {
-            let surface_id = surface_id_of(target.resource);
+            let surface_id = surface_id_of(target.resource)?;
             resolve_attachment_target(surface_id, "depth target")
                 .map(|registration| (surface_id, registration, target))
         })
@@ -792,7 +795,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     }
     for vertex_buffer in &geometry.vertex_buffers {
         let resource = bound.resource_of_the_surface(
-            surface_id_of(vertex_buffer.resource),
+            surface_id_of(vertex_buffer.resource)?,
             BoundResource::GeometryBuffer(vertex_buffer.buffer.clone()),
         );
         accesses.push(ResourceAccess::of(
@@ -806,7 +809,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     }
     if let Some(index_buffer) = &geometry.index_buffer {
         let resource = bound.resource_of_the_surface(
-            surface_id_of(index_buffer.resource),
+            surface_id_of(index_buffer.resource)?,
             BoundResource::GeometryBuffer(index_buffer.buffer.clone()),
         );
         accesses.push(ResourceAccess::of(

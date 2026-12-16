@@ -159,16 +159,6 @@ impl PythonFrameProgram {
                      new declaration",
                 ));
             };
-            if let Some(slot) = pending.imported.iter().position(Option::is_none) {
-                let import = declared
-                    .import_slots
-                    .get(slot)
-                    .map_or_else(|| "an import".to_string(), |named| resource_named(named));
-                return Err(self.refused(format_args!(
-                    "this frame names no frame for {import}; each frame imports one with \
-                     `import_frame`"
-                )));
-            }
             let replied = &declared.replied;
             let delta = DeltaOfAFrame {
                 program_id: replied.program_id,
@@ -493,7 +483,8 @@ pub(crate) struct DeltaOfAFrame {
 
 impl DeltaOfAFrame {
     /// Write this delta as tick `tick`, of `arena` and of the frames
-    /// `imported` names, into `delta`, every field of which is zero.
+    /// `imported` names, into `delta`, every field of which is zero: a slot
+    /// `imported` names no frame for is left all zero, which imports nothing.
     pub(crate) fn write_into(
         &self,
         delta: &mut FrameProgramDelta,
@@ -510,8 +501,8 @@ impl DeltaOfAFrame {
         delta.arena_bytes_used = u32::try_from(arena.len()).unwrap_or(u32::MAX);
         delta.pass_enabled = self.enabled;
         delta.history_reset = self.history_reset;
-        for (slot, imported) in delta.imported.iter_mut().zip(imported.iter().flatten()) {
-            *slot = *imported;
+        for (slot, imported) in delta.imported.iter_mut().zip(imported) {
+            *slot = imported.unwrap_or(FrameProgramDeltaImportedSlot::NONE);
         }
         if let Some(written) = delta.arena.get_mut(..arena.len()) {
             written.copy_from_slice(arena);
