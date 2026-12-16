@@ -66,6 +66,17 @@ def face_point_counts_of_each_frame(stderr_lines: "list[str]") -> "list[int]":
     return [int(found.group(1)) for line in stderr_lines if (found := FACE_POINTS_IN_A_RECORD.search(line))]
 
 
+def counts_past(baseline: int, counts: "list[int]") -> "list[int]":
+    """Each of `counts`, cumulative counts of request bytes, past `baseline`, the count before
+    them: a request made since, even one made before the first of them was recorded."""
+    return [count for count in counts if count != baseline]
+
+
+def test_a_request_made_before_the_first_count_after_it_is_counted_past_the_count_before():
+    assert counts_past(100, [108, 108, 108]) == [108, 108, 108]
+    assert counts_past(100, [100, 100]) == []
+
+
 def request_bytes_of_each_frame(stderr_lines: "list[str]") -> "list[int]":
     """The count of request bytes each Scene Render frame recorded in `stderr_lines`, in order."""
     return [int(found.group(1)) for line in stderr_lines if (found := REQUEST_BYTES_IN_A_RECORD.search(line))]
@@ -144,6 +155,7 @@ def test_a_scene_render_resized_while_it_plays_draws_the_new_size_asking_the_eng
     project_id = tatolabd.await_the_latest_project_loaded()
     (first,) = steady_pictures_of(tatolabd, 1)
     held_steady_at = len(tatolabd.stderr_text.splitlines())
+    before_the_resize = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines()[:held_steady_at])
     set_input_values_while_playing(
         tatolabd.local_api_client(), project_id, [("scene_render", "width", RESIZED_WIDTH)]
     )
@@ -153,9 +165,12 @@ def test_a_scene_render_resized_while_it_plays_draws_the_new_size_asking_the_eng
 
     assert resized["shape"] == [HEIGHT, RESIZED_WIDTH, 4] and resized["shape"] != first["shape"]
     across_the_resize = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines()[held_steady_at:])
+    assert before_the_resize, "Scene Render recorded its frames before the resize"
     assert len(across_the_resize) > 2, "Scene Render recorded its frames across the resize"
-    assert len(set(across_the_resize)) == 1, (
-        f"a frame asked the engine something over the node's socket across the resize: {across_the_resize}"
+    asked = counts_past(before_the_resize[-1], across_the_resize)
+    assert asked == [], (
+        f"a frame asked the engine something over the node's socket across the resize, past the "
+        f"{before_the_resize[-1]} bytes before it: {asked}"
     )
 
     started_directory = tmp_path / "started-at-the-resized-width"
@@ -189,7 +204,9 @@ def test_a_video_playing_into_a_camera_card_lands_each_frame_asking_the_engine_n
     assert "failure" not in reported, reported["failure"]
 
     assert reported["pictures"] == PICTURES_COUNTED
-    assert reported["distinct"] > 1, "the card shows the video's frames as they play, over a still scene"
+    assert reported["distinct_in_the_later_half"] > 1, (
+        "the card shows the video's frames as they play, over a still scene, long after it started"
+    )
     counts = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines())
     later = counts[-LATER_FRAMES_HOLDING_ONE_COUNT:]
     assert len(later) == LATER_FRAMES_HOLDING_ONE_COUNT, f"Scene Render recorded {len(counts)} frames"

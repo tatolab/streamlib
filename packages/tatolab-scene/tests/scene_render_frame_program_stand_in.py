@@ -212,6 +212,8 @@ class FrameProgramStandIn:
         self.declarations.append(declaration)
         self.values = {id(value): value.data for value in declaration.values}
         self.choices, self.flags = {}, {}
+        # As the engine does, a declaration answers no frame exported until a frame of it runs.
+        self.exported_frames = {}
         if declaration.extent is not None:
             self.extent = declaration.extent
 
@@ -220,6 +222,8 @@ class FrameProgramStandIn:
         return FrameStandIn(self)
 
     def exported(self, ring: Any) -> Any:
+        if ring.output_pool_key not in self.exported_frames:
+            raise RuntimeError(f"frame program {self.name!r} exported nothing through {ring.output_pool_key!r} since it was declared")
         return self.exported_frames[ring.output_pool_key]
 
     def _refused(self, reason: str, refused_resource: "str | None" = None) -> FrameProgramRefusedStandIn:

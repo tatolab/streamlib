@@ -926,6 +926,9 @@ def SceneRender(
                             f"{refusal.owner}, which this frame already draws without"
                         ) from refusal
                     drawn_without.add(refusal.owner)
+                    if refusal.owner == PictureFinish.BLOOM and not bloom.get():
+                        # Turned off, a chain the engine cannot hold is not held for later.
+                        bloom_held = False
                     the_part_was_refused(refusal.owner, extent, refusal.reason)
                     continue
                 break

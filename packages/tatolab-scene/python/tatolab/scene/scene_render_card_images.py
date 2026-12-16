@@ -227,12 +227,11 @@ class CardImages:
 
     def _landings_for(self, gpu: Any, slot: int, kind: int, size: "tuple[int, int]") -> _Landings:
         """Slot `slot`'s landing textures for its image `kind`, of `size`: those it holds, or new
-        ones in place of those of another size. Raises `RuntimeError` where the GPU refuses one,
-        holding none."""
+        ones in place of those of another size, the old let go of once every new one is held.
+        Raises `RuntimeError` where the GPU refuses one, keeping those it held."""
         landings = self._landings[slot][kind]
         if landings is not None and landings.size == size:
             return landings
-        self._let_go_of(slot, kind)
         count = CARD_VIDEO_FRAMES_HELD if kind == 0 else 1
         textures: "list[Any]" = []
         try:
@@ -246,6 +245,7 @@ class CardImages:
             for texture in textures:
                 texture.close()
             raise
+        self._let_go_of(slot, kind)
         landings = _Landings(textures, size, held=[None] * count if kind == 0 else [])
         self._landings[slot][kind] = landings
         return landings

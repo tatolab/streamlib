@@ -15,7 +15,8 @@ from typing import Any
 
 import pytest
 
-from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled, the_room
+from scene_render_stand_ins import GpuStandIn, ValueInput, a_scene_render, kernel_labeled, the_room
+from tatolab.sdk import NodeOutputTextureRing
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render_frame_passes import TONE_MAP_PUSH_CONSTANT_FORMAT, FramePass
 from tatolab.scene.scene_render_frame_program import (
@@ -115,6 +116,19 @@ def test_values_past_the_arena_are_declared_as_they_are_and_the_rest_taken_per_f
     assert dict(dict(arguments)["bindings"])["pixelCB"] == large.data, "declared as it is"
 
 
+def test_a_value_shared_by_many_passes_takes_the_arena_once_for_each_and_is_declared_as_it_is():
+    # The engine lays a value out once for each pass taking it: twenty passes taking one
+    # kilobyte each need twenty kilobytes, past the arena though the value is one.
+    shared, small = PerFrame(bytes(1024)), PerFrame(bytes(64))
+    passes = [FramePass(f"draw {index}", object(), {"push_constants": shared}) for index in range(20)]
+    plan = FramePlan([*passes, FramePass("tone map", object(), {"push_constants": small})])
+
+    _, marked = structure_of(plan)
+
+    assert marked.values == [small], "the value shared by twenty passes is declared as it is"
+    assert plan.passes[0].arguments["push_constants"] == shared.data
+
+
 def test_a_part_refused_again_once_left_out_raises_rather_than_laying_the_frame_out_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -158,3 +172,54 @@ def test_bloom_once_turned_on_keeps_its_chain_held_and_turns_on_and_off_with_no_
     light, _, _ = color["color_targets"]
     assert tone_maps[1]["bindings"]["bloom"] is light, "off, the glow is read from the light, adding nothing"
     assert tone_maps[2]["bindings"]["bloom"] is not light
+
+
+def test_a_bloom_chain_refused_while_bloom_is_off_is_not_tried_again_each_frame(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import tatolab.scene.scene_render_finish as finish_module
+
+    monkeypatch.setattr(finish_module.log, "warning", lambda message, **attrs: None)
+    ran = SceneFrameProgram.run
+    refusing: "list[bool]" = [False]
+    runs: "list[bool]" = []
+
+    def refusing_the_bloom_chain_once_asked_to(self: Any, gpu: Any, plan: Any) -> Any:
+        holds_the_chain = any(each.enabled_by == "bloom" for each in plan.passes)
+        runs.append(holds_the_chain)
+        if refusing[0] and holds_the_chain:
+            raise ProgramTextureRefused("bloom", "bloom: down 0", "the GPU refused it")
+        return ran(self, gpu, plan)
+
+    monkeypatch.setattr(SceneFrameProgram, "run", refusing_the_bloom_chain_once_asked_to)
+    bloom = ValueInput(True)
+    each_frame, ctx, states, _, _ = a_scene_render(bloom=bloom)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    bloom.value = False
+    refusing[0] = True
+    each_frame(ctx)
+    runs.clear()
+    each_frame(ctx)
+    each_frame(ctx)
+
+    assert runs == [False, False], "each later frame is laid out once, without the chain"
+
+
+def test_the_stand_in_program_answers_no_frame_exported_by_a_declaration_no_frame_of_has_run():
+    # As the engine does: what the frame before a declaration exported is not the new
+    # declaration's, so a node reading it back before a frame runs is told so.
+    gpu = GpuStandIn()
+    program = gpu.frame_program("exporting")
+    ring = NodeOutputTextureRing("rgba8_unorm", ["texture_binding"])
+    with program.declare(extent=(8, 4)) as declaration:
+        declaration.export_of_the_extent(ring)
+    with program.frame():
+        pass
+    assert program.exported(ring) is not None
+
+    with program.declare(extent=(8, 4)) as declaration:
+        declaration.export_of_the_extent(ring)
+
+    with pytest.raises(RuntimeError, match="exported nothing"):
+        program.exported(ring)

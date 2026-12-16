@@ -228,7 +228,8 @@ fn a_tick_refused_for_a_texture_not_held_lets_go_of_what_it_allocated() {
 /// and on the whole tick, the whole tick's in the entry naming the sentinel
 /// pass.
 ///
-/// Red with only each pass's time carried: no entry names the whole tick.
+/// Red with only each pass's time carried: no entry names the whole tick;
+/// and, on a queue writing timestamps, with no time carried at all.
 #[test]
 fn an_answer_carries_the_gpu_time_of_a_whole_tick_beside_each_pass() {
     let helper = HelperDeclaringPrograms::of_the_node("whole_tick_node");
@@ -268,11 +269,17 @@ fn an_answer_carries_the_gpu_time_of_a_whole_tick_beside_each_pass() {
         .iter()
         .filter(|time| time.is_of_the_whole_tick())
         .collect();
-    if passes.is_empty() {
+    let the_queue_writes_timestamps = helper
+        .sandbox
+        .host_inner()
+        .create_command_recorder("whole tick timing support")
+        .and_then(|mut recorder| recorder.time_each_recording_on_the_gpu())
+        .expect("whether the queue writes timestamps");
+    if !the_queue_writes_timestamps {
         // A queue writing no timestamps times neither a pass nor a tick.
         assert!(
-            whole.is_empty(),
-            "a whole tick is timed only where its passes are"
+            passes.is_empty() && whole.is_empty(),
+            "a queue writing no timestamps times nothing"
         );
         return;
     }
