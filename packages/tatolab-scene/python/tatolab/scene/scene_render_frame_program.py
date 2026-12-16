@@ -7,7 +7,7 @@ the values that frame sets.
 Each frame Scene Render lays its frame out as a `FramePlan`: its passes and copies in order, as
 `FramePass`es and `FrameCopy`s, naming the textures the program holds by the `ProgramTexture`,
 `HistoryView` and `ProgramExport` that stand for them, and marking what changes from one frame
-to the next: `PerFrame` bytes, a `Choice` among candidates, a draw's `Counts`, a render area that
+to the next: `PerFrame` bytes, `PerFrameAt` bytes written into others declared once, a `Choice` among candidates, a draw's `Counts`, a render area that
 is `ExtentOf` the program's, an enable flag a pass names, the frame each `ProgramImport` reads and
 the extent itself. Everything else is the program's structure. `SceneFrameProgram` declares the program again only when that structure
 changes, and otherwise runs the frame from the marked values alone, which reach the engine through
@@ -113,6 +113,31 @@ class PerFrame:
     object passed to several passes is one value they share."""
 
     data: bytes
+
+
+@dataclass(eq=False)
+class PerFrameAt:
+    """A uniform buffer's bytes declared once, `data`, with `value`, bytes a frame may change,
+    written into them at each byte offset of `at`. The bytes `data` holds at those offsets are
+    `value`'s, and none other of its bytes changes from one frame to the next."""
+
+    data: bytes
+    value: PerFrame
+    at: "tuple[int, ...]"
+
+    def written(self) -> bytes:
+        """`data` with `value`'s bytes this frame at each offset."""
+        written = bytearray(self.data)
+        for offset in self.at:
+            written[offset : offset + len(self.value.data)] = self.value.data
+        return bytes(written)
+
+    def declared_once(self) -> bytes:
+        """`data` with the bytes `value` is written into zero: what holds from frame to frame."""
+        declared = bytearray(self.data)
+        for offset in self.at:
+            declared[offset : offset + len(self.value.data)] = bytes(len(self.value.data))
+        return bytes(declared)
 
 
 @dataclass(eq=False)
@@ -253,6 +278,11 @@ def _walked(value: Any, marked: _Marked, mark: "Callable[[Any], Any] | None") ->
             marked.values.append(value)
         place = next(index for index, seen in enumerate(marked.values) if seen is value)
         return ("per frame", place, len(value.data)) if mark is None else mark(value)
+    if isinstance(value, PerFrameAt):
+        written_in = _walked(value.value, marked, mark)
+        if mark is None:
+            return ("per frame at", value.declared_once(), written_in, tuple(value.at))
+        return mark((value, written_in))
     if isinstance(value, Choice):
         candidates = tuple(_walked(candidate, marked, mark) for candidate in value.candidates)
         marked.choices.append(value)
@@ -306,9 +336,14 @@ def _with_each_per_frame(
     """`value` with each `PerFrame` within it, in a dict, a list or a tuple, replaced by what
     `visit` makes of it and the place a pass takes it at, its push constants or a uniform buffer
     by its name, in order, and each `Counts` within it handed to `counted` where given: the one
-    walk the arena's budget counts values by and declares them as they are by."""
+    walk the arena's budget counts values by and declares them as they are by. The `PerFrame` a
+    `PerFrameAt` writes is visited at the place of the bytes it is written into, and where the
+    visit replaces it, those bytes are taken whole with it written in."""
     if isinstance(value, PerFrame):
         return visit(value, place)
+    if isinstance(value, PerFrameAt):
+        visited = visit(value.value, place)
+        return value if visited is value.value else value.written()
     if isinstance(value, Counts):
         if counted is not None:
             counted(value)
@@ -543,6 +578,9 @@ class SceneFrameProgram:
                     if id(value) not in values:
                         values[id(value)] = declaration.per_frame_bytes(f"value {len(values)}", value.data)
                     return values[id(value)]
+                if isinstance(value, tuple) and isinstance(value[0], PerFrameAt):
+                    written_into, value_written = value
+                    return declaration.patched(written_into.written(), value_written, list(written_into.at))
                 if isinstance(value, tuple) and isinstance(value[0], Choice):
                     choice, candidates = value
                     selector = declaration.selector(f"choice {len(choices)}", list(candidates))
@@ -625,6 +663,8 @@ def plainly(value: Any) -> Any:
     takes the frame's values as they are."""
     if isinstance(value, PerFrame):
         return value.data
+    if isinstance(value, PerFrameAt):
+        return value.written()
     if isinstance(value, Choice):
         return plainly(value.candidates[value.chosen])
     if isinstance(value, dict):

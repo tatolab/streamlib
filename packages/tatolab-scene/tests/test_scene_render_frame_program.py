@@ -28,6 +28,7 @@ from tatolab.scene.scene_render_frame_program import (
     Counts,
     FramePlan,
     PerFrame,
+    PerFrameAt,
     ProgramTextureRefused,
     SceneFrameProgram,
     structure_of,
@@ -429,3 +430,77 @@ def test_each_frame_s_record_carries_the_epoch_of_the_program_it_ran(tmp_path: P
 
     assert [record.get("frame_program_epoch") for record in records] == [1, 1, 2]
 
+
+
+#: Where a MaterialX draw's uniform buffer holds the eye in each of its two materials' values, as
+#: a hand-built layout of known offsets lays them out.
+EYE_OFFSETS = (16, 288)
+
+
+def a_materialx_draw_seen_from(eye: "tuple[float, float, float]", kernel: Any = None) -> FramePass:
+    """A MaterialX draw whose 544-byte uniform buffer holds `eye` at `EYE_OFFSETS` and values of
+    its materials that never change everywhere else, the eye written in per frame."""
+    seen_from = struct.pack("<3f", *eye)
+    values = bytearray(bytes(range(256)) * 2 + bytes(32))
+    for offset in EYE_OFFSETS:
+        values[offset : offset + len(seen_from)] = seen_from
+    eye_value = PerFrame(seen_from)
+    return FramePass(
+        "materialx",
+        kernel or object(),
+        {"bindings": {"pixelCB": PerFrameAt(bytes(values), eye_value, EYE_OFFSETS)}},
+    )
+
+
+def test_a_uniform_buffer_s_declared_bytes_hold_when_only_the_eye_written_into_them_moves():
+    kernel = object()
+    near = FramePlan([a_materialx_draw_seen_from((0.0, 1.6, 4.4), kernel)])
+    far = FramePlan([a_materialx_draw_seen_from((3.3, 1.9, 2.8), kernel)])
+
+    near_structure, near_marked = structure_of(near)
+    far_structure, far_marked = structure_of(far)
+
+    assert near_structure == far_structure, "the bytes declared once are the same from either eye"
+    assert [value.data for value in far_marked.values] == [struct.pack("<3f", 3.3, 1.9, 2.8)], "the eye alone"
+
+
+def test_an_eye_written_into_a_declared_uniform_buffer_moves_each_frame_without_declaring_again():
+    kernel = RecordingKernel({"fragment_source": "[[vk::binding(0, 0)]] cbuffer pixelCB"})
+    program, gpu = SceneFrameProgram("seen from a moving eye"), GpuStandIn()
+    eyes = [(0.0, 1.6, 4.4), (1.0, 1.7, 4.2), (3.3, 1.9, 2.8)]
+    for eye in eyes:
+        program.run(gpu, FramePlan([a_materialx_draw_seen_from(eye, kernel)]))
+
+    assert len(gpu.frame_programs["seen from a moving eye"].declarations) == 1
+    drawn = kernel.draws[-1]["bindings"]["pixelCB"]
+    assert drawn == a_materialx_draw_seen_from(eyes[-1]).arguments["bindings"]["pixelCB"].data, (
+        "the last frame draws its own eye at every offset over the bytes declared once"
+    )
+
+
+def test_bytes_an_eye_is_written_into_take_the_arena_s_budget_for_the_eye_alone():
+    # Twenty-one draws of 9 KiB uniform buffers, about 190 KiB, sharing one eye of 12 bytes.
+    eye = PerFrame(struct.pack("<3f", 0.0, 1.6, 4.4))
+    draws = [
+        FramePass("materialx", object(), {"bindings": {"pixelCB": PerFrameAt(bytes(9 * 1024), eye, EYE_OFFSETS)}})
+        for _ in range(21)
+    ]
+    plan = FramePlan(draws)
+
+    _, marked = structure_of(plan)
+
+    assert marked.values == [eye], "nothing is declared as it is"
+    assert all(isinstance(each.arguments["bindings"]["pixelCB"], PerFrameAt) for each in plan.passes)
+
+
+def test_bytes_whose_written_value_is_declared_as_it_is_are_declared_whole_with_the_value_in_them():
+    large = PerFrame(bytes([7]) * (ARENA_BYTES_FOR_VALUES + 16))
+    plan = FramePlan(
+        [FramePass("materialx", object(), {"bindings": {"pixelCB": PerFrameAt(bytes(ARENA_BYTES_FOR_VALUES + 64), large, (32,))}})]
+    )
+
+    _, marked = structure_of(plan)
+
+    assert marked.values == []
+    declared = plan.passes[0].arguments["bindings"]["pixelCB"]
+    assert declared == bytes(32) + large.data + bytes(16), "the bytes with the value written in, as they are"

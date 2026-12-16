@@ -57,6 +57,13 @@ class _Value:
         self.name, self.data = name, data
 
 
+class _Patched:
+    """Bytes declared once with a per-frame value written into them at offsets."""
+
+    def __init__(self, data: bytes, value: _Value, at: "list[int]") -> None:
+        self.data, self.value, self.at = data, value, list(at)
+
+
 class _Selector:
     def __init__(self, name: str, candidates: "list[Any]") -> None:
         self.name, self.candidates = name, list(candidates)
@@ -125,6 +132,13 @@ class DeclarationStandIn:
         value = _Value(name, initial)
         self.values.append(value)
         return value
+
+    def patched(self, data: bytes, value: _Value, at: "list[int]") -> _Patched:
+        assert value in self.values and value.data is not None, "a value of bytes this declaration declares"
+        assert at and all(offset + len(value.data) <= len(data) for offset in at), (
+            f"the value fits {len(data)} bytes at {at}"
+        )
+        return _Patched(data, value, at)
 
     def per_frame_draw_counts(self, name: str) -> _Value:
         value = _Value(name, None)
@@ -324,6 +338,12 @@ class FrameProgramStandIn:
                 return textures[0] if value.view == "current" else textures[1]
             if isinstance(value, _Value):
                 return values[id(value)]
+            if isinstance(value, _Patched):
+                written = bytearray(value.data)
+                this_frame = values[id(value.value)]
+                for offset in value.at:
+                    written[offset : offset + len(this_frame)] = this_frame
+                return bytes(written)
             if isinstance(value, _Selector):
                 return concrete(value.candidates[choices.get(id(value), 0)])
             if isinstance(value, _ExtentRule):
