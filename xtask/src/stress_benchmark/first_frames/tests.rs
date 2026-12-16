@@ -14,6 +14,7 @@ fn pass<'a>(
         drawing,
         scene_render_count: 1,
         failed_project: None,
+        project_running: true,
         node_not_ready,
         waited,
         bound: BOUND,
@@ -59,6 +60,28 @@ fn a_node_that_cannot_start_ends_the_wait_at_once_naming_it_and_quoting_its_log(
     };
     assert!(why.contains("scene_render"), "{why}");
     assert!(why.contains("has no attribute 'DrawingTextures'"), "{why}");
+}
+
+/// While its project is prepared, the runtime holds each node as written and reports it
+/// unhealthy, its node code not read yet; that ends nothing.
+///
+/// Mental-revert: giving up on any unhealthy node gives up on every project while its venv
+/// syncs.
+#[test]
+fn a_node_held_while_its_project_is_prepared_is_waited_on() {
+    let held = NodeNotReady::Unhealthy(
+        "scene: its type `tatolab.scene:Scene` was not described, so the node is held as \
+         written and runs nothing: its project is being prepared"
+            .to_owned(),
+    );
+    let preparing = FirstFramesPass {
+        project_running: false,
+        ..pass(0, Some(&held), Duration::from_secs(5))
+    };
+    assert_eq!(
+        after_the_pass(&preparing, &end_of_the_log()),
+        FirstFramesWait::KeepWaiting
+    );
 }
 
 /// Mental-revert: an unbounded wait keeps waiting on a node that never draws and never reports

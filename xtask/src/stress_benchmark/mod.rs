@@ -578,7 +578,13 @@ fn run_one_stress_project(
             .into_iter()
             .map(|record| record.node_run_id)
             .collect();
-        let failed_project = runtime.failed_project()?;
+        let project_line = runtime.the_project_line()?;
+        let project_state = project_line
+            .as_deref()
+            .and_then(|line| line.split_whitespace().nth(PROJECTS_STATE_COLUMN));
+        let failed_project = project_line
+            .as_deref()
+            .filter(|_| project_state == Some("failed"));
         let node_not_ready = if drawing.len() < staged.scene_render_count {
             runtime.a_node_not_ready()?
         } else {
@@ -587,7 +593,8 @@ fn run_one_stress_project(
         let pass = FirstFramesPass {
             drawing: drawing.len(),
             scene_render_count: staged.scene_render_count,
-            failed_project: failed_project.as_deref(),
+            failed_project,
+            project_running: project_state == Some("running"),
             node_not_ready: node_not_ready.as_ref(),
             waited: opened_at.elapsed(),
             bound: first_frames_within,

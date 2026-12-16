@@ -21,6 +21,8 @@ pub struct FirstFramesPass<'a> {
     pub scene_render_count: usize,
     /// The `tatolab projects` line of the project, when it failed.
     pub failed_project: Option<&'a str>,
+    /// Whether `tatolab projects` lists the project running: loaded, past its preparing.
+    pub project_running: bool,
     /// The first node not running, ready and healthy.
     pub node_not_ready: Option<&'a NodeNotReady>,
     /// How long since the project was opened.
@@ -54,7 +56,9 @@ pub fn after_the_pass(pass: &FirstFramesPass<'_>, end_of_the_log: &[String]) -> 
     if let Some(failed) = pass.failed_project {
         return FirstFramesWait::GiveUp(format!("the project failed: {failed}; {}", quoted()));
     }
-    if let Some(NodeNotReady::Unhealthy(why)) = pass.node_not_ready {
+    // While its project is prepared, the runtime holds each node unread and calls it unhealthy.
+    if let (true, Some(NodeNotReady::Unhealthy(why))) = (pass.project_running, pass.node_not_ready)
+    {
         return FirstFramesWait::GiveUp(format!(
             "a node cannot start before every Scene Render draws: {why}; {}",
             quoted()
