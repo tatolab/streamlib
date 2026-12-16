@@ -88,6 +88,16 @@ pub(crate) struct PythonFrameProgramPatchedBytes {
     pub(crate) patched_at_offsets: Vec<u32>,
 }
 
+#[pymethods]
+impl PythonFrameProgramPatchedBytes {
+    /// The per-frame value of bytes written into them at each of their
+    /// offsets.
+    #[getter]
+    fn value(&self, python: Python<'_>) -> Py<PythonFrameProgramValue> {
+        self.value.clone_ref(python)
+    }
+}
+
 /// A binding or target of one pass that chooses, each frame, which of its
 /// candidates it reads or writes: the first until a frame chooses another,
 /// and whichever a frame chose last after.

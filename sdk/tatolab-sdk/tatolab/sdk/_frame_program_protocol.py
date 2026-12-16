@@ -39,6 +39,11 @@ class FrameProgramPatchedBytes(Protocol):
     written into them at each of its offsets every frame: passed as a draw's uniform-buffer
     binding, as `FrameProgramDeclaration.patched` makes them."""
 
+    @property
+    def value(self) -> FrameProgramValue:
+        """The per-frame value of bytes written into them at each of their offsets."""
+        ...
+
 
 @runtime_backed_protocol
 class FrameProgramSelector(Protocol):
