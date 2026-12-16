@@ -34,6 +34,13 @@ class FrameProgramValue(Protocol):
 
 
 @runtime_backed_protocol
+class FrameProgramPatchedBytes(Protocol):
+    """Bytes a draw takes as a uniform buffer, declared once, with a per-frame value of bytes
+    written into them at each of its offsets every frame: passed as a draw's uniform-buffer
+    binding, as `FrameProgramDeclaration.patched` makes them."""
+
+
+@runtime_backed_protocol
 class FrameProgramSelector(Protocol):
     """A binding or target of one pass that chooses, each frame, which of its candidates it reads
     or writes: the first until a frame chooses another, and whichever a frame chose last after."""
@@ -115,6 +122,13 @@ class FrameProgramDeclaration(Protocol):
     def per_frame_bytes(self, name: str, initial: bytes) -> FrameProgramValue:
         """Bytes the program takes per frame, holding `initial` until a frame sets them: passed
         as a draw's or a dispatch's `push_constants`, or as a draw's uniform-buffer binding."""
+        ...
+
+    def patched(self, data: bytes, value: FrameProgramValue, at: Sequence[int]) -> FrameProgramPatchedBytes:
+        """`data`, declared once as a draw's uniform buffer, with `value`, per-frame bytes of this
+        declaration, written into it at each of the byte offsets `at` every frame: passed as a
+        draw's uniform-buffer binding, so a frame sets those bytes alone and the rest are declared
+        once. Raises `ValueError` for no offset, and for one the value would end past `data` at."""
         ...
 
     def per_frame_draw_counts(self, name: str) -> FrameProgramValue:
