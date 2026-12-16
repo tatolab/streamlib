@@ -90,7 +90,13 @@ from .scene_render_frame_passes import (
 )
 from .scene_render_frame_laid_out import THE_FRAME, FrameInputs, FrameKernels, FrameParts, lay_out_the_frame
 from .scene_render_frame_laid_out import color_pass as scene_color_pass
-from .scene_render_frame_program import PerFrame, ProgramExport, ProgramTextureRefused, SceneFrameProgram
+from .scene_render_frame_program import (
+    PerFrame,
+    ProgramDeclarationRefused,
+    ProgramExport,
+    ProgramTextureRefused,
+    SceneFrameProgram,
+)
 from .scene_render_opened_stage import OpenedStage
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_occlusion import AmbientOcclusion, occlusion_radius
@@ -399,7 +405,10 @@ def SceneRender(
 
     Until a state arrives the node reports itself not ready and draws nothing. While the one
     that arrived cannot be opened or followed, it reports itself not ready, saying why, and
-    draws on the last stage it could follow, if it had one.
+    draws on the last stage it could follow, if it had one. A frame whose program the engine
+    refuses to declare draws nothing and reports the node not ready, saying why, warning once
+    for each such frame's layout, which is declared again only after
+    `DECLARATION_RETRIED_AFTER_FRAMES` frames of it.
 
     Each picture is drawn into a 16-bit float target and tone mapped into the 8-bit sRGB one
     handed on, by `exposure` and the Khronos PBR Neutral curve, so light brighter than white rolls
@@ -538,8 +547,9 @@ def SceneRender(
     played_camera = CameraTimeSamplesPlayed()
     frames_recorded = EachFrameRecorded()
     warned_cards: "set[str]" = set()
-    # Whether the GPU refused the frame's targets at its size, which the node reported.
-    frame_targets_refused = False
+    # Whether the GPU refused the frame's targets at its size, or its program's declaration, which
+    # the node reported.
+    frame_refused = False
     # The newest state that arrived, and the last one that could not open, which is not tried
     # again until another arrives.
     newest: "SceneState | None" = None
@@ -828,7 +838,7 @@ def SceneRender(
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
         """Draw this frame, reporting the time each part of it takes; whether it was published."""
-        nonlocal newest, opened, refused, drawn, frame_targets_refused, pick_taken, picked, bloom_held
+        nonlocal newest, opened, refused, drawn, frame_refused, pick_taken, picked, bloom_held
         camera = view_camera.get()
         if camera is None:
             # Let go of the editor view first, whatever keeps this frame from drawing.
@@ -905,7 +915,8 @@ def SceneRender(
         # the shadows first, only in the frame after a change was taken up. The color pass
         # clears the depth attachment the depth and normals pass drew, since a surface partly
         # see-through is drawn there and hides nothing behind it. A part whose textures the
-        # engine cannot hold is drawn without, warned about once for the size.
+        # engine cannot hold is drawn without, warned about once for the size. A frame whose
+        # program's declaration is refused draws nothing, warned about once for its structure.
         drawn_without: "set[str]" = set()
         with timed(ctx, "frame passes"):
             while True:
@@ -913,9 +924,15 @@ def SceneRender(
                 opened_at = time.perf_counter()
                 try:
                     ran = frame_program.run(gpu, plan)
+                except ProgramDeclarationRefused as refusal:
+                    if refusal.first_for_its_structure:
+                        log.warning(f"Scene Render's frame program was refused: {refusal.reason}")
+                    frame_refused = True
+                    ctx.report_not_ready(f"Scene Render cannot declare its frame: {refusal.reason}")
+                    return False
                 except ProgramTextureRefused as refusal:
                     if refusal.owner in (None, THE_FRAME):
-                        frame_targets_refused = True
+                        frame_refused = True
                         ctx.report_not_ready(f"Scene Render cannot draw at {frame_width}x{frame_height}: {refusal.reason}")
                         return False
                     if refusal.owner in drawn_without:
@@ -932,8 +949,8 @@ def SceneRender(
                     the_part_was_refused(refusal.owner, extent, refusal.reason)
                     continue
                 break
-        if frame_targets_refused:
-            frame_targets_refused = False
+        if frame_refused:
+            frame_refused = False
             if refused is None:
                 ctx.report_ready()
         passes_drawn = passes_drawn_of_a_frame(ran, opened_at)
