@@ -2,38 +2,63 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What a helper's batches and its rewrites of the buffers they read share:
-//! the host copy of each index buffer a draw checks its indices against, and,
-//! for its geometry buffers and for the storage buffers another process may
-//! import, the latest submission that read any of them, which a rewrite of one
-//! lets complete before it writes.
+//! the host copy of each index buffer a draw checks its indices against; for
+//! its geometry buffers and for the storage buffers another process may
+//! import, the latest submission that read any of them, which a rewrite of
+//! one lets complete before it writes; and the tensors the helper holds a
+//! writable view of outside the engine, which a batch binding one waits for.
 
 use super::IndexBytesKeptOnTheHost;
-use crate::core::rhi::GpuQueueSubmissionsSnapshot;
+use crate::core::rhi::{Buffer, GpuQueueSubmissionsSnapshot};
 
-/// The kinds of buffer a helper rewrites while its batches may still read
-/// them, each tracked apart so a rewrite of one kind waits only for the
+/// A kind of buffer a helper rewrites while its batches may still read it,
+/// each tracked apart so a rewrite of one kind waits only for the
 /// submissions reading that kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HelperBuffersRead {
-    /// The vertex and index buffers a draw pulls from, which the engine
-    /// refills.
+pub(crate) enum HelperBufferKind {
+    /// A vertex or index buffer a draw pulls from, which the engine refills.
     Geometry,
-    /// The storage buffers another process may import, which a helper
-    /// holding one as a tensor writes in place.
-    StorageBuffersAnotherProcessMayImport,
+    /// A storage buffer another process may import, which a helper holding
+    /// one as a tensor writes in place.
+    StorageBufferAnotherProcessMayImport,
+}
+
+impl HelperBufferKind {
+    const COUNT: usize = 2;
+
+    fn index(self) -> usize {
+        match self {
+            Self::Geometry => 0,
+            Self::StorageBufferAnotherProcessMayImport => 1,
+        }
+    }
+
+    /// What a rewrite of a buffer of this kind waits for, as a refusal of a
+    /// wait that runs out names it.
+    pub(crate) fn what_a_rewrite_waits_for(self) -> &'static str {
+        match self {
+            Self::Geometry => {
+                "a refill of a geometry buffer, for the draws reading the helper's geometry buffers"
+            }
+            Self::StorageBufferAnotherProcessMayImport => {
+                "a rewrite of a tensor storage buffer, for the batches reading the helper's \
+                 storage buffers another process may import"
+            }
+        }
+    }
 }
 
 /// One helper's buffers as its batches and its rewrites share them.
 #[derive(Default)]
 pub(crate) struct HelperBuffersReadOrWritten {
     index_bytes_kept_on_the_host: IndexBytesKeptOnTheHost,
-    /// Covers every submission that read the geometry buffers and may still
-    /// run; `None` once a refill saw them all complete.
-    latest_submissions_reading_the_geometry: Option<GpuQueueSubmissionsSnapshot>,
-    /// Covers every submission that read a storage buffer another process may
-    /// import and may still run; `None` once a rewrite saw them all complete.
-    latest_submissions_reading_a_storage_buffer_another_process_may_import:
-        Option<GpuQueueSubmissionsSnapshot>,
+    /// For each kind, by its index, what covers every submission that read
+    /// buffers of that kind and may still run; `None` once a rewrite saw
+    /// them all complete.
+    latest_submissions_reading: [Option<GpuQueueSubmissionsSnapshot>; HelperBufferKind::COUNT],
+    /// The tensors the helper holds a writable view of that it writes in
+    /// place, outside the engine's queue, from the rewrite's start to its end.
+    written_outside_the_engine: Vec<Buffer>,
     /// Counted up by every refill of any of the geometry buffers and every
     /// release of one, so a draw resolved under one refill generation checks
     /// its geometry again under another.
@@ -58,46 +83,52 @@ impl HelperBuffersReadOrWritten {
         &mut self.index_bytes_kept_on_the_host
     }
 
-    fn latest_submissions_reading_mut(
-        &mut self,
-        read: HelperBuffersRead,
-    ) -> &mut Option<GpuQueueSubmissionsSnapshot> {
-        match read {
-            HelperBuffersRead::Geometry => &mut self.latest_submissions_reading_the_geometry,
-            HelperBuffersRead::StorageBuffersAnotherProcessMayImport => {
-                &mut self.latest_submissions_reading_a_storage_buffer_another_process_may_import
-            }
-        }
-    }
-
-    /// Note that `submission` reads buffers of the kind `read` names.
+    /// Note that `submission` reads buffers of `kind`.
     pub(crate) fn read_by(
         &mut self,
-        read: HelperBuffersRead,
+        kind: HelperBufferKind,
         submission: GpuQueueSubmissionsSnapshot,
     ) {
-        let latest = self.latest_submissions_reading_mut(read);
+        let latest = &mut self.latest_submissions_reading[kind.index()];
         *latest = Some(latest.map_or(submission, |earlier| earlier.covering_both(&submission)));
     }
 
-    /// The submissions that read buffers of the kind `read` names and may
-    /// still run.
+    /// The submissions that read buffers of `kind` and may still run.
     pub(crate) fn latest_submissions_reading(
         &self,
-        read: HelperBuffersRead,
+        kind: HelperBufferKind,
     ) -> Option<GpuQueueSubmissionsSnapshot> {
-        match read {
-            HelperBuffersRead::Geometry => self.latest_submissions_reading_the_geometry,
-            HelperBuffersRead::StorageBuffersAnotherProcessMayImport => {
-                self.latest_submissions_reading_a_storage_buffer_another_process_may_import
-            }
+        self.latest_submissions_reading[kind.index()]
+    }
+
+    /// Note that every submission that read buffers of `kind` so far has
+    /// completed.
+    pub(crate) fn note_every_submission_reading_completed(&mut self, kind: HelperBufferKind) {
+        self.latest_submissions_reading[kind.index()] = None;
+    }
+
+    /// Note that the helper holds a writable view of `tensor` it writes
+    /// outside the engine's queue.
+    pub(crate) fn note_a_rewrite_outside_the_engine_begun(&mut self, tensor: &Buffer) {
+        if !self.is_written_outside_the_engine(tensor) {
+            self.written_outside_the_engine.push(tensor.clone());
         }
     }
 
-    /// Note that every submission that read buffers of the kind `read` names
-    /// so far has completed.
-    pub(crate) fn note_every_submission_reading_completed(&mut self, read: HelperBuffersRead) {
-        *self.latest_submissions_reading_mut(read) = None;
+    /// Note that the helper's writable view of `tensor` is closed, or the
+    /// tensor let go of.
+    pub(crate) fn note_a_rewrite_outside_the_engine_ended(&mut self, tensor: &Buffer) {
+        self.written_outside_the_engine
+            .retain(|written| !written.is_the_same_buffer_as(tensor));
+    }
+
+    /// Whether the helper holds a writable view of `buffer` it writes outside
+    /// the engine's queue, so a batch binding it is waited on before its
+    /// reply.
+    pub(crate) fn is_written_outside_the_engine(&self, buffer: &Buffer) -> bool {
+        self.written_outside_the_engine
+            .iter()
+            .any(|written| written.is_the_same_buffer_as(buffer))
     }
 
     /// The refill generation of the geometry buffers: the same until one of

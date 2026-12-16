@@ -6,7 +6,7 @@ use super::super::compute::declare_one_dispatch_for_a_tick;
 use super::super::graphics::{
     GpuTimesKeptFor, PassListAdmission, declare_one_graphics_draw_for_a_tick, every_subresource_of,
 };
-use super::super::handle_lifecycle::{EscalateHandleRegistry, HelperBuffersRead};
+use super::super::handle_lifecycle::{EscalateHandleRegistry, HelperBufferKind};
 use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     TexturesResolvedOnce, publish_bound_surface_layouts_to_surface_share,
@@ -313,12 +313,9 @@ struct WhatAPassListReads {
 /// declaration through the submit, and the submission is noted as one reading
 /// its geometry buffers, which a refill waits for; a draw's geometry is
 /// checked again where a refill or a release since it was last checked, or
-/// the tick's draw counts, may have moved it. A list binding a storage buffer
-/// another process may import holds them through its submit too, and its
-/// submission is noted as one reading such a buffer, which a rewrite of one
-/// waits for. They are taken before the context's lock over pass lists, and
-/// nothing takes that lock before a hold of the helper's buffers, so the
-/// order cannot deadlock. The lock over the helper's lists is taken alone,
+/// the tick's draw counts, may have moved it. They are taken before the
+/// context's lock over pass lists, and nothing takes that lock before a hold
+/// of the helper's buffers, so the order cannot deadlock. The lock over the helper's lists is taken alone,
 /// before that hold, and after it is let go, never around either lock. What
 /// the list reads is handed to it once submitted, and held until its
 /// submission completes, the claim on each frame it imports among it; the
@@ -553,12 +550,29 @@ pub(super) fn run_one_tick(
     }
     let passes = host_gpu_context.lower_the_pass_list(&bound)?;
     let binding_resolution = resolution_started.elapsed();
-    let binds_a_storage_buffer_another_process_may_import = passes
-        .iter()
-        .any(|named| named.pass.binds_a_storage_buffer_that_may_cross_a_process());
+    // A list binding a storage buffer another process may import holds the
+    // helper's buffers through its submit too, and its submission is noted as
+    // one reading such a buffer, which a rewrite of one waits for. Only on
+    // Linux, the one platform whose helpers order their rewrites of a tensor.
+    let binds_a_storage_buffer_another_process_may_import = cfg!(target_os = "linux")
+        && passes
+            .iter()
+            .any(|named| named.pass.binds_a_storage_buffer_that_may_cross_a_process());
     if binds_a_storage_buffer_another_process_may_import {
         helper_buffers.get_or_insert_with(|| registry.hold_the_helper_buffers());
     }
+    // A tensor the helper holds a writable view of may be written while the
+    // list reads it, so such a list is answered only once it is done.
+    let binds_a_tensor_written_outside_the_engine =
+        binds_a_storage_buffer_another_process_may_import
+            && helper_buffers.as_ref().is_some_and(|held| {
+                passes.iter().any(|named| {
+                    named
+                        .pass
+                        .storage_buffers_bound()
+                        .any(|buffer| held.is_written_outside_the_engine(buffer))
+                })
+            });
     let in_flight = host_gpu_context.submit_the_lowered_passes(&passes)?;
     if let Some(submission) = in_flight.submission() {
         if let Some(frame_reservation) = frame_reservation {
@@ -570,11 +584,11 @@ pub(super) fn run_one_tick(
                 .iter()
                 .any(|named| named.pass.reads_geometry_buffers())
             {
-                helper_buffers.read_by(HelperBuffersRead::Geometry, submission);
+                helper_buffers.read_by(HelperBufferKind::Geometry, submission);
             }
             if binds_a_storage_buffer_another_process_may_import {
                 helper_buffers.read_by(
-                    HelperBuffersRead::StorageBuffersAnotherProcessMayImport,
+                    HelperBufferKind::StorageBufferAnotherProcessMayImport,
                     submission,
                 );
             }
@@ -624,7 +638,7 @@ pub(super) fn run_one_tick(
     // A list that draws is handed to its readers at its submit where its
     // pictures carry their completion; any other is answered once its work is
     // done, so its caller reads what it wrote as soon as the reply arrives.
-    let handed_off = if draws {
+    let handed_off = if draws && !binds_a_tensor_written_outside_the_engine {
         host_gpu_context.hand_off_the_pass_list(in_flight)?
     } else {
         let (times, gpu_times) = host_gpu_context.wait_for_the_pass_list(in_flight)?;

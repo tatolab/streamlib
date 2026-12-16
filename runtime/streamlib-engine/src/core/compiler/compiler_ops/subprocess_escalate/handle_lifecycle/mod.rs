@@ -19,7 +19,7 @@ mod textures_the_pass_lists_let_go_of;
 pub(crate) use compute_kernel_registrations_of_one_helper::ComputeKernelHold;
 use compute_kernel_registrations_of_one_helper::ComputeKernelRegistrationsOfOneHelper;
 pub(crate) use helper_buffers_read_or_written::{
-    GeometryRefillGeneration, HelperBuffersRead, HelperBuffersReadOrWritten,
+    GeometryRefillGeneration, HelperBufferKind, HelperBuffersReadOrWritten,
 };
 pub(crate) use index_bytes_kept_on_the_host::{IndexBytesKeptOnTheHost, IndexRangeChecked};
 pub(crate) use node_output_pools_of_one_helper::{
@@ -219,6 +219,22 @@ impl RegisteredHandle {
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     pub(crate) fn is_geometry_buffer(&self) -> bool {
         false
+    }
+
+    /// The tensor storage buffer this is, where it is one another process
+    /// may import: a buffer made to be bound as neither vertices nor indices.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn storage_buffer_another_process_may_import(
+        &self,
+    ) -> Option<&crate::core::rhi::Buffer> {
+        match self {
+            Self::Buffer { buffer }
+                if !self.is_geometry_buffer() && buffer.may_cross_a_process() =>
+            {
+                Some(buffer)
+            }
+            _ => None,
+        }
     }
 
     /// Whether releasing this handle also owes the parent-wide buffer map an
@@ -569,6 +585,14 @@ impl EscalateHandleRegistry {
         let removed = self
             .locked_one_off_acquisitions_held_for_the_helper()
             .release_held_acquisition(handle_id);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(tensor) = removed
+            .as_ref()
+            .and_then(RegisteredHandle::storage_buffer_another_process_may_import)
+        {
+            self.hold_the_helper_buffers()
+                .note_a_rewrite_outside_the_engine_ended(tensor);
+        }
         if removed
             .as_ref()
             .is_some_and(RegisteredHandle::is_geometry_buffer)
@@ -594,6 +618,13 @@ impl EscalateHandleRegistry {
         let drained = self
             .locked_one_off_acquisitions_held_for_the_helper()
             .release_every_held_acquisition();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        for (_, tensor) in &drained {
+            if let Some(tensor) = tensor.storage_buffer_another_process_may_import() {
+                self.hold_the_helper_buffers()
+                    .note_a_rewrite_outside_the_engine_ended(tensor);
+            }
+        }
         if drained
             .iter()
             .any(|(_, handle)| handle.is_geometry_buffer())

@@ -534,22 +534,31 @@ impl LoweredPass {
         matches!(self, Self::Raster(raster) if !raster.geometry_buffers.is_empty())
     }
 
+    /// Every storage buffer this pass binds.
+    pub(crate) fn storage_buffers_bound(
+        &self,
+    ) -> Box<dyn Iterator<Item = &crate::core::rhi::Buffer> + '_> {
+        match self {
+            Self::Raster(raster) => Box::new(
+                raster
+                    .bound_storage_buffers
+                    .iter()
+                    .map(|bound| &bound.buffer),
+            ),
+            Self::Compute(compute) => Box::new(compute.bindings.iter().filter_map(|bound| {
+                match &bound.dispatch_binding.surface_bound_resource {
+                    SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => Some(buffer),
+                    _ => None,
+                }
+            })),
+            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => Box::new(std::iter::empty()),
+        }
+    }
+
     /// Whether this pass binds a storage buffer another process may import.
     pub(crate) fn binds_a_storage_buffer_that_may_cross_a_process(&self) -> bool {
-        match self {
-            Self::Raster(raster) => raster
-                .bound_storage_buffers
-                .iter()
-                .any(|bound| bound.buffer.may_cross_a_process()),
-            Self::Compute(compute) => compute.bindings.iter().any(|bound| {
-                matches!(
-                    &bound.dispatch_binding.surface_bound_resource,
-                    SurfaceBoundKernelBindingResource::StorageBuffer(buffer)
-                        if buffer.may_cross_a_process()
-                )
-            }),
-            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => false,
-        }
+        self.storage_buffers_bound()
+            .any(crate::core::rhi::Buffer::may_cross_a_process)
     }
 }
 

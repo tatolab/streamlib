@@ -5,84 +5,89 @@
 //! every submission that read buffers of its kind has completed: the engine's
 //! refill of a geometry buffer, and the helper's own write in place of a
 //! tensor storage buffer another process may import, which a batch only
-//! reading it no longer waits on before its reply.
+//! reading it does not wait on before its reply. While the helper holds a
+//! writable view of such a tensor, a batch binding it is waited on instead.
 
 use std::sync::MutexGuard;
 use std::time::Instant;
 
 use super::super::handle_lifecycle::{
-    EscalateHandleRegistry, HelperBuffersRead, HelperBuffersReadOrWritten, RegisteredHandle,
+    EscalateHandleRegistry, HelperBufferKind, HelperBuffersReadOrWritten, RegisteredHandle,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestOrderAStorageBufferRewrite;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+    EscalateRequestOrderAStorageBufferRewrite, EscalateStorageBufferRewrite,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
 };
 use crate::core::context::GpuContextLimitedAccess;
 use crate::core::error::{Error, Result};
-use crate::core::rhi::BufferUsages;
+use crate::core::rhi::Buffer;
 
-/// The helper's buffers, held once every submission that read buffers of the
-/// kind `read` names has completed. The first submission found running is
-/// waited for with the buffers let go, so the helper's batches go on
-/// meanwhile; one submitted during that wait is waited for with the buffers
-/// held, so batches arriving after it cannot keep the rewrite from its turn.
-/// Both waits together are bounded, past which the rewrite is refused by
-/// name, `what_waited` naming it.
+/// The helper's buffers, held once every submission that read buffers of
+/// `kind` has completed. The first submission found running is waited for
+/// with the buffers let go, so the helper's batches go on meanwhile; one
+/// submitted during that wait is waited for with the buffers held, so
+/// batches arriving after it cannot keep the rewrite from its turn. Both
+/// waits together are bounded, past which the rewrite is refused by name.
 pub(super) fn hold_the_helper_buffers_once_no_submission_reading_them_runs<'registry>(
     sandbox: &GpuContextLimitedAccess,
     registry: &'registry EscalateHandleRegistry,
-    read: HelperBuffersRead,
-    what_waited: &str,
+    kind: HelperBufferKind,
 ) -> Result<MutexGuard<'registry, HelperBuffersReadOrWritten>> {
     let host_gpu_context = sandbox.host_inner();
     let waiting_since = Instant::now();
     let mut waited_with_the_buffers_let_go = false;
     loop {
         let mut helper_buffers = registry.hold_the_helper_buffers();
-        let Some(reading_them) = helper_buffers.latest_submissions_reading(read) else {
+        let Some(reading_them) = helper_buffers.latest_submissions_reading(kind) else {
             return Ok(helper_buffers);
         };
-        if !host_gpu_context
+        if host_gpu_context
             .device()
             .every_queue_submission_in_snapshot_has_completed(&reading_them)?
         {
-            if !waited_with_the_buffers_let_go {
-                drop(helper_buffers);
-                #[cfg(test)]
-                registry.count_a_rewrite_waiting_for_a_submission_reading_the_buffers();
-                host_gpu_context.wait_for_a_batchs_submission_before(
-                    &reading_them,
-                    what_waited,
-                    waiting_since,
-                )?;
-                waited_with_the_buffers_let_go = true;
-                continue;
-            }
-            host_gpu_context.wait_for_a_batchs_submission_before(
-                &reading_them,
-                what_waited,
-                waiting_since,
-            )?;
+            helper_buffers.note_every_submission_reading_completed(kind);
+            return Ok(helper_buffers);
         }
-        helper_buffers.note_every_submission_reading_completed(read);
-        return Ok(helper_buffers);
+        let held_through_the_wait = if waited_with_the_buffers_let_go {
+            Some(helper_buffers)
+        } else {
+            drop(helper_buffers);
+            #[cfg(test)]
+            registry.count_a_rewrite_waiting_for_a_submission_reading_the_buffers();
+            None
+        };
+        host_gpu_context.wait_for_a_batchs_submission_before(
+            &reading_them,
+            kind.what_a_rewrite_waits_for(),
+            waiting_since,
+        )?;
+        match held_through_the_wait {
+            Some(mut helper_buffers) => {
+                helper_buffers.note_every_submission_reading_completed(kind);
+                return Ok(helper_buffers);
+            }
+            None => waited_with_the_buffers_let_go = true,
+        }
     }
 }
 
-/// Answer once every submission of the helper's batches that read a storage
-/// buffer another process may import has completed, so the helper may write
-/// the tensor storage buffer the request names in place: refused by name for
-/// a surface that is no such buffer the helper holds as a one-off, and for a
-/// wait that runs out.
-#[tracing::instrument(level = "trace", skip_all, fields(surface_id = %request.surface_id))]
+/// Order a rewrite of the tensor storage buffer the request names: as it
+/// begins, answer once every submission of the helper's batches that read a
+/// storage buffer another process may import has completed, and note the
+/// tensor written outside the engine; as it ends, note it no longer is.
+/// Refused by name for a surface that is no such buffer the helper holds as
+/// a one-off, and for a wait that runs out.
+#[tracing::instrument(level = "trace", skip_all, fields(surface_id = %request.surface_id, rewrite = ?request.rewrite))]
 pub(in super::super) fn handle_order_a_storage_buffer_rewrite(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     rid: String,
     request: EscalateRequestOrderAStorageBufferRewrite,
 ) -> EscalateResponse {
-    match order_a_storage_buffer_rewrite(sandbox, registry, &request.surface_id) {
+    match order_a_storage_buffer_rewrite(sandbox, registry, &request) {
         Ok(()) => EscalateResponse::Ok(EscalateResponseOk {
             request_id: rid,
             handle_id: request.surface_id,
@@ -98,28 +103,30 @@ pub(in super::super) fn handle_order_a_storage_buffer_rewrite(
 fn order_a_storage_buffer_rewrite(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
-    surface_id: &str,
+    request: &EscalateRequestOrderAStorageBufferRewrite,
 ) -> Result<()> {
-    registry.read_the_one_off_held_under(surface_id, |held| match held {
-        Some(RegisteredHandle::Buffer { buffer })
-            if !buffer.usages().contains(BufferUsages::VERTEX)
-                && !buffer.usages().contains(BufferUsages::INDEX)
-                && buffer.may_cross_a_process() =>
-        {
-            Ok(())
-        }
-        _ => Err(Error::Configuration(format!(
-            "surface {surface_id:?} is not a tensor storage buffer this helper acquired"
-        ))),
+    let surface_id = &request.surface_id;
+    let tensor: Buffer = registry.read_the_one_off_held_under(surface_id, |held| {
+        held.and_then(RegisteredHandle::storage_buffer_another_process_may_import)
+            .cloned()
+            .ok_or_else(|| {
+                Error::Configuration(format!(
+                    "surface {surface_id:?} is not a tensor storage buffer this helper acquired"
+                ))
+            })
     })?;
-    drop(
-        hold_the_helper_buffers_once_no_submission_reading_them_runs(
-            sandbox,
-            registry,
-            HelperBuffersRead::StorageBuffersAnotherProcessMayImport,
-            "a rewrite of a tensor storage buffer, for the batches reading the helper's storage \
-         buffers another process may import",
-        )?,
-    );
+    match request.rewrite {
+        EscalateStorageBufferRewrite::Begins => {
+            hold_the_helper_buffers_once_no_submission_reading_them_runs(
+                sandbox,
+                registry,
+                HelperBufferKind::StorageBufferAnotherProcessMayImport,
+            )?
+            .note_a_rewrite_outside_the_engine_begun(&tensor);
+        }
+        EscalateStorageBufferRewrite::Ends => registry
+            .hold_the_helper_buffers()
+            .note_a_rewrite_outside_the_engine_ended(&tensor),
+    }
     Ok(())
 }

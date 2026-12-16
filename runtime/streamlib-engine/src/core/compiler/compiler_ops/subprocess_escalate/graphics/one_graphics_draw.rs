@@ -820,7 +820,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
         // A storage buffer the shaders never write is only read, so a batch
         // binding it hands its readers nothing new to wait for.
         let storage_buffer_access = match declared {
-            Some(spec) if !spec.written_by_the_shaders => StorageAccess::Read,
+            Some(spec) if !spec.written_by_the_shaders() => StorageAccess::Read,
             _ => StorageAccess::ReadWrite,
         };
         let (resource, usage, subresources) = match &input.surface_bound_resource {

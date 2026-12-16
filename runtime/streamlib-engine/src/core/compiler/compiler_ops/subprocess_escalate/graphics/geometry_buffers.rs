@@ -20,7 +20,7 @@
 //! lands while a draw reads the buffer.
 
 use super::super::handle_lifecycle::{
-    EscalateHandleRegistry, HelperBuffersRead, IndexBytesKeptOnTheHost, IndexRangeChecked,
+    EscalateHandleRegistry, HelperBufferKind, IndexBytesKeptOnTheHost, IndexRangeChecked,
     RegisteredHandle,
 };
 use super::super::pass_lists::DrawCountsForOneTick;
@@ -166,8 +166,7 @@ fn refill_geometry_buffer(
     let mut geometry_buffers = hold_the_helper_buffers_once_no_submission_reading_them_runs(
         sandbox,
         registry,
-        HelperBuffersRead::Geometry,
-        "a refill of a geometry buffer, for the draws reading the helper's geometry buffers",
+        HelperBufferKind::Geometry,
     )?;
     geometry_buffers.note_a_refill_or_a_release();
     let index_bytes_kept_on_the_host = geometry_buffers.index_bytes_kept_on_the_host();

@@ -183,6 +183,12 @@ impl Buffer {
         self.host_inner().may_cross_a_process()
     }
 
+    /// Whether `other` is this buffer, rather than another holding the same
+    /// bytes.
+    pub(crate) fn is_the_same_buffer_as(&self, other: &Buffer) -> bool {
+        std::ptr::eq(self.handle, other.handle)
+    }
+
     /// Total buffer size in bytes. Cached at construction; pure POD
     /// read.
     pub fn byte_size(&self) -> u64 {

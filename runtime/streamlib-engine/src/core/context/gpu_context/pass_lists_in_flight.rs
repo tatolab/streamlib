@@ -117,11 +117,13 @@ impl SurfacesAPassListWrites {
                                     .map(|bound| &bound.registration),
                             ),
                     );
-                    if raster
-                        .bound_storage_buffers
-                        .iter()
-                        .any(|bound| bound.written && bound.buffer.may_cross_a_process())
-                    {
+                    if raster.bound_storage_buffers.iter().any(|bound| {
+                        a_bound_storage_buffer_needs_the_batchs_wait(
+                            bound.buffer.may_cross_a_process(),
+                            bound.written,
+                            A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT,
+                        )
+                    }) {
                         writes.writes_a_surface_another_process_reads_with_no_completion_timeline =
                             true;
                     }
@@ -179,6 +181,24 @@ impl SurfacesAPassListWrites {
         }
         Ok(writes)
     }
+}
+
+/// Whether a batch only reading a storage buffer another process may import
+/// is answered at its submit: only on Linux, the one platform whose helpers
+/// order their rewrites of a tensor after the reads of it.
+const A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT: bool =
+    cfg!(target_os = "linux");
+
+/// Whether a raster pass binding a storage buffer makes its batch wait before
+/// its reply: where the buffer may cross a process and the pass may write it,
+/// or where a batch only reading such a buffer is not answered at its submit
+/// on this platform.
+fn a_bound_storage_buffer_needs_the_batchs_wait(
+    may_cross_a_process: bool,
+    written: bool,
+    a_batch_only_reading_one_returns_at_its_submit: bool,
+) -> bool {
+    may_cross_a_process && (written || !a_batch_only_reading_one_returns_at_its_submit)
 }
 
 /// The value `completions_signaled` signals on `registration`'s completion
@@ -644,3 +664,6 @@ impl GpuContext {
         self.pass_list_holds.count()
     }
 }
+
+#[cfg(test)]
+mod tests;
