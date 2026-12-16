@@ -24,7 +24,7 @@ use crate::core::context::pass_declaration::ClearValue;
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
     FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES, FRAME_PROGRAM_DELTA_HISTORIES,
-    FRAME_PROGRAM_DELTA_IMPORTED_SLOTS, FRAME_PROGRAM_DELTA_PASSES,
+    FRAME_PROGRAM_DELTA_IMPORTED_SLOTS,
 };
 
 /// A frame program as its declaration declares it: every resource declared,
@@ -319,12 +319,7 @@ pub(super) fn declared_frame_program_of(
         .collect();
     match &program {
         Some(_) => {
-            refuse_a_program_past_what_a_delta_holds(
-                &resources,
-                &histories,
-                &imports,
-                passes.len(),
-            )?;
+            refuse_a_program_past_what_a_delta_holds(&resources, &histories, &imports)?;
         }
         None => {
             if let Some((place, _)) = imports.first() {
@@ -381,22 +376,17 @@ fn histories_named_by(resources: &[ResourceDeclared]) -> Vec<(usize, String)> {
 }
 
 /// Refuse a retained program of `resources`, which name `histories` and
-/// import `imports`, and `passes` passes, holding more passes than a
-/// delta's enable bits number, more temporal histories than its reset bits
-/// number, more imported slots than it names frames for, or more exports
-/// than an answer carries frames for, naming the first past each.
+/// import `imports`, holding more temporal histories than a delta's reset
+/// bits number, more imported slots than it names frames for, or more
+/// exports than an answer carries frames for, naming the first past each.
+/// A program holds any number of passes: a delta's enable bits number its
+/// enable flags, which its passes share, and a pass naming a bit past them
+/// is refused as it is named.
 fn refuse_a_program_past_what_a_delta_holds(
     resources: &[ResourceDeclared],
     histories: &[(usize, String)],
     imports: &[(u32, ResourceKnownAtDeclaration)],
-    passes: usize,
 ) -> Result<()> {
-    if passes > FRAME_PROGRAM_DELTA_PASSES {
-        return Err(Error::GpuError(format!(
-            "pass {FRAME_PROGRAM_DELTA_PASSES} is past the {FRAME_PROGRAM_DELTA_PASSES} passes a \
-             retained program holds; the program declares {passes}"
-        )));
-    }
     if let Some((place, name)) = histories.get(FRAME_PROGRAM_DELTA_HISTORIES) {
         return Err(Error::GpuError(format!(
             "resource {place}, the temporal history `{name}`, is history {} of the program, past \

@@ -28,6 +28,7 @@ from scene_render_frame_program_probes import (
     DIFFERING_PICTURES_MARKER,
     FACE_POINT_COUNT,
     PICTURES_COUNTED,
+    PICTURES_OF_THE_FINAL_STRETCH,
     STEADY_PICTURE_MARKER,
 )
 from scene_render_frame_program_projects import (
@@ -52,6 +53,9 @@ PICTURES_REPORTED_TIMEOUT_SECONDS = 600.0
 REQUEST_BYTES_IN_A_RECORD = re.compile(
     r"Scene Render drew a frame .*?\bbytes_of_the_requests_the_engine_read_from_this_helper=(\d+)"
 )
+#: The fewest pictures of the final stretch a video still playing into a camera card changes:
+#: more than the one change a single frame landing and then holding makes.
+CHANGES_OF_A_VIDEO_STILL_PLAYING = 3
 #: The later frames of a run whose records must all carry one count: a declaration the frame
 #: program takes up once a kernel built off the frame is ready lands before them.
 LATER_FRAMES_HOLDING_ONE_COUNT = 30
@@ -204,8 +208,10 @@ def test_a_video_playing_into_a_camera_card_lands_each_frame_asking_the_engine_n
     assert "failure" not in reported, reported["failure"]
 
     assert reported["pictures"] == PICTURES_COUNTED
-    assert reported["distinct_in_the_later_half"] > 1, (
-        "the card shows the video's frames as they play, over a still scene, long after it started"
+    # A single video frame landing on the still scene changes the pictures at most once.
+    assert reported["changes_in_the_final_stretch"] >= CHANGES_OF_A_VIDEO_STILL_PLAYING, (
+        f"the card shows the video's frames as they play, over a still scene, through the last "
+        f"{PICTURES_OF_THE_FINAL_STRETCH} pictures counted: {reported}"
     )
     counts = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines())
     later = counts[-LATER_FRAMES_HOLDING_ONE_COUNT:]

@@ -13,7 +13,8 @@ use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::FrameProgramEpochsOfOneNode;
 use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::bytes_of_a_registered_texture;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestDeclareFrameProgram, EscalateRequestDrawPass, EscalateRequestDrawPassBinding,
+    EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram, EscalateRequestDrawPass,
+    EscalateRequestDrawPassBinding,
     EscalateRequestDrawPassSlots, EscalateRequestDrawPassUniformBuffer, EscalateRequestExtent,
     EscalateRequestExportedTexture, EscalateRequestExtentRule, EscalateRequestExtentShifted,
     EscalateRequestFrameProgramResource, EscalateRequestRegisterComputeKernel,
@@ -24,7 +25,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseFrameProgramRetained, EscalateResponseFrameProgramSlotKind,
-    EscalateResponseGpuPoolSlotFrame,
+    EscalateResponseGpuPoolSlotFrame, EscalateResponseOk,
 };
 use crate::iceoryx2::{
     FrameProgramDelta, FrameProgramDeltaImportedSlot, FrameProgramPassEnableBits,
@@ -406,47 +407,72 @@ pub(super) fn choosing(
 /// The side of the frames [`a_camera_frame_painted`] paints.
 pub(super) const CAMERA_FRAME_SIDE: u32 = 64;
 
+/// The reply to a one-shot painting `color` into `target`, its one
+/// resource, over a `side`² render area; panics where it is refused.
+pub(super) fn paint_once(
+    helper: &HelperDeclaringPrograms,
+    target: EscalateRequestFrameProgramResource,
+    color: [f32; 4],
+    side: u32,
+) -> EscalateResponseOk {
+    let mut one_shot = a_program(
+        "unused",
+        vec![target],
+        vec![a_draw_pass(a_draw(
+            &helper.paint,
+            0,
+            None,
+            Some(color),
+            a_fixed_square(side),
+        ))],
+        Vec::new(),
+    );
+    one_shot.program = None;
+    match answered(
+        &helper.sandbox,
+        &helper.registry,
+        EscalateRequest::DeclareFrameProgram(one_shot),
+    ) {
+        EscalateResponse::Ok(ok) => ok,
+        refused => panic!("painting {color:?} was refused: {refused:?}"),
+    }
+}
+
+/// A copy of the resource at `source` into the one at `destination`, run by
+/// `enable_bit` where it names one.
+pub(super) fn a_copy(
+    source: u32,
+    destination: u32,
+    enable_bit: Option<u32>,
+) -> EscalateRequestPass {
+    EscalateRequestPass::Copy(EscalateRequestCopyPass {
+        name: None,
+        source,
+        destination,
+        enable_bit,
+    })
+}
+
 /// The frame of the node output pool `camera` a one-shot painting `color`
 /// into it published, as its reply names it.
 pub(super) fn a_camera_frame_painted(
     helper: &HelperDeclaringPrograms,
     color: [f32; 4],
 ) -> EscalateResponseGpuPoolSlotFrame {
-    let mut one_shot = a_program(
-        "unused",
-        vec![EscalateRequestFrameProgramResource::Export(
-            EscalateRequestExportedTexture {
-                output_pool_key: "camera".to_string(),
-                rotation_depth: 1,
-                shape: EscalateRequestTextureShapeDeclared {
-                    extent_rule: a_fixed_square(CAMERA_FRAME_SIDE),
-                    format: "rgba8_unorm".to_string(),
-                    usage: vec![
-                        "render_attachment".to_string(),
-                        "texture_binding".to_string(),
-                    ],
-                },
-            },
-        )],
-        vec![a_draw_pass(a_draw(
-            &helper.paint,
-            0,
-            None,
-            Some(color),
-            a_fixed_square(CAMERA_FRAME_SIDE),
-        ))],
-        Vec::new(),
-    );
-    one_shot.program = None;
-    let response = answered(
-        &helper.sandbox,
-        &helper.registry,
-        EscalateRequest::DeclareFrameProgram(one_shot),
-    );
-    let EscalateResponse::Ok(ok) = response else {
-        panic!("painting the camera frame was refused: {response:?}");
-    };
-    ok.exported_frames
+    let camera = EscalateRequestFrameProgramResource::Export(EscalateRequestExportedTexture {
+        output_pool_key: "camera".to_string(),
+        rotation_depth: 1,
+        shape: EscalateRequestTextureShapeDeclared {
+            extent_rule: a_fixed_square(CAMERA_FRAME_SIDE),
+            format: "rgba8_unorm".to_string(),
+            usage: vec![
+                "render_attachment".to_string(),
+                "texture_binding".to_string(),
+            ],
+        },
+    });
+    paint_once(helper, camera, color, CAMERA_FRAME_SIDE)
+        .exported_frames
         .and_then(|mut frames| frames.pop())
         .and_then(|frame| frame.gpu_pool_slot_frame)
         .expect("a frame of a pool whose slots lease claim-table rows names its row")

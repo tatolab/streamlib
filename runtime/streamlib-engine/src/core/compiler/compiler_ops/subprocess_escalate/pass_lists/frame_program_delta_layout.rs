@@ -102,7 +102,8 @@ pub(in super::super) struct PerFrameValueToLayOut {
 /// One per-frame value laid out in the arena.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in super::super) struct PerFrameValueLaidOut {
-    pub(in super::super) pass: usize,
+    /// The pass, by its place in the program.
+    pub(in super::super) pass: u32,
     pub(in super::super) taken_by: PassTakingValues,
     pub(in super::super) kind: PerFrameValueKind,
     pub(in super::super) offset: u32,
@@ -131,8 +132,9 @@ pub(in super::super) struct FrameProgramDeltaLayout {
 /// Lay out `values` and the choice of each of `selectors`, by its name and
 /// how many candidates it chooses among, in a delta's arena. Refused, naming
 /// the value and its pass or the selector, for one that ends past the
-/// arena's [`FRAME_PROGRAM_DELTA_ARENA_BYTES`], and for a selector choosing
-/// among more candidates than one byte numbers.
+/// arena's [`FRAME_PROGRAM_DELTA_ARENA_BYTES`] or whose pass's place is past
+/// what a `u32` numbers, and for a selector choosing among more candidates
+/// than one byte numbers.
 pub(in super::super) fn lay_out_the_arena(
     values: Vec<PerFrameValueToLayOut>,
     selectors: Vec<(String, usize)>,
@@ -149,22 +151,32 @@ pub(in super::super) fn lay_out_the_arena(
         size,
     } in values
     {
-        let offset = next_offset.next_multiple_of(alignment);
-        let end = offset + u64::from(size);
-        if end > arena_bytes {
-            let the_pass = if pass_name.is_empty() {
+        let the_pass = || {
+            if pass_name.is_empty() {
                 format!("pass {pass}")
             } else {
                 format!("pass `{pass_name}` (pass {pass})")
-            };
+            }
+        };
+        let Ok(pass_place) = u32::try_from(pass) else {
             return Err(Error::GpuError(format!(
-                "the per-frame {} of {the_pass}, {size} bytes at byte {offset}, ends at byte \
-                 {end}, past the {arena_bytes} bytes of a delta's arena",
-                kind.named()
+                "the per-frame {} of {} is of a pass past the places a reply numbers",
+                kind.named(),
+                the_pass()
+            )));
+        };
+        let offset = next_offset.next_multiple_of(alignment);
+        let end = offset + u64::from(size);
+        if end > arena_bytes {
+            return Err(Error::GpuError(format!(
+                "the per-frame {} of {}, {size} bytes at byte {offset}, ends at byte {end}, past \
+                 the {arena_bytes} bytes of a delta's arena",
+                kind.named(),
+                the_pass()
             )));
         }
         laid_out.push(PerFrameValueLaidOut {
-            pass,
+            pass: pass_place,
             taken_by,
             kind,
             // Below the arena's bytes, which a u32 counts.
@@ -227,7 +239,7 @@ impl FrameProgramDeltaLayout {
                     .ok_or(ValueNotWithinTheArena)
             };
             let pass_values = values_by_pass
-                .get_mut(value.pass)
+                .get_mut(value.pass as usize)
                 .ok_or(ValueNotWithinTheArena)?
                 .get_or_insert_with(|| match value.taken_by {
                     PassTakingValues::Draw => {
@@ -332,8 +344,7 @@ impl FrameProgramDeltaLayout {
                     }
                 };
                 EscalateResponseFrameProgramSlot {
-                    // A program holds at most 128 passes.
-                    pass: value.pass as u32,
+                    pass: value.pass,
                     kind,
                     uniform_buffer,
                     offset: value.offset,

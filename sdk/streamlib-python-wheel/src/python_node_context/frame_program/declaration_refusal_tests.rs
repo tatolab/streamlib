@@ -33,8 +33,12 @@ assert [(selector["name"], selector["pass"]) for selector in selectors] == [("so
     );
 }
 
-/// An enable flag past the most a program names refuses its pass before
-/// the list records it, so the declaration sends only the passes it kept.
+/// An enable flag past the most a program names refuses its pass, as a
+/// `FrameProgramRefused` naming why, before the list records it, so the
+/// declaration sends only the passes it kept.
+///
+/// Red with the flag refused as a `ValueError`: the refusal is not the
+/// program's.
 #[test]
 fn an_enable_flag_past_the_last_refuses_its_pass_before_the_list_records_it() {
     let engine = StandInEngine::answering_each(FrameProgramTickOutcome::Submitted);
@@ -46,7 +50,8 @@ with program.declare() as declaration:
     for flag in range(128):
         declaration.copy("surface-a", "target", enabled_by=f"flag-{flag}")
     past_the_last = raised(lambda: declaration.copy("surface-a", "target", name="past", enabled_by="flag-128"))
-    assert isinstance(past_the_last, ValueError) and "at most 128" in str(past_the_last), repr(past_the_last)
+    assert isinstance(past_the_last, FrameProgramRefused), repr(past_the_last)
+    assert "at most 128" in past_the_last.reason and past_the_last.refused_resource is None, repr(past_the_last)
 passes = sent[-1]["passes"]
 assert len(passes) == 128, len(passes)
 assert all(entry.get("name") != "past" for entry in passes)

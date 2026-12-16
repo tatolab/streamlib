@@ -82,6 +82,7 @@ mod a_raw_handle_export_tests;
 mod a_resolved_list_runs_ticks_with_new_values_tests;
 mod a_retained_frame_program_tests;
 mod a_retained_program_across_frames_tests;
+mod a_retained_program_of_more_passes_than_enable_bits_tests;
 #[cfg(target_os = "linux")]
 mod a_retained_program_s_batches_tests;
 mod a_retained_program_s_delta_refused_tests;

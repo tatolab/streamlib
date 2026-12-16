@@ -15,12 +15,14 @@ from typing import Any
 
 import pytest
 
+from scene_render_frame_program_stand_in import ARENA_OVERFLOW
 from scene_render_stand_ins import GpuStandIn, ValueInput, a_scene_render, kernel_labeled, the_room
 from tatolab.sdk import NodeOutputTextureRing
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render_frame_passes import TONE_MAP_PUSH_CONSTANT_FORMAT, FramePass
 from tatolab.scene.scene_render_frame_program import (
     ARENA_BYTES_FOR_VALUES,
+    DECLARATION_RETRIED_AFTER_FRAMES,
     FramePlan,
     PerFrame,
     ProgramTextureRefused,
@@ -114,6 +116,19 @@ def test_values_past_the_arena_are_declared_as_they_are_and_the_rest_taken_per_f
     ((_, _, _, _, arguments),) = structure
     assert dict(arguments)["push_constants"] == ("per frame", 0, 64)
     assert dict(dict(arguments)["bindings"])["pixelCB"] == large.data, "declared as it is"
+
+
+def test_a_value_within_a_tuple_past_the_arena_is_declared_as_it_is():
+    # The budget counts a value a tuple holds, so the value it leaves out is the one declared as
+    # it is: taken out of the arena, not left in it uncounted.
+    small, large = PerFrame(bytes(64)), PerFrame(bytes(ARENA_BYTES_FOR_VALUES))
+    plan = FramePlan([FramePass("materialx", object(), {"bindings": {"pixelCB": (large,)}, "push_constants": small})])
+
+    structure, marked = structure_of(plan)
+
+    assert marked.values == [small], "the largest value is left out of the arena"
+    ((_, _, _, _, arguments),) = structure
+    assert dict(dict(arguments)["bindings"])["pixelCB"] == (large.data,), "declared as it is"
 
 
 def test_a_value_shared_by_many_passes_takes_the_arena_once_for_each_and_is_declared_as_it_is():
@@ -223,3 +238,75 @@ def test_the_stand_in_program_answers_no_frame_exported_by_a_declaration_no_fram
 
     with pytest.raises(RuntimeError, match="exported nothing"):
         program.exported(ring)
+
+
+def test_a_refused_declaration_reports_the_node_not_ready_and_warns_once_for_its_structure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import tatolab.scene.scene_render as scene_render_module
+
+    warnings: "list[str]" = []
+    monkeypatch.setattr(scene_render_module.log, "warning", lambda message, **attrs: warnings.append(message))
+    anti_aliasing = ValueInput(False)
+    each_frame, ctx, states, render, _ = a_scene_render(anti_aliasing=anti_aliasing)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    gpu = ctx.gpu_limited_access
+    gpu.refusing = "declaration"
+    for _ in range(3):
+        each_frame(ctx)
+    program = gpu.frame_programs[PROGRAM]
+
+    assert program.declarations_sent == 1, "a structure refused is not declared again"
+    assert render.writes == [] and program.ticks == 0
+    assert len(ctx.not_ready) == 3 and all(ARENA_OVERFLOW in reason for reason in ctx.not_ready)
+    assert len(warnings) == 1 and ARENA_OVERFLOW in warnings[0], warnings
+
+    anti_aliasing.value = True
+    each_frame(ctx)
+    assert program.declarations_sent == 2, "another structure is declared"
+    assert len(warnings) == 2, "and warned about once"
+
+    gpu.refusing = None
+    ready_reports = ctx.ready_reports
+    anti_aliasing.value = False
+    each_frame(ctx)
+    assert program.declarations_sent == 3 and len(render.writes) == 1
+    assert ctx.ready_reports == ready_reports + 1, "drawn again, the node is ready"
+
+
+def test_a_refused_structure_is_declared_again_after_its_frames_and_draws_once_accepted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import tatolab.scene.scene_render as scene_render_module
+
+    warnings: "list[str]" = []
+    monkeypatch.setattr(scene_render_module.log, "warning", lambda message, **attrs: warnings.append(message))
+    each_frame, ctx, states, render, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    gpu = ctx.gpu_limited_access
+    gpu.refusing = "declaration"
+    for _ in range(1 + DECLARATION_RETRIED_AFTER_FRAMES):
+        each_frame(ctx)
+    program = gpu.frame_programs[PROGRAM]
+
+    assert program.declarations_sent == 2, "declared, then once again after its frames"
+    assert len(warnings) == 1, "warned about once for its structure"
+
+    gpu.refusing = None
+    for _ in range(DECLARATION_RETRIED_AFTER_FRAMES - 1):
+        each_frame(ctx)
+    assert program.declarations_sent == 2 and render.writes == []
+    ready_reports = ctx.ready_reports
+    each_frame(ctx)
+    assert program.declarations_sent == 3 and len(render.writes) == 1, "a refusal that passed is drawn"
+    assert ctx.ready_reports == ready_reports + 1
+
+
+def test_a_declaration_raising_for_a_bug_in_the_node_raises(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    ctx.gpu_limited_access.refusing = "declaration with a bug"
+
+    with pytest.raises(ValueError, match="a bug in what the node declares"):
+        each_frame(ctx)
+    assert ctx.not_ready == [] and render.writes == []

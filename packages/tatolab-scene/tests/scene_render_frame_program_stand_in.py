@@ -11,12 +11,21 @@ first frame. A frame whose texture it cannot hold raises, naming the texture; wh
 texture at another shape, as at a resize, it lets go of what that frame allocated too. A frame
 runs its copies and draws in order, skipping those whose flag is off, as one batch, whose GPU
 times arrive with the next frame's answer; each import reads the frame that frame names, and a
-frame that runs a pass reading an import it names no frame for is refused, running nothing."""
+frame that runs a pass reading an import it names no frame for is refused, running nothing. While
+its GPU refuses declarations, each declaration sent is refused, and the program keeps the one it
+had; one raising for a bug in what the node declares raises a `ValueError`."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
+
+
+#: What the engine refuses a declaration for whose per-frame values pass a delta's arena.
+ARENA_OVERFLOW = (
+    "the per-frame uniform buffer `values` of pass `lit` (pass 0), 20480 bytes at byte 0, ends at "
+    "byte 20480, past the 16384 bytes of a delta's arena"
+)
 
 
 class FrameProgramRefusedStandIn(RuntimeError):
@@ -203,11 +212,18 @@ class FrameProgramStandIn:
         self.ticks = 0
         self.times_no_answer_carried: "list[SimpleNamespace]" = []
         self.declarations: "list[DeclarationStandIn]" = []
+        # Every declaration sent, those refused counted too.
+        self.declarations_sent = 0
 
     def declare(self, extent: "tuple[int, int] | None" = None) -> DeclarationStandIn:
         return DeclarationStandIn(self, extent)
 
     def declared(self, declaration: DeclarationStandIn) -> None:
+        self.declarations_sent += 1
+        if self.gpu.refusing == "declaration":
+            raise self._refused(ARENA_OVERFLOW)
+        if self.gpu.refusing == "declaration with a bug":
+            raise ValueError("a bug in what the node declares")
         self.declaration = declaration
         self.declarations.append(declaration)
         self.values = {id(value): value.data for value in declaration.values}

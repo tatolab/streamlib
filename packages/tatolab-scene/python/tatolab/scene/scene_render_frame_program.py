@@ -27,6 +27,10 @@ from typing import Any, Callable, Iterator
 ARENA_BYTES_FOR_VALUES = 15 * 1024
 ARENA_VALUE_ALIGNMENT = 16
 
+#: The frames a structure whose declaration was refused is drawn without before it is declared
+#: again, for a refusal that may not recur, such as the GPU's memory or the node's socket failing.
+DECLARATION_RETRIED_AFTER_FRAMES = 60
+
 #: Numbers each `ProgramTexture` in the order made, the order the program declares them in, so
 #: the engine allocates them in that order.
 _MADE = count()
@@ -157,6 +161,34 @@ class ProgramTextureRefused(RuntimeError):
         self.owner, self.name, self.reason = owner, name, reason
 
 
+class ProgramDeclarationRefused(RuntimeError):
+    """The program's declaration was refused, for `reason`, and the program keeps the one it had;
+    nothing of the frame ran. `first_for_its_structure` is whether this is the first refusal of
+    this structure, the one warned about; a later frame of the same structure, and a retry of its
+    declaration, are not."""
+
+    def __init__(self, reason: str, first_for_its_structure: bool) -> None:
+        super().__init__(reason)
+        self.reason, self.first_for_its_structure = reason, first_for_its_structure
+
+
+@dataclass
+class _StructureRefused:
+    """A structure whose declaration was refused for `reason`, and the frames of it since."""
+
+    structure: "tuple[Any, ...]"
+    reason: str
+    frames_since: int = 0
+
+
+def _reason_of_a_refusal(raised: RuntimeError) -> "str | None":
+    """Why the runtime refused a frame program, where `raised` is its `FrameProgramRefused`,
+    which carries its `reason` and `refused_resource`; `None` for any other error."""
+    if not (hasattr(raised, "reason") and hasattr(raised, "refused_resource")):
+        return None
+    return str(getattr(raised, "reason"))
+
+
 class _Same:
     """`held`, compared by identity: a kernel, a surface or a buffer the program names."""
 
@@ -230,19 +262,30 @@ def _entries(plan: FramePlan) -> "Iterator[tuple[str, Any]]":
         yield "copy", copy
 
 
+def _with_each_per_frame(value: Any, visit: "Callable[[PerFrame], Any]") -> Any:
+    """`value` with each `PerFrame` within it, in a dict, a list or a tuple, replaced by what
+    `visit` makes of it, in order: the one walk the arena's budget counts values by and
+    declares them as they are by."""
+    if isinstance(value, PerFrame):
+        return visit(value)
+    if isinstance(value, dict):
+        return {name: _with_each_per_frame(each, visit) for name, each in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_with_each_per_frame(each, visit) for each in value)
+    return value
+
+
 def _per_frame_values_of(value: Any, found: "list[PerFrame]", uses: "dict[int, int]") -> None:
     """Note in `found` each `PerFrame` within `value`, once, and count in `uses`, by its id,
     each place `value` takes it: the engine lays a value out in the arena once for each."""
-    if isinstance(value, PerFrame):
-        if not any(value is seen for seen in found):
-            found.append(value)
-        uses[id(value)] = uses.get(id(value), 0) + 1
-    elif isinstance(value, dict):
-        for each in value.values():
-            _per_frame_values_of(each, found, uses)
-    elif isinstance(value, (list, tuple)):
-        for each in value:
-            _per_frame_values_of(each, found, uses)
+
+    def noted(each: PerFrame) -> PerFrame:
+        if not any(each is seen for seen in found):
+            found.append(each)
+        uses[id(each)] = uses.get(id(each), 0) + 1
+        return each
+
+    _with_each_per_frame(value, noted)
 
 
 def _aligned(size: int) -> int:
@@ -271,17 +314,12 @@ def _declare_those_taking_the_most_of_the_arena_as_they_are(plan: FramePlan) -> 
         as_they_are.add(id(value))
         total -= taken(value)
 
-    def replaced(value: Any) -> Any:
-        if isinstance(value, PerFrame):
-            return value.data if id(value) in as_they_are else value
-        if isinstance(value, dict):
-            return {name: replaced(each) for name, each in value.items()}
-        if isinstance(value, list):
-            return [replaced(each) for each in value]
-        return value
+    def as_it_is_where_chosen(value: PerFrame) -> Any:
+        return value.data if id(value) in as_they_are else value
 
     plan.passes = [
-        type(each)(each.name, each.kernel, replaced(each.arguments), each.enabled_by) for each in plan.passes
+        type(each)(each.name, each.kernel, _with_each_per_frame(each.arguments, as_it_is_where_chosen), each.enabled_by)
+        for each in plan.passes
     ]
 
 
@@ -321,17 +359,34 @@ class SceneFrameProgram:
         self._flags: "list[str]" = []
         self._imports: "list[tuple[ProgramImport, Any]]" = []
         self._set: "dict[tuple[str, Any], Any]" = {}
+        # The structure whose declaration was refused last, so a frame of it is not declared
+        # again until its frames are past `DECLARATION_RETRIED_AFTER_FRAMES`.
+        self._structure_refused: "_StructureRefused | None" = None
 
     def run(self, gpu: Any, plan: FramePlan) -> Any:
         """Run `plan` as one frame on `gpu`, declaring the program first where its structure
-        changed, and answer the frame that ran. Raises `ProgramTextureRefused` where the engine
-        could not hold a texture the program holds, and whatever the frame raised otherwise."""
+        changed, and answer the frame that ran. Raises `ProgramDeclarationRefused` where its
+        structure's declaration was refused, `ProgramTextureRefused` where the engine could not
+        hold a texture the program holds, and whatever the frame raised otherwise."""
         if self._program is None:
             self._program = gpu.frame_program(self._name)
         structure, marked = structure_of(plan)
         if structure != self._structure:
-            self._declare(plan, marked)
-            self._structure = structure
+            refused = self._structure_refused
+            if refused is not None and refused.structure == structure:
+                refused.frames_since += 1
+                if refused.frames_since < DECLARATION_RETRIED_AFTER_FRAMES:
+                    raise ProgramDeclarationRefused(refused.reason, first_for_its_structure=False)
+            try:
+                self._declare(plan, marked)
+            except RuntimeError as raised:
+                reason = _reason_of_a_refusal(raised)
+                if reason is None:
+                    raise
+                first = refused is None or refused.structure != structure
+                self._structure_refused = _StructureRefused(structure, reason)
+                raise ProgramDeclarationRefused(reason, first_for_its_structure=first) from raised
+            self._structure, self._structure_refused = structure, None
         try:
             with self._program.frame() as frame:
                 self._set_the_values(frame, plan, marked)
