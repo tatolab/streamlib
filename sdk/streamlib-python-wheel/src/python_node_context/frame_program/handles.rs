@@ -85,7 +85,7 @@ pub(crate) struct PythonFrameProgramPatchedBytes {
     /// The declared bytes, the value's first bytes at each offset.
     pub(crate) bytes: Vec<u8>,
     pub(crate) value: Py<PythonFrameProgramValue>,
-    pub(crate) at: Vec<u32>,
+    pub(crate) patched_at_offsets: Vec<u32>,
 }
 
 /// A binding or target of one pass that chooses, each frame, which of its

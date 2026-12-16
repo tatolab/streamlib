@@ -118,8 +118,14 @@ impl GraphicsDrawResolvedOnce {
         )?;
         let declared = uniform_buffers_declared(&self.declared_specs);
         let mut uniform_buffers_taken = Vec::with_capacity(uniform_buffers.len());
-        for (index, EscalateRequestPerFrameUniformBuffer { name, value, at }) in
-            uniform_buffers.iter().enumerate()
+        for (
+            index,
+            EscalateRequestPerFrameUniformBuffer {
+                name,
+                per_frame_value_number,
+                patched_at_offsets,
+            },
+        ) in uniform_buffers.iter().enumerate()
         {
             let Some(&(_, binding)) = declared.iter().find(|(declared, _)| declared == name) else {
                 return Err(refusal_of_an_undeclared_uniform_buffer(
@@ -135,21 +141,20 @@ impl GraphicsDrawResolvedOnce {
                     "uniform buffer `{name}` has two per-frame slots; a draw names each once"
                 )));
             }
-            let at = at
+            let patched_at_offsets = patched_at_offsets
                 .as_ref()
-                .map(|at| {
-                    let declared_bytes = self
-                        .uniform_buffers
-                        .iter()
-                        .find(|fill| fill.binding == binding)
-                        .map_or(0, |fill| fill.bytes.len());
-                    patched_at_checked(name, declared_bytes, at)
+                .map(|patched_at_offsets| {
+                    patched_at_checked(
+                        name,
+                        self.declared_uniform_buffer_bytes(binding) as usize,
+                        patched_at_offsets,
+                    )
                 })
                 .transpose()?;
             uniform_buffers_taken.push(PerFrameUniformBufferOfOneDraw {
                 binding,
-                value: *value,
-                at,
+                per_frame_value_number: *per_frame_value_number,
+                patched_at_offsets,
             });
         }
         Ok(PerFrameSlotsOfOneDraw {
@@ -174,7 +179,12 @@ impl GraphicsDrawResolvedOnce {
         )
         .into_iter()
         .collect();
-        for PerFrameUniformBufferOfOneDraw { binding, value, at } in &slots.uniform_buffers {
+        for PerFrameUniformBufferOfOneDraw {
+            binding,
+            per_frame_value_number,
+            patched_at_offsets,
+        } in &slots.uniform_buffers
+        {
             let name = self
                 .declared_specs
                 .iter()
@@ -182,27 +192,36 @@ impl GraphicsDrawResolvedOnce {
                 .and_then(|spec| spec.name.as_deref())
                 .unwrap_or_default()
                 .to_string();
-            let size = match at {
-                Some(at) => at.bytes as usize,
-                None => self
-                    .uniform_buffers
-                    .iter()
-                    .find(|fill| fill.binding == *binding)
-                    .map_or(0, |fill| fill.bytes.len()),
+            let size = match patched_at_offsets {
+                Some(patched_at_offsets) => patched_at_offsets.bytes,
+                None => self.declared_uniform_buffer_bytes(*binding),
             };
             values.push(PerFrameValueOfAPass {
-                value: *value,
+                per_frame_value_number: *per_frame_value_number,
                 kind: PerFrameValueKind::UniformBuffer {
                     name,
                     binding: *binding,
-                    at: at.as_ref().map(|at| Arc::clone(&at.offsets)),
+                    patched_at_offsets: patched_at_offsets
+                        .as_ref()
+                        .map(|patched_at_offsets| Arc::clone(&patched_at_offsets.offsets)),
                 },
-                size: u32::try_from(size).unwrap_or(u32::MAX),
+                size,
             });
         }
         values.extend(PerFrameValueKind::DrawCounts.fixed(slots.draw_counts));
         values.extend(PerFrameValueKind::ViewportScissor.fixed(slots.viewport_scissor));
         values
+    }
+
+    /// The bytes the uniform buffer at `binding` was declared with; none for
+    /// a binding the draw declares no uniform buffer at.
+    fn declared_uniform_buffer_bytes(&self, binding: u32) -> u32 {
+        self.uniform_buffers
+            .iter()
+            .find(|fill| fill.binding == binding)
+            .map_or(0, |fill| {
+                u32::try_from(fill.bytes.len()).unwrap_or(u32::MAX)
+            })
     }
 
     /// Each binding of this draw, planned over the list's resources.
@@ -595,7 +614,7 @@ fn uniform_buffers_for_one_tick(
                 &resolved.declared_specs,
             ));
         }
-        if value.at.is_empty() {
+        if value.patched_at_offsets.is_none() {
             resolved
                 .kernel
                 .refuse_a_short_uniform_fill(value.binding, value.bytes.len())?;
@@ -611,16 +630,18 @@ fn uniform_buffers_for_one_tick(
                 .map_or_else(
                     || Ok(fill.clone()),
                     |value| {
-                        let bytes = if value.at.is_empty() {
-                            value.bytes.to_vec()
-                        } else {
-                            patched_for_one_tick(&fill.bytes, value).ok_or_else(|| {
-                                Error::GpuError(format!(
-                                    "the value patched into the uniform buffer at binding {} \
+                        let bytes = match &value.patched_at_offsets {
+                            None => value.bytes.to_vec(),
+                            Some(patched_at_offsets) => {
+                                patched_for_one_tick(&fill.bytes, value.bytes, patched_at_offsets)
+                                    .ok_or_else(|| {
+                                    Error::GpuError(format!(
+                                        "the value patched into the uniform buffer at binding {} \
                                      ends past its declared bytes",
-                                    value.binding
-                                ))
-                            })?
+                                        value.binding
+                                    ))
+                                })?
+                            }
                         };
                         Ok(UniformBufferFill {
                             binding: value.binding,

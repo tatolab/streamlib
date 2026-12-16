@@ -52,10 +52,10 @@ fn a_value_patched_into_declared_bytes_is_sent_with_its_offsets_and_written_once
             r#"{DECLARE_TWO_DRAWS_PATCHED_WITH_THE_EYE}
 first, second = sent[-1]["passes"]
 assert first["slots"] == {{
-    "uniform_buffers": [{{"name": "values", "value": 0, "at": {{"offsets": [16, 48], "bytes": 12}}}}],
+    "uniform_buffers": [{{"name": "values", "per_frame_value_number": 0, "patched_at_offsets": {{"offsets": [16, 48], "bytes": 12}}}}],
 }}, first["slots"]
 assert second["slots"] == {{
-    "uniform_buffers": [{{"name": "values", "value": 0, "at": {{"offsets": [16], "bytes": 12}}}}],
+    "uniform_buffers": [{{"name": "values", "per_frame_value_number": 0, "patched_at_offsets": {{"offsets": [16], "bytes": 12}}}}],
 }}, second["slots"]
 patched = bytearray(declared)
 patched[16:28] = bytes([9] * 12)

@@ -173,7 +173,9 @@ pub(crate) fn lay_out_the_arena(
                 laid_out.pass
             ));
         };
-        let value_name = values.get(taken.value).map_or("", String::as_str);
+        let value_name = values
+            .get(taken.declared_value_index)
+            .map_or("", String::as_str);
         if taken.initial.len() != laid_out.size as usize {
             return Err(format!(
                 "per-frame value {value_name:?} holds {} bytes, and the engine lays out {} for \
@@ -200,7 +202,7 @@ pub(crate) fn lay_out_the_arena(
         };
         // Several passes reading one value read it at one place, which a
         // frame writes once.
-        if let Some(places) = value_places.get_mut(taken.value)
+        if let Some(places) = value_places.get_mut(taken.declared_value_index)
             && !places.contains(&place)
         {
             places.push(place);

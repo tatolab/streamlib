@@ -158,7 +158,7 @@ fn a_tick_filling_an_undeclared_or_the_same_uniform_buffer_twice_is_refused() {
     let filled = |binding: u32| UniformBufferBytesForOneTick {
         binding,
         bytes: &[0; 16],
-        at: std::sync::Arc::from([]),
+        patched_at_offsets: None,
     };
     let mut refusal_of = |uniform_buffers: Vec<UniformBufferBytesForOneTick<'_>>| {
         refusal_message(handle_one_tick(

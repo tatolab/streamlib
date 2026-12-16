@@ -42,16 +42,17 @@ pub(crate) enum SlotOfAPass {
 }
 
 /// One value a pass takes per frame: the pass, by its place in the program,
-/// which of its values, the declared value it takes it through, the bytes
-/// it holds until a frame sets them, and the offsets it is written at into
-/// a uniform buffer's declared bytes, none where it is the whole of it.
+/// which of its values, the declared value it takes it through, by its
+/// place among the declaration's values, the bytes it holds until a frame
+/// sets them, and the offsets it is written at into a uniform buffer's
+/// declared bytes, none where it is the whole of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SlotTakenByAPass {
     pub(crate) pass: usize,
     pub(crate) slot: SlotOfAPass,
-    pub(crate) value: usize,
+    pub(crate) declared_value_index: usize,
     pub(crate) initial: Vec<u8>,
-    pub(crate) at: Vec<u32>,
+    pub(crate) patched_at_offsets: Vec<u32>,
 }
 
 /// What kind of pass one pass of a program is.
@@ -459,7 +460,7 @@ impl PythonFrameProgramDeclaration {
             declared_in: self.declared_in,
             bytes,
             value: value.clone().unbind(),
-            at,
+            patched_at_offsets: at,
         })
     }
 
@@ -576,9 +577,9 @@ impl PythonFrameProgramDeclaration {
                 taken.slots.push(SlotTakenByAPass {
                     pass: taken.pass,
                     slot: SlotOfAPass::GroupCount,
-                    value: value.index,
+                    declared_value_index: value.index,
                     initial: value.initial.clone(),
-                    at: Vec::new(),
+                    patched_at_offsets: Vec::new(),
                 });
                 FrameProgramGroupCount::read_from_the_arena(&value.initial, 0).unwrap_or_default()
             }
@@ -768,9 +769,9 @@ impl PythonFrameProgramDeclaration {
                     slots.push(SlotTakenByAPass {
                         pass,
                         slot: SlotOfAPass::DrawCounts,
-                        value: value.index,
+                        declared_value_index: value.index,
                         initial: arena_bytes_of(draw_counts_named_by(&draw)?),
-                        at: Vec::new(),
+                        patched_at_offsets: Vec::new(),
                     });
                 }
                 if let Some(value) = viewport_scissor {
@@ -791,9 +792,9 @@ impl PythonFrameProgramDeclaration {
                     slots.push(SlotTakenByAPass {
                         pass,
                         slot: SlotOfAPass::ViewportScissor,
-                        value: value.index,
+                        declared_value_index: value.index,
                         initial: arena_bytes_of(whole_extent),
-                        at: Vec::new(),
+                        patched_at_offsets: Vec::new(),
                     });
                 }
                 Ok(())

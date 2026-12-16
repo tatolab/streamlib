@@ -12,6 +12,7 @@ use super::frame_program_delta_layout::{
     lay_out_the_arena,
 };
 use super::frame_program_resolved::{DrawCountsForOneTick, PassValuesForOneTick};
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::PerFrameValueNumber;
 use crate::iceoryx2::{
     FRAME_PROGRAM_DELTA_ARENA_BYTES, FrameProgramArenaValue, FrameProgramDrawCounts,
     FrameProgramGroupCount, FrameProgramViewportScissor,
@@ -51,7 +52,7 @@ fn a_value_numbered(
         pass,
         pass_name: pass_name.to_string(),
         taken_by,
-        value,
+        per_frame_value_number: PerFrameValueNumber(value),
         kind,
         size,
     }
@@ -61,7 +62,7 @@ fn shade_uniform_buffer() -> PerFrameValueKind {
     PerFrameValueKind::UniformBuffer {
         name: "shade".to_string(),
         binding: 3,
-        at: None,
+        patched_at_offsets: None,
     }
 }
 
@@ -576,7 +577,7 @@ fn a_value_patched_into_two_draws_uniform_buffers_is_laid_out_once_and_handed_wi
     let patched = |offsets: &[u32]| PerFrameValueKind::UniformBuffer {
         name: "pixelCB".to_string(),
         binding: 1,
-        at: Some(std::sync::Arc::from(offsets)),
+        patched_at_offsets: Some(std::sync::Arc::from(offsets)),
     };
     let layout = lay_out_the_arena(
         vec![
@@ -613,6 +614,10 @@ fn a_value_patched_into_two_draws_uniform_buffers_is_laid_out_once_and_handed_wi
         assert_eq!(draw.uniform_buffers.len(), 1);
         assert_eq!(draw.uniform_buffers[0].binding, 1);
         assert_eq!(draw.uniform_buffers[0].bytes, &arena[..]);
-        assert_eq!(&*draw.uniform_buffers[0].at, &offsets[..], "pass {pass}");
+        assert_eq!(
+            draw.uniform_buffers[0].patched_at_offsets.as_deref(),
+            Some(&offsets[..]),
+            "pass {pass}"
+        );
     }
 }

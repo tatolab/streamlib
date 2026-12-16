@@ -302,8 +302,8 @@ pub(super) fn taking_its_color_per_frame(
 ) -> EscalateRequestDrawPass {
     draw.slots.uniform_buffers = vec![EscalateRequestPerFrameUniformBuffer {
         name: "shade".to_string(),
-        value: 0,
-        at: None,
+        per_frame_value_number: crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::PerFrameValueNumber(0),
+        patched_at_offsets: None,
     }];
     draw
 }

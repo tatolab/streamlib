@@ -161,9 +161,9 @@ impl PythonFrameProgramDeclaration {
                 taken.slots.push(SlotTakenByAPass {
                     pass: taken.pass,
                     slot: SlotOfAPass::UniformBuffer(binding_name),
-                    value: value.index,
+                    declared_value_index: value.index,
                     initial: value.initial.clone(),
-                    at: Vec::new(),
+                    patched_at_offsets: Vec::new(),
                 });
                 continue;
             }
@@ -181,9 +181,9 @@ impl PythonFrameProgramDeclaration {
                 taken.slots.push(SlotTakenByAPass {
                     pass: taken.pass,
                     slot: SlotOfAPass::UniformBuffer(binding_name),
-                    value: value.index,
+                    declared_value_index: value.index,
                     initial: value.initial.clone(),
-                    at: patched.at.clone(),
+                    patched_at_offsets: patched.patched_at_offsets.clone(),
                 });
                 continue;
             }
@@ -233,9 +233,9 @@ impl PythonFrameProgramDeclaration {
             taken.slots.push(SlotTakenByAPass {
                 pass: taken.pass,
                 slot: SlotOfAPass::PushConstants,
-                value: value.index,
+                declared_value_index: value.index,
                 initial: value.initial.clone(),
-                at: Vec::new(),
+                patched_at_offsets: Vec::new(),
             });
             return Ok(Some(PyBytes::new(python, &value.initial)));
         }
@@ -354,7 +354,7 @@ impl PythonFrameProgramDeclaration {
         if !slots.is_empty() {
             let wire_slots = {
                 let recording = self.recording.lock();
-                let mut numbered = NumberedPerFrameValues::of(&recording.slots_taken);
+                let mut numbered = NumberedPerFrameValues::of(&recording.slots_taken)?;
                 wire_slots_of(python, kind, slots, &mut numbered)?
             };
             entry.set_item("slots", wire_slots)?;
@@ -375,20 +375,20 @@ struct NumberedPerFrameValues<'recorded> {
 
 impl<'recorded> NumberedPerFrameValues<'recorded> {
     /// The values the passes recorded before took, `slots_taken`, numbered.
-    fn of(slots_taken: &'recorded [SlotTakenByAPass]) -> Self {
+    fn of(slots_taken: &'recorded [SlotTakenByAPass]) -> PyResult<Self> {
         let mut numbered = Self {
             numbered: Vec::new(),
         };
         for taken in slots_taken {
-            numbered.number_of(taken);
+            numbered.number_of(taken)?;
         }
-        numbered
+        Ok(numbered)
     }
 
     /// The number of the value `taken` reads, numbering it next where no
-    /// pass before took it.
-    fn number_of(&mut self, taken: &'recorded SlotTakenByAPass) -> u32 {
-        let key = (taken.value, taken.initial.as_slice());
+    /// pass before took it; refused past the values a `u32` numbers.
+    fn number_of(&mut self, taken: &'recorded SlotTakenByAPass) -> PyResult<u32> {
+        let key = (taken.declared_value_index, taken.initial.as_slice());
         let place = match self.numbered.iter().position(|known| *known == key) {
             Some(place) => place,
             None => {
@@ -396,9 +396,12 @@ impl<'recorded> NumberedPerFrameValues<'recorded> {
                 self.numbered.len() - 1
             }
         };
-        // A program's values each take arena bytes, so their count is far
-        // below a u32's.
-        place as u32
+        u32::try_from(place).map_err(|_| {
+            PyValueError::new_err(format!(
+                "this program would take a per-frame value numbered {place}, past the values a \
+                 delta's layout numbers"
+            ))
+        })
     }
 }
 
@@ -417,8 +420,9 @@ fn wire_slots_of<'py, 'recorded>(
             .iter()
             .find(|taken| taken.slot == *wanted)
             .map(|taken| numbered.number_of(taken))
+            .transpose()
     };
-    if let Some(value) = number_of(&SlotOfAPass::PushConstants, numbered) {
+    if let Some(value) = number_of(&SlotOfAPass::PushConstants, numbered)? {
         wire_slots.set_item("push_constants", value)?;
     }
     if kind == PassKind::Draw {
@@ -427,12 +431,12 @@ fn wire_slots_of<'py, 'recorded>(
             if let SlotOfAPass::UniformBuffer(name) = &taken.slot {
                 let uniform_buffer = PyDict::new(python);
                 uniform_buffer.set_item("name", name)?;
-                uniform_buffer.set_item("value", numbered.number_of(taken))?;
-                if !taken.at.is_empty() {
-                    let at = PyDict::new(python);
-                    at.set_item("offsets", taken.at.clone())?;
-                    at.set_item("bytes", taken.initial.len())?;
-                    uniform_buffer.set_item("at", at)?;
+                uniform_buffer.set_item("per_frame_value_number", numbered.number_of(taken)?)?;
+                if !taken.patched_at_offsets.is_empty() {
+                    let patched_at_offsets = PyDict::new(python);
+                    patched_at_offsets.set_item("offsets", taken.patched_at_offsets.clone())?;
+                    patched_at_offsets.set_item("bytes", taken.initial.len())?;
+                    uniform_buffer.set_item("patched_at_offsets", patched_at_offsets)?;
                 }
                 uniform_buffers.append(uniform_buffer)?;
             }
@@ -440,13 +444,13 @@ fn wire_slots_of<'py, 'recorded>(
         if !uniform_buffers.is_empty() {
             wire_slots.set_item("uniform_buffers", uniform_buffers)?;
         }
-        if let Some(value) = number_of(&SlotOfAPass::DrawCounts, numbered) {
+        if let Some(value) = number_of(&SlotOfAPass::DrawCounts, numbered)? {
             wire_slots.set_item("draw_counts", value)?;
         }
-        if let Some(value) = number_of(&SlotOfAPass::ViewportScissor, numbered) {
+        if let Some(value) = number_of(&SlotOfAPass::ViewportScissor, numbered)? {
             wire_slots.set_item("viewport_scissor", value)?;
         }
-    } else if let Some(value) = number_of(&SlotOfAPass::GroupCount, numbered) {
+    } else if let Some(value) = number_of(&SlotOfAPass::GroupCount, numbered)? {
         wire_slots.set_item("group_count", value)?;
     }
     Ok(wire_slots)

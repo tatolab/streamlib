@@ -13,7 +13,7 @@ use super::retained_frame_program_under_test::{
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestPerFrameUniformBuffer,
-    EscalateRequestUniformBufferPatchedAt,
+    EscalateRequestUniformBufferPatchedAt, PerFrameValueNumber,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseFrameProgramRetained, EscalateResponseFrameProgramSlotKind,
@@ -38,8 +38,8 @@ fn green_with_a_value_patched_at(
     let mut draw = a_draw(&helper.paint, 0, None, Some(GREEN), a_fixed_square(SIDE));
     draw.slots.uniform_buffers = vec![EscalateRequestPerFrameUniformBuffer {
         name: "shade".to_string(),
-        value: 0,
-        at: Some(EscalateRequestUniformBufferPatchedAt { offsets, bytes }),
+        per_frame_value_number: PerFrameValueNumber(0),
+        patched_at_offsets: Some(EscalateRequestUniformBufferPatchedAt { offsets, bytes }),
     }];
     a_program(
         name,

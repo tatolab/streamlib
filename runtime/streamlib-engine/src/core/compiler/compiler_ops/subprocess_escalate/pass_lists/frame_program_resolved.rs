@@ -23,7 +23,7 @@ use super::frame_program_delta_layout::{
 use super::resources_of_a_list::{ResourceDeclared, ResourceKnownAtDeclaration};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassDraw, EscalateRequestExtent,
-    EscalateRequestExtentRule, EscalateRequestSelectorChooses,
+    EscalateRequestExtentRule, EscalateRequestSelectorChooses, PerFrameValueNumber,
 };
 use crate::core::context::{
     GpuContextLimitedAccess, OneOffRegistration, SurfaceClaimedAgainstProducerReuse,
@@ -248,11 +248,15 @@ impl FrameProgramResolved {
                 _ => continue,
             };
             values.extend(kinds_and_sizes.into_iter().map(
-                |PerFrameValueOfAPass { value, kind, size }| PerFrameValueToLayOut {
+                |PerFrameValueOfAPass {
+                     per_frame_value_number,
+                     kind,
+                     size,
+                 }| PerFrameValueToLayOut {
                     pass: index,
                     pass_name: pass.name.clone(),
                     taken_by,
-                    value,
+                    per_frame_value_number,
                     kind,
                     size,
                 },
@@ -295,7 +299,7 @@ pub(in super::super) enum PerFrameSlotsOfOnePass {
 /// names the value they read, of the kernel `kernel_id`, whose push
 /// constants are `push_constant_size` bytes, where it declares none.
 pub(in super::super) fn refuse_a_push_constants_slot_on_a_kernel_declaring_none(
-    push_constants: Option<u32>,
+    push_constants: Option<PerFrameValueNumber>,
     push_constant_size: u32,
     kernel_id: &str,
 ) -> Result<()> {
@@ -312,12 +316,12 @@ pub(in super::super) fn refuse_a_push_constants_slot_on_a_kernel_declaring_none(
 /// number of the per-frame value it reads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in super::super) struct PerFrameSlotsOfOneDraw {
-    pub(in super::super) push_constants: Option<u32>,
+    pub(in super::super) push_constants: Option<PerFrameValueNumber>,
     /// Each uniform buffer, by the binding the shaders declare it at, and
     /// the number of the value it reads.
     pub(in super::super) uniform_buffers: Vec<PerFrameUniformBufferOfOneDraw>,
-    pub(in super::super) draw_counts: Option<u32>,
-    pub(in super::super) viewport_scissor: Option<u32>,
+    pub(in super::super) draw_counts: Option<PerFrameValueNumber>,
+    pub(in super::super) viewport_scissor: Option<PerFrameValueNumber>,
 }
 
 /// One uniform buffer of a draw a frame program takes per frame: the
@@ -327,8 +331,8 @@ pub(in super::super) struct PerFrameSlotsOfOneDraw {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in super::super) struct PerFrameUniformBufferOfOneDraw {
     pub(in super::super) binding: u32,
-    pub(in super::super) value: u32,
-    pub(in super::super) at: Option<UniformBufferPatchedAt>,
+    pub(in super::super) per_frame_value_number: PerFrameValueNumber,
+    pub(in super::super) patched_at_offsets: Option<UniformBufferPatchedAt>,
 }
 
 /// Where a per-frame value of `bytes` bytes is written into a uniform
@@ -343,8 +347,8 @@ pub(in super::super) struct UniformBufferPatchedAt {
 /// the number of the per-frame value it reads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in super::super) struct PerFrameSlotsOfOneDispatch {
-    pub(in super::super) push_constants: Option<u32>,
-    pub(in super::super) group_count: Option<u32>,
+    pub(in super::super) push_constants: Option<PerFrameValueNumber>,
+    pub(in super::super) group_count: Option<PerFrameValueNumber>,
 }
 
 /// What one pass of a list resolves to once, by its kind.
@@ -507,14 +511,14 @@ pub(in super::super) struct DrawValuesForOneTick<'values> {
 }
 
 /// The bytes one uniform buffer of a draw is filled with for one tick, by
-/// the binding the shaders declare it at: the whole buffer where `at` names
-/// no offset, or written over the bytes it was declared with at each offset
-/// `at` names.
+/// the binding the shaders declare it at: the whole buffer where
+/// `patched_at_offsets` is `None`, or written over the bytes it was declared
+/// with at each offset it names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in super::super) struct UniformBufferBytesForOneTick<'values> {
     pub(in super::super) binding: u32,
     pub(in super::super) bytes: &'values [u8],
-    pub(in super::super) at: Arc<[u32]>,
+    pub(in super::super) patched_at_offsets: Option<Arc<[u32]>>,
 }
 
 /// The values one dispatch runs with for one tick; each left out keeps the

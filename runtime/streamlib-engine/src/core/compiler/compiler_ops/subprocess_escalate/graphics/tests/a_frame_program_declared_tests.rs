@@ -21,7 +21,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestFrameProgramResource, EscalateRequestFrameProgramSelector,
     EscalateRequestHistoryView, EscalateRequestHistoryWhenNeverWritten, EscalateRequestPass,
     EscalateRequestPerFrameUniformBuffer, EscalateRequestSelectorChooses,
-    EscalateRequestTemporalHistoryView, EscalateRequestTextureShapeDeclared,
+    EscalateRequestTemporalHistoryView, EscalateRequestTextureShapeDeclared, PerFrameValueNumber,
 };
 use crate::core::context::pass_declaration::ClearValue;
 
@@ -30,8 +30,8 @@ use crate::core::context::pass_declaration::ClearValue;
 fn a_uniform_buffer_reading(name: &str, value: u32) -> EscalateRequestPerFrameUniformBuffer {
     EscalateRequestPerFrameUniformBuffer {
         name: name.to_string(),
-        value,
-        at: None,
+        per_frame_value_number: PerFrameValueNumber(value),
+        patched_at_offsets: None,
     }
 }
 
@@ -93,7 +93,7 @@ fn a_slot_naming_a_value_the_kernel_does_not_declare_is_refused_naming_it() {
             "undeclared-slot-target",
             [0.2, 0.0, 0.0, 1.0],
             EscalateRequestDrawPassSlots {
-                push_constants: Some(0),
+                push_constants: Some(PerFrameValueNumber(0)),
                 ..EscalateRequestDrawPassSlots::default()
             },
         )),
@@ -227,7 +227,7 @@ fn a_one_shot_resolved_records_what_its_program_declares() {
         EscalateRequestDrawPassSlots {
             push_constants: None,
             uniform_buffers: vec![a_uniform_buffer_reading("shade", 0)],
-            draw_counts: Some(1),
+            draw_counts: Some(PerFrameValueNumber(1)),
             viewport_scissor: None,
         },
     );
@@ -277,10 +277,10 @@ fn a_one_shot_resolved_records_what_its_program_declares() {
             push_constants: None,
             uniform_buffers: vec![PerFrameUniformBufferOfOneDraw {
                 binding: shade_binding,
-                value: 0,
-                at: None,
+                per_frame_value_number: PerFrameValueNumber(0),
+                patched_at_offsets: None,
             }],
-            draw_counts: Some(1),
+            draw_counts: Some(PerFrameValueNumber(1)),
             viewport_scissor: None,
         })
     );

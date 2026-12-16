@@ -65,7 +65,7 @@ slots = [draw["slots"] for draw in sent[-1]["passes"]]
 assert slots == [
     {{"push_constants": 0, "draw_counts": 1}},
     {{"push_constants": 0, "draw_counts": 1}},
-    {{"push_constants": 0, "uniform_buffers": [{{"name": "values", "value": 0}}], "draw_counts": 2}},
+    {{"push_constants": 0, "uniform_buffers": [{{"name": "values", "per_frame_value_number": 0}}], "draw_counts": 2}},
 ], slots
 
 with program.frame() as frame:
@@ -123,9 +123,9 @@ fn a_value_laid_out_once_for_several_passes_has_one_place() {
         .map(|pass| SlotTakenByAPass {
             pass,
             slot: SlotOfAPass::PushConstants,
-            value: 0,
+            declared_value_index: 0,
             initial: vec![1; 16],
-            at: Vec::new(),
+            patched_at_offsets: Vec::new(),
         })
         .collect();
 

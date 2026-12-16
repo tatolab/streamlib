@@ -128,7 +128,7 @@ fn taking_its_viewport_and_scissor_per_frame(
         width: SIDE,
         height: SIDE,
     });
-    draw.slots.viewport_scissor = Some(1);
+    draw.slots.viewport_scissor = Some(crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::PerFrameValueNumber(1));
     draw
 }
 

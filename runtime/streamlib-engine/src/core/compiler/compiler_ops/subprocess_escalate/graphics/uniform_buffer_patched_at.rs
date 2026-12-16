@@ -7,20 +7,20 @@
 
 use std::sync::Arc;
 
-use super::super::pass_lists::{UniformBufferBytesForOneTick, UniformBufferPatchedAt};
+use super::super::pass_lists::UniformBufferPatchedAt;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestUniformBufferPatchedAt;
 use crate::core::error::{Error, Result};
 
-/// Where `at` writes a per-frame value into the uniform buffer `name`,
+/// Where `patched_at_offsets` writes a per-frame value into the uniform buffer `name`,
 /// declared with `declared_bytes` bytes; refused naming the buffer for a
 /// value of no bytes or written at no offset, for one that ends past the
 /// declared bytes at an offset, and for two offsets it would overlap at.
 pub(super) fn patched_at_checked(
     name: &str,
     declared_bytes: usize,
-    at: &EscalateRequestUniformBufferPatchedAt,
+    patched_at_offsets: &EscalateRequestUniformBufferPatchedAt,
 ) -> Result<UniformBufferPatchedAt> {
-    let EscalateRequestUniformBufferPatchedAt { offsets, bytes } = at;
+    let EscalateRequestUniformBufferPatchedAt { offsets, bytes } = patched_at_offsets;
     if *bytes == 0 {
         return Err(Error::GpuError(format!(
             "the per-frame value patched into uniform buffer `{name}` is 0 bytes; it takes at \
@@ -60,19 +60,20 @@ pub(super) fn patched_at_checked(
     })
 }
 
-/// `declared`, a uniform buffer's declared bytes, with `value`'s bytes
-/// written at each offset it names; `None` where one would end past them,
-/// which a program declared with the offsets never names.
+/// `declared`, a uniform buffer's declared bytes, with `value` written at
+/// each of `offsets`; `None` where one would end past them, which a program
+/// declared with the offsets never names.
 pub(super) fn patched_for_one_tick(
     declared: &[u8],
-    value: &UniformBufferBytesForOneTick<'_>,
+    value: &[u8],
+    offsets: &[u32],
 ) -> Option<Vec<u8>> {
     let mut bytes = declared.to_vec();
-    for offset in value.at.iter() {
+    for offset in offsets {
         let start = *offset as usize;
         bytes
-            .get_mut(start..start + value.bytes.len())?
-            .copy_from_slice(value.bytes);
+            .get_mut(start..start + value.len())?
+            .copy_from_slice(value);
     }
     Some(bytes)
 }

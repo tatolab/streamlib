@@ -389,7 +389,7 @@ draw = op["passes"][0]
 assert draw["enable_bit"] == 0, draw
 assert draw["slots"] == {{
     "push_constants": 0,
-    "uniform_buffers": [{{"name": "values", "value": 1}}],
+    "uniform_buffers": [{{"name": "values", "per_frame_value_number": 1}}],
     "draw_counts": 2,
 }}, draw["slots"]
 assert draw["push_constants_hex"] == bytes(range(16)).hex(), draw
