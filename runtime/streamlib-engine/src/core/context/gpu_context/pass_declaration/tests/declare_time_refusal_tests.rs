@@ -643,6 +643,7 @@ fn a_graphics_kernels_interface_keeps_each_bindings_stages() {
         name: Some("card_textures".into()),
         sampler: None,
         count: 1,
+        written_by_the_shaders: true,
     }]);
     let binding = interface.binding(2).expect("binding 2 is declared");
     assert_eq!(binding.kind, KernelBindingKind::SampledTexture);

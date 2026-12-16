@@ -142,6 +142,12 @@ pub enum GraphicsBindingKind {
 /// as `Sampler2D textures[n]`, every element read through the binding's one
 /// sampler, an element a draw leaves unset reading element 0's texture. Only a
 /// sampled texture binding may be an array.
+///
+/// `written_by_the_shaders` is whether any stage may write the binding's
+/// resource: `true` on a declaration, and on every spec a kernel has
+/// reconciled against its shaders `false` only for a storage buffer each
+/// stage's SPIR-V decorates as never written, as Slang decorates a
+/// `StructuredBuffer`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphicsBindingSpec {
     pub binding: u32,
@@ -150,6 +156,7 @@ pub struct GraphicsBindingSpec {
     pub name: Option<Cow<'static, str>>,
     pub sampler: Option<SamplerDescriptor>,
     pub count: u32,
+    pub written_by_the_shaders: bool,
 }
 
 /// What a caller asserts about one graphics binding before reflection has
@@ -241,6 +248,7 @@ impl GraphicsBindingSpec {
             name: None,
             sampler: None,
             count: 1,
+            written_by_the_shaders: true,
         }
     }
 
@@ -252,6 +260,7 @@ impl GraphicsBindingSpec {
             name: None,
             sampler: None,
             count: 1,
+            written_by_the_shaders: true,
         }
     }
 
@@ -263,6 +272,7 @@ impl GraphicsBindingSpec {
             name: None,
             sampler: None,
             count: 1,
+            written_by_the_shaders: true,
         }
     }
 
@@ -274,6 +284,7 @@ impl GraphicsBindingSpec {
             name: None,
             sampler: None,
             count: 1,
+            written_by_the_shaders: true,
         }
     }
 
@@ -827,6 +838,7 @@ pub fn derive_bindings_from_spirv_multistage(
                 name: Some(Cow::Owned(binding.name)),
                 sampler: None,
                 count: binding.count,
+                written_by_the_shaders: true,
             })
             .map(|spec| {
                 spec.refuse_an_array_of_a_kind_that_cannot_be_one("Graphics kernel")

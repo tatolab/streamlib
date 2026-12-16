@@ -347,3 +347,61 @@ fn rejects_descriptor_with_stage_visibility_too_narrow() {
         "expected stage visibility error for binding 0, got: {msg}"
     );
 }
+
+/// A fragment stage reading `read_points`, which it declares never written,
+/// and declaring `written_points` writable.
+const ONE_STORAGE_BUFFER_READ_AND_ONE_WRITABLE_FRAGMENT_SLANG: &str = "\
+[[vk::binding(0, 0)]] StructuredBuffer<float> read_points;
+[[vk::binding(1, 0)]] RWStructuredBuffer<float> written_points;
+float4 main(float4 position : SV_Position) : SV_Target {
+    return float4(read_points[0], written_points[0], 0.0, 1.0);
+}
+";
+
+#[test]
+fn a_kernel_takes_a_storage_buffer_its_shaders_declare_never_written_as_not_written() {
+    let fragment_spv = crate::core::rhi::SlangShaderSourceCompiler::new()
+        .compile_or_reuse(
+            ONE_STORAGE_BUFFER_READ_AND_ONE_WRITABLE_FRAGMENT_SLANG,
+            crate::core::rhi::ShaderCompilationTargetStage::Fragment,
+            "main",
+            "one-storage-buffer-read-and-one-writable",
+        )
+        .expect("the fragment stage compiles");
+    let stages = [
+        GraphicsStage::vertex(vert_spv()),
+        GraphicsStage::fragment(&fragment_spv),
+    ];
+    let (declared, push_constants) =
+        derive_bindings_from_spirv_multistage(&stages).expect("derive bindings");
+    let descriptor = GraphicsKernelDescriptor {
+        label: "one-storage-buffer-read-and-one-writable",
+        stages: &stages,
+        bindings: &declared,
+        push_constants,
+        pipeline_state: default_pipeline_state(),
+        descriptor_sets_in_flight: 2,
+    };
+
+    let reconciled = validate_against_spirv(
+        &descriptor,
+        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+    )
+    .expect("the kernel's bindings agree with its shaders");
+
+    let written_by_the_shaders = |name: &str| {
+        reconciled
+            .iter()
+            .find(|spec| spec.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("the kernel declares no `{name}`: {reconciled:?}"))
+            .written_by_the_shaders
+    };
+    assert!(
+        !written_by_the_shaders("read_points"),
+        "a `StructuredBuffer` the fragment stage only reads is taken as written"
+    );
+    assert!(
+        written_by_the_shaders("written_points"),
+        "a `RWStructuredBuffer` is taken as never written"
+    );
+}

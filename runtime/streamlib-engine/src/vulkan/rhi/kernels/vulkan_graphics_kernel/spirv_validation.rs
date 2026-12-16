@@ -10,6 +10,7 @@ use crate::core::rhi::{
     refuse_one_binding_name_that_identifies_two_slots,
     refuse_one_binding_slot_two_stages_size_differently,
     refuse_one_binding_slot_two_stages_spell_differently, resource_count_of_binding,
+    storage_buffers_declared_never_written_in_set_0,
 };
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
@@ -20,8 +21,20 @@ use super::pipeline_state_conversions::graphics_stage_to_vk;
 
 // ---- Validation + creation helpers --------------------------------------------
 
+/// One binding as the kernel's stages declare it, merged over every stage.
+struct BindingTheStagesDeclare {
+    descriptor_type: RDescriptorType,
+    stages: GraphicsShaderStageFlags,
+    name: String,
+    count: u32,
+    /// Whether a stage declares it without decorating it as never written.
+    written_by_a_stage: bool,
+}
+
 /// Validate the declaration against the shaders and return the specs with the
-/// shader's own binding names adopted onto them.
+/// shader's own binding names adopted onto them, and whether any stage may
+/// write each binding: a binding every stage that declares it decorates as
+/// never written is not written by the shaders.
 pub(super) fn validate_against_spirv(
     descriptor: &GraphicsKernelDescriptor<'_>,
     subgroup_operation_support: &VulkanSubgroupOperationSupport,
@@ -29,8 +42,7 @@ pub(super) fn validate_against_spirv(
     use std::collections::BTreeMap;
 
     let kernel_kind_label = format!("Graphics kernel '{}'", descriptor.label);
-    let mut merged: BTreeMap<u32, (RDescriptorType, GraphicsShaderStageFlags, String, u32)> =
-        BTreeMap::new();
+    let mut merged: BTreeMap<u32, BindingTheStagesDeclare> = BTreeMap::new();
     let mut spirv_push_size: u32 = 0;
     let mut spirv_push_stages = GraphicsShaderStageFlags::NONE;
 
@@ -58,6 +70,8 @@ pub(super) fn validate_against_spirv(
             Some(stage.stage),
             sets.keys().copied(),
         )?;
+        let never_written_by_this_stage =
+            storage_buffers_declared_never_written_in_set_0(&reflection.0);
         if let Some(set0) = sets.get(&0) {
             for (&binding, info) in set0 {
                 refuse_a_binding_the_shader_left_unnamed(
@@ -69,34 +83,36 @@ pub(super) fn validate_against_spirv(
                 )?;
                 let count =
                     resource_count_of_binding(&kernel_kind_label, stage.stage, binding, info)?;
-                let entry = merged.entry(binding).or_insert((
-                    info.ty,
-                    GraphicsShaderStageFlags::NONE,
-                    info.name.clone(),
+                let entry = merged.entry(binding).or_insert(BindingTheStagesDeclare {
+                    descriptor_type: info.ty,
+                    stages: GraphicsShaderStageFlags::NONE,
+                    name: info.name.clone(),
                     count,
-                ));
-                if entry.0 != info.ty {
+                    written_by_a_stage: false,
+                });
+                if entry.descriptor_type != info.ty {
                     return Err(Error::GpuError(format!(
                         "Graphics kernel '{}': binding {binding} type conflict — {:?} vs {:?} (in {:?})",
-                        descriptor.label, entry.0, info.ty, stage.stage
+                        descriptor.label, entry.descriptor_type, info.ty, stage.stage
                     )));
                 }
                 refuse_one_binding_slot_two_stages_size_differently(
                     &kernel_kind_label,
                     stage.stage,
                     binding,
-                    &entry.2,
-                    entry.3,
+                    &entry.name,
+                    entry.count,
                     count,
                 )?;
                 refuse_one_binding_slot_two_stages_spell_differently(
                     &kernel_kind_label,
                     stage.stage,
                     binding,
-                    &entry.2,
+                    &entry.name,
                     &info.name,
                 )?;
-                entry.1 |= stage_flag;
+                entry.stages |= stage_flag;
+                entry.written_by_a_stage |= !never_written_by_this_stage.contains(&binding);
             }
         }
         if let Some(info) = reflection.get_push_constant_range().map_err(|e| {
@@ -114,7 +130,7 @@ pub(super) fn validate_against_spirv(
         &kernel_kind_label,
         merged
             .iter()
-            .map(|(&binding, (_, _, name, _))| (binding, name.as_str())),
+            .map(|(&binding, declared)| (binding, declared.name.as_str())),
     )?;
 
     // Each declared binding must agree with merged shader declaration. The
@@ -130,56 +146,57 @@ pub(super) fn validate_against_spirv(
             ))
         })?;
         let expected = expected_spirv_type(spec.kind);
-        if merged_entry.0 != expected {
+        if merged_entry.descriptor_type != expected {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': binding {} declared {:?} ({:?}), but SPIR-V has {:?}",
-                descriptor.label, spec.binding, spec.kind, expected, merged_entry.0
+                descriptor.label, spec.binding, spec.kind, expected, merged_entry.descriptor_type
             )));
         }
-        if spec.count != merged_entry.3 {
+        if spec.count != merged_entry.count {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': binding {} declared {} resources, but SPIR-V declares `{}` \
                  as {}",
-                descriptor.label, spec.binding, spec.count, merged_entry.2, merged_entry.3
+                descriptor.label, spec.binding, spec.count, merged_entry.name, merged_entry.count
             )));
         }
         spec.refuse_an_array_of_a_kind_that_cannot_be_one(&kernel_kind_label)?;
         if let Some(declared_name) = spec.name.as_deref()
-            && declared_name != merged_entry.2
+            && declared_name != merged_entry.name
         {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': binding {} declared name `{}`, but SPIR-V names it `{}`",
-                descriptor.label, spec.binding, declared_name, merged_entry.2
+                descriptor.label, spec.binding, declared_name, merged_entry.name
             )));
         }
         // Declared visibility must cover at least the SPIR-V's stages —
         // i.e., declared stages ⊇ shader stages. A binding consumed in
         // fragment but declared visible only to vertex would be a Vulkan
         // validation error at draw time; reject up front.
-        if (merged_entry.1.bits() & !spec.stages.bits()) != 0 {
+        if (merged_entry.stages.bits() & !spec.stages.bits()) != 0 {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': binding {} stage visibility mismatch — declared {:?}, SPIR-V uses bits {:#b}",
                 descriptor.label,
                 spec.binding,
                 spec.stages.bits(),
-                merged_entry.1.bits()
+                merged_entry.stages.bits()
             )));
         }
         let mut adopted = spec.clone();
-        adopted.name = Some(std::borrow::Cow::Owned(merged_entry.2.clone()));
+        adopted.name = Some(std::borrow::Cow::Owned(merged_entry.name.clone()));
+        adopted.written_by_the_shaders = merged_entry.written_by_a_stage;
         reconciled.push(adopted);
     }
 
     // Conversely, every SPIR-V binding must be declared.
-    for (&binding, (ty, stages, name, _)) in &merged {
+    for (&binding, declared) in &merged {
         if !descriptor.bindings.iter().any(|s| s.binding == binding) {
             return Err(Error::GpuError(format!(
                 "Graphics kernel '{}': SPIR-V declares binding {} ({:?}, name `{}`, stages {:#b}) but it is missing from the descriptor",
                 descriptor.label,
                 binding,
-                ty,
-                name,
-                stages.bits()
+                declared.descriptor_type,
+                declared.name,
+                declared.stages.bits()
             )));
         }
     }
