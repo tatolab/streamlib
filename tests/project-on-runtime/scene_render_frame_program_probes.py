@@ -35,6 +35,9 @@ PICTURES_IN_A_ROW_FOR_A_STEADY_ONE = 8
 #: The marker the count of differing pictures is reported under, and how many pictures it counts.
 DIFFERING_PICTURES_MARKER = "SCENE_RENDER_DIFFERING_PICTURES"
 PICTURES_COUNTED = 120
+#: The last pictures counted over which the report counts each picture that differs from the one
+#: before it: past where a single frame landing once could change them more than once.
+PICTURES_OF_THE_FINAL_STRETCH = 20
 #: The size of the video played into the camera card, and the colors it cycles through, a
 #: frame each.
 VIDEO_WIDTH = 64
@@ -116,8 +119,9 @@ def ReportsHowManyPicturesDiffer(
     picture: InputPin[Annotated[Texture, StreamDelivery("newest")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Hashes the first `PICTURES_COUNTED` pictures it receives and reports how many distinct
-    ones they were, all of them and the later half's. The fully transparent pictures the
-    runtime sends in Scene Render's place until the scene arrives are left out."""
+    ones they were, all of them and the later half's, and how many of the last
+    `PICTURES_OF_THE_FINAL_STRETCH` differ from the picture before each. The fully transparent
+    pictures the runtime sends in Scene Render's place until the scene arrives are left out."""
     hashes: "list[str]" = []
     done = False
 
@@ -148,10 +152,18 @@ def ReportsHowManyPicturesDiffer(
                     "distinct": len(set(hashes)),
                     # Past the start, where the scene drawn before the first video frame is one.
                     "distinct_in_the_later_half": len(set(hashes[PICTURES_COUNTED // 2 :])),
+                    "changes_in_the_final_stretch": changes_among(
+                        hashes[PICTURES_COUNTED - PICTURES_OF_THE_FINAL_STRETCH - 1 :]
+                    ),
                 }
             )
 
     return each_frame
+
+
+def changes_among(hashes: "list[str]") -> int:
+    """How many of `hashes`, past the first, differ from the one before."""
+    return sum(1 for before, after in zip(hashes, hashes[1:]) if before != after)
 
 
 #: The face points written each tick: as many as Face landmarks writes, three numbers each.
