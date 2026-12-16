@@ -68,8 +68,10 @@ pub(super) struct SurfacesAPassListWrites {
     /// carries no completion timeline, whose readers the engine orders after
     /// the write only by the batch's own wait: a texture that may cross a
     /// process on a device that exports none, a storage buffer a draw binds
-    /// that may cross a process, or any pixel buffer a copy fills. A texture
-    /// whose memory was handed out as a raw handle is waited on too, as
+    /// that may cross a process and whose shaders do not declare it never
+    /// written, or any pixel buffer a copy fills. A storage buffer a draw only
+    /// reads needs no wait: what rewrites it waits for the batch's read. A
+    /// texture whose memory was handed out as a raw handle is waited on too, as
     /// [`PassListInFlight`] reads once its values are recorded. Any other
     /// texture with a completion timeline needs no wait: a reader whose frame names the value waits for
     /// it, and every other reader checks the texture out, which the engine
@@ -118,7 +120,7 @@ impl SurfacesAPassListWrites {
                     if raster
                         .bound_storage_buffers
                         .iter()
-                        .any(crate::core::rhi::Buffer::may_cross_a_process)
+                        .any(|bound| bound.written && bound.buffer.may_cross_a_process())
                     {
                         writes.writes_a_surface_another_process_reads_with_no_completion_timeline =
                             true;
@@ -519,9 +521,10 @@ impl GpuContext {
     /// every write submitted to each picture. A batch is waited on, as
     /// [`Self::wait_for_the_pass_list`] does, where nothing else tells its
     /// readers when it is drawn: it binds a storage buffer another process may
-    /// import, copies into a pixel buffer, writes a texture another process may
-    /// import that carries no completion timeline, as on a device that exports
-    /// none, or writes a texture whose memory was handed out as a raw handle.
+    /// import that its shaders do not declare never written, copies into a
+    /// pixel buffer, writes a texture another process may import that carries
+    /// no completion timeline, as on a device that exports none, or writes a
+    /// texture whose memory was handed out as a raw handle.
     #[tracing::instrument(level = "trace", skip_all, fields(timed_passes = in_flight.names_of_the_timed_passes.len()))]
     pub(crate) fn hand_off_the_pass_list(
         &self,

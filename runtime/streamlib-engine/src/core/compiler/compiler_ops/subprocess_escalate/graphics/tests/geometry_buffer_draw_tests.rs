@@ -630,7 +630,7 @@ fn a_refill_waits_while_a_draw_holds_its_helpers_geometry_buffers() {
     let staging_surface_id = staged_in_a_pixel_buffer(&sandbox, &registry, &[7; 8]);
 
     std::thread::scope(|scope| {
-        let held_as_a_draw_holds_it = registry.hold_the_geometry_buffers();
+        let held_as_a_draw_holds_it = registry.hold_the_helper_buffers();
         let (answer_sender, answer) = std::sync::mpsc::channel();
         scope.spawn({
             let (sandbox, registry) = (&sandbox, &registry);

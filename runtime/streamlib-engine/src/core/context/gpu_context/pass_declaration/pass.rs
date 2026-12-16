@@ -180,8 +180,8 @@ pub(crate) enum StoreOp {
     not(test),
     expect(
         dead_code,
-        reason = "every storage binding the wire carries is read and written, so only the \
-                  module's tests declare a read-only or a write-only one"
+        reason = "a storage binding the wire carries is read, or read and written, so only \
+                  the module's tests declare a write-only one"
     )
 )]
 pub(crate) enum StorageAccess {

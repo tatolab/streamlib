@@ -346,7 +346,7 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
             "the helper's batch never reached the queue",
         );
         wait_until(
-            || !registry.geometry_buffers_are_held(),
+            || !registry.helper_buffers_are_held(),
             "the batch never let go of the geometry buffers after its submit",
         );
 
@@ -356,7 +356,7 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
             let _ = refill_answer_sender.send(answered(sandbox, registry, refill));
         });
         wait_until(
-            || registry.refills_waiting_for_a_submission_reading_the_geometry() >= 1,
+            || registry.rewrites_waiting_for_a_submission_reading_the_buffers() >= 1,
             "the refill never went to wait for the submission reading the geometry",
         );
         assert!(
@@ -371,11 +371,11 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
              waited: the refill waits on the GPU holding the geometry buffers",
         );
         wait_until(
-            || !registry.geometry_buffers_are_held(),
+            || !registry.helper_buffers_are_held(),
             "the geometry buffers stay held while the refill waits on the GPU",
         );
         assert!(
-            registry.refills_waiting_for_a_submission_reading_the_geometry() >= 1,
+            registry.rewrites_waiting_for_a_submission_reading_the_buffers() >= 1,
             "the refill went to wait for the submissions reading the geometry"
         );
 

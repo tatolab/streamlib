@@ -668,6 +668,20 @@ pub(crate) struct EscalateRequestCreateGeometryBuffer {
     pub(crate) usage: Vec<EscalateGeometryBufferUsage>,
 }
 
+/// Order a rewrite of a tensor storage buffer the helper acquired after every
+/// read of it its batches submitted: the host answers once every submission
+/// of the helper's that read a storage buffer another process may import has
+/// completed, so the helper's write in place lands after them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestOrderAStorageBufferRewrite {
+    /// Correlates request with response. UUID string.
+    pub(crate) request_id: String,
+
+    /// The surface id of the tensor storage buffer the helper rewrites.
+    pub(crate) surface_id: String,
+}
+
 /// Copy the first `byte_count` bytes of a pixel buffer the helper acquired and
 /// wrote into a geometry buffer it created, from byte `byte_offset` of the
 /// geometry buffer on. Both must be held by the helper asking.

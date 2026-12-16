@@ -20,10 +20,11 @@
 //! lands while a draw reads the buffer.
 
 use super::super::handle_lifecycle::{
-    EscalateHandleRegistry, GeometryBuffersReadOrWritten, IndexBytesKeptOnTheHost,
-    IndexRangeChecked, RegisteredHandle,
+    EscalateHandleRegistry, HelperBuffersRead, IndexBytesKeptOnTheHost, IndexRangeChecked,
+    RegisteredHandle,
 };
 use super::super::pass_lists::DrawCountsForOneTick;
+use super::helper_buffers_rewritten_once_unread::hold_the_helper_buffers_once_no_submission_reading_them_runs;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGeometryBufferUsage, EscalateRequestCreateGeometryBuffer,
@@ -41,8 +42,6 @@ use crate::core::rhi::{
     VertexInputRate, VertexInputState,
 };
 use crate::vulkan::rhi::VulkanBufferLike as _;
-use std::sync::MutexGuard;
-use std::time::Instant;
 
 /// Create one geometry buffer, every byte zero, counted against the node's
 /// one-offs of its size and usage, and answer the surface id it is registered
@@ -102,7 +101,7 @@ fn create_geometry_buffer(
     // answer, so nothing refills or draws on the buffer before the copy exists.
     if usages.contains(BufferUsages::INDEX) {
         registry
-            .hold_the_geometry_buffers()
+            .hold_the_helper_buffers()
             .index_bytes_kept_on_the_host()
             .keep_a_zeroed_copy(&handle_id, byte_size as usize);
     }
@@ -164,8 +163,12 @@ fn refill_geometry_buffer(
             destination.byte_size()
         )));
     }
-    let mut geometry_buffers =
-        hold_the_geometry_buffers_once_no_submission_reading_them_runs(sandbox, registry)?;
+    let mut geometry_buffers = hold_the_helper_buffers_once_no_submission_reading_them_runs(
+        sandbox,
+        registry,
+        HelperBuffersRead::Geometry,
+        "a refill of a geometry buffer, for the draws reading the helper's geometry buffers",
+    )?;
     geometry_buffers.note_a_refill_or_a_release();
     let index_bytes_kept_on_the_host = geometry_buffers.index_bytes_kept_on_the_host();
     let host_copy = index_bytes_kept_on_the_host
@@ -190,53 +193,6 @@ fn refill_geometry_buffer(
         _ => destination.copy_in_from_buffer_on_the_gpu(byte_offset, &staging, 0, byte_count)?,
     }
     Ok(())
-}
-
-/// The helper's geometry buffers, held once every submission that read them
-/// has completed. The first submission found running is waited for with the
-/// buffers let go, so the helper's draws go on meanwhile; one submitted during
-/// that wait is waited for with the buffers held, so draws arriving after it
-/// cannot keep the refill from its turn. Both waits together are bounded, past
-/// which the refill is refused by name.
-fn hold_the_geometry_buffers_once_no_submission_reading_them_runs<'registry>(
-    sandbox: &GpuContextLimitedAccess,
-    registry: &'registry EscalateHandleRegistry,
-) -> Result<MutexGuard<'registry, GeometryBuffersReadOrWritten>> {
-    const WHAT_WAITED: &str =
-        "a refill of a geometry buffer, for the draws reading the helper's geometry buffers";
-    let host_gpu_context = sandbox.host_inner();
-    let waiting_since = Instant::now();
-    let mut waited_with_the_buffers_let_go = false;
-    loop {
-        let mut geometry_buffers = registry.hold_the_geometry_buffers();
-        let Some(reading_them) = geometry_buffers.latest_submissions_reading_them() else {
-            return Ok(geometry_buffers);
-        };
-        if !host_gpu_context
-            .device()
-            .every_queue_submission_in_snapshot_has_completed(&reading_them)?
-        {
-            if !waited_with_the_buffers_let_go {
-                drop(geometry_buffers);
-                #[cfg(test)]
-                registry.count_a_refill_waiting_for_a_submission_reading_the_geometry();
-                host_gpu_context.wait_for_a_batchs_submission_before(
-                    &reading_them,
-                    WHAT_WAITED,
-                    waiting_since,
-                )?;
-                waited_with_the_buffers_let_go = true;
-                continue;
-            }
-            host_gpu_context.wait_for_a_batchs_submission_before(
-                &reading_them,
-                WHAT_WAITED,
-                waiting_since,
-            )?;
-        }
-        geometry_buffers.note_every_submission_reading_them_completed();
-        return Ok(geometry_buffers);
-    }
 }
 
 /// The first `byte_count` bytes of `staging`'s host mapping, read once.

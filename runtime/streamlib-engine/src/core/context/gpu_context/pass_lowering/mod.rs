@@ -16,8 +16,11 @@ use crate::core::context::surfaces_and_their_stores::surface_backing_resolution:
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::vulkan::rhi::{OffscreenDraw, StagedKernelBindings};
 
+mod mip_chain_fill;
 mod whole_texture_clear;
 
+pub(crate) use mip_chain_fill::LoweredMipChainFill;
+use mip_chain_fill::lower_a_mip_chain_fill;
 pub(crate) use whole_texture_clear::LoweredClear;
 use whole_texture_clear::lower_a_clear;
 
@@ -384,12 +387,20 @@ pub(crate) struct LoweredBoundTexture {
     pub(crate) written: bool,
 }
 
+/// A storage buffer a lowered raster pass binds.
+pub(crate) struct LoweredBoundStorageBuffer {
+    pub(crate) buffer: crate::core::rhi::Buffer,
+    /// Whether the pass may write it: whether its shaders do not declare it
+    /// never written.
+    pub(crate) written: bool,
+}
+
 /// A raster pass lowered: its draw's bindings staged on a value of their own,
 /// everything it barriers, and its attachments.
 pub(crate) struct LoweredRasterPass {
     pub(crate) draw_bindings: StagedKernelBindings,
     pub(crate) bound_textures: Vec<LoweredBoundTexture>,
-    pub(crate) bound_storage_buffers: Vec<crate::core::rhi::Buffer>,
+    pub(crate) bound_storage_buffers: Vec<LoweredBoundStorageBuffer>,
     /// The buffers its vertex input pulls vertices or indices from.
     pub(crate) geometry_buffers: Vec<crate::core::rhi::Buffer>,
     pub(crate) color_targets: Vec<LoweredTarget<[f32; 4]>>,
@@ -405,13 +416,6 @@ pub(crate) enum LoweredPass {
     Copy(ResolvedSurfaceCopy),
     MipChainFill(LoweredMipChainFill),
     Clear(LoweredClear),
-}
-
-/// A mip-chain fill lowered: the texture whose levels below level 0 are each
-/// filled from the one before, and the surface id it was bound under.
-pub(crate) struct LoweredMipChainFill {
-    pub(crate) surface_id: String,
-    pub(crate) registration: TextureRegistration,
 }
 
 /// One binding of a lowered compute pass, and whether the pass writes it.
@@ -529,6 +533,24 @@ impl LoweredPass {
     pub(crate) fn reads_geometry_buffers(&self) -> bool {
         matches!(self, Self::Raster(raster) if !raster.geometry_buffers.is_empty())
     }
+
+    /// Whether this pass binds a storage buffer another process may import.
+    pub(crate) fn binds_a_storage_buffer_that_may_cross_a_process(&self) -> bool {
+        match self {
+            Self::Raster(raster) => raster
+                .bound_storage_buffers
+                .iter()
+                .any(|bound| bound.buffer.may_cross_a_process()),
+            Self::Compute(compute) => compute.bindings.iter().any(|bound| {
+                matches!(
+                    &bound.dispatch_binding.surface_bound_resource,
+                    SurfaceBoundKernelBindingResource::StorageBuffer(buffer)
+                        if buffer.may_cross_a_process()
+                )
+            }),
+            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => false,
+        }
+    }
 }
 
 impl GpuContext {
@@ -632,7 +654,10 @@ impl GpuContext {
                     BoundResource::StorageBuffer(buffer),
                 ) => {
                     draw_bindings.set_storage_buffer(binding, buffer)?;
-                    bound_storage_buffers.push(buffer.clone());
+                    bound_storage_buffers.push(LoweredBoundStorageBuffer {
+                        buffer: buffer.clone(),
+                        written: access.usage.writes(),
+                    });
                 }
                 (
                     AccessUsage::VertexBuffer {
@@ -922,53 +947,6 @@ fn refuse_one_image_written_under_two_resources(
         images_named.push((access, image));
     }
     Ok(())
-}
-
-/// The mip-chain fill `accesses` name: every level below level 0 of every
-/// layer of one texture, filled from level 0, refused for a texture of one
-/// level, which holds no chain to fill.
-fn lower_a_mip_chain_fill(
-    bound: &PassListBoundForOneSubmission,
-    accesses: &[ResourceAccess],
-) -> Result<LoweredMipChainFill> {
-    let source = accesses
-        .iter()
-        .find(|access| access.usage == AccessUsage::TransferSource)
-        .ok_or_else(|| Error::GpuError("the mip-chain fill names no level to fill from".into()))?;
-    let (surface_id, resource) = bound.bound_of_the_access(source)?;
-    let BoundResource::Texture(registration) = resource else {
-        return Err(Error::GpuError(format!(
-            "surface {surface_id} is no texture, so it has no mip chain to fill"
-        )));
-    };
-    let texture = registration.texture();
-    let mip_level_count = texture.mip_level_count();
-    if mip_level_count < 2 {
-        return Err(Error::GpuError(format!(
-            "surface {surface_id} has one mip level, so it has no chain to fill; acquire it \
-             with a mip_level_count above 1"
-        )));
-    }
-    let fills_the_whole_chain = accesses.iter().all(|access| {
-        let layers_of_the_texture = 0..texture.shape().drawable_layer_count();
-        let levels = if access.usage == AccessUsage::TransferSource {
-            0..1
-        } else {
-            1..mip_level_count
-        };
-        access.subresources.mip_levels == levels
-            && access.subresources.array_layers == layers_of_the_texture
-    });
-    if !fills_the_whole_chain {
-        return Err(Error::GpuError(format!(
-            "the fill of surface {surface_id} names part of its chain; a fill reads level 0 of \
-             every layer and fills every level below it"
-        )));
-    }
-    Ok(LoweredMipChainFill {
-        surface_id: surface_id.clone(),
-        registration: registration.clone(),
-    })
 }
 
 #[cfg(test)]

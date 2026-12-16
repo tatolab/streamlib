@@ -101,6 +101,8 @@ mod a_retained_program_s_texture_not_held_tests;
 mod a_retained_program_s_unnamed_import_tests;
 mod a_retained_program_ticked_over_its_channel_tests;
 #[cfg(target_os = "linux")]
+mod a_tensor_rewritten_while_a_batch_reads_it_tests;
+#[cfg(target_os = "linux")]
 mod a_tick_answered_while_the_escalate_worker_is_held_tests;
 mod a_tick_refused_for_its_values_tests;
 #[cfg(target_os = "linux")]
