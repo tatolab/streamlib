@@ -261,6 +261,11 @@ def test_face_points_arriving_each_tick_are_imported_asking_the_engine_nothing(
 
 #: The epoch of the frame program each frame's record says it ran.
 EPOCH_IN_A_RECORD = re.compile(r"Scene Render drew a frame .*?\bframe_program_epoch=(\d+)")
+#: The bytes of per-frame values each frame's record says its program lays out in its arena.
+VALUE_BYTES_IN_A_RECORD = re.compile(r"Scene Render drew a frame .*?\bframe_program_value_bytes=(\d+)")
+#: The bytes of a delta's arena the per-frame values may take: 16 KiB, short of 1 KiB for the
+#: selectors after them.
+ARENA_BYTES_FOR_VALUES = 15 * 1024
 #: A line Scene Render writes as the kernel of a Preview Surface's MaterialX shader is ready.
 A_MATERIALX_KERNEL_READY = "through their MaterialX shader, its kernel ready"
 #: The frames after the last MaterialX kernel is ready before the measured ones, for the
@@ -310,3 +315,6 @@ def test_fifty_materials_seen_from_an_orbiting_camera_run_each_frame_from_one_de
     epochs = [int(found.group(1)) for line in measured if (found := EPOCH_IN_A_RECORD.search(line))]
     assert len(epochs) == MEASURED_FRAMES, f"{len(epochs)} of {MEASURED_FRAMES} records name their epoch"
     assert len(set(epochs)) == 1, f"the program was declared again while the camera moved: {epochs}"
+    value_bytes = {int(found.group(1)) for line in measured if (found := VALUE_BYTES_IN_A_RECORD.search(line))}
+    assert len(value_bytes) == 1, f"every frame lays out its per-frame values alike: {value_bytes}"
+    assert max(value_bytes) <= ARENA_BYTES_FOR_VALUES, f"the per-frame values fit the arena: {value_bytes}"

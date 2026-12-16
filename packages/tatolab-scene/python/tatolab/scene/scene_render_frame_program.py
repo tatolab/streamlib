@@ -270,6 +270,8 @@ class _Marked:
     #: its per-frame values needed.
     as_they_are: "list[DeclaredAsItIs]" = field(default_factory=list)
     bytes_needed: int = 0
+    #: The bytes of the per-frame values the plan lays out, those declared as they are left out.
+    bytes_laid_out: int = 0
 
 
 @dataclass(frozen=True)
@@ -439,7 +441,11 @@ def structure_of(plan: FramePlan) -> "tuple[tuple[Any, ...], _Marked]":
     as changing, in the order the program's declaration names them. Values past the arena's
     budget are declared as they are, as part of the structure."""
     as_they_are, bytes_needed = _declare_those_taking_the_most_of_the_arena_as_they_are(plan)
-    marked = _Marked(as_they_are=as_they_are, bytes_needed=bytes_needed)
+    marked = _Marked(
+        as_they_are=as_they_are,
+        bytes_needed=bytes_needed,
+        bytes_laid_out=bytes_needed - sum(_aligned(len(each.data)) for each in as_they_are),
+    )
     structure = []
     for kind, entry in _entries(plan):
         if kind == "copy":
@@ -478,6 +484,7 @@ class SceneFrameProgram:
         self._as_they_are: "list[DeclaredAsItIs]" = []
         self._declared_again_unwarned = 0
         self._warned_at: "float | None" = None
+        self._value_bytes: "int | None" = None
 
     def run(self, gpu: Any, plan: FramePlan) -> Any:
         """Run `plan` as one frame on `gpu`, declaring the program first where its structure
@@ -487,6 +494,7 @@ class SceneFrameProgram:
         if self._program is None:
             self._program = gpu.frame_program(self._name)
         structure, marked = structure_of(plan)
+        self._value_bytes = marked.bytes_laid_out
         if structure != self._structure:
             refused = self._structure_refused
             if refused is not None and refused.structure == structure:
@@ -547,6 +555,12 @@ class SceneFrameProgram:
             declarations_since_the_last_warning=self._declared_again_unwarned,
         )
         self._warned_at, self._declared_again_unwarned = now, 0
+
+    @property
+    def value_bytes(self) -> "int | None":
+        """The bytes of the per-frame values the latest frame laid out in a delta's arena, each
+        once at its alignment; `None` before the first frame."""
+        return self._value_bytes
 
     @property
     def epoch(self) -> "int | None":
