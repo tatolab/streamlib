@@ -50,6 +50,7 @@ from scene_render_frame_program_records import (
     PREVIEW_SURFACES_IN_THEIR_OWN_SHADING,
     REQUEST_BYTES_IN_A_RECORD,
     frames_since_every_preview_surface_kernel_is_ready,
+    why_the_measured_frames_cannot_come,
 )
 from scene_render_stepped_probes import PICTURES_HASHED
 from scene_render_stepped_projects import the_stand_in_scene_drawn_on_a_stepped_clock
@@ -287,7 +288,10 @@ def test_fifty_materials_seen_from_an_orbiting_camera_run_each_frame_from_one_de
         len(frames_since_every_preview_surface_kernel_is_ready(tatolabd.stderr_text.splitlines()))
         < SETTLING_FRAMES + MEASURED_FRAMES
     ):
-        assert PREVIEW_SURFACES_IN_THEIR_OWN_SHADING not in tatolabd.stderr_text, tatolabd.recent_stderr()
+        refusal = why_the_measured_frames_cannot_come(
+            tatolabd.process, tatolabd.stderr_text, tatolabd.recent_stderr
+        )
+        assert refusal is None, refusal
         assert time.monotonic() < deadline, (
             f"Scene Render did not draw {SETTLING_FRAMES + MEASURED_FRAMES} frames after every "
             f"Preview Surface's MaterialX kernel was ready within {ORBITING_FRAMES_TIMEOUT_SECONDS}s"

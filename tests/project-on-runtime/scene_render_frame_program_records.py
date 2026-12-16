@@ -6,6 +6,8 @@ each frame records, and those saying how its Preview Surfaces' MaterialX kernels
 ready."""
 
 import re
+from collections.abc import Callable
+from typing import Protocol
 
 #: The count each frame's record carries of the bytes of requests the engine read from the node.
 REQUEST_BYTES_IN_A_RECORD = re.compile(
@@ -29,3 +31,29 @@ def frames_since_every_preview_surface_kernel_is_ready(stderr_lines: "list[str]"
     if generated == 0 or len(readied) < generated:
         return []
     return [line for line in stderr_lines[readied[-1] + 1 :] if REQUEST_BYTES_IN_A_RECORD.search(line)]
+
+
+class PolledProcess(Protocol):
+    """A process whose exit status is read without waiting: `None` while it runs."""
+
+    def poll(self) -> "int | None": ...
+
+
+def why_the_measured_frames_cannot_come(
+    process: PolledProcess, stderr_text: str, recent_stderr: "Callable[[], str]"
+) -> "str | None":
+    """Why a wait for the frames measured after every Preview Surface's kernel is ready can end
+    without them: the runtime exited, or Scene Render drew its Preview Surfaces in its own shading,
+    each named with the tail of standard error `recent_stderr` reads; `None` while they may come."""
+    exit_status = process.poll()
+    if exit_status is not None:
+        return (
+            f"tatolabd exited with status {exit_status} before Scene Render drew the measured "
+            f"frames; standard error:\n{recent_stderr()}"
+        )
+    if PREVIEW_SURFACES_IN_THEIR_OWN_SHADING in stderr_text:
+        return (
+            "Scene Render drew its Preview Surfaces in its own shading rather than through their "
+            f"MaterialX shaders; standard error:\n{recent_stderr()}"
+        )
+    return None
