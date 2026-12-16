@@ -404,6 +404,27 @@ def test_a_value_declared_as_it_is_that_changes_each_frame_warns_once_then_once_
     assert warned[1][1]["declarations_since_the_last_warning"] == 9, "the eight held back and this one"
 
 
+def test_a_single_declaration_again_after_the_interval_is_not_said_to_be_each_frame(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import tatolab.scene.scene_render_frame_program as frame_program_module
+
+    warned = warnings_of(monkeypatch)
+    now = [100.0]
+    monkeypatch.setattr(frame_program_module, "_seconds_now", lambda: now[0])
+    program, gpu = SceneFrameProgram("now and then"), GpuStandIn()
+    program.run(gpu, a_frame_whose_uniform_buffer_is_past_the_arena(0))
+    program.run(gpu, a_frame_whose_uniform_buffer_is_past_the_arena(1))
+    now[0] += WARNING_INTERVAL_SECONDS
+    program.run(gpu, a_frame_whose_uniform_buffer_is_past_the_arena(2))
+
+    assert len(warned) == 2, warned
+    assert warned[1][1]["declarations_since_the_last_warning"] == 1
+    assert warned[1][0].startswith("Scene Render declares its frame program again: "), (
+        f"one declaration again since the last warning is not each frame: {warned[1][0]}"
+    )
+
+
 def test_values_declared_as_they_are_that_hold_never_warn_however_alike_their_passes_are_named(
     monkeypatch: pytest.MonkeyPatch,
 ):

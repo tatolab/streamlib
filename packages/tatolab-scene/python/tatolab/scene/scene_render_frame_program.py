@@ -550,8 +550,9 @@ class SceneFrameProgram:
         now = _seconds_now()
         if self._warned_at is not None and now - self._warned_at < WARNING_INTERVAL_SECONDS:
             return
-        # Once it repeats, the program is declared again frame after frame.
-        repeating = self._warned_at is not None or self._declared_again_unwarned > 1
+        # Declared again more than once since the warning before, the program is declared
+        # again frame after frame.
+        repeating = self._declared_again_unwarned > 1
         log.warning(
             f"Scene Render declares its frame program again{' each frame' if repeating else ''}: "
             f"{', '.join(each.named() for each in changed)}, changes, and is declared as it is since "
