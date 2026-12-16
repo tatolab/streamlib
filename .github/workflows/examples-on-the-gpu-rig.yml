@@ -289,7 +289,12 @@ jobs:
           body = open(path, encoding="utf-8").read()
           if len(body) > 65000:
               rest = "\n\n… Cut here; the job summary and the stress-benchmark artifact hold the rest.\n"
-              open(path, "w", encoding="utf-8").write(body[: 65000 - len(rest)] + rest)
+              closing_fence = "\n```"
+              kept = body[: 65000 - len(rest) - len(closing_fence)]
+              # A text block the cut lands in is closed, so the pointer renders outside it.
+              if sum(line.startswith("```") for line in kept.splitlines()) % 2 == 1:
+                  kept += closing_fence
+              open(path, "w", encoding="utf-8").write(kept + rest)
           EOF
           comment_id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST_NUMBER/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" \

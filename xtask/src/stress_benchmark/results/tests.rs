@@ -208,3 +208,34 @@ fn the_summary_is_cut_below_a_comment_s_limit_naming_where_the_rest_is() {
 fn results_summary_of_a_short_run() -> String {
     results().markdown_summary()
 }
+
+/// Mental-revert: a cut that lands inside a failure's text block leaves the block open, and the
+/// pointer to the artifact renders as part of the quoted failure.
+#[test]
+fn a_summary_cut_inside_a_text_block_closes_the_block_before_naming_where_the_rest_is() {
+    let mut results = results();
+    for index in 0..40 {
+        results.stress_projects.insert(
+            format!("failed-{index}"),
+            StressProjectOutcome::Failed {
+                why: "x".repeat(10_000),
+            },
+        );
+    }
+    let summary = results.markdown_summary();
+    let (kept, pointer) = summary
+        .rsplit_once("\n\n… The summary is cut here")
+        .expect("the summary is cut");
+    assert!(
+        pointer.contains("the stress-benchmark artifact"),
+        "{pointer}"
+    );
+    let fences = kept.lines().filter(|line| line.starts_with("```")).count();
+    assert_eq!(fences % 2, 0, "{}", &kept[kept.len() - 200..]);
+    assert!(
+        kept.ends_with("x\n```"),
+        "the cut lands inside a block, which is closed: {}",
+        &kept[kept.len() - 200..]
+    );
+    assert!(summary.chars().count() <= SUMMARY_CHARACTERS_AT_MOST);
+}

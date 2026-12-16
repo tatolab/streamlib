@@ -188,17 +188,31 @@ fn the_end_of(why: &str) -> String {
     if left_out { format!("…{kept}") } else { kept }
 }
 
-/// `summary`, cut to `SUMMARY_CHARACTERS_AT_MOST` characters, naming where the rest is.
+/// `summary`, cut to `SUMMARY_CHARACTERS_AT_MOST` characters, naming where the rest is; a text
+/// block the cut lands in is closed first, so the pointer renders outside it.
 fn at_most_summary_characters(summary: String) -> String {
     const THE_REST: &str = "\n\n… The summary is cut here; the stress-benchmark artifact holds \
                             the results whole.\n";
+    const A_FENCE: &str = "```";
+    const THE_CLOSING_FENCE: &str = "\n```";
     if summary.chars().count() <= SUMMARY_CHARACTERS_AT_MOST {
         return summary;
     }
-    let kept: String = summary
+    let mut kept: String = summary
         .chars()
-        .take(SUMMARY_CHARACTERS_AT_MOST - THE_REST.chars().count())
+        .take(
+            SUMMARY_CHARACTERS_AT_MOST
+                - THE_REST.chars().count()
+                - THE_CLOSING_FENCE.chars().count(),
+        )
         .collect();
+    let fences = kept
+        .lines()
+        .filter(|line| line.starts_with(A_FENCE))
+        .count();
+    if fences % 2 == 1 {
+        kept.push_str(THE_CLOSING_FENCE);
+    }
     kept + THE_REST
 }
 
