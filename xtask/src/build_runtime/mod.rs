@@ -102,6 +102,10 @@ pub const MACHINE_DIRECTORIES_UNDER_A_TEST_ROOT_FEATURE: &str =
 pub const MACHINE_DIRECTORIES_UNDER_A_TEST_ROOT_MARKER_FILE_NAME: &str =
     "machine-directories-under-a-test-root";
 
+/// The file at the runtime unit's root naming the cargo profile its binaries were built with,
+/// `debug` or `release`.
+pub const BUILD_PROFILE_FILE_NAME: &str = "build-profile";
+
 /// The maturin project the runtime unit is built from.
 const RUNTIME_UNIT_MATURIN_PROJECT_RELATIVE_TO_WORKSPACE: &str = "sdk/streamlib-python-wheel";
 
@@ -161,6 +165,26 @@ impl RuntimeUnitBuildProfile {
     pub fn from_release_flag(release: bool) -> Self {
         if release { Self::Release } else { Self::Debug }
     }
+
+    /// The profile's name, as cargo names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Debug => "debug",
+            Self::Release => "release",
+        }
+    }
+}
+
+/// The file naming the build profile of the runtime unit rooted at `runtime_unit_root`.
+pub fn build_profile_file_in(runtime_unit_root: &Path) -> PathBuf {
+    runtime_unit_root.join(BUILD_PROFILE_FILE_NAME)
+}
+
+/// The build profile the runtime unit rooted at `runtime_unit_root` names, or `None` for a unit
+/// built before it named one, or being rebuilt.
+pub fn build_profile_of_the_unit(runtime_unit_root: &Path) -> Option<String> {
+    let named = std::fs::read_to_string(build_profile_file_in(runtime_unit_root)).ok()?;
+    Some(named.trim().to_owned())
 }
 
 /// Where a runtime unit's binaries keep the machine's directories.
@@ -220,6 +244,9 @@ pub fn run(
         &runtime_unit_root_in_the_workspace(workspace_root),
     );
     remove_the_machine_directories_marker(&machine_directories_marker)?;
+    remove_the_machine_directories_marker(&build_profile_file_in(
+        &runtime_unit_root_in_the_workspace(workspace_root),
+    ))?;
 
     let runtime_unit_engine_build_nonce = mint_per_build_nonce()
         .context("reading /dev/urandom for the runtime unit's engine build nonce")?;
@@ -280,6 +307,10 @@ pub fn run(
          {RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY} placed in {}",
         bin_directory.display()
     );
+    write_the_build_profile_file(
+        &runtime_unit_root_in_the_workspace(workspace_root),
+        build_profile,
+    )?;
     if machine_directories == RuntimeUnitMachineDirectories::UnderATestRoot {
         write_the_machine_directories_marker(&machine_directories_marker)?;
         tracing::info!(
@@ -291,7 +322,17 @@ pub fn run(
     Ok(())
 }
 
-/// Remove `marker` when present.
+/// Write the file naming `build_profile` at `runtime_unit_root`.
+pub fn write_the_build_profile_file(
+    runtime_unit_root: &Path,
+    build_profile: RuntimeUnitBuildProfile,
+) -> Result<()> {
+    let file = build_profile_file_in(runtime_unit_root);
+    std::fs::write(&file, format!("{}\n", build_profile.name()))
+        .with_context(|| format!("writing {}", file.display()))
+}
+
+/// Remove `marker`, or the build profile's file, when present.
 pub fn remove_the_machine_directories_marker(marker: &Path) -> Result<()> {
     match std::fs::remove_file(marker) {
         Ok(()) => Ok(()),

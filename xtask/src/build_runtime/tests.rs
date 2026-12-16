@@ -446,6 +446,25 @@ fn the_marker_is_written_at_the_unit_root_and_removed_again() {
 }
 
 #[test]
+fn the_unit_names_the_profile_its_binaries_were_built_with() {
+    let runtime_unit_root = tempfile::TempDir::new().unwrap();
+    assert_eq!(build_profile_of_the_unit(runtime_unit_root.path()), None);
+    for profile in [
+        RuntimeUnitBuildProfile::Release,
+        RuntimeUnitBuildProfile::Debug,
+    ] {
+        write_the_build_profile_file(runtime_unit_root.path(), profile).unwrap();
+        assert_eq!(
+            build_profile_of_the_unit(runtime_unit_root.path()).as_deref(),
+            Some(profile.name())
+        );
+    }
+    remove_the_machine_directories_marker(&build_profile_file_in(runtime_unit_root.path()))
+        .unwrap();
+    assert_eq!(build_profile_of_the_unit(runtime_unit_root.path()), None);
+}
+
+#[test]
 fn the_macos_deployment_target_is_read_from_the_maturin_target_table() {
     let maturin_pyproject = "[tool.maturin]\npython-source = \"python\"\n\n\
              [tool.maturin.target.aarch64-apple-darwin]\nmacos-deployment-target = \"26.0\"\n";
