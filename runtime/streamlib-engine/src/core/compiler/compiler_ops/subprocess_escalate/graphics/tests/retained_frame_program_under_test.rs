@@ -16,7 +16,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram, EscalateRequestDrawPass,
     EscalateRequestDrawPassBinding,
     EscalateRequestDrawPassSlots, EscalateRequestDrawPassUniformBuffer, EscalateRequestExtent,
-    EscalateRequestPerFrameUniformBuffer,
+    EscalateRequestPerFrameUniformBuffer, PerFrameValueNumber,
     EscalateRequestExportedTexture, EscalateRequestExtentRule, EscalateRequestExtentShifted,
     EscalateRequestFrameProgramResource, EscalateRequestRegisterComputeKernel,
     EscalateRequestFrameProgramSelector, EscalateRequestImportedKind,
@@ -302,7 +302,7 @@ pub(super) fn taking_its_color_per_frame(
 ) -> EscalateRequestDrawPass {
     draw.slots.uniform_buffers = vec![EscalateRequestPerFrameUniformBuffer {
         name: "shade".to_string(),
-        per_frame_value_number: crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::PerFrameValueNumber(0),
+        per_frame_value_number: PerFrameValueNumber(0),
         patched_at_offsets: None,
     }];
     draw

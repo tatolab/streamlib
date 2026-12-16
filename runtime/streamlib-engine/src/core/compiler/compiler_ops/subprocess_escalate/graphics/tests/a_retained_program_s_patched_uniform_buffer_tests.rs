@@ -146,8 +146,7 @@ fn a_patch_past_the_buffer_or_overlapping_itself_is_refused_at_declare() {
     );
 }
 
-/// A value of no bytes, and one written at no offset, are refused at
-/// declare naming the buffer, each for what it lacks.
+/// A value of no bytes is refused at declare naming the buffer.
 #[test]
 fn a_patch_of_no_bytes_is_refused_at_declare() {
     let helper = HelperDeclaringPrograms::of_the_node("empty_patch_node");
