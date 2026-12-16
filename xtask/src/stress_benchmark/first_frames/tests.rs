@@ -1,0 +1,121 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+
+const BOUND: Duration = Duration::from_secs(900);
+
+fn pass<'a>(
+    drawing: usize,
+    node_not_ready: Option<&'a NodeNotReady>,
+    waited: Duration,
+) -> FirstFramesPass<'a> {
+    FirstFramesPass {
+        drawing,
+        scene_render_count: 1,
+        failed_project: None,
+        node_not_ready,
+        waited,
+        bound: BOUND,
+    }
+}
+
+fn end_of_the_log() -> Vec<String> {
+    vec![
+        "[error] Traceback (most recent call last):".to_owned(),
+        "[error] AttributeError: module 'tatolab.scene._native' has no attribute 'DrawingTextures'"
+            .to_owned(),
+    ]
+}
+
+#[test]
+fn the_wait_ends_once_every_scene_render_draws_and_waits_while_a_node_starts() {
+    let starting = NodeNotReady::StillStarting("scene_render is Pending and Healthy".to_owned());
+    assert_eq!(
+        after_the_pass(&pass(1, None, Duration::from_secs(5)), &end_of_the_log()),
+        FirstFramesWait::Drawn
+    );
+    assert_eq!(
+        after_the_pass(
+            &pass(0, Some(&starting), Duration::from_secs(5)),
+            &end_of_the_log()
+        ),
+        FirstFramesWait::KeepWaiting
+    );
+}
+
+/// Mental-revert: a wait that gives up only on a failed project waits out its whole bound on a
+/// node whose helper cannot import its module.
+#[test]
+fn a_node_that_cannot_start_ends_the_wait_at_once_naming_it_and_quoting_its_log() {
+    let raising = NodeNotReady::Unhealthy(
+        "scene_render: its helper raised: AttributeError: DrawingTextures".to_owned(),
+    );
+    let FirstFramesWait::GiveUp(why) = after_the_pass(
+        &pass(0, Some(&raising), Duration::from_secs(5)),
+        &end_of_the_log(),
+    ) else {
+        panic!("an unhealthy node ends the wait");
+    };
+    assert!(why.contains("scene_render"), "{why}");
+    assert!(why.contains("has no attribute 'DrawingTextures'"), "{why}");
+}
+
+/// Mental-revert: an unbounded wait keeps waiting on a node that never draws and never reports
+/// itself unhealthy.
+#[test]
+fn a_scene_render_that_never_draws_ends_the_wait_at_its_bound_naming_the_node_not_ready() {
+    let starting = NodeNotReady::StillStarting("scene_render is Restarting and Healthy".to_owned());
+    assert_eq!(
+        after_the_pass(
+            &pass(0, Some(&starting), BOUND - Duration::from_secs(1)),
+            &end_of_the_log()
+        ),
+        FirstFramesWait::KeepWaiting
+    );
+    let FirstFramesWait::GiveUp(why) =
+        after_the_pass(&pass(0, Some(&starting), BOUND), &end_of_the_log())
+    else {
+        panic!("the wait ends at its bound");
+    };
+    assert!(why.contains("0 of 1 Scene Render(s) drew within"), "{why}");
+    assert!(why.contains("scene_render is Restarting"), "{why}");
+    assert!(why.contains("DrawingTextures"), "{why}");
+}
+
+#[test]
+fn the_end_of_the_log_quoted_is_of_the_nodes_not_drawing() {
+    let line = |node: &str, level: &str, message: &str| {
+        format!(
+            r#"{{"host_ts":1,"level":"{level}","message":"{message}","node_run_id":"{node}","attrs":{{}}}}"#
+        )
+    };
+    let project_log = [
+        line("Pdrawing", "debug", "Scene Render drew a frame"),
+        line("Pbroken", "info", "helper process started"),
+        r#"{"host_ts":2,"level":"info","message":"a record of the runtime's own","attrs":{}}"#
+            .to_owned(),
+        line("Pbroken", "error", "ImportError: no DrawingTextures"),
+        line("Pdrawing", "debug", "Scene Render drew a frame"),
+        "a line the runtime is still writing".to_owned(),
+    ]
+    .join("\n");
+    let drawing = BTreeSet::from(["Pdrawing".to_owned()]);
+    assert_eq!(
+        end_of_the_log_of_the_nodes_not_drawing(&project_log, &drawing, 1),
+        ["[error] ImportError: no DrawingTextures"]
+    );
+    assert_eq!(
+        end_of_the_log_of_the_nodes_not_drawing(&project_log, &drawing, 5),
+        [
+            "[info] helper process started",
+            "[error] ImportError: no DrawingTextures"
+        ]
+    );
+    let everything_drawing = BTreeSet::from(["Pdrawing".to_owned(), "Pbroken".to_owned()]);
+    assert_eq!(
+        end_of_the_log_of_the_nodes_not_drawing(&project_log, &everything_drawing, 1),
+        ["[debug] Scene Render drew a frame"],
+        "with no node outside the drawing ones, the log's own end"
+    );
+}

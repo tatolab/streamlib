@@ -11,11 +11,13 @@
 //! 99th percentile and worst), the gaps longer than 1.5 times its interval, its CPU wait on the
 //! GPU per frame, and, for the project, the GPU's busy share and the frames in flight.
 
+pub mod first_frames;
 pub mod inference_overlap;
 pub mod measurement;
 pub mod records;
 pub mod staging;
 
+use std::collections::BTreeSet;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -24,6 +26,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 
+use self::first_frames::{
+    FirstFramesPass, FirstFramesWait, LOG_RECORDS_QUOTED, after_the_pass,
+    end_of_the_log_of_the_nodes_not_drawing,
+};
 use self::inference_overlap::{chrome_trace, inferences_of_the_window};
 use self::measurement::{StressProjectMeasurement, each_frame_table};
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
@@ -38,9 +44,6 @@ use streamlib_runtime_client_contract::runtime_log_file_paths::{
 
 /// Where the stress projects' comp documents are, from the repository root.
 pub const STRESS_PROJECTS_DIRECTORY: &str = "tests/project-on-runtime/stress-projects";
-
-/// Longest a project may take to open, sync its venv and have every Scene Render draw a frame.
-const PROJECT_DRAWS_WITHIN: Duration = Duration::from_secs(1800);
 
 /// The lines `tatolab projects` heads its listing with.
 const PROJECTS_HEADER_LINES: usize = 1;
@@ -69,6 +72,10 @@ pub struct StressBenchmarkArguments {
     /// shaders are built, the GPU is clocked up and the first frames' setup is left out.
     #[arg(long, default_value_t = 20.0)]
     warm_up_seconds: f64,
+    /// Seconds a project may take to open, sync its venv, build its packages and have every
+    /// Scene Render draw and every node run, before the stress project is given up.
+    #[arg(long, default_value_t = 900.0)]
+    first_frames_within_seconds: f64,
     /// The runtime unit, built with `cargo xtask build-runtime
     /// --machine-directories-under-a-test-root`.
     #[arg(long, default_value = "target/tatolab-runtime")]
@@ -87,6 +94,12 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         .context("--warm-up-seconds must be a non-negative number of seconds")?;
     let measured_for = Duration::try_from_secs_f64(arguments.seconds)
         .context("--seconds must be a non-negative number of seconds")?;
+    let durations = StressRunDurations {
+        warm_up,
+        measured_for,
+        first_frames_within: Duration::try_from_secs_f64(arguments.first_frames_within_seconds)
+            .context("--first-frames-within-seconds must be a non-negative number of seconds")?,
+    };
     let every_one = every_stress_project(&repository_root)?;
     let stress_projects = if arguments.stress_project == "all" {
         every_one
@@ -119,8 +132,7 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
             &runtime_unit,
             stress_project,
             &out,
-            warm_up,
-            measured_for,
+            &durations,
             arguments.print_each_frame,
         )
         .with_context(|| format!("the stress project {stress_project}"))?;
@@ -329,7 +341,7 @@ impl RuntimeUnderItsOwnRoot {
 
 /// Why a node is not running, ready and healthy.
 #[derive(Debug, PartialEq)]
-enum NodeNotReady {
+pub enum NodeNotReady {
     /// Still coming up: not running yet, or running and not ready.
     StillStarting(String),
     /// Failed, raising, or stopping, which a measurement of it would hide.
@@ -431,15 +443,30 @@ impl Drop for RuntimeUnderItsOwnRoot {
     }
 }
 
+/// How long each stage of a stress project's run takes, or may take.
+#[derive(Clone, Copy)]
+struct StressRunDurations {
+    /// From every node running to the measured window's start.
+    warm_up: Duration,
+    /// The measured window.
+    measured_for: Duration,
+    /// From opening the project to every Scene Render drawing and every node running.
+    first_frames_within: Duration,
+}
+
 fn run_one_stress_project(
     repository_root: &Path,
     runtime_unit: &Path,
     stress_project: &str,
     out: &Path,
-    warm_up: Duration,
-    measured_for: Duration,
+    durations: &StressRunDurations,
     print_each_frame: bool,
 ) -> Result<StressProjectMeasurement> {
+    let StressRunDurations {
+        warm_up,
+        measured_for,
+        first_frames_within,
+    } = *durations;
     if out.exists() {
         std::fs::remove_dir_all(out)?;
     }
@@ -467,26 +494,43 @@ fn run_one_stress_project(
     );
     let opened_at = Instant::now();
     loop {
-        let drawing = records_in::<FrameRecord>(&log)?
-            .iter()
-            .map(|record| record.node_run_id.as_str())
-            .collect::<std::collections::BTreeSet<_>>()
-            .len();
-        if drawing >= staged.scene_render_count {
-            break;
+        let drawing: BTreeSet<String> = records_in::<FrameRecord>(&log)?
+            .into_iter()
+            .map(|record| record.node_run_id)
+            .collect();
+        let failed_project = runtime.failed_project()?;
+        let node_not_ready = if drawing.len() < staged.scene_render_count {
+            runtime.a_node_not_ready()?
+        } else {
+            None
+        };
+        let pass = FirstFramesPass {
+            drawing: drawing.len(),
+            scene_render_count: staged.scene_render_count,
+            failed_project: failed_project.as_deref(),
+            node_not_ready: node_not_ready.as_ref(),
+            waited: opened_at.elapsed(),
+            bound: first_frames_within,
+        };
+        let end_of_the_log = || -> Result<Vec<String>> {
+            let project_log = match std::fs::read_to_string(&log) {
+                Ok(project_log) => project_log,
+                Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(refused) => return Err(refused).context("reading the project log"),
+            };
+            Ok(end_of_the_log_of_the_nodes_not_drawing(
+                &project_log,
+                &drawing,
+                LOG_RECORDS_QUOTED,
+            ))
+        };
+        match after_the_pass(&pass, &end_of_the_log()?) {
+            FirstFramesWait::Drawn => break,
+            FirstFramesWait::KeepWaiting => std::thread::sleep(Duration::from_secs(2)),
+            FirstFramesWait::GiveUp(why) => {
+                bail!("{why}\nsee {}", project.join(".tatolab/logs").display())
+            }
         }
-        if let Some(failed) = runtime.failed_project()? {
-            bail!(
-                "the project failed: {failed}; see {}",
-                project.join(".tatolab/logs").display()
-            );
-        }
-        anyhow::ensure!(
-            opened_at.elapsed() < PROJECT_DRAWS_WITHIN,
-            "{drawing} of {} Scene Render(s) drew within {PROJECT_DRAWS_WITHIN:?}",
-            staged.scene_render_count
-        );
-        std::thread::sleep(Duration::from_secs(2));
     }
     // A model node may still be loading its weights after Scene Render's first frame; the
     // measurement is of every node running.
@@ -495,8 +539,8 @@ fn run_one_stress_project(
             None => break,
             Some(NodeNotReady::Unhealthy(why)) => bail!("a node is unhealthy: {why}"),
             Some(NodeNotReady::StillStarting(why)) => anyhow::ensure!(
-                opened_at.elapsed() < PROJECT_DRAWS_WITHIN,
-                "not every node ran within {PROJECT_DRAWS_WITHIN:?}: {why}"
+                opened_at.elapsed() < first_frames_within,
+                "not every node ran within {first_frames_within:?}: {why}"
             ),
         }
         std::thread::sleep(Duration::from_secs(2));
