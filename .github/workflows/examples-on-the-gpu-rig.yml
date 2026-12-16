@@ -202,6 +202,9 @@ jobs:
       github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, tatolab-gpu-rig]
+    # A cold release build takes about 40 minutes and each of the six stress projects at most
+    # about 6 at the bound below; the results are written as each project ends, so a run cut
+    # short still reports what it measured.
     timeout-minutes: 90
     continue-on-error: true
     # Writing the pull request's comment is this job's alone; the fork guard above keeps an
@@ -249,10 +252,10 @@ jobs:
       - name: Run every stress project
         run: |
           rm -rf "$RUNNER_TEMP/stress-benchmark"
-          cargo xtask stress-benchmark all --out "$RUNNER_TEMP/stress-benchmark"
+          cargo xtask stress-benchmark all --first-frames-within-seconds 300 --out "$RUNNER_TEMP/stress-benchmark"
 
       - name: Put the results in the job's summary
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           results="$RUNNER_TEMP/stress-benchmark/stress-benchmark.md"
           {
@@ -263,10 +266,11 @@ jobs:
 
       # One comment, found again by its first line and edited in place on each run.
       - name: Post the results on the pull request
-        if: always() && github.event_name == 'pull_request'
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           GH_TOKEN: ${{ github.token }}
           PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+          PULL_REQUEST_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           marker="<!-- stress-benchmark -->"
@@ -274,8 +278,19 @@ jobs:
             echo "$marker"
             cat "$RUNNER_TEMP/stress-benchmark-summary.md"
             echo
-            echo "From [this run]($RUN_URL), for $GITHUB_SHA. Report only: no timing fails the pull request."
+            echo "From [this run]($RUN_URL), for the head $PULL_REQUEST_HEAD_SHA, measured as its merge commit $GITHUB_SHA. Report only: no timing fails the pull request."
           } > "$RUNNER_TEMP/stress-benchmark-comment.md"
+          # A comment's body takes at most 65,536 characters; the summary is cut below that, and
+          # this keeps the lines around it from crossing it.
+          python3 -I - "$RUNNER_TEMP/stress-benchmark-comment.md" <<'EOF'
+          import sys
+
+          path = sys.argv[1]
+          body = open(path, encoding="utf-8").read()
+          if len(body) > 65000:
+              rest = "\n\n… Cut here; the job summary and the stress-benchmark artifact hold the rest.\n"
+              open(path, "w", encoding="utf-8").write(body[: 65000 - len(rest)] + rest)
+          EOF
           comment_id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST_NUMBER/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" \
             | tail -n 1)"
