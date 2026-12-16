@@ -172,8 +172,9 @@ impl PythonGpuSurfaceHandle {
     /// A tensor surface's device DLPack capsule, `None` for a pixel surface
     /// or a host request. It needs no lock. A host request goes on to the CPU
     /// door, which on Linux reads the numbers into the readback staging under
-    /// a read-only lock. The acquirer's capsule is writable, and
-    /// the close orders its writes; a resolver's is read-only. A write through
+    /// a read-only lock. The acquirer's capsule is writable, handed out on
+    /// Linux once every batch of the helper's still reading the tensor has
+    /// completed, and the close orders its writes; a resolver's is read-only. A write through
     /// the acquirer's tensor after the close is out of contract, not revoked.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn tensor_storage_buffer_dlpack_capsule<'py>(
@@ -209,6 +210,10 @@ impl PythonGpuSurfaceHandle {
         }
         let writable = storage_buffer.writable;
         if writable {
+            // The tensor is written in place, on another API than the
+            // engine's queue, so every batch still reading it completes first.
+            #[cfg(target_os = "linux")]
+            storage_buffer.order_a_rewrite_after_every_submitted_read(python)?;
             self.a_writable_tensor_capsule_went_out
                 .store(true, std::sync::atomic::Ordering::SeqCst);
         }

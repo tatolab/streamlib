@@ -117,6 +117,21 @@ impl HelperCheckedOutStorageBuffer {
             .get()
             .cloned()
     }
+    /// Have the engine let every read of this tensor that a batch of the
+    /// helper's submitted complete before a write in place lands on it. Only a
+    /// one-off this helper acquired asks: a pool slot a batch reads is held
+    /// from its producer until the batch's submission completes, so a slot
+    /// handed out to write is one no submitted batch still reads.
+    pub(crate) fn order_a_rewrite_after_every_submitted_read(
+        &self,
+        python: Python<'_>,
+    ) -> PyResult<()> {
+        if self.release_to_parent.is_none() {
+            return Ok(());
+        }
+        self.exchange_client
+            .order_a_storage_buffer_rewrite(python, &self.surface_id)
+    }
 }
 
 impl HelperProcessGpuExchangeClient {

@@ -60,6 +60,24 @@ impl HelperProcessGpuExchangeClient {
     }
 }
 
+impl HelperProcessGpuExchangeClient {
+    /// Have the engine order a rewrite in place of the tensor storage buffer
+    /// `surface_id`, a one-off this helper acquired, after its reads: returns
+    /// once every submission of this helper's batches that read a storage
+    /// buffer another process may import has completed.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn order_a_storage_buffer_rewrite(
+        &self,
+        python: Python<'_>,
+        surface_id: &str,
+    ) -> PyResult<()> {
+        let op = PyDict::new(python);
+        op.set_item("op", "order_a_storage_buffer_rewrite")?;
+        op.set_item("surface_id", surface_id)?;
+        escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op).map(drop)
+    }
+}
+
 /// The declared tensor layout a storage-buffer checkout carries, refusing a
 /// missing or malformed `shape` or `dtype` by name.
 pub(super) fn tensor_layout_of_a_check_out(
