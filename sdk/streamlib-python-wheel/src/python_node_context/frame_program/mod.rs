@@ -11,6 +11,8 @@ mod answered;
 mod declaration;
 mod declaration_pass_recording;
 #[cfg(test)]
+mod declaration_patched_binding_tests;
+#[cfg(test)]
 mod declaration_reentrancy_tests;
 #[cfg(test)]
 mod declaration_refusal_tests;
@@ -54,8 +56,8 @@ use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 pub(crate) use declaration::PythonFrameProgramDeclaration;
 pub(crate) use frame::PythonFrameProgramFrame;
 pub(crate) use handles::{
-    PythonFrameProgramExtentRule, PythonFrameProgramGpuTimes, PythonFrameProgramSelector,
-    PythonFrameProgramValue,
+    PythonFrameProgramExtentRule, PythonFrameProgramGpuTimes, PythonFrameProgramPatchedBytes,
+    PythonFrameProgramSelector, PythonFrameProgramValue,
 };
 
 use handles::DeclarationOfAProgram;

@@ -262,6 +262,7 @@ fn add_the_frame_program_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<python_node_context::PythonFrameProgramDeclaration>()?;
     module.add_class::<python_node_context::PythonFrameProgramFrame>()?;
     module.add_class::<python_node_context::PythonFrameProgramValue>()?;
+    module.add_class::<python_node_context::PythonFrameProgramPatchedBytes>()?;
     module.add_class::<python_node_context::PythonFrameProgramSelector>()?;
     module.add_class::<python_node_context::PythonFrameProgramExtentRule>()?;
     module.add_class::<python_node_context::PythonFrameProgramGpuTimes>()?;

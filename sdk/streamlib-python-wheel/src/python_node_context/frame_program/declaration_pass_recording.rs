@@ -18,7 +18,10 @@ use super::declaration::{
     PassKind, PythonFrameProgramDeclaration, SelectorUse, SlotOfAPass, SlotTakenByAPass,
     refused_once_closed,
 };
-use super::handles::{PerFrameValueKind, PythonFrameProgramSelector, PythonFrameProgramValue};
+use super::handles::{
+    PerFrameValueKind, PythonFrameProgramPatchedBytes, PythonFrameProgramSelector,
+    PythonFrameProgramValue,
+};
 
 /// A selector one pass names, by its place among the declaration's, and
 /// what it chooses in the pass, as the wire names it.
@@ -160,6 +163,27 @@ impl PythonFrameProgramDeclaration {
                     slot: SlotOfAPass::UniformBuffer(binding_name),
                     value: value.index,
                     initial: value.initial.clone(),
+                    at: Vec::new(),
+                });
+                continue;
+            }
+            if let Ok(patched) = bound.cast::<PythonFrameProgramPatchedBytes>() {
+                let patched = patched.get();
+                if !uniform_buffers || patched.declared_in != self.declared_in {
+                    return Err(PyValueError::new_err(format!(
+                        "binding {binding_name:?} names patched bytes a draw of this declaration \
+                         takes as its uniform buffer; a dispatch takes none, and another \
+                         declaration's are not this one's"
+                    )));
+                }
+                let value = patched.value.get();
+                recorded.set_item(&name, PyBytes::new(python, &patched.bytes))?;
+                taken.slots.push(SlotTakenByAPass {
+                    pass: taken.pass,
+                    slot: SlotOfAPass::UniformBuffer(binding_name),
+                    value: value.index,
+                    initial: value.initial.clone(),
+                    at: patched.at.clone(),
                 });
                 continue;
             }
@@ -211,6 +235,7 @@ impl PythonFrameProgramDeclaration {
                 slot: SlotOfAPass::PushConstants,
                 value: value.index,
                 initial: value.initial.clone(),
+                at: Vec::new(),
             });
             return Ok(Some(PyBytes::new(python, &value.initial)));
         }
@@ -403,6 +428,12 @@ fn wire_slots_of<'py, 'recorded>(
                 let uniform_buffer = PyDict::new(python);
                 uniform_buffer.set_item("name", name)?;
                 uniform_buffer.set_item("value", numbered.number_of(taken))?;
+                if !taken.at.is_empty() {
+                    let at = PyDict::new(python);
+                    at.set_item("offsets", taken.at.clone())?;
+                    at.set_item("bytes", taken.initial.len())?;
+                    uniform_buffer.set_item("at", at)?;
+                }
                 uniform_buffers.append(uniform_buffer)?;
             }
         }

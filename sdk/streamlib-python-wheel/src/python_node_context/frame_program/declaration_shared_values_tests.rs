@@ -125,6 +125,7 @@ fn a_value_laid_out_once_for_several_passes_has_one_place() {
             slot: SlotOfAPass::PushConstants,
             value: 0,
             initial: vec![1; 16],
+            at: Vec::new(),
         })
         .collect();
 
