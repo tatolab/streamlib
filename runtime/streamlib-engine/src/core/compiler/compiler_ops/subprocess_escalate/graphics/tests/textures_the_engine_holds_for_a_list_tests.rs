@@ -5,6 +5,7 @@
 //! node output pool it picks for an export, a transient, and the two textures
 //! of a temporal history; and one texture a list names under two surface ids.
 
+use super::super::super::pass_lists::tick_test_hooks;
 use super::graphics_draw_batch_tests::seed;
 use super::graphics_draw_rendering_and_synchronization_tests::{
     registered_draw_source_and_target, sampled_pass_draw_req,
@@ -486,20 +487,19 @@ fn the_shape_of_a_drawn_and_sampled_texture(
     }
 }
 
-/// A transient declared in a new shape is let go of by the escalate holding
-/// its replacement, and gives up its registrations even where that escalate
-/// then fails, as one whose device wait fails does: nothing resolves it by its
-/// id any more.
+/// A transient declared in a new shape by a list whose escalate holding its
+/// replacement then fails, as one whose device wait fails does, is put back
+/// as the last accepted list left it, still registered and held under its
+/// name, and its replacement is let go of, its registration given up.
 ///
-/// Mental-revert: answering the escalate's failure before releasing what it
-/// let go of leaves the old texture registered in the parent's texture cache,
-/// one more leaked registration each time.
+/// Red with the replacement kept: the refused list leaves the name holding a
+/// texture of the shape no accepted list declared, and the original is let
+/// go of. Red with what the holder lets go of left registered: the
+/// replacement is still registered in the parent's texture cache.
 #[test]
-fn a_transient_let_go_of_by_a_failed_escalate_gives_up_its_registrations() {
-    let Some(set_up) = inverting_set_up("let-go") else {
-        println!("a_transient_let_go_of_by_a_failed_escalate: no GPU — skipping");
-        return;
-    };
+fn a_transient_replaced_by_a_failed_escalate_is_put_back() {
+    let set_up = inverting_set_up("let-go")
+        .expect("a GPU for a_transient_replaced_by_a_failed_escalate_is_put_back");
     let the_transient_of_width = |width| {
         EscalateRequestFrameProgramResource::Transient(EscalateRequestTextureHeldByTheEngine {
             shape: a_drawn_and_sampled_square_of(width),
@@ -514,7 +514,7 @@ fn a_transient_let_go_of_by_a_failed_escalate_gives_up_its_registrations() {
             &[("between", the_transient_of_width(64))],
         ),
     );
-    let let_go_of = set_up
+    let held_before = set_up
         .registry
         .locked_one_off_acquisitions_held_for_the_helper()
         .already_held_for_its_pass_lists(
@@ -528,7 +528,7 @@ fn a_transient_let_go_of_by_a_failed_escalate_gives_up_its_registrations() {
         set_up
             .sandbox
             .host_inner()
-            .producer_registered_texture_for_surface_id(&let_go_of)
+            .producer_registered_texture_for_surface_id(&held_before)
             .is_some(),
         "a held transient is registered in the parent's texture cache"
     );
@@ -552,18 +552,42 @@ fn a_transient_let_go_of_by_a_failed_escalate_gives_up_its_registrations() {
         set_up
             .sandbox
             .host_inner()
-            .producer_registered_texture_for_surface_id(&let_go_of)
+            .producer_registered_texture_for_surface_id(&held_before)
+            .is_some(),
+        "the transient put back is still registered in the parent's texture cache"
+    );
+    let replacement = tick_test_hooks::the_handle_id_last_held_for_the_lists()
+        .expect("the failed escalate held a replacement");
+    assert_ne!(replacement, held_before);
+    assert!(
+        set_up
+            .sandbox
+            .host_inner()
+            .producer_registered_texture_for_surface_id(&replacement)
             .is_none(),
-        "the transient let go of is no longer registered in the parent's texture cache"
+        "the replacement let go of is no longer registered in the parent's texture cache"
+    );
+    let held_for_the_helper = set_up
+        .registry
+        .locked_one_off_acquisitions_held_for_the_helper();
+    assert_eq!(
+        held_for_the_helper
+            .already_held_for_its_pass_lists(
+                "between",
+                crate::core::context::HeldForThePassListsAs::Transient,
+                &the_shape_of_a_drawn_and_sampled_texture(64),
+            )
+            .map(|held| held.current_handle_id),
+        Some(held_before),
+        "the name holds the transient the last accepted list left it"
     );
     assert_eq!(
-        set_up
-            .registry
-            .locked_one_off_acquisitions_held_for_the_helper()
-            .held_count(),
-        1,
-        "the transient's replacement is held in its place"
+        held_for_the_helper
+            .held_or_reserved_count_of_shape(&the_shape_of_a_drawn_and_sampled_texture(32)),
+        0,
+        "the replacement is let go of"
     );
+    assert_eq!(held_for_the_helper.held_count(), 1);
 }
 
 /// A texture the engine holds for a node's lists never leaves the parent: it

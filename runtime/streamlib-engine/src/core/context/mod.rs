@@ -86,7 +86,7 @@ pub(crate) use texture_pools_and_rings::one_off_acquisitions_counted_for_one_nat
 };
 pub(crate) use texture_pools_and_rings::one_off_acquisitions_held_for_one_node::{
     HeldForAPassList, HeldForThePassListsAs, OneOffAcquisitionShape,
-    OneOffAcquisitionsHeldForOneNode, OneOffRegistration,
+    OneOffAcquisitionsHeldForOneNode, OneOffRegistration, ReplacedByOneTick,
 };
 // Exported rather than crate-private so a test about deviceless pacing can open
 // the arm it means. The chain's probe takes the first arm that opens, so a test

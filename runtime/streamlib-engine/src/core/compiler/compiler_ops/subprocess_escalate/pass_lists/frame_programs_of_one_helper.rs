@@ -691,13 +691,13 @@ pub(crate) fn run_a_frame_program_tick(
 /// over its render area; for an imported frame no claim table here
 /// publishes, one retired since, one its producer has since rehanded, or
 /// one of a kind, format or usage other than its slot's; and for an extent
-/// the program cannot follow, which it follows last, once every refusal
-/// before it has passed. Each imported frame is claimed against its
-/// producer's reuse for the tick; an imported slot that is all zero names
-/// no frame, and the tick imports nothing for it.
+/// the program cannot follow, which the tick carries for [`run_one_tick`]
+/// to follow. Each imported frame is claimed against its producer's reuse
+/// for the tick; an imported slot that is all zero names no frame, and the
+/// tick imports nothing for it.
 fn tick_of_the_delta<'delta>(
     sandbox: &GpuContextLimitedAccess,
-    current: &mut FrameProgramOfOneEpoch,
+    current: &FrameProgramOfOneEpoch,
     delta: &'delta FrameProgramDelta,
 ) -> std::result::Result<FrameProgramTick<'delta>, DeltaRefused> {
     let not_the_layout =
@@ -751,11 +751,11 @@ fn tick_of_the_delta<'delta>(
         imported_surface_ids.push((*place, surface_id));
         imported_frames_claimed.push(claimed);
     }
-    if follows_an_extent {
-        current
-            .resolved
-            .follow_the_extent(EscalateRequestExtent { width, height })
-            .map_err(|_| DeltaRefused::naming_nothing(FrameProgramTickRefusal::ExtentRefused))?;
+    let extent_to_follow = follows_an_extent.then_some(EscalateRequestExtent { width, height });
+    if extent_to_follow.is_some_and(|extent| !current.resolved.can_follow_the_extent(extent)) {
+        return Err(DeltaRefused::naming_nothing(
+            FrameProgramTickRefusal::ExtentRefused,
+        ));
     }
     Ok(FrameProgramTick {
         frame_number: (delta.frame_number != 0).then_some(delta.frame_number),
@@ -765,6 +765,7 @@ fn tick_of_the_delta<'delta>(
         histories_reset: delta.history_reset,
         imported_surface_ids,
         imported_frames_claimed,
+        extent_to_follow,
     })
 }
 

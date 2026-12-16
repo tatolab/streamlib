@@ -358,6 +358,63 @@ struct HeldForThePassListsOfOneNode {
     generation: HeldForThePassListsGeneration,
 }
 
+/// What one tick put textures under for a node's pass lists, and what each
+/// name held before, still held and counted, until the tick lets go of it
+/// once submitted or puts it back where it is not, or it gives way to a
+/// texture of its shape the tick could not otherwise hold; settled once, by
+/// [`OneOffAcquisitionsHeldForOneNode::let_go_of_what_a_tick_replaced`] or
+/// [`OneOffAcquisitionsHeldForOneNode::put_back_what_a_tick_replaced`].
+#[derive(Default)]
+pub(crate) struct ReplacedByOneTick {
+    under_each_name: Vec<ReplacedUnderOneName>,
+}
+
+impl Drop for ReplacedByOneTick {
+    fn drop(&mut self) {
+        debug_assert!(
+            self.under_each_name.is_empty(),
+            "what a tick replaced for the node's pass lists is settled before it is dropped"
+        );
+    }
+}
+
+/// What one tick put textures under one name in place of, and the
+/// generation of what it put there.
+struct ReplacedUnderOneName {
+    name: String,
+    before: BeforeTheTick,
+    replacement: HeldForThePassListsGeneration,
+}
+
+/// What a name held before a tick put textures under it.
+enum BeforeTheTick {
+    /// What the last accepted tick left it, still held and counted.
+    Held(HeldForThePassListsOfOneNode),
+    /// Nothing: the tick held the name for the first time, or after letting
+    /// go of what it held in the same shape as the other kind.
+    Nothing,
+    /// What the last accepted tick left it, let go of to make way for a
+    /// texture of its shape the tick could not otherwise hold.
+    GaveWay,
+}
+
+impl ReplacedByOneTick {
+    /// Take what the tick keeps of `shape`, which gives way; `None` where it
+    /// keeps none.
+    fn give_way_in(
+        &mut self,
+        shape: &OneOffAcquisitionShape,
+    ) -> Option<HeldForThePassListsOfOneNode> {
+        let under_one_name = self.under_each_name.iter_mut().find(|under_one_name| {
+            matches!(&under_one_name.before, BeforeTheTick::Held(kept) if kept.shape == *shape)
+        })?;
+        match std::mem::replace(&mut under_one_name.before, BeforeTheTick::GaveWay) {
+            BeforeTheTick::Held(kept) => Some(kept),
+            BeforeTheTick::Nothing | BeforeTheTick::GaveWay => None,
+        }
+    }
+}
+
 /// The handle id of each texture the engine holds for one name a node's pass
 /// lists declare.
 enum TexturesHeldForThePassLists {
@@ -550,16 +607,83 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
     }
 
     /// Let go of the textures the engine holds for the node's pass lists
-    /// under `name`, answering each with the handle id it was held under, each
-    /// owed its release; none where the name holds none.
+    /// under `name`, answering each with the handle id it was held under,
+    /// each owed its release; none where the name holds none.
     pub(crate) fn let_go_of_what_its_pass_lists_hold_under(
         &mut self,
         name: &str,
     ) -> Vec<(String, HeldAcquisition)> {
         match self.held_for_its_pass_lists.remove(name) {
-            Some(held) => self.release_held_acquisitions(held.textures.into_handle_ids()),
+            Some(held) => self.let_go_of_an_entry(held),
             None => Vec::new(),
         }
+    }
+
+    /// Let go of what one tick replaced, the tick having been submitted,
+    /// answering each texture with the handle id it was held under, each
+    /// owed its release.
+    pub(crate) fn let_go_of_what_a_tick_replaced(
+        &mut self,
+        mut replaced: ReplacedByOneTick,
+    ) -> Vec<(String, HeldAcquisition)> {
+        let mut let_go_of = Vec::new();
+        for under_one_name in std::mem::take(&mut replaced.under_each_name) {
+            if let BeforeTheTick::Held(replaced) = under_one_name.before {
+                let_go_of.extend(self.let_go_of_an_entry(replaced));
+            }
+        }
+        let_go_of
+    }
+
+    /// Put back what one tick replaced, the tick having been refused or
+    /// dropped, so each name it put textures under holds what the last
+    /// accepted tick left it, written views included: a name it replaced
+    /// holds what it held before, and a name it held for the first time, or
+    /// whose kept textures gave way, holds nothing. Only a name still holding
+    /// what the tick put there is changed; what the tick put there, or what it
+    /// replaced where the name has been replaced or let go of since, is
+    /// answered with the handle id it was held under, each owed its release.
+    pub(crate) fn put_back_what_a_tick_replaced(
+        &mut self,
+        mut replaced: ReplacedByOneTick,
+    ) -> Vec<(String, HeldAcquisition)> {
+        let mut let_go_of = Vec::new();
+        for ReplacedUnderOneName {
+            name,
+            before,
+            replacement,
+        } in std::mem::take(&mut replaced.under_each_name)
+            .into_iter()
+            .rev()
+        {
+            let still_the_tick_s = self
+                .held_for_its_pass_lists
+                .get(&name)
+                .is_some_and(|held| held.generation == replacement);
+            let let_go_of_this = match (still_the_tick_s, before) {
+                (true, BeforeTheTick::Held(replaced)) => {
+                    self.held_for_its_pass_lists.insert(name, replaced)
+                }
+                (true, BeforeTheTick::Nothing | BeforeTheTick::GaveWay) => {
+                    self.held_for_its_pass_lists.remove(&name)
+                }
+                (false, BeforeTheTick::Held(replaced)) => Some(replaced),
+                (false, BeforeTheTick::Nothing | BeforeTheTick::GaveWay) => None,
+            };
+            if let Some(entry) = let_go_of_this {
+                let_go_of.extend(self.let_go_of_an_entry(entry));
+            }
+        }
+        let_go_of
+    }
+
+    /// Let go of each texture of `entry`, answering each with the handle id
+    /// it was held under, each owed its release.
+    fn let_go_of_an_entry(
+        &mut self,
+        entry: HeldForThePassListsOfOneNode,
+    ) -> Vec<(String, HeldAcquisition)> {
+        self.release_held_acquisitions(entry.textures.into_handle_ids())
     }
 
     /// Release each acquisition held under `handle_ids`, handing its count
@@ -579,13 +703,22 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
 
     /// Reserve, allocate through `allocate` and hold one texture of `shape`,
     /// answering the handle id it is held under; the reservation handed back
-    /// when the allocation fails.
+    /// when the allocation fails. Where the reservation would pass the
+    /// shape's limit, what `replaced_by_the_tick` keeps of the shape gives way
+    /// first, into `let_go_of`, until it fits or none is kept.
     fn hold_one_more_of_shape(
         &mut self,
         shape: &OneOffAcquisitionShape,
+        replaced_by_the_tick: &mut ReplacedByOneTick,
+        let_go_of: &mut Vec<(String, HeldAcquisition)>,
         allocate: &mut impl FnMut() -> Result<(String, HeldAcquisition)>,
     ) -> Result<String> {
-        self.reserve_one_more_of_shape(shape)?;
+        while let Err(refusal) = self.reserve_one_more_of_shape(shape) {
+            let Some(kept) = replaced_by_the_tick.give_way_in(shape) else {
+                return Err(refusal);
+            };
+            let_go_of.extend(self.let_go_of_an_entry(kept));
+        }
         let (handle_id, held) =
             allocate().inspect_err(|_| self.hand_back_an_unheld_reservation_of_shape(shape))?;
         self.hold_a_reserved_acquisition(handle_id.clone(), shape.clone(), held);
@@ -598,18 +731,28 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
     /// first time the name is declared, and again when the name is declared
     /// with another shape or as the other kind. Two names never share a
     /// texture. What the name held in the same shape as the other kind is let
-    /// go of before anything is allocated, so it never counts against the
-    /// shape's limit; what it held in another shape is let go of once the new
-    /// textures are held. Refused, holding nothing new, when the node already
-    /// holds as many of the shape as one node may or an allocation fails.
-    /// Answers, refused or not, every texture let go of, each owed its
-    /// release: those the name held before, and those a refused allocation
-    /// made before it.
+    /// go of before anything is allocated, so a node at the shape's limit
+    /// can change a name's kind. What it held in another shape is kept, and
+    /// every name the tick puts textures under is noted in
+    /// `replaced_by_the_tick` with what it held before, for the tick to let go
+    /// of once submitted or put back where it is not; a name it held for the
+    /// first time, or after letting go of what it held as the other kind, is
+    /// noted as holding nothing before, which putting back restores. While a
+    /// tick resizes a name, its old and its new textures both count against
+    /// their shapes' limits; where a new texture would pass a shape's limit,
+    /// what the tick keeps of that shape gives way first, let go of at once,
+    /// and that name holds nothing where the tick is refused. Refused, holding
+    /// nothing new, when the node still holds as many of the shape as one node
+    /// may or an allocation fails. Answers, refused or not, every texture let
+    /// go of, each owed its release: those the name held in this shape as the
+    /// other kind, those that gave way, and those a refused allocation made
+    /// before it.
     pub(crate) fn held_for_its_pass_lists(
         &mut self,
         name: &str,
         held_as: HeldForThePassListsAs,
         shape: &OneOffAcquisitionShape,
+        replaced_by_the_tick: &mut ReplacedByOneTick,
         mut allocate: impl FnMut() -> Result<(String, HeldAcquisition)>,
     ) -> (Result<HeldForAPassList>, Vec<(String, HeldAcquisition)>) {
         if let Some(held) = self.already_held_for_its_pass_lists(name, held_as, shape) {
@@ -623,16 +766,26 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
         if held_in_this_shape_as_the_other_kind
             && let Some(before) = self.held_for_its_pass_lists.remove(name)
         {
-            let_go_of.extend(self.release_held_acquisitions(before.textures.into_handle_ids()));
+            let_go_of.extend(self.let_go_of_an_entry(before));
         }
         let textures = match held_as {
             HeldForThePassListsAs::Transient => self
-                .hold_one_more_of_shape(shape, &mut allocate)
+                .hold_one_more_of_shape(shape, replaced_by_the_tick, &mut let_go_of, &mut allocate)
                 .map(TexturesHeldForThePassLists::Transient),
             HeldForThePassListsAs::TemporalHistory => {
-                match self.hold_one_more_of_shape(shape, &mut allocate) {
+                match self.hold_one_more_of_shape(
+                    shape,
+                    replaced_by_the_tick,
+                    &mut let_go_of,
+                    &mut allocate,
+                ) {
                     Err(refusal) => Err(refusal),
-                    Ok(first) => match self.hold_one_more_of_shape(shape, &mut allocate) {
+                    Ok(first) => match self.hold_one_more_of_shape(
+                        shape,
+                        replaced_by_the_tick,
+                        &mut let_go_of,
+                        &mut allocate,
+                    ) {
                         Ok(second) => Ok(TexturesHeldForThePassLists::TemporalHistory {
                             textures: [first, second],
                             current_is_first: true,
@@ -661,16 +814,21 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
         let generation = self.next_generation_held_for_its_pass_lists;
         self.next_generation_held_for_its_pass_lists = generation.next();
         let held = textures.as_held_for_a_pass_list(generation);
-        if let Some(before) = self.held_for_its_pass_lists.insert(
+        let before = self.held_for_its_pass_lists.insert(
             name.to_owned(),
             HeldForThePassListsOfOneNode {
                 shape: shape.clone(),
                 textures,
                 generation,
             },
-        ) {
-            let_go_of.extend(self.release_held_acquisitions(before.textures.into_handle_ids()));
-        }
+        );
+        replaced_by_the_tick
+            .under_each_name
+            .push(ReplacedUnderOneName {
+                name: name.to_owned(),
+                before: before.map_or(BeforeTheTick::Nothing, BeforeTheTick::Held),
+                replacement: generation,
+            });
         (Ok(held), let_go_of)
     }
 

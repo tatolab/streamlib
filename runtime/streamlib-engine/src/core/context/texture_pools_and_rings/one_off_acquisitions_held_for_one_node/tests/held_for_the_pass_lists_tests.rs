@@ -7,8 +7,8 @@
 //! names.
 
 use super::super::{
-    HeldForThePassListsAs, ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE,
-    OneOffAcquisitionShape, OneOffAcquisitionsHeldForOneNode,
+    HeldForAPassList, HeldForThePassListsAs, ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE,
+    OneOffAcquisitionShape, OneOffAcquisitionsHeldForOneNode, ReplacedByOneTick,
 };
 use crate::core::Result;
 use crate::core::rhi::{TextureFormat, TextureUsages};
@@ -35,6 +35,256 @@ impl NumberedAllocations {
     }
 }
 
+/// The textures `held` holds for `name`, as a tick that is then submitted
+/// holds them: what the tick replaced is let go of with whatever the call
+/// let go of.
+fn held_by_an_accepted_tick(
+    held: &mut OneOffAcquisitionsHeldForOneNode<usize>,
+    name: &str,
+    held_as: HeldForThePassListsAs,
+    shape: &OneOffAcquisitionShape,
+    allocate: impl FnMut() -> Result<(String, usize)>,
+) -> (Result<HeldForAPassList>, Vec<(String, usize)>) {
+    let mut replaced = ReplacedByOneTick::default();
+    let (held_for_the_list, mut let_go_of) =
+        held.held_for_its_pass_lists(name, held_as, shape, &mut replaced, allocate);
+    let_go_of.extend(held.let_go_of_what_a_tick_replaced(replaced));
+    (held_for_the_list, let_go_of)
+}
+
+/// The values of each acquisition `let_go_of` names, in order.
+fn the_values_of(let_go_of: &[(String, usize)]) -> Vec<usize> {
+    let mut values: Vec<usize> = let_go_of.iter().map(|(_, held)| *held).collect();
+    values.sort_unstable();
+    values
+}
+
+/// A shape change allocates again, and keeps what the name held, still
+/// counted, for the tick to settle: submitted, what it held is let go of.
+///
+/// Red with what the name held let go of as it is replaced: the narrow
+/// history is no longer counted before the tick settles.
+#[test]
+fn a_shape_change_allocates_again_and_lets_go_of_what_it_held_once_submitted() {
+    let mut held: OneOffAcquisitionsHeldForOneNode<usize> =
+        OneOffAcquisitionsHeldForOneNode::default();
+    let mut allocations = NumberedAllocations::default();
+    let narrow = a_texture_of_width(64);
+    let wide = a_texture_of_width(128);
+    held_by_an_accepted_tick(
+        &mut held,
+        "history",
+        HeldForThePassListsAs::TemporalHistory,
+        &narrow,
+        || allocations.next(),
+    )
+    .0
+    .expect("the narrow history");
+
+    let mut replaced = ReplacedByOneTick::default();
+    let (widened, let_go_of) = held.held_for_its_pass_lists(
+        "history",
+        HeldForThePassListsAs::TemporalHistory,
+        &wide,
+        &mut replaced,
+        || allocations.next(),
+    );
+    widened.expect("the wide history");
+    assert_eq!(allocations.made, 4, "two textures for each shape");
+    assert!(
+        let_go_of.is_empty(),
+        "the narrow history is kept until the tick settles"
+    );
+    assert_eq!(held.held_or_reserved_count_of_shape(&narrow), 2);
+
+    let let_go_of = held.let_go_of_what_a_tick_replaced(replaced);
+    assert_eq!(
+        the_values_of(&let_go_of),
+        vec![1, 2],
+        "both narrow textures are owed their release"
+    );
+    assert_eq!(held.held_or_reserved_count_of_shape(&narrow), 0);
+    assert_eq!(held.held_or_reserved_count_of_shape(&wide), 2);
+}
+
+/// A tick refused or dropped after a shape change puts back what the name
+/// held, written views included, and lets go of what it allocated in its
+/// place.
+///
+/// Red with nothing put back: the name holds the wide history, never
+/// written, and the narrow one is lost.
+#[test]
+fn a_shape_change_refused_puts_back_what_the_name_held() {
+    let mut held: OneOffAcquisitionsHeldForOneNode<usize> =
+        OneOffAcquisitionsHeldForOneNode::default();
+    let mut allocations = NumberedAllocations::default();
+    let narrow = a_texture_of_width(64);
+    let wide = a_texture_of_width(128);
+    let narrowed = held_by_an_accepted_tick(
+        &mut held,
+        "history",
+        HeldForThePassListsAs::TemporalHistory,
+        &narrow,
+        || allocations.next(),
+    )
+    .0
+    .expect("the narrow history");
+    held.note_the_current_view_of_the_temporal_history_written("history");
+    held.flip_the_temporal_history("history");
+    let mut replaced = ReplacedByOneTick::default();
+    held.held_for_its_pass_lists(
+        "history",
+        HeldForThePassListsAs::TemporalHistory,
+        &wide,
+        &mut replaced,
+        || allocations.next(),
+    )
+    .0
+    .expect("the wide history");
+
+    let let_go_of = held.put_back_what_a_tick_replaced(replaced);
+    assert_eq!(
+        the_values_of(&let_go_of),
+        vec![3, 4],
+        "both wide textures are owed their release"
+    );
+    let put_back = held
+        .already_held_for_its_pass_lists("history", HeldForThePassListsAs::TemporalHistory, &narrow)
+        .expect("the narrow history is held again");
+    assert_eq!(put_back.generation, narrowed.generation);
+    assert!(put_back.previous_view_written, "its written view is kept");
+    assert_eq!(held.held_or_reserved_count_of_shape(&narrow), 2);
+    assert_eq!(held.held_or_reserved_count_of_shape(&wide), 0);
+}
+
+/// Two ticks in flight at once, each resizing a name of its own, each
+/// settle only what they replaced: the one refused puts back its own name
+/// and lets go of its own replacement, leaving the other tick's name, its
+/// replacement and what it replaced held, for that tick to let go of once
+/// submitted.
+///
+/// Red with a refused tick putting back what every tick in flight replaced:
+/// the other tick's name holds its old history again, and the replacement
+/// that tick is drawing into is let go of.
+#[test]
+fn each_tick_in_flight_settles_only_what_it_replaced() {
+    let mut held: OneOffAcquisitionsHeldForOneNode<usize> =
+        OneOffAcquisitionsHeldForOneNode::default();
+    let mut allocations = NumberedAllocations::default();
+    let narrow = a_texture_of_width(64);
+    let wide = a_texture_of_width(128);
+    for name in ["retained trail", "one-shot scratch"] {
+        held_by_an_accepted_tick(
+            &mut held,
+            name,
+            HeldForThePassListsAs::Transient,
+            &narrow,
+            || allocations.next(),
+        )
+        .0
+        .expect("the narrow transient");
+    }
+    let mut replaced_by_the_retained_tick = ReplacedByOneTick::default();
+    let retained_replacement = held
+        .held_for_its_pass_lists(
+            "retained trail",
+            HeldForThePassListsAs::Transient,
+            &wide,
+            &mut replaced_by_the_retained_tick,
+            || allocations.next(),
+        )
+        .0
+        .expect("the retained tick's wide transient");
+    let mut replaced_by_the_one_shot = ReplacedByOneTick::default();
+    held.held_for_its_pass_lists(
+        "one-shot scratch",
+        HeldForThePassListsAs::Transient,
+        &wide,
+        &mut replaced_by_the_one_shot,
+        || allocations.next(),
+    )
+    .0
+    .expect("the one-shot's wide transient");
+
+    let let_go_of = held.put_back_what_a_tick_replaced(replaced_by_the_one_shot);
+    assert_eq!(
+        the_values_of(&let_go_of),
+        vec![4],
+        "the one-shot's replacement alone"
+    );
+    assert!(
+        held.already_held_for_its_pass_lists(
+            "one-shot scratch",
+            HeldForThePassListsAs::Transient,
+            &narrow
+        )
+        .is_some(),
+        "the one-shot's name holds its narrow transient again"
+    );
+    assert_eq!(
+        held.already_held_for_its_pass_lists(
+            "retained trail",
+            HeldForThePassListsAs::Transient,
+            &wide
+        )
+        .map(|held| held.current_handle_id),
+        Some(retained_replacement.current_handle_id),
+        "the retained tick's name still holds what it is drawing into"
+    );
+
+    let let_go_of = held.let_go_of_what_a_tick_replaced(replaced_by_the_retained_tick);
+    assert_eq!(
+        the_values_of(&let_go_of),
+        vec![1],
+        "the retained tick's narrow transient"
+    );
+    assert_eq!(held.held_or_reserved_count_of_shape(&narrow), 1);
+    assert_eq!(held.held_or_reserved_count_of_shape(&wide), 1);
+}
+
+/// A tick replacing one name twice, refused, puts back what the last
+/// accepted tick left the name, and lets go of both its replacements.
+///
+/// Red with what a tick replaced put back in the order it replaced it: the
+/// name holds the tick's first replacement, which no accepted tick declared.
+#[test]
+fn a_name_replaced_twice_by_a_refused_tick_holds_what_it_held_before() {
+    let mut held: OneOffAcquisitionsHeldForOneNode<usize> =
+        OneOffAcquisitionsHeldForOneNode::default();
+    let mut allocations = NumberedAllocations::default();
+    let narrow = a_texture_of_width(64);
+    held_by_an_accepted_tick(
+        &mut held,
+        "glow",
+        HeldForThePassListsAs::Transient,
+        &narrow,
+        || allocations.next(),
+    )
+    .0
+    .expect("the narrow transient");
+    let mut replaced = ReplacedByOneTick::default();
+    for width in [128, 256] {
+        held.held_for_its_pass_lists(
+            "glow",
+            HeldForThePassListsAs::Transient,
+            &a_texture_of_width(width),
+            &mut replaced,
+            || allocations.next(),
+        )
+        .0
+        .expect("a wider transient");
+    }
+
+    let let_go_of = held.put_back_what_a_tick_replaced(replaced);
+    assert_eq!(the_values_of(&let_go_of), vec![2, 3], "both replacements");
+    assert!(
+        held.already_held_for_its_pass_lists("glow", HeldForThePassListsAs::Transient, &narrow)
+            .is_some(),
+        "the name holds its narrow transient again"
+    );
+    assert_eq!(held.held_or_reserved_count_of_shape(&narrow), 1);
+}
+
 #[test]
 fn a_transient_is_allocated_on_first_use_and_kept_while_its_shape_holds() {
     let mut held: OneOffAcquisitionsHeldForOneNode<usize> =
@@ -42,18 +292,24 @@ fn a_transient_is_allocated_on_first_use_and_kept_while_its_shape_holds() {
     let mut allocations = NumberedAllocations::default();
     let shape = a_texture_of_width(64);
 
-    let first = held
-        .held_for_its_pass_lists("bloom", HeldForThePassListsAs::Transient, &shape, || {
-            allocations.next()
-        })
-        .0
-        .expect("the first frame allocates");
-    let second = held
-        .held_for_its_pass_lists("bloom", HeldForThePassListsAs::Transient, &shape, || {
-            allocations.next()
-        })
-        .0
-        .expect("the next frame keeps it");
+    let first = held_by_an_accepted_tick(
+        &mut held,
+        "bloom",
+        HeldForThePassListsAs::Transient,
+        &shape,
+        || allocations.next(),
+    )
+    .0
+    .expect("the first frame allocates");
+    let second = held_by_an_accepted_tick(
+        &mut held,
+        "bloom",
+        HeldForThePassListsAs::Transient,
+        &shape,
+        || allocations.next(),
+    )
+    .0
+    .expect("the next frame keeps it");
 
     assert_eq!(
         allocations.made, 1,
@@ -72,49 +328,14 @@ fn a_transient_is_allocated_on_first_use_and_kept_while_its_shape_holds() {
 }
 
 #[test]
-fn a_shape_change_allocates_again_and_lets_go_of_what_it_held() {
-    let mut held: OneOffAcquisitionsHeldForOneNode<usize> =
-        OneOffAcquisitionsHeldForOneNode::default();
-    let mut allocations = NumberedAllocations::default();
-    let narrow = a_texture_of_width(64);
-    let wide = a_texture_of_width(128);
-    let (narrowed, nothing_let_go_of) = held.held_for_its_pass_lists(
-        "history",
-        HeldForThePassListsAs::TemporalHistory,
-        &narrow,
-        || allocations.next(),
-    );
-    narrowed.expect("the narrow history");
-    assert!(nothing_let_go_of.is_empty());
-
-    let (widened, let_go_of) = held.held_for_its_pass_lists(
-        "history",
-        HeldForThePassListsAs::TemporalHistory,
-        &wide,
-        || allocations.next(),
-    );
-    widened.expect("the wide history");
-
-    assert_eq!(allocations.made, 4, "two textures for each shape");
-    let mut let_go_of: Vec<usize> = let_go_of.iter().map(|(_, held)| *held).collect();
-    let_go_of.sort_unstable();
-    assert_eq!(
-        let_go_of,
-        vec![1, 2],
-        "both narrow textures are owed their release"
-    );
-    assert_eq!(held.held_or_reserved_count_of_shape(&narrow), 0);
-    assert_eq!(held.held_or_reserved_count_of_shape(&wide), 2);
-}
-
-#[test]
 fn a_temporal_history_reads_last_frames_texture_once_the_frame_is_flipped() {
     let mut held: OneOffAcquisitionsHeldForOneNode<usize> =
         OneOffAcquisitionsHeldForOneNode::default();
     let mut allocations = NumberedAllocations::default();
     let shape = a_texture_of_width(64);
     let mut frame = || {
-        held.held_for_its_pass_lists(
+        held_by_an_accepted_tick(
+            &mut held,
             "anti-aliasing history",
             HeldForThePassListsAs::TemporalHistory,
             &shape,
@@ -136,15 +357,15 @@ fn a_temporal_history_reads_last_frames_texture_once_the_frame_is_flipped() {
     drop(frame);
 
     held.flip_the_temporal_history("anti-aliasing history");
-    let second = held
-        .held_for_its_pass_lists(
-            "anti-aliasing history",
-            HeldForThePassListsAs::TemporalHistory,
-            &shape,
-            || allocations.next(),
-        )
-        .0
-        .expect("the history");
+    let second = held_by_an_accepted_tick(
+        &mut held,
+        "anti-aliasing history",
+        HeldForThePassListsAs::TemporalHistory,
+        &shape,
+        || allocations.next(),
+    )
+    .0
+    .expect("the history");
 
     assert_ne!(
         first.current_handle_id,
@@ -168,18 +389,24 @@ fn two_names_of_one_shape_never_share_a_texture() {
         OneOffAcquisitionsHeldForOneNode::default();
     let mut allocations = NumberedAllocations::default();
     let shape = a_texture_of_width(64);
-    let glow = held
-        .held_for_its_pass_lists("glow", HeldForThePassListsAs::Transient, &shape, || {
-            allocations.next()
-        })
-        .0
-        .expect("glow");
-    let streaks = held
-        .held_for_its_pass_lists("streaks", HeldForThePassListsAs::Transient, &shape, || {
-            allocations.next()
-        })
-        .0
-        .expect("streaks");
+    let glow = held_by_an_accepted_tick(
+        &mut held,
+        "glow",
+        HeldForThePassListsAs::Transient,
+        &shape,
+        || allocations.next(),
+    )
+    .0
+    .expect("glow");
+    let streaks = held_by_an_accepted_tick(
+        &mut held,
+        "streaks",
+        HeldForThePassListsAs::Transient,
+        &shape,
+        || allocations.next(),
+    )
+    .0
+    .expect("streaks");
 
     assert_ne!(glow.current_handle_id, streaks.current_handle_id);
     assert_eq!(held.held_or_reserved_count_of_shape(&shape), 2);
@@ -191,7 +418,8 @@ fn a_refused_allocation_holds_nothing_new_and_lets_go_of_the_half_made_history()
         OneOffAcquisitionsHeldForOneNode::default();
     let shape = a_texture_of_width(64);
     let mut made = 0;
-    let (refused, let_go_of) = held.held_for_its_pass_lists(
+    let (refused, let_go_of) = held_by_an_accepted_tick(
+        &mut held,
         "history",
         HeldForThePassListsAs::TemporalHistory,
         &shape,
@@ -227,7 +455,8 @@ fn the_helpers_teardown_lets_go_of_what_its_pass_lists_held() {
         OneOffAcquisitionsHeldForOneNode::default();
     let mut allocations = NumberedAllocations::default();
     let shape = a_texture_of_width(64);
-    held.held_for_its_pass_lists(
+    held_by_an_accepted_tick(
+        &mut held,
         "history",
         HeldForThePassListsAs::TemporalHistory,
         &shape,
@@ -237,7 +466,8 @@ fn the_helpers_teardown_lets_go_of_what_its_pass_lists_held() {
     .expect("the history");
 
     assert_eq!(held.release_every_held_acquisition().len(), 2);
-    held.held_for_its_pass_lists(
+    held_by_an_accepted_tick(
+        &mut held,
         "history",
         HeldForThePassListsAs::TemporalHistory,
         &shape,
@@ -260,7 +490,8 @@ fn a_change_of_kind_alone_lets_go_before_it_reserves() {
         OneOffAcquisitionsHeldForOneNode::default();
     let mut allocations = NumberedAllocations::default();
     let shape = a_texture_of_width(64);
-    held.held_for_its_pass_lists(
+    held_by_an_accepted_tick(
+        &mut held,
         "trail",
         HeldForThePassListsAs::TemporalHistory,
         &shape,
@@ -269,7 +500,8 @@ fn a_change_of_kind_alone_lets_go_before_it_reserves() {
     .0
     .expect("the history");
     for filler in 2..ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE {
-        held.held_for_its_pass_lists(
+        held_by_an_accepted_tick(
+            &mut held,
             &format!("filler {filler}"),
             HeldForThePassListsAs::Transient,
             &shape,
@@ -284,10 +516,13 @@ fn a_change_of_kind_alone_lets_go_before_it_reserves() {
         "the node holds as many of the shape as it may"
     );
 
-    let (transient, let_go_of) =
-        held.held_for_its_pass_lists("trail", HeldForThePassListsAs::Transient, &shape, || {
-            allocations.next()
-        });
+    let (transient, let_go_of) = held_by_an_accepted_tick(
+        &mut held,
+        "trail",
+        HeldForThePassListsAs::Transient,
+        &shape,
+        || allocations.next(),
+    );
 
     let transient = transient.expect("the change of kind is not refused at the limit");
     assert!(transient.previous_handle_id.is_none());
@@ -317,7 +552,7 @@ fn a_transient_reallocated_bumps_its_generation() {
     let narrow = a_texture_of_width(64);
     let wide = a_texture_of_width(128);
     let mut held_as = |held_as: HeldForThePassListsAs, shape: &OneOffAcquisitionShape| {
-        held.held_for_its_pass_lists("glow", held_as, shape, || allocations.next())
+        held_by_an_accepted_tick(&mut held, "glow", held_as, shape, || allocations.next())
             .0
             .expect("the transient")
     };
@@ -360,7 +595,8 @@ fn a_history_s_previous_reads_as_never_written_until_a_list_writes_its_current_v
     let mut allocations = NumberedAllocations::default();
     let shape = a_texture_of_width(64);
     let mut frame = |held: &mut OneOffAcquisitionsHeldForOneNode<usize>| {
-        held.held_for_its_pass_lists(
+        held_by_an_accepted_tick(
+            held,
             "trail",
             HeldForThePassListsAs::TemporalHistory,
             &shape,
@@ -399,5 +635,95 @@ fn a_history_s_previous_reads_as_never_written_until_a_list_writes_its_current_v
         !frame(&mut held).previous_view_written
             && frame(&mut held).generation == after_the_flip.generation,
         "a flip keeps the history's generation"
+    );
+}
+
+/// A tick at the shape's limit, resizing one name onto the shape another
+/// name leaves, has the other name's kept texture give way rather than be
+/// refused: the reservation fits once the kept texture of that shape is let
+/// go of. Refused after, the tick puts back the names it still keeps and
+/// lets go of the one that gave way, which then holds nothing.
+///
+/// Red with kept textures counted until the tick settles: the resize onto
+/// the shape is refused at the limit, and so is every retry.
+#[test]
+fn a_kept_texture_gives_way_at_the_shape_s_limit() {
+    let mut held: OneOffAcquisitionsHeldForOneNode<usize> =
+        OneOffAcquisitionsHeldForOneNode::default();
+    let mut allocations = NumberedAllocations::default();
+    let narrow = a_texture_of_width(64);
+    let middle = a_texture_of_width(128);
+    let wide = a_texture_of_width(256);
+    for name in std::iter::once("leaving".to_string()).chain(
+        (1..ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE)
+            .map(|filler| format!("filler {filler}")),
+    ) {
+        held_by_an_accepted_tick(
+            &mut held,
+            &name,
+            HeldForThePassListsAs::Transient,
+            &middle,
+            || allocations.next(),
+        )
+        .0
+        .expect("a transient below the limit");
+    }
+    held_by_an_accepted_tick(
+        &mut held,
+        "arriving",
+        HeldForThePassListsAs::Transient,
+        &narrow,
+        || allocations.next(),
+    )
+    .0
+    .expect("the narrow transient");
+    assert_eq!(
+        held.held_or_reserved_count_of_shape(&middle),
+        ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE,
+        "the node holds as many of the middle shape as it may"
+    );
+
+    let mut replaced = ReplacedByOneTick::default();
+    let mut let_go_of = Vec::new();
+    for (name, shape) in [("leaving", &wide), ("arriving", &middle)] {
+        let (resized, released) = held.held_for_its_pass_lists(
+            name,
+            HeldForThePassListsAs::Transient,
+            shape,
+            &mut replaced,
+            || allocations.next(),
+        );
+        resized.unwrap_or_else(|refusal| panic!("{name} resized onto its new shape: {refusal}"));
+        let_go_of.extend(released);
+    }
+    assert_eq!(
+        the_values_of(&let_go_of),
+        vec![1],
+        "the leaving name's kept middle texture gave way"
+    );
+    assert_eq!(
+        held.held_or_reserved_count_of_shape(&middle),
+        ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE
+    );
+
+    let let_go_of = held.put_back_what_a_tick_replaced(replaced);
+    assert_eq!(
+        the_values_of(&let_go_of),
+        vec![18, 19],
+        "the tick's wide and middle textures"
+    );
+    assert!(
+        held.already_held_for_its_pass_lists("arriving", HeldForThePassListsAs::Transient, &narrow)
+            .is_some(),
+        "the arriving name, still kept, is put back"
+    );
+    assert!(
+        !held.holds_textures_for_its_pass_lists_under("leaving"),
+        "the name whose kept texture gave way holds nothing"
+    );
+    assert_eq!(held.held_or_reserved_count_of_shape(&wide), 0);
+    assert_eq!(
+        held.held_or_reserved_count_of_shape(&middle),
+        ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE - 1
     );
 }
