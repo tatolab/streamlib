@@ -67,9 +67,10 @@ const RUNTIME_ENDS_WITHIN: Duration = Duration::from_secs(30);
 
 #[derive(Args)]
 pub struct StressBenchmarkArguments {
-    /// The stress project to run, by its comp document's name in
+    /// The stress projects to run, each by its comp document's name in
     /// `tests/project-on-runtime/stress-projects` (`virtual-set-1080p`), or `all`.
-    stress_project: String,
+    #[arg(required = true)]
+    stress_projects: Vec<String>,
     /// Seconds measured once the warm-up has passed.
     #[arg(long, default_value_t = 10.0)]
     seconds: f64,
@@ -106,17 +107,7 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
             .context("--first-frames-within-seconds must be a non-negative number of seconds")?,
     };
     let every_one = every_stress_project(&repository_root)?;
-    let stress_projects = if arguments.stress_project == "all" {
-        every_one
-    } else {
-        anyhow::ensure!(
-            every_one.contains(&arguments.stress_project),
-            "no stress project is named {:?}; the stress projects are {}, or `all`",
-            arguments.stress_project,
-            every_one.join(", ")
-        );
-        vec![arguments.stress_project]
-    };
+    let stress_projects = the_stress_projects_named(&arguments.stress_projects, every_one)?;
     let runtime_unit = repository_root.join(&arguments.runtime_unit);
     for executable in [TATOLABD, TATOLAB] {
         let path = runtime_executable(&runtime_unit, executable);
@@ -218,6 +209,26 @@ fn the_gpu_driver_version() -> Option<String> {
         return None;
     }
     driver_version_in(&String::from_utf8_lossy(&answered.stdout))
+}
+
+/// The stress projects `named` names, of `every_one`: each in the order named, once, or all of
+/// them for `all`; refused for a name no stress project has.
+fn the_stress_projects_named(named: &[String], every_one: Vec<String>) -> Result<Vec<String>> {
+    if named.iter().any(|name| name == "all") {
+        return Ok(every_one);
+    }
+    let mut chosen: Vec<String> = Vec::new();
+    for name in named {
+        anyhow::ensure!(
+            every_one.contains(name),
+            "no stress project is named {name:?}; the stress projects are {}, or `all`",
+            every_one.join(", ")
+        );
+        if !chosen.contains(name) {
+            chosen.push(name.clone());
+        }
+    }
+    Ok(chosen)
 }
 
 /// Refused unless `runtime_unit` was built to keep the machine's directories under

@@ -154,3 +154,37 @@ fn a_project_log_that_rolled_over_is_refused() {
     let refusal = refuse_a_log_that_rolled_over(&log).unwrap_err().to_string();
     assert!(refusal.contains("project.1.jsonl"), "{refusal}");
 }
+
+#[test]
+fn several_stress_projects_run_in_the_order_named_and_all_runs_every_one() {
+    let every_one = || {
+        ["two-scene-renders", "virtual-set-1080p", "virtual-set-4k"]
+            .map(str::to_owned)
+            .to_vec()
+    };
+    let named =
+        |names: &[&str]| -> Vec<String> { names.iter().map(|name| (*name).to_owned()).collect() };
+    assert_eq!(
+        the_stress_projects_named(
+            &named(&[
+                "virtual-set-1080p",
+                "two-scene-renders",
+                "virtual-set-1080p"
+            ]),
+            every_one()
+        )
+        .unwrap(),
+        ["virtual-set-1080p", "two-scene-renders"]
+    );
+    assert_eq!(
+        the_stress_projects_named(&named(&["all"]), every_one()).unwrap(),
+        every_one()
+    );
+    let refusal = the_stress_projects_named(&named(&["virtual-set-8k"]), every_one())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refusal.contains("virtual-set-8k") && refusal.contains("virtual-set-4k"),
+        "{refusal}"
+    );
+}
