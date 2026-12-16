@@ -177,15 +177,26 @@ impl GpuContext {
         surface_id: &str,
     ) -> Result<crate::core::rhi::Buffer> {
         self.refuse_a_retired_frame_id(surface_id)?;
-        self.buffer_registrations
-            .lock()
-            .get(pool_slot_key_of_surface_id(surface_id))
-            .map(|registered| registered.buffer.clone())
+        self.buffer_of_the_slot_in_the_parent_wide_map(surface_id)
             .ok_or_else(|| {
                 Error::NotFound(format!(
                     "no buffer is registered under surface id {surface_id:?}"
                 ))
             })
+    }
+
+    /// The buffer the parent-wide map holds under the pool slot `surface_id`
+    /// names, whatever generation it names; a claim shares it before the
+    /// generation is checked.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn buffer_of_the_slot_in_the_parent_wide_map(
+        &self,
+        surface_id: &str,
+    ) -> Option<crate::core::rhi::Buffer> {
+        self.buffer_registrations
+            .lock()
+            .get(pool_slot_key_of_surface_id(surface_id))
+            .map(|registered| registered.buffer.clone())
     }
 
     /// Acquire this process's registered texture for `surface_id` back from

@@ -5,7 +5,8 @@
 //! node output pool each delta names, bound to a dispatch's storage buffer;
 //! a frame that is not a tensor storage buffer of the slot's layout, a
 //! texture or a tensor of another element type or shape, is refused as of
-//! another shape, naming the import.
+//! another shape, naming the import. A claim on a tensor frame holds its
+//! slot against its producer's reuse until the claim is let go of.
 
 use super::retained_frame_program_under_test::{
     HelperDeclaringPrograms, RED, a_camera_frame_painted, a_compute_kernel, a_delta_of, a_program,
@@ -282,5 +283,85 @@ fn a_storage_buffer_slot_is_refused_a_texture_another_element_type_and_another_s
             0
         ),
         "a tensor frame of fewer points than its slot declares"
+    );
+}
+
+/// A claim on a tensor frame of a node output pool, as a tick takes it on a
+/// frame it imports before binding it, holds the frame's slot against its
+/// producer: the producer's next acquire from the pool is handed another
+/// slot, or none, never the claimed slot at a later generation, so the
+/// claimed generation is still published, and a binding of it reads the
+/// frame claimed. Once the claim is let go of, the slot is the producer's
+/// again.
+///
+/// Red with the claim sharing no backing of a tensor: the producer's next
+/// acquire rehands the claimed slot at the next generation, and the claimed
+/// frame is retired before anything binds it.
+#[test]
+fn a_claimed_tensor_frame_s_slot_is_not_rehanded_to_its_producer() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "claimed_points",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let points = a_points_frame_filled(&helper);
+    let claimed_frame = importing(&points, generation_of(&points)).into();
+    let host = helper.sandbox.host_inner();
+    let frame_id = host
+        .published_frame_id_of_the_gpu_pool_slot_frame(&claimed_frame)
+        .expect("a frame of a pool this process holds");
+    let claim = helper
+        .sandbox
+        .claim_surface_against_producer_reuse(&frame_id)
+        .expect("a frame just published is claimed");
+
+    let acquire_the_next_points = || {
+        answered(
+            &helper.sandbox,
+            &helper.registry,
+            EscalateRequest::AcquireStorageBuffer(EscalateRequestAcquireStorageBuffer {
+                dtype: "float32".to_string(),
+                node_output_pool: Some(EscalateRequestNodeOutputPool {
+                    pool_key: "points".to_string(),
+                    rotation_depth: 1,
+                }),
+                request_id: "acquire the next points".to_string(),
+                shape: vec![ELEMENTS as u64],
+            }),
+        )
+    };
+    if let EscalateResponse::Ok(next) = acquire_the_next_points() {
+        let next = next
+            .gpu_pool_slot_frame
+            .expect("a frame of a pool whose slots lease claim-table rows names its row");
+        assert!(
+            (next.pool.as_str(), next.slot) != (points.pool.as_str(), points.slot),
+            "the producer is handed the claimed slot again, at generation {}",
+            next.generation
+        );
+    }
+    assert!(
+        host.frame_id_of_a_gpu_pool_slot_frame_still_published(&claimed_frame)
+            .is_ok(),
+        "the claimed generation is still published"
+    );
+    assert!(
+        host.resolve_buffer_from_the_parent_wide_map_by_surface_id(&frame_id)
+            .is_ok(),
+        "a binding of the claimed frame resolves it"
+    );
+
+    drop(claim);
+    let _ = host.device().inner.wait_idle();
+    assert!(
+        (0..4).any(|_| matches!(
+            acquire_the_next_points(),
+            EscalateResponse::Ok(ref acquired)
+                if acquired.gpu_pool_slot_frame.as_ref().is_some_and(|frame| {
+                    (frame.pool.as_str(), frame.slot) == (points.pool.as_str(), points.slot)
+                })
+        )),
+        "the slot let go of is the producer's again"
     );
 }
