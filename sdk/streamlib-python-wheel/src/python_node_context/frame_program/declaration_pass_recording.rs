@@ -307,7 +307,8 @@ impl PythonFrameProgramDeclaration {
 
     /// Finish the pass the list recorded last, of `kind`: `finish` writes
     /// what it adds to its wire entry, then the entry names `enable_bit` and
-    /// the values `slots` it takes per frame.
+    /// the values `slots` it takes per frame, each by its number among the
+    /// program's per-frame values.
     fn finish_the_last_pass<'py>(
         &self,
         python: Python<'py>,
@@ -326,39 +327,96 @@ impl PythonFrameProgramDeclaration {
             entry.set_item("enable_bit", bit)?;
         }
         if !slots.is_empty() {
-            entry.set_item("slots", wire_slots_of(python, kind, slots)?)?;
+            let wire_slots = {
+                let recording = self.recording.lock();
+                let mut numbered = NumberedPerFrameValues::of(&recording.slots_taken);
+                wire_slots_of(python, kind, slots, &mut numbered)?
+            };
+            entry.set_item("slots", wire_slots)?;
         }
         Ok(())
     }
 }
 
+/// The number the wire names each per-frame value of a program by: one for
+/// each declared value and the bytes it is declared with, in the order the
+/// passes first take them, so every pass taking a value declared with the
+/// same bytes names one number the engine lays out once, and a value of
+/// draw counts each draw declares with counts of its own is laid out once
+/// for each.
+struct NumberedPerFrameValues<'recorded> {
+    numbered: Vec<(usize, &'recorded [u8])>,
+}
+
+impl<'recorded> NumberedPerFrameValues<'recorded> {
+    /// The values the passes recorded before took, `slots_taken`, numbered.
+    fn of(slots_taken: &'recorded [SlotTakenByAPass]) -> Self {
+        let mut numbered = Self {
+            numbered: Vec::new(),
+        };
+        for taken in slots_taken {
+            numbered.number_of(taken);
+        }
+        numbered
+    }
+
+    /// The number of the value `taken` reads, numbering it next where no
+    /// pass before took it.
+    fn number_of(&mut self, taken: &'recorded SlotTakenByAPass) -> u32 {
+        let key = (taken.value, taken.initial.as_slice());
+        let place = match self.numbered.iter().position(|known| *known == key) {
+            Some(place) => place,
+            None => {
+                self.numbered.push(key);
+                self.numbered.len() - 1
+            }
+        };
+        // A program's values each take arena bytes, so their count is far
+        // below a u32's.
+        place as u32
+    }
+}
+
 /// The `slots` a pass of `kind` takes per frame, as its wire entry names
-/// them.
-fn wire_slots_of<'py>(
+/// them: each by the number `numbered` gives the value it reads, numbered
+/// in the order the wire names them.
+fn wire_slots_of<'py, 'recorded>(
     python: Python<'py>,
     kind: PassKind,
-    slots: &[SlotTakenByAPass],
+    slots: &'recorded [SlotTakenByAPass],
+    numbered: &mut NumberedPerFrameValues<'recorded>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let wire_slots = PyDict::new(python);
-    let takes = |slot: &SlotOfAPass| slots.iter().any(|taken| taken.slot == *slot);
-    wire_slots.set_item("push_constants", takes(&SlotOfAPass::PushConstants))?;
-    if kind == PassKind::Draw {
-        let uniform_buffers: Vec<&str> = slots
+    let number_of = |wanted: &SlotOfAPass, numbered: &mut NumberedPerFrameValues<'recorded>| {
+        slots
             .iter()
-            .filter_map(|taken| match &taken.slot {
-                SlotOfAPass::UniformBuffer(name) => Some(name.as_str()),
-                _ => None,
-            })
-            .collect();
+            .find(|taken| taken.slot == *wanted)
+            .map(|taken| numbered.number_of(taken))
+    };
+    if let Some(value) = number_of(&SlotOfAPass::PushConstants, numbered) {
+        wire_slots.set_item("push_constants", value)?;
+    }
+    if kind == PassKind::Draw {
+        let uniform_buffers = PyList::empty(python);
+        for taken in slots {
+            if let SlotOfAPass::UniformBuffer(name) = &taken.slot {
+                let uniform_buffer = PyDict::new(python);
+                uniform_buffer.set_item("name", name)?;
+                uniform_buffer.set_item("value", numbered.number_of(taken))?;
+                uniform_buffers.append(uniform_buffer)?;
+            }
+        }
         if !uniform_buffers.is_empty() {
             wire_slots.set_item("uniform_buffers", uniform_buffers)?;
         }
-        wire_slots.set_item("draw_counts", takes(&SlotOfAPass::DrawCounts))?;
-        if takes(&SlotOfAPass::ViewportScissor) {
-            wire_slots.set_item("viewport_scissor", true)?;
+        if let Some(value) = number_of(&SlotOfAPass::DrawCounts, numbered) {
+            wire_slots.set_item("draw_counts", value)?;
         }
-    } else {
-        wire_slots.set_item("group_count", takes(&SlotOfAPass::GroupCount))?;
+        if let Some(value) = number_of(&SlotOfAPass::ViewportScissor, numbered) {
+            wire_slots.set_item("viewport_scissor", value)?;
+        }
+    } else if let Some(value) = number_of(&SlotOfAPass::GroupCount, numbered) {
+        wire_slots.set_item("group_count", value)?;
     }
     Ok(wire_slots)
 }

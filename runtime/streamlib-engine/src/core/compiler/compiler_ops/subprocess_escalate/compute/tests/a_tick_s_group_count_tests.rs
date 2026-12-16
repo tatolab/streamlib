@@ -93,7 +93,7 @@ fn a_dispatch_slot_naming_push_constants_its_kernel_does_not_declare_is_refused(
     let EscalateRequestPass::Dispatch(wire) = &mut declaration.passes[0] else {
         unreachable!("the one pass is the dispatch")
     };
-    wire.slots.push_constants = true;
+    wire.slots.push_constants = Some(0);
 
     let refusal = match resolve_a_frame_program(&sandbox, &registry, declaration) {
         Ok(_) => panic!("a push-constant slot on a kernel declaring none was resolved"),

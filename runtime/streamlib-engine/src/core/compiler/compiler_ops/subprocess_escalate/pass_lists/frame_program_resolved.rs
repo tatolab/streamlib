@@ -15,7 +15,9 @@ use super::frame_program_declared::{
     FrameProgramDeclared, PassDeclared, PassKindDeclared, SelectorDeclared,
     TemporalHistoryFallback, declared_frame_program_of, extent_the_rule_comes_to,
 };
-use super::frame_program_delta_layout::{PassTakingValues, PerFrameValueToLayOut};
+use super::frame_program_delta_layout::{
+    PassTakingValues, PerFrameValueOfAPass, PerFrameValueToLayOut,
+};
 use super::resources_of_a_list::{ResourceDeclared, ResourceKnownAtDeclaration};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassDraw, EscalateRequestExtent,
@@ -243,17 +245,16 @@ impl FrameProgramResolved {
                 ),
                 _ => continue,
             };
-            values.extend(
-                kinds_and_sizes
-                    .into_iter()
-                    .map(|(kind, size)| PerFrameValueToLayOut {
-                        pass: index,
-                        pass_name: pass.name.clone(),
-                        taken_by,
-                        kind,
-                        size,
-                    }),
-            );
+            values.extend(kinds_and_sizes.into_iter().map(
+                |PerFrameValueOfAPass { value, kind, size }| PerFrameValueToLayOut {
+                    pass: index,
+                    pass_name: pass.name.clone(),
+                    taken_by,
+                    value,
+                    kind,
+                    size,
+                },
+            ));
         }
         values
     }
@@ -288,15 +289,15 @@ pub(in super::super) enum PerFrameSlotsOfOnePass {
     TakesNoPerFrameValue,
 }
 
-/// Refuse a per-frame slot naming the push constants, where `push_constants`,
-/// of the kernel `kernel_id`, whose push constants are `push_constant_size`
-/// bytes, where it declares none.
+/// Refuse a per-frame slot naming the push constants, where `push_constants`
+/// names the value they read, of the kernel `kernel_id`, whose push
+/// constants are `push_constant_size` bytes, where it declares none.
 pub(in super::super) fn refuse_a_push_constants_slot_on_a_kernel_declaring_none(
-    push_constants: bool,
+    push_constants: Option<u32>,
     push_constant_size: u32,
     kernel_id: &str,
 ) -> Result<()> {
-    if push_constants && push_constant_size == 0 {
+    if push_constants.is_some() && push_constant_size == 0 {
         return Err(Error::GpuError(format!(
             "a per-frame slot names the push constants of kernel {kernel_id:?}, which declares \
              none"
@@ -305,21 +306,32 @@ pub(in super::super) fn refuse_a_push_constants_slot_on_a_kernel_declaring_none(
     Ok(())
 }
 
-/// Which values of one draw a frame program takes per frame.
+/// Which values of one draw a frame program takes per frame, each by the
+/// number of the per-frame value it reads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in super::super) struct PerFrameSlotsOfOneDraw {
-    pub(in super::super) push_constants: bool,
-    /// Each uniform buffer, by the binding the shaders declare it at.
-    pub(in super::super) uniform_buffer_bindings: Vec<u32>,
-    pub(in super::super) draw_counts: bool,
-    pub(in super::super) viewport_scissor: bool,
+    pub(in super::super) push_constants: Option<u32>,
+    /// Each uniform buffer, by the binding the shaders declare it at, and
+    /// the number of the value it reads.
+    pub(in super::super) uniform_buffers: Vec<PerFrameUniformBufferOfOneDraw>,
+    pub(in super::super) draw_counts: Option<u32>,
+    pub(in super::super) viewport_scissor: Option<u32>,
 }
 
-/// Which values of one dispatch a frame program takes per frame.
+/// One uniform buffer of a draw a frame program takes per frame: the
+/// binding the shaders declare it at, and the number of the value it reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in super::super) struct PerFrameUniformBufferOfOneDraw {
+    pub(in super::super) binding: u32,
+    pub(in super::super) value: u32,
+}
+
+/// Which values of one dispatch a frame program takes per frame, each by
+/// the number of the per-frame value it reads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in super::super) struct PerFrameSlotsOfOneDispatch {
-    pub(in super::super) push_constants: bool,
-    pub(in super::super) group_count: bool,
+    pub(in super::super) push_constants: Option<u32>,
+    pub(in super::super) group_count: Option<u32>,
 }
 
 /// What one pass of a list resolves to once, by its kind.
@@ -612,7 +624,7 @@ pub(in super::super) fn resolve_a_frame_program(
                     render_area,
                 } => {
                     let slots = std::mem::take(&mut draw.slots);
-                    if slots.viewport_scissor
+                    if slots.viewport_scissor.is_some()
                         && render_area_rule.is_some_and(|rule| rule.follows_the_extent())
                     {
                         return Err(Error::GpuError(

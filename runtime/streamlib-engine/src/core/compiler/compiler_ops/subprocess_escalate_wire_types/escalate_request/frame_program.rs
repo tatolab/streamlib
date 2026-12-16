@@ -186,40 +186,53 @@ pub(crate) struct EscalateRequestSelectorCandidate {
 }
 
 /// Which values of a draw a retained frame program takes per frame in place
-/// of those it was declared with; none where left out.
+/// of those it was declared with, each by the number of the per-frame value
+/// it reads; none where left out. Passes naming one number read one value,
+/// which a delta's arena lays out once for all of them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestDrawPassSlots {
     /// The push constants; the kernel declares some.
-    #[serde(default)]
-    pub(crate) push_constants: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) push_constants: Option<u32>,
 
     /// Each uniform buffer, named as the shaders name it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) uniform_buffers: Vec<String>,
+    pub(crate) uniform_buffers: Vec<EscalateRequestPerFrameUniformBuffer>,
 
     /// The counts the draw reads its vertices, indices and instances by.
-    #[serde(default)]
-    pub(crate) draw_counts: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) draw_counts: Option<u32>,
 
     /// The viewport and scissor of a draw whose render area is fixed and
-    /// which names both; left out where false.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) viewport_scissor: bool,
+    /// which names both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) viewport_scissor: Option<u32>,
+}
+
+/// One uniform buffer of a draw a retained frame program takes per frame:
+/// its name, as the shaders name it, and the number of the per-frame value
+/// it reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestPerFrameUniformBuffer {
+    pub(crate) name: String,
+    pub(crate) value: u32,
 }
 
 /// Which values of a dispatch a retained frame program takes per frame in
-/// place of those it was declared with; none where left out.
+/// place of those it was declared with, each by the number of the per-frame
+/// value it reads; none where left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestDispatchPassSlots {
     /// The push constants; the kernel declares some.
-    #[serde(default)]
-    pub(crate) push_constants: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) push_constants: Option<u32>,
 
     /// The group counts.
-    #[serde(default)]
-    pub(crate) group_count: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) group_count: Option<u32>,
 }
 
 /// Whether `value` is its type's default, as the slots of a pass naming no

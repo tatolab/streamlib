@@ -180,7 +180,7 @@ fn arena_values_reach_the_draw() {
         Some(RED),
         a_fixed_square(SIDE),
     ));
-    draw.slots.draw_counts = true;
+    draw.slots.draw_counts = Some(1);
     let kept = helper.declare_ok(a_program(
         "arena",
         vec![a_surface("arena-target")],

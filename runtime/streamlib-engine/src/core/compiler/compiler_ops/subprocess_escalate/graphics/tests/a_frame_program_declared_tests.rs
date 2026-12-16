@@ -7,8 +7,8 @@
 //! the program declares is recorded on the program resolved.
 
 use super::super::super::pass_lists::{
-    PerFrameSlotsOfOneDraw, PerFrameSlotsOfOnePass, TemporalHistoryFallback, WhenNeverWritten,
-    resolve_a_frame_program,
+    PerFrameSlotsOfOneDraw, PerFrameSlotsOfOnePass, PerFrameUniformBufferOfOneDraw,
+    TemporalHistoryFallback, WhenNeverWritten, resolve_a_frame_program,
 };
 use super::a_resolved_list_runs_ticks_with_new_values_tests::{
     SIDE, assert_every_pixel_is, bytes_of_the_color, register_the_uniform_color_kernel, the_list_of,
@@ -20,13 +20,22 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestDrawPassUniformBuffer, EscalateRequestExtent, EscalateRequestExtentRule,
     EscalateRequestFrameProgramResource, EscalateRequestFrameProgramSelector,
     EscalateRequestHistoryView, EscalateRequestHistoryWhenNeverWritten, EscalateRequestPass,
-    EscalateRequestSelectorChooses, EscalateRequestTemporalHistoryView,
-    EscalateRequestTextureShapeDeclared,
+    EscalateRequestPerFrameUniformBuffer, EscalateRequestSelectorChooses,
+    EscalateRequestTemporalHistoryView, EscalateRequestTextureShapeDeclared,
 };
 use crate::core::context::pass_declaration::ClearValue;
 
 /// A one-shot of one draw painting `color` from its uniform buffer `shade`
 /// into `target`, its draw's per-frame values `slots`.
+/// The uniform buffer `name` of a draw, read per frame from the value
+/// numbered `value`.
+fn a_uniform_buffer_reading(name: &str, value: u32) -> EscalateRequestPerFrameUniformBuffer {
+    EscalateRequestPerFrameUniformBuffer {
+        name: name.to_string(),
+        value,
+    }
+}
+
 fn a_uniform_color_one_shot(
     kernel_id: &str,
     target: &str,
@@ -70,7 +79,7 @@ fn a_slot_naming_a_value_the_kernel_does_not_declare_is_refused_naming_it() {
             "undeclared-slot-target",
             [0.2, 0.0, 0.0, 1.0],
             EscalateRequestDrawPassSlots {
-                uniform_buffers: vec!["tint".to_string()],
+                uniform_buffers: vec![a_uniform_buffer_reading("tint", 0)],
                 ..EscalateRequestDrawPassSlots::default()
             },
         )),
@@ -83,7 +92,7 @@ fn a_slot_naming_a_value_the_kernel_does_not_declare_is_refused_naming_it() {
             "undeclared-slot-target",
             [0.2, 0.0, 0.0, 1.0],
             EscalateRequestDrawPassSlots {
-                push_constants: true,
+                push_constants: Some(0),
                 ..EscalateRequestDrawPassSlots::default()
             },
         )),
@@ -97,7 +106,10 @@ fn a_slot_naming_a_value_the_kernel_does_not_declare_is_refused_naming_it() {
             "undeclared-slot-target",
             [0.2, 0.0, 0.0, 1.0],
             EscalateRequestDrawPassSlots {
-                uniform_buffers: vec!["shade".to_string(), "shade".to_string()],
+                uniform_buffers: vec![
+                    a_uniform_buffer_reading("shade", 0),
+                    a_uniform_buffer_reading("shade", 1),
+                ],
                 ..EscalateRequestDrawPassSlots::default()
             },
         )),
@@ -212,10 +224,10 @@ fn a_one_shot_resolved_records_what_its_program_declares() {
         "recorded-target",
         [0.2, 0.0, 0.0, 1.0],
         EscalateRequestDrawPassSlots {
-            push_constants: false,
-            uniform_buffers: vec!["shade".to_string()],
-            draw_counts: true,
-            viewport_scissor: false,
+            push_constants: None,
+            uniform_buffers: vec![a_uniform_buffer_reading("shade", 0)],
+            draw_counts: Some(1),
+            viewport_scissor: None,
         },
     );
     let EscalateRequestPass::Draw(draw) = &mut one_shot.passes[0] else {
@@ -261,10 +273,13 @@ fn a_one_shot_resolved_records_what_its_program_declares() {
     assert_eq!(
         slots,
         &PerFrameSlotsOfOnePass::Draw(PerFrameSlotsOfOneDraw {
-            push_constants: false,
-            uniform_buffer_bindings: vec![shade_binding],
-            draw_counts: true,
-            viewport_scissor: false,
+            push_constants: None,
+            uniform_buffers: vec![PerFrameUniformBufferOfOneDraw {
+                binding: shade_binding,
+                value: 0,
+            }],
+            draw_counts: Some(1),
+            viewport_scissor: None,
         })
     );
     assert_eq!(

@@ -5,6 +5,8 @@
 //! laid out in a delta's arena, laid out once as the program is declared,
 //! and read back out of each delta's arena into the values of its tick.
 
+use std::collections::HashMap;
+
 use super::frame_program_resolved::{
     DispatchValuesForOneTick, DrawValuesForOneTick, PassValuesForOneTick,
     UniformBufferBytesForOneTick,
@@ -24,7 +26,7 @@ use crate::iceoryx2::{
 
 /// The version of the rules this module packs each value by, which a delta
 /// names in its `layout_version`.
-pub(in super::super) const FRAME_PROGRAM_DELTA_LAYOUT_VERSION: u32 = 1;
+pub(in super::super) const FRAME_PROGRAM_DELTA_LAYOUT_VERSION: u32 = 2;
 
 /// The candidates a selector's choice numbers: one byte's worth.
 const CANDIDATES_ONE_CHOICE_NUMBERS: usize = u8::MAX as usize + 1;
@@ -58,27 +60,56 @@ impl PerFrameValueKind {
     }
 
     /// The push constants of a kernel whose push constants are
-    /// `push_constant_size` bytes, with their bytes; `None` where a pass
-    /// takes them not per frame.
+    /// `push_constant_size` bytes, read from the per-frame value numbered
+    /// `value`; `None` where a pass takes them not per frame.
     pub(in super::super) fn push_constants(
-        taken: bool,
+        value: Option<u32>,
         push_constant_size: u32,
-    ) -> Option<(Self, u32)> {
-        taken.then_some((Self::PushConstants, push_constant_size))
+    ) -> Option<PerFrameValueOfAPass> {
+        value.map(|value| PerFrameValueOfAPass {
+            value,
+            kind: Self::PushConstants,
+            size: push_constant_size,
+        })
     }
 
-    /// This value, of a kind that fixes its size, with its bytes; `None`
-    /// where a pass takes it not per frame, and for push constants and a
-    /// uniform buffer, whose kernel sizes them.
-    pub(in super::super) fn fixed(self, taken: bool) -> Option<(Self, u32)> {
+    /// This value, of a kind that fixes its size, read from the per-frame
+    /// value numbered `value`; `None` where a pass takes it not per frame,
+    /// and for push constants and a uniform buffer, whose kernel sizes them.
+    pub(in super::super) fn fixed(self, value: Option<u32>) -> Option<PerFrameValueOfAPass> {
         let size = match self {
             Self::DrawCounts => FRAME_PROGRAM_DRAW_COUNTS_BYTES,
             Self::ViewportScissor => FRAME_PROGRAM_VIEWPORT_SCISSOR_BYTES,
             Self::GroupCount => FRAME_PROGRAM_GROUP_COUNT_BYTES,
             Self::PushConstants | Self::UniformBuffer { .. } => return None,
         };
-        taken.then_some((self, size as u32))
+        value.map(|value| PerFrameValueOfAPass {
+            value,
+            kind: self,
+            size: size as u32,
+        })
     }
+
+    /// What a value of this kind holds, which every pass reading one value
+    /// takes it as: bytes, for push constants and a uniform buffer alike,
+    /// or the one value of a kind that fixes its size.
+    fn holds(&self) -> &'static str {
+        match self {
+            Self::PushConstants | Self::UniformBuffer { .. } => "bytes",
+            Self::DrawCounts => "draw counts",
+            Self::ViewportScissor => "a viewport and scissor",
+            Self::GroupCount => "group counts",
+        }
+    }
+}
+
+/// One per-frame value of a pass: the number of the value the declaration
+/// names it reads, what the pass takes it as, and its bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in super::super) struct PerFrameValueOfAPass {
+    pub(in super::super) value: u32,
+    pub(in super::super) kind: PerFrameValueKind,
+    pub(in super::super) size: u32,
 }
 
 /// Whether the pass taking a value draws or dispatches.
@@ -89,12 +120,14 @@ pub(in super::super) enum PassTakingValues {
 }
 
 /// One per-frame value of one pass, before it is laid out: the pass, by its
-/// place and its name, what the value is, and its bytes.
+/// place and its name, the number of the value it reads, what the pass
+/// takes it as, and its bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in super::super) struct PerFrameValueToLayOut {
     pub(in super::super) pass: usize,
     pub(in super::super) pass_name: String,
     pub(in super::super) taken_by: PassTakingValues,
+    pub(in super::super) value: u32,
     pub(in super::super) kind: PerFrameValueKind,
     pub(in super::super) size: u32,
 }
@@ -121,7 +154,9 @@ pub(in super::super) struct SelectorChoiceLaidOut {
 
 /// How a program's delta lays out its arena: each per-frame value at an
 /// offset aligned to [`FRAME_PROGRAM_DELTA_ARENA_VALUE_ALIGNMENT_BYTES`], in
-/// the program's order, then each selector's choice, one byte each.
+/// the program's order, once however many passes read it, then each
+/// selector's choice, one byte each. `values` holds one entry for each pass
+/// reading a value, at the value's one offset.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in super::super) struct FrameProgramDeltaLayout {
     pub(in super::super) values: Vec<PerFrameValueLaidOut>,
@@ -130,11 +165,14 @@ pub(in super::super) struct FrameProgramDeltaLayout {
 }
 
 /// Lay out `values` and the choice of each of `selectors`, by its name and
-/// how many candidates it chooses among, in a delta's arena. Refused, naming
+/// how many candidates it chooses among, in a delta's arena: each value by
+/// its number once, at the place the first pass reading it lays it out, and
+/// every later pass reading that number at the same offset. Refused, naming
 /// the value and its pass or the selector, for one that ends past the
 /// arena's [`FRAME_PROGRAM_DELTA_ARENA_BYTES`] or whose pass's place is past
-/// what a `u32` numbers, and for a selector choosing among more candidates
-/// than one byte numbers.
+/// what a `u32` numbers, for a selector choosing among more candidates than
+/// one byte numbers, and, naming both passes, for a value two passes read at
+/// two sizes or as two kinds.
 pub(in super::super) fn lay_out_the_arena(
     values: Vec<PerFrameValueToLayOut>,
     selectors: Vec<(String, usize)>,
@@ -143,15 +181,19 @@ pub(in super::super) fn lay_out_the_arena(
     let alignment = FRAME_PROGRAM_DELTA_ARENA_VALUE_ALIGNMENT_BYTES as u64;
     let mut next_offset: u64 = 0;
     let mut laid_out = Vec::with_capacity(values.len());
+    // Each value laid out so far, by its number: where it is, and the first
+    // pass reading it, by its place in `laid_out` and its name.
+    let mut values_laid_out: HashMap<u32, (usize, String)> = HashMap::new();
     for PerFrameValueToLayOut {
         pass,
         pass_name,
         taken_by,
+        value,
         kind,
         size,
     } in values
     {
-        let the_pass = || {
+        let the_pass = |pass: &dyn std::fmt::Display, pass_name: &str| {
             if pass_name.is_empty() {
                 format!("pass {pass}")
             } else {
@@ -162,9 +204,35 @@ pub(in super::super) fn lay_out_the_arena(
             return Err(Error::GpuError(format!(
                 "the per-frame {} of {} is of a pass past the places a reply numbers",
                 kind.named(),
-                the_pass()
+                the_pass(&pass, &pass_name)
             )));
         };
+        if let Some((first, first_pass_name)) = values_laid_out.get(&value) {
+            let first: &PerFrameValueLaidOut = &laid_out[*first];
+            if first.size != size || first.kind.holds() != kind.holds() {
+                return Err(Error::GpuError(format!(
+                    "{} reads per-frame value {value} as {size} bytes of {} for its {}, and {} \
+                     as {} bytes of {} for its {}; every pass reads one value at one size, as \
+                     one kind",
+                    the_pass(&pass, &pass_name),
+                    kind.holds(),
+                    kind.named(),
+                    the_pass(&first.pass, first_pass_name),
+                    first.size,
+                    first.kind.holds(),
+                    first.kind.named()
+                )));
+            }
+            let offset = first.offset;
+            laid_out.push(PerFrameValueLaidOut {
+                pass: pass_place,
+                taken_by,
+                kind,
+                offset,
+                size,
+            });
+            continue;
+        }
         let offset = next_offset.next_multiple_of(alignment);
         let end = offset + u64::from(size);
         if end > arena_bytes {
@@ -172,9 +240,10 @@ pub(in super::super) fn lay_out_the_arena(
                 "the per-frame {} of {}, {size} bytes at byte {offset}, ends at byte {end}, past \
                  the {arena_bytes} bytes of a delta's arena",
                 kind.named(),
-                the_pass()
+                the_pass(&pass, &pass_name)
             )));
         }
+        values_laid_out.insert(value, (laid_out.len(), pass_name));
         laid_out.push(PerFrameValueLaidOut {
             pass: pass_place,
             taken_by,

@@ -23,6 +23,7 @@ from tatolab.scene.scene_render_frame_passes import TONE_MAP_PUSH_CONSTANT_FORMA
 from tatolab.scene.scene_render_frame_program import (
     ARENA_BYTES_FOR_VALUES,
     DECLARATION_RETRIED_AFTER_FRAMES,
+    Counts,
     FramePlan,
     PerFrame,
     ProgramTextureRefused,
@@ -131,17 +132,55 @@ def test_a_value_within_a_tuple_past_the_arena_is_declared_as_it_is():
     assert dict(dict(arguments)["bindings"])["pixelCB"] == (large.data,), "declared as it is"
 
 
-def test_a_value_shared_by_many_passes_takes_the_arena_once_for_each_and_is_declared_as_it_is():
-    # The engine lays a value out once for each pass taking it: twenty passes taking one
-    # kilobyte each need twenty kilobytes, past the arena though the value is one.
+def test_a_value_shared_by_many_passes_takes_the_arena_once_and_stays_taken_per_frame():
+    # The engine lays a value out once however many passes take it: twenty passes taking one
+    # kilobyte need one kilobyte of the arena.
     shared, small = PerFrame(bytes(1024)), PerFrame(bytes(64))
     passes = [FramePass(f"draw {index}", object(), {"push_constants": shared}) for index in range(20)]
     plan = FramePlan([*passes, FramePass("tone map", object(), {"push_constants": small})])
 
     _, marked = structure_of(plan)
 
-    assert marked.values == [small], "the value shared by twenty passes is declared as it is"
-    assert plan.passes[0].arguments["push_constants"] == shared.data
+    assert marked.values == [shared, small], "nothing is declared as it is"
+    assert plan.passes[0].arguments["push_constants"] is shared
+
+
+def test_materials_sharing_their_push_constants_past_the_arena_counted_for_each_pass_declare_nothing_as_it_is():
+    # As the 50-material stage's frame lays out: 33 MaterialX draws sharing the 124 bytes of
+    # push constants that follow the camera, each with a uniform buffer and counts of its own.
+    # Counted once for each draw the push constants take 33 x 128 bytes and the frame is past the
+    # budget; counted once, everything fits and is taken per frame.
+    constants = PerFrame(bytes(124))
+    draws = [
+        FramePass(
+            "materialx",
+            object(),
+            {"push_constants": constants, "bindings": {"pixelCB": PerFrame(bytes(400))}, "draw_counts": Counts({"index_count": 6})},
+        )
+        for _ in range(33)
+    ]
+    plan = FramePlan(draws)
+    counted_for_each_draw = 33 * (128 + 400 + 32)
+    assert counted_for_each_draw > ARENA_BYTES_FOR_VALUES
+
+    _, marked = structure_of(plan)
+
+    assert len(marked.values) == 34, "the shared push constants and every draw's uniform buffer"
+    assert all(isinstance(value, PerFrame) for value in plan.passes[0].arguments["bindings"].values())
+
+
+def test_draw_counts_take_the_arena_too():
+    # Each draw's counts take 28 bytes of the arena, laid out at 16-byte boundaries: with them,
+    # the values here are past the budget and the largest is declared as it is.
+    large = PerFrame(bytes(ARENA_BYTES_FOR_VALUES - 64))
+    draws = [FramePass("draw", object(), {"push_constants": large, "draw_counts": Counts({"vertex_count": 3})})]
+    draws += [FramePass("draw", object(), {"draw_counts": Counts({"vertex_count": 3})}) for _ in range(4)]
+    plan = FramePlan(draws)
+
+    _, marked = structure_of(plan)
+
+    assert marked.values == [], "the large value is declared as it is to leave room for the counts"
+    assert plan.passes[0].arguments["push_constants"] == large.data
 
 
 def test_a_part_refused_again_once_left_out_raises_rather_than_laying_the_frame_out_again(

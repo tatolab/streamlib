@@ -42,14 +42,15 @@ pub(crate) use frame_program_channel_of_one_helper::FrameProgramChannelOfOneHelp
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(super) use frame_program_declared::{TemporalHistoryFallback, WhenNeverWritten};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) use frame_program_delta_layout::PerFrameValueKind;
+pub(super) use frame_program_delta_layout::{PerFrameValueKind, PerFrameValueOfAPass};
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(super) use frame_program_resolved::PerFrameSlotsOfOnePass;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use frame_program_resolved::{
     DispatchValuesForOneTick, DrawCountsForOneTick, DrawValuesForOneTick,
-    PerFrameSlotsOfOneDispatch, PerFrameSlotsOfOneDraw, UniformBufferBytesForOneTick,
-    WhatASelectorsPlaceTakes, refuse_a_push_constants_slot_on_a_kernel_declaring_none,
+    PerFrameSlotsOfOneDispatch, PerFrameSlotsOfOneDraw, PerFrameUniformBufferOfOneDraw,
+    UniformBufferBytesForOneTick, WhatASelectorsPlaceTakes,
+    refuse_a_push_constants_slot_on_a_kernel_declaring_none,
 };
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(super) use frame_program_resolved::{

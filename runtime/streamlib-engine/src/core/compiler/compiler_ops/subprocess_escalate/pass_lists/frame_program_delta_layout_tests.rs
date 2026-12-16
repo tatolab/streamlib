@@ -5,6 +5,8 @@
 //! out in a delta's arena, what a layout past the arena is refused for, and
 //! how each tick's values are read back out of it.
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use super::frame_program_delta_layout::{
     PassTakingValues, PerFrameValueKind, PerFrameValueToLayOut, ValueNotWithinTheArena,
     lay_out_the_arena,
@@ -15,7 +17,30 @@ use crate::iceoryx2::{
     FrameProgramGroupCount, FrameProgramViewportScissor,
 };
 
+/// The numbers [`a_value`] gives each value it makes: one of its own.
+static NUMBERS_OF_VALUES_OF_THEIR_OWN: AtomicU32 = AtomicU32::new(1 << 16);
+
+/// A value of `pass` no other pass reads.
 fn a_value(
+    pass: usize,
+    pass_name: &str,
+    taken_by: PassTakingValues,
+    kind: PerFrameValueKind,
+    size: u32,
+) -> PerFrameValueToLayOut {
+    a_value_numbered(
+        NUMBERS_OF_VALUES_OF_THEIR_OWN.fetch_add(1, Ordering::Relaxed),
+        pass,
+        pass_name,
+        taken_by,
+        kind,
+        size,
+    )
+}
+
+/// The value numbered `value` as `pass` reads it.
+fn a_value_numbered(
+    value: u32,
     pass: usize,
     pass_name: &str,
     taken_by: PassTakingValues,
@@ -26,6 +51,7 @@ fn a_value(
         pass,
         pass_name: pass_name.to_string(),
         taken_by,
+        value,
         kind,
         size,
     }
@@ -363,5 +389,177 @@ fn a_value_or_choice_past_the_arena_is_refused_rather_than_read_as_zero() {
         layout.values_of_the_arena(&whole, 0).map(|_| ()),
         Err(ValueNotWithinTheArena),
         "a value of a pass past the program's is refused"
+    );
+}
+
+/// The push constants every material's draw reads, 124 bytes, as Scene
+/// Render's draws of 33 materials share them, each draw with a uniform
+/// buffer of its own.
+fn thirty_three_draws_sharing_their_push_constants(
+    uniform_buffer_bytes: u32,
+) -> Vec<PerFrameValueToLayOut> {
+    const SHARED_PUSH_CONSTANTS: u32 = 0;
+    (0..33)
+        .flat_map(|pass| {
+            [
+                a_value_numbered(
+                    SHARED_PUSH_CONSTANTS,
+                    pass,
+                    "materialx",
+                    PassTakingValues::Draw,
+                    PerFrameValueKind::PushConstants,
+                    124,
+                ),
+                a_value_numbered(
+                    1 + pass as u32,
+                    pass,
+                    "materialx",
+                    PassTakingValues::Draw,
+                    shade_uniform_buffer(),
+                    uniform_buffer_bytes,
+                ),
+            ]
+        })
+        .collect()
+}
+
+/// A value many passes read is laid out once, every pass reading it at its
+/// one offset, and a value read by one pass after it at the next boundary.
+///
+/// Red with each pass's value laid out at an offset of its own: the push
+/// constants take 33 places, 128 bytes apart.
+#[test]
+fn a_value_many_passes_read_is_laid_out_once_at_one_offset_they_all_read() {
+    let layout = lay_out_the_arena(
+        thirty_three_draws_sharing_their_push_constants(16),
+        Vec::new(),
+    )
+    .expect("the layout fits");
+
+    let push_constants: Vec<u32> = layout
+        .values
+        .iter()
+        .filter(|value| value.kind == PerFrameValueKind::PushConstants)
+        .map(|value| value.offset)
+        .collect();
+    assert_eq!(push_constants, vec![0; 33], "one offset for every pass");
+    let uniform_buffers: Vec<u32> = layout
+        .values
+        .iter()
+        .filter(|value| value.kind == shade_uniform_buffer())
+        .map(|value| value.offset)
+        .collect();
+    assert_eq!(
+        uniform_buffers,
+        (0..33).map(|pass| 128 + 16 * pass).collect::<Vec<_>>(),
+        "each draw's own value after the shared one"
+    );
+    assert_eq!(layout.arena_bytes, 128 + 33 * 16);
+
+    let mut arena = vec![0u8; layout.arena_bytes as usize];
+    arena[..124].copy_from_slice(&[5; 124]);
+    let values = layout
+        .values_of_the_arena(&arena, 33)
+        .expect("every value is within the arena");
+    for (pass, values) in values.iter().enumerate() {
+        let Some(PassValuesForOneTick::Draw(draw)) = values else {
+            panic!("pass {pass} is handed a draw's values: {values:?}");
+        };
+        assert_eq!(
+            draw.push_constants,
+            Some(&[5u8; 124][..]),
+            "pass {pass} reads the shared push constants"
+        );
+    }
+}
+
+/// Draws whose values take more than the arena counted once for each pass
+/// reading them fit once a value they share is counted once.
+///
+/// Red with each pass's value laid out at an offset of its own: 33 × (128 +
+/// 400) bytes end past the 16 KiB arena and the declaration is refused.
+#[test]
+fn draws_past_the_arena_counted_for_each_pass_fit_once_their_shared_value_is_laid_out_once() {
+    let values = thirty_three_draws_sharing_their_push_constants(400);
+    let counted_for_each_pass: u32 = values
+        .iter()
+        .map(|value| value.size.next_multiple_of(16))
+        .sum();
+    assert!(
+        counted_for_each_pass as usize > FRAME_PROGRAM_DELTA_ARENA_BYTES,
+        "{counted_for_each_pass} bytes counted for each pass"
+    );
+
+    let layout = lay_out_the_arena(values, Vec::new()).expect("the shared layout fits the arena");
+
+    assert_eq!(layout.arena_bytes, 128 + 32 * 400 + 400);
+}
+
+/// A value two passes read at two sizes, or one takes as bytes and another
+/// as draw counts, is refused naming both passes, the value and how each
+/// takes it.
+#[test]
+fn one_value_read_at_two_sizes_or_as_two_kinds_is_refused_naming_both_passes() {
+    let two_sizes = lay_out_the_arena(
+        vec![
+            a_value_numbered(
+                4,
+                0,
+                "sky",
+                PassTakingValues::Draw,
+                PerFrameValueKind::PushConstants,
+                64,
+            ),
+            a_value_numbered(
+                4,
+                1,
+                "ground",
+                PassTakingValues::Draw,
+                shade_uniform_buffer(),
+                32,
+            ),
+        ],
+        Vec::new(),
+    )
+    .expect_err("one value at two sizes is refused")
+    .to_string();
+    assert!(
+        two_sizes.contains(
+            "pass `ground` (pass 1) reads per-frame value 4 as 32 bytes of bytes for its uniform \
+             buffer `shade`, and pass `sky` (pass 0) as 64 bytes of bytes for its push constants; \
+             every pass reads one value at one size, as one kind"
+        ),
+        "{two_sizes}"
+    );
+
+    let two_kinds = lay_out_the_arena(
+        vec![
+            a_value_numbered(
+                2,
+                0,
+                "",
+                PassTakingValues::Draw,
+                PerFrameValueKind::DrawCounts,
+                28,
+            ),
+            a_value_numbered(
+                2,
+                1,
+                "",
+                PassTakingValues::Draw,
+                PerFrameValueKind::PushConstants,
+                28,
+            ),
+        ],
+        Vec::new(),
+    )
+    .expect_err("one value as two kinds is refused")
+    .to_string();
+    assert!(
+        two_kinds.contains(
+            "pass 1 reads per-frame value 2 as 28 bytes of bytes for its push constants, and \
+             pass 0 as 28 bytes of draw counts for its draw counts"
+        ),
+        "{two_kinds}"
     );
 }

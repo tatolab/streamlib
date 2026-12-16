@@ -387,7 +387,11 @@ assert op["op"] == "declare_frame_program" and op["program"] == "blur", op
 assert [resource["surface_id"] for resource in op["resources"]] == ["surface-a", "target", "surface-b"], op["resources"]
 draw = op["passes"][0]
 assert draw["enable_bit"] == 0, draw
-assert draw["slots"] == {{"push_constants": True, "uniform_buffers": ["values"], "draw_counts": True}}, draw["slots"]
+assert draw["slots"] == {{
+    "push_constants": 0,
+    "uniform_buffers": [{{"name": "values", "value": 1}}],
+    "draw_counts": 2,
+}}, draw["slots"]
 assert draw["push_constants_hex"] == bytes(range(16)).hex(), draw
 assert op["selectors"] == [{{
     "name": "source",

@@ -100,8 +100,8 @@ dispatch, draw, copy = op["passes"]
 assert (dispatch["kind"], dispatch["name"], dispatch["enable_bit"]) == ("dispatch", "downsample", 0), dispatch
 assert [binding["resource"] for binding in dispatch["bindings"]] == [1], dispatch
 assert (dispatch["group_count_x"], dispatch["group_count_y"], dispatch["group_count_z"]) == (8, 4, 1), dispatch
-assert dispatch["slots"] == {{"push_constants": False, "group_count": True}}, dispatch["slots"]
-assert draw["slots"] == {{"push_constants": False, "draw_counts": False, "viewport_scissor": True}}, draw["slots"]
+assert dispatch["slots"] == {{"group_count": 0}}, dispatch["slots"]
+assert draw["slots"] == {{"viewport_scissor": 1}}, draw["slots"]
 assert draw["viewport"] == {{"x": 0.0, "y": 0.0, "width": 64.0, "height": 32.0, "min_depth": 0.0, "max_depth": 1.0}}, draw
 assert draw["scissor"] == {{"x": 0, "y": 0, "width": 64, "height": 32}}, draw
 assert draw["render_area"] == {{"fixed": {{"width": 64, "height": 32}}}}, draw

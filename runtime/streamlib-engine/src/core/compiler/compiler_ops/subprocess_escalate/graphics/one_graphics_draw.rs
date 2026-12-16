@@ -13,7 +13,8 @@ use super::super::handle_lifecycle::{
 };
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::pass_lists::{
-    DrawCountsForOneTick, DrawValuesForOneTick, PerFrameSlotsOfOneDraw, PerFrameValueKind,
+    DrawCountsForOneTick, DrawValuesForOneTick, PerFrameSlotsOfOneDraw,
+    PerFrameUniformBufferOfOneDraw, PerFrameValueKind, PerFrameValueOfAPass,
     UniformBufferBytesForOneTick, WhatASelectorsPlaceTakes,
     refuse_a_push_constants_slot_on_a_kernel_declaring_none,
 };
@@ -31,7 +32,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestDrawPass, EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexBuffer,
     EscalateRequestDrawPassSlots, EscalateRequestDrawPassUniformBuffer,
     EscalateRequestDrawPassVertexBuffer, EscalateRequestExtent, EscalateRequestPassTarget,
-    EscalateRequestSelectorChooses, EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
+    EscalateRequestPerFrameUniformBuffer, EscalateRequestSelectorChooses,
+    EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
 };
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
@@ -91,7 +93,7 @@ impl GraphicsDrawResolvedOnce {
             draw_counts,
             viewport_scissor,
         } = slots;
-        if viewport_scissor {
+        if viewport_scissor.is_some() {
             let (Some(viewport), Some(scissor)) = (&self.viewport, &self.scissor) else {
                 return Err(Error::GpuError(
                     "a per-frame slot names the viewport and scissor of a draw that does not \
@@ -114,24 +116,32 @@ impl GraphicsDrawResolvedOnce {
             &self.kernel_id,
         )?;
         let declared = uniform_buffers_declared(&self.declared_specs);
-        let mut uniform_buffer_bindings = Vec::with_capacity(uniform_buffers.len());
-        for (index, name) in uniform_buffers.iter().enumerate() {
+        let mut uniform_buffers_taken = Vec::with_capacity(uniform_buffers.len());
+        for (index, EscalateRequestPerFrameUniformBuffer { name, value }) in
+            uniform_buffers.iter().enumerate()
+        {
             let Some(&(_, binding)) = declared.iter().find(|(declared, _)| declared == name) else {
                 return Err(refusal_of_an_undeclared_uniform_buffer(
                     &format!("the per-frame slot of uniform buffer `{name}`"),
                     &self.declared_specs,
                 ));
             };
-            if uniform_buffers[..index].contains(name) {
+            if uniform_buffers[..index]
+                .iter()
+                .any(|earlier| earlier.name == *name)
+            {
                 return Err(Error::GpuError(format!(
                     "uniform buffer `{name}` has two per-frame slots; a draw names each once"
                 )));
             }
-            uniform_buffer_bindings.push(binding);
+            uniform_buffers_taken.push(PerFrameUniformBufferOfOneDraw {
+                binding,
+                value: *value,
+            });
         }
         Ok(PerFrameSlotsOfOneDraw {
             push_constants,
-            uniform_buffer_bindings,
+            uniform_buffers: uniform_buffers_taken,
             draw_counts,
             viewport_scissor,
         })
@@ -144,14 +154,14 @@ impl GraphicsDrawResolvedOnce {
     pub(in super::super) fn per_frame_values_of(
         &self,
         slots: &PerFrameSlotsOfOneDraw,
-    ) -> Vec<(PerFrameValueKind, u32)> {
-        let mut values: Vec<(PerFrameValueKind, u32)> = PerFrameValueKind::push_constants(
+    ) -> Vec<PerFrameValueOfAPass> {
+        let mut values: Vec<PerFrameValueOfAPass> = PerFrameValueKind::push_constants(
             slots.push_constants,
             self.kernel.push_constant_size(),
         )
         .into_iter()
         .collect();
-        for binding in &slots.uniform_buffer_bindings {
+        for PerFrameUniformBufferOfOneDraw { binding, value } in &slots.uniform_buffers {
             let name = self
                 .declared_specs
                 .iter()
@@ -164,13 +174,14 @@ impl GraphicsDrawResolvedOnce {
                 .iter()
                 .find(|fill| fill.binding == *binding)
                 .map_or(0, |fill| fill.bytes.len());
-            values.push((
-                PerFrameValueKind::UniformBuffer {
+            values.push(PerFrameValueOfAPass {
+                value: *value,
+                kind: PerFrameValueKind::UniformBuffer {
                     name,
                     binding: *binding,
                 },
-                u32::try_from(size).unwrap_or(u32::MAX),
-            ));
+                size: u32::try_from(size).unwrap_or(u32::MAX),
+            });
         }
         values.extend(PerFrameValueKind::DrawCounts.fixed(slots.draw_counts));
         values.extend(PerFrameValueKind::ViewportScissor.fixed(slots.viewport_scissor));

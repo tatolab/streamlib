@@ -262,30 +262,41 @@ def _entries(plan: FramePlan) -> "Iterator[tuple[str, Any]]":
         yield "copy", copy
 
 
-def _with_each_per_frame(value: Any, visit: "Callable[[PerFrame], Any]") -> Any:
+#: The bytes of a draw's counts in the arena, which the engine lays out once for each `Counts` a
+#: plan names.
+ARENA_DRAW_COUNTS_BYTES = 28
+
+
+def _with_each_per_frame(
+    value: Any, visit: "Callable[[PerFrame], Any]", counted: "Callable[[Counts], Any] | None" = None
+) -> Any:
     """`value` with each `PerFrame` within it, in a dict, a list or a tuple, replaced by what
-    `visit` makes of it, in order: the one walk the arena's budget counts values by and
-    declares them as they are by."""
+    `visit` makes of it, in order, and each `Counts` within it handed to `counted` where given:
+    the one walk the arena's budget counts values by and declares them as they are by."""
     if isinstance(value, PerFrame):
         return visit(value)
+    if isinstance(value, Counts):
+        if counted is not None:
+            counted(value)
+        return value
     if isinstance(value, dict):
-        return {name: _with_each_per_frame(each, visit) for name, each in value.items()}
+        return {name: _with_each_per_frame(each, visit, counted) for name, each in value.items()}
     if isinstance(value, (list, tuple)):
-        return type(value)(_with_each_per_frame(each, visit) for each in value)
+        return type(value)(_with_each_per_frame(each, visit, counted) for each in value)
     return value
 
 
-def _per_frame_values_of(value: Any, found: "list[PerFrame]", uses: "dict[int, int]") -> None:
-    """Note in `found` each `PerFrame` within `value`, once, and count in `uses`, by its id,
-    each place `value` takes it: the engine lays a value out in the arena once for each."""
+def _per_frame_values_of(value: Any, found: "list[PerFrame]", counts: "list[Counts]") -> None:
+    """Note in `found` each `PerFrame` within `value`, once however many places take it, as the
+    engine lays a value out once for every pass taking it; and in `counts` each `Counts`, each of
+    which is a value of its own."""
 
     def noted(each: PerFrame) -> PerFrame:
         if not any(each is seen for seen in found):
             found.append(each)
-        uses[id(each)] = uses.get(id(each), 0) + 1
         return each
 
-    _with_each_per_frame(value, noted)
+    _with_each_per_frame(value, noted, counts.append)
 
 
 def _aligned(size: int) -> int:
@@ -294,17 +305,18 @@ def _aligned(size: int) -> int:
 
 def _declare_those_taking_the_most_of_the_arena_as_they_are(plan: FramePlan) -> None:
     """Replace, in each pass of `plan`, the values it marks as taken per frame that take the
-    most of the arena with their bytes, until the rest fit `ARENA_BYTES_FOR_VALUES`. A value
-    takes its aligned size once for each place a pass takes it, as the engine lays it out."""
+    most of the arena with their bytes, until the rest and the draws' counts fit
+    `ARENA_BYTES_FOR_VALUES`. A value takes its aligned size once, however many passes take it,
+    as the engine lays it out."""
     found: "list[PerFrame]" = []
-    uses: "dict[int, int]" = {}
+    counts: "list[Counts]" = []
     for each in plan.passes:
-        _per_frame_values_of(each.arguments, found, uses)
+        _per_frame_values_of(each.arguments, found, counts)
 
     def taken(value: PerFrame) -> int:
-        return _aligned(len(value.data)) * uses[id(value)]
+        return _aligned(len(value.data))
 
-    total = sum(taken(value) for value in found)
+    total = sum(taken(value) for value in found) + len(counts) * _aligned(ARENA_DRAW_COUNTS_BYTES)
     if total <= ARENA_BYTES_FOR_VALUES:
         return
     as_they_are: "set[int]" = set()
