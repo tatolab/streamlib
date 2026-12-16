@@ -433,7 +433,7 @@ fn the_marker_is_written_at_the_unit_root_and_removed_again() {
             .join("machine-directories-under-a-test-root")
     );
 
-    remove_the_machine_directories_marker(&marker).unwrap();
+    remove_the_unit_file_when_present(&marker).unwrap();
     write_the_machine_directories_marker(&marker).unwrap();
     let marker_text = std::fs::read_to_string(&marker).unwrap();
     assert!(
@@ -441,27 +441,52 @@ fn the_marker_is_written_at_the_unit_root_and_removed_again() {
         "{marker_text}"
     );
 
-    remove_the_machine_directories_marker(&marker).unwrap();
+    remove_the_unit_file_when_present(&marker).unwrap();
     assert!(!marker.exists());
 }
 
+/// Mental-revert: leaving the stale file in place lets a failed release build's unit say
+/// `release` over debug binaries; skipping the write leaves a built unit naming no profile.
 #[test]
-fn the_unit_names_the_profile_its_binaries_were_built_with() {
+fn the_unit_names_the_profile_its_binaries_were_built_with_only_once_they_are() {
     let runtime_unit_root = tempfile::TempDir::new().unwrap();
-    assert_eq!(build_profile_of_the_unit(runtime_unit_root.path()), None);
-    for profile in [
-        RuntimeUnitBuildProfile::Release,
-        RuntimeUnitBuildProfile::Debug,
-    ] {
-        write_the_build_profile_file(runtime_unit_root.path(), profile).unwrap();
+    let root = runtime_unit_root.path();
+    assert_eq!(build_profile_of_the_unit(root).unwrap(), None);
+    std::fs::write(build_profile_file_in(root), "debug\n").unwrap();
+
+    the_unit_built_naming_its_profile(root, RuntimeUnitBuildProfile::Release, || {
         assert_eq!(
-            build_profile_of_the_unit(runtime_unit_root.path()).as_deref(),
-            Some(profile.name())
+            build_profile_of_the_unit(root).unwrap(),
+            None,
+            "the file is gone while the unit builds"
         );
-    }
-    remove_the_machine_directories_marker(&build_profile_file_in(runtime_unit_root.path()))
-        .unwrap();
-    assert_eq!(build_profile_of_the_unit(runtime_unit_root.path()), None);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        build_profile_of_the_unit(root).unwrap(),
+        Some(RuntimeUnitBuildProfile::Release)
+    );
+
+    the_unit_built_naming_its_profile(root, RuntimeUnitBuildProfile::Debug, || {
+        anyhow::bail!("the build failed")
+    })
+    .unwrap_err();
+    assert_eq!(
+        build_profile_of_the_unit(root).unwrap(),
+        None,
+        "a failed build leaves no profile named"
+    );
+}
+
+#[test]
+fn a_build_profile_file_naming_no_profile_is_refused() {
+    let runtime_unit_root = tempfile::TempDir::new().unwrap();
+    std::fs::write(build_profile_file_in(runtime_unit_root.path()), "fast\n").unwrap();
+    let refusal = build_profile_of_the_unit(runtime_unit_root.path())
+        .unwrap_err()
+        .to_string();
+    assert!(refusal.contains("build-profile"), "{refusal}");
 }
 
 #[test]

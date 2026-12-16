@@ -124,7 +124,7 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
     let mut results = StressBenchmarkResults::new(MeasuredOn {
         commit: the_checkout_s_commit(&repository_root),
         uncommitted_changes: the_checkout_has_uncommitted_changes(&repository_root),
-        build_profile: crate::build_runtime::build_profile_of_the_unit(&runtime_unit),
+        build_profile: crate::build_runtime::build_profile_of_the_unit(&runtime_unit)?,
         device: None,
         driver: the_gpu_driver_version(),
     });

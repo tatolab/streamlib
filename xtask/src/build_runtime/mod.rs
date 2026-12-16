@@ -152,7 +152,8 @@ const SLANG_COMPILER_STAGING_SCRIPT_RELATIVE_TO_WORKSPACE: &str =
 const TATOLAB_NAMESPACE_PACKAGE_INIT_MEMBER: &str = "tatolab/__init__.py";
 
 /// Which cargo profile maturin builds the runtime unit with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum RuntimeUnitBuildProfile {
     /// Unoptimized, the profile `maturin develop` builds.
     Debug,
@@ -175,16 +176,45 @@ impl RuntimeUnitBuildProfile {
     }
 }
 
+impl std::str::FromStr for RuntimeUnitBuildProfile {
+    type Err = anyhow::Error;
+
+    /// The profile cargo names `name`.
+    fn from_str(name: &str) -> Result<Self> {
+        [Self::Debug, Self::Release]
+            .into_iter()
+            .find(|profile| profile.name() == name)
+            .with_context(|| format!("{name:?} names no build profile; debug or release does"))
+    }
+}
+
+impl std::fmt::Display for RuntimeUnitBuildProfile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.name())
+    }
+}
+
 /// The file naming the build profile of the runtime unit rooted at `runtime_unit_root`.
 pub fn build_profile_file_in(runtime_unit_root: &Path) -> PathBuf {
     runtime_unit_root.join(BUILD_PROFILE_FILE_NAME)
 }
 
-/// The build profile the runtime unit rooted at `runtime_unit_root` names, or `None` for a unit
-/// built before it named one, or being rebuilt.
-pub fn build_profile_of_the_unit(runtime_unit_root: &Path) -> Option<String> {
-    let named = std::fs::read_to_string(build_profile_file_in(runtime_unit_root)).ok()?;
-    Some(named.trim().to_owned())
+/// The build profile the runtime unit rooted at `runtime_unit_root` names, or `None` when it
+/// names none: built before units named one, or being rebuilt.
+pub fn build_profile_of_the_unit(
+    runtime_unit_root: &Path,
+) -> Result<Option<RuntimeUnitBuildProfile>> {
+    let file = build_profile_file_in(runtime_unit_root);
+    match std::fs::read_to_string(&file) {
+        Ok(named) => Ok(Some(
+            named
+                .trim()
+                .parse()
+                .with_context(|| format!("reading {}", file.display()))?,
+        )),
+        Err(absent) if absent.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(refused) => Err(refused).with_context(|| format!("reading {}", file.display())),
+    }
 }
 
 /// Where a runtime unit's binaries keep the machine's directories.
@@ -240,77 +270,73 @@ pub fn run(
 
     // Gone before anything is rebuilt, so a failed build never leaves a unit
     // whose marker vouches for binaries it no longer carries.
-    let machine_directories_marker = machine_directories_under_a_test_root_marker_in(
-        &runtime_unit_root_in_the_workspace(workspace_root),
-    );
-    remove_the_machine_directories_marker(&machine_directories_marker)?;
-    remove_the_machine_directories_marker(&build_profile_file_in(
-        &runtime_unit_root_in_the_workspace(workspace_root),
-    ))?;
+    let runtime_unit_root = runtime_unit_root_in_the_workspace(workspace_root);
+    let machine_directories_marker =
+        machine_directories_under_a_test_root_marker_in(&runtime_unit_root);
+    remove_the_unit_file_when_present(&machine_directories_marker)?;
 
-    let runtime_unit_engine_build_nonce = mint_per_build_nonce()
-        .context("reading /dev/urandom for the runtime unit's engine build nonce")?;
-    build_runtime_unit_wheel(
-        &maturin_project_directory,
-        &wheel_directory,
-        build_profile,
-        macos_deployment_target.as_deref(),
-        &runtime_unit_engine_build_nonce,
-    )?;
-    let runtime_unit_wheel = the_one_wheel_in(&wheel_directory)?;
-    replace_lend_directory_with_wheel_contents(&runtime_unit_wheel, &lend_directory)?;
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    ensure_lend_carries_the_bundled_vulkan_driver(&lend_directory)?;
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    ensure_lend_carries_the_slang_compiler(&lend_directory)?;
-    tracing::info!(
-        "build-runtime: {} unpacked into the lend at {}",
-        runtime_unit_wheel.display(),
-        lend_directory.display()
-    );
+    the_unit_built_naming_its_profile(&runtime_unit_root, build_profile, || {
+        let runtime_unit_engine_build_nonce = mint_per_build_nonce()
+            .context("reading /dev/urandom for the runtime unit's engine build nonce")?;
+        build_runtime_unit_wheel(
+            &maturin_project_directory,
+            &wheel_directory,
+            build_profile,
+            macos_deployment_target.as_deref(),
+            &runtime_unit_engine_build_nonce,
+        )?;
+        let runtime_unit_wheel = the_one_wheel_in(&wheel_directory)?;
+        replace_lend_directory_with_wheel_contents(&runtime_unit_wheel, &lend_directory)?;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        ensure_lend_carries_the_bundled_vulkan_driver(&lend_directory)?;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        ensure_lend_carries_the_slang_compiler(&lend_directory)?;
+        tracing::info!(
+            "build-runtime: {} unpacked into the lend at {}",
+            runtime_unit_wheel.display(),
+            lend_directory.display()
+        );
 
-    stage_the_browser_host(workspace_root)?;
-    stage_the_camera_extension(workspace_root, macos_deployment_target.as_deref())?;
-    stage_the_first_party_modules(workspace_root)?;
-    stage_the_core_nodes_project(workspace_root)?;
-    stage_the_sample_projects(
-        workspace_root,
-        WhereASamplesFirstPartyModulesComeFrom::of_a_unit_keeping(machine_directories),
-    )?;
-    stage_the_runtime_client_package(workspace_root)?;
-    stage_the_carried_packages(workspace_root, macos_developer_id_application_identity)?;
+        stage_the_browser_host(workspace_root)?;
+        stage_the_camera_extension(workspace_root, macos_deployment_target.as_deref())?;
+        stage_the_first_party_modules(workspace_root)?;
+        stage_the_core_nodes_project(workspace_root)?;
+        stage_the_sample_projects(
+            workspace_root,
+            WhereASamplesFirstPartyModulesComeFrom::of_a_unit_keeping(machine_directories),
+        )?;
+        stage_the_runtime_client_package(workspace_root)?;
+        stage_the_carried_packages(workspace_root, macos_developer_id_application_identity)?;
 
-    let bin_directory = runtime_unit_binary_directory_in_the_workspace(workspace_root);
-    let mut built_binaries = build_runtime_unit_binaries(
-        workspace_root,
-        build_profile,
-        machine_directories,
-        macos_deployment_target.as_deref(),
-        &runtime_unit_engine_build_nonce,
-    )?;
-    built_binaries.push(BuiltRuntimeUnitBinary {
-        binary_target_name: RUNTIME_UNIT_UV_EXECUTABLE_FILE_NAME.to_string(),
-        built_executable: stage_the_runtime_unit_uv(workspace_root)?,
-    });
-    let code_checkers = stage_the_runtime_unit_code_checkers(workspace_root)?;
-    built_binaries.push(BuiltRuntimeUnitBinary {
-        binary_target_name: RUNTIME_UNIT_LINTER_EXECUTABLE_FILE_NAME.to_string(),
-        built_executable: code_checkers.linter,
-    });
-    replace_runtime_unit_binaries_in(&bin_directory, &built_binaries)?;
-    replace_the_typescript_compiler_in(
-        &bin_directory,
-        &code_checkers.typescript_compiler_directory,
-    )?;
-    tracing::info!(
-        "build-runtime: tatolabd, tatolab, tatolab-video-poster-frame, uv, oxlint and \
-         {RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY} placed in {}",
-        bin_directory.display()
-    );
-    write_the_build_profile_file(
-        &runtime_unit_root_in_the_workspace(workspace_root),
-        build_profile,
-    )?;
+        let bin_directory = runtime_unit_binary_directory_in_the_workspace(workspace_root);
+        let mut built_binaries = build_runtime_unit_binaries(
+            workspace_root,
+            build_profile,
+            machine_directories,
+            macos_deployment_target.as_deref(),
+            &runtime_unit_engine_build_nonce,
+        )?;
+        built_binaries.push(BuiltRuntimeUnitBinary {
+            binary_target_name: RUNTIME_UNIT_UV_EXECUTABLE_FILE_NAME.to_string(),
+            built_executable: stage_the_runtime_unit_uv(workspace_root)?,
+        });
+        let code_checkers = stage_the_runtime_unit_code_checkers(workspace_root)?;
+        built_binaries.push(BuiltRuntimeUnitBinary {
+            binary_target_name: RUNTIME_UNIT_LINTER_EXECUTABLE_FILE_NAME.to_string(),
+            built_executable: code_checkers.linter,
+        });
+        replace_runtime_unit_binaries_in(&bin_directory, &built_binaries)?;
+        replace_the_typescript_compiler_in(
+            &bin_directory,
+            &code_checkers.typescript_compiler_directory,
+        )?;
+        tracing::info!(
+            "build-runtime: tatolabd, tatolab, tatolab-video-poster-frame, uv, oxlint and \
+             {RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY} placed in {}",
+            bin_directory.display()
+        );
+        Ok(())
+    })?;
     if machine_directories == RuntimeUnitMachineDirectories::UnderATestRoot {
         write_the_machine_directories_marker(&machine_directories_marker)?;
         tracing::info!(
@@ -322,8 +348,21 @@ pub fn run(
     Ok(())
 }
 
+/// The runtime unit at `runtime_unit_root` built by `build_the_unit`, its build-profile file
+/// naming `build_profile` once the build succeeds and absent while it runs or after it fails,
+/// so the file never names a profile the unit's binaries were not built with.
+pub fn the_unit_built_naming_its_profile(
+    runtime_unit_root: &Path,
+    build_profile: RuntimeUnitBuildProfile,
+    build_the_unit: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    remove_the_unit_file_when_present(&build_profile_file_in(runtime_unit_root))?;
+    build_the_unit()?;
+    write_the_build_profile_file(runtime_unit_root, build_profile)
+}
+
 /// Write the file naming `build_profile` at `runtime_unit_root`.
-pub fn write_the_build_profile_file(
+fn write_the_build_profile_file(
     runtime_unit_root: &Path,
     build_profile: RuntimeUnitBuildProfile,
 ) -> Result<()> {
@@ -332,13 +371,13 @@ pub fn write_the_build_profile_file(
         .with_context(|| format!("writing {}", file.display()))
 }
 
-/// Remove `marker`, or the build profile's file, when present.
-pub fn remove_the_machine_directories_marker(marker: &Path) -> Result<()> {
-    match std::fs::remove_file(marker) {
+/// Remove `file` from a runtime unit when it is there.
+pub fn remove_the_unit_file_when_present(file: &Path) -> Result<()> {
+    match std::fs::remove_file(file) {
         Ok(()) => Ok(()),
         Err(absent) if absent.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(removal_failure) => {
-            Err(removal_failure).with_context(|| format!("removing {}", marker.display()))
+            Err(removal_failure).with_context(|| format!("removing {}", file.display()))
         }
     }
 }

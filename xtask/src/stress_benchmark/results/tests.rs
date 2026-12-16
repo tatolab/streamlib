@@ -51,7 +51,7 @@ fn results() -> StressBenchmarkResults {
     let mut results = StressBenchmarkResults::new(MeasuredOn {
         commit: Some("79078b172".to_owned()),
         uncommitted_changes: false,
-        build_profile: Some("release".to_owned()),
+        build_profile: Some(RuntimeUnitBuildProfile::Release),
         device: Some("NVIDIA GeForce RTX 3090".to_owned()),
         driver: Some("580.95.05".to_owned()),
     });
@@ -139,7 +139,7 @@ fn the_markdown_summary_has_a_row_for_each_scene_render_and_names_each_failure()
 #[test]
 fn a_build_of_a_debug_unit_is_called_out_in_the_summary() {
     let mut results = results();
-    results.measured_on.build_profile = Some("debug".to_owned());
+    results.measured_on.build_profile = Some(RuntimeUnitBuildProfile::Debug);
     let summary = results.markdown_summary();
     assert!(summary.contains("not comparable"), "{summary}");
     results.measured_on.build_profile = None;

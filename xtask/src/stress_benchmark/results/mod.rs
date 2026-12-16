@@ -10,9 +10,10 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use super::measurement::{Spread, StressProjectMeasurement};
+use crate::build_runtime::RuntimeUnitBuildProfile;
 
-/// The version of the results' layout: 2 records the commit, build profile and driver, keys each
-/// stress project by its name and places each Scene Render by the order it first drew.
+/// The version of the results' layout, written beside them so a reader such as a comparison
+/// with a baseline can refuse a layout it does not read.
 pub const RESULTS_SCHEMA_VERSION: u32 = 2;
 
 /// What a run was measured on.
@@ -22,8 +23,8 @@ pub struct MeasuredOn {
     pub commit: Option<String>,
     /// Whether the checkout's tracked files differed from its commit.
     pub uncommitted_changes: bool,
-    /// The runtime unit's build profile, `debug` or `release`.
-    pub build_profile: Option<String>,
+    /// The runtime unit's build profile.
+    pub build_profile: Option<RuntimeUnitBuildProfile>,
     /// The Vulkan device the runtime drew on.
     pub device: Option<String>,
     /// The GPU driver's version.
@@ -68,25 +69,25 @@ impl StressBenchmarkResults {
     /// The results as a Markdown table, one row a Scene Render, under what they were measured
     /// on, with each failed stress project and why below it.
     pub fn markdown_summary(&self) -> String {
-        let named = |value: &Option<String>| value.clone().unwrap_or_else(|| "unknown".to_owned());
+        let named = |value: Option<&str>| value.unwrap_or("unknown").to_owned();
         let on = &self.measured_on;
         let mut lines = vec![
             "### Stress benchmark".to_owned(),
             String::new(),
             format!(
                 "Commit `{}`{}, a {} runtime unit, on {} with driver {}.",
-                named(&on.commit),
+                named(on.commit.as_deref()),
                 if on.uncommitted_changes {
                     " with uncommitted changes"
                 } else {
                     ""
                 },
-                named(&on.build_profile),
-                named(&on.device),
-                named(&on.driver)
+                named(on.build_profile.map(RuntimeUnitBuildProfile::name)),
+                named(on.device.as_deref()),
+                named(on.driver.as_deref())
             ),
         ];
-        if on.build_profile.as_deref() != Some("release") {
+        if on.build_profile != Some(RuntimeUnitBuildProfile::Release) {
             lines.push(String::new());
             lines.push(
                 "These timings are of a unit not built for release, so they are not comparable \
