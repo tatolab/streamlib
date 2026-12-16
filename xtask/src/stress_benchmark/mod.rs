@@ -9,12 +9,16 @@
 //! passed, reads each frame Scene Render records to the project's log over the measured window.
 //! It prints, and writes as `stress-benchmark.json`, each Scene Render's frame period (median,
 //! 99th percentile and worst), the gaps longer than 1.5 times its interval, its CPU wait on the
-//! GPU per frame, and, for the project, the GPU's busy share and the frames in flight.
+//! GPU per frame, and, for the project, the GPU's busy share and the frames in flight. The run's
+//! results, each stress project's beside the commit, build profile, device and driver they were
+//! measured on, go to `stress-benchmark.json` under `--out`, and as a Markdown table to
+//! `stress-benchmark.md`; a stress project that fails is reported there and the others still run.
 
 pub mod first_frames;
 pub mod inference_overlap;
 pub mod measurement;
 pub mod records;
+pub mod results;
 pub mod staging;
 
 use std::collections::BTreeSet;
@@ -33,6 +37,7 @@ use self::first_frames::{
 use self::inference_overlap::{chrome_trace, inferences_of_the_window};
 use self::measurement::{StressProjectMeasurement, each_frame_table};
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
+use self::results::{MeasuredOn, StressBenchmarkResults, StressProjectOutcome, driver_version_in};
 use self::staging::{package_build_root, stage_the_stress_project};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     GraphNodeComponentsOnTheWire, NodeHealthOnTheWire, NodeStateOnTheWire,
@@ -124,31 +129,95 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
     }
     refuse_a_unit_that_would_take_the_machine_s_runtime(&runtime_unit)?;
     let out_root = repository_root.join(&arguments.out);
-    let mut measured = Vec::new();
+    std::fs::create_dir_all(&out_root)?;
+    let mut results = StressBenchmarkResults::new(MeasuredOn {
+        commit: the_checkout_s_commit(&repository_root),
+        uncommitted_changes: the_checkout_has_uncommitted_changes(&repository_root),
+        build_profile: crate::build_runtime::build_profile_of_the_unit(&runtime_unit),
+        device: None,
+        driver: the_gpu_driver_version(),
+    });
     for stress_project in &stress_projects {
         let out = out_root.join(stress_project);
-        let measurement = run_one_stress_project(
+        let outcome = match run_one_stress_project(
             &repository_root,
             &runtime_unit,
             stress_project,
             &out,
             &durations,
             arguments.print_each_frame,
-        )
-        .with_context(|| format!("the stress project {stress_project}"))?;
-        println!("{}", measurement.report());
-        std::fs::write(
-            out.join("stress-benchmark.json"),
-            serde_json::to_string_pretty(&measurement)? + "\n",
-        )?;
-        measured.push(measurement);
+        ) {
+            Ok(measurement) => {
+                println!("{}", measurement.report());
+                std::fs::write(
+                    out.join("stress-benchmark.json"),
+                    serde_json::to_string_pretty(&measurement)? + "\n",
+                )?;
+                if results.measured_on.device.is_none() {
+                    results.measured_on.device.clone_from(&measurement.device);
+                }
+                StressProjectOutcome::Measured(measurement)
+            }
+            // A stress project that fails is reported beside the others, which still run.
+            Err(failure) => {
+                eprintln!("the stress project {stress_project} failed: {failure:#}");
+                StressProjectOutcome::Failed {
+                    why: format!("{failure:#}"),
+                }
+            }
+        };
+        results
+            .stress_projects
+            .insert(stress_project.clone(), outcome);
     }
-    if measured.len() > 1 {
-        let all = out_root.join("stress-benchmark.json");
-        std::fs::write(&all, serde_json::to_string_pretty(&measured)? + "\n")?;
-        println!("written to {}", all.display());
-    }
+    let written = out_root.join("stress-benchmark.json");
+    std::fs::write(&written, serde_json::to_string_pretty(&results)? + "\n")?;
+    let summary = out_root.join("stress-benchmark.md");
+    std::fs::write(&summary, results.markdown_summary())?;
+    println!("written to {} and {}", written.display(), summary.display());
+    let failed = results.failed();
+    anyhow::ensure!(
+        failed.is_empty(),
+        "{} of {} stress project(s) failed: {}",
+        failed.len(),
+        results.stress_projects.len(),
+        failed.join(", ")
+    );
     Ok(())
+}
+
+/// The commit `repository_root` has checked out, or `None` outside a Git checkout.
+fn the_checkout_s_commit(repository_root: &Path) -> Option<String> {
+    let answered = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(repository_root)
+        .output()
+        .ok()?;
+    answered
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&answered.stdout).trim().to_owned())
+}
+
+/// Whether a tracked file of `repository_root` differs from its commit.
+fn the_checkout_has_uncommitted_changes(repository_root: &Path) -> bool {
+    Command::new("git")
+        .args(["status", "--porcelain", "--untracked-files=no"])
+        .current_dir(repository_root)
+        .output()
+        .is_ok_and(|answered| answered.status.success() && !answered.stdout.is_empty())
+}
+
+/// The GPU driver's version as `nvidia-smi` prints it, or `None` on a machine without it.
+fn the_gpu_driver_version() -> Option<String> {
+    let answered = Command::new("nvidia-smi")
+        .args(["--query-gpu=driver_version", "--format=csv,noheader"])
+        .output()
+        .ok()?;
+    if !answered.status.success() {
+        return None;
+    }
+    driver_version_in(&String::from_utf8_lossy(&answered.stdout))
 }
 
 /// Refused unless `runtime_unit` was built to keep the machine's directories under
