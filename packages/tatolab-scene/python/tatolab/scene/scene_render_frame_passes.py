@@ -15,13 +15,13 @@ from __future__ import annotations
 import struct
 import time
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, Iterable, Sequence
 
 import numpy
 
 from tatolab.sdk import RuntimeContextLimitedAccess
 
-from .scene_render_frame_program import ExtentOf, PerFrame, ProgramTexture, plainly
+from .scene_render_frame_program import BytesSeenFromTheEye, ExtentOf, PerFrame, ProgramTexture, plainly
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 
 #: The light reaching the camera, linear and unscaled by exposure: values past 1 are kept for the
@@ -308,6 +308,29 @@ class FramePass:
     kernel: Any
     arguments: "dict[str, Any]"
     enabled_by: "str | None" = None
+
+    @staticmethod
+    def seen_from_the_eye_at(
+        values: bytes, shader: Any, first_material: "int | None" = None, materials: "Iterable[int]" = ()
+    ) -> bytes:
+        """`values`, a MaterialX draw's uniform buffer as `shader`'s uniforms lay it out, marked
+        with the byte offsets its `u_viewPosition` lies at: once, or, for a shader holding the
+        values of `shader.slots` surfaces in slots after the draw's first material
+        `first_material`, once in the slot of each of `materials`. Unmarked where the shader
+        holds no eye."""
+        member = next((each for each in shader.uniforms.members if each.name == "u_viewPosition"), None)
+        if member is None or member.type_name != "vector3":
+            return values
+        if not shader.slots or first_material is None:
+            return BytesSeenFromTheEye(values, (member.offset,))
+        first_slot = len(values) - shader.slots * shader.uniforms.size
+        return BytesSeenFromTheEye(
+            values,
+            tuple(
+                first_slot + (material - first_material) * shader.uniforms.size + member.offset
+                for material in materials
+            ),
+        )
 
 
 def tone_map_pass(

@@ -115,6 +115,22 @@ class PerFrame:
     data: bytes
 
 
+class BytesSeenFromTheEye(bytes):
+    """A uniform buffer's bytes that hold the eye's position, three float32s, at each byte offset
+    of `eye_at`: the bytes a frame program declares once, the eye written into them per frame."""
+
+    eye_at: "tuple[int, ...]"
+
+    def __new__(cls, data: bytes, eye_at: "tuple[int, ...]") -> "BytesSeenFromTheEye":
+        marked = super().__new__(cls, data)
+        marked.eye_at = tuple(eye_at)
+        return marked
+
+
+#: The bytes of the eye's position a uniform buffer holds: three float32s.
+EYE_BYTES = 12
+
+
 @dataclass(eq=False)
 class PerFrameAt:
     """A uniform buffer's bytes declared once, `data`, with `value`, bytes a frame may change,

@@ -24,7 +24,9 @@ from tatolab.scene.scene_render_frame_program import (
     ARENA_BYTES_FOR_VALUES,
     DECLARATION_RETRIED_AFTER_FRAMES,
     FRAME_PROGRAM_DELTA_ARENA_BYTES,
+    EYE_BYTES,
     WARNING_INTERVAL_SECONDS,
+    BytesSeenFromTheEye,
     Counts,
     FramePlan,
     PerFrame,
@@ -504,3 +506,65 @@ def test_bytes_whose_written_value_is_declared_as_it_is_are_declared_whole_with_
     assert marked.values == []
     declared = plan.passes[0].arguments["bindings"]["pixelCB"]
     assert declared == bytes(32) + large.data + bytes(16), "the bytes with the value written in, as they are"
+
+
+def the_eye_s_bytes_lie_only_where_marked(first: bytes, second: bytes, eye: "tuple[float, float, float]") -> None:
+    """`second`, drawn from `eye`, marks where the eye lies, holds `eye` there, and every byte
+    that differs from `first`, the same buffer drawn from another eye, lies there."""
+    assert isinstance(second, BytesSeenFromTheEye), "the uniform buffer says where the eye lies"
+    assert second.eye_at, "it lies somewhere"
+    for offset in second.eye_at:
+        assert second[offset : offset + EYE_BYTES] == struct.pack("<3f", *eye), offset
+    changed = [at for at, (one, other) in enumerate(zip(first, second)) if one != other]
+    assert changed, "the eyes differ"
+    assert all(any(offset <= at < offset + EYE_BYTES for offset in second.eye_at) for at in changed), (
+        "every byte the eye changes lies where the uniform buffer says the eye lies"
+    )
+
+
+def test_a_preview_surface_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import tatolab.scene.scene_render_materialx as materialx_module
+    import test_preview_surfaces_through_materialx as preview_surfaces
+
+    monkeypatch.setattr(materialx_module.log, "info", lambda message, **attrs: None)
+
+    textures = preview_surfaces.the_surfaces(tmp_path).drawing_textures()
+    gpu, materials = preview_surfaces.StandInGpu(), preview_surfaces.a_scene_render_s_materials()
+    preview_surfaces.ready_passes(materials, gpu, textures)
+    near, far = (0.25, 0.5, 4.75), (-3.5, 1.75, 2.125)
+
+    def drawn_from(eye: "tuple[float, float, float]") -> "list[Any]":
+        view = ((), eye, (0.0, 0.0, -1.0), 0.1, 100.0, False)
+        under, over = materials.passes(
+            gpu, textures, preview_surfaces.DRAW_ARGUMENTS, preview_surfaces.TARGETS, (64, 32), b"constants",
+            preview_surfaces.LIT_BY, view,
+        )
+        return [each.arguments["bindings"]["pixelCB"] for each in under + over]
+
+    for first, second in zip(drawn_from(near), drawn_from(far), strict=True):
+        the_eye_s_bytes_lie_only_where_marked(first, second, far)
+
+
+def test_a_materialx_document_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import tatolab.scene.scene_render_materialx as materialx_module
+    import test_scene_render_materialx as documents
+    from test_materialx_shaders import PARQUET
+
+    monkeypatch.setattr(materialx_module.log, "info", lambda message, **attrs: None)
+    document = tmp_path / "parquet.mtlx"
+    document.write_text(PARQUET)
+    gpu, textures, materials = documents.StandInGpu(), documents.StandInTextures(document), documents.a_scene_render_s_materials()
+    documents.passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
+    gpu.requests[0].state = "ready"
+    documents.passes_until(materials, gpu, textures, bool)
+    near, far = (0.25, 0.5, 4.75), (-3.5, 1.75, 2.125)
+
+    def drawn_from(eye: "tuple[float, float, float]") -> bytes:
+        view = ((), eye, (0.0, 0.0, -1.0), 0.1, 100.0, False)
+        (drawn,) = documents.drawn_by(
+            materials, gpu, textures, documents.DRAW_ARGUMENTS, documents.TARGETS, (64, 32), b"constants",
+            documents.LIT_BY, view,
+        )
+        return drawn.arguments["bindings"]["pixelCB"]
+
+    the_eye_s_bytes_lie_only_where_marked(drawn_from(near), drawn_from(far), far)

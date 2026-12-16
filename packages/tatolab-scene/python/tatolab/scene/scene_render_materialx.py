@@ -156,7 +156,7 @@ class MaterialXMaterials:
                 for name, binding in {**draw_arguments["bindings"], **lit_by}.items()
                 if name in kernel.binding_names
             }
-            bindings[PIXEL_UNIFORM_BUFFER] = values
+            bindings[PIXEL_UNIFORM_BUFFER] = FramePass.seen_from_the_eye_at(values, shader)
             arguments = {name: value for name, value in draw_arguments.items() if name not in _INDEXED}
             # One draw over the span of its meshes' corners, since a kernel is drawn once a
             # batch; its shader drops the corners of every mesh between them bound elsewhere.

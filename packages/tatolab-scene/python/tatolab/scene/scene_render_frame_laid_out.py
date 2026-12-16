@@ -34,7 +34,16 @@ from .scene_render_frame_passes import (
     scene_linear_tone_map_pass,
     tone_map_pass,
 )
-from .scene_render_frame_program import ExtentOf, FrameCopy, FramePlan, PerFrame, ProgramExport
+from .scene_render_frame_program import (
+    EYE_BYTES,
+    BytesSeenFromTheEye,
+    ExtentOf,
+    FrameCopy,
+    FramePlan,
+    PerFrame,
+    PerFrameAt,
+    ProgramExport,
+)
 from .scene_render_light_wrap import LightWrap
 from .scene_render_occlusion import AmbientOcclusion
 from .scene_render_push_constants import push_constants
@@ -140,16 +149,31 @@ class FrameInputs:
     face_points_imported: "dict[Any, Any]"
 
 
-def with_per_frame_uniforms(passes: "list[FramePass]") -> "list[FramePass]":
-    """`passes`, each MaterialX pass's uniform buffer, which follows the eye, and push constants
-    taken per frame."""
+def with_per_frame_uniforms(passes: "list[FramePass]", eyes: "dict[bytes, PerFrame]") -> "list[FramePass]":
+    """`passes`, each MaterialX pass's uniform buffer taken per frame where it follows the eye:
+    declared once with the eye written into it per frame where it says where the eye lies, one
+    value of `eyes` for every pass seen from one eye, and whole otherwise."""
     laid_out = []
     for each in passes:
         bindings = dict(each.arguments["bindings"])
-        if isinstance(bindings.get(PIXEL_UNIFORM_BUFFER), bytes):
-            bindings[PIXEL_UNIFORM_BUFFER] = PerFrame(bindings[PIXEL_UNIFORM_BUFFER])
+        values = bindings.get(PIXEL_UNIFORM_BUFFER)
+        if isinstance(values, BytesSeenFromTheEye) and the_eye_at_each_offset(values) is not None:
+            eye = the_eye_at_each_offset(values)
+            bindings[PIXEL_UNIFORM_BUFFER] = PerFrameAt(bytes(values), eyes.setdefault(eye, PerFrame(eye)), values.eye_at)
+        elif isinstance(values, bytes):
+            bindings[PIXEL_UNIFORM_BUFFER] = PerFrame(bytes(values))
         laid_out.append(FramePass(each.name, each.kernel, {**each.arguments, "bindings": bindings}, each.enabled_by))
     return laid_out
+
+
+def the_eye_at_each_offset(values: BytesSeenFromTheEye) -> "bytes | None":
+    """The eye's bytes `values` holds at every offset it names, or `None` where it names none or
+    holds other bytes at one."""
+    held = {bytes(values[offset : offset + EYE_BYTES]) for offset in values.eye_at}
+    if len(held) != 1:
+        return None
+    (eye,) = held
+    return eye if len(eye) == EYE_BYTES else None
 
 
 def lay_out_the_frame(
@@ -211,8 +235,9 @@ def lay_out_the_frame(
         **parts.occlusion.binding(gpu, occluded),
         **reflections.binding(gpu, targets[NEARNESS] if reflected else None, traced),
     }
+    eyes: "dict[bytes, PerFrame]" = {}
     materialx_under, materialx_over = (
-        with_per_frame_uniforms(each)
+        with_per_frame_uniforms(each, eyes)
         for each in parts.materialx.passes(
             gpu, frame.textures, frame.draw_arguments, targets, whole, color_constants,
             {**frame.lit_by, **color_bindings}, view,
