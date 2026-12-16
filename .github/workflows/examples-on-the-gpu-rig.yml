@@ -202,10 +202,11 @@ jobs:
       github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, tatolab-gpu-rig]
-    # A cold release build takes about 40 minutes and each of the six stress projects at most
-    # about 6 at the bound below; the results are written as each project ends, so a run cut
-    # short still reports what it measured.
-    timeout-minutes: 90
+    # The build and the stress projects each have a step timeout below this one. A step that
+    # times out fails rather than cancels the job, so the summary and comment steps, which skip
+    # a canceled job, still post the results written as each project ended. This job timeout
+    # is a backstop above the steps' budgets together.
+    timeout-minutes: 110
     continue-on-error: true
     # Writing the pull request's comment is this job's alone; the fork guard above keeps an
     # outside contributor's code off a job holding this token.
@@ -229,7 +230,9 @@ jobs:
 
       # Release, as the timings are a person's; it replaces the debug unit the job before laid
       # out in the same target/tatolab-runtime, which that job lays out again on its next run.
+      # A cold release build takes about 40 minutes.
       - name: Build the release runtime unit
+        timeout-minutes: 50
         run: cargo xtask build-runtime --release --machine-directories-under-a-test-root
 
       # Another process computing on the GPU, such as the owner's own work on the rig, slows the
@@ -249,7 +252,10 @@ jobs:
 
       # The projects and their venvs go under the runner's own temporary directory, on disk,
       # never the rig's size-capped `/tmp`.
+      # Each of the six stress projects takes at most about 6.5 minutes at the 300 s bound on
+      # its first frames; a cold heaviest project drew within a minute.
       - name: Run every stress project
+        timeout-minutes: 45
         run: |
           rm -rf "$RUNNER_TEMP/stress-benchmark"
           cargo xtask stress-benchmark all --first-frames-within-seconds 300 --out "$RUNNER_TEMP/stress-benchmark"
