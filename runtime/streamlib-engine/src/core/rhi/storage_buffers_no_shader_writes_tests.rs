@@ -48,3 +48,28 @@ fn a_buffer_decorated_non_writable_on_its_variable_or_every_member_is_never_writ
          (binding 1) is never written; an undecorated one (binding 2) may be"
     );
 }
+
+#[test]
+fn a_binding_two_variables_alias_is_never_written_only_when_neither_may_be_written() {
+    let mut builder = Builder::new();
+    let float = builder.type_float(32);
+    let signed = builder.type_int(32, 1);
+    let unsigned = builder.type_int(32, 0);
+    let double = builder.type_float(64);
+    let (only_read, _) = storage_buffer_at(&mut builder, 0, float);
+    builder.decorate(only_read, Decoration::NonWritable, []);
+    let _written_through_its_alias = storage_buffer_at(&mut builder, 0, signed);
+    let (read_through_one, _) = storage_buffer_at(&mut builder, 1, unsigned);
+    builder.decorate(read_through_one, Decoration::NonWritable, []);
+    let (read_through_the_other, _) = storage_buffer_at(&mut builder, 1, double);
+    builder.decorate(read_through_the_other, Decoration::NonWritable, []);
+
+    let never_written = storage_buffers_declared_never_written_in_set_0(&builder.module());
+
+    assert_eq!(
+        never_written.into_iter().collect::<Vec<_>>(),
+        vec![1],
+        "binding 0 aliases a NonWritable variable and a writable one, so it may be written; \
+         binding 1 aliases two NonWritable variables, so it is never written"
+    );
+}

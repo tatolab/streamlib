@@ -156,7 +156,7 @@ pub struct GraphicsBindingSpec {
     pub name: Option<Cow<'static, str>>,
     pub sampler: Option<SamplerDescriptor>,
     pub count: u32,
-    pub written_by_the_shaders: bool,
+    pub(crate) written_by_the_shaders: bool,
 }
 
 /// What a caller asserts about one graphics binding before reflection has
@@ -300,6 +300,11 @@ impl GraphicsBindingSpec {
     pub const fn with_sampler(mut self, sampler: SamplerDescriptor) -> Self {
         self.sampler = Some(sampler);
         self
+    }
+
+    /// Whether any shader stage may write the binding's resource.
+    pub fn written_by_the_shaders(&self) -> bool {
+        self.written_by_the_shaders
     }
 
     /// Declare this binding an array of `count` resources, as the shader's

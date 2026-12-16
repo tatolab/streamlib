@@ -394,7 +394,7 @@ fn a_kernel_takes_a_storage_buffer_its_shaders_declare_never_written_as_not_writ
             .iter()
             .find(|spec| spec.name.as_deref() == Some(name))
             .unwrap_or_else(|| panic!("the kernel declares no `{name}`: {reconciled:?}"))
-            .written_by_the_shaders
+            .written_by_the_shaders()
     };
     assert!(
         !written_by_the_shaders("read_points"),
@@ -403,5 +403,72 @@ fn a_kernel_takes_a_storage_buffer_its_shaders_declare_never_written_as_not_writ
     assert!(
         written_by_the_shaders("written_points"),
         "a `RWStructuredBuffer` is taken as never written"
+    );
+}
+
+/// A vertex stage declaring `points` writable, though it only reads it.
+const POINTS_DECLARED_WRITABLE_VERTEX_SLANG: &str = "\
+[[vk::binding(0, 0)]] RWStructuredBuffer<float> points;
+float4 main(uint vertex_index : SV_VulkanVertexID) : SV_Position {
+    return float4(points[vertex_index], 0.0, 0.0, 1.0);
+}
+";
+
+/// A fragment stage declaring `points` never written.
+const POINTS_DECLARED_NEVER_WRITTEN_FRAGMENT_SLANG: &str = "\
+[[vk::binding(0, 0)]] StructuredBuffer<float> points;
+float4 main(float4 position : SV_Position) : SV_Target {
+    return float4(points[0], 0.0, 0.0, 1.0);
+}
+";
+
+#[test]
+fn a_storage_buffer_one_stage_declares_writable_is_written_whatever_the_other_declares() {
+    let compiler = crate::core::rhi::SlangShaderSourceCompiler::new();
+    let vertex_spv = compiler
+        .compile_or_reuse(
+            POINTS_DECLARED_WRITABLE_VERTEX_SLANG,
+            crate::core::rhi::ShaderCompilationTargetStage::Vertex,
+            "main",
+            "points-declared-writable-vertex",
+        )
+        .expect("the vertex stage compiles");
+    let fragment_spv = compiler
+        .compile_or_reuse(
+            POINTS_DECLARED_NEVER_WRITTEN_FRAGMENT_SLANG,
+            crate::core::rhi::ShaderCompilationTargetStage::Fragment,
+            "main",
+            "points-declared-never-written-fragment",
+        )
+        .expect("the fragment stage compiles");
+    let stages = [
+        GraphicsStage::vertex(&vertex_spv),
+        GraphicsStage::fragment(&fragment_spv),
+    ];
+    let (declared, push_constants) =
+        derive_bindings_from_spirv_multistage(&stages).expect("derive bindings");
+    let descriptor = GraphicsKernelDescriptor {
+        label: "points-declared-writable-in-one-stage",
+        stages: &stages,
+        bindings: &declared,
+        push_constants,
+        pipeline_state: default_pipeline_state(),
+        descriptor_sets_in_flight: 2,
+    };
+
+    let reconciled = validate_against_spirv(
+        &descriptor,
+        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+    )
+    .expect("the kernel's bindings agree with its shaders");
+
+    let points = reconciled
+        .iter()
+        .find(|spec| spec.name.as_deref() == Some("points"))
+        .unwrap_or_else(|| panic!("the kernel declares no `points`: {reconciled:?}"));
+    assert!(
+        points.written_by_the_shaders(),
+        "`points`, which the vertex stage declares writable, is taken as never written \
+         because the fragment stage declares it so"
     );
 }

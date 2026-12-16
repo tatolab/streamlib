@@ -9,10 +9,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use rspirv_reflect::rspirv::dr::{Instruction, Module, Operand};
+use rspirv_reflect::rspirv::dr::{Module, Operand};
 use rspirv_reflect::spirv::{Decoration, Op, StorageClass};
 
 use super::kernel_binding_names::reflect_spirv_without_what_rspirv_refuses;
+use super::spirv_set_0_variables::SpirvVariablesInSet0;
 use crate::core::error::{Error, Result};
 
 /// The size in bytes of each uniform buffer `spirv` declares in descriptor set
@@ -25,50 +26,27 @@ pub(crate) fn uniform_block_sizes(spirv: &[u8]) -> Result<BTreeMap<u32, u32>> {
     })?;
     let layout = DecoratedLayout::of(&reflection.0);
     let mut sizes = BTreeMap::new();
-    for variable in reflection
-        .0
-        .types_global_values
+    for variable in layout
+        .variables
+        .variables()
         .iter()
-        .filter(|instruction| {
-            instruction.class.opcode == Op::Variable
-                && matches!(
-                    instruction.operands.first(),
-                    Some(Operand::StorageClass(StorageClass::Uniform))
-                )
-        })
+        .filter(|variable| variable.storage_class == StorageClass::Uniform)
     {
-        let Some(id) = variable.result_id else {
-            continue;
-        };
-        if layout.descriptor_set.get(&id).copied().unwrap_or(0) != 0 {
-            continue;
-        }
-        let Some(&binding) = layout.binding.get(&id) else {
-            continue;
-        };
-        let pointee = variable
-            .result_type
-            .and_then(|pointer| layout.types.get(&pointer))
-            .and_then(|pointer| match pointer.operands.get(1) {
-                Some(Operand::IdRef(pointee)) => Some(*pointee),
-                _ => None,
-            })
-            .ok_or_else(|| {
-                Error::GpuError(format!(
-                    "uniform buffer at binding {binding} is not declared through a pointer to its block"
-                ))
-            })?;
+        let binding = variable.binding;
+        let pointee = variable.pointee.ok_or_else(|| {
+            Error::GpuError(format!(
+                "uniform buffer at binding {binding} is not declared through a pointer to its block"
+            ))
+        })?;
         sizes.insert(binding, layout.size_of(pointee, None)?);
     }
     Ok(sizes)
 }
 
-/// The decorations and types of one module that its uniform blocks' layout is
-/// read from.
+/// The variables, types and layout decorations of one module that its
+/// uniform blocks' layout is read from.
 struct DecoratedLayout<'module> {
-    types: HashMap<u32, &'module Instruction>,
-    descriptor_set: HashMap<u32, u32>,
-    binding: HashMap<u32, u32>,
+    variables: SpirvVariablesInSet0<'module>,
     array_stride: HashMap<u32, u32>,
     member_offset: HashMap<(u32, u32), u32>,
     member_matrix_stride: HashMap<(u32, u32), u32>,
@@ -77,13 +55,7 @@ struct DecoratedLayout<'module> {
 impl<'module> DecoratedLayout<'module> {
     fn of(module: &'module Module) -> Self {
         let mut layout = Self {
-            types: module
-                .types_global_values
-                .iter()
-                .filter_map(|instruction| Some((instruction.result_id?, instruction)))
-                .collect(),
-            descriptor_set: HashMap::new(),
-            binding: HashMap::new(),
+            variables: SpirvVariablesInSet0::of(module),
             array_stride: HashMap::new(),
             member_offset: HashMap::new(),
             member_matrix_stride: HashMap::new(),
@@ -94,18 +66,12 @@ impl<'module> DecoratedLayout<'module> {
                     Op::Decorate,
                     [
                         Operand::IdRef(id),
-                        Operand::Decoration(decoration),
+                        Operand::Decoration(Decoration::ArrayStride),
                         Operand::LiteralBit32(value),
                         ..,
                     ],
                 ) => {
-                    let map = match decoration {
-                        Decoration::DescriptorSet => &mut layout.descriptor_set,
-                        Decoration::Binding => &mut layout.binding,
-                        Decoration::ArrayStride => &mut layout.array_stride,
-                        _ => continue,
-                    };
-                    map.insert(*id, *value);
+                    layout.array_stride.insert(*id, *value);
                 }
                 (
                     Op::MemberDecorate,
@@ -144,7 +110,7 @@ impl<'module> DecoratedLayout<'module> {
     /// The bytes the type `id` spans, a matrix with `matrix_stride` between its
     /// columns where its member declares one.
     fn size_of(&self, id: u32, matrix_stride: Option<u32>) -> Result<u32> {
-        let instruction = self.types.get(&id).ok_or_else(|| {
+        let instruction = self.variables.global(id).ok_or_else(|| {
             Error::GpuError(format!(
                 "uniform buffer names type %{id}, which the module does not declare"
             ))
@@ -176,8 +142,8 @@ impl<'module> DecoratedLayout<'module> {
             Op::TypeArray => {
                 let length_id = operand_id(1)?;
                 let length = match self
-                    .types
-                    .get(&length_id)
+                    .variables
+                    .global(length_id)
                     .map(|constant| constant.operands.as_slice())
                 {
                     Some([Operand::LiteralBit32(length), ..]) => *length,

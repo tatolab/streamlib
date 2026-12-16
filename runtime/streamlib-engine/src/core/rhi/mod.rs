@@ -36,6 +36,7 @@ mod shader_specialization_constants_tests;
 mod slang_shader_source_compiler;
 #[cfg(test)]
 pub(crate) mod spirv_module_rewriting_for_tests;
+mod spirv_set_0_variables;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod storage_buffers_no_shader_writes;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
