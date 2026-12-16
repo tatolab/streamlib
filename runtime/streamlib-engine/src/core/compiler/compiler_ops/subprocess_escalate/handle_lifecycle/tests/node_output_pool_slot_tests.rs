@@ -80,6 +80,7 @@ fn a_helpers_texture_crosses_on_an_iosurface_and_its_slot_is_held_until_teardown
             format: format.wire_name().to_string(),
             node_output_pool: None,
             copied_into_by_a_frame_program: false,
+            texture_shape: None,
             usage: usage.clone(),
         }),
     );
@@ -220,10 +221,11 @@ fn a_node_output_pool_never_rewrites_a_frame_a_consumer_holds() {
                 height,
                 format: format.wire_name().to_string(),
                 node_output_pool: Some(EscalateRequestNodeOutputPool {
-                    copied_into_by_a_frame_program: false,
                     pool_key: pool_key.clone(),
                     rotation_depth: 2,
                 }),
+                copied_into_by_a_frame_program: false,
+                texture_shape: None,
                 usage: vec!["texture_binding".to_string()],
             }),
         );
