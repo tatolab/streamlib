@@ -14,8 +14,10 @@ from typing import Any
 import pytest
 import tatolab.scene.scene_render
 from scene_render_stand_ins import (
+    EditorViewInputs,
     GpuStandIn,
     ValueInput,
+    a_camera_at,
     a_scene_render,
 )
 from tatolab.scene import SceneRender, SceneState
@@ -155,6 +157,33 @@ def test_a_frame_that_fails_after_its_landing_leaves_no_card_frame_held_whose_te
     shown = color_kernel.draws[-1]["bindings"]["card_video_0"]
     assert shown is shown_first and shown.copied_from == "video-1", (
         "the frame that failed after its landing is not shown: its texture never received it"
+    )
+
+
+def test_a_frame_whose_targets_are_refused_after_its_landing_leaves_no_card_frame_held_whose_texture_missed_its_copy(
+    tmp_path: Path,
+):
+    cards = ValueInput([CardElement("/World/Guest", video=Frame("video-1"))])
+    width = ValueInput(64)
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards, width=width)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    shown_first = color_kernel.draws[-1]["bindings"]["card_video_0"]
+    assert shown_first.copied_from == "video-1"
+
+    # A new size whose depth attachment the GPU refuses: the frame draws nothing.
+    cards.value = [CardElement("/World/Guest", video=Frame("video-2"))]
+    width.value = 96
+    ctx.gpu_limited_access.refusing = "depth32_float"
+    each_frame(ctx)
+    assert ctx.not_ready and "96x32" in ctx.not_ready[-1]
+    cards.value = [CardElement("/World/Guest")]
+    each_frame(ctx)
+
+    shown = color_kernel.draws[-1]["bindings"]["card_video_0"]
+    assert shown is shown_first and shown.copied_from == "video-1", (
+        "the frame refused after its landing is not shown: its texture never received it"
     )
 
 
@@ -309,17 +338,88 @@ def test_an_element_naming_a_camera_background_maps_it_to_the_slot_it_draws_its_
     assert warnings == []
 
 
-def test_a_landing_put_back_keeps_one_held_frame_for_each_texture_the_video_ring_handed_out():
+def test_a_landing_put_back_has_the_next_frame_land_in_the_texture_it_named():
     gpu = GpuStandIn()
     card_images = CardImages()
+    landed_in: "list[Any]" = []
     for number in range(CARD_VIDEO_FRAMES_HELD + 3):
         card_images.land(gpu, [CardElement("/World/Guest", video=Frame(f"video-{number}"))])
+        ((_, landing),) = card_images.copies
+        landed_in.append(landing)
         if number == 2:
             card_images.undo_this_landing()
         else:
             card_images.landed()
-        held = [frame.texture for frame in card_images._held_videos[0] if frame is not None]
-        assert len({id(texture) for texture in held}) == len(held), (
-            f"after frame {number}, two held frames share one texture of the ring"
-        )
+    assert landed_in[3] is landed_in[2], "the frame after the one put back lands where it would have"
+    kept = [each for number, each in enumerate(landed_in) if number != 2]
+    assert len({id(each) for each in kept[:CARD_VIDEO_FRAMES_HELD]}) == CARD_VIDEO_FRAMES_HELD
+    assert kept[CARD_VIDEO_FRAMES_HELD] is kept[0], "the ninth frame kept lands over the oldest"
 
+
+def test_a_slot_lands_its_frames_in_textures_the_node_holds_for_its_frame_program_to_copy_into():
+    gpu = GpuStandIn()
+    card_images = CardImages()
+    card_images.land(gpu, [CardElement("/World/Guest", video=Frame("video", 64, 32), mask=Frame("mask", 64, 32))])
+    landing = card_images.landing()
+
+    video_landings = [each for each in gpu.acquired if each.format == "rgba8_unorm" and each.width == 64]
+    assert len(video_landings) == CARD_VIDEO_FRAMES_HELD
+    assert all(each.copied_into_by_a_frame_program for each in video_landings)
+    assert len(landing.copies) == CARD_VIDEO_FRAMES_HELD + 1, "a copy into each of the video's and the mask's"
+    assert [flag for flag, enabled in landing.enabled.items() if enabled] == [
+        "card 0 video lands in 0",
+        "card 0 mask lands in 0",
+    ]
+    assert sorted(landing.imported.values()) == ["mask", "video"]
+
+
+def test_a_card_video_playing_runs_from_the_program_declared_once(tmp_path: Path):
+    cards = ValueInput([CardElement("/World/Guest", video=Frame("video-0"), mask=Frame("mask-0"))])
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+    (program,) = ctx.gpu_limited_access.frame_programs.values()
+    declared = len(program.declarations)
+
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    for number in range(1, 2 * CARD_VIDEO_FRAMES_HELD):
+        cards.value = [
+            CardElement(
+                "/World/Guest",
+                video=Frame(f"video-{number}", timestamp_ns=number),
+                mask=Frame(f"mask-{number}", timestamp_ns=number),
+            )
+        ]
+        each_frame(ctx)
+        shown = color_kernel.draws[-1]["bindings"]["card_video_0"]
+        assert shown.copied_from == f"video-{number}", "each frame shows the video frame its mask was found in"
+    assert len(program.declarations) == declared, "a video playing declares nothing"
+
+
+def test_a_card_video_of_a_new_size_lands_in_new_textures_and_lets_go_of_the_old(tmp_path: Path):
+    cards = ValueInput([CardElement("/World/Guest", video=Frame("small", 8, 4))])
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    each_frame(ctx)
+    small = [each for each in ctx.gpu_limited_access.acquired if each.copied_into_by_a_frame_program]
+
+    cards.value = [CardElement("/World/Guest", video=Frame("large", 16, 8))]
+    each_frame(ctx)
+
+    assert all(each.closed for each in small)
+    shown = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"]["card_video_0"]
+    assert (shown.width, shown.height, shown.copied_from) == (16, 8, "large")
+
+
+def test_the_editor_view_binds_the_landing_texture_the_frame_shows(tmp_path: Path):
+    editor = EditorViewInputs()
+    cards = ValueInput([CardElement("/World/Guest", video=Frame("guest-video"))])
+    each_frame, ctx, states, _, _ = a_scene_render(cards=cards, editor=editor)
+    states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
+    editor.camera.value = a_camera_at((0.0, 2.0, 4.0), (0.0, 0.0, 0.0))
+    each_frame(ctx)
+
+    frame_draw, editor_draw = ctx.gpu_full_access.kernels[0].draws
+    shown = frame_draw["bindings"]["card_video_0"]
+    assert shown.copied_from == "guest-video"
+    assert editor_draw["bindings"]["card_video_0"] is shown, "the editor view shows the frame the stage camera does"

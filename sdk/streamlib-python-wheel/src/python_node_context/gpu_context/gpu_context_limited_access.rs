@@ -179,11 +179,16 @@ impl PythonGpuContextLimitedAccess {
     /// with one mip level, such as a color transform's 3D lookup table. A
     /// volume stays in the engine too: a draw renders into one slice, named by
     /// `color_target_array_layers`, and a kernel samples it as a `Sampler3D`.
+    ///
+    /// `copied_into_by_a_frame_program` marks a flat texture of one level that
+    /// a frame program's copies write into, such as a frame an input landed
+    /// for a later frame to pick: the node may hold up to 32 of one shape,
+    /// counted apart from its other one-offs, and the 33rd is refused by name.
     #[allow(
         clippy::too_many_arguments,
         reason = "pyo3 maps each Python keyword argument to its own parameter"
     )]
-    #[pyo3(signature = (width, height, format, usage, mip_level_count = 1, cube = false, depth = None))]
+    #[pyo3(signature = (width, height, format, usage, mip_level_count = 1, cube = false, depth = None, copied_into_by_a_frame_program = false))]
     fn acquire_texture(
         &self,
         python: Python<'_>,
@@ -194,6 +199,7 @@ impl PythonGpuContextLimitedAccess {
         mip_level_count: u32,
         cube: bool,
         depth: Option<u32>,
+        copied_into_by_a_frame_program: bool,
     ) -> PyResult<PythonGpuSurfaceHandle> {
         acquire_texture_through_the_helper_process_exchange(
             self.helper_process_exchange_client.as_ref(),
@@ -205,6 +211,7 @@ impl PythonGpuContextLimitedAccess {
             mip_level_count,
             AcquiredTextureShape::of(cube, depth)?,
             None,
+            copied_into_by_a_frame_program,
         )
     }
 
@@ -243,6 +250,7 @@ impl PythonGpuContextLimitedAccess {
                 pool_key,
                 rotation_depth,
             }),
+            false,
         )
     }
 

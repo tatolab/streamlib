@@ -139,6 +139,7 @@ fn next_node_output_frame(
                 pool_key: pool_key.to_string(),
                 rotation_depth: 1,
             }),
+            copied_into_by_a_frame_program: false,
             usage: vec!["render_attachment".to_string(), "copy_src".to_string()],
         }),
     ) {

@@ -272,7 +272,7 @@ fn a_disabled_pass_is_skipped() {
             &format!("tick {tick} runs the passes {enabled:?} enable"),
         );
     }
-    for time in gpu_times {
+    for time in gpu_times.iter().filter(|time| !time.is_of_the_whole_tick()) {
         let ran = match time.tick {
             1 | 4 => vec![0],
             2 => vec![1],

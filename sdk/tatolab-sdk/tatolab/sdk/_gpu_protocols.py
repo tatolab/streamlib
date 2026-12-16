@@ -58,6 +58,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         mip_level_count: int = 1,
         cube: bool = False,
         depth: int | None = None,
+        copied_into_by_a_frame_program: bool = False,
     ) -> GpuSurfaceHandle:
         """A one-off device texture, named by the surface id the engine minted.
 
@@ -95,6 +96,13 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         table. A volume stays in the engine the same way: a draw renders into
         one slice (`color_target_array_layers`), and a kernel samples it in
         three dimensions through a `Sampler3D`.
+
+        `copied_into_by_a_frame_program` marks a flat texture of one level a
+        frame program's copies write into, such as a frame an input landed for
+        a later frame to pick among. Those are counted apart from the node's
+        other one-offs: it holds at most 32 of one shape, and the 33rd raises,
+        naming the shape. A texture with a mip chain, a cube's faces, a volume
+        or a node output pool is refused with the flag.
         """
         ...
 

@@ -195,23 +195,32 @@ impl OneTickAnswered {
     }
 }
 
-/// Why a tick's run was refused, and the pass, by its place in the list, that
-/// refused it, where one did.
+/// Why a tick's run was refused, and what refused it, where something did.
 #[derive(Debug)]
 pub(super) struct OneTickRefused {
-    pub(super) pass: Option<usize>,
+    pub(super) refused_by: Option<WhatRefusedATick>,
     pub(super) refusal: Error,
-    /// Where the pass read an imported slot the tick names no frame for, that
-    /// slot's place among the list's resources.
-    pub(super) resource_imported_naming_no_frame: Option<u32>,
+}
+
+/// What refused a tick's run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WhatRefusedATick {
+    /// The pass, by its place in the list.
+    Pass(usize),
+    /// The pass, by its place in the list, reading the imported slot
+    /// `resource`, by its place among the list's resources, the tick names no
+    /// frame for.
+    PassReadingAnImportNamingNoFrame { pass: usize, resource: usize },
+    /// The resource, by its place among the list's, whose texture the engine
+    /// could not hold.
+    ResourceNotHeld(usize),
 }
 
 impl From<Error> for OneTickRefused {
     fn from(refusal: Error) -> Self {
         Self {
-            pass: None,
+            refused_by: None,
             refusal,
-            resource_imported_naming_no_frame: None,
         }
     }
 }
@@ -373,6 +382,12 @@ pub(super) fn run_one_tick(
                 why: OneTickDropped::EveryOutputSlotHeld,
             });
         }
+        ResourcesOfAListResolved::TextureNotHeld { resource, refusal } => {
+            return Err(OneTickRefused {
+                refused_by: Some(WhatRefusedATick::ResourceNotHeld(resource)),
+                refusal,
+            });
+        }
     };
     // A history the tick resets reads its fallback, as one never written
     // does.
@@ -418,7 +433,7 @@ pub(super) fn run_one_tick(
     let surface_id_of = |resource: u32| -> Result<&str> {
         surfaces[resource as usize]
             .surface_id(resource)
-            .inspect_err(|_| resource_imported_naming_no_frame.set(Some(resource)))
+            .inspect_err(|_| resource_imported_naming_no_frame.set(usize::try_from(resource).ok()))
     };
     // Each never-written previous view that falls back to a clear is
     // cleared before any pass reads it.
@@ -501,9 +516,14 @@ pub(super) fn run_one_tick(
         }
         .and_then(|declared| bound.push(declared))
         .map_err(|refusal| OneTickRefused {
-            pass: Some(index),
+            refused_by: Some(match resource_imported_naming_no_frame.take() {
+                Some(resource) => WhatRefusedATick::PassReadingAnImportNamingNoFrame {
+                    pass: index,
+                    resource,
+                },
+                None => WhatRefusedATick::Pass(index),
+            }),
             refusal: refused_in(name, refusal),
-            resource_imported_naming_no_frame: resource_imported_naming_no_frame.take(),
         })?;
     }
     let passes = host_gpu_context.lower_the_pass_list(&bound)?;
@@ -651,7 +671,7 @@ fn set_each_selector_to_its_choice_this_tick(
             .resolved
             .place_a_selector_chooses(&selector.chooses)
             .ok_or_else(|| OneTickRefused {
-                pass: Some(selector.pass),
+                refused_by: Some(WhatRefusedATick::Pass(selector.pass)),
                 refusal: refused_in(
                     &pass.name,
                     Error::GpuError(format!(
@@ -659,7 +679,6 @@ fn set_each_selector_to_its_choice_this_tick(
                         selector.name
                     )),
                 ),
-                resource_imported_naming_no_frame: None,
             })?;
         *place = chosen;
     }

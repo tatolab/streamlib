@@ -625,6 +625,7 @@ fn a_texture_the_engine_holds_for_a_list_takes_no_export() {
             height: 64,
             format: "rgba8_unorm".to_string(),
             node_output_pool: None,
+            copied_into_by_a_frame_program: false,
             usage: vec![
                 "render_attachment".to_string(),
                 "texture_binding".to_string(),
@@ -732,6 +733,7 @@ fn where_no_texture_can_cross_the_engine_still_holds_one_and_a_helper_is_refused
                 height: 64,
                 format: "rgba16_float".to_string(),
                 node_output_pool: None,
+                copied_into_by_a_frame_program: false,
                 usage: vec![
                     "render_attachment".to_string(),
                     "texture_binding".to_string(),

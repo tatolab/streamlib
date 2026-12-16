@@ -16,7 +16,7 @@ use super::subprocess_bridge_reader_and_escalate_workers::spawn_a_bridge_thread;
 use super::{FrameProgramTickDispatch, ParentSideOfOneSubprocessBridgeSharedByItsThreads};
 use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::EscalateHandleRegistry;
 use crate::core::compiler::compiler_ops::subprocess_escalate::{
-    refused_naming_no_program, run_a_frame_program_tick,
+    nanoseconds_of, refused_naming_no_program, run_a_frame_program_tick,
 };
 use crate::core::context::GpuContextLimitedAccess;
 use crate::core::error::{Error, Result};
@@ -173,12 +173,16 @@ fn frame_program_worker_loop(
             if parent_side.the_subprocess_was_given_up_on() {
                 return None;
             }
+            let handling_started = std::time::Instant::now();
             match std::panic::catch_unwind(AssertUnwindSafe(|| {
                 (ticking.frame_program_tick_dispatch)(delta)
             })) {
                 Ok(answer) => Some(FrameProgramTickAnswered {
                     bytes_read_from_the_helpers_socket: parent_side
                         .bytes_read_from_the_subprocess(),
+                    bytes_of_requests_read_from_the_helpers_socket: parent_side
+                        .bytes_of_requests_read_from_the_subprocess(),
+                    handled_ns: nanoseconds_of(handling_started.elapsed()),
                     ..answer
                 }),
                 Err(panic) => {

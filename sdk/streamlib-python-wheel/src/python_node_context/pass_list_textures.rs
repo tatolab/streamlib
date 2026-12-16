@@ -31,7 +31,7 @@ impl PassListIdentity {
     }
 
     /// The stand-in this list names the texture `named` by.
-    fn stand_in_of(self, named: std::fmt::Arguments<'_>) -> String {
+    pub(super) fn stand_in_of(self, named: std::fmt::Arguments<'_>) -> String {
         format!("{STAND_IN_PREFIX}{}:{named}", self.0)
     }
 }
@@ -47,6 +47,52 @@ pub(crate) fn is_the_stand_in_of_a_pass_list_texture(surface_id: &str) -> bool {
 pub(crate) fn what_a_stand_in_names(stand_in: &str) -> Option<&str> {
     let (_, named) = stand_in.strip_prefix(STAND_IN_PREFIX)?.split_once(':')?;
     Some(named)
+}
+
+/// What the stand-in of a texture the engine holds under a name names, as
+/// [`what_a_stand_in_names_as`] parses it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StandInNamed<'stand_in> {
+    /// A transient, by its name.
+    Transient(&'stand_in str),
+    /// One view of a temporal history, by the history's name.
+    History {
+        name: &'stand_in str,
+        view: TemporalHistoryView,
+    },
+}
+
+impl<'stand_in> StandInNamed<'stand_in> {
+    /// The name the declaration gave the texture.
+    pub(crate) fn name(&self) -> &'stand_in str {
+        match self {
+            Self::Transient(name) | Self::History { name, .. } => name,
+        }
+    }
+
+    /// The texture as a refusal names it: `the transient `name``, `the
+    /// temporal history `name``.
+    pub(crate) fn as_a_refusal_names_it(&self) -> String {
+        match self {
+            Self::Transient(name) => format!("the transient `{name}`"),
+            Self::History { name, .. } => format!("the temporal history `{name}`"),
+        }
+    }
+}
+
+/// What the stand-in `stand_in` names, where it is the stand-in of a
+/// transient or a temporal history's view, as [`PythonPassListTexture`]
+/// writes them; `None` for a surface id and any other stand-in.
+pub(crate) fn what_a_stand_in_names_as(stand_in: &str) -> Option<StandInNamed<'_>> {
+    let named = what_a_stand_in_names(stand_in)?;
+    if let Some(name) = named.strip_prefix("transient:") {
+        return Some(StandInNamed::Transient(name));
+    }
+    let (name, view) = named.strip_prefix("history:")?.rsplit_once(':')?;
+    let view = [TemporalHistoryView::Previous, TemporalHistoryView::Current]
+        .into_iter()
+        .find(|known| known.stand_in_name() == view)?;
+    Some(StandInNamed::History { name, view })
 }
 
 /// A texture one pass list names that the engine holds for it, passed to the

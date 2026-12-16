@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use super::super::FrameProgramEpochsOfOneNode;
 use super::super::graphics::{PassListsOfOneHelper, why_a_viewport_and_scissor_are_refused};
 use super::super::handle_lifecycle::{
-    EscalateHandleRegistry, release_surface_share_and_parent_caches_for_handle,
+    EscalateHandleRegistry, let_go_of_what_the_pass_lists_hold_under,
 };
 use super::frame_program_delta_layout::{
     FRAME_PROGRAM_DELTA_LAYOUT_VERSION, FrameProgramDeltaLayout, lay_out_the_arena,
@@ -23,7 +23,7 @@ use super::frame_program_resolved::{
     RegistrationReleased, resolve_a_frame_program,
 };
 use super::linux_and_macos::{
-    OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, run_one_tick,
+    OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, WhatRefusedATick, run_one_tick,
 };
 use super::resources_of_a_list::ResourceKnownAtDeclaration;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
@@ -489,16 +489,11 @@ fn install(
             program_id,
             declaration.resolved.names_the_engine_holds_textures_under(),
         );
-    let mut let_go_of = Vec::new();
-    {
-        let mut held_for_the_helper = registry.locked_one_off_acquisitions_held_for_the_helper();
-        for name in &no_longer_named {
-            let_go_of.extend(held_for_the_helper.let_go_of_what_its_pass_lists_hold_under(name));
-        }
-    }
-    for (handle_id, registered_handle) in let_go_of {
-        release_surface_share_and_parent_caches_for_handle(sandbox, &handle_id, &registered_handle);
-    }
+    let_go_of_what_the_pass_lists_hold_under(
+        sandbox,
+        registry,
+        no_longer_named.iter().map(String::as_str),
+    );
     program.current = Some(declaration);
     program.invalidated = None;
 }
@@ -602,7 +597,10 @@ pub(crate) fn run_a_frame_program_tick(
             invalidated.written_into(answer(FrameProgramTickOutcome::Invalidated)),
         );
     }
-    let tick = match tick_of_the_delta(sandbox, current, delta) {
+    let decode_started = std::time::Instant::now();
+    let read_from_the_delta = tick_of_the_delta(sandbox, current, delta);
+    let decode_ns = nanoseconds_of(decode_started.elapsed());
+    let tick = match read_from_the_delta {
         Ok(tick) => tick,
         Err(refusal) => {
             tracing::debug!(
@@ -611,7 +609,9 @@ pub(crate) fn run_a_frame_program_tick(
                 ?refusal,
                 "a delta of a frame program is refused"
             );
-            return with_the_latest_epoch(refused(refusal));
+            let mut refused_for_its_delta = refused(refusal);
+            refused_for_its_delta.decode_ns = decode_ns;
+            return with_the_latest_epoch(refused_for_its_delta);
         }
     };
     let mut answered = match run_one_tick(sandbox, registry, &mut current.resolved, tick) {
@@ -635,35 +635,45 @@ pub(crate) fn run_a_frame_program_tick(
             dropped
         }
         Err(OneTickRefused {
-            pass,
+            refused_by,
             refusal,
-            resource_imported_naming_no_frame,
         }) => {
             tracing::warn!(
                 program = name.as_str(),
                 tick = delta.tick,
-                pass,
+                ?refused_by,
                 "a tick of a frame program is refused: {refusal}"
             );
-            let import = resource_imported_naming_no_frame.and_then(|resource| {
-                current
-                    .resolved
-                    .imports
-                    .iter()
-                    .position(|(place, _)| *place == resource)
-            });
-            refused(import.map_or_else(
-                || DeltaRefused::naming_the_pass(FrameProgramTickRefusal::RunRefused, pass),
-                |import| {
-                    DeltaRefused::naming_the_pass_and_the_subject(
-                        FrameProgramTickRefusal::ImportedSlotNamesNoFrame,
-                        pass,
-                        import,
+            refused(match refused_by {
+                Some(WhatRefusedATick::ResourceNotHeld(resource)) => {
+                    DeltaRefused::naming_the_subject(
+                        FrameProgramTickRefusal::ResourceNotHeld,
+                        resource,
                     )
-                },
-            ))
+                }
+                Some(WhatRefusedATick::PassReadingAnImportNamingNoFrame { pass, resource }) => {
+                    match current.resolved.imports.iter().position(|(place, _)| {
+                        usize::try_from(*place).is_ok_and(|place| place == resource)
+                    }) {
+                        Some(import) => DeltaRefused::naming_the_pass_and_the_subject(
+                            FrameProgramTickRefusal::ImportedSlotNamesNoFrame,
+                            Some(pass),
+                            import,
+                        ),
+                        None => DeltaRefused::naming_the_pass(
+                            FrameProgramTickRefusal::RunRefused,
+                            Some(pass),
+                        ),
+                    }
+                }
+                Some(WhatRefusedATick::Pass(pass)) => {
+                    DeltaRefused::naming_the_pass(FrameProgramTickRefusal::RunRefused, Some(pass))
+                }
+                None => DeltaRefused::naming_the_pass(FrameProgramTickRefusal::RunRefused, None),
+            })
         }
     };
+    answered.decode_ns = decode_ns;
     carry_the_gpu_times_found_complete(
         &mut registry.pass_lists_of_the_helper(),
         ticks_awaiting_their_gpu_times,
@@ -896,19 +906,28 @@ fn carry_the_gpu_times_found_complete(
         else {
             return true;
         };
+        let mut each_pass = Vec::with_capacity(awaiting.passes_run.len());
         for (pass, (_, time)) in awaiting
             .passes_run
             .iter()
             .zip(completed.gpu_time_of_each_pass.iter().flatten())
         {
+            // A place an answer cannot name, at or past the whole tick's
+            // sentinel, is counted lost: no program holds that many passes.
+            match u16::try_from(*pass).ok().and_then(|pass| {
+                FrameProgramAnsweredGpuTime::of_a_pass(awaiting.tick, pass, nanoseconds_of(*time))
+            }) {
+                Some(entry) => each_pass.push(entry),
+                None => lost += 1,
+            }
+        }
+        let whole_tick = completed.gpu_execution.map(|execution| {
+            FrameProgramAnsweredGpuTime::of_the_whole_tick(awaiting.tick, nanoseconds_of(execution))
+        });
+        for entry in each_pass.into_iter().chain(whole_tick) {
             match answered.gpu_times.get_mut(carried) {
-                Some(entry) => {
-                    *entry = FrameProgramAnsweredGpuTime {
-                        tick: awaiting.tick,
-                        pass: u16::try_from(*pass).unwrap_or(u16::MAX),
-                        pad: [0; 6],
-                        gpu_ns: nanoseconds_of(*time),
-                    };
+                Some(carried_entry) => {
+                    *carried_entry = entry;
                     carried += 1;
                 }
                 None => lost += 1,
@@ -937,6 +956,7 @@ fn stop_waiting_for_the_ticks_past(
     );
 }
 
-fn nanoseconds_of(duration: std::time::Duration) -> u64 {
+/// `duration` in nanoseconds, the most a `u64` holds where it is longer.
+pub(crate) fn nanoseconds_of(duration: std::time::Duration) -> u64 {
     u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
 }

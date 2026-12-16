@@ -50,6 +50,7 @@ fn acquire_volume(
             mip_level_count: None,
             texture_shape: shape,
             node_output_pool: None,
+            copied_into_by_a_frame_program: false,
             usage: vec![
                 "texture_binding".to_string(),
                 "render_attachment".to_string(),

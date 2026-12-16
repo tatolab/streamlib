@@ -644,11 +644,12 @@ fn wait_until_the_bridge_has_read(bridge: &BridgeWithAFrameProgramChannel, bytes
     }
 }
 
-/// The bridge counts every byte it reads from its helper's socket, and each
-/// tick's answer carries that count as the worker answers it: ticks with
-/// nothing written on the socket between them are answered with the same
-/// count, and a frame written between two ticks is counted whole in the
-/// second's.
+/// The bridge counts every byte it reads from its helper's socket, and the
+/// bytes of the requests among them, and each tick's answer carries both as
+/// the worker answers it: ticks with nothing written on the socket between
+/// them are answered with the same counts, and a log record written between
+/// two ticks is counted whole in the second's bytes and not among its
+/// requests'.
 ///
 /// Fail-without-fix: an answer that carries no count reads zero, and a
 /// bridge that counts nothing reads zero after the declaration.
@@ -691,14 +692,27 @@ fn each_tick_is_answered_with_the_bytes_its_bridge_read_from_the_helpers_socket(
         "a tick travels in shared memory, so it adds no byte to the socket's count"
     );
 
+    assert_eq!(
+        [
+            first.bytes_of_requests_read_from_the_helpers_socket,
+            second.bytes_of_requests_read_from_the_helpers_socket
+        ],
+        [read_by_the_declaration; 2],
+        "the declaration is a request the helper waits on an answer to"
+    );
+
     let log_record = log_frame();
     bridge.send_from_the_helper(&log_record);
     let read_with_the_log_record = read_by_the_declaration + bytes_on_the_socket_of(&log_record);
     wait_until_the_bridge_has_read(&bridge, read_with_the_log_record);
+    let third = tick(3);
     assert_eq!(
-        tick(3).bytes_read_from_the_helpers_socket,
-        read_with_the_log_record,
+        third.bytes_read_from_the_helpers_socket, read_with_the_log_record,
         "a frame written between two ticks is counted in the second's answer"
+    );
+    assert_eq!(
+        third.bytes_of_requests_read_from_the_helpers_socket, read_by_the_declaration,
+        "a log record is no request: the requests' count holds"
     );
 
     bridge.tear_down();

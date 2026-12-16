@@ -361,6 +361,9 @@ struct ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     next_out_of_process_command_id: AtomicU64,
     /// Every byte the reader has read from the subprocess's socket.
     bytes_read_from_the_subprocess: Arc<AtomicU64>,
+    /// Of those, the bytes of the requests the subprocess waits on an answer
+    /// to, each frame's length prefix and JSON.
+    bytes_of_requests_read_from_the_subprocess: AtomicU64,
 }
 
 impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
@@ -400,6 +403,7 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
             contents_edits_awaiting_their_answer: ContentsEditsAwaitingTheirAnswer::default(),
             next_out_of_process_command_id: AtomicU64::new(1),
             bytes_read_from_the_subprocess: Arc::default(),
+            bytes_of_requests_read_from_the_subprocess: AtomicU64::new(0),
         })
     }
 
@@ -417,6 +421,19 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     /// Every byte the reader has read from the subprocess's socket.
     fn bytes_read_from_the_subprocess(&self) -> u64 {
         self.bytes_read_from_the_subprocess.load(Ordering::Relaxed)
+    }
+
+    /// The bytes of the requests awaiting an answer the reader has read from
+    /// the subprocess's socket.
+    fn bytes_of_requests_read_from_the_subprocess(&self) -> u64 {
+        self.bytes_of_requests_read_from_the_subprocess
+            .load(Ordering::Relaxed)
+    }
+
+    /// Count a request of `bytes` on the socket, its length prefix included.
+    fn count_a_request_read(&self, bytes: u64) {
+        self.bytes_of_requests_read_from_the_subprocess
+            .fetch_add(bytes, Ordering::Relaxed);
     }
 
     /// Give the subprocess up and refuse every link it still owed an answer
@@ -862,6 +879,12 @@ fn write_serialized_frame<W: Write>(writer: &mut W, bytes: &[u8]) -> std::io::Re
 }
 
 fn read_frame<R: Read>(reader: &mut R) -> Result<serde_json::Value> {
+    read_frame_and_its_bytes(reader).map(|(frame, _)| frame)
+}
+
+/// The next frame `reader` holds, and the bytes it took on the socket: its
+/// four-byte length prefix and its JSON.
+fn read_frame_and_its_bytes<R: Read>(reader: &mut R) -> Result<(serde_json::Value, u64)> {
     let mut len_buf = [0u8; 4];
     reader
         .read_exact(&mut len_buf)
@@ -871,8 +894,9 @@ fn read_frame<R: Read>(reader: &mut R) -> Result<serde_json::Value> {
     reader
         .read_exact(&mut buf)
         .map_err(|e| Error::Runtime(format!("bridge read failed: {e}")))?;
-    serde_json::from_slice(&buf)
-        .map_err(|e| Error::Runtime(format!("bridge frame decode failed: {e}")))
+    let frame = serde_json::from_slice(&buf)
+        .map_err(|e| Error::Runtime(format!("bridge frame decode failed: {e}")))?;
+    Ok((frame, 4 + len as u64))
 }
 
 #[cfg(test)]

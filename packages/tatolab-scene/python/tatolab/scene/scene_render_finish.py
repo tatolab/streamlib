@@ -37,6 +37,7 @@ from tatolab.sdk import log
 
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_frame_passes import (
+    COPY_OUT,
     DRAWN_AND_READ_USAGE,
     FLOAT32_LARGEST,
     HDR_COLOR,
@@ -48,7 +49,9 @@ from .scene_render_frame_passes import (
     FinishedLight,
     FramePass,
     PassTargets,
+    ProgramTargets,
 )
+from .scene_render_frame_program import Choice, ExtentOf, FrameCopy, PerFrame, ProgramTexture
 from .scene_render_occlusion import rays_of
 
 #: The bindings the anti-aliasing reads this frame's light, the frames before, this frame's
@@ -75,15 +78,10 @@ CURRENT_SHARE = 0.1
 #: stray from them where the point drawn there has not moved.
 STILL_WIDENING = 2.0
 
-#: The names the anti-aliasing's `PassTargets` hold its pictures under, the light's two and the
-#: video's two, its share in alpha: one of each pair is drawn into each frame while the other,
-#: drawn the frame before, is read.
-HISTORY_TARGETS = {
-    "history 0": (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
-    "history 1": (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
-    "video history 0": (VIDEO_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
-    "video history 1": (VIDEO_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
-}
+#: The temporal histories the anti-aliasing draws its light and its video into, each frame's
+#: read by the next, the video's share in its alpha.
+HISTORY = "anti-aliasing light"
+VIDEO_HISTORY = "anti-aliasing video"
 #: The name the finished light of a frame that is not anti-aliased is kept under, copied in after
 #: its passes, for a pass of the next frame to read as the anti-aliasing's history is read.
 LIGHT_KEPT = "light kept"
@@ -458,21 +456,18 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 """
 
 
-def bloom_sizes(extent: "tuple[int, int]") -> "list[tuple[int, int]]":
-    """The size of each level of the bloom chain under a picture `extent` pixels."""
-    sizes: "list[tuple[int, int]]" = []
-    width, height = extent
-    for _ in range(BLOOM_LEVELS):
-        width, height = max(width // 2, 1), max(height // 2, 1)
-        sizes.append((width, height))
-    return sizes
-
-
 class PictureFinish:
-    """The anti-aliasing's and bloom's kernels, and the pictures each keeps: the two the
-    anti-aliasing draws into in turn, each level of the bloom chain going down and up, and the
-    frame before's finished light while the picture is not anti-aliased and a pass reads it, held
-    only while each is drawn."""
+    """The anti-aliasing's and bloom's kernels, and the pictures the frame program holds for
+    each: the temporal histories the anti-aliasing draws into, each level of the bloom chain going
+    down and up, and the frame before's finished light while the picture is not anti-aliased and a
+    pass reads it."""
+
+    #: The parts of the frame its pictures belong to, which a refusal of them names.
+    ANTI_ALIASING = "anti-aliasing"
+    BLOOM = "bloom"
+    LIGHT_KEPT_PART = "reflections, which read the frame before's light,"
+    #: The enable flag that runs the bloom chain.
+    BLOOM_FLAG = "bloom"
 
     def __init__(self, gpu: Any) -> None:
         def kernel(
@@ -506,25 +501,34 @@ class PictureFinish:
             kernel(f"scene-render-bloom-up-{level}", bloom_up_slang(level), None)
             for level in range(BLOOM_LEVELS - 1)
         ]
-        self.history = PassTargets(HISTORY_TARGETS)
-        # Which of the two history pictures the frame before drew, and the view it was drawn
-        # through; `None` while there is no frame before to blend with.
-        self._drawn_last = 0
+        usage = tuple(DRAWN_AND_READ_USAGE)
+        self.history = ProgramTexture(HISTORY, HDR_COLOR_FORMAT, usage, history=True)
+        self.video_history = ProgramTexture(VIDEO_HISTORY, VIDEO_LIGHT_FORMAT, usage, history=True)
+        # Held by the node, not the program: one texture, read before this frame's light is
+        # copied into it.
+        self.light_kept = PassTargets(LIGHT_KEPT_TARGETS)
+        self.bloom_down = [
+            ProgramTexture(f"bloom down {level}", HDR_COLOR_FORMAT, usage, shift=level + 1) for level in range(BLOOM_LEVELS)
+        ]
+        self.bloom_up = [
+            ProgramTexture(f"bloom up {level}", HDR_COLOR_FORMAT, usage, shift=level + 1)
+            for level in range(BLOOM_LEVELS - 1)
+        ]
+        # The view the frame before was drawn through, `None` while there is no frame before to
+        # blend with, and the extent the history it drew is held at.
         self._viewed_before: Any = None
+        self._history_extent: "tuple[int, int] | None" = None
         self._frame = 0
         # The jitter the anti-aliasing this frame blends for, which the color pass draws with;
         # `None` while this frame is not anti-aliased.
         self._jitter: "tuple[float, float] | None" = None
-        # What this frame's anti-aliasing leaves as the frame before once it is drawn: the
-        # history picture it draws and the view; nothing changes for a frame never drawn.
-        self._planned: "tuple[int, Any] | None" = None
-        self.light_kept = PassTargets(LIGHT_KEPT_TARGETS)
+        # The view this frame's anti-aliasing leaves as the frame before once it is drawn;
+        # nothing changes for a frame never drawn.
+        self._planned: Any = None
         # The view the light kept was drawn through, `None` while it holds no frame before, and
-        # this frame's, which it is from the frame this frame's light is copied in.
+        # this frame's view, which it is from the frame this frame's light is copied in.
         self._light_kept_viewed_before: Any = None
         self._light_kept_planned_view: Any = None
-        self.bloom_down: "list[Any]" = []
-        self.bloom_up: "list[Any]" = []
         self._refused: "set[tuple[str, tuple[int, int]]]" = set()
 
     def color_view(self, view: Any, extent: "tuple[int, int]") -> Any:
@@ -534,42 +538,32 @@ class PictureFinish:
             return view
         return jittered(view, extent, self._jitter)
 
-    def _held(self, what: str, extent: "tuple[int, int]", fit: Any) -> bool:
-        """Whether `fit` acquired what `what` draws into at `extent`; warning once for the size
-        where the GPU refuses it, and the picture is drawn without it."""
-        try:
-            fit()
-        except RuntimeError as refusal:
-            if (what, extent) not in self._refused:
-                self._refused.add((what, extent))
-                log.warning(f"Scene Render draws without {what} at {extent[0]}x{extent[1]}: {refusal}")
-            return False
-        self._refused.discard((what, extent))
-        return True
+    def refused(self, part: str, extent: "tuple[int, int]", reason: str) -> None:
+        """The engine could not hold what `part` draws into at `extent`, for `reason`: warned
+        about once for the size, and the picture is drawn without it."""
+        if (part, extent) not in self._refused:
+            self._refused.add((part, extent))
+            log.warning(f"Scene Render draws without {part} at {extent[0]}x{extent[1]}: {reason}")
+        if part == self.ANTI_ALIASING:
+            self.turned_off_anti_aliasing()
 
     def anti_aliasing_passes(
-        self, gpu: Any, drawn: PassTargets, extent: "tuple[int, int]", view: Any, exposure: float
+        self, drawn: ProgramTargets, extent: "tuple[int, int]", view: Any, exposure: float
     ) -> "tuple[list[FramePass], FinishedLight]":
         """The anti-aliasing of the light the color pass draws into `drawn` through
-        `color_view(view, …)`, and the light and video it leaves for the passes after; none, and
-        the color pass's own, where the GPU refuses its pictures."""
-        self._jitter = None
-        held_at = self.history.size
-        if not self._held("anti-aliasing", extent, lambda: self.history.fit(gpu, *extent)):
-            self.turned_off_anti_aliasing()
-            return [], FinishedLight.drawn_into(drawn)
-        if held_at != extent:
-            # Pictures acquired afresh hold nothing of the frames before.
+        `color_view(view, …)`, and the light and video it leaves for the passes after."""
+        if self._history_extent != extent:
+            # Pictures held afresh hold nothing of the frames before.
             self._viewed_before = None
+            self._history_extent = extent
         before = self._viewed_before
         self._jitter = jitter_of(self._frame)
-        reading, drawing = self._drawn_last, 1 - self._drawn_last
         if before is None:
             constants = anti_aliasing_push_constants(view, view, 0.0, exposure, self._jitter)
         else:
             constants = anti_aliasing_push_constants(view, before, 1.0 - CURRENT_SHARE, exposure, self._jitter)
-        self._planned = (drawing, view)
-        light, video = self.history[f"history {drawing}"], self.history[f"video history {drawing}"]
+        self._planned = view
+        light, video = self.history.current, self.video_history.current
         return [
             FramePass(
                 "anti-aliasing",
@@ -577,16 +571,16 @@ class PictureFinish:
                 {
                     "bindings": {
                         FINISH_LIGHT_BINDING: drawn[HDR_COLOR],
-                        FINISH_HISTORY_BINDING: self.history[f"history {reading}"],
+                        FINISH_HISTORY_BINDING: self.history.previous,
                         FINISH_NEARNESS_BINDING: drawn[NEARNESS],
                         FINISH_SHOWN_BINDING: drawn[SHOWN_AS_IT_ARRIVES],
                         FINISH_VIDEO_BINDING: drawn[VIDEO_LIGHT],
-                        FINISH_VIDEO_HISTORY_BINDING: self.history[f"video history {reading}"],
+                        FINISH_VIDEO_HISTORY_BINDING: self.video_history.previous,
                     },
                     "color_targets": [light, video],
-                    "extent": extent,
+                    "extent": ExtentOf(),
                     "vertex_count": 3,
-                    "push_constants": constants,
+                    "push_constants": PerFrame(constants),
                 },
             )
         ], FinishedLight(light, video, video, video_share_in_alpha=True)
@@ -596,21 +590,20 @@ class PictureFinish:
         """Whether this frame's `anti_aliasing_passes` blend it into the frames before."""
         return self._jitter is not None
 
-    def light_the_frame_before(self, extent: "tuple[int, int]") -> "tuple[Any, Any] | None":
-        """The frame before's finished light at `extent` and the view it was drawn through, for a
-        pass of this frame to read: the anti-aliasing's history where this frame is anti-aliased,
-        the light `keep_this_frames_light` kept otherwise; `None` where neither holds one."""
+    def light_the_frame_before(self, extent: "tuple[int, int]") -> "tuple[Any, Any]":
+        """The frame before's finished light at `extent`, for a pass of this frame to read, and
+        the view it was drawn through, `None` where it holds no frame before: the anti-aliasing's
+        history where this frame is anti-aliased, the light `keep_this_frames_light` keeps
+        otherwise; the light kept is `None` where it holds none."""
         if self.anti_aliases_this_frame:
-            if self._viewed_before is None:
-                return None
-            return self.history[f"history {self._drawn_last}"], self._viewed_before
-        if self._light_kept_viewed_before is None or self.light_kept.size != extent:
-            return None
+            return self.history.previous, self._viewed_before
+        if self.light_kept.size != extent:
+            return None, None
         return self.light_kept[LIGHT_KEPT], self._light_kept_viewed_before
 
     def keep_this_frames_light(
         self, gpu: Any, finished_light: Any, extent: "tuple[int, int]", view: Any
-    ) -> "list[tuple[Any, Any]]":
+    ) -> "list[FrameCopy]":
         """The copy keeping `finished_light`, drawn through `view`, for the next frame's
         `light_the_frame_before`: none where this frame is anti-aliased, whose history is kept
         already, or where the GPU refuses the picture, warning once for the size."""
@@ -618,14 +611,17 @@ class PictureFinish:
             self.let_go_of_the_light_kept()
             return []
         held_at = self.light_kept.size
-        kept_for = "reflections, which read the frame before's light,"
-        if not self._held(kept_for, extent, lambda: self.light_kept.fit(gpu, *extent)):
+        try:
+            self.light_kept.fit(gpu, *extent)
+        except RuntimeError as refusal:
+            self.refused(self.LIGHT_KEPT_PART, extent, str(refusal))
             self.let_go_of_the_light_kept()
             return []
+        self._refused.discard((self.LIGHT_KEPT_PART, extent))
         if held_at != extent:
             self._light_kept_viewed_before = None
         self._light_kept_planned_view = view
-        return [(finished_light.surface_id, self.light_kept[LIGHT_KEPT])]
+        return [FrameCopy(finished_light, self.light_kept[LIGHT_KEPT], COPY_OUT)]
 
     def let_go_of_the_light_kept(self) -> None:
         """Let go of the light kept from the frame before, while no pass reads it."""
@@ -634,18 +630,24 @@ class PictureFinish:
         self._light_kept_planned_view = None
 
     def turned_off_anti_aliasing(self) -> None:
-        """Let go of the anti-aliasing's pictures, so it starts afresh when it is next drawn."""
-        self.history.close()
+        """Forget the anti-aliasing's frames before, so it starts afresh when it is next drawn."""
         self._viewed_before = None
+        self._history_extent = None
         self._planned = None
         self._jitter = None
 
-    def drawn(self) -> None:
-        """This frame's passes were drawn: what its anti-aliasing drew, or the light it kept, is
-        the frame before from now on, and the jitter moves on. A frame planned but never drawn
-        changes nothing, so the next reads the last frame before that was drawn."""
+    def not_anti_aliased_this_frame(self) -> None:
+        """This frame is not anti-aliased: the color pass draws unmoved."""
+        self.turned_off_anti_aliasing()
+
+    def drawn(self, parts: "set[str]", extent: "tuple[int, int]") -> None:
+        """This frame's passes were drawn with `parts` at `extent`: what its anti-aliasing drew,
+        or the light it kept, is the frame before from now on, the jitter moves on, and a later
+        refusal of each part is warned about again. A frame planned but never drawn changes
+        nothing, so the next reads the last frame before that was drawn."""
+        self._refused -= {(part, extent) for part in parts}
         if self._planned is not None:
-            self._drawn_last, self._viewed_before = self._planned
+            self._viewed_before = self._planned
             self._planned = None
             self._frame += 1
         if self._light_kept_planned_view is not None:
@@ -653,31 +655,14 @@ class PictureFinish:
             self._light_kept_planned_view = None
 
     def bloom_passes(
-        self, gpu: Any, light: Any, extent: "tuple[int, int]", exposure: float, threshold: float
+        self, light: Any, exposure: float, threshold: float, glowing: bool
     ) -> "tuple[list[FramePass], Any]":
-        """The bloom chain under `light`, and the top of the chain the tone map adds; none, and
-        `light` itself for the tone map to add nothing from, where the GPU refuses its levels."""
-        sizes = bloom_sizes(extent)
-
-        def fit() -> None:
-            if [(texture.width, texture.height) for texture in self.bloom_down] == sizes:
-                return
-            acquired: "list[Any]" = []
-            try:
-                for size in sizes:
-                    acquired.append(gpu.acquire_texture(*size, HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE))
-                for size in sizes[:-1]:
-                    acquired.append(gpu.acquire_texture(*size, HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE))
-            except BaseException:
-                for texture in acquired:
-                    texture.close()
-                raise
-            self.turned_off_bloom()
-            self.bloom_down, self.bloom_up = acquired[:BLOOM_LEVELS], acquired[BLOOM_LEVELS:]
-
-        if not self._held("bloom", extent, fit):
-            return [], light
-        settings = struct.pack(BLOOM_PUSH_CONSTANT_FORMAT, within_float32(exposure), within_float32(threshold))
+        """The bloom chain under `light`, run while the flag `BLOOM_FLAG` is on, and what the
+        tone map adds: the top of the chain where it is `glowing` this frame, `light` itself
+        otherwise, which it adds nothing from. The chain's levels are held by the program from the
+        first frame bloom is turned on, and stay held while it is off: the flag skips the chain
+        and the selector reads `light`, so turning bloom back on declares nothing again."""
+        settings = PerFrame(struct.pack(BLOOM_PUSH_CONSTANT_FORMAT, within_float32(exposure), within_float32(threshold)))
         passes = []
         source = light
         for level, (kernel, target) in enumerate(zip(self.down_kernels, self.bloom_down)):
@@ -688,10 +673,11 @@ class PictureFinish:
                     {
                         "bindings": {BLOOM_SOURCE_BINDING: source},
                         "color_targets": [target],
-                        "extent": sizes[level],
+                        "extent": ExtentOf(level + 1),
                         "vertex_count": 3,
                         **({"push_constants": settings} if level == 0 else {}),
                     },
+                    self.BLOOM_FLAG,
                 )
             )
             source = target
@@ -704,16 +690,11 @@ class PictureFinish:
                     {
                         "bindings": {BLOOM_LOWER_BINDING: lower, BLOOM_HERE_BINDING: self.bloom_down[level]},
                         "color_targets": [self.bloom_up[level]],
-                        "extent": sizes[level],
+                        "extent": ExtentOf(level + 1),
                         "vertex_count": 3,
                     },
+                    self.BLOOM_FLAG,
                 )
             )
             lower = self.bloom_up[level]
-        return passes, lower
-
-    def turned_off_bloom(self) -> None:
-        """Let go of the bloom chain's levels."""
-        for texture in self.bloom_down + self.bloom_up:
-            texture.close()
-        self.bloom_down, self.bloom_up = [], []
+        return passes, Choice((lower, light), 0 if glowing else 1)

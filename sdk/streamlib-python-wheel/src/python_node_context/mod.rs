@@ -27,8 +27,11 @@ mod pass_list_gpu_times;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod pass_list_tests;
 mod pass_list_textures;
+#[cfg(test)]
+mod pass_list_textures_tests;
 mod runtime_context;
 mod store_scoped_to_this_node;
+mod submission_split;
 
 pub(crate) use format_vocabulary::parse_pixel_format_name;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -66,7 +69,7 @@ pub(crate) use link_data_access::{
     PythonLinkInputDataReader, PythonLinkOutputDataWriter, read_the_bundle_frame_at_an_input_port,
     write_the_bundle_frame_on_an_output_port,
 };
-pub(crate) use pass_list::{ExchangedNs, PassListTimesTheParentReplied, PythonPassList};
+pub(crate) use pass_list::{PassListTimesTheParentReplied, PythonPassList};
 pub(crate) use pass_list_gpu_times::{
     FrameDroppedAtTheFramesInFlightBudget, PythonPassListGpuTimes,
     gpu_times_of_completed_batches_in, raised_for_a_dropped_batch,
@@ -83,6 +86,7 @@ pub(crate) use runtime_context::{
     open_runtime_context_full_access_for_helper_process,
 };
 pub(crate) use store_scoped_to_this_node::PythonStoreScopedToThisNode;
+pub(crate) use submission_split::{Exchanged, SubmissionSplit};
 
 /// The refusal `escalate` gives on either capability.
 ///

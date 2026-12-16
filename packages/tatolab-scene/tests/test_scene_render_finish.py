@@ -41,7 +41,6 @@ from tatolab.scene.scene_render_finish import (
     JITTER_PHASES,
     anti_aliasing_push_constants,
     bloom_down_slang,
-    bloom_sizes,
     bloom_up_slang,
     jitter_of,
     jittered,
@@ -100,7 +99,8 @@ def test_the_finish_draws_between_the_color_pass_and_the_tone_map(tmp_path: Path
     assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])[20] == 1.0
 
     assert downs[0].draws[0]["bindings"][BLOOM_SOURCE_BINDING] is finished, "bloom glows from the finished light"
-    sizes = bloom_sizes((64, 32))
+    # Each level is the program's extent shifted right once more, as `ExtentOf(level + 1)` lays it.
+    sizes = [(32, 16), (16, 8), (8, 4), (4, 2)]
     for level, down in enumerate(downs):
         (target,) = down.draws[0]["color_targets"]
         assert (target.width, target.height) == sizes[level] == down.draws[0]["extent"]
@@ -322,13 +322,8 @@ def assert_the_last_drawn_is_read(draws: "list[dict[str, Any]]") -> None:
 
 def test_a_frame_whose_batch_is_refused_leaves_the_next_reading_the_last_one_drawn(tmp_path: Path, monkeypatch: Any):
     def refuse(ctx: Any) -> None:
-        batch = ctx.gpu_limited_access.pass_list
-
-        def refused_once() -> Any:
-            monkeypatch.setattr(ctx.gpu_limited_access, "pass_list", batch)
-            raise RuntimeError("the GPU refused the batch")
-
-        monkeypatch.setattr(ctx.gpu_limited_access, "pass_list", refused_once)
+        # The frame program refuses the next frame's batch, once.
+        ctx.gpu_limited_access.refusing = "batch"
 
     assert_the_last_drawn_is_read(a_frame_refused_once(tmp_path, monkeypatch, refuse))
 

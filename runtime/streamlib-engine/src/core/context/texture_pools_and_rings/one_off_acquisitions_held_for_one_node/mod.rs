@@ -23,6 +23,17 @@ pub(crate) mod one_off_acquisition_shapes_for_tests {
         }
     }
 
+    /// A sampled 1280x720 `Rgba8Unorm` texture a frame program copies into.
+    pub(crate) fn a_1280x720_rgba8_unorm_texture_a_frame_program_copies_into()
+    -> OneOffAcquisitionShape {
+        OneOffAcquisitionShape::TextureAFrameProgramCopiesInto {
+            width: 1280,
+            height: 720,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsages::TEXTURE_BINDING,
+        }
+    }
+
     /// A 640x480 `Bgra32` pixel buffer.
     pub(crate) fn a_640x480_bgra32_pixel_buffer() -> OneOffAcquisitionShape {
         OneOffAcquisitionShape::PixelBuffer {
@@ -51,6 +62,12 @@ use crate::core::{Error, Result};
 pub(crate) const ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE: usize =
     NODE_OUTPUT_SURFACE_POOL_CAPACITY;
 
+/// The most textures of one shape a frame program copies into that one node
+/// may hold at once, counted apart from its other one-offs: room for four
+/// live inputs each landing its eight newest frames, as Scene Render's four
+/// card image slots hold for a later frame to pick among.
+pub(crate) const TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE: usize = 32;
+
 /// The shape a node's one-off acquisition is counted under.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum OneOffAcquisitionShape {
@@ -78,6 +95,15 @@ pub(crate) enum OneOffAcquisitionShape {
         height: u32,
         format: TextureFormat,
     },
+    /// A flat texture of one level a frame program copies into, as a node
+    /// lands the frames of a live input; counted under
+    /// [`TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE`].
+    TextureAFrameProgramCopiesInto {
+        width: u32,
+        height: u32,
+        format: TextureFormat,
+        usage: TextureUsages,
+    },
     /// A texture with a mip chain, a cube's faces or a volume's slices, which
     /// stays in the engine; counted, never capped.
     TextureKeptInTheEngine {
@@ -90,6 +116,25 @@ pub(crate) enum OneOffAcquisitionShape {
 }
 
 impl OneOffAcquisitionShape {
+    /// The most acquisitions of this shape one node may hold at once; `None`
+    /// for a texture kept in the engine, of which a node holds one for each
+    /// image it reads.
+    pub(crate) fn limit(&self) -> Option<usize> {
+        match self {
+            Self::Texture { .. }
+            | Self::PixelBuffer { .. }
+            | Self::StorageBuffer { .. }
+            | Self::Buffer { .. }
+            | Self::RenderTargetImage { .. } => {
+                Some(ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE)
+            }
+            Self::TextureAFrameProgramCopiesInto { .. } => {
+                Some(TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE)
+            }
+            Self::TextureKeptInTheEngine { .. } => None,
+        }
+    }
+
     /// The shape a texture acquired from the pool by `descriptor` is counted under.
     pub(crate) fn of_texture_pool_descriptor(descriptor: &TexturePoolDescriptor) -> Self {
         Self::Texture {
@@ -112,6 +157,17 @@ impl std::fmt::Display for OneOffAcquisitionShape {
             } => write!(
                 formatter,
                 "{width}x{height} {} texture (usage {})",
+                format.wire_name(),
+                texture_usages_to_wire(*usage).join("|")
+            ),
+            Self::TextureAFrameProgramCopiesInto {
+                width,
+                height,
+                format,
+                usage,
+            } => write!(
+                formatter,
+                "{width}x{height} {} texture a frame program copies into (usage {})",
                 format.wire_name(),
                 texture_usages_to_wire(*usage).join("|")
             ),
@@ -185,13 +241,13 @@ impl OneOffAcquisitionCountsByShapeOfOneNode {
         shape: &OneOffAcquisitionShape,
     ) -> Result<()> {
         let held_or_reserved_count = self.held_or_reserved_count_of_shape(shape);
-        let capped = !matches!(shape, OneOffAcquisitionShape::TextureKeptInTheEngine { .. });
-        if capped && held_or_reserved_count >= ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE {
+        if let Some(limit) = shape.limit()
+            && held_or_reserved_count >= limit
+        {
             return Err(
                 Error::EveryOneOffAcquisitionOfThisShapeTheNodeMayHoldIsHeld {
                     acquisition_shape: shape.to_string(),
-                    one_off_acquisitions_one_node_may_hold_of_one_shape:
-                        ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE,
+                    one_off_acquisitions_one_node_may_hold_of_one_shape: limit,
                 },
             );
         }

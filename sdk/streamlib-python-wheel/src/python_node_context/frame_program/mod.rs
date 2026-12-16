@@ -24,6 +24,8 @@ mod frame;
 #[cfg(test)]
 mod frame_scope_tests;
 #[cfg(test)]
+mod frame_split_and_refused_resource_tests;
+#[cfg(test)]
 mod frame_tests;
 mod handles;
 mod layout;
@@ -289,7 +291,35 @@ impl PythonFrameProgram {
 
     /// The refusal of this program for `why`.
     pub(crate) fn refused(&self, why: impl std::fmt::Display) -> PyErr {
-        FrameProgramRefused::new_err(format!("frame program {:?}: {why}", self.name))
+        Python::attach(|python| self.refused_naming_a_resource(python, why, None))
+    }
+
+    /// The refusal of this program for `why`, naming `resource`, the name its
+    /// declaration gave the texture the engine refused, where one was: the
+    /// raised `FrameProgramRefused` carries `why` as its `reason` and
+    /// `resource` as its `refused_resource`. Where Python refuses either
+    /// attribute, the refusal is raised without it.
+    pub(crate) fn refused_naming_a_resource(
+        &self,
+        python: Python<'_>,
+        why: impl std::fmt::Display,
+        resource: Option<&str>,
+    ) -> PyErr {
+        let reason = why.to_string();
+        let refusal =
+            FrameProgramRefused::new_err(format!("frame program {:?}: {reason}", self.name));
+        let raised = refusal.value(python);
+        if let Err(attribute_refused) = raised
+            .setattr("reason", reason.as_str())
+            .and_then(|()| raised.setattr("refused_resource", resource))
+        {
+            tracing::warn!(
+                program = self.name,
+                %attribute_refused,
+                "a frame program's refusal is raised without its reason or resource"
+            );
+        }
+        refusal
     }
 }
 

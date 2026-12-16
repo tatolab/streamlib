@@ -10,8 +10,8 @@ use super::{
     hand_a_release_handle_to_the_release_worker, pooled_frame_an_acquire_answered, response_field,
 };
 use crate::python_node_context::{
-    ExchangedNs, PassListTimesTheParentReplied, PythonPassListGpuTimes, ReflectedKernelBinding,
-    fixed_extent_rule_wire_entry, gpu_times_of_completed_batches_in,
+    Exchanged, PassListTimesTheParentReplied, PythonPassListGpuTimes, ReflectedKernelBinding,
+    SubmissionSplit, fixed_extent_rule_wire_entry, gpu_times_of_completed_batches_in,
     is_the_stand_in_of_a_pass_list_texture, raised_for_a_dropped_batch,
 };
 
@@ -196,18 +196,123 @@ pub(crate) fn mip_chain_fill_pass_wire_entry<'py>(
 /// geometry buffer it names.
 const PASS_FIELDS_NAMING_A_RESOURCE: [&str; 3] = ["resource", "source", "destination"];
 
+/// The fields of a pass holding a list of entries that each may name a
+/// resource: its bindings, color targets and vertex buffers.
+const PASS_FIELDS_HOLDING_ENTRIES: [&str; 3] = ["bindings", "color_targets", "vertex_buffers"];
+/// The fields of a pass holding one entry that may name a resource: its
+/// depth target and index buffer.
+const PASS_FIELDS_HOLDING_ONE_ENTRY: [&str; 2] = ["depth_target", "index_buffer"];
+
+/// A copy of `pass` with each of its entries that may name a resource, the
+/// pass itself and each of its bindings, targets and geometry buffers,
+/// copied too and handed to `visit` in that order.
+fn a_pass_copied_visiting_each_entry<'py>(
+    python: Python<'py>,
+    pass: &Bound<'py, PyDict>,
+    visit: &mut impl FnMut(&Bound<'py, PyDict>) -> PyResult<()>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let pass = pass.copy()?;
+    visit(&pass)?;
+    for field in PASS_FIELDS_HOLDING_ENTRIES {
+        if let Some(entries) = pass.get_item(field)? {
+            let copied = PyList::empty(python);
+            for entry in entries.try_iter()? {
+                let entry = entry?.cast_into::<PyDict>()?.copy()?;
+                visit(&entry)?;
+                copied.append(entry)?;
+            }
+            pass.set_item(field, copied)?;
+        }
+    }
+    for field in PASS_FIELDS_HOLDING_ONE_ENTRY {
+        if let Some(entry) = pass.get_item(field)? {
+            let entry = entry.cast_into::<PyDict>()?.copy()?;
+            visit(&entry)?;
+            pass.set_item(field, entry)?;
+        }
+    }
+    Ok(pass)
+}
+
+/// Hand `visit` each entry of `pass` that may name a resource, the pass
+/// itself and each of its bindings, targets and geometry buffers, in that
+/// order, copying nothing.
+fn visit_each_entry_of_a_pass<'py>(
+    pass: &Bound<'py, PyDict>,
+    visit: &mut impl FnMut(&Bound<'py, PyDict>) -> PyResult<()>,
+) -> PyResult<()> {
+    visit(pass)?;
+    for field in PASS_FIELDS_HOLDING_ENTRIES {
+        if let Some(entries) = pass.get_item(field)? {
+            for entry in entries.try_iter()? {
+                visit(&entry?.cast_into::<PyDict>()?)?;
+            }
+        }
+    }
+    for field in PASS_FIELDS_HOLDING_ONE_ENTRY {
+        if let Some(entry) = pass.get_item(field)? {
+            visit(&entry.cast_into::<PyDict>()?)?;
+        }
+    }
+    Ok(())
+}
+
+/// Note in `named` every surface id or stand-in a field of `pass` names, its
+/// own and each of its bindings', targets' and geometry buffers'.
+fn note_each_resource_a_pass_names(
+    pass: &Bound<'_, PyDict>,
+    named: &mut std::collections::HashSet<String>,
+) -> PyResult<()> {
+    visit_each_entry_of_a_pass(pass, &mut |entry| {
+        for field in PASS_FIELDS_NAMING_A_RESOURCE {
+            if let Some(surface_id) = entry
+                .get_item(field)?
+                .and_then(|resource| resource.extract::<String>().ok())
+            {
+                named.insert(surface_id);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// In what order a list's resources are numbered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ResourcesNumbered {
+    /// Every resource in the order a pass first names it.
+    AsFirstNamed,
+    /// First each texture the engine holds that a pass names, in the order
+    /// declared, so the engine holds them in that order, then every other in
+    /// the order a pass first names it.
+    HeldByTheEngineFirst,
+}
+
 /// `passes`, each surface they name by id replaced by its place in the
-/// resources it answers, every surface named once, in the order first named,
-/// then each of `also_named` no pass names; refused for the stand-in of a
-/// texture `held_by_the_engine` does not hold, which another pass list
+/// resources it answers, every surface named once, in the order `numbered`
+/// says, then each of `also_named` no pass names; refused for the stand-in
+/// of a texture `held_by_the_engine` does not hold, which another pass list
 /// declared.
 pub(crate) fn passes_with_their_resources_numbered<'py>(
     python: Python<'py>,
     passes: &[Bound<'py, PyDict>],
     held_by_the_engine: &[(String, Bound<'py, PyDict>)],
     also_named: &[String],
+    numbered_as: ResourcesNumbered,
 ) -> PyResult<PassesWithTheirResourcesNumbered<'py>> {
     let mut surface_ids: Vec<String> = Vec::new();
+    if numbered_as == ResourcesNumbered::HeldByTheEngineFirst {
+        let mut named_by_a_pass = std::collections::HashSet::new();
+        for pass in passes {
+            note_each_resource_a_pass_names(pass, &mut named_by_a_pass)?;
+        }
+        surface_ids.extend(
+            held_by_the_engine
+                .iter()
+                .map(|(stand_in, _)| stand_in)
+                .filter(|stand_in| named_by_a_pass.contains(*stand_in))
+                .cloned(),
+        );
+    }
     let mut number = |entry: &Bound<'py, PyDict>| -> PyResult<()> {
         for field in PASS_FIELDS_NAMING_A_RESOURCE {
             let Some(named) = entry.get_item(field)? else {
@@ -229,27 +334,11 @@ pub(crate) fn passes_with_their_resources_numbered<'py>(
     };
     let numbered = PyList::empty(python);
     for pass in passes {
-        let pass = pass.copy()?;
-        number(&pass)?;
-        for nested in ["bindings", "color_targets", "vertex_buffers"] {
-            if let Some(entries) = pass.get_item(nested)? {
-                let copied = PyList::empty(python);
-                for entry in entries.try_iter()? {
-                    let entry = entry?.cast_into::<PyDict>()?.copy()?;
-                    number(&entry)?;
-                    copied.append(entry)?;
-                }
-                pass.set_item(nested, copied)?;
-            }
-        }
-        for nested in ["depth_target", "index_buffer"] {
-            if let Some(entry) = pass.get_item(nested)? {
-                let entry = entry.cast_into::<PyDict>()?.copy()?;
-                number(&entry)?;
-                pass.set_item(nested, entry)?;
-            }
-        }
-        numbered.append(pass)?;
+        numbered.append(a_pass_copied_visiting_each_entry(
+            python,
+            pass,
+            &mut number,
+        )?)?;
     }
     for named in also_named {
         if !surface_ids.contains(named) {
@@ -543,7 +632,13 @@ impl HelperProcessGpuExchangeClient {
             resources,
             passes,
             named_by,
-        } = passes_with_their_resources_numbered(python, passes, held_by_the_engine, &[])?;
+        } = passes_with_their_resources_numbered(
+            python,
+            passes,
+            held_by_the_engine,
+            &[],
+            ResourcesNumbered::AsFirstNamed,
+        )?;
         let op = PyDict::new(python);
         op.set_item("op", "declare_frame_program")?;
         if let Some(frame_number) =
@@ -553,12 +648,9 @@ impl HelperProcessGpuExchangeClient {
         }
         op.set_item("resources", resources)?;
         op.set_item("passes", passes)?;
-        let sent = std::time::Instant::now();
-        let sent_ns = crate::python_logging::monotonic_clock_now_ns();
-        let run_response =
-            escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
-        let returned_ns = crate::python_logging::monotonic_clock_now_ns();
-        let round_trip_ms = sent.elapsed().as_secs_f64() * 1000.0;
+        let (run_response, exchanged) = Exchanged::around(|| {
+            escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)
+        })?;
         let field = |name: &str| run_response.get_item(name).ok();
         let batch_number = field("batch_number").and_then(|number| number.extract::<u64>().ok());
         if field("dropped_at_the_frames_in_flight_budget")
@@ -583,17 +675,14 @@ impl HelperProcessGpuExchangeClient {
         let times = PassListTimesTheParentReplied {
             batch_number,
             gpu_times_of_completed_batches: gpu_times_of_completed_batches_in(&run_response),
-            cpu_ms_through_the_submit: milliseconds("cpu_ms_through_the_submit"),
-            gpu_wait_ms: milliseconds("gpu_wait_ms"),
-            binding_resolution_ms: milliseconds("binding_resolution_ms"),
-            parent_decode_ms: milliseconds("parent_decode_ms"),
-            parent_handled_ms: milliseconds("parent_handled_ms"),
-            round_trip_ms: Some(round_trip_ms),
-            sent_at: Some(sent),
-            exchanged_ns: Some(ExchangedNs {
-                sent: sent_ns,
-                returned: returned_ns,
-            }),
+            split: SubmissionSplit {
+                cpu_ms_through_the_submit: milliseconds("cpu_ms_through_the_submit"),
+                gpu_wait_ms: milliseconds("gpu_wait_ms"),
+                binding_resolution_ms: milliseconds("binding_resolution_ms"),
+                parent_decode_ms: milliseconds("parent_decode_ms"),
+                parent_handled_ms: milliseconds("parent_handled_ms"),
+                exchanged: Some(exchanged),
+            },
         };
         Ok((times, exported))
     }

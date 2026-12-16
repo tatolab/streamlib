@@ -47,7 +47,7 @@ fn a_frame_program_delta_is_its_header_resets_imports_and_arena_at_their_offsets
 fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_exports_and_gpu_times_at_their_offsets()
  {
     use std::mem::offset_of;
-    assert_eq!(std::mem::size_of::<FrameProgramTickAnswered>(), 1_984);
+    assert_eq!(std::mem::size_of::<FrameProgramTickAnswered>(), 2_008);
     assert_eq!(std::mem::align_of::<FrameProgramTickAnswered>(), 8);
     assert_eq!(
         [
@@ -68,11 +68,18 @@ fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_expor
             offset_of!(FrameProgramTickAnswered, gpu_wait_ns),
             offset_of!(FrameProgramTickAnswered, binding_resolution_ns),
             offset_of!(FrameProgramTickAnswered, bytes_read_from_the_helpers_socket),
+            offset_of!(FrameProgramTickAnswered, handled_ns),
+            offset_of!(FrameProgramTickAnswered, decode_ns),
+            offset_of!(
+                FrameProgramTickAnswered,
+                bytes_of_requests_read_from_the_helpers_socket
+            ),
             offset_of!(FrameProgramTickAnswered, exported),
             offset_of!(FrameProgramTickAnswered, gpu_times),
         ],
         [
-            0, 8, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 96, 448
+            0, 8, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 96, 104, 112, 120,
+            472
         ]
     );
     assert_eq!(
@@ -159,6 +166,31 @@ fn a_refusal_names_its_pass_and_subject_or_the_sentinel() {
     );
 }
 
+/// The GPU's time on a whole tick rides among the times of its passes, in an
+/// entry naming the sentinel pass no program holds.
+#[test]
+fn a_whole_tick_s_gpu_time_is_an_entry_naming_the_whole_tick_sentinel_pass() {
+    let whole = FrameProgramAnsweredGpuTime::of_the_whole_tick(9, 1_500);
+    assert_eq!(
+        (whole.tick, whole.pass, whole.gpu_ns),
+        (9, FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS, 1_500)
+    );
+    assert!(whole.is_of_the_whole_tick());
+    let one_pass = FrameProgramAnsweredGpuTime::of_a_pass(9, 3, 700).expect("a pass's place");
+    assert_eq!((one_pass.tick, one_pass.pass, one_pass.gpu_ns), (9, 3, 700));
+    assert!(!one_pass.is_of_the_whole_tick());
+    assert_eq!(
+        FrameProgramAnsweredGpuTime::of_a_pass(9, FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS, 700),
+        None,
+        "no pass takes the sentinel's place"
+    );
+    assert_eq!(FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS, u16::MAX);
+    assert!(
+        FRAME_PROGRAM_DELTA_PASSES < usize::from(FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS),
+        "no program holds a pass at the sentinel's place"
+    );
+}
+
 /// An exported frame carries a GPU pool slot frame's descriptor body and
 /// reads it back whole; an imported slot names the frame of the same body.
 #[test]
@@ -213,7 +245,7 @@ fn an_answer_s_outcome_and_refusal_codes_read_back_as_what_they_name() {
         FrameProgramTickOutcome::try_from(0),
         Err(UnknownFrameProgramCode(0))
     );
-    for code in 0..=12 {
+    for code in 0..=13 {
         let refusal = FrameProgramTickRefusal::try_from(code).expect("a refusal's code");
         assert_eq!(refusal as u32, code);
         let mut answered = FrameProgramTickAnswered::of(1, 2, 3, FrameProgramTickOutcome::Refused);
@@ -221,8 +253,8 @@ fn an_answer_s_outcome_and_refusal_codes_read_back_as_what_they_name() {
         assert_eq!(answered.refusal(), Some(refusal));
     }
     assert_eq!(
-        FrameProgramTickRefusal::try_from(13),
-        Err(UnknownFrameProgramCode(13))
+        FrameProgramTickRefusal::try_from(14),
+        Err(UnknownFrameProgramCode(14))
     );
 }
 

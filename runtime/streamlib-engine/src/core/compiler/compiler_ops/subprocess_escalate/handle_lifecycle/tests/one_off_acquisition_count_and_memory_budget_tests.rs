@@ -172,6 +172,7 @@ fn an_acquisition_at_the_budget_refuses_at_once_and_never_waits() {
                     pool_key: format!("budget-texture-pool-{}", Uuid::new_v4().simple()),
                     rotation_depth: 2,
                 }),
+                copied_into_by_a_frame_program: false,
                 usage: vec!["texture_binding".to_string()],
             }),
         ),
@@ -616,6 +617,161 @@ fn a_nodes_one_off_acquisitions_are_refused_at_its_own_count_by_name() {
         .expect("a reservation handed back unheld makes room for one more");
 }
 
+/// The textures a frame program copies into are counted apart from the
+/// node's other one-offs, under a limit of their own: the node holds that
+/// many of one shape, and the one past it is refused by name, naming the
+/// shape and the limit, while the node's other one-offs of the same width,
+/// height and format still acquire.
+///
+/// Red with the textures a frame program copies into counted as any one-off:
+/// the seventeenth is refused at the one-off limit of 16.
+#[test]
+fn the_textures_a_frame_program_copies_into_are_refused_by_name_past_a_limit_of_their_own() {
+    use crate::core::context::texture_pools_and_rings::one_off_acquisitions_held_for_one_node::TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE;
+    use crate::core::context::texture_pools_and_rings::one_off_acquisitions_held_for_one_node::one_off_acquisition_shapes_for_tests::{
+        a_1280x720_rgba8_unorm_texture, a_1280x720_rgba8_unorm_texture_a_frame_program_copies_into,
+    };
+
+    let node = EscalateHandleRegistry::new();
+    let landed: Vec<_> = (0..TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE)
+        .map(|_| {
+            node.reserve_one_off_acquisition_count(
+                a_1280x720_rgba8_unorm_texture_a_frame_program_copies_into(),
+            )
+            .expect("a node holds up to the limit of textures a frame program copies into")
+        })
+        .collect();
+    assert_eq!(landed.len(), 32);
+
+    let Err(refusal) = node.reserve_one_off_acquisition_count(
+        a_1280x720_rgba8_unorm_texture_a_frame_program_copies_into(),
+    ) else {
+        panic!("the texture past the limit is refused");
+    };
+    assert!(
+        matches!(
+            refusal,
+            crate::core::Error::EveryOneOffAcquisitionOfThisShapeTheNodeMayHoldIsHeld {
+                one_off_acquisitions_one_node_may_hold_of_one_shape: 32,
+                ..
+            }
+        ),
+        "the refusal is the limit of textures a frame program copies into: {refusal:?}"
+    );
+    let refusal_text = refusal.to_string();
+    assert!(
+        refusal_text.contains("1280x720 rgba8_unorm texture a frame program copies into")
+            && refusal_text.contains("32"),
+        "the refusal names what was refused and the limit: {refusal_text}"
+    );
+
+    let _another_one_off = node
+        .reserve_one_off_acquisition_count(a_1280x720_rgba8_unorm_texture())
+        .expect("the node's other one-offs are counted on their own");
+}
+
+/// An acquire naming the texture one a frame program copies into is counted
+/// under that shape, apart from the node's other one-offs; naming it of a
+/// node output pool is refused by name, as such a texture is the node's own.
+///
+/// Red with the request's flag unread: the texture is counted as any one-off.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn an_acquire_of_a_texture_a_frame_program_copies_into_is_counted_under_its_own_shape() {
+    use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateRequest;
+    use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+        EscalateRequestAcquireTexture, EscalateRequestAcquireTextureShape,
+        EscalateRequestNodeOutputPool,
+    };
+    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+
+    let gpu = GpuContext::init_for_platform_sync().expect("a GPU device");
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let registry = EscalateHandleRegistry::new();
+    let copied_into = |shaped: &dyn Fn(&mut EscalateRequestAcquireTexture)| {
+        let EscalateRequest::AcquireTexture(mut request) =
+            a_one_off_64x32_rgba8_unorm_texture_request()
+        else {
+            unreachable!("the request is an acquire_texture");
+        };
+        request.copied_into_by_a_frame_program = true;
+        shaped(&mut request);
+        handle_id_or_refusal_of(super::super::super::handle_escalate_op(
+            &sandbox,
+            &registry,
+            &WhatAHelperPlacedNodeReaches::default(),
+            EscalateRequest::AcquireTexture(request),
+        ))
+    };
+
+    copied_into(&|_| ()).expect("a texture a frame program copies into is acquired");
+    let super::super::OneOffAcquisitionShape::Texture {
+        width,
+        height,
+        format,
+        usage,
+    } = the_64x32_rgba8_unorm_one_off_texture_shape()
+    else {
+        unreachable!("the one-off shape is a texture's");
+    };
+    assert_eq!(
+        registry.one_off_acquisitions_held_or_reserved_of_shape(
+            &super::super::OneOffAcquisitionShape::TextureAFrameProgramCopiesInto {
+                width,
+                height,
+                format,
+                usage,
+            }
+        ),
+        1
+    );
+    assert_eq!(
+        registry.one_off_acquisitions_held_or_reserved_of_shape(
+            &the_64x32_rgba8_unorm_one_off_texture_shape()
+        ),
+        0,
+        "it is not counted among the node's other one-offs"
+    );
+    let from_a_pool = |request: &mut EscalateRequestAcquireTexture| {
+        request.node_output_pool = Some(EscalateRequestNodeOutputPool {
+            pool_key: "copied-into-from-a-pool".to_string(),
+            rotation_depth: 2,
+        });
+    };
+    let with_a_mip_chain = |request: &mut EscalateRequestAcquireTexture| {
+        request.mip_level_count = Some(2);
+    };
+    let a_cube = |request: &mut EscalateRequestAcquireTexture| {
+        request.height = request.width;
+        request.texture_shape = Some(EscalateRequestAcquireTextureShape::Cube);
+    };
+    let a_volume = |request: &mut EscalateRequestAcquireTexture| {
+        request.texture_shape = Some(EscalateRequestAcquireTextureShape::Volume);
+        request.depth = Some(4);
+    };
+    let refusals: [(&str, &dyn Fn(&mut EscalateRequestAcquireTexture)); 4] = [
+        ("from a node output pool", &from_a_pool),
+        ("with a mip chain", &with_a_mip_chain),
+        ("of a cube's faces", &a_cube),
+        ("of a volume's slices", &a_volume),
+    ];
+    for (acquired_as, shaped) in refusals {
+        let refused = copied_into(shaped).expect_err(&format!(
+            "a texture a frame program copies into {acquired_as} is refused"
+        ));
+        assert!(
+            refused
+                .contains("a texture a frame program copies into is a flat texture of one level"),
+            "the refusal of one {acquired_as} names why: {refused}"
+        );
+    }
+    release_everything_the_helpers_teardown_owes(&sandbox, &registry);
+}
+
 /// A one-off 64x32 `rgba8_unorm` `texture_binding` texture request, the
 /// shape the per-node count tests acquire.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -635,6 +791,7 @@ fn a_one_off_64x32_rgba8_unorm_texture_request()
             .wire_name()
             .to_string(),
         node_output_pool: None,
+        copied_into_by_a_frame_program: false,
         usage: vec!["texture_binding".to_string()],
     })
 }

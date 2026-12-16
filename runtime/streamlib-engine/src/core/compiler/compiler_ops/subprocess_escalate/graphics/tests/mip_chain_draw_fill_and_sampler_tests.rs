@@ -88,6 +88,7 @@ fn acquired_with_levels(
             mip_level_count: Some(mip_level_count),
             texture_shape: None,
             node_output_pool: None,
+            copied_into_by_a_frame_program: false,
             usage: vec![
                 "texture_binding".to_string(),
                 "render_attachment".to_string(),
@@ -450,6 +451,7 @@ fn a_fill_or_a_sampler_or_a_chain_that_cannot_be_is_refused_by_name() {
                         rotation_depth: 2,
                     }
                 }),
+                copied_into_by_a_frame_program: false,
                 usage: vec!["texture_binding".to_string()],
             }),
         )

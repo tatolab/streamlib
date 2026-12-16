@@ -88,6 +88,13 @@ pub(crate) struct EscalateRequestAcquireTexture {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) node_output_pool: Option<EscalateRequestNodeOutputPool>,
 
+    /// Whether a frame program copies into the texture, as a node lands the
+    /// frames of a live input into it: counted under a limit of its own
+    /// rather than the node's other one-offs'. Absent means false. A flat
+    /// texture of one level from no node output pool only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) copied_into_by_a_frame_program: bool,
+
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,
 

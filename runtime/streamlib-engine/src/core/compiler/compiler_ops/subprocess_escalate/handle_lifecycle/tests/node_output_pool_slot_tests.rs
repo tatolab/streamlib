@@ -79,6 +79,7 @@ fn a_helpers_texture_crosses_on_an_iosurface_and_its_slot_is_held_until_teardown
             height,
             format: format.wire_name().to_string(),
             node_output_pool: None,
+            copied_into_by_a_frame_program: false,
             usage: usage.clone(),
         }),
     );
@@ -219,6 +220,7 @@ fn a_node_output_pool_never_rewrites_a_frame_a_consumer_holds() {
                 height,
                 format: format.wire_name().to_string(),
                 node_output_pool: Some(EscalateRequestNodeOutputPool {
+                    copied_into_by_a_frame_program: false,
                     pool_key: pool_key.clone(),
                     rotation_depth: 2,
                 }),
@@ -752,6 +754,7 @@ fn a_slot_allocated_across_the_helpers_teardown_is_handed_back_for_release() {
             height: descriptor.height,
             format: descriptor.format.wire_name().to_string(),
             node_output_pool: None,
+            copied_into_by_a_frame_program: false,
             usage,
         }),
     ) else {

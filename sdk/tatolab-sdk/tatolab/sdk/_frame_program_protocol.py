@@ -78,6 +78,12 @@ class FrameProgramGpuTimes(Protocol):
         `draw 0 of this program`."""
         ...
 
+    @property
+    def gpu_execution_ms(self) -> float | None:
+        """How long the GPU spent on the frame's whole submission, from its first timestamp to
+        its last; `None` where the engine timed none."""
+        ...
+
 
 @runtime_backed_protocol
 class FrameProgramDeclaration(Protocol):
@@ -398,6 +404,46 @@ class FrameProgramFrame(Protocol):
     @property
     def binding_resolution_ms(self) -> float | None:
         """The engine's milliseconds resolving the frame's values and imported frames."""
+        ...
+
+    @property
+    def building_ms(self) -> float | None:
+        """How long the frame took to set, from entering its scope to its delta leaving for the
+        engine."""
+        ...
+
+    @property
+    def wire_ms(self) -> float | None:
+        """The delta's round trip less the engine's handling: writing it into shared memory and
+        the hand-off each way."""
+        ...
+
+    @property
+    def parent_decode_ms(self) -> float | None:
+        """The engine's milliseconds reading the frame's delta."""
+        ...
+
+    @property
+    def parent_other_ms(self) -> float | None:
+        """The engine's handling of the frame less its read of the delta, resolution, CPU time
+        through the submit and wait on the GPU."""
+        ...
+
+    @property
+    def sent_ns(self) -> int | None:
+        """When the frame's delta left for the engine, on the engine's monotonic clock."""
+        ...
+
+    @property
+    def returned_ns(self) -> int | None:
+        """When the engine's answer came back, on the clock `sent_ns` reads."""
+        ...
+
+    @property
+    def bytes_of_the_requests_the_engine_read_from_this_helper(self) -> int | None:
+        """A diagnostic: of `bytes_the_engine_read_from_this_helper`, the bytes of the requests
+        this node waited on an answer to, its log records left out. A frame sends none, so the
+        count holds from one frame to the next while the node asks the engine nothing else."""
         ...
 
     @property
