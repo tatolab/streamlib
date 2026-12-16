@@ -11,6 +11,8 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use streamlib::sdk::rhi::TensorStorageBufferLayout;
 
+#[cfg(target_os = "linux")]
+use super::escalate_round_trip_waiting_on_the_gpu_to_parent;
 use super::{
     HelperCheckedOutStorageBuffer, HelperCheckedOutSurface, HelperProcessGpuExchangeClient,
     NodeOutputPoolRequest, escalate_round_trip_to_parent, pooled_frame_an_acquire_answered,
@@ -58,23 +60,56 @@ impl HelperProcessGpuExchangeClient {
         checked_out_storage_buffer.release_to_parent = release_to_parent;
         Ok(checked_out_storage_buffer)
     }
-}
 
-impl HelperProcessGpuExchangeClient {
-    /// Have the engine order a rewrite in place of the tensor storage buffer
-    /// `surface_id`, a one-off this helper acquired, after its reads: returns
-    /// once every submission of this helper's batches that read a storage
-    /// buffer another process may import has completed.
+    /// Order `rewrite` of the tensor storage buffer `surface_id` with the
+    /// engine, where the tensor is a one-off this helper acquired: as it
+    /// begins, return once every submission of this helper's batches reading
+    /// a storage buffer another process may import has completed, after which
+    /// every batch binding the tensor is answered once it is done, until the
+    /// rewrite ends. A pool slot orders nothing: a slot a batch reads is held
+    /// from its producer until the batch's submission completes, so a slot
+    /// handed out to write is one no submitted batch still reads.
     #[cfg(target_os = "linux")]
-    pub(crate) fn order_a_storage_buffer_rewrite(
+    pub(crate) fn order_a_tensor_rewrite(
         &self,
         python: Python<'_>,
         surface_id: &str,
+        acquired_as_a_one_off: bool,
+        rewrite: TensorRewrite,
     ) -> PyResult<()> {
+        if !acquired_as_a_one_off {
+            return Ok(());
+        }
         let op = PyDict::new(python);
         op.set_item("op", "order_a_storage_buffer_rewrite")?;
+        op.set_item("rewrite", rewrite.wire_name())?;
         op.set_item("surface_id", surface_id)?;
-        escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op).map(drop)
+        escalate_round_trip_waiting_on_the_gpu_to_parent(
+            python,
+            &self.escalate_request_to_parent,
+            &op,
+        )
+        .map(drop)
+    }
+}
+
+/// Where a helper's rewrite in place of a tensor it acquired stands.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TensorRewrite {
+    /// A writable view of the tensor is about to be handed out.
+    Begins,
+    /// The writable view is closed, its writes ordered ahead.
+    Ends,
+}
+
+#[cfg(target_os = "linux")]
+impl TensorRewrite {
+    fn wire_name(self) -> &'static str {
+        match self {
+            Self::Begins => "begins",
+            Self::Ends => "ends",
+        }
     }
 }
 

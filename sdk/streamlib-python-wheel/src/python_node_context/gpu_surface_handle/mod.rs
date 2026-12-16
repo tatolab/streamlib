@@ -172,9 +172,11 @@ impl PythonGpuSurfaceHandle {
     /// A tensor surface's device DLPack capsule, `None` for a pixel surface
     /// or a host request. It needs no lock. A host request goes on to the CPU
     /// door, which on Linux reads the numbers into the readback staging under
-    /// a read-only lock. The acquirer's capsule is writable, handed out on
-    /// Linux once every batch of the helper's still reading the tensor has
-    /// completed, and the close orders its writes; a resolver's is read-only. A write through
+    /// a read-only lock. The acquirer's capsule is writable; on Linux it is
+    /// handed out once every batch of the helper's still reading the tensor
+    /// has completed, and until the close a batch binding the tensor is
+    /// answered once it is done. The close orders its writes; a resolver's
+    /// capsule is read-only. A write through
     /// the acquirer's tensor after the close is out of contract, not revoked.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn tensor_storage_buffer_dlpack_capsule<'py>(
@@ -213,7 +215,10 @@ impl PythonGpuSurfaceHandle {
             // The tensor is written in place, on another API than the
             // engine's queue, so every batch still reading it completes first.
             #[cfg(target_os = "linux")]
-            storage_buffer.order_a_rewrite_after_every_submitted_read(python)?;
+            storage_buffer.order_a_rewrite(
+                python,
+                crate::python_helper_process_pixel_exchange::TensorRewrite::Begins,
+            )?;
             self.a_writable_tensor_capsule_went_out
                 .store(true, std::sync::atomic::Ordering::SeqCst);
         }
@@ -361,11 +366,15 @@ impl PythonGpuSurfaceHandle {
         // (`with` → close) users write. Clean up, then surface the
         // failure.
         let settle_outcome = self.settle_this_lock_scopes_pending_writes(python);
+        #[cfg(target_os = "linux")]
+        let rewrite_ended = self.end_the_tensor_rewrite_a_writable_capsule_began(python);
         python.detach(|| {
             self.cpu_access.unlock();
             self.release_owned_engine_value();
         });
         settle_outcome?;
+        #[cfg(target_os = "linux")]
+        rewrite_ended?;
         Ok(())
     }
 

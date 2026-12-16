@@ -117,20 +117,20 @@ impl HelperCheckedOutStorageBuffer {
             .get()
             .cloned()
     }
-    /// Have the engine let every read of this tensor that a batch of the
-    /// helper's submitted complete before a write in place lands on it. Only a
-    /// one-off this helper acquired asks: a pool slot a batch reads is held
-    /// from its producer until the batch's submission completes, so a slot
-    /// handed out to write is one no submitted batch still reads.
-    pub(crate) fn order_a_rewrite_after_every_submitted_read(
+    /// Order `rewrite` of this tensor with the engine, as
+    /// [`HelperProcessGpuExchangeClient::order_a_tensor_rewrite`] orders it:
+    /// only a one-off this helper acquired, whose release it owes, orders one.
+    pub(crate) fn order_a_rewrite(
         &self,
         python: Python<'_>,
+        rewrite: super::super::TensorRewrite,
     ) -> PyResult<()> {
-        if self.release_to_parent.is_none() {
-            return Ok(());
-        }
-        self.exchange_client
-            .order_a_storage_buffer_rewrite(python, &self.surface_id)
+        self.exchange_client.order_a_tensor_rewrite(
+            python,
+            &self.surface_id,
+            self.release_to_parent.is_some(),
+            rewrite,
+        )
     }
 }
 

@@ -11,7 +11,7 @@ use pyo3::types::PyDict;
 
 use super::{
     HelperCheckedOutPixelSurface, HelperProcessGpuExchangeClient, escalate_round_trip_to_parent,
-    response_field,
+    escalate_round_trip_waiting_on_the_gpu_to_parent, response_field,
 };
 
 /// The staging's shape: `gray8`, one byte a pixel, 4096 wide and 256 high, so
@@ -105,7 +105,12 @@ impl HelperProcessGpuExchangeClient {
             op.set_item("staging_surface_id", &staging.surface_id)?;
             op.set_item("byte_offset", landing.to_string())?;
             op.set_item("byte_count", chunk.len().to_string())?;
-            escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
+            // The engine copies once the draws reading the buffer complete.
+            escalate_round_trip_waiting_on_the_gpu_to_parent(
+                python,
+                &self.escalate_request_to_parent,
+                &op,
+            )?;
             landing += chunk.len() as u64;
         }
         Ok(())

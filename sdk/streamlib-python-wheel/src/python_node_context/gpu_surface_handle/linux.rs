@@ -15,6 +15,7 @@ use crate::python_gpu_surface_pixel_exchange::{
 };
 use crate::python_helper_process_pixel_exchange::{
     GpuSurfaceGeometry, HelperAcquiredTexture, HelperCheckedOutSurface, PixelSurfaceGeometry,
+    TensorRewrite,
 };
 
 impl PythonGpuSurfaceHandle {
@@ -107,6 +108,29 @@ impl PythonGpuSurfaceHandle {
             return publish_tensor_storage_buffer_device_writes(python, &owned_memory);
         }
         self.publish_pending_staged_write(python)
+    }
+
+    /// End the rewrite of a tensor this handle's writable capsule began, so
+    /// a batch binding the tensor is answered at its submit again. Run at the
+    /// close, after the CUDA writes are ordered ahead; a handle that handed
+    /// out no writable capsule, or is already closed, ends nothing.
+    pub(super) fn end_the_tensor_rewrite_a_writable_capsule_began(
+        &self,
+        python: Python<'_>,
+    ) -> PyResult<()> {
+        if !self
+            .a_writable_tensor_capsule_went_out
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return Ok(());
+        }
+        let Some(owned_memory) = self.owned_memory.lock().clone() else {
+            return Ok(());
+        };
+        match owned_memory.tensor_storage_buffer() {
+            Some(storage_buffer) => storage_buffer.order_a_rewrite(python, TensorRewrite::Ends),
+            None => Ok(()),
+        }
     }
 
     pub(in crate::python_node_context) fn from_helper_acquired_texture(
