@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use super::{NodeNotReady, ProjectState};
+use super::{NodeNotReady, ProjectListing, ProjectState};
 
 /// How many of the project log's last records a give-up quotes.
 pub(super) const LOG_RECORDS_QUOTED: usize = 20;
@@ -19,8 +19,8 @@ pub(super) struct FirstFramesPass<'a> {
     /// How many Scene Renders have drawn a frame.
     pub(super) drawing: usize,
     pub(super) scene_render_count: usize,
-    /// The project's state as `tatolab projects` lists it.
-    pub(super) project: &'a ProjectState,
+    /// The project as `tatolab projects` lists it.
+    pub(super) project: &'a ProjectListing,
     /// The first node not running, ready and healthy.
     pub(super) node_not_ready: Option<&'a NodeNotReady>,
     /// How long since the project was opened.
@@ -44,9 +44,12 @@ pub(super) fn after_the_pass(pass: &FirstFramesPass<'_>) -> FirstFramesWait {
     if pass.drawing >= pass.scene_render_count {
         return FirstFramesWait::Drawn;
     }
-    match (pass.project, pass.node_not_ready) {
-        (ProjectState::Failed(listed), _) => {
-            return FirstFramesWait::GiveUp(format!("the project failed: {listed}"));
+    match (pass.project.state, pass.node_not_ready) {
+        (ProjectState::Failed, _) => {
+            return FirstFramesWait::GiveUp(format!(
+                "the project failed: {}",
+                pass.project.line_or_not_listed()
+            ));
         }
         // While its project is prepared, the runtime holds each node unread and calls it
         // unhealthy.

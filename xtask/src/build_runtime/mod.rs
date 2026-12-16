@@ -152,8 +152,7 @@ const SLANG_COMPILER_STAGING_SCRIPT_RELATIVE_TO_WORKSPACE: &str =
 const TATOLAB_NAMESPACE_PACKAGE_INIT_MEMBER: &str = "tatolab/__init__.py";
 
 /// Which cargo profile maturin builds the runtime unit with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeUnitBuildProfile {
     /// Unoptimized, the profile `maturin develop` builds.
     Debug,
@@ -191,6 +190,16 @@ impl std::str::FromStr for RuntimeUnitBuildProfile {
 impl std::fmt::Display for RuntimeUnitBuildProfile {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(self.name())
+    }
+}
+
+/// Written as its name, so `name` is its one spelling.
+impl serde::Serialize for RuntimeUnitBuildProfile {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
     }
 }
 

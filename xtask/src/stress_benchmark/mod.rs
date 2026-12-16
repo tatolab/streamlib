@@ -174,9 +174,10 @@ fn run_each_stress_project(
         let outcome = match run_one(stress_project, &out) {
             Ok(measurement) => {
                 println!("{}", measurement.report());
-                let written = out.join(RESULTS_FILE_NAME);
-                std::fs::write(&written, serde_json::to_string_pretty(&measurement)? + "\n")
-                    .with_context(|| format!("writing {}", written.display()))?;
+                write_to(
+                    &out.join(RESULTS_FILE_NAME),
+                    serde_json::to_string_pretty(&measurement)? + "\n",
+                )?;
                 if results.measured_on.device.is_none() {
                     results.measured_on.device.clone_from(&measurement.device);
                 }
@@ -206,13 +207,19 @@ const RESULTS_SUMMARY_FILE_NAME: &str = "stress-benchmark.md";
 
 /// Write `results` under `out_root`, as JSON and as a Markdown table.
 fn write_the_results(out_root: &Path, results: &StressBenchmarkResults) -> Result<()> {
-    let written = out_root.join(RESULTS_FILE_NAME);
-    std::fs::write(&written, serde_json::to_string_pretty(results)? + "\n")
-        .with_context(|| format!("writing {}", written.display()))?;
-    let summary = out_root.join(RESULTS_SUMMARY_FILE_NAME);
-    std::fs::write(&summary, results.markdown_summary())
-        .with_context(|| format!("writing {}", summary.display()))?;
-    Ok(())
+    write_to(
+        &out_root.join(RESULTS_FILE_NAME),
+        serde_json::to_string_pretty(results)? + "\n",
+    )?;
+    write_to(
+        &out_root.join(RESULTS_SUMMARY_FILE_NAME),
+        results.markdown_summary(),
+    )
+}
+
+/// Write `contents` to `path`, naming the path when it cannot be written.
+fn write_to(path: &Path, contents: String) -> Result<()> {
+    std::fs::write(path, contents).with_context(|| format!("writing {}", path.display()))
 }
 
 /// The commit `repository_root` has checked out, or `None` outside a Git checkout.
@@ -419,26 +426,21 @@ impl RuntimeUnderItsOwnRoot {
     }
 
     /// The `tatolab projects` line of the one project this runtime runs.
-    fn the_project_line(&self) -> Result<Option<String>> {
+    fn the_project_listing(&self) -> Result<ProjectListing> {
         let listed = String::from_utf8_lossy(&self.tatolab(&["projects"])?.stdout).into_owned();
-        Ok(listed
-            .lines()
-            .skip(PROJECTS_HEADER_LINES)
-            .find(|line| !line.trim().is_empty())
-            .map(str::to_owned))
+        Ok(ProjectListing::of(
+            listed
+                .lines()
+                .skip(PROJECTS_HEADER_LINES)
+                .find(|line| !line.trim().is_empty())
+                .map(str::to_owned),
+        ))
     }
 
-    /// The project's state, as `tatolab projects` lists it.
-    fn the_project_state(&self) -> Result<(Option<String>, ProjectState)> {
-        let line = self.the_project_line()?;
-        let state = ProjectState::of(line.as_deref());
-        Ok((line, state))
-    }
-
-    /// The first node of the project, listed as `project_line` by `tatolab projects`, that is
-    /// not running, ready and healthy, as `tatolab graph` shows it, or `None` once every node is.
-    fn a_node_not_ready(&self, project_line: Option<&str>) -> Result<Option<NodeNotReady>> {
-        let Some(line) = project_line else {
+    /// The first node of the project, as `listing` lists it, that is not running, ready and
+    /// healthy, as `tatolab graph` shows it, or `None` once every node is.
+    fn a_node_not_ready(&self, listing: &ProjectListing) -> Result<Option<NodeNotReady>> {
+        let Some(line) = &listing.line else {
             return Ok(Some(NodeNotReady::StillStarting(
                 "the project is not listed yet".to_owned(),
             )));
@@ -457,40 +459,49 @@ impl RuntimeUnderItsOwnRoot {
     }
 }
 
-/// A project's state, as `tatolab projects` lists it.
+/// The project's line in `tatolab projects`, when it is listed, and the state the line names.
 #[derive(Debug, PartialEq)]
-pub(super) enum ProjectState {
-    /// Failed, with the line listing it.
-    Failed(String),
+struct ProjectListing {
+    line: Option<String>,
+    state: ProjectState,
+}
+
+/// A project's state, as `tatolab projects` lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProjectState {
+    Failed,
     /// Loaded and running, past its preparing.
     Running,
     /// Not listed yet, preparing, or closing.
     Other,
 }
 
-impl ProjectState {
-    /// The state of the project `tatolab projects` lists as `line`, if it lists one.
-    fn of(line: Option<&str>) -> Self {
-        let Some(line) = line else {
-            return Self::Other;
-        };
+impl ProjectListing {
+    /// The project `tatolab projects` lists as `line`, if it lists one.
+    fn of(line: Option<String>) -> Self {
         // The name before the state may hold spaces, so the state is the first word after the
         // id that names one.
-        let state = line
-            .split_whitespace()
-            .skip(1)
-            .find(|word| PROJECT_STATES.contains(word));
-        match state {
-            Some("failed") => Self::Failed(line.to_owned()),
-            Some("running") => Self::Running,
-            _ => Self::Other,
-        }
+        let state = match line.as_deref().and_then(|line| {
+            line.split_whitespace()
+                .skip(1)
+                .find(|word| PROJECT_STATES.contains(word))
+        }) {
+            Some("failed") => ProjectState::Failed,
+            Some("running") => ProjectState::Running,
+            _ => ProjectState::Other,
+        };
+        Self { line, state }
+    }
+
+    /// The line listing the project, or why there is none.
+    fn line_or_not_listed(&self) -> &str {
+        self.line.as_deref().unwrap_or("the project is not listed")
     }
 }
 
 /// Why a node is not running, ready and healthy.
 #[derive(Debug, PartialEq)]
-pub(super) enum NodeNotReady {
+enum NodeNotReady {
     /// Still coming up: not running yet, or running and not ready.
     StillStarting(String),
     /// Failed, raising, or stopping, which a measurement of it would hide.
@@ -647,16 +658,16 @@ fn run_one_stress_project(
             .into_iter()
             .map(|record| record.node_run_id)
             .collect();
-        let (project_line, project_state) = runtime.the_project_state()?;
+        let listing = runtime.the_project_listing()?;
         let node_not_ready = if drawing.len() < staged.scene_render_count {
-            runtime.a_node_not_ready(project_line.as_deref())?
+            runtime.a_node_not_ready(&listing)?
         } else {
             None
         };
         let pass = FirstFramesPass {
             drawing: drawing.len(),
             scene_render_count: staged.scene_render_count,
-            project: &project_state,
+            project: &listing,
             node_not_ready: node_not_ready.as_ref(),
             waited: opened_at.elapsed(),
             bound: first_frames_within,
@@ -684,7 +695,7 @@ fn run_one_stress_project(
     // A model node may still be loading its weights after Scene Render's first frame; the
     // measurement is of every node running.
     loop {
-        match runtime.a_node_not_ready(runtime.the_project_line()?.as_deref())? {
+        match runtime.a_node_not_ready(&runtime.the_project_listing()?)? {
             None => break,
             Some(NodeNotReady::Unhealthy(why)) => bail!("a node is unhealthy: {why}"),
             Some(NodeNotReady::StillStarting(why)) => anyhow::ensure!(
@@ -715,13 +726,15 @@ fn run_one_stress_project(
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    if let (_, ProjectState::Failed(failed)) = runtime.the_project_state()? {
+    let listing = runtime.the_project_listing()?;
+    if listing.state == ProjectState::Failed {
         bail!(
-            "the project failed while it was measured: {failed}; see {}",
+            "the project failed while it was measured: {}; see {}",
+            listing.line_or_not_listed(),
             project.join(".tatolab/logs").display()
         );
     }
-    if let Some(not_ready) = runtime.a_node_not_ready(runtime.the_project_line()?.as_deref())? {
+    if let Some(not_ready) = runtime.a_node_not_ready(&listing)? {
         bail!("a node was not running, ready and healthy when the window ended: {not_ready}");
     }
     let removed = runtime.tatolab(&["rm", "--dir", &project_argument])?;

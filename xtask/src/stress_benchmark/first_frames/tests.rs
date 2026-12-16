@@ -5,6 +5,11 @@ use super::*;
 
 const BOUND: Duration = Duration::from_secs(900);
 
+const RUNNING: ProjectListing = ProjectListing {
+    line: None,
+    state: ProjectState::Running,
+};
+
 fn pass<'a>(
     drawing: usize,
     node_not_ready: Option<&'a NodeNotReady>,
@@ -13,7 +18,7 @@ fn pass<'a>(
     FirstFramesPass {
         drawing,
         scene_render_count: 1,
-        project: &ProjectState::Running,
+        project: &RUNNING,
         node_not_ready,
         waited,
         bound: BOUND,
@@ -50,7 +55,10 @@ fn a_node_that_cannot_start_ends_the_wait_at_once_naming_it() {
 
 #[test]
 fn a_failed_project_ends_the_wait_naming_its_listing() {
-    let failed = ProjectState::Failed("P1 Stress failed its venv did not sync".to_owned());
+    let failed = ProjectListing {
+        line: Some("P1 Stress failed its venv did not sync".to_owned()),
+        state: ProjectState::Failed,
+    };
     let FirstFramesWait::GiveUp(why) = after_the_pass(&FirstFramesPass {
         project: &failed,
         ..pass(0, None, Duration::from_secs(5))
@@ -73,7 +81,10 @@ fn a_node_held_while_its_project_is_prepared_is_waited_on() {
             .to_owned(),
     );
     let preparing = FirstFramesPass {
-        project: &ProjectState::Other,
+        project: &ProjectListing {
+            line: None,
+            state: ProjectState::Other,
+        },
         ..pass(0, Some(&held), Duration::from_secs(5))
     };
     assert_eq!(after_the_pass(&preparing), FirstFramesWait::KeepWaiting);

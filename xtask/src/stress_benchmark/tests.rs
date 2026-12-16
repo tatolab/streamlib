@@ -196,25 +196,25 @@ fn several_stress_projects_run_in_the_order_named_and_all_runs_every_one() {
 /// sees the project fail or run.
 #[test]
 fn a_project_s_state_is_read_from_its_listing_line() {
+    let state_of = |line: &str| ProjectListing::of(Some(line.to_owned())).state;
     let failed =
         "P6d0a4b2e  Stress: virtual-set-1080p  failed  -  /stress/virtual-set-1080p/project";
     assert_eq!(
-        ProjectState::of(Some(failed)),
-        ProjectState::Failed(failed.to_owned())
+        ProjectListing::of(Some(failed.to_owned())),
+        ProjectListing {
+            line: Some(failed.to_owned()),
+            state: ProjectState::Failed,
+        }
     );
     assert_eq!(
-        ProjectState::of(Some(
-            "P6d0a4b2e  Stress: two-scene-renders  running (degraded)  3  /stress/project"
-        )),
+        state_of("P6d0a4b2e  Stress: two-scene-renders  running (degraded)  3  /stress/project"),
         ProjectState::Running
     );
     assert_eq!(
-        ProjectState::of(Some(
-            "P6d0a4b2e  Stress: virtual-set-4k  preparing  -  /stress/project"
-        )),
+        state_of("P6d0a4b2e  Stress: virtual-set-4k  preparing  -  /stress/project"),
         ProjectState::Other
     );
-    assert_eq!(ProjectState::of(None), ProjectState::Other);
+    assert_eq!(ProjectListing::of(None).state, ProjectState::Other);
 }
 
 /// A job canceled or timed out partway keeps what it measured.
