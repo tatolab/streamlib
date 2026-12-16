@@ -6,10 +6,15 @@ use std::path::Path;
 use super::*;
 
 fn pyproject_of(node_types: &[&str]) -> toml::Table {
-    pyproject_for(Path::new("/checkout"), "a-stress", node_types)
-        .unwrap()
-        .parse()
-        .unwrap()
+    pyproject_for(
+        Path::new("/checkout"),
+        "a-stress",
+        node_types,
+        Path::new("/builds"),
+    )
+    .unwrap()
+    .parse()
+    .unwrap()
 }
 
 #[test]
@@ -92,7 +97,13 @@ fn every_stress_project_stages_with_its_scene_renders_counted() {
     let scratch = tempfile::tempdir().unwrap();
     for (stress_project, scene_renders) in [("virtual-set-1080p", 1), ("two-scene-renders", 2)] {
         let project = scratch.path().join(stress_project);
-        let staged = stage_the_stress_project(&repository_root, stress_project, &project).unwrap();
+        let staged = stage_the_stress_project(
+            &repository_root,
+            stress_project,
+            &project,
+            &scratch.path().join("builds"),
+        )
+        .unwrap();
         assert_eq!(staged.scene_render_count, scene_renders, "{stress_project}");
         assert!(project.join("comps/main.comp.json").is_file());
         let project_file: TatolabProjectFile =
@@ -108,4 +119,46 @@ fn every_stress_project_stages_with_its_scene_renders_counted() {
         .unwrap();
         assert_eq!(sidecar.asset, INSTANCED_SHAPE_ASSET);
     }
+}
+
+/// Several packages name their compiled library `_native`; built into one target directory, a
+/// package's build can take another's library that cargo counts as fresh.
+#[test]
+fn each_package_taken_from_the_checkout_builds_into_a_target_directory_of_its_own() {
+    let pyproject = pyproject_of(&[
+        "tatolab.scene:Scene",
+        "tatolab.scene.scene_render:SceneRender",
+        "tatolab.ai.estimate_depth:EstimateDepth",
+    ]);
+    let build_variables = &pyproject["tool"]["uv"]["extra-build-variables"];
+    let target_directory_of = |distribution: &str| {
+        build_variables[distribution]["CARGO_TARGET_DIR"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{distribution} has no target directory: {pyproject}"))
+            .to_owned()
+    };
+    let target_directories: Vec<String> = ["tatolab-sdk", "tatolab-scene", "tatolab-ai"]
+        .into_iter()
+        .map(target_directory_of)
+        .collect();
+    assert_eq!(
+        target_directories,
+        [
+            "/builds/tatolab-sdk",
+            "/builds/tatolab-scene",
+            "/builds/tatolab-ai"
+        ]
+    );
+}
+
+#[test]
+fn the_packages_build_under_the_cargo_target_directory_or_else_the_checkout_s() {
+    assert_eq!(
+        package_build_root(Path::new("/checkout"), Some("/shared-target".into())),
+        Path::new("/shared-target/stress-benchmark-package-builds")
+    );
+    assert_eq!(
+        package_build_root(Path::new("/checkout"), None),
+        Path::new("/checkout/target/stress-benchmark-package-builds")
+    );
 }

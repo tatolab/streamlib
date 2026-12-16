@@ -154,3 +154,104 @@ fn a_project_log_that_rolled_over_is_refused() {
     let refusal = refuse_a_log_that_rolled_over(&log).unwrap_err().to_string();
     assert!(refusal.contains("project.1.jsonl"), "{refusal}");
 }
+
+#[test]
+fn several_stress_projects_run_in_the_order_named_and_all_runs_every_one() {
+    let every_one = || {
+        ["two-scene-renders", "virtual-set-1080p", "virtual-set-4k"]
+            .map(str::to_owned)
+            .to_vec()
+    };
+    let named =
+        |names: &[&str]| -> Vec<String> { names.iter().map(|name| (*name).to_owned()).collect() };
+    assert_eq!(
+        the_stress_projects_named(
+            &named(&[
+                "virtual-set-1080p",
+                "two-scene-renders",
+                "virtual-set-1080p"
+            ]),
+            every_one()
+        )
+        .unwrap(),
+        ["virtual-set-1080p", "two-scene-renders"]
+    );
+    assert_eq!(
+        the_stress_projects_named(&named(&["all"]), every_one()).unwrap(),
+        every_one()
+    );
+    let refusal = the_stress_projects_named(&named(&["virtual-set-8k"]), every_one())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refusal.contains("virtual-set-8k") && refusal.contains("virtual-set-4k"),
+        "{refusal}"
+    );
+}
+
+/// `tatolab projects` lists ID, NAME, STATE, NODES and PROJECT, and a staged stress project's
+/// name, `Stress: <name>`, holds a space.
+///
+/// Mental-revert: reading the third word as the state reads the name's second word, and never
+/// sees the project fail or run.
+#[test]
+fn a_project_s_state_is_read_from_its_listing_line() {
+    let state_of = |line: &str| ProjectListing::of(Some(line.to_owned())).state;
+    let failed =
+        "P6d0a4b2e  Stress: virtual-set-1080p  failed  -  /stress/virtual-set-1080p/project";
+    assert_eq!(
+        ProjectListing::of(Some(failed.to_owned())),
+        ProjectListing {
+            line: Some(failed.to_owned()),
+            state: ProjectState::Failed,
+        }
+    );
+    assert_eq!(
+        state_of("P6d0a4b2e  Stress: two-scene-renders  running (degraded)  3  /stress/project"),
+        ProjectState::Running
+    );
+    assert_eq!(
+        state_of("P6d0a4b2e  Stress: virtual-set-4k  preparing  -  /stress/project"),
+        ProjectState::Other
+    );
+    assert_eq!(ProjectListing::of(None).state, ProjectState::Other);
+}
+
+/// A job canceled or timed out partway keeps what it measured.
+///
+/// Mental-revert: writing the results once every stress project has run leaves none behind a
+/// run cut short.
+#[test]
+fn the_results_are_written_as_each_stress_project_ends() {
+    let out_root = tempfile::tempdir().unwrap();
+    let mut results = StressBenchmarkResults::new(MeasuredOn::default());
+    let stress_projects = ["first".to_owned(), "second".to_owned()];
+    let mut runs = 0;
+    run_each_stress_project(
+        &stress_projects,
+        out_root.path(),
+        &mut results,
+        |name, _| {
+            runs += 1;
+            if name == "second" {
+                let written: serde_json::Value = serde_json::from_slice(
+                    &std::fs::read(out_root.path().join(RESULTS_FILE_NAME))
+                        .expect("the results are written once the first stress project ends"),
+                )
+                .unwrap();
+                assert_eq!(
+                    written["stress_projects"]["first"]["outcome"], "failed",
+                    "{written}"
+                );
+                let summary =
+                    std::fs::read_to_string(out_root.path().join(RESULTS_SUMMARY_FILE_NAME))
+                        .unwrap();
+                assert!(summary.contains("**first** failed"), "{summary}");
+            }
+            anyhow::bail!("{name} drew no frame")
+        },
+    )
+    .unwrap();
+    assert_eq!(runs, 2);
+    assert_eq!(results.failed(), ["first", "second"]);
+}

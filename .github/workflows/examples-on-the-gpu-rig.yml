@@ -4,7 +4,8 @@ name: Examples on the GPU rig
 # from its sample, played, watched through each view node the way Tato Studio's Preview watches
 # it, and stopped (tests/project-on-runtime/test_every_shipped_example_plays.py). The rig has
 # what a hosted runner lacks: a real GPU, a camera and an audio device, so the examples needing
-# them play here too.
+# them play here too. Once they have played, the stress-benchmark job runs the stress projects on a
+# release unit and reports their timings.
 #
 # The rig is a self-hosted runner labeled `tatolab-gpu-rig`, running as the owner's own user so
 # it has the toolchains, the camera and the audio session. This repository is public, and a pull
@@ -188,3 +189,136 @@ jobs:
           text = text[-60000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print(f"::{level} title={title}::{text}")
           EOF
+
+  # The stress projects (tests/project-on-runtime/stress-projects) on a release unit, once every
+  # example has played, so the GPU is the stress benchmark's alone. Each Scene Render's frame
+  # period, CPU wait on the GPU and GPU time go to the job's summary and, on a pull request, to
+  # one comment the job keeps up to date. It reports only: a slower engine does not fail the job,
+  # and the job's own failure does not fail the run.
+  stress-benchmark:
+    name: Stress benchmark (Linux GPU rig, report only)
+    needs: every-example-plays
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, tatolab-gpu-rig]
+    # The build and the stress projects each have a step timeout below this one. A step that
+    # times out fails rather than cancels the job, so the summary and comment steps, which skip
+    # a canceled job, still post the results written as each project ended. This job timeout
+    # is a backstop above the steps' budgets together.
+    timeout-minutes: 110
+    continue-on-error: true
+    # Writing the pull request's comment is this job's alone; the fork guard above keeps an
+    # outside contributor's code off a job holding this token.
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          clean: false
+
+      - name: Remove what an earlier run left untracked, keeping the ignored build
+        run: git clean -ffd
+
+      - name: Install the Rust toolchain rust-toolchain.toml pins
+        run: rustup toolchain install
+
+      - name: Stage the Slang compiler
+        run: bash scripts/stage_slang_compiler_libraries.sh
+
+      # Release, as the timings are a person's; it replaces the debug unit the job before laid
+      # out in the same target/tatolab-runtime, which that job lays out again on its next run.
+      # A cold release build takes about 40 minutes.
+      - name: Build the release runtime unit
+        timeout-minutes: 50
+        run: cargo xtask build-runtime --release --machine-directories-under-a-test-root
+
+      # Another process computing on the GPU, such as the owner's own work on the rig, slows the
+      # stress projects; the summary names any, so a reader can discount the timings.
+      - name: Name any other process computing on the GPU
+        run: |
+          others="$(nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader || true)"
+          if [ -n "$others" ]; then
+            {
+              echo "> The GPU was shared while the stress projects ran, so their timings may be slower than the engine's:"
+              echo "$others" | sed 's/^/> - /'
+              echo
+            } > "$RUNNER_TEMP/gpu-shared.md"
+          else
+            : > "$RUNNER_TEMP/gpu-shared.md"
+          fi
+
+      # The projects and their venvs go under the runner's own temporary directory, on disk,
+      # never the rig's size-capped `/tmp`.
+      # Each of the six stress projects takes at most about 6.5 minutes at the 300 s bound on
+      # its first frames; a cold heaviest project drew within a minute.
+      - name: Run every stress project
+        timeout-minutes: 45
+        run: |
+          rm -rf "$RUNNER_TEMP/stress-benchmark"
+          cargo xtask stress-benchmark all --first-frames-within-seconds 300 --out "$RUNNER_TEMP/stress-benchmark"
+
+      - name: Put the results in the job's summary
+        if: ${{ !cancelled() }}
+        run: |
+          results="$RUNNER_TEMP/stress-benchmark/stress-benchmark.md"
+          {
+            cat "$RUNNER_TEMP/gpu-shared.md" 2>/dev/null || true
+            if [ -f "$results" ]; then cat "$results"; else echo "The stress benchmark wrote no results; see the job's log."; fi
+          } > "$RUNNER_TEMP/stress-benchmark-summary.md"
+          cat "$RUNNER_TEMP/stress-benchmark-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # One comment, found again by its first line and edited in place on each run.
+      - name: Post the results on the pull request
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+          PULL_REQUEST_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          marker="<!-- stress-benchmark -->"
+          {
+            echo "$marker"
+            cat "$RUNNER_TEMP/stress-benchmark-summary.md"
+            echo
+            echo "From [this run]($RUN_URL), for the head $PULL_REQUEST_HEAD_SHA, measured as its merge commit $GITHUB_SHA. Report only: no timing fails the pull request."
+          } > "$RUNNER_TEMP/stress-benchmark-comment.md"
+          # A comment's body takes at most 65,536 characters; the summary is cut below that, and
+          # this keeps the lines around it from crossing it.
+          python3 -I - "$RUNNER_TEMP/stress-benchmark-comment.md" <<'EOF'
+          import sys
+
+          path = sys.argv[1]
+          body = open(path, encoding="utf-8").read()
+          if len(body) > 65000:
+              rest = "\n\n… Cut here; the job summary and the stress-benchmark artifact hold the rest.\n"
+              closing_fence = "\n```"
+              kept = body[: 65000 - len(rest) - len(closing_fence)]
+              # A text block the cut lands in is closed, so the pointer renders outside it.
+              if sum(line.startswith("```") for line in kept.splitlines()) % 2 == 1:
+                  kept += closing_fence
+              open(path, "w", encoding="utf-8").write(kept + rest)
+          EOF
+          comment_id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" \
+            | tail -n 1)"
+          if [ -n "$comment_id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" \
+              -F body=@"$RUNNER_TEMP/stress-benchmark-comment.md" > /dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST_NUMBER/comments" \
+              -F body=@"$RUNNER_TEMP/stress-benchmark-comment.md" > /dev/null
+          fi
+
+      - name: Keep the results with the run
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: stress-benchmark
+          path: |
+            ${{ runner.temp }}/stress-benchmark/stress-benchmark.json
+            ${{ runner.temp }}/stress-benchmark/stress-benchmark.md
+          if-no-files-found: ignore

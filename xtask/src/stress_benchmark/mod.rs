@@ -9,13 +9,19 @@
 //! passed, reads each frame Scene Render records to the project's log over the measured window.
 //! It prints, and writes as `stress-benchmark.json`, each Scene Render's frame period (median,
 //! 99th percentile and worst), the gaps longer than 1.5 times its interval, its CPU wait on the
-//! GPU per frame, and, for the project, the GPU's busy share and the frames in flight.
+//! GPU per frame, and, for the project, the GPU's busy share and the frames in flight. The run's
+//! results, each stress project's beside the commit, build profile, device and driver they were
+//! measured on, go to `stress-benchmark.json` under `--out`, and as a Markdown table to
+//! `stress-benchmark.md`; a stress project that fails is reported there and the others still run.
 
+pub mod first_frames;
 pub mod inference_overlap;
 pub mod measurement;
 pub mod records;
+pub mod results;
 pub mod staging;
 
+use std::collections::BTreeSet;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -24,10 +30,15 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 
+use self::first_frames::{
+    FirstFramesPass, FirstFramesWait, LOG_RECORDS_QUOTED, after_the_pass,
+    end_of_the_log_of_the_nodes_not_drawing, with_the_end_of_the_log,
+};
 use self::inference_overlap::{chrome_trace, inferences_of_the_window};
 use self::measurement::{StressProjectMeasurement, each_frame_table};
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
-use self::staging::stage_the_stress_project;
+use self::results::{MeasuredOn, StressBenchmarkResults, StressProjectOutcome, driver_version_in};
+use self::staging::{package_build_root, stage_the_stress_project};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     GraphNodeComponentsOnTheWire, NodeHealthOnTheWire, NodeStateOnTheWire,
 };
@@ -39,14 +50,11 @@ use streamlib_runtime_client_contract::runtime_log_file_paths::{
 /// Where the stress projects' comp documents are, from the repository root.
 pub const STRESS_PROJECTS_DIRECTORY: &str = "tests/project-on-runtime/stress-projects";
 
-/// Longest a project may take to open, sync its venv and have every Scene Render draw a frame.
-const PROJECT_DRAWS_WITHIN: Duration = Duration::from_secs(1800);
-
 /// The lines `tatolab projects` heads its listing with.
 const PROJECTS_HEADER_LINES: usize = 1;
 
-/// The column of `tatolab projects` that holds a project's state.
-const PROJECTS_STATE_COLUMN: usize = 2;
+/// Every state `tatolab projects` lists a project in.
+const PROJECT_STATES: [&str; 5] = ["running", "closed", "failed", "preparing", "closing"];
 
 /// Where a test build of the runtime keeps the machine's directories, and the port its local API
 /// listens on; `streamlib_runtime_client_contract` names them only in a test build.
@@ -59,9 +67,10 @@ const RUNTIME_ENDS_WITHIN: Duration = Duration::from_secs(30);
 
 #[derive(Args)]
 pub struct StressBenchmarkArguments {
-    /// The stress project to run, by its comp document's name in
+    /// The stress projects to run, each by its comp document's name in
     /// `tests/project-on-runtime/stress-projects` (`virtual-set-1080p`), or `all`.
-    stress_project: String,
+    #[arg(required = true)]
+    stress_projects: Vec<String>,
     /// Seconds measured once the warm-up has passed.
     #[arg(long, default_value_t = 10.0)]
     seconds: f64,
@@ -69,6 +78,10 @@ pub struct StressBenchmarkArguments {
     /// shaders are built, the GPU is clocked up and the first frames' setup is left out.
     #[arg(long, default_value_t = 20.0)]
     warm_up_seconds: f64,
+    /// Seconds a project may take to open, sync its venv, build its packages and have every
+    /// Scene Render draw and every node run, before the stress project is given up.
+    #[arg(long, default_value_t = 900.0)]
+    first_frames_within_seconds: f64,
     /// The runtime unit, built with `cargo xtask build-runtime
     /// --machine-directories-under-a-test-root`.
     #[arg(long, default_value = "target/tatolab-runtime")]
@@ -87,18 +100,14 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         .context("--warm-up-seconds must be a non-negative number of seconds")?;
     let measured_for = Duration::try_from_secs_f64(arguments.seconds)
         .context("--seconds must be a non-negative number of seconds")?;
-    let every_one = every_stress_project(&repository_root)?;
-    let stress_projects = if arguments.stress_project == "all" {
-        every_one
-    } else {
-        anyhow::ensure!(
-            every_one.contains(&arguments.stress_project),
-            "no stress project is named {:?}; the stress projects are {}, or `all`",
-            arguments.stress_project,
-            every_one.join(", ")
-        );
-        vec![arguments.stress_project]
+    let durations = StressRunDurations {
+        warm_up,
+        measured_for,
+        first_frames_within: Duration::try_from_secs_f64(arguments.first_frames_within_seconds)
+            .context("--first-frames-within-seconds must be a non-negative number of seconds")?,
     };
+    let every_one = every_stress_project(&repository_root)?;
+    let stress_projects = the_stress_projects_named(&arguments.stress_projects, every_one)?;
     let runtime_unit = repository_root.join(&arguments.runtime_unit);
     for executable in [TATOLABD, TATOLAB] {
         let path = runtime_executable(&runtime_unit, executable);
@@ -111,32 +120,160 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
     }
     refuse_a_unit_that_would_take_the_machine_s_runtime(&runtime_unit)?;
     let out_root = repository_root.join(&arguments.out);
-    let mut measured = Vec::new();
-    for stress_project in &stress_projects {
+    std::fs::create_dir_all(&out_root)
+        .with_context(|| format!("creating {}", out_root.display()))?;
+    let mut results = StressBenchmarkResults::new(MeasuredOn {
+        commit: the_checkout_s_commit(&repository_root),
+        uncommitted_changes: the_checkout_has_uncommitted_changes(&repository_root),
+        build_profile: crate::build_runtime::build_profile_of_the_unit(&runtime_unit)?,
+        device: None,
+        driver: the_gpu_driver_version(),
+    });
+    run_each_stress_project(
+        &stress_projects,
+        &out_root,
+        &mut results,
+        |stress_project, out| {
+            run_one_stress_project(
+                &repository_root,
+                &runtime_unit,
+                stress_project,
+                out,
+                &durations,
+                arguments.print_each_frame,
+            )
+        },
+    )?;
+    println!(
+        "written to {} and {}",
+        out_root.join(RESULTS_FILE_NAME).display(),
+        out_root.join(RESULTS_SUMMARY_FILE_NAME).display()
+    );
+    let failed = results.failed();
+    anyhow::ensure!(
+        failed.is_empty(),
+        "{} of {} stress project(s) failed: {}",
+        failed.len(),
+        results.stress_projects.len(),
+        failed.join(", ")
+    );
+    Ok(())
+}
+
+/// Run each of `stress_projects` with `run_one`, its out directory under `out_root`, into
+/// `results`, writing them under `out_root` as each ends, so a run cut short keeps what it
+/// measured; a stress project that fails is reported beside the others, which still run.
+fn run_each_stress_project(
+    stress_projects: &[String],
+    out_root: &Path,
+    results: &mut StressBenchmarkResults,
+    mut run_one: impl FnMut(&str, &Path) -> Result<StressProjectMeasurement>,
+) -> Result<()> {
+    for stress_project in stress_projects {
         let out = out_root.join(stress_project);
-        let measurement = run_one_stress_project(
-            &repository_root,
-            &runtime_unit,
-            stress_project,
-            &out,
-            warm_up,
-            measured_for,
-            arguments.print_each_frame,
-        )
-        .with_context(|| format!("the stress project {stress_project}"))?;
-        println!("{}", measurement.report());
-        std::fs::write(
-            out.join("stress-benchmark.json"),
-            serde_json::to_string_pretty(&measurement)? + "\n",
-        )?;
-        measured.push(measurement);
-    }
-    if measured.len() > 1 {
-        let all = out_root.join("stress-benchmark.json");
-        std::fs::write(&all, serde_json::to_string_pretty(&measured)? + "\n")?;
-        println!("written to {}", all.display());
+        let outcome = match run_one(stress_project, &out) {
+            Ok(measurement) => {
+                println!("{}", measurement.report());
+                write_to(
+                    &out.join(RESULTS_FILE_NAME),
+                    serde_json::to_string_pretty(&measurement)? + "\n",
+                )?;
+                if results.measured_on.device.is_none() {
+                    results.measured_on.device.clone_from(&measurement.device);
+                }
+                StressProjectOutcome::Measured(measurement)
+            }
+            Err(failure) => {
+                eprintln!("the stress project {stress_project} failed: {failure:#}");
+                StressProjectOutcome::Failed {
+                    why: format!("{failure:#}"),
+                }
+            }
+        };
+        results
+            .stress_projects
+            .insert(stress_project.clone(), outcome);
+        write_the_results(out_root, results)?;
     }
     Ok(())
+}
+
+/// The file a run's results, and each stress project's measurement in its own directory, are
+/// written to.
+const RESULTS_FILE_NAME: &str = "stress-benchmark.json";
+
+/// The file a run's results are written to as a Markdown table.
+const RESULTS_SUMMARY_FILE_NAME: &str = "stress-benchmark.md";
+
+/// Write `results` under `out_root`, as JSON and as a Markdown table.
+fn write_the_results(out_root: &Path, results: &StressBenchmarkResults) -> Result<()> {
+    write_to(
+        &out_root.join(RESULTS_FILE_NAME),
+        serde_json::to_string_pretty(results)? + "\n",
+    )?;
+    write_to(
+        &out_root.join(RESULTS_SUMMARY_FILE_NAME),
+        results.markdown_summary(),
+    )
+}
+
+/// Write `contents` to `path`, naming the path when it cannot be written.
+fn write_to(path: &Path, contents: String) -> Result<()> {
+    std::fs::write(path, contents).with_context(|| format!("writing {}", path.display()))
+}
+
+/// The commit `repository_root` has checked out, or `None` outside a Git checkout.
+fn the_checkout_s_commit(repository_root: &Path) -> Option<String> {
+    let answered = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(repository_root)
+        .output()
+        .ok()?;
+    answered
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&answered.stdout).trim().to_owned())
+}
+
+/// Whether a tracked file of `repository_root` differs from its commit.
+fn the_checkout_has_uncommitted_changes(repository_root: &Path) -> bool {
+    Command::new("git")
+        .args(["status", "--porcelain", "--untracked-files=no"])
+        .current_dir(repository_root)
+        .output()
+        .is_ok_and(|answered| answered.status.success() && !answered.stdout.is_empty())
+}
+
+/// The GPU driver's version as `nvidia-smi` prints it, or `None` on a machine without it.
+fn the_gpu_driver_version() -> Option<String> {
+    let answered = Command::new("nvidia-smi")
+        .args(["--query-gpu=driver_version", "--format=csv,noheader"])
+        .output()
+        .ok()?;
+    if !answered.status.success() {
+        return None;
+    }
+    driver_version_in(&String::from_utf8_lossy(&answered.stdout))
+}
+
+/// The stress projects `named` names, of `every_one`: each in the order named, once, or all of
+/// them for `all`; refused for a name no stress project has.
+fn the_stress_projects_named(named: &[String], every_one: Vec<String>) -> Result<Vec<String>> {
+    if named.iter().any(|name| name == "all") {
+        return Ok(every_one);
+    }
+    let mut chosen: Vec<String> = Vec::new();
+    for name in named {
+        anyhow::ensure!(
+            every_one.contains(name),
+            "no stress project is named {name:?}; the stress projects are {}, or `all`",
+            every_one.join(", ")
+        );
+        if !chosen.contains(name) {
+            chosen.push(name.clone());
+        }
+    }
+    Ok(chosen)
 }
 
 /// Refused unless `runtime_unit` was built to keep the machine's directories under
@@ -289,26 +426,21 @@ impl RuntimeUnderItsOwnRoot {
     }
 
     /// The `tatolab projects` line of the one project this runtime runs.
-    fn the_project_line(&self) -> Result<Option<String>> {
+    fn the_project_listing(&self) -> Result<ProjectListing> {
         let listed = String::from_utf8_lossy(&self.tatolab(&["projects"])?.stdout).into_owned();
-        Ok(listed
-            .lines()
-            .skip(PROJECTS_HEADER_LINES)
-            .find(|line| line.split_whitespace().nth(PROJECTS_STATE_COLUMN).is_some())
-            .map(str::to_owned))
+        Ok(ProjectListing::of(
+            listed
+                .lines()
+                .skip(PROJECTS_HEADER_LINES)
+                .find(|line| !line.trim().is_empty())
+                .map(str::to_owned),
+        ))
     }
 
-    /// The `tatolab projects` line of the project, if it failed.
-    fn failed_project(&self) -> Result<Option<String>> {
-        Ok(self
-            .the_project_line()?
-            .filter(|line| line.split_whitespace().nth(PROJECTS_STATE_COLUMN) == Some("failed")))
-    }
-
-    /// The first node of the project that is not running, ready and healthy, as `tatolab graph`
-    /// shows it, or `None` once every node is.
-    fn a_node_not_ready(&self) -> Result<Option<NodeNotReady>> {
-        let Some(line) = self.the_project_line()? else {
+    /// The first node of the project, as `listing` lists it, that is not running, ready and
+    /// healthy, as `tatolab graph` shows it, or `None` once every node is.
+    fn a_node_not_ready(&self, listing: &ProjectListing) -> Result<Option<NodeNotReady>> {
+        let Some(line) = &listing.line else {
             return Ok(Some(NodeNotReady::StillStarting(
                 "the project is not listed yet".to_owned(),
             )));
@@ -324,6 +456,46 @@ impl RuntimeUnderItsOwnRoot {
         let graph: serde_json::Value =
             serde_json::from_slice(&answered.stdout).context("tatolab graph's answer")?;
         first_node_not_ready(&graph)
+    }
+}
+
+/// The project's line in `tatolab projects`, when it is listed, and the state the line names.
+#[derive(Debug, PartialEq)]
+struct ProjectListing {
+    line: Option<String>,
+    state: ProjectState,
+}
+
+/// A project's state, as `tatolab projects` lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProjectState {
+    Failed,
+    /// Loaded and running, past its preparing.
+    Running,
+    /// Not listed yet, preparing, or closing.
+    Other,
+}
+
+impl ProjectListing {
+    /// The project `tatolab projects` lists as `line`, if it lists one.
+    fn of(line: Option<String>) -> Self {
+        // The name before the state may hold spaces, so the state is the first word after the
+        // id that names one.
+        let state = match line.as_deref().and_then(|line| {
+            line.split_whitespace()
+                .skip(1)
+                .find(|word| PROJECT_STATES.contains(word))
+        }) {
+            Some("failed") => ProjectState::Failed,
+            Some("running") => ProjectState::Running,
+            _ => ProjectState::Other,
+        };
+        Self { line, state }
+    }
+
+    /// The line listing the project, or why there is none.
+    fn line_or_not_listed(&self) -> &str {
+        self.line.as_deref().unwrap_or("the project is not listed")
     }
 }
 
@@ -431,21 +603,41 @@ impl Drop for RuntimeUnderItsOwnRoot {
     }
 }
 
+/// How long each stage of a stress project's run takes, or may take.
+#[derive(Clone, Copy)]
+struct StressRunDurations {
+    /// From every node running to the measured window's start.
+    warm_up: Duration,
+    /// The measured window.
+    measured_for: Duration,
+    /// From opening the project to every Scene Render drawing and every node running.
+    first_frames_within: Duration,
+}
+
 fn run_one_stress_project(
     repository_root: &Path,
     runtime_unit: &Path,
     stress_project: &str,
     out: &Path,
-    warm_up: Duration,
-    measured_for: Duration,
+    durations: &StressRunDurations,
     print_each_frame: bool,
 ) -> Result<StressProjectMeasurement> {
+    let StressRunDurations {
+        warm_up,
+        measured_for,
+        first_frames_within,
+    } = *durations;
     if out.exists() {
         std::fs::remove_dir_all(out)?;
     }
-    std::fs::create_dir_all(out)?;
+    std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
     let project = out.join("project");
-    let staged = stage_the_stress_project(repository_root, stress_project, &project)?;
+    let staged = stage_the_stress_project(
+        repository_root,
+        stress_project,
+        &project,
+        &package_build_root(repository_root, std::env::var_os("CARGO_TARGET_DIR")),
+    )?;
     let runtime = RuntimeUnderItsOwnRoot::start(runtime_unit, &out.join("tatolabd.log"))?;
     let project_argument = project.display().to_string();
     let opened = runtime.tatolab(&["open", "--dir", &project_argument])?;
@@ -462,36 +654,53 @@ fn run_one_stress_project(
     );
     let opened_at = Instant::now();
     loop {
-        let drawing = records_in::<FrameRecord>(&log)?
-            .iter()
-            .map(|record| record.node_run_id.as_str())
-            .collect::<std::collections::BTreeSet<_>>()
-            .len();
-        if drawing >= staged.scene_render_count {
-            break;
+        let drawing: BTreeSet<String> = records_in::<FrameRecord>(&log)?
+            .into_iter()
+            .map(|record| record.node_run_id)
+            .collect();
+        let listing = runtime.the_project_listing()?;
+        let node_not_ready = if drawing.len() < staged.scene_render_count {
+            runtime.a_node_not_ready(&listing)?
+        } else {
+            None
+        };
+        let pass = FirstFramesPass {
+            drawing: drawing.len(),
+            scene_render_count: staged.scene_render_count,
+            project: &listing,
+            node_not_ready: node_not_ready.as_ref(),
+            waited: opened_at.elapsed(),
+            bound: first_frames_within,
+        };
+        match after_the_pass(&pass) {
+            FirstFramesWait::Drawn => break,
+            FirstFramesWait::KeepWaiting => std::thread::sleep(Duration::from_secs(2)),
+            FirstFramesWait::GiveUp(why) => {
+                // Read only on giving up, so a log that cannot be read never ends a wait.
+                let quoted = match std::fs::read_to_string(&log) {
+                    Ok(project_log) => with_the_end_of_the_log(
+                        &why,
+                        &end_of_the_log_of_the_nodes_not_drawing(
+                            &project_log,
+                            &drawing,
+                            LOG_RECORDS_QUOTED,
+                        ),
+                    ),
+                    Err(unread) => format!("{why}; the project log could not be read: {unread}"),
+                };
+                bail!("{quoted}\nsee {}", project.join(".tatolab/logs").display())
+            }
         }
-        if let Some(failed) = runtime.failed_project()? {
-            bail!(
-                "the project failed: {failed}; see {}",
-                project.join(".tatolab/logs").display()
-            );
-        }
-        anyhow::ensure!(
-            opened_at.elapsed() < PROJECT_DRAWS_WITHIN,
-            "{drawing} of {} Scene Render(s) drew within {PROJECT_DRAWS_WITHIN:?}",
-            staged.scene_render_count
-        );
-        std::thread::sleep(Duration::from_secs(2));
     }
     // A model node may still be loading its weights after Scene Render's first frame; the
     // measurement is of every node running.
     loop {
-        match runtime.a_node_not_ready()? {
+        match runtime.a_node_not_ready(&runtime.the_project_listing()?)? {
             None => break,
             Some(NodeNotReady::Unhealthy(why)) => bail!("a node is unhealthy: {why}"),
             Some(NodeNotReady::StillStarting(why)) => anyhow::ensure!(
-                opened_at.elapsed() < PROJECT_DRAWS_WITHIN,
-                "not every node ran within {PROJECT_DRAWS_WITHIN:?}: {why}"
+                opened_at.elapsed() < first_frames_within,
+                "not every node ran within {first_frames_within:?}: {why}"
             ),
         }
         std::thread::sleep(Duration::from_secs(2));
@@ -517,13 +726,15 @@ fn run_one_stress_project(
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    if let Some(failed) = runtime.failed_project()? {
+    let listing = runtime.the_project_listing()?;
+    if listing.state == ProjectState::Failed {
         bail!(
-            "the project failed while it was measured: {failed}; see {}",
+            "the project failed while it was measured: {}; see {}",
+            listing.line_or_not_listed(),
             project.join(".tatolab/logs").display()
         );
     }
-    if let Some(not_ready) = runtime.a_node_not_ready()? {
+    if let Some(not_ready) = runtime.a_node_not_ready(&listing)? {
         bail!("a node was not running, ready and healthy when the window ended: {not_ready}");
     }
     let removed = runtime.tatolab(&["rm", "--dir", &project_argument])?;

@@ -240,6 +240,9 @@ pub struct FrameRecord {
     pub submission_split: SubmissionSplit,
     /// When the frame's batch was sent and came back.
     pub submission: Option<Span>,
+    /// The epoch of the frame program Scene Render ran the frame with, which rises each time it
+    /// declares the program again; absent from a record of a Scene Render that names none.
+    pub frame_program_epoch: Option<u64>,
 }
 
 impl LogRecord for FrameRecord {
@@ -268,6 +271,7 @@ impl LogRecord for FrameRecord {
             gpu_ms: parsed.number("gpu_ms"),
             submission_split,
             submission: parsed.span("submission_began_ns", "submission_ended_ns"),
+            frame_program_epoch: parsed.whole_number("frame_program_epoch"),
         }))
     }
 

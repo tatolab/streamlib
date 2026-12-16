@@ -16,6 +16,7 @@ fn frame(node: &str, host_ms: u64, period_ms: f64, gpu_ms: f64) -> FrameRecord {
         gpu_ms: Some(gpu_ms),
         submission_split: SubmissionSplit::default(),
         submission: None,
+        frame_program_epoch: None,
     }
 }
 
@@ -155,4 +156,84 @@ fn each_frame_s_line_has_a_column_for_every_heading() {
         columns[wire], "",
         "a part the record leaves out is left blank"
     );
+}
+
+/// Two Scene Renders keep their places from run to run, though each run gives their nodes new
+/// run ids.
+///
+/// Mental-revert: keyed by run id, the renders of two runs sort by random ids and a baseline's
+/// first Scene Render is compared with either of the next run's.
+#[test]
+fn scene_renders_are_placed_by_the_order_they_first_drew_never_by_run_id() {
+    let mut records = vec![frame("Pzzz", 5, 16.0, 6.0), frame("Paaa", 7, 16.0, 9.0)];
+    for index in 1..10u64 {
+        records.push(frame("Pzzz", 5 + index * 16, 16.0, 6.0));
+        records.push(frame("Paaa", 7 + index * 16, 16.0, 9.0));
+    }
+    let measured =
+        StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 170), 2).unwrap();
+    let placed: Vec<(usize, f64)> = measured
+        .scene_renders
+        .iter()
+        .map(|render| (render.scene_render, render.gpu_time.median_ms))
+        .collect();
+    assert_eq!(placed, [(1, 6.0), (2, 9.0)]);
+    let written = serde_json::to_string(&measured).unwrap();
+    assert!(
+        !written.contains("Pzzz") && !written.contains("node_run_id"),
+        "{written}"
+    );
+}
+
+#[test]
+fn the_cpu_wait_over_the_gpu_time_is_the_ratio_of_their_medians() {
+    let records: Vec<FrameRecord> = (0..10u64)
+        .map(|index| frame("A", 10 + index * 16, 16.0, 8.0))
+        .collect();
+    let measured =
+        StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 170), 1).unwrap();
+    assert_eq!(
+        measured.scene_renders[0].cpu_wait_over_gpu_time,
+        Some(8.5 / 8.0)
+    );
+}
+
+#[test]
+fn the_frame_program_s_rises_are_counted_over_the_frames_naming_an_epoch() {
+    let epochs = [
+        None,
+        Some(1),
+        Some(1),
+        Some(2),
+        Some(2),
+        Some(2),
+        Some(4),
+        Some(4),
+    ];
+    let records: Vec<FrameRecord> = epochs
+        .iter()
+        .enumerate()
+        .map(|(index, epoch)| FrameRecord {
+            frame_program_epoch: *epoch,
+            ..frame("A", 10 + index as u64 * 16, 16.0, 8.0)
+        })
+        .collect();
+    let measured =
+        StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 170), 1).unwrap();
+    assert_eq!(
+        measured.scene_renders[0].frame_program,
+        Some(FrameProgramEpochs {
+            first_epoch: 1,
+            last_epoch: 4,
+            rises: 2,
+            frames: 7,
+        })
+    );
+    let without_epochs: Vec<FrameRecord> = (0..10u64)
+        .map(|index| frame("A", 10 + index * 16, 16.0, 8.0))
+        .collect();
+    let measured =
+        StressProjectMeasurement::of("a stress", None, &without_epochs, &[], &window(0, 170), 1)
+            .unwrap();
+    assert_eq!(measured.scene_renders[0].frame_program, None);
 }

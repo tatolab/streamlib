@@ -66,10 +66,24 @@ pub struct PartSpread {
     pub spread: Spread,
 }
 
+/// The epochs of the frame program a Scene Render ran its frames with over the measured window,
+/// from the frames whose record names one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct FrameProgramEpochs {
+    pub first_epoch: u64,
+    pub last_epoch: u64,
+    /// The frames run with a higher epoch than the frame before them: each a declaration of the
+    /// program again.
+    pub rises: usize,
+    pub frames: usize,
+}
+
 /// One Scene Render node over the measured window.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SceneRenderMeasurement {
-    pub node_run_id: String,
+    /// The Scene Render's place among the project's, counted from 1 in the order each first
+    /// drew; the same from run to run, where its node's run id is not.
+    pub scene_render: usize,
     pub frames: usize,
     pub frame_period: Spread,
     /// Frame periods longer than `GAP_INTERVALS` times Scene Render's interval.
@@ -80,6 +94,10 @@ pub struct SceneRenderMeasurement {
     pub cpu_through_the_submit: Spread,
     pub whole_frame: Spread,
     pub gpu_time: Spread,
+    /// The median CPU wait on the GPU over the median GPU time.
+    pub cpu_wait_over_gpu_time: Option<f64>,
+    /// The frame program's epochs, when a record names one.
+    pub frame_program: Option<FrameProgramEpochs>,
     /// Each part of the frames' submissions the records name, in [`SubmissionSplit::PARTS`]'s
     /// order.
     pub submission_split: Vec<PartSpread>,
@@ -127,9 +145,20 @@ impl StressProjectMeasurement {
             "{} of the project's {scene_render_count} Scene Render(s) drew in the measured window",
             by_node.len()
         );
-        let scene_renders = by_node
+        // A node's run id differs on every run; the order the Scene Renders first drew in does
+        // not, ties broken by run id.
+        let mut in_the_order_they_drew: Vec<(&str, Vec<&FrameRecord>)> =
+            by_node.into_iter().collect();
+        in_the_order_they_drew.sort_by_key(|(node_run_id, frames)| {
+            let first_ns = frames.iter().map(|frame| frame.host_ns).min();
+            (first_ns, *node_run_id)
+        });
+        let scene_renders = in_the_order_they_drew
             .into_iter()
-            .map(|(node_run_id, frames)| scene_render_over(node_run_id, &frames, window))
+            .enumerate()
+            .map(|(index, (node_run_id, frames))| {
+                scene_render_over(index + 1, node_run_id, &frames, window)
+            })
             .collect::<Result<Vec<_>>>()?;
         let gpu_ms: f64 = in_window.iter().filter_map(|record| record.gpu_ms).sum();
         Ok(Self {
@@ -177,6 +206,19 @@ impl StressProjectMeasurement {
             ] {
                 lines.push(format!("    {label:<22}{spread}"));
             }
+            if let Some(ratio) = render.cpu_wait_over_gpu_time {
+                lines.push(format!("    {:<22}{ratio:.3}", "CPU wait / GPU time"));
+            }
+            if let Some(epochs) = &render.frame_program {
+                lines.push(format!(
+                    "    {:<22}{} to {}, rising on {} of {} frames",
+                    "frame program epoch",
+                    epochs.first_epoch,
+                    epochs.last_epoch,
+                    epochs.rises,
+                    epochs.frames
+                ));
+            }
             if !render.submission_split.is_empty() {
                 lines.push("    where each frame's submission spent its time:".to_owned());
                 for PartSpread { part, spread } in &render.submission_split {
@@ -205,8 +247,10 @@ impl StressProjectMeasurement {
     }
 }
 
-/// The Scene Render `node_run_id` over `window`, from its `frames` in it.
+/// The Scene Render `node_run_id`, placed `scene_render` among the project's, over `window`,
+/// from its `frames` in it.
 fn scene_render_over(
+    scene_render: usize,
     node_run_id: &str,
     frames: &[&FrameRecord],
     window: &MeasuredWindow,
@@ -250,8 +294,10 @@ fn scene_render_over(
                 })
         })
         .collect::<Result<Vec<_>>>()?;
+    let cpu_wait = spread(&values(|frame| frame.gpu_wait_ms), "CPU wait on the GPU")?;
+    let gpu_time = spread(&values(|frame| frame.gpu_ms), "GPU time")?;
     Ok(SceneRenderMeasurement {
-        node_run_id: node_run_id.to_owned(),
+        scene_render,
         frames: frames.len(),
         frame_period: spread(&periods, "frame period")?,
         gaps: periods
@@ -259,15 +305,39 @@ fn scene_render_over(
             .filter(|period| **period > gap_threshold_ms)
             .count(),
         gap_threshold_ms,
-        cpu_wait: spread(&values(|frame| frame.gpu_wait_ms), "CPU wait on the GPU")?,
+        cpu_wait,
         cpu_through_the_submit: spread(
             &values(|frame| frame.cpu_ms_through_the_submit),
             "CPU time through the submit",
         )?,
         whole_frame: spread(&values(|frame| frame.whole_frame_ms), "whole frame")?,
-        gpu_time: spread(&values(|frame| frame.gpu_ms), "GPU time")?,
+        gpu_time,
+        cpu_wait_over_gpu_time: (gpu_time.median_ms > 0.0)
+            .then(|| cpu_wait.median_ms / gpu_time.median_ms),
+        frame_program: frame_program_epochs_of(frames),
         submission_split,
     })
+}
+
+/// The frame program's epochs over `frames`, in the order the log holds them, which is the order
+/// they were drawn in, from those whose record names one; `None` when none does.
+fn frame_program_epochs_of(frames: &[&FrameRecord]) -> Option<FrameProgramEpochs> {
+    let mut epochs = frames.iter().filter_map(|frame| frame.frame_program_epoch);
+    let first_epoch = epochs.next()?;
+    let mut counted = FrameProgramEpochs {
+        first_epoch,
+        last_epoch: first_epoch,
+        rises: 0,
+        frames: 1,
+    };
+    for epoch in epochs {
+        if epoch > counted.last_epoch {
+            counted.rises += 1;
+        }
+        counted.last_epoch = epoch;
+        counted.frames += 1;
+    }
+    Some(counted)
 }
 
 /// Each frame of `frames` and where its submission spent its time, one tab-separated line a

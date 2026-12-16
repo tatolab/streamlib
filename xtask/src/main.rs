@@ -598,10 +598,11 @@ enum Commands {
     /// a FLIP error map per shot and a contact sheet. See [`render_score`].
     RenderScore(render_score::RenderScoreArguments),
 
-    /// Run a stress project of `tests/project-on-runtime/stress-projects`, or `all` of them, on the
-    /// runtime unit under a machine root of its own, and measure it after its warm-up: each Scene
-    /// Render's frame period, gaps, CPU wait on the GPU per frame, and the GPU's busy share and
-    /// frames in flight. Writes `stress-benchmark.json`. See [`stress_benchmark`].
+    /// Run stress projects of `tests/project-on-runtime/stress-projects`, or `all` of them, on the
+    /// runtime unit under a machine root of its own, and measure each after its warm-up: each
+    /// Scene Render's frame period, gaps, CPU wait on the GPU per frame, and the GPU's busy share
+    /// and frames in flight. Writes `stress-benchmark.json` and its Markdown table,
+    /// `stress-benchmark.md`. See [`stress_benchmark`].
     StressBenchmark(stress_benchmark::StressBenchmarkArguments),
 
     /// Write the render benchmark's moving clip as a USD layer: the reference camera's path, one
