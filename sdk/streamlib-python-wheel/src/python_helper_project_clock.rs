@@ -9,12 +9,14 @@
 //! machine's monotonic clock.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use pyo3::prelude::*;
 use streamlib::sdk::context::{
     ProjectBeat, ProjectClockReading, beat_of_a_published_clock,
     machine_time_ns_a_published_clock_reaches, pace_time_ns_on_a_published_clock,
     project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
+    step_open_to_depth_on_a_published_clock,
 };
 use streamlib::sdk::execution::continuous_schedule::{TickOfARun, tick_of_the_run_in_progress};
 use streamlib::sdk::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
@@ -125,10 +127,33 @@ impl ClockANodeSchedulingLoopPacesOn for HelperProcessProjectClock {
     }
 }
 
-/// The step this helper's project clock has open; `None` when it runs free of
-/// the step barrier.
-pub(crate) fn helper_project_clock_open_step_index() -> Option<u64> {
-    helper_project_clock_reading().step_index
+/// How deep this helper's node sits among its project's continuous nodes, as
+/// the runtime last told it; a node runs in a step once the step's open wave
+/// reaches its depth.
+static DEPTH_OF_THIS_HELPERS_NODE_IN_EACH_STEP: AtomicU32 = AtomicU32::new(0);
+
+/// Note the depth the runtime told this helper its node runs at in each step.
+#[pyfunction]
+pub(crate) fn set_the_depth_of_this_helpers_node_in_each_step(depth: u32) {
+    DEPTH_OF_THIS_HELPERS_NODE_IN_EACH_STEP.store(depth, Ordering::Release);
+}
+
+/// How deep this helper's node sits in each step.
+pub(crate) fn depth_of_this_helpers_node_in_each_step() -> u32 {
+    DEPTH_OF_THIS_HELPERS_NODE_IN_EACH_STEP.load(Ordering::Acquire)
+}
+
+/// The step this helper's project clock holds open to its node; `None` when
+/// it runs free of the step barrier, or before the step's open wave reaches
+/// the node's depth.
+pub(crate) fn helper_project_clock_step_open_to_its_node() -> Option<u64> {
+    match PROJECT_CLOCK_BOARD_THIS_HELPER_READS.get() {
+        Some(board) => step_open_to_depth_on_a_published_clock(
+            &board.read(),
+            depth_of_this_helpers_node_in_each_step(),
+        ),
+        None => None,
+    }
 }
 
 /// Which clock this helper's project runs on and where it stands.

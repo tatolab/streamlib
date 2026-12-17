@@ -55,6 +55,8 @@ pub(crate) struct RecordingOutOfProcessFarSideLinkDelivery {
     /// Whether the handover of a link to the far side fails, as one to a helper whose pipe
     /// broke does.
     pub(crate) refuses_links: Arc<std::sync::atomic::AtomicBool>,
+    /// Every depth in each step the far side was told, in order.
+    pub(crate) depths_in_each_step: Arc<parking_lot::Mutex<Vec<u32>>>,
     /// Every contents edit the far side's node was asked for, in order.
     pub(crate) contents_edits_asked:
         Arc<parking_lot::Mutex<Vec<serde_json::Map<String, serde_json::Value>>>>,
@@ -126,6 +128,11 @@ impl crate::core::nodes::OutOfProcessFarSideLinkDelivery
         self.unfed_function_node_islands
             .lock()
             .push((input_port.to_string(), link_id.to_string()));
+        Ok(())
+    }
+
+    fn tell_the_far_side_its_depth_in_each_step(&self, depth: u32) -> crate::core::Result<()> {
+        self.depths_in_each_step.lock().push(depth);
         Ok(())
     }
 

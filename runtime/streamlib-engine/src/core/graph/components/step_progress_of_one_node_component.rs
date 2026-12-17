@@ -16,6 +16,7 @@ pub struct StepProgressOfOneNode {
     panicked_mid_callback: AtomicBool,
     steps_finished: AtomicU64,
     callbacks_in_flight: AtomicU32,
+    depth_in_each_step: AtomicU32,
 }
 
 /// One node's step-ledger entry as it stood when read.
@@ -35,6 +36,9 @@ pub struct StepProgressReadingOfOneNode {
     /// Whether a callback of the node's panicked, so it will never finish one
     /// again.
     pub panicked_mid_callback: bool,
+    /// The depth among the project's continuous nodes the node waits at in
+    /// each step, as the node itself last noted it.
+    pub waits_at_depth: u32,
 }
 
 impl StepProgressReadingOfOneNode {
@@ -59,6 +63,7 @@ impl StepProgressReadingOfOneNode {
             callbacks_in_flight: self
                 .callbacks_in_flight
                 .saturating_add(written_by_its_helper_process.callbacks_in_flight),
+            waits_at_depth: written_by_its_helper_process.waits_at_depth,
             ..self
         }
     }
@@ -115,6 +120,17 @@ impl StepProgressOfOneNode {
         );
     }
 
+    /// Set the depth among the project's continuous nodes this node waits at in
+    /// each step: it runs in a step once the step's open wave reaches it.
+    pub fn set_depth_in_each_step(&self, depth: u32) {
+        self.depth_in_each_step.store(depth, Ordering::Release);
+    }
+
+    /// The depth this node waits at in each step; zero until one is set.
+    pub fn depth_in_each_step(&self) -> u32 {
+        self.depth_in_each_step.load(Ordering::Acquire)
+    }
+
     /// Note this node finished step `step_index`.
     pub fn note_step_finished(&self, step_index: u64) {
         self.steps_finished
@@ -129,6 +145,7 @@ impl StepProgressOfOneNode {
             steps_finished: self.steps_finished.load(Ordering::Acquire),
             callbacks_in_flight: self.callbacks_in_flight.load(Ordering::Acquire),
             panicked_mid_callback: self.panicked_mid_callback.load(Ordering::Acquire),
+            waits_at_depth: self.depth_in_each_step(),
         }
     }
 }
@@ -188,7 +205,7 @@ mod tests {
             HelperProcessStepProgressBoardEntry {
                 steps_finished: 3,
                 callbacks_in_flight: 1,
-                reserved: 0,
+                waits_at_depth: 0,
             },
         );
         assert!(!in_a_callback.lets_the_step_close(2));
@@ -196,7 +213,7 @@ mod tests {
             HelperProcessStepProgressBoardEntry {
                 steps_finished: 3,
                 callbacks_in_flight: 0,
-                reserved: 0,
+                waits_at_depth: 0,
             },
         );
         assert!(returned.lets_the_step_close(2));

@@ -174,7 +174,7 @@ fn a_helpers_step_progress_entry_is_a_u64_and_two_u32s_under_its_pinned_name() {
         8
     );
     assert_eq!(
-        std::mem::offset_of!(HelperProcessStepProgressBoardEntry, reserved),
+        std::mem::offset_of!(HelperProcessStepProgressBoardEntry, waits_at_depth),
         12
     );
     assert_eq!(

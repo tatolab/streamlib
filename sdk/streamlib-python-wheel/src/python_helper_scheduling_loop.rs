@@ -21,7 +21,8 @@ use streamlib::sdk::execution::node_scheduling_loop::{
 use streamlib::sdk::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 
 use crate::python_helper_project_clock::{
-    HelperProcessProjectClock, helper_project_clock_open_step_index,
+    HelperProcessProjectClock, depth_of_this_helpers_node_in_each_step,
+    helper_project_clock_step_open_to_its_node,
 };
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
@@ -98,6 +99,7 @@ pub(crate) fn run_the_scheduling_loop_of_this_helper(
         link_data_access,
         lifecycle_command_arrival_fd,
         project_clock_may_step,
+        depth_noted: None,
         stopped: false,
         raised_from_python: None,
     };
@@ -135,6 +137,9 @@ struct NodeSchedulingLoopHostInThisHelper {
     /// Whether the project's clock may run behind the step barrier, so the
     /// node's callbacks count on the step ledger.
     project_clock_may_step: bool,
+    /// The depth this helper last noted on its loss-count board that its node
+    /// waits at in each step.
+    depth_noted: Option<u32>,
     /// Latched once a command or a Python exception stops the loop.
     stopped: bool,
     /// The first exception a Python call raised, raised again once the loop
@@ -158,6 +163,23 @@ impl NodeSchedulingLoopHostInThisHelper {
             NodeSchedulingLoopControl::Stop
         } else {
             NodeSchedulingLoopControl::KeepRunning
+        }
+    }
+
+    /// Note on this helper's loss-count board the depth its node waits at in
+    /// each step, once each time the runtime tells it a new one, so the step
+    /// coordinator opens the step's waves by the depth the node really waits at.
+    fn note_the_depth_this_helpers_node_waits_at(&mut self) {
+        let depth = depth_of_this_helpers_node_in_each_step();
+        if self.depth_noted == Some(depth) {
+            return;
+        }
+        if let Some(writer) = self
+            .link_data_access()
+            .loss_count_board_writer_of_this_helper()
+        {
+            writer.note_it_waits_at_depth(depth);
+            self.depth_noted = Some(depth);
         }
     }
 
@@ -291,10 +313,12 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         after: Option<u64>,
         longest_wait: Duration,
     ) -> Option<u64> {
+        self.note_the_depth_this_helpers_node_waits_at();
         let a_step_opened_after = |step_index: Option<u64>| {
             step_index.filter(|step_index| after.is_none_or(|after| *step_index > after))
         };
-        if let Some(step_index) = a_step_opened_after(helper_project_clock_open_step_index()) {
+        if let Some(step_index) = a_step_opened_after(helper_project_clock_step_open_to_its_node())
+        {
             return Some(step_index);
         }
         let Some(publish_listener) = self
@@ -302,7 +326,7 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
             .project_clock_board_publish_listener_of_this_helper()
         else {
             std::thread::sleep(longest_wait);
-            return a_step_opened_after(helper_project_clock_open_step_index());
+            return a_step_opened_after(helper_project_clock_step_open_to_its_node());
         };
         let mut fds = [
             libc::pollfd {
@@ -331,7 +355,7 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
                 std::thread::sleep(longest_wait);
             }
         }
-        a_step_opened_after(helper_project_clock_open_step_index())
+        a_step_opened_after(helper_project_clock_step_open_to_its_node())
     }
 }
 

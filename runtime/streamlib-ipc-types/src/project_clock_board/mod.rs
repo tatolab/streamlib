@@ -40,10 +40,14 @@ pub const PROJECT_CLOCK_BOARD_MODE_STEPPED: u32 = 2;
 /// The project's beat is `beat_frames` ticks every `beat_per_seconds` seconds of pace time,
 /// counted from pace time zero; both are zero on an entry that names none, read as 60/1.
 ///
-/// Pinned under a type name of its own that no build before the beat used, so a helper and an
+/// Within the open step, a continuous node at depth `d` among the continuous nodes of the
+/// project's graph runs once `wave_open` is at least `d`, so upstream nodes run before the nodes
+/// they feed. Opening a step sets it to zero.
+///
+/// Pinned under a type name of its own that no build before the waves used, so a helper and an
 /// engine that disagree about those bytes are refused the board rather than share it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("ProjectClockBoardEntryWithItsBeat")]
+#[type_name("ProjectClockBoardEntryWithItsWaves")]
 #[repr(C)]
 pub struct ProjectClockBoardEntry {
     /// One of the `PROJECT_CLOCK_BOARD_MODE_*` values.
@@ -77,6 +81,10 @@ pub struct ProjectClockBoardEntry {
     pub beat_frames: u32,
     /// Seconds `beat_frames` ticks take.
     pub beat_per_seconds: u32,
+    /// The deepest continuous nodes that may run in the open step; zero unless a step is open.
+    pub wave_open: u32,
+    /// Always zero; keeps the entry a multiple of 8 bytes.
+    pub reserved: u32,
 }
 
 impl ProjectClockBoardEntry {

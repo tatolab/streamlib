@@ -144,6 +144,10 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<python_monotonic_timer::PythonMonotonicTimer>()?;
     module.add_class::<python_helper_project_clock::PythonProjectClockReading>()?;
     module.add_class::<python_helper_project_clock::PythonTickOfARun>()?;
+    module.add_function(wrap_pyfunction!(
+        python_helper_project_clock::set_the_depth_of_this_helpers_node_in_each_step,
+        module
+    )?)?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(
         python_helper_scheduling_loop::run_the_scheduling_loop_of_this_helper,

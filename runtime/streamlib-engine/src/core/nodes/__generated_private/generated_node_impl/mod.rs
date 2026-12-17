@@ -64,6 +64,10 @@ pub trait OutOfProcessFarSideLinkDelivery: Send {
         fired: &[String],
     ) -> Result<()>;
 
+    /// Tell the far side the depth among its project's continuous nodes its
+    /// node waits at in each step.
+    fn tell_the_far_side_its_depth_in_each_step(&self, depth: u32) -> Result<()>;
+
     /// Refuse every link the far side still owes an answer for with `reason`,
     /// because its host gave up on it.
     fn refuse_every_link_still_awaiting_the_far_sides_answer(&self, reason: &str);
@@ -698,6 +702,22 @@ impl OutOfProcessLinkWiringEnvelope {
         recorded
             .delivery_past_its_setup_command()?
             .hand_over_the_unlinked_input_values(&recorded.unlinked_input_values, fired)
+            .map_err(NotHandedToTheFarSide::Refused)
+    }
+
+    /// Tell a far side past its setup command the depth among its project's continuous nodes
+    /// its node waits at in each step. Refused, as its node not running yet, while the far side
+    /// has not been sent its setup command.
+    pub(crate) fn tell_a_far_side_past_its_setup_command_its_depth_in_each_step(
+        &self,
+        depth: u32,
+    ) -> std::result::Result<(), NotHandedToTheFarSide> {
+        let recorded = self
+            .recorded_links_and_how_the_next_reaches_the_far_side
+            .lock();
+        recorded
+            .delivery_past_its_setup_command()?
+            .tell_the_far_side_its_depth_in_each_step(depth)
             .map_err(NotHandedToTheFarSide::Refused)
     }
 

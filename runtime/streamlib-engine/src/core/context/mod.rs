@@ -105,7 +105,7 @@ pub use clocks::project_clock::{
     ProjectClockReading, ProjectClockSpec, beat_of_a_published_clock,
     machine_time_ns_a_published_clock_reaches, pace_time_ns_on_a_published_clock,
     project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
-    refuse_a_project_clock_this_runtime_cannot_run,
+    refuse_a_project_clock_this_runtime_cannot_run, step_open_to_depth_on_a_published_clock,
 };
 #[cfg(test)]
 pub(crate) use clocks::project_clock::{

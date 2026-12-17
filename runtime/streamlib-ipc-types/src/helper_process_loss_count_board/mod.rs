@@ -147,8 +147,9 @@ pub struct HelperProcessStepProgressBoardEntry {
     pub steps_finished: u64,
     /// Callbacks of the node's started and not yet returned.
     pub callbacks_in_flight: u32,
-    /// Always zero; keeps the entry a multiple of 8 bytes.
-    pub reserved: u32,
+    /// The depth among the project's continuous nodes the helper's node waits at in each step:
+    /// it runs once the step's open wave reaches it.
+    pub waits_at_depth: u32,
 }
 
 /// The function-node call a helper process has under way, as it last wrote it:
