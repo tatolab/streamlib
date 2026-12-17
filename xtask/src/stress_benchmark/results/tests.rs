@@ -344,3 +344,33 @@ fn an_unpaced_run_that_failed_is_named_with_why_under_the_table() {
         "{summary}"
     );
 }
+
+/// A paced run after a stress project's first that failed fails the run as the first would,
+/// gate or no gate, and its why is under the table.
+///
+/// Mental-revert: only each stress project's first run is read, so `--runs 3` with a failed
+/// second run exits as a success.
+#[test]
+fn a_later_paced_run_that_failed_fails_the_run_and_is_named() {
+    let mut results = results();
+    results.stress_projects.remove("virtual-set-4k");
+    assert!(results.failed().is_empty());
+    results.more_runs.insert(
+        "virtual-set-1080p".to_owned(),
+        vec![
+            StressProjectOutcome::Measured(measured(
+                "virtual-set-1080p",
+                vec![scene_render(1, None)],
+            )),
+            StressProjectOutcome::Failed {
+                why: "the project failed while it was measured".to_owned(),
+            },
+        ],
+    );
+    assert_eq!(results.failed(), ["virtual-set-1080p"]);
+    let summary = results.markdown_summary(&[]);
+    assert!(
+        summary.contains("- **virtual-set-1080p** run 3 failed; the end of why:"),
+        "{summary}"
+    );
+}

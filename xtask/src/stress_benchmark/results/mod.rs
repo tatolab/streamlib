@@ -94,12 +94,16 @@ impl StressBenchmarkResults {
         (unpaced.measured_seconds > 0.0).then(|| render.frames as f64 / unpaced.measured_seconds)
     }
 
-    /// The stress projects that failed, by name.
+    /// The stress projects any paced run of which failed, by name.
     pub fn failed(&self) -> Vec<&str> {
         self.stress_projects
-            .iter()
-            .filter(|(_, outcome)| matches!(outcome, StressProjectOutcome::Failed { .. }))
-            .map(|(name, _)| name.as_str())
+            .keys()
+            .filter(|name| {
+                self.every_run_of(name)
+                    .into_iter()
+                    .any(|outcome| matches!(outcome, StressProjectOutcome::Failed { .. }))
+            })
+            .map(String::as_str)
             .collect()
     }
 
@@ -215,6 +219,18 @@ impl StressBenchmarkResults {
         if let Some(verdict) = &self.verdict {
             lines.push(String::new());
             lines.push(verdict.markdown(baselines));
+        }
+        for (name, later_runs) in &self.more_runs {
+            for (index, outcome) in later_runs.iter().enumerate() {
+                if let StressProjectOutcome::Failed { why } = outcome {
+                    let why = the_end_of(why);
+                    let fence = a_fence_for(&why);
+                    failures.push(format!(
+                        "- **{name}** run {} failed; the end of why:\n\n{fence}text\n{why}\n{fence}",
+                        index + 2
+                    ));
+                }
+            }
         }
         if !failures.is_empty() {
             lines.push(String::new());
