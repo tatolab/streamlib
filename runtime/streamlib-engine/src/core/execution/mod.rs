@@ -3,6 +3,7 @@
 
 //! Execution configuration and runtime loop.
 
+pub mod continuous_schedule;
 pub mod node_scheduling_loop;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod readable_wake_descriptor;
