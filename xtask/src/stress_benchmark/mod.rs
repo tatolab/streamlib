@@ -99,6 +99,10 @@ pub struct StressBenchmarkArguments {
     unpaced_seconds: f64,
     #[arg(long, default_value_t = 10.0)]
     unpaced_warm_up_seconds: f64,
+    /// Seconds an unpaced run may take to have every Scene Render draw, after the paced runs
+    /// have synced the venv and built the packages it reuses.
+    #[arg(long, default_value_t = 120.0)]
+    unpaced_first_frames_within_seconds: f64,
     /// A baseline to gate against, as `rig-baseline-*.json`; give it once for each baseline.
     /// With one, the command fails only when a gated stress project fails the gate.
     #[arg(long)]
@@ -224,7 +228,10 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
                     "--unpaced-warm-up-seconds",
                 )?,
                 measured_for: seconds(arguments.unpaced_seconds, "--unpaced-seconds")?,
-                first_frames_within,
+                first_frames_within: seconds(
+                    arguments.unpaced_first_frames_within_seconds,
+                    "--unpaced-first-frames-within-seconds",
+                )?,
             },
         };
         run_one_stress_project(&run_settings(pacing), stress_project, out, &durations)

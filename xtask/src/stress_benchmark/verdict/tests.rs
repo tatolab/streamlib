@@ -367,7 +367,7 @@ fn the_verdict_s_markdown_names_each_standing_each_metric_past_its_limit_and_the
         "{markdown}"
     );
     assert!(
-        markdown.contains("CPU wait / GPU time at most the baseline's + 0% + 0.05"),
+        markdown.contains("CPU wait / GPU time at most the baseline's + 0.05"),
         "{markdown}"
     );
 }

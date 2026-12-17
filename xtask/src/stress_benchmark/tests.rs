@@ -296,3 +296,28 @@ fn a_baseline_leaves_out_a_stress_project_that_never_measured() {
         ["virtual-set-1080p"]
     );
 }
+
+/// An unpaced run follows the stress project's paced runs, whose venv and packages it reuses,
+/// so it gives up on its first frames sooner; a stress project that never draws unpaced costs a
+/// pull request two minutes, not the paced bound.
+///
+/// Mental-revert: under the paced bound, a stress project that never draws on a stepped clock
+/// holds every pull request's job for five minutes.
+#[test]
+fn an_unpaced_run_gives_up_on_its_first_frames_sooner_than_a_paced_one() {
+    #[derive(clap::Parser)]
+    struct Command {
+        #[command(flatten)]
+        arguments: StressBenchmarkArguments,
+    }
+    let parsed = <Command as clap::Parser>::try_parse_from([
+        "stress-benchmark",
+        "all",
+        "--first-frames-within-seconds",
+        "300",
+    ])
+    .unwrap()
+    .arguments;
+    assert_eq!(parsed.first_frames_within_seconds, 300.0);
+    assert_eq!(parsed.unpaced_first_frames_within_seconds, 120.0);
+}

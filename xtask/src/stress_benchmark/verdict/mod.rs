@@ -97,15 +97,18 @@ impl Tolerance {
         } else {
             ("at most", '+')
         };
-        let mut words = format!(
-            "{} {direction} the baseline's {sign} {:.0}%",
-            self.metric.name(),
-            self.relative * 100.0
-        );
-        if self.absolute > 0.0 {
-            words.push_str(&format!(" {sign} {}", self.absolute));
+        let mut past = Vec::new();
+        if self.relative > 0.0 {
+            past.push(format!("{sign} {:.0}%", self.relative * 100.0));
         }
-        words
+        if self.absolute > 0.0 {
+            past.push(format!("{sign} {}", self.absolute));
+        }
+        format!(
+            "{} {direction} the baseline's {}",
+            self.metric.name(),
+            past.join(" ")
+        )
     }
 }
 
