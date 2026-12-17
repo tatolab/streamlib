@@ -185,10 +185,10 @@ impl PythonGpuContextLimitedAccess {
     /// for a later frame to pick: the node may hold up to 32 of one shape,
     /// counted apart from its other one-offs, and the 33rd is refused by name.
     ///
-    /// `stays_in_the_node` marks a texture this node never publishes: the
-    /// engine allocates it without sharing it where it can, the CPU doors
-    /// reach its pixels as any texture's, and no node in another
-    /// process can open it.
+    /// `stays_in_the_node` marks a texture this node never publishes. The CPU
+    /// doors reach its pixels as any texture's. On Linux the engine allocates
+    /// it without sharing it, and no node in another process can open it; on
+    /// macOS it stays over its IOSurface like any other texture.
     #[allow(
         clippy::too_many_arguments,
         reason = "pyo3 maps each Python keyword argument to its own parameter"
