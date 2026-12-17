@@ -97,7 +97,7 @@ fn the_watch_stops_promptly_when_it_ends_or_is_dropped() {
     let counted = Arc::clone(&samples);
     let watch = GpuSharingWatch::start_with(move || {
         counted.fetch_add(1, Ordering::SeqCst);
-        Vec::new()
+        Ok(Vec::new())
     });
     std::thread::sleep(std::time::Duration::from_millis(50));
     drop(watch);
@@ -110,8 +110,34 @@ fn the_watch_stops_promptly_when_it_ends_or_is_dropped() {
         "a dropped watch samples no more"
     );
 
-    let watch = GpuSharingWatch::start_with(Vec::new);
+    let watch = GpuSharingWatch::start_with(|| Ok(Vec::new()));
     let ending = std::time::Instant::now();
     assert!(watch.end().is_empty());
     assert!(ending.elapsed() < std::time::Duration::from_millis(400));
+}
+
+/// A GPU monitor that could not be read leaves the GPU's other users unknown, which the gate
+/// reads as shared, never as idle.
+///
+/// Mental-revert: a failed `nvidia-smi pmon` reads as no other process, and a run on a GPU
+/// the benchmark could not see counts as one on an idle GPU.
+#[test]
+fn a_gpu_monitor_that_fails_leaves_the_gpu_s_other_users_unknown_never_idle() {
+    let watch =
+        GpuSharingWatch::start_with(|| Err("nvidia-smi pmon exited with status 9".to_owned()));
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let seen = watch.end();
+    assert_eq!(
+        seen,
+        ["the GPU's other users are unknown: nvidia-smi pmon exited with status 9"]
+    );
+    assert_eq!(
+        monitor_answer(Some(1), b"", b"NVML not found"),
+        Err("nvidia-smi pmon exited with status 1: NVML not found".to_owned())
+    );
+    assert!(monitor_answer(Some(0), PROCESS_MONITOR.as_bytes(), b"").is_ok());
+    assert!(
+        monitor_answer(None, b"", b"").is_err(),
+        "killed by a signal"
+    );
 }
