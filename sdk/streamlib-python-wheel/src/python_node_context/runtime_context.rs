@@ -8,7 +8,9 @@ use pyo3::prelude::*;
 use pyo3::types::PyCapsule;
 
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
-use crate::python_helper_project_clock::{PythonProjectClockReading, helper_project_clock_now_ns};
+use crate::python_helper_project_clock::{
+    PythonProjectClockReading, PythonTickOfARun, helper_project_clock_now_ns,
+};
 use crate::python_module_host_table::module_host_table_capsule_lending;
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
@@ -438,6 +440,13 @@ impl PythonRuntimeContextFullAccess {
         PythonProjectClockReading::now()
     }
 
+    /// The tick this continuous run is for, with its exact time and `dt`;
+    /// `None` outside a continuous run.
+    #[getter]
+    fn tick(&self) -> Option<PythonTickOfARun> {
+        PythonTickOfARun::of_the_run_in_progress()
+    }
+
     /// The reader the wheel's own hosts bind a node's input pins to; node
     /// code reads through its pins.
     #[getter(_link_input_data_reader)]
@@ -613,6 +622,13 @@ impl PythonRuntimeContextLimitedAccess {
     #[getter]
     fn project_clock(&self) -> PythonProjectClockReading {
         PythonProjectClockReading::now()
+    }
+
+    /// The tick this continuous run is for, with its exact time and `dt`;
+    /// `None` outside a continuous run.
+    #[getter]
+    fn tick(&self) -> Option<PythonTickOfARun> {
+        PythonTickOfARun::of_the_run_in_progress()
     }
 
     /// The reader the wheel's own hosts bind a node's input pins to; node

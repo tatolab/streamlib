@@ -39,6 +39,12 @@ A project names the clock all its comps run on as `clock` in
 `tatolab-project.json`: real time unless it names another. A node reads the
 project's time as `ctx.time` and which clock it is as `ctx.project_clock`, a
 [`ProjectClockReading`].
+
+A continuous node reads the tick its run is for as `ctx.tick`, a [`TickOfARun`]:
+the tick's exact project time and `dt`, the time since the node's previous run
+was due. `ctx.time` is when the node reads the clock, which wobbles from run to
+run; move by `ctx.tick.dt` so motion stays even and lands in the same place
+whether or not a frame was dropped.
 """
 
 from __future__ import annotations
@@ -50,6 +56,7 @@ from ._runtime_lend import runtime_backed_function, runtime_backed_protocol
 
 __all__ = [
     "ProjectClockReading",
+    "TickOfARun",
     "MonotonicTimer",
     "monotonic_now_ns",
     "start_monotonic_timer",
@@ -127,4 +134,38 @@ class ProjectClockReading(Protocol):
     @property
     def step_index(self) -> int | None:
         """The step open now, or `None` when the clock does not step or none is open."""
+        ...
+
+
+@runtime_backed_protocol
+class TickOfARun(Protocol):
+    """The tick a continuous node's run is for, as `ctx.tick` reads it: the same for every node
+    on the tick."""
+
+    @property
+    def index(self) -> int:
+        """Which tick: the beat's tick index, the step's index when the clock steps, or the run's
+        count on an interval of the node's own."""
+        ...
+
+    @property
+    def time_ns(self) -> int:
+        """The project time the run was due at, in nanoseconds, however late the node started."""
+        ...
+
+    @property
+    def dt_ns(self) -> int:
+        """Project nanoseconds since this node's previous run was due, skipped ticks included;
+        one period for its first run."""
+        ...
+
+    @property
+    def dt(self) -> float:
+        """`dt_ns` in seconds, for moving by a speed: `position += velocity * ctx.tick.dt`."""
+        ...
+
+    @property
+    def ticks_skipped(self) -> int:
+        """Ticks of the project's beat skipped just before this run, because the run before it
+        went past them."""
         ...

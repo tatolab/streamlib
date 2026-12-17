@@ -81,7 +81,8 @@ def NeonOverlaySource(
     output_ring = NodeOutputTextureRing(TEXTURE_FORMAT, SAMPLED_ONLY_TEXTURE_USAGE)
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        tick_time_ns = ctx.time
+        tick = ctx.tick
+        tick_time_ns = ctx.time if tick is None else tick.time_ns
         elapsed_seconds = elapsed_seconds_since_first_process.seconds_at(tick_time_ns)
         overlay = host_pixels.get()
 

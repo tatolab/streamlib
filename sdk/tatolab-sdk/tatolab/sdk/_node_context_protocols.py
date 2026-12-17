@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, TypedDict
 from ._runtime_lend import runtime_backed_function, runtime_backed_protocol
 
 if TYPE_CHECKING:
-    from .clock import ProjectClockReading
+    from .clock import ProjectClockReading, TickOfARun
     from ._gpu_protocols import GpuContextFullAccess, GpuContextLimitedAccess
     from .stream_facts import PortStreamFacts
     from ._message import Message
@@ -501,6 +501,16 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
     @property
     def project_clock(self) -> ProjectClockReading:
         """Which clock the node's project runs on and where it stands."""
+        ...
+
+    @property
+    def tick(self) -> TickOfARun | None:
+        """The tick this continuous run is for, with its exact project time and `dt`; `None`
+        outside a continuous run.
+
+        Every node on one tick reads the same values, so move by `tick.dt` rather than by the
+        difference of two `time` readings, which wobbles with when a node reads the clock.
+        """
         ...
 
     @property

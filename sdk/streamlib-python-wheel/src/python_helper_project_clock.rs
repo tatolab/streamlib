@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The clock of the project this helper's node runs in, as `ctx.time`, the
-//! implicit write stamp and `ctx.project_clock` read it.
+//! implicit write stamp, `ctx.project_clock` and `ctx.tick` read it.
 //!
 //! A helper process hosts one node of one project, so the clock it adopts at
 //! `setup` is the process's own. Before it adopts one, project time is the
@@ -16,6 +16,7 @@ use streamlib::sdk::context::{
     machine_time_ns_a_published_clock_reaches, pace_time_ns_on_a_published_clock,
     project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
 };
+use streamlib::sdk::execution::continuous_schedule::{TickOfARun, tick_of_the_run_in_progress};
 use streamlib::sdk::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
 use streamlib::sdk::iceoryx2::{ProjectClockBoardEntry, ProjectClockBoardReader};
 
@@ -182,5 +183,55 @@ impl PythonProjectClockReading {
     #[getter]
     fn step_index(&self) -> Option<u64> {
         self.reading.step_index
+    }
+}
+
+/// The tick the continuous run in progress is for, as `ctx.tick` reads it.
+#[pyclass(name = "TickOfARun", module = "tatolab.sdk", frozen)]
+pub(crate) struct PythonTickOfARun {
+    tick: TickOfARun,
+}
+
+impl PythonTickOfARun {
+    /// The tick of the run in progress on this thread, or `None` outside a
+    /// continuous run.
+    pub(crate) fn of_the_run_in_progress() -> Option<Self> {
+        tick_of_the_run_in_progress().map(|tick| Self { tick })
+    }
+}
+
+#[pymethods]
+impl PythonTickOfARun {
+    /// Which tick: the beat's tick index, the step's index when the clock
+    /// steps, or the run's count on an interval of the node's own.
+    #[getter]
+    fn index(&self) -> i64 {
+        self.tick.index
+    }
+
+    /// The project time the run was due at, in nanoseconds: the same for every
+    /// node on this tick, however late a node starts.
+    #[getter]
+    fn time_ns(&self) -> i64 {
+        self.tick.pace_ns
+    }
+
+    /// Project nanoseconds since this node's previous run was due, skipped
+    /// ticks included.
+    #[getter]
+    fn dt_ns(&self) -> i64 {
+        self.tick.dt_ns
+    }
+
+    /// `dt_ns` in seconds, for moving by a speed: `position += velocity * tick.dt`.
+    #[getter]
+    fn dt(&self) -> f64 {
+        self.tick.dt_ns as f64 / 1e9
+    }
+
+    /// Ticks of the project's beat skipped just before this run.
+    #[getter]
+    fn ticks_skipped(&self) -> u64 {
+        self.tick.ticks_skipped
     }
 }

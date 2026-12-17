@@ -8,6 +8,11 @@ use crate::core::context::{ProjectBeat, ProjectBeatTick};
 
 #[cfg(test)]
 mod tests;
+mod tick_of_a_run;
+
+pub use tick_of_a_run::{
+    TickOfARun, TicksOfANodesRuns, run_on_a_tick, tick_of_the_run_in_progress,
+};
 
 /// What a continuous node runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,13 +36,27 @@ impl ContinuousPace {
             Self::TheProjectsBeat(beat)
         }
     }
+
+    /// Pace time between two runs that keep up: the interval, or the beat's
+    /// period rounded to a nanosecond.
+    pub fn period_ns(&self) -> i64 {
+        match self {
+            Self::Interval { interval_ns } => *interval_ns,
+            Self::TheProjectsBeat(beat) => beat.period_ns_rounded(),
+        }
+    }
 }
 
 /// When a continuous node free of the step barrier runs next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContinuousSchedule {
-    /// On its own interval, next at pace time `deadline_ns`.
-    OnItsInterval { interval_ns: i64, deadline_ns: i64 },
+    /// On its own interval, next at pace time `deadline_ns` as its
+    /// `run_index`th run.
+    OnItsInterval {
+        interval_ns: i64,
+        deadline_ns: i64,
+        run_index: i64,
+    },
     /// On the project's beat, next on `tick`.
     OnTheProjectsBeat {
         beat: ProjectBeat,
@@ -54,6 +73,7 @@ impl ContinuousSchedule {
             ContinuousPace::Interval { interval_ns } => Self::OnItsInterval {
                 interval_ns,
                 deadline_ns: pace_now_ns,
+                run_index: 0,
             },
             ContinuousPace::TheProjectsBeat(beat) => Self::OnTheProjectsBeat {
                 beat,
@@ -71,6 +91,15 @@ impl ContinuousSchedule {
         }
     }
 
+    /// Which tick the next run is for: the beat's tick index, or the run's
+    /// count on an interval.
+    pub fn index_due(&self) -> i64 {
+        match self {
+            Self::OnItsInterval { run_index, .. } => *run_index,
+            Self::OnTheProjectsBeat { tick, .. } => tick.index,
+        }
+    }
+
     /// Move on past the run just due, which ended at pace time `pace_now_ns`;
     /// the ticks of the beat it went past, skipped and never caught up.
     pub fn after_a_run_ended_at(&mut self, pace_now_ns: i64) -> u64 {
@@ -78,8 +107,10 @@ impl ContinuousSchedule {
             Self::OnItsInterval {
                 interval_ns,
                 deadline_ns,
+                run_index,
             } => {
                 *deadline_ns = next_continuous_deadline_ns(*deadline_ns, *interval_ns, pace_now_ns);
+                *run_index = run_index.saturating_add(1);
                 0
             }
             Self::OnTheProjectsBeat {
