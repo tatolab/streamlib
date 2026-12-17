@@ -255,5 +255,4 @@ pub(super) fn tell_the_continuous_nodes_their_depths(depths: Vec<DepthToTellOneC
 }
 
 #[cfg(test)]
-#[path = "waves_tests.rs"]
 mod tests;
