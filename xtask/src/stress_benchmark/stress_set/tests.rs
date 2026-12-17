@@ -4,7 +4,7 @@
 use super::*;
 
 /// Mental-revert: a stress project the stress set names that has no comp document is held from
-/// the gate for nothing, and a misspelt name gates the scene it meant to hold.
+/// the gate for nothing, and a misspelled name gates the scene it meant to hold.
 #[test]
 fn the_committed_stress_set_names_only_stress_projects_that_exist() {
     let repository_root = crate::workspace_root().expect("the repository root");

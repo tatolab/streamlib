@@ -132,3 +132,23 @@ fn a_malformed_allowed_spellings_line_is_refused_by_its_line_number() {
     let refusal = AllowedBritishSpellings::parse("one/path\n").unwrap_err();
     assert!(refusal.to_string().contains(":1:"), "{refusal}");
 }
+
+/// A past tense spelled with a British `-t` is found as a whole word, and the American `-ed`
+/// is not.
+///
+/// Mental-revert: without them, `misspelt` reached a merged comment unnoticed.
+#[test]
+fn a_british_past_tense_ending_in_t_is_found() {
+    let mut found = the_spellings_found_in(
+        "a misspelt name, learnt and spelt; misspelled, learned and spelled",
+    );
+    found.sort();
+    assert_eq!(
+        found,
+        vec![
+            pair("learnt", "learned"),
+            pair("misspelt", "misspelled"),
+            pair("spelt", "spelled"),
+        ]
+    );
+}

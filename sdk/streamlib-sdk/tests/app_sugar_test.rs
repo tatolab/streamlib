@@ -297,7 +297,7 @@ fn connect_to_nonexistent_port_surfaces_node_port_not_found() {
 }
 
 /// The handle `App::add` returns reports the name the engine assigned: the
-/// class's short name cast, the second of one type suffixed `-2` — learnt from
+/// class's short name cast, the second of one type suffixed `-2` — learned from
 /// the handle rather than by asking the graph.
 #[test]
 fn the_handle_reports_the_display_name_the_engine_assigned() {

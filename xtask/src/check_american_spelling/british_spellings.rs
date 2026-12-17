@@ -119,6 +119,12 @@ const FOUND_AS_A_WHOLE_WORD: &[(&str, &str)] = &[
     ("cheque", "check"),
     ("plough", "plow"),
     ("sceptical", "skeptical"),
+    ("spelt", "spelled"),
+    ("misspelt", "misspelled"),
+    ("learnt", "learned"),
+    ("spilt", "spilled"),
+    ("spoilt", "spoiled"),
+    ("dreamt", "dreamed"),
 ];
 
 /// The stems that take `-ise` in British spelling and `-ize` in American, each found anywhere in
