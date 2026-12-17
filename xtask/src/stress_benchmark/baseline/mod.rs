@@ -20,10 +20,15 @@ use crate::build_runtime::RuntimeUnitBuildProfile;
 /// read.
 pub const BASELINE_SCHEMA_VERSION: u32 = 3;
 
-/// One stress project in a baseline: its Scene Renders' gated metrics, ranked.
+/// One stress project in a baseline: its Scene Renders' gated metrics, ranked, and whether they
+/// are of runs on a shared GPU.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BaselineStressProject {
     pub scene_renders: Vec<GatedMetrics>,
+    /// Whether none of its runs was on an idle GPU; absent in a baseline written before each
+    /// stress project said so, which reads the baseline-wide flag instead.
+    #[serde(default)]
+    pub gpu_shared: Option<bool>,
 }
 
 /// A committed baseline.
@@ -40,8 +45,8 @@ pub struct Baseline {
     pub device: Option<String>,
     pub driver: Option<String>,
     pub build_profile: Option<RuntimeUnitBuildProfile>,
-    /// Whether a stress project's metrics are of runs on a GPU another process computed on, as
-    /// none of its runs was on an idle GPU.
+    /// Whether some stress project's metrics are of runs on a GPU another process computed on,
+    /// as none of its runs was on an idle GPU; each stress project says whether it is.
     pub gpu_shared: bool,
     /// The measured window of the runs it was taken from, which the frames it holds count over.
     pub measured_seconds: f64,
@@ -51,6 +56,15 @@ pub struct Baseline {
 }
 
 impl Baseline {
+    /// Whether `stress_project`'s metrics are of runs on a shared GPU: as it says, or, in a
+    /// baseline written before each stress project said so, as the baseline says.
+    pub fn stress_project_was_on_a_shared_gpu(&self, stress_project: &str) -> bool {
+        self.stress_projects
+            .get(stress_project)
+            .and_then(|of_the_project| of_the_project.gpu_shared)
+            .unwrap_or(self.gpu_shared)
+    }
+
     /// The baseline at `path`, refused for a layout it does not read or a missing reason.
     pub fn read(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)
@@ -114,12 +128,14 @@ impl Baseline {
             // Read as the gate reads a pull request's runs: those on an idle GPU when there are
             // any.
             let read = GatedRuns::of_measurements(&measured.iter().collect::<Vec<_>>(), Vec::new());
-            gpu_shared |= read.idle_runs == 0;
+            let project_on_a_shared_gpu = read.idle_runs == 0;
+            gpu_shared |= project_on_a_shared_gpu;
             measured_seconds = measured_seconds.or(read.measured_seconds);
             stress_projects.insert(
                 name.clone(),
                 BaselineStressProject {
                     scene_renders: read.scene_renders,
+                    gpu_shared: Some(project_on_a_shared_gpu),
                 },
             );
         }

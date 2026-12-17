@@ -41,6 +41,7 @@ fn baseline(label: &str, gpu_shared: bool, renders: Vec<GatedMetrics>) -> Baseli
             "virtual-set-1080p".to_owned(),
             BaselineStressProject {
                 scene_renders: renders,
+                gpu_shared: Some(gpu_shared),
             },
         )]),
     }
@@ -163,6 +164,18 @@ fn a_regression_measured_on_a_shared_gpu_is_inconclusive_unless_the_baseline_was
     assert_eq!(
         verdict(&fast_on_a_shared_gpu, &idle_baseline).standing,
         StressProjectStandingAgainstBaselines::Pass
+    );
+
+    let mut another_project_was_shared = baseline("main", true, vec![metrics(624.0, 6.0)]);
+    another_project_was_shared
+        .stress_projects
+        .get_mut("virtual-set-1080p")
+        .unwrap()
+        .gpu_shared = Some(false);
+    assert_eq!(
+        verdict(&slow, &[another_project_was_shared]).standing,
+        StressProjectStandingAgainstBaselines::Inconclusive,
+        "this project's baseline was of an idle GPU, whatever another project's was"
     );
 }
 
@@ -577,4 +590,55 @@ fn a_run_measured_over_another_window_than_the_baseline_s_is_inconclusive() {
         "{judged:?}"
     );
     assert!(!judged.is_worth_running_again());
+}
+
+/// A Scene Render that declares its frame program again on most frames fails its project
+/// whatever place it drew at in each run, as the first draws of a project's Scene Renders race
+/// and their places can swap between runs.
+///
+/// Mental-revert: voting place by place reads a render that always redeclares, at place 1 in one
+/// run and place 2 in the other, as `[true, false]` at each place, which no majority fails.
+#[test]
+fn a_render_redeclaring_on_most_frames_fails_whatever_place_it_drew_at_in_each_run() {
+    let epochs = |rises| crate::stress_benchmark::measurement::FrameProgramEpochs {
+        first_epoch: 1,
+        last_epoch: 1 + rises as u64,
+        rises,
+        frames: 600,
+    };
+    let with_epochs = |first_rises, second_rises| {
+        let mut first = render(1, 600, 6.0);
+        first.frame_program = Some(epochs(first_rises));
+        let mut second = render(2, 600, 6.0);
+        second.frame_program = Some(epochs(second_rises));
+        measured(vec![first, second], false)
+    };
+    let swapped = [with_epochs(600, 0), with_epochs(0, 600)];
+    let read = GatedRuns::of_measurements(&swapped.iter().collect::<Vec<_>>(), Vec::new());
+    assert_eq!(
+        read.redeclared_on_most_frames
+            .iter()
+            .filter(|redeclared| **redeclared == Some(true))
+            .count(),
+        1,
+        "{read:?}"
+    );
+    let baselines = [baseline(
+        "main",
+        false,
+        vec![metrics(600.0, 6.0), metrics(600.0, 6.0)],
+    )];
+    assert_eq!(
+        verdict(&read, &baselines).standing,
+        StressProjectStandingAgainstBaselines::Fail
+    );
+
+    let neither = [with_epochs(1, 0), with_epochs(0, 1)];
+    let read = GatedRuns::of_measurements(&neither.iter().collect::<Vec<_>>(), Vec::new());
+    assert!(
+        read.redeclared_on_most_frames
+            .iter()
+            .all(|redeclared| *redeclared == Some(false)),
+        "{read:?}"
+    );
 }

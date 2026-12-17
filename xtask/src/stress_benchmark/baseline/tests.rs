@@ -102,6 +102,45 @@ fn a_baseline_holds_each_scene_render_s_medians_over_its_runs() {
     );
 }
 
+/// Whether a stress project's baseline was of a shared GPU is its own: a project measured only
+/// on a shared GPU marks itself, never another project measured on an idle one.
+///
+/// Mental-revert: one baseline-wide flag lets the shared project mark every project shared, so a
+/// later run on a shared GPU fails a project whose baseline was taken on an idle one.
+#[test]
+fn each_stress_project_s_baseline_says_whether_its_own_runs_were_on_a_shared_gpu() {
+    let mut on_a_shared_gpu = measured(vec![render(1, 620, 6.0)], true);
+    on_a_shared_gpu.stress_project = "virtual-set-4k".to_owned();
+    let runs = BTreeMap::from([
+        (
+            "virtual-set-1080p".to_owned(),
+            vec![measured(vec![render(1, 620, 6.0)], false)],
+        ),
+        ("virtual-set-4k".to_owned(), vec![on_a_shared_gpu]),
+    ]);
+    let baseline = Baseline::of_runs(capture(), &runs).unwrap();
+    assert!(!baseline.stress_project_was_on_a_shared_gpu("virtual-set-1080p"));
+    assert!(baseline.stress_project_was_on_a_shared_gpu("virtual-set-4k"));
+    assert!(
+        baseline.gpu_shared,
+        "the baseline still says some project was"
+    );
+
+    let mut written_before = serde_json::to_value(&baseline).unwrap();
+    for project in written_before["stress_projects"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        project.as_object_mut().unwrap().remove("gpu_shared");
+    }
+    let read_back: Baseline = serde_json::from_value(written_before).unwrap();
+    assert!(
+        read_back.stress_project_was_on_a_shared_gpu("virtual-set-1080p"),
+        "a baseline written before each project said so reads its baseline-wide flag"
+    );
+}
+
 /// Mental-revert: a baseline read whatever its version compares fields of another meaning.
 #[test]
 fn a_baseline_is_written_and_read_back_and_refused_for_another_version_or_no_reason() {

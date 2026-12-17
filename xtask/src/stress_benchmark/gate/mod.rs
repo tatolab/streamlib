@@ -90,6 +90,7 @@ pub(super) fn run_each_stress_project(
         for run in 1..=plan.runs.max(1) {
             let out = out_of_a_run(out_root, stress_project, StressPacing::Paced, run);
             let outcome = one_run(stress_project, &out, StressPacing::Paced, &mut run_one)?;
+            let failed = matches!(outcome, StressProjectOutcome::Failed { .. });
             if let StressProjectOutcome::Measured(measurement) = &outcome
                 && results.measured_on.device.is_none()
             {
@@ -107,6 +108,10 @@ pub(super) fn run_each_stress_project(
                     .push(outcome);
             }
             write_the_results(out_root, results, &[])?;
+            // A failed run fails a gated stress project whatever the others measure.
+            if failed && stress_set.report_only_until(stress_project).is_none() {
+                break;
+            }
         }
         // A stress project held from the gate may not draw on a stepped clock at all.
         if plan.unpaced && stress_set.report_only_until(stress_project).is_none() {
@@ -197,20 +202,26 @@ pub(super) fn gate_against_the_baselines(
             println!("{stress_project}: running it again, run {run}, as it failed the gate");
             let out = out_of_a_run(out_root, &stress_project, StressPacing::Paced, run);
             let outcome = one_run(&stress_project, &out, StressPacing::Paced, &mut run_one)?;
+            let failed = matches!(outcome, StressProjectOutcome::Failed { .. });
             results
                 .more_runs
                 .entry(stress_project.clone())
                 .or_default()
                 .push(outcome);
+            // The verdict written beside the run counts it, so a job cut short after it
+            // publishes a standing that agrees with the runs it holds.
+            results.verdict = Some(the_verdict(
+                results,
+                baselines,
+                stress_set,
+                stress_projects_of_this_checkout,
+            ));
             write_the_results(out_root, results, baselines)?;
+            // A failed run decides the standing; another run cannot change it.
+            if failed {
+                break;
+            }
         }
-        results.verdict = Some(the_verdict(
-            results,
-            baselines,
-            stress_set,
-            stress_projects_of_this_checkout,
-        ));
-        write_the_results(out_root, results, baselines)?;
     }
     Ok(())
 }
