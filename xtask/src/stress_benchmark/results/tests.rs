@@ -312,12 +312,12 @@ fn a_stress_project_measured_on_a_shared_gpu_is_named_under_the_table() {
     if let Some(StressProjectOutcome::Measured(measurement)) =
         results.stress_projects.get_mut("virtual-set-1080p")
     {
-        measurement.gpu_shared_with = vec!["chrome (pid 7) on 31% of the GPU's SMs".to_owned()];
+        measurement.gpu_shared_with = vec!["chrome (pid 7) at 31% GPU utilization".to_owned()];
     }
     let summary = results.markdown_summary();
     assert!(
         summary.contains(
-            "- virtual-set-1080p was measured on a GPU shared with chrome (pid 7) on 31% of the GPU's SMs."
+            "- virtual-set-1080p was measured on a GPU shared with chrome (pid 7) at 31% GPU utilization."
         ),
         "{summary}"
     );

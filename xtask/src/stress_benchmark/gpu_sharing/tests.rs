@@ -29,12 +29,12 @@ fn the_gpu_is_shared_with_processes_outside_the_runtime_s_tree_past_the_idle_sha
         [ForeignGpuUser {
             pid: 1_790_844,
             command: "chrome".to_owned(),
-            streaming_multiprocessor_percent: 31,
+            gpu_utilization_percent: 31,
         }]
     );
     assert_eq!(
         foreign[0].to_string(),
-        "chrome (pid 1790844) on 31% of the GPU's SMs"
+        "chrome (pid 1790844) at 31% GPU utilization"
     );
 }
 
@@ -70,16 +70,16 @@ fn the_users_seen_over_a_window_are_each_named_once_at_their_highest_share() {
         ForeignGpuUser {
             pid: 7,
             command: "chrome".to_owned(),
-            streaming_multiprocessor_percent: 12,
+            gpu_utilization_percent: 12,
         },
         ForeignGpuUser {
             pid: 7,
             command: "chrome".to_owned(),
-            streaming_multiprocessor_percent: 40,
+            gpu_utilization_percent: 40,
         },
     ];
     assert_eq!(
         each_once_at_its_highest_share(seen.into_iter()),
-        ["chrome (pid 7) on 40% of the GPU's SMs"]
+        ["chrome (pid 7) at 40% GPU utilization"]
     );
 }

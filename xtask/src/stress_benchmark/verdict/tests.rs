@@ -48,7 +48,7 @@ fn measured_run(renders: Vec<GatedMetrics>, shared: bool) -> GatedRun {
         redeclared_on_most_frames: vec![Some(false); renders.len()],
         scene_renders: renders,
         gpu_shared_with: if shared {
-            vec!["chrome (pid 7) on 30% of the GPU's SMs".to_owned()]
+            vec!["chrome (pid 7) at 30% GPU utilization".to_owned()]
         } else {
             Vec::new()
         },
@@ -146,7 +146,7 @@ fn a_program_declared_again_on_most_frames_fails_whatever_the_timings_and_missin
     } = &mut run
     {
         *redeclared_on_most_frames = vec![Some(true)];
-        *gpu_shared_with = vec!["chrome (pid 7) on 30% of the GPU's SMs".to_owned()];
+        *gpu_shared_with = vec!["chrome (pid 7) at 30% GPU utilization".to_owned()];
     }
     let redeclared = verdict(&run, &baselines);
     assert_eq!(
@@ -370,4 +370,52 @@ fn the_verdict_s_markdown_names_each_standing_each_metric_past_its_limit_and_the
         markdown.contains("CPU wait / GPU time at most the baseline's + 0% + 0.05"),
         "{markdown}"
     );
+}
+
+/// Two like Scene Renders sharing a GPU take turns being the one that waits; which drew first
+/// changes from run to run, so each metric pairs the Scene Renders by rank, the least with the
+/// least.
+///
+/// Mental-revert: paired by place, the run where the other Scene Render drew first fails the
+/// CPU wait of one and passes the other's.
+#[test]
+fn like_scene_renders_are_paired_by_rank_on_each_metric_whatever_order_they_drew_in() {
+    let waits_first = metrics(621.0, 9.1);
+    let waits_less = metrics(620.0, 6.1);
+    let baselines = [baseline("main", false, vec![waits_less, waits_first])];
+    let swapped = verdict(
+        &measured_run(vec![waits_first, waits_less], false),
+        &baselines,
+    );
+    assert_eq!(swapped.standing, Standing::Pass, "{swapped:?}");
+}
+
+/// Of several Scene Renders sharing the GPU, all but the one that waits least also wait on the
+/// others' GPU work, which moves by a third from run to run; the CPU wait is gated on the one
+/// that waits least, whose wait is its own GPU work.
+///
+/// Mental-revert: gating the CPU wait at every rank fails main itself on two-scene-renders,
+/// where the second Scene Render's wait swings from 6.8 to 9.1 ms between runs.
+#[test]
+fn the_cpu_wait_is_gated_on_the_scene_render_that_waits_least() {
+    let mut least = metrics(620.0, 6.1);
+    least.cpu_wait_over_gpu_time = Some(1.02);
+    let mut waiting_on_the_other = metrics(621.0, 9.1);
+    waiting_on_the_other.cpu_wait_over_gpu_time = Some(1.53);
+    let mut baseline_second = metrics(621.0, 6.2);
+    baseline_second.cpu_wait_over_gpu_time = Some(1.03);
+    let baselines = [baseline("main", false, vec![least, baseline_second])];
+    let measured = verdict(
+        &measured_run(vec![least, waiting_on_the_other], false),
+        &baselines,
+    );
+    assert_eq!(measured.standing, Standing::Pass, "{measured:?}");
+    let mut slower = least;
+    slower.cpu_wait_median_ms = 7.5;
+    slower.cpu_wait_over_gpu_time = Some(1.2);
+    let slower_least = verdict(
+        &measured_run(vec![slower, waiting_on_the_other], false),
+        &baselines,
+    );
+    assert_eq!(slower_least.standing, Standing::Fail);
 }

@@ -8,7 +8,7 @@
 
 use serde::Serialize;
 
-use super::baseline::{Baseline, GatedMetrics, redeclared_on_most_frames};
+use super::baseline::{Baseline, GatedMetrics, ranked, redeclared_on_most_frames};
 use super::results::StressProjectOutcome;
 use crate::build_runtime::RuntimeUnitBuildProfile;
 
@@ -47,6 +47,13 @@ impl Metric {
             Self::CpuWaitOverGpuTime => metrics.cpu_wait_over_gpu_time,
             Self::CpuOffTheWaitMedian => metrics.cpu_off_the_wait_median_ms,
         }
+    }
+
+    /// Whether the metric is gated at `rank` among a project's Scene Renders. The CPU wait is
+    /// gated only on the Scene Render that waits least: the others also wait on another Scene
+    /// Render's GPU work, which moves from run to run as they take turns.
+    fn is_gated_at(self, rank: usize) -> bool {
+        rank == 1 || !matches!(self, Self::CpuWaitMedian | Self::CpuWaitOverGpuTime)
     }
 
     /// Whether fewer is worse, as for the frames drawn; more is worse for every other metric.
@@ -102,9 +109,11 @@ impl Tolerance {
     }
 }
 
-/// The tolerance of each gated metric. The CPU wait is gated both in milliseconds and as a ratio
-/// to the GPU time; the 99th percentile frame period only loosely, as it moves the most from run
-/// to run.
+/// The tolerance of each gated metric, each at least one and a half times the most it moved
+/// between five runs of one commit on the rig. The CPU wait is gated both in milliseconds and as
+/// a ratio to the GPU time. The 99th percentile frame period moves the most: one run on a loaded
+/// box can spike it by two thirds, so its tolerance is set against the medians of three runs,
+/// which is what a stress project past it is read as once it runs twice more.
 pub const TOLERANCES: [Tolerance; 6] = [
     Tolerance {
         metric: Metric::Frames,
@@ -133,7 +142,7 @@ pub const TOLERANCES: [Tolerance; 6] = [
     },
     Tolerance {
         metric: Metric::CpuOffTheWaitMedian,
-        relative: 0.15,
+        relative: 0.30,
         absolute: 0.5,
     },
 ];
@@ -142,7 +151,7 @@ pub const TOLERANCES: [Tolerance; 6] = [
 #[derive(Debug, Clone, PartialEq)]
 pub enum GatedRun {
     Measured {
-        /// Each Scene Render's gated metrics, by its place.
+        /// The Scene Renders' gated metrics, ranked.
         scene_renders: Vec<GatedMetrics>,
         /// Whether each Scene Render declared its frame program again on most frames; `None`
         /// when its records name no epoch.
@@ -160,11 +169,13 @@ impl GatedRun {
     pub fn of(outcome: &StressProjectOutcome) -> Self {
         match outcome {
             StressProjectOutcome::Measured(measurement) => Self::Measured {
-                scene_renders: measurement
-                    .scene_renders
-                    .iter()
-                    .map(GatedMetrics::of)
-                    .collect(),
+                scene_renders: ranked(
+                    &measurement
+                        .scene_renders
+                        .iter()
+                        .map(GatedMetrics::of)
+                        .collect::<Vec<_>>(),
+                ),
                 redeclared_on_most_frames: measurement
                     .scene_renders
                     .iter()
@@ -181,20 +192,24 @@ impl GatedRun {
     /// Render declared its program again on most frames when it did in most of those runs.
     /// Failed when no run measured.
     pub fn median_of(runs: &[GatedRun]) -> Self {
-        let measured: Vec<(&Vec<GatedMetrics>, &Vec<Option<bool>>, &Vec<String>)> = runs
+        let measured: Vec<MeasuredRun<'_>> = runs
             .iter()
             .filter_map(|run| match run {
                 Self::Measured {
                     scene_renders,
                     redeclared_on_most_frames,
                     gpu_shared_with,
-                } => Some((scene_renders, redeclared_on_most_frames, gpu_shared_with)),
+                } => Some(MeasuredRun {
+                    scene_renders,
+                    redeclared_on_most_frames,
+                    gpu_shared_with,
+                }),
                 Self::Failed { .. } => None,
             })
             .collect();
-        let on_an_idle_gpu: Vec<_> = measured
+        let on_an_idle_gpu: Vec<MeasuredRun<'_>> = measured
             .iter()
-            .filter(|(_, _, shared_with)| shared_with.is_empty())
+            .filter(|run| run.gpu_shared_with.is_empty())
             .copied()
             .collect();
         let read = if on_an_idle_gpu.is_empty() {
@@ -202,7 +217,7 @@ impl GatedRun {
         } else {
             on_an_idle_gpu
         };
-        let Some(renders) = read.iter().map(|(renders, _, _)| renders.len()).min() else {
+        let Some(renders) = read.iter().map(|run| run.scene_renders.len()).min() else {
             return runs.last().cloned().unwrap_or(Self::Failed {
                 why: "the stress project did not run".to_owned(),
             });
@@ -212,7 +227,7 @@ impl GatedRun {
                 GatedMetrics::median_of(
                     &read
                         .iter()
-                        .map(|(renders, _, _)| renders[place])
+                        .map(|run| run.scene_renders[place])
                         .collect::<Vec<_>>(),
                 )
             })
@@ -221,7 +236,7 @@ impl GatedRun {
             .map(|place| {
                 let named: Vec<bool> = read
                     .iter()
-                    .filter_map(|(_, redeclared, _)| redeclared.get(place).copied().flatten())
+                    .filter_map(|run| run.redeclared_on_most_frames.get(place).copied().flatten())
                     .collect();
                 (!named.is_empty()).then(|| {
                     named.iter().filter(|redeclared| **redeclared).count() * 2 > named.len()
@@ -230,7 +245,7 @@ impl GatedRun {
             .collect();
         let mut gpu_shared_with: Vec<String> = read
             .iter()
-            .flat_map(|(_, _, shared_with)| shared_with.iter().cloned())
+            .flat_map(|run| run.gpu_shared_with.iter().cloned())
             .collect();
         gpu_shared_with.sort();
         gpu_shared_with.dedup();
@@ -240,6 +255,14 @@ impl GatedRun {
             gpu_shared_with,
         }
     }
+}
+
+/// A measured run, as `GatedRun::median_of` reads it.
+#[derive(Clone, Copy)]
+struct MeasuredRun<'run> {
+    scene_renders: &'run [GatedMetrics],
+    redeclared_on_most_frames: &'run [Option<bool>],
+    gpu_shared_with: &'run [String],
 }
 
 /// Where a stress project stands.
@@ -269,7 +292,9 @@ impl Standing {
 /// One gated metric of one Scene Render against a baseline.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct MetricComparison {
-    pub scene_render: usize,
+    /// The Scene Render's rank on the metric, counted from 1 at the least, paired with the
+    /// baseline's of the same rank.
+    pub rank: usize,
     pub metric: Metric,
     pub measured: f64,
     pub baseline: f64,
@@ -395,8 +420,8 @@ pub fn verdict_of(
     verdict
 }
 
-/// `scene_renders` against `baseline`'s, `of_the_baseline`: each gated metric each holds, by the
-/// Scene Render's place.
+/// `scene_renders`, ranked, against `baseline`'s, `of_the_baseline`: each gated metric each
+/// holds, rank by rank.
 fn compared_with(
     baseline: &Baseline,
     of_the_baseline: &[GatedMetrics],
@@ -413,15 +438,20 @@ fn compared_with(
         ));
     }
     let mut metrics = Vec::new();
-    for (index, (measured, base)) in scene_renders.iter().zip(of_the_baseline).enumerate() {
-        for tolerance in &TOLERANCES {
+    let of_the_baseline = ranked(of_the_baseline);
+    let scene_renders = ranked(scene_renders);
+    for (index, (measured, base)) in scene_renders.iter().zip(&of_the_baseline).enumerate() {
+        for tolerance in TOLERANCES
+            .iter()
+            .filter(|tolerance| tolerance.metric.is_gated_at(index + 1))
+        {
             let (Some(measured), Some(base)) =
                 (tolerance.metric.of(measured), tolerance.metric.of(base))
             else {
                 continue;
             };
             metrics.push(MetricComparison {
-                scene_render: index + 1,
+                rank: index + 1,
                 metric: tolerance.metric,
                 measured,
                 baseline: base,
@@ -449,9 +479,8 @@ fn compared_with(
             shared_with.join(", ")
         ));
     }
-    let standing = if past_a_limit && !unlike.is_empty() {
-        Standing::Inconclusive
-    } else if gated_on.build_profile != Some(RuntimeUnitBuildProfile::Release) {
+    let not_built_for_release = gated_on.build_profile != Some(RuntimeUnitBuildProfile::Release);
+    let standing = if (past_a_limit && !unlike.is_empty()) || not_built_for_release {
         Standing::Inconclusive
     } else if past_a_limit {
         Standing::Fail
@@ -557,7 +586,7 @@ impl Verdict {
                     past_the_limits.push(format!(
                         "| {} | {} | {} | {} | {:.2} | {:.2} | {:.2} |",
                         verdict.stress_project,
-                        metric.scene_render,
+                        metric.rank,
                         comparison.baseline,
                         metric.metric.name(),
                         metric.measured,
@@ -572,7 +601,7 @@ impl Verdict {
                 String::new(),
                 "Past their limits:".to_owned(),
                 String::new(),
-                "| stress project | Scene Render | baseline | metric | measured | baseline | limit |"
+                "| stress project | Scene Render's rank | baseline | metric | measured | baseline | limit |"
                     .to_owned(),
                 "|---|---|---|---|---|---|---|".to_owned(),
             ]);
@@ -587,8 +616,10 @@ impl Verdict {
             format!(
                 "Gated, each the median over a stress project's runs, against each baseline: {}. \
                  A Scene Render that declares its frame program again on more than half its \
-                 frames fails whatever its timings. A gated failure is run twice more and read \
-                 as the median of its runs.",
+                 frames fails whatever its timings. A project's Scene Renders are compared rank by \
+                 rank on each metric, the least with the least; the CPU wait only at the least, \
+                 as the others also wait on another Scene Render's GPU work. A gated failure is run twice \
+                 more and read as the median of its runs.",
                 TOLERANCES
                     .iter()
                     .map(Tolerance::describe)

@@ -61,6 +61,43 @@ impl GatedMetrics {
     }
 }
 
+/// `renders`' metrics ranked: each metric's values sorted from least to most across the Scene
+/// Renders, the first entry holding each metric's least. Like Scene Renders sharing a GPU take
+/// turns being the one that waits, and which drew first changes from run to run, so runs and
+/// baselines are compared rank by rank, never place by place.
+pub fn ranked(renders: &[GatedMetrics]) -> Vec<GatedMetrics> {
+    let mut ranked = renders.to_vec();
+    let sorted = |pick: fn(&GatedMetrics) -> f64| -> Vec<f64> {
+        let mut values: Vec<f64> = renders.iter().map(pick).collect();
+        values.sort_by(f64::total_cmp);
+        values
+    };
+    let sorted_any = |pick: fn(&GatedMetrics) -> Option<f64>| -> Option<Vec<f64>> {
+        let mut values = renders.iter().map(pick).collect::<Option<Vec<f64>>>()?;
+        values.sort_by(f64::total_cmp);
+        Some(values)
+    };
+    let frames = sorted(|metrics| metrics.frames);
+    let frame_period_median_ms = sorted(|metrics| metrics.frame_period_median_ms);
+    let frame_period_p99_ms = sorted(|metrics| metrics.frame_period_p99_ms);
+    let cpu_wait_median_ms = sorted(|metrics| metrics.cpu_wait_median_ms);
+    let cpu_wait_over_gpu_time = sorted_any(|metrics| metrics.cpu_wait_over_gpu_time);
+    let cpu_off_the_wait_median_ms = sorted_any(|metrics| metrics.cpu_off_the_wait_median_ms);
+    for (rank, metrics) in ranked.iter_mut().enumerate() {
+        metrics.frames = frames[rank];
+        metrics.frame_period_median_ms = frame_period_median_ms[rank];
+        metrics.frame_period_p99_ms = frame_period_p99_ms[rank];
+        metrics.cpu_wait_median_ms = cpu_wait_median_ms[rank];
+        if let Some(values) = &cpu_wait_over_gpu_time {
+            metrics.cpu_wait_over_gpu_time = Some(values[rank]);
+        }
+        if let Some(values) = &cpu_off_the_wait_median_ms {
+            metrics.cpu_off_the_wait_median_ms = Some(values[rank]);
+        }
+    }
+    ranked
+}
+
 /// The median of `values`: the middle one, or the mean of the middle two; `None` for none.
 pub fn median(mut values: Vec<f64>) -> Option<f64> {
     if values.is_empty() {
@@ -75,7 +112,7 @@ pub fn median(mut values: Vec<f64>) -> Option<f64> {
     })
 }
 
-/// One stress project in a baseline: each Scene Render's gated metrics, by its place.
+/// One stress project in a baseline: its Scene Renders' gated metrics, ranked.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BaselineStressProject {
     pub scene_renders: Vec<GatedMetrics>,
@@ -95,7 +132,8 @@ pub struct Baseline {
     pub device: Option<String>,
     pub driver: Option<String>,
     pub build_profile: Option<RuntimeUnitBuildProfile>,
-    /// Whether another process computed on the GPU during any run it was taken from.
+    /// Whether a stress project's metrics are of runs on a GPU another process computed on, as
+    /// none of its runs was on an idle GPU.
     pub gpu_shared: bool,
     /// How many runs each stress project's metrics are the medians of.
     pub runs: usize,
@@ -139,9 +177,10 @@ pub struct BaselineCapture<'a> {
 }
 
 impl Baseline {
-    /// The baseline of `runs`, each stress project's measured runs, its metrics the medians of
-    /// each Scene Render's over the runs; refused unless every run of a stress project has the
-    /// same Scene Renders.
+    /// The baseline of `runs`, each stress project's measured runs, its metrics the medians over
+    /// its runs on an idle GPU, or over all when none was, of its Scene Renders' ranked metrics;
+    /// refused unless every run of a stress
+    /// project has the same number of Scene Renders.
     pub fn of_runs(
         capture: BaselineCapture<'_>,
         runs: &BTreeMap<String, Vec<StressProjectMeasurement>>,
@@ -161,14 +200,33 @@ impl Baseline {
                     .all(|run| run.scene_renders.len() == renders),
                 "the runs of {name} drew with different numbers of Scene Renders"
             );
-            gpu_shared |= measured.iter().any(|run| !run.gpu_shared_with.is_empty());
             most_runs = most_runs.max(measured.len());
+            // The runs on an idle GPU when there are any, as the gate reads a pull request's.
+            let on_an_idle_gpu: Vec<&StressProjectMeasurement> = measured
+                .iter()
+                .filter(|run| run.gpu_shared_with.is_empty())
+                .collect();
+            let read: Vec<&StressProjectMeasurement> = if on_an_idle_gpu.is_empty() {
+                gpu_shared = true;
+                measured.iter().collect()
+            } else {
+                on_an_idle_gpu
+            };
+            let ranked_runs: Vec<Vec<GatedMetrics>> = read
+                .iter()
+                .map(|run| {
+                    ranked(
+                        &run.scene_renders
+                            .iter()
+                            .map(GatedMetrics::of)
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .collect();
             let scene_renders = (0..renders)
-                .map(|place| {
-                    let of_each_run: Vec<GatedMetrics> = measured
-                        .iter()
-                        .map(|run| GatedMetrics::of(&run.scene_renders[place]))
-                        .collect();
+                .map(|rank| {
+                    let of_each_run: Vec<GatedMetrics> =
+                        ranked_runs.iter().map(|run| run[rank]).collect();
                     GatedMetrics::median_of(&of_each_run).context("a run measured")
                 })
                 .collect::<Result<Vec<_>>>()?;

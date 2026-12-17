@@ -8,16 +8,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A share of the GPU's streaming multiprocessors at or above which another process counts as
-/// sharing the GPU; a desktop's compositor and an idle browser stay below it.
-pub const SHARED_STREAMING_MULTIPROCESSOR_PERCENT: u32 = 5;
+/// The GPU utilization, `nvidia-smi pmon`'s `sm` share, at or above which another process
+/// counts as sharing the GPU; a desktop's compositor and an idle browser stay below it.
+pub const SHARED_GPU_UTILIZATION_PERCENT: u32 = 5;
 
 /// One process `nvidia-smi pmon` listed on the GPU in one sample.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GpuProcessSample {
     pub pid: u32,
-    /// The share of the GPU's streaming multiprocessors it ran on; none when idle.
-    pub streaming_multiprocessor_percent: Option<u32>,
+    /// Its GPU utilization, as `pmon`'s `sm` share; none when idle.
+    pub gpu_utilization_percent: Option<u32>,
     pub command: String,
 }
 
@@ -26,15 +26,15 @@ pub struct GpuProcessSample {
 pub struct ForeignGpuUser {
     pub pid: u32,
     pub command: String,
-    pub streaming_multiprocessor_percent: u32,
+    pub gpu_utilization_percent: u32,
 }
 
 impl std::fmt::Display for ForeignGpuUser {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
-            "{} (pid {}) on {}% of the GPU's SMs",
-            self.command, self.pid, self.streaming_multiprocessor_percent
+            "{} (pid {}) at {}% GPU utilization",
+            self.command, self.pid, self.gpu_utilization_percent
         )
     }
 }
@@ -51,7 +51,7 @@ pub fn process_monitor_samples(output: &str) -> Vec<GpuProcessSample> {
             let pid = fields.get(1)?.parse().ok()?;
             Some(GpuProcessSample {
                 pid,
-                streaming_multiprocessor_percent: fields.get(3)?.parse().ok(),
+                gpu_utilization_percent: fields.get(3)?.parse().ok(),
                 command: (*fields.last()?).to_owned(),
             })
         })
@@ -59,7 +59,7 @@ pub fn process_monitor_samples(output: &str) -> Vec<GpuProcessSample> {
 }
 
 /// The processes of `samples` outside `ours` running on at least
-/// `SHARED_STREAMING_MULTIPROCESSOR_PERCENT` of the GPU's streaming multiprocessors.
+/// `SHARED_GPU_UTILIZATION_PERCENT` GPU utilization.
 pub fn foreign_gpu_users(
     samples: &[GpuProcessSample],
     ours: &BTreeSet<u32>,
@@ -68,11 +68,11 @@ pub fn foreign_gpu_users(
         .iter()
         .filter(|sample| !ours.contains(&sample.pid))
         .filter_map(|sample| {
-            let share = sample.streaming_multiprocessor_percent?;
-            (share >= SHARED_STREAMING_MULTIPROCESSOR_PERCENT).then(|| ForeignGpuUser {
+            let share = sample.gpu_utilization_percent?;
+            (share >= SHARED_GPU_UTILIZATION_PERCENT).then(|| ForeignGpuUser {
                 pid: sample.pid,
                 command: sample.command.clone(),
-                streaming_multiprocessor_percent: share,
+                gpu_utilization_percent: share,
             })
         })
         .collect()
@@ -106,9 +106,7 @@ pub fn each_once_at_its_highest_share(seen: impl Iterator<Item = ForeignGpuUser>
     let mut highest: BTreeMap<u32, ForeignGpuUser> = BTreeMap::new();
     for user in seen {
         match highest.get(&user.pid) {
-            Some(kept)
-                if kept.streaming_multiprocessor_percent
-                    >= user.streaming_multiprocessor_percent => {}
+            Some(kept) if kept.gpu_utilization_percent >= user.gpu_utilization_percent => {}
             _ => {
                 highest.insert(user.pid, user);
             }

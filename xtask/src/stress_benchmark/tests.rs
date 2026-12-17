@@ -264,3 +264,35 @@ fn the_aggregate_results_are_replaced_whole_never_rewritten_in_place() {
         "no temporary file is left: {left_beside:?}"
     );
 }
+
+/// A stress project that never measured on the checkout a baseline is taken from is left out of
+/// the baseline, which the gate reports as having no baseline for it.
+///
+/// Mental-revert: refusing the whole baseline loses every other stress project's runs to one
+/// that cannot run on an older checkout.
+#[test]
+fn a_baseline_leaves_out_a_stress_project_that_never_measured() {
+    use crate::stress_benchmark::baseline::tests::{measured, render};
+    let mut results = StressBenchmarkResults::new(MeasuredOn {
+        build_profile: Some(RuntimeUnitBuildProfile::Release),
+        ..MeasuredOn::default()
+    });
+    results.stress_projects.insert(
+        "virtual-set-1080p".to_owned(),
+        StressProjectOutcome::Measured(measured(vec![render(1, 624, 6.0)], false)),
+    );
+    results.stress_projects.insert(
+        "virtual-set-50-materials-cubes-moving".to_owned(),
+        StressProjectOutcome::Failed {
+            why: "its comp names a node this checkout lacks".to_owned(),
+        },
+    );
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("baseline.json");
+    write_the_baseline(&path, "main", "a test", &results).unwrap();
+    let baseline = Baseline::read(&path).unwrap();
+    assert_eq!(
+        baseline.stress_projects.keys().collect::<Vec<_>>(),
+        ["virtual-set-1080p"]
+    );
+}

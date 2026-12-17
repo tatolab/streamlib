@@ -337,33 +337,30 @@ fn refuse_a_baseline_of(measured_on: &MeasuredOn, path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Write `results`' paced runs as the baseline `label` at `path`, taken for `reason`; refused
-/// when a stress project has no measured run.
+/// Write `results`' paced runs as the baseline `label` at `path`, taken for `reason`; a stress
+/// project with no measured run is left out, and named.
 fn write_the_baseline(
     path: &Path,
     label: &str,
     reason: &str,
     results: &StressBenchmarkResults,
 ) -> Result<()> {
-    let runs = results
-        .stress_projects
-        .keys()
-        .map(|stress_project| {
-            let measured: Vec<StressProjectMeasurement> = results
-                .every_run_of(stress_project)
-                .into_iter()
-                .filter_map(|outcome| match outcome {
-                    StressProjectOutcome::Measured(measurement) => Some(measurement.clone()),
-                    StressProjectOutcome::Failed { .. } => None,
-                })
-                .collect();
-            anyhow::ensure!(
-                !measured.is_empty(),
-                "{stress_project} has no measured run to write in the baseline"
-            );
-            Ok((stress_project.clone(), measured))
-        })
-        .collect::<Result<_>>()?;
+    let mut runs = std::collections::BTreeMap::new();
+    for stress_project in results.stress_projects.keys() {
+        let measured: Vec<StressProjectMeasurement> = results
+            .every_run_of(stress_project)
+            .into_iter()
+            .filter_map(|outcome| match outcome {
+                StressProjectOutcome::Measured(measurement) => Some(measurement.clone()),
+                StressProjectOutcome::Failed { .. } => None,
+            })
+            .collect();
+        if measured.is_empty() {
+            eprintln!("{stress_project} never measured, so the baseline {label} leaves it out");
+        } else {
+            runs.insert(stress_project.clone(), measured);
+        }
+    }
     let on = &results.measured_on;
     let baseline = Baseline::of_runs(
         BaselineCapture {

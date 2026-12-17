@@ -49,7 +49,7 @@ pub(crate) fn measured(
         frames_in_flight: 1,
         inference_overlap: Vec::new(),
         gpu_shared_with: if shared {
-            vec!["chrome (pid 7) on 30% of the GPU's SMs".to_owned()]
+            vec!["chrome (pid 7) at 30% GPU utilization".to_owned()]
         } else {
             Vec::new()
         },
@@ -68,7 +68,8 @@ fn capture() -> BaselineCapture<'static> {
     }
 }
 
-/// Mental-revert: a baseline of one run carries that run's noise into every comparison.
+/// Mental-revert: a baseline of one run carries that run's noise into every comparison, and one
+/// run on a shared GPU marks the whole baseline shared.
 #[test]
 fn a_baseline_holds_each_scene_render_s_medians_over_its_runs() {
     let runs = BTreeMap::from([(
@@ -81,11 +82,24 @@ fn a_baseline_holds_each_scene_render_s_medians_over_its_runs() {
     )]);
     let baseline = Baseline::of_runs(capture(), &runs).unwrap();
     assert_eq!(baseline.runs, 3);
-    assert!(baseline.gpu_shared, "one run was on a shared GPU");
+    assert!(
+        !baseline.gpu_shared,
+        "the runs on an idle GPU are read, so the baseline is of an idle GPU"
+    );
     let metrics = baseline.stress_projects["virtual-set-1080p"].scene_renders[0];
-    assert_eq!(metrics.frames, 624.0);
-    assert_eq!(metrics.cpu_wait_median_ms, 6.5);
-    assert_eq!(metrics.cpu_off_the_wait_median_ms, Some(3.5));
+    assert_eq!(metrics.frames, 622.5);
+    assert_eq!(metrics.cpu_wait_median_ms, 6.25);
+    assert_eq!(metrics.cpu_off_the_wait_median_ms, Some(3.75));
+
+    let every_run_shared = BTreeMap::from([(
+        "virtual-set-1080p".to_owned(),
+        vec![measured(vec![render(1, 620, 6.0)], true)],
+    )]);
+    assert!(
+        Baseline::of_runs(capture(), &every_run_shared)
+            .unwrap()
+            .gpu_shared
+    );
 }
 
 #[test]
@@ -146,4 +160,40 @@ fn a_program_re_declared_on_most_frames_is_caught_and_missing_epochs_pass() {
         Some(false)
     );
     assert_eq!(redeclared_on_most_frames(None), None);
+}
+
+/// Every committed baseline reads in the layout the gate reads and names only stress projects
+/// that exist.
+///
+/// Mental-revert: the first baseline's layout, an array keyed by run ids, is refused by the gate
+/// on every pull request.
+#[test]
+fn every_committed_baseline_reads_and_names_only_stress_projects_that_exist() {
+    let repository_root = crate::workspace_root().expect("the repository root");
+    let directory = repository_root.join(crate::stress_benchmark::STRESS_PROJECTS_DIRECTORY);
+    let every_one = crate::stress_benchmark::every_stress_project(&repository_root).unwrap();
+    let mut read = Vec::new();
+    for entry in std::fs::read_dir(&directory).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if !(name.starts_with("rig-baseline-") && name.ends_with(".json")) {
+            continue;
+        }
+        let baseline = Baseline::read(&path).unwrap_or_else(|refused| panic!("{refused:#}"));
+        for stress_project in baseline.stress_projects.keys() {
+            assert!(
+                every_one.contains(stress_project),
+                "{name} names {stress_project}, which is not a stress project"
+            );
+        }
+        read.push(name);
+    }
+    read.sort();
+    assert_eq!(
+        read,
+        [
+            "rig-baseline-before-milestone-2.json",
+            "rig-baseline-before-the-retained-frame-program.json"
+        ]
+    );
 }

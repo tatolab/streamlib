@@ -1,0 +1,118 @@
+{
+  "schema_version": 2,
+  "label": "before the retained frame program",
+  "reason": "Three runs of each stress project on 29d91d0c2, main before Scene Render declared a retained frame program, measured with the stress projects as they are now; each metric is the median of the runs on an idle GPU. The release unit predates the build-profile file, so its profile is unrecorded.",
+  "captured_at_commit": "29d91d0c29614b6b55f19e292a7b6db981f078a7",
+  "captured_on": "2026-12-16",
+  "device": "NVIDIA GeForce RTX 3090",
+  "driver": "595.112.07",
+  "build_profile": null,
+  "gpu_shared": false,
+  "runs": 3,
+  "stress_projects": {
+    "two-scene-renders": {
+      "scene_renders": [
+        {
+          "frames": 622.0,
+          "frame_period_median_ms": 16.07639400754124,
+          "frame_period_p99_ms": 17.054418043699116,
+          "cpu_wait_median_ms": 6.247329000000001,
+          "cpu_wait_over_gpu_time": 1.0209655436146847,
+          "cpu_off_the_wait_median_ms": 7.910273967950524
+        },
+        {
+          "frames": 623.0,
+          "frame_period_median_ms": 16.101544024422765,
+          "frame_period_p99_ms": 17.233624996151775,
+          "cpu_wait_median_ms": 6.259391,
+          "cpu_wait_over_gpu_time": 1.0235576897919458,
+          "cpu_off_the_wait_median_ms": 8.001245993258355
+        }
+      ]
+    },
+    "virtual-set-1080p": {
+      "scene_renders": [
+        {
+          "frames": 624.0,
+          "frame_period_median_ms": 15.910014975816011,
+          "frame_period_p99_ms": 16.97266800329089,
+          "cpu_wait_median_ms": 6.265084,
+          "cpu_wait_over_gpu_time": 1.0158190001815965,
+          "cpu_off_the_wait_median_ms": 7.294601029699476
+        }
+      ]
+    },
+    "virtual-set-4k": {
+      "scene_renders": [
+        {
+          "frames": 314.0,
+          "frame_period_median_ms": 31.81562601821497,
+          "frame_period_p99_ms": 33.95409602671862,
+          "cpu_wait_median_ms": 24.411255,
+          "cpu_wait_over_gpu_time": 1.0057096095378621,
+          "cpu_off_the_wait_median_ms": 7.2995749846555
+        }
+      ]
+    },
+    "virtual-set-50-materials-camera-orbiting": {
+      "scene_renders": [
+        {
+          "frames": 292.0,
+          "frame_period_median_ms": 33.43512897845358,
+          "frame_period_p99_ms": 44.09290401963517,
+          "cpu_wait_median_ms": 11.071508,
+          "cpu_wait_over_gpu_time": 1.03520046013819,
+          "cpu_off_the_wait_median_ms": 21.989981972200304
+        }
+      ]
+    },
+    "virtual-set-50-materials-cubes-moving": {
+      "scene_renders": [
+        {
+          "frames": 87.0,
+          "frame_period_median_ms": 114.6627450361848,
+          "frame_period_p99_ms": 129.15580096887425,
+          "cpu_wait_median_ms": 38.065034999999995,
+          "cpu_wait_over_gpu_time": 1.0118242422460004,
+          "cpu_off_the_wait_median_ms": 76.68961300825504
+        }
+      ]
+    },
+    "virtual-set-instanced": {
+      "scene_renders": [
+        {
+          "frames": 118.0,
+          "frame_period_median_ms": 84.59272998152301,
+          "frame_period_p99_ms": 87.37257798202336,
+          "cpu_wait_median_ms": 72.94061,
+          "cpu_wait_over_gpu_time": 1.0017407664112652,
+          "cpu_off_the_wait_median_ms": 11.599287048384213
+        }
+      ]
+    },
+    "virtual-set-with-a-depth-model": {
+      "scene_renders": [
+        {
+          "frames": 607.0,
+          "frame_period_median_ms": 16.501259000506252,
+          "frame_period_p99_ms": 18.11150903813541,
+          "cpu_wait_median_ms": 6.090056,
+          "cpu_wait_over_gpu_time": 1.0178548482090273,
+          "cpu_off_the_wait_median_ms": 7.603001020533263
+        }
+      ]
+    },
+    "virtual-set-with-segmentation-and-depth": {
+      "scene_renders": [
+        {
+          "frames": 606.0,
+          "frame_period_median_ms": 16.552026965655386,
+          "frame_period_p99_ms": 18.55920400703326,
+          "cpu_wait_median_ms": 6.127347,
+          "cpu_wait_over_gpu_time": 1.020544367757783,
+          "cpu_off_the_wait_median_ms": 7.864245980761498
+        }
+      ]
+    }
+  }
+}

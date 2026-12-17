@@ -116,14 +116,15 @@ impl StressBenchmarkResults {
             "### Stress benchmark".to_owned(),
             String::new(),
             format!(
-                "Commit `{}`{}, a {} runtime unit, on {} with driver {}.",
+                "Commit `{}`{}, a runtime unit built for {}, on {} with driver {}.",
                 named(on.commit.as_deref()),
                 if on.uncommitted_changes {
                     " with uncommitted changes"
                 } else {
                     ""
                 },
-                named(on.build_profile.map(RuntimeUnitBuildProfile::name)),
+                on.build_profile
+                    .map_or("an unrecorded profile", RuntimeUnitBuildProfile::name),
                 named(on.device.as_deref()),
                 named(on.driver.as_deref())
             ),

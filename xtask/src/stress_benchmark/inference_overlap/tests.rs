@@ -208,7 +208,7 @@ fn the_windows_inferences_are_those_logged_in_it_and_those_that_ran_during_its_s
 /// An overlap and a trace row name each Scene Render and each model node by its place, as the
 /// Scene Render headings do, never by a run id that differs on every run.
 ///
-/// Mental-revert: labelled by run id, the overlap says "beside Scene Render Pq7…" under the
+/// Mental-revert: labeled by run id, the overlap says "beside Scene Render Pq7…" under the
 /// headings "Scene Render 1" and "Scene Render 2".
 #[test]
 fn overlaps_and_trace_rows_name_nodes_by_their_place_of_the_whole_run() {
