@@ -41,6 +41,7 @@ fn baseline(label: &str, gpu_shared: bool, renders: Vec<GatedMetrics>) -> Baseli
             "virtual-set-1080p".to_owned(),
             BaselineStressProject {
                 scene_renders: renders,
+                gpu_shared: Some(gpu_shared),
             },
         )]),
     }
@@ -163,6 +164,18 @@ fn a_regression_measured_on_a_shared_gpu_is_inconclusive_unless_the_baseline_was
     assert_eq!(
         verdict(&fast_on_a_shared_gpu, &idle_baseline).standing,
         StressProjectStandingAgainstBaselines::Pass
+    );
+
+    let mut another_project_was_shared = baseline("main", true, vec![metrics(624.0, 6.0)]);
+    another_project_was_shared
+        .stress_projects
+        .get_mut("virtual-set-1080p")
+        .unwrap()
+        .gpu_shared = Some(false);
+    assert_eq!(
+        verdict(&slow, &[another_project_was_shared]).standing,
+        StressProjectStandingAgainstBaselines::Inconclusive,
+        "this project's baseline was of an idle GPU, whatever another project's was"
     );
 }
 

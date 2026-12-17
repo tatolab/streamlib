@@ -88,6 +88,7 @@ fn baseline_of(stress_projects: &[&str], cpu_wait_median_ms: f64) -> Baseline {
                     (*name).to_owned(),
                     BaselineStressProject {
                         scene_renders: vec![GatedMetrics::of(&render(1, 624, cpu_wait_median_ms))],
+                        gpu_shared: Some(false),
                     },
                 )
             })

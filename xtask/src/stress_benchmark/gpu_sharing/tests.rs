@@ -128,7 +128,10 @@ fn a_window_whose_gpu_users_could_not_be_sampled_is_never_read_as_idle() {
     std::thread::sleep(std::time::Duration::from_millis(50));
     let seen = watch.end();
     assert_eq!(seen.len(), 1, "{seen:?}");
-    assert!(seen[0].contains("nvidia-smi pmon exited with 9"), "{seen:?}");
+    assert!(
+        seen[0].contains("nvidia-smi pmon exited with 9"),
+        "{seen:?}"
+    );
 
     let watch = GpuSharingWatch::start_with(|| panic!("the sampler broke"));
     std::thread::sleep(std::time::Duration::from_millis(50));

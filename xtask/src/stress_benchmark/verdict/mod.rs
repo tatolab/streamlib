@@ -300,6 +300,7 @@ pub fn verdict_of(
         if let Some(of_the_project) = baseline.stress_projects.get(stress_project) {
             verdict.against.push(compared_with(
                 baseline,
+                stress_project,
                 &of_the_project.scene_renders,
                 runs,
                 ComparedOn {
@@ -344,10 +345,11 @@ struct ComparedOn<'a> {
     not_built_for_release: bool,
 }
 
-/// The Scene Renders of `runs`, ranked as they are read, against `baseline`'s,
-/// `of_the_baseline`: each gated metric each holds, rank by rank.
+/// The Scene Renders of `runs`, ranked as they are read, against `baseline`'s of
+/// `stress_project`, `of_the_baseline`: each gated metric each holds, rank by rank.
 fn compared_with(
     baseline: &Baseline,
+    stress_project: &str,
     of_the_baseline: &[GatedMetrics],
     runs: &GatedRuns,
     compared_on: ComparedOn<'_>,
@@ -411,7 +413,8 @@ fn compared_with(
             baseline.measured_seconds
         ));
     }
-    if runs.judged_on_a_shared_gpu() && !baseline.gpu_shared {
+    if runs.judged_on_a_shared_gpu() && !baseline.stress_project_was_on_a_shared_gpu(stress_project)
+    {
         unlike.push(format!(
             "the GPU was shared, with {}, and the baseline was taken on an idle GPU",
             runs.gpu_shared_with.join(", ")
