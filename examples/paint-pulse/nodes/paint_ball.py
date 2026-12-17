@@ -351,7 +351,10 @@ def PaintBall(
         if newest_motion is not None:
             latest_motion = newest_motion
 
-        now_ns = ctx.time
+        # The tick's dt is the same for every frame that keeps up, so the motion is even; the
+        # difference of two `ctx.time` readings wobbles with when each frame began.
+        tick = ctx.tick
+        now_ns = ctx.time if tick is None else tick.time_ns
         dt = 0.0 if last_time_ns is None else (now_ns - last_time_ns) / NANOSECONDS_PER_SECOND
         last_time_ns = now_ns
         newest_camera = camera.read()

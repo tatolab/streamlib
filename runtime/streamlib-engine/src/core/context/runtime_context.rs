@@ -589,6 +589,13 @@ impl<'a> RuntimeContextFullAccess<'a> {
         self.host_base().audio_clock()
     }
 
+    /// The tick this continuous run is for: its index, its exact project
+    /// time and the project time since the node's previous run (`dt`). `None`
+    /// outside a continuous run.
+    pub fn tick(&self) -> Option<crate::core::execution::continuous_schedule::TickOfARun> {
+        crate::core::execution::continuous_schedule::tick_of_the_run_in_progress()
+    }
+
     pub fn runtime(&self) -> Arc<dyn RuntimeOperations> {
         self.host_base().runtime()
     }
@@ -711,6 +718,12 @@ impl<'a> RuntimeContextLimitedAccess<'a> {
     /// [`RuntimeContextFullAccess::audio_clock`].
     pub fn audio_clock(&self) -> &SharedAudioClock {
         self.host_base().audio_clock()
+    }
+
+    /// The tick this continuous run is for. See
+    /// [`RuntimeContextFullAccess::tick`].
+    pub fn tick(&self) -> Option<crate::core::execution::continuous_schedule::TickOfARun> {
+        crate::core::execution::continuous_schedule::tick_of_the_run_in_progress()
     }
 
     /// Host-owned runtime operations. See
