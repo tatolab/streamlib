@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use super::{NodeNotReady, ProjectListing, ProjectState};
+use super::own_runtime::{NodeNotReady, ProjectListing, ProjectState};
 
 /// How many of the project log's last records a give-up quotes.
 pub(super) const LOG_RECORDS_QUOTED: usize = 20;
@@ -73,17 +73,40 @@ pub(super) fn after_the_pass(pass: &FirstFramesPass<'_>) -> FirstFramesWait {
     FirstFramesWait::KeepWaiting
 }
 
-/// `why` the wait gave up, followed by `end_of_the_log`, the end of the log of the nodes not
-/// drawing.
-pub(super) fn with_the_end_of_the_log(why: &str, end_of_the_log: &[String]) -> String {
-    if end_of_the_log.is_empty() {
-        format!("{why}; the project log holds no record of a node not drawing")
+/// How many of the runtime's error-level records a give-up quotes, the last of them.
+pub(super) const ERROR_RECORDS_QUOTED: usize = 10;
+
+/// The levels of the records that say why a project or a node failed.
+const ERROR_LEVELS: [&str; 3] = ["error", "critical", "fatal"];
+
+/// What a give-up quotes of a project's log, each record as `[level] message`.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct QuotedLog {
+    /// The last error-level records of the runtime's own and of the nodes not drawing: the
+    /// runtime's reason, wherever in the log it was written.
+    pub(super) errors: Vec<String>,
+    /// The log's end: the last records of the nodes not drawing, or the log's last records when
+    /// no such record is there.
+    pub(super) end: Vec<String>,
+}
+
+/// `why` the wait gave up, followed by the runtime's errors and then the end of the log `quoted`.
+pub(super) fn with_the_log(why: &str, quoted: &QuotedLog) -> String {
+    let mut text = why.to_owned();
+    if !quoted.errors.is_empty() {
+        text.push_str("; the runtime's errors:\n  ");
+        text.push_str(&quoted.errors.join("\n  "));
+        text.push('\n');
     } else {
-        format!(
-            "{why}; the end of the log:\n  {}",
-            end_of_the_log.join("\n  ")
-        )
+        text.push_str("; ");
     }
+    if quoted.end.is_empty() {
+        text.push_str("the project log holds no record of a node not drawing");
+    } else {
+        text.push_str("the end of the log:\n  ");
+        text.push_str(&quoted.end.join("\n  "));
+    }
+    text
 }
 
 /// A line of `project.jsonl`, as far as a give-up quotes it.
@@ -94,14 +117,29 @@ struct QuotedLogLine {
     node_run_id: Option<String>,
 }
 
-/// The last `count` records of `project_log`, the text of a project's `project.jsonl`, written
-/// by a node run outside `drawing`, the Scene Renders already drawing; the log's last records
-/// when no such record is there. Each is `[level] message`.
-pub(super) fn end_of_the_log_of_the_nodes_not_drawing(
-    project_log: &str,
-    drawing: &BTreeSet<String>,
-    count: usize,
-) -> Vec<String> {
+impl QuotedLogLine {
+    fn quoted(&self) -> String {
+        format!(
+            "[{}] {}",
+            self.level.as_deref().unwrap_or("log"),
+            self.message
+        )
+    }
+
+    fn is_an_error(&self) -> bool {
+        self.level.as_deref().is_some_and(|level| {
+            ERROR_LEVELS
+                .iter()
+                .any(|error_level| level.eq_ignore_ascii_case(error_level))
+        })
+    }
+}
+
+/// What a give-up quotes of `project_log`, the text of a project's `project.jsonl`: the last
+/// `ERROR_RECORDS_QUOTED` error-level records written by the runtime or by a node run outside
+/// `drawing`, the Scene Renders already drawing, and the last `count` records of the nodes
+/// outside `drawing`, or the log's last records when none is there.
+pub(super) fn quoted_log(project_log: &str, drawing: &BTreeSet<String>, count: usize) -> QuotedLog {
     let records: Vec<QuotedLogLine> = project_log
         .lines()
         .filter_map(|line| serde_json::from_str(line).ok())
@@ -112,20 +150,30 @@ pub(super) fn end_of_the_log_of_the_nodes_not_drawing(
             .as_ref()
             .is_some_and(|node_run_id| !drawing.contains(node_run_id))
     };
-    let mut quoted: Vec<&QuotedLogLine> = records.iter().filter(of_a_node_not_drawing).collect();
-    if quoted.is_empty() {
-        quoted = records.iter().collect();
-    }
-    quoted[quoted.len().saturating_sub(count)..]
+    let errors: Vec<&QuotedLogLine> = records
         .iter()
-        .map(|record| {
-            format!(
-                "[{}] {}",
-                record.level.as_deref().unwrap_or("log"),
-                record.message
-            )
+        .filter(|record| {
+            record.is_an_error()
+                && record
+                    .node_run_id
+                    .as_ref()
+                    .is_none_or(|node_run_id| !drawing.contains(node_run_id))
         })
-        .collect()
+        .collect();
+    let mut end: Vec<&QuotedLogLine> = records.iter().filter(of_a_node_not_drawing).collect();
+    if end.is_empty() {
+        end = records.iter().collect();
+    }
+    let last = |records: &[&QuotedLogLine], count: usize| -> Vec<String> {
+        records[records.len().saturating_sub(count)..]
+            .iter()
+            .map(|record| record.quoted())
+            .collect()
+    };
+    QuotedLog {
+        errors: last(&errors, ERROR_RECORDS_QUOTED),
+        end: last(&end, count),
+    }
 }
 
 #[cfg(test)]

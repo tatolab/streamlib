@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::stress_benchmark::pacing::StressPacing;
 
 const MS: u64 = 1_000_000;
 
@@ -34,19 +35,26 @@ fn the_window_s_frame_periods_gaps_and_gpu_share_are_measured_per_scene_render()
     }
     records.push(frame("A", 5_000, 999.0, 5.0));
 
-    let measured =
-        StressProjectMeasurement::of("a stress", None, &records, &[], &window(1_000, 2_600), 2)
-            .unwrap();
+    let measured = StressProjectMeasurement::of(
+        "a stress",
+        None,
+        &records,
+        &[],
+        &window(1_000, 2_600),
+        2,
+        StressPacing::Paced,
+    )
+    .unwrap();
 
     assert_eq!(measured.scene_renders.len(), 2);
     let a = &measured.scene_renders[0];
     assert_eq!(a.frames, 100, "the records outside the window are left out");
     assert_eq!(a.frame_period.median_ms, 16.0);
     assert_eq!(a.frame_period.worst_ms, 40.0);
-    assert_eq!(a.gaps, 4, "periods over 1.5 intervals, 24 ms");
+    assert_eq!(a.gaps, Some(4), "periods over 1.5 intervals, 24 ms");
     assert_eq!(a.cpu_wait.median_ms, 8.5);
     assert!(a.submission_split.is_empty(), "no record names a part");
-    assert_eq!(measured.scene_renders[1].gaps, 0);
+    assert_eq!(measured.scene_renders[1].gaps, Some(0));
     let gpu_ms_in_the_window = 100.0 * 8.0 + 100.0 * 4.0;
     assert!((measured.scene_render_gpu_busy_share - gpu_ms_in_the_window / 1_600.0).abs() < 1e-12);
     assert_eq!(measured.frames_in_flight, 1);
@@ -65,8 +73,16 @@ fn each_part_of_the_submissions_the_records_name_is_spread_in_the_parts_order() 
         })
         .collect();
 
-    let measured =
-        StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 170), 1).unwrap();
+    let measured = StressProjectMeasurement::of(
+        "a stress",
+        None,
+        &records,
+        &[],
+        &window(0, 170),
+        1,
+        StressPacing::Paced,
+    )
+    .unwrap();
 
     let parts: Vec<(&str, f64)> = measured.scene_renders[0]
         .submission_split
@@ -92,8 +108,16 @@ fn a_part_holding_a_time_that_is_no_time_refuses_the_measurement_by_name() {
         },
         ..frame("A", 10, 16.0, 8.0)
     }];
-    let refusal = StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 20), 1)
-        .unwrap_err();
+    let refusal = StressProjectMeasurement::of(
+        "a stress",
+        None,
+        &records,
+        &[],
+        &window(0, 20),
+        1,
+        StressPacing::Paced,
+    )
+    .unwrap_err();
     assert!(
         format!("{refusal:#}").contains("wire and hand-off"),
         "{refusal:#}"
@@ -105,11 +129,20 @@ fn a_scene_render_that_stopped_drawing_before_the_window_ended_has_a_gap_to_its_
     let records: Vec<FrameRecord> = (0..10)
         .map(|index| frame("A", 10 + index * 16, 16.0, 8.0))
         .collect();
-    let measured =
-        StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 500), 1).unwrap();
+    let measured = StressProjectMeasurement::of(
+        "a stress",
+        None,
+        &records,
+        &[],
+        &window(0, 500),
+        1,
+        StressPacing::Paced,
+    )
+    .unwrap();
     let a = &measured.scene_renders[0];
     assert_eq!(
-        a.gaps, 1,
+        a.gaps,
+        Some(1),
         "its last frame at 154 ms leaves 346 ms to the window's end"
     );
     assert_eq!(a.frame_period.worst_ms, 346.0);
@@ -118,9 +151,17 @@ fn a_scene_render_that_stopped_drawing_before_the_window_ended_has_a_gap_to_its_
 #[test]
 fn a_scene_render_that_drew_nothing_in_the_window_is_refused_by_count() {
     let records = vec![frame("A", 10, 16.0, 8.0), frame("A", 26, 16.0, 8.0)];
-    let refusal = StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 100), 2)
-        .unwrap_err()
-        .to_string();
+    let refusal = StressProjectMeasurement::of(
+        "a stress",
+        None,
+        &records,
+        &[],
+        &window(0, 100),
+        2,
+        StressPacing::Paced,
+    )
+    .unwrap_err()
+    .to_string();
     assert!(
         refusal.contains("1 of the project's 2 Scene Render(s)"),
         "{refusal}"
@@ -170,8 +211,16 @@ fn scene_renders_are_placed_by_the_order_they_first_drew_never_by_run_id() {
         records.push(frame("Pzzz", 5 + index * 16, 16.0, 6.0));
         records.push(frame("Paaa", 7 + index * 16, 16.0, 9.0));
     }
-    let measured =
-        StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 170), 2).unwrap();
+    let measured = StressProjectMeasurement::of(
+        "a stress",
+        None,
+        &records,
+        &[],
+        &window(0, 170),
+        2,
+        StressPacing::Paced,
+    )
+    .unwrap();
     let placed: Vec<(usize, f64)> = measured
         .scene_renders
         .iter()
@@ -190,8 +239,16 @@ fn the_cpu_wait_over_the_gpu_time_is_the_ratio_of_their_medians() {
     let records: Vec<FrameRecord> = (0..10u64)
         .map(|index| frame("A", 10 + index * 16, 16.0, 8.0))
         .collect();
-    let measured =
-        StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 170), 1).unwrap();
+    let measured = StressProjectMeasurement::of(
+        "a stress",
+        None,
+        &records,
+        &[],
+        &window(0, 170),
+        1,
+        StressPacing::Paced,
+    )
+    .unwrap();
     assert_eq!(
         measured.scene_renders[0].cpu_wait_over_gpu_time,
         Some(8.5 / 8.0)
@@ -218,8 +275,16 @@ fn the_frame_program_s_rises_are_counted_over_the_frames_naming_an_epoch() {
             ..frame("A", 10 + index as u64 * 16, 16.0, 8.0)
         })
         .collect();
-    let measured =
-        StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 170), 1).unwrap();
+    let measured = StressProjectMeasurement::of(
+        "a stress",
+        None,
+        &records,
+        &[],
+        &window(0, 170),
+        1,
+        StressPacing::Paced,
+    )
+    .unwrap();
     assert_eq!(
         measured.scene_renders[0].frame_program,
         Some(FrameProgramEpochs {
@@ -232,8 +297,103 @@ fn the_frame_program_s_rises_are_counted_over_the_frames_naming_an_epoch() {
     let without_epochs: Vec<FrameRecord> = (0..10u64)
         .map(|index| frame("A", 10 + index * 16, 16.0, 8.0))
         .collect();
-    let measured =
-        StressProjectMeasurement::of("a stress", None, &without_epochs, &[], &window(0, 170), 1)
-            .unwrap();
+    let measured = StressProjectMeasurement::of(
+        "a stress",
+        None,
+        &without_epochs,
+        &[],
+        &window(0, 170),
+        1,
+        StressPacing::Paced,
+    )
+    .unwrap();
     assert_eq!(measured.scene_renders[0].frame_program, None);
+}
+
+/// The place of each Scene Render is the order it first drew in over the whole run, whatever
+/// window the warm-up leaves.
+///
+/// Mental-revert: placed by the window's frames alone, a window opening between B's and A's
+/// frames numbers B first, though A drew first.
+#[test]
+fn scene_renders_are_placed_by_their_first_frame_of_the_run_not_of_the_window() {
+    let mut records = Vec::new();
+    for index in 0..20u64 {
+        records.push(frame("Pbbb", 1 + index * 16, 16.0, 6.0));
+        records.push(frame("Paaa", 5 + index * 16, 16.0, 9.0));
+    }
+    for window_start_ms in [97, 101] {
+        let measured = StressProjectMeasurement::of(
+            "a stress",
+            None,
+            &records,
+            &[],
+            &window(window_start_ms, 300),
+            2,
+            StressPacing::Paced,
+        )
+        .unwrap();
+        let placed: Vec<(usize, f64)> = measured
+            .scene_renders
+            .iter()
+            .map(|render| (render.scene_render, render.gpu_time.median_ms))
+            .collect();
+        assert_eq!(
+            placed,
+            [(1, 6.0), (2, 9.0)],
+            "a window from {window_start_ms} ms"
+        );
+    }
+}
+
+/// Mental-revert: gaps counted past a fixed 24 ms call every frame of an unpaced run slower
+/// than that a gap.
+#[test]
+fn an_unpaced_run_counts_no_gaps_and_a_paced_run_counts_them_past_its_pacing_s_threshold() {
+    let records: Vec<FrameRecord> = (0..10u64)
+        .map(|index| frame("A", 10 + index * 30, 30.0, 8.0))
+        .collect();
+    let measured_at = |pacing| {
+        StressProjectMeasurement::of("a stress", None, &records, &[], &window(0, 300), 1, pacing)
+            .unwrap()
+    };
+    let paced = measured_at(StressPacing::Paced);
+    assert_eq!(paced.pacing, StressPacing::Paced);
+    assert_eq!(paced.scene_renders[0].gaps, Some(10));
+    assert_eq!(paced.scene_renders[0].gap_threshold_ms, Some(24.0));
+    let unpaced = measured_at(StressPacing::Unpaced);
+    assert_eq!(unpaced.pacing, StressPacing::Unpaced);
+    assert_eq!(unpaced.scene_renders[0].gaps, None);
+    assert_eq!(unpaced.scene_renders[0].gap_threshold_ms, None);
+    assert!(unpaced.report().contains("gaps   –") || !unpaced.report().contains("gaps over"));
+}
+
+/// The CPU's own time on a frame is the frame less its wait on the GPU, taken frame by frame,
+/// so a slower CPU shows even while the GPU time hides it in the whole frame.
+///
+/// Mental-revert: taken as the difference of the medians, a frame whose wait shrank as its CPU
+/// time grew reads as unchanged.
+#[test]
+fn the_cpu_off_the_wait_is_each_frame_s_whole_frame_less_its_wait() {
+    let records: Vec<FrameRecord> = [(10.0, 6.0), (12.0, 2.0), (11.0, 6.0)]
+        .iter()
+        .enumerate()
+        .map(|(index, (whole_frame_ms, gpu_wait_ms))| FrameRecord {
+            whole_frame_ms: Some(*whole_frame_ms),
+            gpu_wait_ms: Some(*gpu_wait_ms),
+            ..frame("A", 10 + index as u64 * 16, 16.0, 6.0)
+        })
+        .collect();
+    let measured = StressProjectMeasurement::of(
+        "a stress",
+        None,
+        &records,
+        &[],
+        &window(0, 60),
+        1,
+        StressPacing::Paced,
+    )
+    .unwrap();
+    let off_the_wait = measured.scene_renders[0].cpu_off_the_wait;
+    assert_eq!((off_the_wait.median_ms, off_the_wait.worst_ms), (5.0, 10.0));
 }

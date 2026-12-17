@@ -17,10 +17,11 @@ use super::records::{FrameRecord, InferenceRecord, MeasuredWindow, Span};
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct InferenceOverlap {
     pub model: String,
-    /// The model node's run.
-    pub model_node: String,
-    /// The Scene Render node's run.
-    pub scene_render: String,
+    /// The model node's place among the model's nodes, counted from 1 in the order each first
+    /// recorded an inference.
+    pub model_node: usize,
+    /// The Scene Render's place among the project's, as its measurement names it.
+    pub scene_render: usize,
     pub inferences: usize,
     pub inference_time: Spread,
     /// The Scene Render's submissions in the window, and those an inference ran during.
@@ -32,6 +33,95 @@ pub struct InferenceOverlap {
     /// submissions; a Scene Render's own submissions never overlap one another, so this is at
     /// most 1.
     pub share_of_inference_time_overlapping: f64,
+}
+
+/// The place of each Scene Render and each model node of a run, counted from 1 in the order each
+/// first recorded over the whole run: the same from run to run, where a node's run id is not.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NodePlaces {
+    /// Each Scene Render's place, by its run id.
+    scene_renders: BTreeMap<String, usize>,
+    /// Each model node's place among the nodes of its model, by model, then run id.
+    model_nodes: BTreeMap<String, BTreeMap<String, usize>>,
+}
+
+impl NodePlaces {
+    /// The places of the nodes that wrote `frames` and `inferences`, every record of the run.
+    pub fn of(frames: &[FrameRecord], inferences: &[InferenceRecord]) -> Self {
+        let scene_renders = places_in_the_order_first_recorded(
+            frames
+                .iter()
+                .map(|frame| (frame.node_run_id.as_str(), frame.host_ns)),
+        );
+        let mut inferences_by_model: BTreeMap<&str, Vec<(&str, u64)>> = BTreeMap::new();
+        for inference in inferences {
+            inferences_by_model
+                .entry(&inference.model)
+                .or_default()
+                .push((&inference.node_run_id, inference.host_ns));
+        }
+        let model_nodes = inferences_by_model
+            .into_iter()
+            .map(|(model, records)| {
+                (
+                    model.to_owned(),
+                    places_in_the_order_first_recorded(records.into_iter()),
+                )
+            })
+            .collect();
+        Self {
+            scene_renders,
+            model_nodes,
+        }
+    }
+
+    /// The place of the Scene Render `node_run_id`; `None` for one that wrote no record.
+    pub fn scene_render(&self, node_run_id: &str) -> Option<usize> {
+        self.scene_renders.get(node_run_id).copied()
+    }
+
+    /// The place of `model`'s node `node_run_id`; `None` for one that recorded no inference.
+    pub fn model_node(&self, model: &str, node_run_id: &str) -> Option<usize> {
+        self.model_nodes.get(model)?.get(node_run_id).copied()
+    }
+}
+
+/// The place of each node, counted from 1 in the order of its first record, ties broken by run
+/// id; each record is its node's run id and its `host_ts`.
+fn places_in_the_order_first_recorded<'record>(
+    records: impl Iterator<Item = (&'record str, u64)>,
+) -> BTreeMap<String, usize> {
+    let mut first_ns: BTreeMap<&str, u64> = BTreeMap::new();
+    for (node_run_id, host_ns) in records {
+        first_ns
+            .entry(node_run_id)
+            .and_modify(|first| *first = (*first).min(host_ns))
+            .or_insert(host_ns);
+    }
+    let mut in_order: Vec<(&str, u64)> = first_ns.into_iter().collect();
+    in_order.sort_by_key(|(node_run_id, first)| (*first, *node_run_id));
+    in_order
+        .into_iter()
+        .enumerate()
+        .map(|(index, (node_run_id, _))| (node_run_id.to_owned(), index + 1))
+        .collect()
+}
+
+/// A row of the inference trace: a Scene Render's submissions, or a model node's inferences,
+/// each named by its place.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum TraceRow {
+    SceneRender(usize),
+    ModelNode { model: String, place: usize },
+}
+
+impl std::fmt::Display for TraceRow {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SceneRender(place) => write!(formatter, "Scene Render {place}"),
+            Self::ModelNode { model, place } => write!(formatter, "{model} {place}"),
+        }
+    }
 }
 
 fn milliseconds_of_ns(ns: u64) -> f64 {
@@ -59,24 +149,31 @@ pub fn inferences_of_the_window<'record>(
 }
 
 /// Each model node's overlap with each Scene Render's submissions, from the `frames` and the
-/// `inferences` of the measured window; none when no model recorded an inference.
+/// `inferences` of the measured window, each node named by its place in `places`; none when no
+/// model recorded an inference.
 pub fn inference_overlaps(
     frames: &[&FrameRecord],
     inferences: &[&InferenceRecord],
+    places: &NodePlaces,
 ) -> Result<Vec<InferenceOverlap>> {
-    let mut submissions_by_render: BTreeMap<&str, Vec<Span>> = BTreeMap::new();
+    let mut submissions_by_render: BTreeMap<usize, Vec<Span>> = BTreeMap::new();
     for frame in frames {
         if let Some(submission) = frame.submission {
             submissions_by_render
-                .entry(&frame.node_run_id)
+                .entry(places.scene_render(&frame.node_run_id).unwrap_or_default())
                 .or_default()
                 .push(submission);
         }
     }
-    let mut runs_by_model_node: BTreeMap<(&str, &str), Vec<Span>> = BTreeMap::new();
+    let mut runs_by_model_node: BTreeMap<(&str, usize), Vec<Span>> = BTreeMap::new();
     for inference in inferences {
         runs_by_model_node
-            .entry((&inference.model, &inference.node_run_id))
+            .entry((
+                &inference.model,
+                places
+                    .model_node(&inference.model, &inference.node_run_id)
+                    .unwrap_or_default(),
+            ))
             .or_default()
             .push(inference.ran);
     }
@@ -103,8 +200,8 @@ pub fn inference_overlaps(
             let overlapping_ns: u64 = overlap_of_each_submission_ns.iter().sum();
             overlaps.push(InferenceOverlap {
                 model: (*model).to_owned(),
-                model_node: (*model_node).to_owned(),
-                scene_render: (*scene_render).to_owned(),
+                model_node: *model_node,
+                scene_render: *scene_render,
                 inferences: runs.len(),
                 inference_time,
                 submissions: submissions.len(),
@@ -122,21 +219,32 @@ pub fn inference_overlaps(
 }
 
 /// The window's Scene Render submissions and model inferences as a Chrome trace event file,
-/// which Perfetto and `chrome://tracing` open: one row for each Scene Render and each model node, in
-/// microseconds from the first span.
-pub fn chrome_trace(frames: &[&FrameRecord], inferences: &[&InferenceRecord]) -> serde_json::Value {
-    let mut rows: BTreeMap<String, Vec<Span>> = BTreeMap::new();
+/// which Perfetto and `chrome://tracing` open: one row for each Scene Render and each model
+/// node, in microseconds from the first span, each node named by its place in `places`.
+pub fn chrome_trace(
+    frames: &[&FrameRecord],
+    inferences: &[&InferenceRecord],
+    places: &NodePlaces,
+) -> serde_json::Value {
+    let mut rows: BTreeMap<TraceRow, Vec<Span>> = BTreeMap::new();
     for frame in frames {
         if let Some(submission) = frame.submission {
-            rows.entry(format!("Scene Render {}", frame.node_run_id))
-                .or_default()
-                .push(submission);
+            rows.entry(TraceRow::SceneRender(
+                places.scene_render(&frame.node_run_id).unwrap_or_default(),
+            ))
+            .or_default()
+            .push(submission);
         }
     }
     for inference in inferences {
-        rows.entry(format!("{} {}", inference.model, inference.node_run_id))
-            .or_default()
-            .push(inference.ran);
+        rows.entry(TraceRow::ModelNode {
+            model: inference.model.clone(),
+            place: places
+                .model_node(&inference.model, &inference.node_run_id)
+                .unwrap_or_default(),
+        })
+        .or_default()
+        .push(inference.ran);
     }
     let first_ns = rows
         .values()
@@ -146,6 +254,7 @@ pub fn chrome_trace(frames: &[&FrameRecord], inferences: &[&InferenceRecord]) ->
         .unwrap_or_default();
     let mut events = Vec::new();
     for (thread, (row, spans)) in rows.iter().enumerate() {
+        let row = row.to_string();
         events.push(serde_json::json!({
             "name": "thread_name", "ph": "M", "pid": 1, "tid": thread,
             "args": {"name": row},

@@ -5,7 +5,8 @@ name: Examples on the GPU rig
 # it, and stopped (tests/project-on-runtime/test_every_shipped_example_plays.py). The rig has
 # what a hosted runner lacks: a real GPU, a camera and an audio device, so the examples needing
 # them play here too. Once they have played, the stress-benchmark job runs the stress projects on a
-# release unit and reports their timings.
+# release unit, reports their timings and fails a pull request that makes the engine slower than
+# a committed baseline past its tolerance.
 #
 # The rig is a self-hosted runner labeled `tatolab-gpu-rig`, running as the owner's own user so
 # it has the toolchains, the camera and the audio session. This repository is public, and a pull
@@ -196,7 +197,7 @@ jobs:
   # one comment the job keeps up to date. It reports only: a slower engine does not fail the job,
   # and the job's own failure does not fail the run.
   stress-benchmark:
-    name: Stress benchmark (Linux GPU rig, report only)
+    name: Stress benchmark (Linux GPU rig)
     needs: every-example-plays
     if: >-
       github.event_name != 'pull_request'
@@ -206,18 +207,20 @@ jobs:
     # times out fails rather than cancels the job, so the summary and comment steps, which skip
     # a canceled job, still post the results written as each project ended. This job timeout
     # is a backstop above the steps' budgets together.
-    timeout-minutes: 110
-    continue-on-error: true
+    timeout-minutes: 150
     # Writing the pull request's comment is this job's alone; the fork guard above keeps an
     # outside contributor's code off a job holding this token.
     permissions:
       contents: read
       pull-requests: write
     steps:
+      # Two commits deep, so a pull request's merge commit has its base branch's tip as its first
+      # parent, whose baselines and stress set the gate reads.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           clean: false
+          fetch-depth: 2
 
       - name: Remove what an earlier run left untracked, keeping the ignored build
         run: git clean -ffd
@@ -235,37 +238,72 @@ jobs:
         timeout-minutes: 50
         run: cargo xtask build-runtime --release --machine-directories-under-a-test-root
 
-      # Another process computing on the GPU, such as the owner's own work on the rig, slows the
-      # stress projects; the summary names any, so a reader can discount the timings.
-      - name: Name any other process computing on the GPU
+      # The gate reads the baselines and the stress set as the base branch has them, never as
+      # the pull request changes them, so a pull request cannot loosen its own gate through the
+      # baseline files or the stress set. A push to main reads its own. The step fails when the
+      # base commit does not resolve or a file it holds cannot be read; a baseline the base
+      # commit does not hold is left out, and a base commit without a stress set has no gate
+      # yet, so the run reports only.
+      - name: Take the baselines the gate reads
+        id: baselines
+        env:
+          GATED_COMMIT: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}
         run: |
-          others="$(nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader || true)"
-          if [ -n "$others" ]; then
-            {
-              echo "> The GPU was shared while the stress projects ran, so their timings may be slower than the engine's:"
-              echo "$others" | sed 's/^/> - /'
-              echo
-            } > "$RUNNER_TEMP/gpu-shared.md"
+          directory="$RUNNER_TEMP/stress-baselines"
+          rm -rf "$directory"
+          mkdir -p "$directory"
+          if ! git rev-parse --verify --quiet "$GATED_COMMIT^{commit}" > /dev/null; then
+            echo "::error title=Stress benchmark::$GATED_COMMIT does not resolve to a commit, so the gate has no base to read"
+            exit 1
+          fi
+          stress_projects="tests/project-on-runtime/stress-projects"
+          for name in rig-baseline-of-main.json rig-baseline-before-milestone-2.json rig-baseline-before-the-retained-frame-program.json stress-set.json; do
+            if ! git cat-file -e "$GATED_COMMIT:$stress_projects/$name" 2> /dev/null; then
+              echo "::notice title=Stress benchmark::$GATED_COMMIT has no $name, so the gate leaves it out"
+              continue
+            fi
+            git show "$GATED_COMMIT:$stress_projects/$name" > "$directory/$name"
+            echo "the gate reads $name from $GATED_COMMIT"
+          done
+          if [ -f "$directory/stress-set.json" ]; then
+            echo "gated=true" >> "$GITHUB_OUTPUT"
+            : > "$RUNNER_TEMP/stress-gate-note.md"
           else
-            : > "$RUNNER_TEMP/gpu-shared.md"
+            echo "gated=false" >> "$GITHUB_OUTPUT"
+            rm -f "$directory"/rig-baseline-*.json
+            echo '{"stress_projects": {}}' > "$directory/stress-set.json"
+            {
+              echo "> $GATED_COMMIT has no stress set, so there is no gate yet: this run reports the timings and fails no pull request on them."
+              echo
+            } > "$RUNNER_TEMP/stress-gate-note.md"
           fi
 
       # The projects and their venvs go under the runner's own temporary directory, on disk,
-      # never the rig's size-capped `/tmp`.
-      # Each of the six stress projects takes at most about 6.5 minutes at the 300 s bound on
-      # its first frames; a cold heaviest project drew within a minute.
-      - name: Run every stress project
-        timeout-minutes: 45
+      # never the rig's size-capped `/tmp`. Each stress project runs paced, and each gated one
+      # once unpaced. A gated one past a metric's limit, or that ran while another process
+      # computed on the GPU, runs twice more and is read as the median of its runs; one with a
+      # failed run fails and is not run again. A push to main is measured and compared, and
+      # never fails on its timings.
+      - name: Run every stress project and gate it against the baselines
+        id: stress
+        timeout-minutes: 80
+        continue-on-error: ${{ github.event_name != 'pull_request' }}
         run: |
           rm -rf "$RUNNER_TEMP/stress-benchmark"
-          cargo xtask stress-benchmark all --first-frames-within-seconds 300 --out "$RUNNER_TEMP/stress-benchmark"
+          baselines=()
+          for baseline in "$RUNNER_TEMP"/stress-baselines/rig-baseline-*.json; do
+            [ -f "$baseline" ] && baselines+=(--compare-against "$baseline")
+          done
+          cargo xtask stress-benchmark all --unpaced --first-frames-within-seconds 300 \
+            --stress-set "$RUNNER_TEMP/stress-baselines/stress-set.json" \
+            "${baselines[@]}" --out "$RUNNER_TEMP/stress-benchmark"
 
       - name: Put the results in the job's summary
         if: ${{ !cancelled() }}
         run: |
           results="$RUNNER_TEMP/stress-benchmark/stress-benchmark.md"
           {
-            cat "$RUNNER_TEMP/gpu-shared.md" 2>/dev/null || true
+            cat "$RUNNER_TEMP/stress-gate-note.md" 2> /dev/null || true
             if [ -f "$results" ]; then cat "$results"; else echo "The stress benchmark wrote no results; see the job's log."; fi
           } > "$RUNNER_TEMP/stress-benchmark-summary.md"
           cat "$RUNNER_TEMP/stress-benchmark-summary.md" >> "$GITHUB_STEP_SUMMARY"
@@ -284,7 +322,7 @@ jobs:
             echo "$marker"
             cat "$RUNNER_TEMP/stress-benchmark-summary.md"
             echo
-            echo "From [this run]($RUN_URL), for the head $PULL_REQUEST_HEAD_SHA, measured as its merge commit $GITHUB_SHA. Report only: no timing fails the pull request."
+            echo "From [this run]($RUN_URL), for the head $PULL_REQUEST_HEAD_SHA, measured as its merge commit $GITHUB_SHA."
           } > "$RUNNER_TEMP/stress-benchmark-comment.md"
           # A comment's body takes at most 65,536 characters; the summary is cut below that, and
           # this keeps the lines around it from crossing it.
@@ -295,11 +333,22 @@ jobs:
           body = open(path, encoding="utf-8").read()
           if len(body) > 65000:
               rest = "\n\n… Cut here; the job summary and the stress-benchmark artifact hold the rest.\n"
-              closing_fence = "\n```"
-              kept = body[: 65000 - len(rest) - len(closing_fence)]
-              # A text block the cut lands in is closed, so the pointer renders outside it.
-              if sum(line.startswith("```") for line in kept.splitlines()) % 2 == 1:
-                  kept += closing_fence
+              # Room for the longest fence a quoted failure can need to be closed with.
+              closing_room = 4002
+              kept = body[: 65000 - len(rest) - closing_room]
+              # A text block the cut lands in is closed with its own fence, so the pointer renders
+              # outside it.
+              open_fence = None
+              for line in kept.splitlines():
+                  if open_fence is not None:
+                      if line.rstrip() == open_fence:
+                          open_fence = None
+                  else:
+                      fence = line[: len(line) - len(line.lstrip("`"))]
+                      if len(fence) >= 3:
+                          open_fence = fence
+              if open_fence is not None:
+                  kept += "\n" + open_fence
               open(path, "w", encoding="utf-8").write(kept + rest)
           EOF
           comment_id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST_NUMBER/comments" \
@@ -311,6 +360,23 @@ jobs:
           else
             gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST_NUMBER/comments" \
               -F body=@"$RUNNER_TEMP/stress-benchmark-comment.md" > /dev/null
+          fi
+
+      - name: Name the gate's outcome
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOME: ${{ steps.stress.outcome }}
+          GATED: ${{ steps.baselines.outputs.gated }}
+        run: |
+          results="$RUNNER_TEMP/stress-benchmark/stress-benchmark.md"
+          if [ "$OUTCOME" != "success" ]; then
+            echo "::error title=Stress benchmark::A gated stress project failed the speed gate or did not run; see the job's summary."
+          elif [ "$GATED" != "true" ]; then
+            echo "::notice title=Stress benchmark::The base branch has no stress set yet, so the run reported its timings and gated nothing."
+          elif grep -q '^\*\*Inconclusive, run again:\*\*' "$results"; then
+            echo "::warning title=Stress benchmark::$(grep '^\*\*Inconclusive, run again:\*\*' "$results" | sed 's/\*//g; s/\.$//'); no gated stress project failed, and these could not be judged like for like."
+          else
+            echo "::notice title=Stress benchmark::No gated stress project is slower than a baseline past its tolerance."
           fi
 
       - name: Keep the results with the run

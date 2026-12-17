@@ -8,12 +8,12 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result};
 use serde::Serialize;
 
-use super::inference_overlap::{InferenceOverlap, inference_overlaps, inferences_of_the_window};
+use super::inference_overlap::{
+    InferenceOverlap, NodePlaces, inference_overlaps, inferences_of_the_window,
+};
+use super::pacing::StressPacing;
 use super::records::{FrameRecord, InferenceRecord, MeasuredWindow, SubmissionSplit};
-use crate::render_score::moving_clip::{FrameTimeSpread, SCENE_RENDER_INTERVAL_MS};
-
-/// A frame period past this many intervals is a gap: a frame that came late enough to be seen.
-pub const GAP_INTERVALS: f64 = 1.5;
+use crate::render_score::moving_clip::FrameTimeSpread;
 
 /// The frames in flight of an engine that waits on each graphics batch before it returns.
 pub const FRAMES_IN_FLIGHT_OF_A_WAITED_BATCH: u32 = 1;
@@ -86,13 +86,15 @@ pub struct SceneRenderMeasurement {
     pub scene_render: usize,
     pub frames: usize,
     pub frame_period: Spread,
-    /// Frame periods longer than `GAP_INTERVALS` times Scene Render's interval.
-    pub gaps: usize,
-    pub gap_threshold_ms: f64,
+    /// Frame periods longer than the pacing's gap threshold; none for an unpaced run.
+    pub gaps: Option<usize>,
+    pub gap_threshold_ms: Option<f64>,
     /// How long each frame's CPU waited on the GPU for its submission.
     pub cpu_wait: Spread,
     pub cpu_through_the_submit: Spread,
     pub whole_frame: Spread,
+    /// Each frame's whole frame less its CPU wait on the GPU: the CPU's own time on the frame.
+    pub cpu_off_the_wait: Spread,
     pub gpu_time: Spread,
     /// The median CPU wait on the GPU over the median GPU time.
     pub cpu_wait_over_gpu_time: Option<f64>,
@@ -107,6 +109,8 @@ pub struct SceneRenderMeasurement {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StressProjectMeasurement {
     pub stress_project: String,
+    /// How the project's frames were paced.
+    pub pacing: StressPacing,
     /// The Vulkan device the runtime drew on, as it logged selecting it.
     pub device: Option<String>,
     pub measured_seconds: f64,
@@ -121,12 +125,14 @@ pub struct StressProjectMeasurement {
     /// How each model node's inference fell against each Scene Render's submissions, for each
     /// model that recorded its inferences.
     pub inference_overlap: Vec<InferenceOverlap>,
+    /// Each other process seen computing on the GPU over the measured window.
+    pub gpu_shared_with: Vec<String>,
 }
 
 impl StressProjectMeasurement {
-    /// The measurement of `stress_project`, drawn on `device`, from the frame and inference records
-    /// taken in `window`, refused unless each of its `scene_render_count` Scene Renders drew in
-    /// it.
+    /// The measurement of `stress_project`, drawn on `device` as `pacing` paced it, from the
+    /// frame and inference records taken in `window`, refused unless each of its
+    /// `scene_render_count` Scene Renders drew in it.
     pub fn of(
         stress_project: &str,
         device: Option<String>,
@@ -134,6 +140,7 @@ impl StressProjectMeasurement {
         inferences: &[InferenceRecord],
         window: &MeasuredWindow,
         scene_render_count: usize,
+        pacing: StressPacing,
     ) -> Result<Self> {
         let in_window = window.select(records);
         let mut by_node: BTreeMap<&str, Vec<&FrameRecord>> = BTreeMap::new();
@@ -145,24 +152,28 @@ impl StressProjectMeasurement {
             "{} of the project's {scene_render_count} Scene Render(s) drew in the measured window",
             by_node.len()
         );
-        // A node's run id differs on every run; the order the Scene Renders first drew in does
-        // not, ties broken by run id.
+        // A node's run id differs on every run; the order the Scene Renders first drew in over
+        // the whole run does not.
+        let places = NodePlaces::of(records, inferences);
         let mut in_the_order_they_drew: Vec<(&str, Vec<&FrameRecord>)> =
             by_node.into_iter().collect();
-        in_the_order_they_drew.sort_by_key(|(node_run_id, frames)| {
-            let first_ns = frames.iter().map(|frame| frame.host_ns).min();
-            (first_ns, *node_run_id)
-        });
+        in_the_order_they_drew.sort_by_key(|(node_run_id, _)| places.scene_render(node_run_id));
         let scene_renders = in_the_order_they_drew
             .into_iter()
-            .enumerate()
-            .map(|(index, (node_run_id, frames))| {
-                scene_render_over(index + 1, node_run_id, &frames, window)
+            .map(|(node_run_id, frames)| {
+                scene_render_over(
+                    places.scene_render(node_run_id).unwrap_or_default(),
+                    node_run_id,
+                    &frames,
+                    window,
+                    pacing,
+                )
             })
             .collect::<Result<Vec<_>>>()?;
         let gpu_ms: f64 = in_window.iter().filter_map(|record| record.gpu_ms).sum();
         Ok(Self {
             stress_project: stress_project.to_owned(),
+            pacing,
             device,
             measured_seconds: window.duration_ms() / 1000.0,
             scene_renders,
@@ -171,7 +182,9 @@ impl StressProjectMeasurement {
             inference_overlap: inference_overlaps(
                 &in_window,
                 &inferences_of_the_window(window, &in_window, inferences),
+                &places,
             )?,
+            gpu_shared_with: Vec::new(),
         })
     }
 
@@ -192,16 +205,18 @@ impl StressProjectMeasurement {
                 index + 1,
                 render.frames
             ));
-            lines.push(format!(
-                "    {:<22}{}",
-                format!("gaps over {:.0} ms", render.gap_threshold_ms),
-                render.gaps
-            ));
+            if let (Some(gaps), Some(gap_threshold_ms)) = (render.gaps, render.gap_threshold_ms) {
+                lines.push(format!(
+                    "    {:<22}{gaps}",
+                    format!("gaps over {gap_threshold_ms:.0} ms")
+                ));
+            }
             for (label, spread) in [
                 ("frame period", &render.frame_period),
                 ("CPU wait on the GPU", &render.cpu_wait),
                 ("CPU through submit", &render.cpu_through_the_submit),
                 ("whole frame", &render.whole_frame),
+                ("CPU off the wait", &render.cpu_off_the_wait),
                 ("GPU time", &render.gpu_time),
             ] {
                 lines.push(format!("    {label:<22}{spread}"));
@@ -228,7 +243,7 @@ impl StressProjectMeasurement {
         }
         for overlap in &self.inference_overlap {
             lines.push(format!(
-                "  {} ({}) beside Scene Render {} ({} inferences, {} ms): during {} of its {} \
+                "  {} {} beside Scene Render {} ({} inferences, {} ms): during {} of its {} \
                  submissions{}, {:.0}% of its inference time",
                 overlap.model,
                 overlap.model_node,
@@ -248,14 +263,15 @@ impl StressProjectMeasurement {
 }
 
 /// The Scene Render `node_run_id`, placed `scene_render` among the project's, over `window`,
-/// from its `frames` in it.
+/// from its `frames` in it, as `pacing` paced them.
 fn scene_render_over(
     scene_render: usize,
     node_run_id: &str,
     frames: &[&FrameRecord],
     window: &MeasuredWindow,
+    pacing: StressPacing,
 ) -> Result<SceneRenderMeasurement> {
-    let gap_threshold_ms = SCENE_RENDER_INTERVAL_MS * GAP_INTERVALS;
+    let gap_threshold_ms = pacing.gap_threshold_ms();
     let values = |pick: fn(&FrameRecord) -> Option<f64>| -> Vec<f64> {
         frames.iter().filter_map(|frame| pick(frame)).collect()
     };
@@ -266,14 +282,16 @@ fn scene_render_over(
     };
     let mut periods = values(|frame| frame.frame_period_ms);
     // A Scene Render that stopped drawing before the window ended has a period running to its
-    // end, which no record of its own holds.
+    // end, which no record of its own holds: past the gap threshold of a paced run, or past
+    // every period recorded of an unpaced one.
     let last_ns = frames
         .iter()
         .map(|frame| frame.host_ns)
         .max()
         .unwrap_or(window.start_ns());
     let since_its_last_frame_ms = (window.end_ns() - last_ns) as f64 / 1e6;
-    if since_its_last_frame_ms > gap_threshold_ms {
+    let longest_recorded_ms = periods.iter().copied().fold(0.0, f64::max);
+    if since_its_last_frame_ms > gap_threshold_ms.unwrap_or(longest_recorded_ms) {
         periods.push(since_its_last_frame_ms);
     }
     let submission_split = SubmissionSplit::PARTS
@@ -300,10 +318,12 @@ fn scene_render_over(
         scene_render,
         frames: frames.len(),
         frame_period: spread(&periods, "frame period")?,
-        gaps: periods
-            .iter()
-            .filter(|period| **period > gap_threshold_ms)
-            .count(),
+        gaps: gap_threshold_ms.map(|threshold_ms| {
+            periods
+                .iter()
+                .filter(|period| **period > threshold_ms)
+                .count()
+        }),
         gap_threshold_ms,
         cpu_wait,
         cpu_through_the_submit: spread(
@@ -311,6 +331,12 @@ fn scene_render_over(
             "CPU time through the submit",
         )?,
         whole_frame: spread(&values(|frame| frame.whole_frame_ms), "whole frame")?,
+        cpu_off_the_wait: spread(
+            // The two are timed apart, so a frame spent wholly waiting can read a hair below
+            // zero.
+            &values(|frame| Some((frame.whole_frame_ms? - frame.gpu_wait_ms?).max(0.0))),
+            "CPU time off the wait",
+        )?,
         gpu_time,
         cpu_wait_over_gpu_time: (gpu_time.median_ms > 0.0)
             .then(|| cpu_wait.median_ms / gpu_time.median_ms),

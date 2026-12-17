@@ -203,6 +203,15 @@ impl serde::Serialize for RuntimeUnitBuildProfile {
     }
 }
 
+impl<'de> serde::Deserialize<'de> for RuntimeUnitBuildProfile {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        name.parse().map_err(serde::de::Error::custom)
+    }
+}
+
 /// The file naming the build profile of the runtime unit rooted at `runtime_unit_root`.
 pub fn build_profile_file_in(runtime_unit_root: &Path) -> PathBuf {
     runtime_unit_root.join(BUILD_PROFILE_FILE_NAME)

@@ -1,0 +1,77 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+
+/// Mental-revert: a stress project the stress set names that has no comp document is held from
+/// the gate for nothing, and a misspelt name gates the scene it meant to hold.
+#[test]
+fn the_committed_stress_set_names_only_stress_projects_that_exist() {
+    let repository_root = crate::workspace_root().expect("the repository root");
+    let stress_set = StressSet::read(&repository_root.join(STRESS_SET_PATH)).unwrap();
+    let every_one = crate::stress_benchmark::every_stress_project(&repository_root).unwrap();
+    for name in stress_set.stress_projects.keys() {
+        assert!(every_one.contains(name), "{name} is not a stress project");
+    }
+    assert_eq!(
+        stress_set.report_only_until("virtual-set-50-materials-cubes-moving"),
+        Some("TAT-1128")
+    );
+    assert_eq!(
+        stress_set.report_only_until("virtual-set-50-materials-camera-orbiting"),
+        None,
+        "the orbiting camera is gated"
+    );
+}
+
+#[test]
+fn a_stress_project_the_set_does_not_name_is_gated_on_the_default_warm_up() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("stress-set.json");
+    let read = |text: &str| {
+        std::fs::write(&path, text).unwrap();
+        StressSet::read(&path)
+    };
+    let stress_set =
+        read(r#"{"stress_projects": {"slow-to-settle": {"warm_up_seconds": 90.0}}}"#).unwrap();
+    assert_eq!(stress_set.report_only_until("virtual-set-1080p"), None);
+    assert_eq!(stress_set.warm_up("virtual-set-1080p"), None);
+    assert_eq!(
+        stress_set.warm_up("slow-to-settle"),
+        Some(std::time::Duration::from_secs(90))
+    );
+    assert!(
+        read(r#"{"stress_projects": {"a": {"gated": false}}}"#).is_err(),
+        "an unknown field is refused"
+    );
+}
+
+/// A stress project's own warm-up is checked when the stress set is read, before any project
+/// runs.
+///
+/// Mental-revert: a negative warm-up is found only when its stress project's turn comes,
+/// after the others ran.
+#[test]
+fn a_warm_up_that_is_no_duration_is_refused_when_the_stress_set_is_read() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("stress-set.json");
+    std::fs::write(
+        &path,
+        r#"{"stress_projects": {"virtual-set-1080p": {"warm_up_seconds": -5.0}}}"#,
+    )
+    .unwrap();
+    let refused = StressSet::read(&path).unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("virtual-set-1080p"),
+        "{refused:#}"
+    );
+    std::fs::write(
+        &path,
+        r#"{"stress_projects": {"virtual-set-1080p": {"warm_up_seconds": 90.0}}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        StressSet::read(&path).unwrap().warm_up("virtual-set-1080p"),
+        Some(std::time::Duration::from_secs(90))
+    );
+}

@@ -1,0 +1,84 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+
+fn metrics(frames: f64, cpu_wait_median_ms: f64, cpu_off: Option<f64>) -> GatedMetrics {
+    GatedMetrics {
+        frames,
+        frame_period_median_ms: 16.0,
+        frame_period_p99_ms: 17.0,
+        cpu_wait_median_ms,
+        cpu_wait_over_gpu_time: Some(cpu_wait_median_ms / 6.0),
+        cpu_off_the_wait_median_ms: cpu_off,
+    }
+}
+
+#[test]
+fn a_median_of_an_even_count_is_the_mean_of_the_middle_two() {
+    assert_eq!(median(vec![3.0, 1.0, 2.0]), Some(2.0));
+    assert_eq!(median(vec![4.0, 1.0, 2.0, 3.0]), Some(2.5));
+    assert_eq!(median(Vec::new()), None);
+}
+
+/// Every metric is read and set through the one list, so a metric added to it is ranked and
+/// taken as a median like the rest.
+#[test]
+fn each_metric_reads_back_what_it_sets() {
+    for metric in SpeedGateMetric::ALL {
+        let mut written = metrics(1.0, 1.0, Some(1.0));
+        metric.set(&mut written, Some(42.0));
+        assert_eq!(metric.of(&written), Some(42.0), "{metric:?}");
+    }
+}
+
+#[test]
+fn each_metric_s_median_is_taken_alone_and_one_absent_from_a_run_is_absent() {
+    let medians = GatedMetrics::median_of(&[
+        metrics(620.0, 9.0, Some(4.0)),
+        metrics(624.0, 6.0, None),
+        metrics(622.0, 6.5, Some(5.0)),
+    ])
+    .unwrap();
+    assert_eq!(medians.frames, 622.0);
+    assert_eq!(medians.cpu_wait_median_ms, 6.5);
+    assert_eq!(medians.cpu_off_the_wait_median_ms, None);
+    assert_eq!(GatedMetrics::median_of(&[]), None);
+}
+
+#[test]
+fn ranking_sorts_each_metric_on_its_own() {
+    let ranked = ranked(&[
+        metrics(621.0, 9.0, Some(4.0)),
+        metrics(620.0, 6.0, Some(5.0)),
+    ]);
+    assert_eq!(
+        (
+            ranked[0].frames,
+            ranked[0].cpu_wait_median_ms,
+            ranked[0].cpu_off_the_wait_median_ms
+        ),
+        (620.0, 6.0, Some(4.0))
+    );
+    assert_eq!(
+        (
+            ranked[1].frames,
+            ranked[1].cpu_wait_median_ms,
+            ranked[1].cpu_off_the_wait_median_ms
+        ),
+        (621.0, 9.0, Some(5.0))
+    );
+}
+
+/// Each metric names its own tolerance, so no list ties the two by position.
+///
+/// Mental-revert: a metric added to `ALL` out of step with a separate tolerance list is held to
+/// another metric's tolerance.
+#[test]
+fn each_metric_s_tolerance_is_its_own() {
+    for metric in SpeedGateMetric::ALL {
+        assert_eq!(metric.tolerance().metric, metric);
+    }
+    let cpu_off = SpeedGateMetric::CpuOffTheWaitMedian.tolerance();
+    assert_eq!((cpu_off.relative, cpu_off.absolute), (0.30, 0.5));
+}

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::stress_benchmark::measurement::{FrameProgramEpochs, SceneRenderMeasurement};
+use crate::stress_benchmark::pacing::StressPacing;
 
 fn spread(median_ms: f64, p99_ms: f64) -> Spread {
     Spread {
@@ -20,11 +21,12 @@ fn scene_render(
         scene_render,
         frames: 624,
         frame_period: spread(16.02, 17.18),
-        gaps: 1,
-        gap_threshold_ms: 24.0,
+        gaps: Some(1),
+        gap_threshold_ms: Some(24.0),
         cpu_wait: spread(6.26, 6.41),
         cpu_through_the_submit: spread(0.5, 5.3),
         whole_frame: spread(10.33, 12.0),
+        cpu_off_the_wait: spread(4.07, 5.6),
         gpu_time: spread(6.18, 6.3),
         cpu_wait_over_gpu_time: Some(6.26 / 6.18),
         frame_program,
@@ -38,12 +40,14 @@ fn measured(
 ) -> StressProjectMeasurement {
     StressProjectMeasurement {
         stress_project: stress_project.to_owned(),
+        pacing: StressPacing::Paced,
         device: Some("NVIDIA GeForce RTX 3090".to_owned()),
         measured_seconds: 10.0,
         scene_renders,
         scene_render_gpu_busy_share: 0.386,
         frames_in_flight: 1,
         inference_overlap: Vec::new(),
+        gpu_shared_with: Vec::new(),
     }
 }
 
@@ -92,7 +96,7 @@ fn results() -> StressBenchmarkResults {
 #[test]
 fn the_results_record_what_they_were_measured_on_and_key_each_stress_project_by_name() {
     let written: serde_json::Value = serde_json::to_value(results()).unwrap();
-    assert_eq!(written["schema_version"], 2);
+    assert_eq!(written["schema_version"], 3);
     assert_eq!(written["commit"], "79078b172");
     assert_eq!(written["uncommitted_changes"], false);
     assert_eq!(written["build_profile"], "release");
@@ -111,9 +115,23 @@ fn the_results_record_what_they_were_measured_on_and_key_each_stress_project_by_
     assert_eq!(results().failed(), ["virtual-set-4k"]);
 }
 
+/// The unpaced run's frames a second sit beside the paced run's row, so the table shows how
+/// fast the engine draws, not only that it keeps its pace.
+///
+/// Mental-revert: without the unpaced column, every paced scene reads 16 ms and its headroom is
+/// hidden.
 #[test]
 fn the_markdown_summary_has_a_row_for_each_scene_render_and_names_each_failure() {
-    let summary = results().markdown_summary();
+    let mut results = results();
+    let mut unpaced = measured("virtual-set-1080p", vec![scene_render(1, None)]);
+    unpaced.pacing = StressPacing::Unpaced;
+    unpaced.scene_renders[0].frames = 716;
+    unpaced.measured_seconds = 5.0;
+    results.unpaced.insert(
+        "virtual-set-1080p".to_owned(),
+        StressProjectOutcome::Measured(unpaced),
+    );
+    let summary = results.markdown_summary(&[]);
     assert!(summary.contains("79078b172"), "{summary}");
     assert!(summary.contains("release"), "{summary}");
     assert!(summary.contains("580.95.05"), "{summary}");
@@ -124,9 +142,9 @@ fn the_markdown_summary_has_a_row_for_each_scene_render_and_names_each_failure()
     assert_eq!(
         rows,
         [
-            "| two-scene-renders | 1 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 6.18 | 1 | 39% | – |",
-            "| two-scene-renders | 2 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 6.18 | 1 | 39% | – |",
-            "| virtual-set-1080p | 1 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 6.18 | 1 | 39% | 2 → 2, 0 rises |",
+            "| two-scene-renders | 1 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 4.07 | 6.18 | 1 | 39% | – | – |",
+            "| two-scene-renders | 2 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 4.07 | 6.18 | 1 | 39% | – | – |",
+            "| virtual-set-1080p | 1 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 4.07 | 6.18 | 1 | 39% | 2 → 2, 0 rises | 143.2 |",
         ],
         "{summary}"
     );
@@ -141,10 +159,10 @@ fn the_markdown_summary_has_a_row_for_each_scene_render_and_names_each_failure()
 fn a_build_of_a_debug_unit_is_called_out_in_the_summary() {
     let mut results = results();
     results.measured_on.build_profile = Some(RuntimeUnitBuildProfile::Debug);
-    let summary = results.markdown_summary();
+    let summary = results.markdown_summary(&[]);
     assert!(summary.contains("not comparable"), "{summary}");
     results.measured_on.build_profile = None;
-    assert!(results.markdown_summary().contains("not comparable"));
+    assert!(results.markdown_summary(&[]).contains("not comparable"));
 }
 
 #[test]
@@ -190,7 +208,7 @@ fn the_summary_is_cut_below_a_comment_s_limit_naming_where_the_rest_is() {
             },
         );
     }
-    let summary = results.markdown_summary();
+    let summary = results.markdown_summary(&[]);
     assert!(
         summary.chars().count() <= SUMMARY_CHARACTERS_AT_MOST,
         "{}",
@@ -206,7 +224,7 @@ fn the_summary_is_cut_below_a_comment_s_limit_naming_where_the_rest_is() {
 }
 
 fn results_summary_of_a_short_run() -> String {
-    results().markdown_summary()
+    results().markdown_summary(&[])
 }
 
 /// Mental-revert: a cut that lands inside a failure's text block leaves the block open, and the
@@ -222,7 +240,7 @@ fn a_summary_cut_inside_a_text_block_closes_the_block_before_naming_where_the_re
             },
         );
     }
-    let summary = results.markdown_summary();
+    let summary = results.markdown_summary(&[]);
     let (kept, pointer) = summary
         .rsplit_once("\n\n… The summary is cut here")
         .expect("the summary is cut");
@@ -238,4 +256,91 @@ fn a_summary_cut_inside_a_text_block_closes_the_block_before_naming_where_the_re
         &kept[kept.len() - 200..]
     );
     assert!(summary.chars().count() <= SUMMARY_CHARACTERS_AT_MOST);
+}
+
+/// A failure's text quoting a fence line stays inside its block: the block's fence is longer
+/// than any run of backticks the text holds.
+///
+/// Mental-revert: under a fixed three-backtick fence, a line of three backticks in the text
+/// closes the block, and the rest of the comment renders inside the block the template's
+/// closing fence opens.
+#[test]
+fn a_failure_quoting_a_fence_line_stays_inside_its_block() {
+    let mut results = results();
+    results.stress_projects.insert(
+        "virtual-set-4k".to_owned(),
+        StressProjectOutcome::Failed {
+            why: "RuntimeError: before\n```\nafter ``````".to_owned(),
+        },
+    );
+    let summary = results.markdown_summary(&[]);
+    let lines: Vec<&str> = summary.lines().collect();
+    let before = lines
+        .iter()
+        .position(|line| line.contains("RuntimeError: before"))
+        .unwrap();
+    let opening = lines[before - 1];
+    assert_eq!(opening, "```````text", "{summary}");
+    assert_eq!(lines[before + 1], "```");
+    assert_eq!(lines[before + 2], "after ``````");
+    assert_eq!(lines[before + 3], "```````", "{summary}");
+}
+
+/// Mental-revert: closing a cut block with three backticks leaves a longer fence open.
+#[test]
+fn a_summary_cut_inside_a_long_fenced_block_closes_it_with_its_own_fence() {
+    let mut results = results();
+    for index in 0..40 {
+        results.stress_projects.insert(
+            format!("failed-{index}"),
+            StressProjectOutcome::Failed {
+                why: format!("{}\n```", "x".repeat(10_000)),
+            },
+        );
+    }
+    let summary = results.markdown_summary(&[]);
+    let (kept, _) = summary
+        .rsplit_once("\n\n… The summary is cut here")
+        .expect("the summary is cut");
+    assert!(kept.ends_with("x\n````"), "{}", &kept[kept.len() - 200..]);
+}
+
+/// Mental-revert: a measurement on a shared GPU reads as the engine's own speed.
+#[test]
+fn a_stress_project_measured_on_a_shared_gpu_is_named_under_the_table() {
+    let mut results = results();
+    if let Some(StressProjectOutcome::Measured(measurement)) =
+        results.stress_projects.get_mut("virtual-set-1080p")
+    {
+        measurement.gpu_shared_with = vec!["chrome (pid 7) at 31% GPU utilization".to_owned()];
+    }
+    let summary = results.markdown_summary(&[]);
+    assert!(
+        summary.contains(
+            "- virtual-set-1080p was measured on a GPU shared with chrome (pid 7) at 31% GPU utilization."
+        ),
+        "{summary}"
+    );
+}
+
+/// A stress project's unpaced run that failed says why under the table, as its column only
+/// shows a dash.
+///
+/// Mental-revert: an unpaced failure leaves a dash and no reason anywhere in the summary.
+#[test]
+fn an_unpaced_run_that_failed_is_named_with_why_under_the_table() {
+    let mut results = results();
+    results.unpaced.insert(
+        "virtual-set-1080p".to_owned(),
+        StressProjectOutcome::Failed {
+            why: "0 of 1 Scene Render(s) drew within 120s\nthe end of the log".to_owned(),
+        },
+    );
+    let summary = results.markdown_summary(&[]);
+    assert!(
+        summary.contains(
+            "- virtual-set-1080p's unpaced run failed: 0 of 1 Scene Render(s) drew within 120s"
+        ),
+        "{summary}"
+    );
 }
