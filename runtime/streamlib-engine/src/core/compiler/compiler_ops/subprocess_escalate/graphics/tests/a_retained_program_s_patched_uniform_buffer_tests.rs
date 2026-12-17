@@ -8,8 +8,8 @@
 //! offsets one value would overlap at, are refused at declare.
 
 use super::retained_frame_program_under_test::{
-    GREEN, GREEN_RGBA, HelperDeclaringPrograms, a_delta_of, a_draw, a_draw_pass, a_fixed_square,
-    a_program, a_registered_texture, a_surface,
+    GREEN, GREEN_RGBA, HelperDeclaringPrograms, WHITE_RGBA, a_delta_of, a_draw, a_draw_pass,
+    a_fixed_square, a_program, a_registered_texture, a_surface,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestPerFrameUniformBuffer,
@@ -21,9 +21,6 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::iceoryx2::FrameProgramDelta;
 
 const SIDE: u32 = 32;
-
-/// White, as a color of every channel 1 is painted.
-const WHITE_RGBA: [u8; 4] = [255, 255, 255, 255];
 
 /// The program `name` painting green into the registered texture `target`,
 /// its color's red and blue channels, at bytes `offsets`, one per-frame

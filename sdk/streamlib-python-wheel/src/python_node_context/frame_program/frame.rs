@@ -45,6 +45,8 @@ pub(crate) struct FrameRan {
     pub(crate) gpu_times_of_completed_ticks: Vec<PythonFrameProgramGpuTimes>,
     pub(crate) bytes_the_engine_read_from_this_helper: u64,
     pub(crate) bytes_of_the_requests_the_engine_read_from_this_helper: u64,
+    pub(crate) host_waits_on_gpu_work_ms: f64,
+    pub(crate) frames_in_flight: u32,
     /// Where the frame's submission spent its time, as a pass list's does.
     pub(crate) split: SubmissionSplit,
 }
@@ -629,6 +631,22 @@ impl PythonFrameProgramFrame {
     #[getter]
     fn returned_ns(&self) -> Option<u64> {
         self.ran(|ran| ran.split.returned_ns()).flatten()
+    }
+
+    /// How long the engine blocked on the GPU's work for this node, in
+    /// milliseconds: in this frame, and in everything else the node asked of it
+    /// since the frame before that ran; `None` until it ran.
+    #[getter]
+    fn host_waits_on_gpu_work_ms(&self) -> Option<f64> {
+        self.ran(|ran| ran.host_waits_on_gpu_work_ms)
+    }
+
+    /// How many of the node's frames were on the GPU when the engine answered
+    /// this one, itself among them while it still ran, and 0 where none did or
+    /// the engine could not tell; `None` until it ran.
+    #[getter]
+    fn frames_in_flight(&self) -> Option<u32> {
+        self.ran(|ran| ran.frames_in_flight)
     }
 
     /// A diagnostic: of `bytes_the_engine_read_from_this_helper`, the bytes of

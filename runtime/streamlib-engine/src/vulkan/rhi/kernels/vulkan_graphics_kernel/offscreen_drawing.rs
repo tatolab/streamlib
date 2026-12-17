@@ -9,6 +9,7 @@ use crate::core::rhi::{
     VertexInputState, Viewport,
 };
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use super::offscreen_attachment_entry::{
     ResolvedColorAttachment, ResolvedDepthAttachment, attachment_entry_barrier,
@@ -46,7 +47,7 @@ impl VulkanGraphicsKernelInner {
 
         unsafe {
             self.device
-                .wait_for_fences(&[fence], true, u64::MAX)
+                .wait_for_every_fence_timed(&[fence], u64::MAX)
                 .map_err(|e| {
                     Error::GpuError(format!(
                         "Graphics kernel '{}': wait_for_fences failed: {e}",
@@ -118,7 +119,7 @@ impl VulkanGraphicsKernelInner {
                 .submit_to_queue(self.queue, &[submit], fence)?;
 
             self.device
-                .wait_for_fences(&[fence], true, u64::MAX)
+                .wait_for_every_fence_timed(&[fence], u64::MAX)
                 .map_err(|e| {
                     Error::GpuError(format!(
                         "Graphics kernel '{}': post-submit wait failed: {e}",

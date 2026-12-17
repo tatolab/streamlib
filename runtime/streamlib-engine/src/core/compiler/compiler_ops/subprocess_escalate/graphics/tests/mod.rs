@@ -131,10 +131,14 @@ mod pass_list_under_test;
 mod retained_frame_program_under_test;
 mod texture_array_draw_tests;
 mod textures_the_engine_holds_for_a_list_tests;
+#[cfg(target_os = "linux")]
+mod two_ticks_of_a_retained_program_in_flight_tests;
 mod uniform_buffer_draw_tests;
 mod volume_texture_tests;
 #[cfg(target_os = "linux")]
 mod what_a_batch_reads_is_let_go_once_its_submission_completes_tests;
+#[cfg(target_os = "linux")]
+mod what_a_tick_in_flight_reads_rewritten_tests;
 mod wire_pipeline_state_to_rhi_tests;
 
 /// A fragment stage drawing `frame_number` over the whole picture, in red, as

@@ -232,8 +232,17 @@ pub struct FrameRecord {
     pub frame_period_ms: Option<f64>,
     pub whole_frame_ms: Option<f64>,
     pub cpu_ms_through_the_submit: Option<f64>,
-    /// How long the frame's submission waited on the GPU.
-    pub gpu_wait_ms: Option<f64>,
+    /// How long the engine blocked on the GPU's work for the node since the frame before: in the
+    /// frame's submission, and in everything else the node asked of it.
+    pub cpu_wait_ms: Option<f64>,
+    /// From just before the frame's submit until the engine answered it: a wait on the GPU where
+    /// the answer waited for the submission to complete, the CPU's own time where it did not.
+    pub submit_to_answer_ms: Option<f64>,
+    /// How many of the node's frames were on the GPU when this one was answered.
+    pub frames_in_flight: Option<u64>,
+    /// The frame program's count of this frame. A tick dropped or refused takes a number and
+    /// writes no record, so the numbers missing between two records are the ticks not run.
+    pub frame_program_tick: Option<u64>,
     /// The GPU's time on the frame's passes.
     pub gpu_ms: Option<f64>,
     /// Where the frame's submission spent its time.
@@ -243,6 +252,14 @@ pub struct FrameRecord {
     /// The epoch of the frame program Scene Render ran the frame with, which rises each time it
     /// declares the program again; absent from a record of a Scene Render that names none.
     pub frame_program_epoch: Option<u64>,
+}
+
+impl FrameRecord {
+    /// How long the frame's submission blocked on the GPU: no longer than it took to answer, nor
+    /// than every wait the engine counted.
+    pub fn blocked_in_its_submission_ms(&self) -> Option<f64> {
+        Some(self.submit_to_answer_ms?.min(self.cpu_wait_ms?))
+    }
 }
 
 impl LogRecord for FrameRecord {
@@ -267,7 +284,10 @@ impl LogRecord for FrameRecord {
             frame_period_ms: parsed.number("frame_period_ms"),
             whole_frame_ms: parsed.number("whole_frame_ms"),
             cpu_ms_through_the_submit: parsed.number("cpu_ms_through_the_submit"),
-            gpu_wait_ms: parsed.number("gpu_wait_ms"),
+            cpu_wait_ms: parsed.number("host_waits_on_gpu_work_ms"),
+            submit_to_answer_ms: parsed.number("gpu_wait_ms"),
+            frames_in_flight: parsed.whole_number("frames_in_flight"),
+            frame_program_tick: parsed.whole_number("frame_program_tick"),
             gpu_ms: parsed.number("gpu_ms"),
             submission_split,
             submission: parsed.span("submission_began_ns", "submission_ended_ns"),

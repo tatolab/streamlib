@@ -19,7 +19,7 @@ pub struct GatedMetrics {
     pub cpu_wait_median_ms: f64,
     /// The median CPU wait on the GPU over the median GPU time.
     pub cpu_wait_over_gpu_time: Option<f64>,
-    /// The median of each frame's whole frame less its CPU wait.
+    /// The median of each frame's whole frame less what its submission blocked on the GPU.
     pub cpu_off_the_wait_median_ms: Option<f64>,
 }
 

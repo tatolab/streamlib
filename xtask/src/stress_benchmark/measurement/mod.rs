@@ -15,9 +15,6 @@ use super::pacing::StressPacing;
 use super::records::{FrameRecord, InferenceRecord, MeasuredWindow, SubmissionSplit};
 use crate::render_score::moving_clip::FrameTimeSpread;
 
-/// The frames in flight of an engine that waits on each graphics batch before it returns.
-pub const FRAMES_IN_FLIGHT_OF_A_WAITED_BATCH: u32 = 1;
-
 /// The median, 99th percentile and worst of a series, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Spread {
@@ -85,15 +82,25 @@ pub struct SceneRenderMeasurement {
     /// drew; the same from run to run, where its node's run id is not.
     pub scene_render: usize,
     pub frames: usize,
+    /// The frame program's ticks dropped or refused between two frames drawn, by the numbers
+    /// missing between the records; none when no record names its number. A frame drawn at a
+    /// second try, without a part whose textures were refused, leaves one; a frame whose
+    /// declaration was refused leaves none.
+    pub ticks_not_run: Option<u64>,
+    /// The most of the node's frames on the GPU as one of them was answered; none when no record
+    /// says.
+    pub most_frames_in_flight: Option<u64>,
     pub frame_period: Spread,
     /// Frame periods longer than the pacing's gap threshold; none for an unpaced run.
     pub gaps: Option<usize>,
     pub gap_threshold_ms: Option<f64>,
-    /// How long each frame's CPU waited on the GPU for its submission.
+    /// How long the engine blocked on the GPU's work for the node from each frame to the next,
+    /// wherever it waited.
     pub cpu_wait: Spread,
     pub cpu_through_the_submit: Spread,
     pub whole_frame: Spread,
-    /// Each frame's whole frame less its CPU wait on the GPU: the CPU's own time on the frame.
+    /// Each frame's whole frame less what its submission blocked on the GPU. A wait anywhere else
+    /// in the frame stays in it.
     pub cpu_off_the_wait: Spread,
     pub gpu_time: Spread,
     /// The median CPU wait on the GPU over the median GPU time.
@@ -118,10 +125,6 @@ pub struct StressProjectMeasurement {
     /// The GPU's time on every Scene Render's passes over the window's wall time; another
     /// node's GPU work, such as a model's, is not in it.
     pub scene_render_gpu_busy_share: f64,
-    /// The most frames whose GPU work is outstanding at once. The engine waits on each graphics
-    /// batch's GPU work before the batch returns, so it is 1; the frame records hold nothing
-    /// that counts more.
-    pub frames_in_flight: u32,
     /// How each model node's inference fell against each Scene Render's submissions, for each
     /// model that recorded its inferences.
     pub inference_overlap: Vec<InferenceOverlap>,
@@ -178,7 +181,6 @@ impl StressProjectMeasurement {
             measured_seconds: window.duration_ms() / 1000.0,
             scene_renders,
             scene_render_gpu_busy_share: gpu_ms / window.duration_ms(),
-            frames_in_flight: FRAMES_IN_FLIGHT_OF_A_WAITED_BATCH,
             inference_overlap: inference_overlaps(
                 &in_window,
                 &inferences_of_the_window(window, &in_window, inferences),
@@ -191,13 +193,11 @@ impl StressProjectMeasurement {
     /// The measurement as lines to print.
     pub fn report(&self) -> String {
         let mut lines = vec![format!(
-            "{} on {}: {:.1} s measured, the GPU busy on Scene Render {:.0}%, frames in flight {} \
-             (each batch waits on its GPU work)",
+            "{} on {}: {:.1} s measured, the GPU busy on Scene Render {:.0}%",
             self.stress_project,
             self.device.as_deref().unwrap_or("an unnamed device"),
             self.measured_seconds,
-            self.scene_render_gpu_busy_share * 100.0,
-            self.frames_in_flight
+            self.scene_render_gpu_busy_share * 100.0
         )];
         for (index, render) in self.scene_renders.iter().enumerate() {
             lines.push(format!(
@@ -205,6 +205,14 @@ impl StressProjectMeasurement {
                 index + 1,
                 render.frames
             ));
+            for (label, count) in [
+                ("ticks not run", render.ticks_not_run),
+                ("most frames in flight", render.most_frames_in_flight),
+            ] {
+                if let Some(count) = count {
+                    lines.push(format!("    {label:<22}{count}"));
+                }
+            }
             if let (Some(gaps), Some(gap_threshold_ms)) = (render.gaps, render.gap_threshold_ms) {
                 lines.push(format!(
                     "    {:<22}{gaps}",
@@ -312,11 +320,19 @@ fn scene_render_over(
                 })
         })
         .collect::<Result<Vec<_>>>()?;
-    let cpu_wait = spread(&values(|frame| frame.gpu_wait_ms), "CPU wait on the GPU")?;
+    let cpu_wait = spread(
+        &values(|frame| frame.cpu_wait_ms),
+        "CPU wait on the GPU, host_waits_on_gpu_work_ms in the records",
+    )?;
     let gpu_time = spread(&values(|frame| frame.gpu_ms), "GPU time")?;
     Ok(SceneRenderMeasurement {
         scene_render,
         frames: frames.len(),
+        ticks_not_run: ticks_not_run_between(frames),
+        most_frames_in_flight: frames
+            .iter()
+            .filter_map(|frame| frame.frames_in_flight)
+            .max(),
         frame_period: spread(&periods, "frame period")?,
         gaps: gap_threshold_ms.map(|threshold_ms| {
             periods
@@ -334,7 +350,9 @@ fn scene_render_over(
         cpu_off_the_wait: spread(
             // The two are timed apart, so a frame spent wholly waiting can read a hair below
             // zero.
-            &values(|frame| Some((frame.whole_frame_ms? - frame.gpu_wait_ms?).max(0.0))),
+            &values(|frame| {
+                Some((frame.whole_frame_ms? - frame.blocked_in_its_submission_ms()?).max(0.0))
+            }),
             "CPU time off the wait",
         )?,
         gpu_time,
@@ -343,6 +361,24 @@ fn scene_render_over(
         frame_program: frame_program_epochs_of(frames),
         submission_split,
     })
+}
+
+/// The frame program's numbers missing between the records of `frames`, from those whose record
+/// names one; `None` when none does.
+fn ticks_not_run_between(frames: &[&FrameRecord]) -> Option<u64> {
+    let ticks: Vec<u64> = frames
+        .iter()
+        .filter_map(|frame| frame.frame_program_tick)
+        .collect();
+    if ticks.is_empty() {
+        return None;
+    }
+    Some(
+        ticks
+            .windows(2)
+            .map(|pair| pair[1].saturating_sub(pair[0]).saturating_sub(1))
+            .sum(),
+    )
 }
 
 /// The frame program's epochs over `frames`, in the order the log holds them, which is the order

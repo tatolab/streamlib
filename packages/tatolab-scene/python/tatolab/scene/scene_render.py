@@ -908,7 +908,7 @@ def SceneRender(
             reflections.get(), held_face_points.frames_imported(),
         )
         passes_began = time.perf_counter()
-        # The passes in the order they draw, one frame of the program the engine waits on once:
+        # The passes in the order they draw, one frame of the program, submitted once:
         # the shadows first, only in the frame after a change was taken up. The color pass
         # clears the depth attachment the depth and normals pass drew, since a surface partly
         # see-through is drawn there and hides nothing behind it. A part whose textures the

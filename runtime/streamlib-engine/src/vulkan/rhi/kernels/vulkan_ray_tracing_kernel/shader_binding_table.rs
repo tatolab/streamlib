@@ -15,6 +15,7 @@ use crate::core::rhi::{
     RayTracingKernelDescriptor, RayTracingShaderGroup, RayTracingShaderStage, RayTracingStage,
 };
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::HostVulkanDevice;
 
@@ -378,7 +379,7 @@ fn upload_bytes_to_buffer(
     let submit_result =
         unsafe { HostVulkanDevice::submit_to_queue(vulkan_device, queue, &[submit], fence) };
     let wait_result: Result<()> = if submit_result.is_ok() {
-        unsafe { device.wait_for_fences(&[fence], true, u64::MAX) }
+        unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }
             .map(|_| ())
             .map_err(|e| {
                 Error::GpuError(format!(

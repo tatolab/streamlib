@@ -8,6 +8,7 @@ use crate::core::Result;
 use crate::vulkan::rhi::HostVulkanTexture;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::vulkan::rhi::VulkanTextureLike;
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::PixelBufferUploadFinalTextureLayout;
@@ -254,7 +255,7 @@ impl HostVulkanDevice {
             .command_buffer_infos(&cb_submits)
             .build();
         unsafe { self.submit_to_queue(queue, &[submit], fence) }?;
-        unsafe { device.wait_for_fences(&[fence], true, u64::MAX) }
+        unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }
             .map_err(|e| Error::GpuError(format!("wait: {e}")))?;
 
         Ok(PixelBufferUploadFinalTextureLayout {
@@ -445,7 +446,7 @@ impl HostVulkanDevice {
             .command_buffer_infos(&cb_submits)
             .build();
         unsafe { self.submit_to_queue(queue, &[submit], fence) }?;
-        unsafe { device.wait_for_fences(&[fence], true, u64::MAX) }
+        unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }
             .map_err(|e| Error::GpuError(format!("qfot wait: {e}")))?;
 
         unsafe { device.destroy_fence(fence, None) };

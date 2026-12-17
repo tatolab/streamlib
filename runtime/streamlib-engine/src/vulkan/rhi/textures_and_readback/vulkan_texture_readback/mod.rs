@@ -33,6 +33,7 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 use crate::host_rhi::HostTextureExt;
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::HostVulkanDevice;
 
@@ -392,13 +393,14 @@ impl VulkanTextureReadback {
             .semaphores(&semaphores)
             .values(&values)
             .build();
-        let outcome = unsafe { self.device.wait_semaphores(&info, timeout_ns) }.map_err(|e| {
-            TextureReadbackError::Submit {
-                label: self.label.clone(),
-                what: "vkWaitSemaphores",
-                cause: e.to_string(),
-            }
-        })?;
+        let outcome =
+            unsafe { self.device.wait_semaphores_timed(&info, timeout_ns) }.map_err(|e| {
+                TextureReadbackError::Submit {
+                    label: self.label.clone(),
+                    what: "vkWaitSemaphores",
+                    cause: e.to_string(),
+                }
+            })?;
         // Vulkan reports timeout as `VK_TIMEOUT` (a positive success
         // code), not as an error. vulkanalia returns it via Ok().
         if outcome == vk::SuccessCode::TIMEOUT {
@@ -690,7 +692,7 @@ impl VulkanTextureReadback {
                 .semaphores(&semaphores)
                 .values(&values)
                 .build();
-            let waited = unsafe { self.device.wait_semaphores(&info, wait_at_most_ns) };
+            let waited = unsafe { self.device.wait_semaphores_timed(&info, wait_at_most_ns) };
             if !matches!(waited, Ok(vk::SuccessCode::SUCCESS)) {
                 std::mem::forget(state.source_of_the_pending_copy.take());
                 tracing::warn!(

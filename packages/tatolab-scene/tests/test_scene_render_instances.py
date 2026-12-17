@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy
 import pytest
+from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labeled, the_room
 from tatolab.scene import scene_render_instances
 from tatolab.scene.instances import copies_numbers, scene_with_the_copies
@@ -132,6 +133,25 @@ def test_copies_that_move_cast_their_shadows_again_into_every_tile(tmp_path: Pat
     each_frame(ctx)
 
     assert len(shadows.draws) == 4, "moved copies draw the shadows again"
+
+
+def test_copies_that_moved_in_a_dropped_frame_cast_their_shadows_in_the_next(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = the_lit_room(tmp_path)
+    states.waiting.append(with_dots(room, tmp_path, [[0, 0, 0], [1, 0, 0]]))
+    each_frame(ctx)
+    shadows = kernel_labeled(ctx, "scene-render-shadows")
+    drawn_before = len(shadows.draws)
+
+    states.waiting.append(with_dots(room, tmp_path, [[3, 0, 0], [1, 0, 0]]))
+    ctx.gpu_limited_access.refusing = "past the budget"
+    with pytest.raises(FrameDroppedStandIn):
+        each_frame(ctx)
+    assert len(shadows.draws) == drawn_before, "the dropped frame draws nothing"
+    each_frame(ctx)
+
+    assert len(shadows.draws) == drawn_before + 2, "the next draws the scene's shadows and the copies'"
+    assert rows_read_by(shadows.draws[-1])[:2, 0].tolist() == [3, 1], "where the copies moved to"
 
 
 def test_a_pick_on_a_copy_names_the_shape_and_which_copy_it_is(tmp_path: Path):

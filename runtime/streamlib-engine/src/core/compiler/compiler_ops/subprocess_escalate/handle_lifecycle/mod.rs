@@ -8,6 +8,7 @@ mod compute_kernel_registrations_of_one_helper;
 #[cfg(test)]
 mod failures_a_test_injects;
 mod helper_buffers_read_or_written;
+mod host_waits_on_gpu_work_of_one_helper;
 mod index_bytes_kept_on_the_host;
 mod node_output_pool_slots_kept_until_unheld;
 mod node_output_pools_of_one_helper;
@@ -21,6 +22,7 @@ use compute_kernel_registrations_of_one_helper::ComputeKernelRegistrationsOfOneH
 pub(crate) use helper_buffers_read_or_written::{
     GeometryRefillGeneration, HelperBufferKind, HelperBuffersReadOrWritten,
 };
+use host_waits_on_gpu_work_of_one_helper::HostWaitsOnGpuWorkOfOneHelper;
 pub(crate) use index_bytes_kept_on_the_host::{IndexBytesKeptOnTheHost, IndexRangeChecked};
 pub(crate) use node_output_pools_of_one_helper::{
     NodeOutputFrameHandOff, NodeOutputFramePublished, NodeOutputFreshSlotHandOff,
@@ -303,6 +305,9 @@ pub(crate) struct EscalateHandleRegistry {
     /// declaration of one where its bridge says how.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     frame_program_channel_of_the_helper: super::pass_lists::FrameProgramChannelOfOneHelper,
+    /// How long the engine blocked on the GPU's work for this helper since
+    /// the last tick that ran carried it.
+    host_waits_on_gpu_work: HostWaitsOnGpuWorkOfOneHelper,
     /// Where a failure of the helper's GPU work, found after the reply that
     /// answered it, fails the node.
     failure_the_node_reported_of_itself: Arc<FailureTheNodeReportedOfItself>,

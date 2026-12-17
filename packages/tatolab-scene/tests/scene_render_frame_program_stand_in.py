@@ -36,6 +36,10 @@ class FrameProgramRefusedStandIn(RuntimeError):
         self.reason, self.refused_resource = reason, refused_resource
 
 
+class FrameDroppedStandIn(BaseException):
+    """As the runtime's `FrameDroppedAtTheFramesInFlightBudget`, which is no `Exception`."""
+
+
 class _Held:
     """What a declaration names: a transient, a temporal history or an export."""
 
@@ -181,6 +185,8 @@ class FrameStandIn:
         self.returned_ns: "int | None" = None
         self.bytes_the_engine_read_from_this_helper: "int | None" = None
         self.bytes_of_the_requests_the_engine_read_from_this_helper: "int | None" = None
+        self.host_waits_on_gpu_work_ms: "float | None" = None
+        self.frames_in_flight: "int | None" = None
 
     def __enter__(self) -> "FrameStandIn":
         return self
@@ -306,6 +312,9 @@ class FrameProgramStandIn:
         flags = {**self.flags, **frame.flags}
         extent = frame.extent or self.extent
         assert extent is not None, "a program following the extent runs at one"
+        if self.gpu.refusing == "past the budget":
+            self.gpu.refusing = None
+            raise FrameDroppedStandIn(f"frame program {self.name!r} has two frames on the GPU already")
         allocated: "list[str]" = []
         for held in declaration.held:
             if held.kind != "export":
@@ -417,3 +426,5 @@ class FrameProgramStandIn:
         # Each declaration is all the node sends over its socket; a frame sends nothing there.
         frame.bytes_the_engine_read_from_this_helper = len(self.declarations)
         frame.bytes_of_the_requests_the_engine_read_from_this_helper = len(self.declarations)
+        frame.host_waits_on_gpu_work_ms = 0.25
+        frame.frames_in_flight = 2

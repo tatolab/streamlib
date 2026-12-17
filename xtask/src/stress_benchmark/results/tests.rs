@@ -20,6 +20,8 @@ fn scene_render(
     SceneRenderMeasurement {
         scene_render,
         frames: 624,
+        ticks_not_run: Some(2),
+        most_frames_in_flight: Some(2),
         frame_period: spread(16.02, 17.18),
         gaps: Some(1),
         gap_threshold_ms: Some(24.0),
@@ -45,7 +47,6 @@ fn measured(
         measured_seconds: 10.0,
         scene_renders,
         scene_render_gpu_busy_share: 0.386,
-        frames_in_flight: 1,
         inference_overlap: Vec::new(),
         gpu_shared_with: Vec::new(),
     }
@@ -96,7 +97,7 @@ fn results() -> StressBenchmarkResults {
 #[test]
 fn the_results_record_what_they_were_measured_on_and_key_each_stress_project_by_name() {
     let written: serde_json::Value = serde_json::to_value(results()).unwrap();
-    assert_eq!(written["schema_version"], 3);
+    assert_eq!(written["schema_version"], 4);
     assert_eq!(written["commit"], "79078b172");
     assert_eq!(written["uncommitted_changes"], false);
     assert_eq!(written["build_profile"], "release");
@@ -142,9 +143,9 @@ fn the_markdown_summary_has_a_row_for_each_scene_render_and_names_each_failure()
     assert_eq!(
         rows,
         [
-            "| two-scene-renders | 1 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 4.07 | 6.18 | 1 | 39% | – | – |",
-            "| two-scene-renders | 2 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 4.07 | 6.18 | 1 | 39% | – | – |",
-            "| virtual-set-1080p | 1 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 4.07 | 6.18 | 1 | 39% | 2 → 2, 0 rises | 143.2 |",
+            "| two-scene-renders | 1 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 4.07 | 6.18 | 1 | 2 | 2 | 39% | – | – |",
+            "| two-scene-renders | 2 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 4.07 | 6.18 | 1 | 2 | 2 | 39% | – | – |",
+            "| virtual-set-1080p | 1 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 4.07 | 6.18 | 1 | 2 | 2 | 39% | 2 → 2, 0 rises | 143.2 |",
         ],
         "{summary}"
     );

@@ -460,6 +460,18 @@ class FrameProgramFrame(Protocol):
         ...
 
     @property
+    def host_waits_on_gpu_work_ms(self) -> float | None:
+        """How long the engine blocked on the GPU's work for this node, in milliseconds: in this
+        frame, and in everything else the node asked of it since the frame before that ran."""
+        ...
+
+    @property
+    def frames_in_flight(self) -> int | None:
+        """How many of the node's frames were on the GPU when the engine answered this one, itself
+        among them while it still ran; 0 where none did or the engine could not tell."""
+        ...
+
+    @property
     def bytes_of_the_requests_the_engine_read_from_this_helper(self) -> int | None:
         """A diagnostic: of `bytes_the_engine_read_from_this_helper`, the bytes of the requests
         this node waited on an answer to, its log records left out. A frame sends none, so the

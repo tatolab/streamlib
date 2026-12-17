@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 import tatolab.scene.scene_render
+from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import (
     EditorViewInputs,
     GpuStandIn,
@@ -134,9 +135,13 @@ def test_a_cards_frames_are_copied_in_ahead_of_the_passes_in_the_frames_one_batc
     assert copied[-1] != "guest-video", "and the depth picture is copied out last"
 
 
-@pytest.mark.parametrize("refusing", ["batch", "pool r32_float"], ids=["the batch", "the depth picture's texture"])
+@pytest.mark.parametrize(
+    ("refusing", "raised"),
+    [("batch", RuntimeError), ("pool r32_float", RuntimeError), ("past the budget", FrameDroppedStandIn)],
+    ids=["the batch", "the depth picture's texture", "two frames on the GPU already"],
+)
 def test_a_frame_that_fails_after_its_landing_leaves_no_card_frame_held_whose_texture_missed_its_copy(
-    tmp_path: Path, refusing: str
+    tmp_path: Path, refusing: str, raised: "type[BaseException]"
 ):
     video = Frame("video-1")
     cards = ValueInput([CardElement("/World/Guest", video=video)])
@@ -149,7 +154,7 @@ def test_a_frame_that_fails_after_its_landing_leaves_no_card_frame_held_whose_te
 
     cards.value = [CardElement("/World/Guest", video=Frame("video-2"))]
     ctx.gpu_limited_access.refusing = refusing
-    with pytest.raises(RuntimeError):
+    with pytest.raises(raised):
         each_frame(ctx)
     cards.value = [CardElement("/World/Guest")]
     each_frame(ctx)

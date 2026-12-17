@@ -13,7 +13,10 @@ fn frame(node: &str, host_ms: u64, period_ms: f64, gpu_ms: f64) -> FrameRecord {
         frame_period_ms: Some(period_ms),
         whole_frame_ms: Some(period_ms - 1.0),
         cpu_ms_through_the_submit: Some(2.0),
-        gpu_wait_ms: Some(gpu_ms + 0.5),
+        cpu_wait_ms: Some(gpu_ms + 0.5),
+        submit_to_answer_ms: Some(gpu_ms + 0.5),
+        frames_in_flight: None,
+        frame_program_tick: None,
         gpu_ms: Some(gpu_ms),
         submission_split: SubmissionSplit::default(),
         submission: None,
@@ -57,7 +60,37 @@ fn the_window_s_frame_periods_gaps_and_gpu_share_are_measured_per_scene_render()
     assert_eq!(measured.scene_renders[1].gaps, Some(0));
     let gpu_ms_in_the_window = 100.0 * 8.0 + 100.0 * 4.0;
     assert!((measured.scene_render_gpu_busy_share - gpu_ms_in_the_window / 1_600.0).abs() < 1e-12);
-    assert_eq!(measured.frames_in_flight, 1);
+}
+
+/// A tick dropped or refused writes no record, so it shows only as a number missing between two
+/// frames that were drawn, inside the window.
+#[test]
+fn the_ticks_not_run_and_the_most_in_flight_are_read_from_the_records() {
+    let records: Vec<FrameRecord> = [(1, 1), (2, 1), (4, 2), (7, 2), (8, 1)]
+        .into_iter()
+        .map(|(tick, in_flight)| FrameRecord {
+            frame_program_tick: Some(tick),
+            frames_in_flight: Some(in_flight),
+            ..frame("A", 1_000 + tick * 16, 16.0, 8.0)
+        })
+        .collect();
+    let measured = StressProjectMeasurement::of(
+        "a stress",
+        None,
+        &records,
+        &[],
+        &window(1_000, 1_130),
+        1,
+        StressPacing::Paced,
+    )
+    .unwrap();
+
+    let render = &measured.scene_renders[0];
+    assert_eq!(render.ticks_not_run, Some(3), "ticks 3, 5 and 6");
+    assert_eq!(render.most_frames_in_flight, Some(2));
+    let report = measured.report();
+    assert!(report.contains("ticks not run         3"), "{report}");
+    assert!(report.contains("most frames in flight 2"), "{report}");
 }
 
 #[test]
@@ -368,22 +401,32 @@ fn an_unpaced_run_counts_no_gaps_and_a_paced_run_counts_them_past_its_pacing_s_t
     assert!(unpaced.report().contains("gaps   –") || !unpaced.report().contains("gaps over"));
 }
 
-/// The CPU's own time on a frame is the frame less its wait on the GPU, taken frame by frame,
-/// so a slower CPU shows even while the GPU time hides it in the whole frame.
+/// The CPU's own time on a frame is the frame less what its submission blocked on the GPU, taken
+/// frame by frame, so a slower CPU shows even while the GPU time hides it in the whole frame.
 ///
 /// Mental-revert: taken as the difference of the medians, a frame whose wait shrank as its CPU
 /// time grew reads as unchanged.
 #[test]
-fn the_cpu_off_the_wait_is_each_frame_s_whole_frame_less_its_wait() {
-    let records: Vec<FrameRecord> = [(10.0, 6.0), (12.0, 2.0), (11.0, 6.0)]
-        .iter()
-        .enumerate()
-        .map(|(index, (whole_frame_ms, gpu_wait_ms))| FrameRecord {
+fn the_cpu_off_the_wait_is_each_frame_s_whole_frame_less_what_its_submission_blocked() {
+    // Whole frame, submit to answer, every wait counted.
+    let records: Vec<FrameRecord> = [
+        // Its submission waited 6 ms, and 3 ms were waited elsewhere.
+        (10.0, 6.0, 9.0),
+        (12.0, 2.0, 5.0),
+        // Answered without waiting: the 3 ms are the CPU's own.
+        (11.0, 3.0, 0.0),
+    ]
+    .iter()
+    .enumerate()
+    .map(
+        |(index, (whole_frame_ms, submit_to_answer_ms, cpu_wait_ms))| FrameRecord {
             whole_frame_ms: Some(*whole_frame_ms),
-            gpu_wait_ms: Some(*gpu_wait_ms),
+            submit_to_answer_ms: Some(*submit_to_answer_ms),
+            cpu_wait_ms: Some(*cpu_wait_ms),
             ..frame("A", 10 + index as u64 * 16, 16.0, 6.0)
-        })
-        .collect();
+        },
+    )
+    .collect();
     let measured = StressProjectMeasurement::of(
         "a stress",
         None,
@@ -395,5 +438,8 @@ fn the_cpu_off_the_wait_is_each_frame_s_whole_frame_less_its_wait() {
     )
     .unwrap();
     let off_the_wait = measured.scene_renders[0].cpu_off_the_wait;
-    assert_eq!((off_the_wait.median_ms, off_the_wait.worst_ms), (5.0, 10.0));
+    assert_eq!(
+        (off_the_wait.median_ms, off_the_wait.worst_ms),
+        (10.0, 11.0)
+    );
 }

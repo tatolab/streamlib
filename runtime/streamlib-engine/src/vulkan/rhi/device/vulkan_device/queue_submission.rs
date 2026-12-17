@@ -12,6 +12,9 @@ use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_comp
     HostVulkanQueueSubmissionCompletionTimelines, HostVulkanQueueSubmissionsSnapshot,
     HostVulkanSubmissionQueue,
 };
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::{
+    HostWaitsOnGpuWorkTimed, timed_as_a_host_wait,
+};
 
 use super::HostVulkanDevice;
 
@@ -144,7 +147,7 @@ impl HostVulkanDevice {
     /// elapsed time. Routed through by every
     /// [`RhiCommandRecorder`](crate::vulkan::rhi::RhiCommandRecorder) drain and by
     /// [`VulkanComputeKernel::dispatch`](crate::vulkan::rhi::VulkanComputeKernel::dispatch);
-    /// other engine fence waits call `vkWaitForFences` directly and are not
+    /// the engine's other fence waits are timed, as this one is, and not
     /// counted, so a reading is only about a batch when nothing else on this
     /// device is recording.
     ///
@@ -157,7 +160,7 @@ impl HostVulkanDevice {
     ) -> Result<()> {
         self.counted_host_waits_on_gpu_work_count
             .fetch_add(1, Ordering::Relaxed);
-        unsafe { self.device.wait_for_fences(fences, true, u64::MAX) }
+        unsafe { self.device.wait_for_every_fence_timed(fences, u64::MAX) }
             .map(|_| ())
             .map_err(|e| Error::GpuError(format!("{waited_by}: wait_for_fences: {e}")))
     }
@@ -219,7 +222,7 @@ impl HostVulkanDevice {
             .compute_queue_mutex
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        unsafe { self.device.device_wait_idle() }
+        timed_as_a_host_wait(|| unsafe { self.device.device_wait_idle() })
             .map_err(|e| Error::GpuError(format!("device_wait_idle failed: {e}")))
     }
 }

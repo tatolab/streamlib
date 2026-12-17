@@ -524,8 +524,36 @@ pub(crate) fn refused_naming_no_program(delta: &FrameProgramDelta) -> FrameProgr
 /// refused it. The answer names the frame each export
 /// published, the CPU's timings, and the GPU time of each pass of the
 /// program's earlier ticks found complete since its last answer that
-/// carried them, by tick and pass.
+/// carried them, by tick and pass. The answer to a tick that ran also names
+/// how many of the node's frames are on the GPU, and how long the engine
+/// blocked on the GPU's work for the helper since the one before it.
 pub(crate) fn run_a_frame_program_tick(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    delta: &FrameProgramDelta,
+) -> FrameProgramTickAnswered {
+    let mut answered = registry
+        .counting_its_host_waits_on_gpu_work(|| the_tick_answered(sandbox, registry, delta));
+    if matches!(
+        answered.outcome(),
+        Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed)
+    ) {
+        answered.host_waits_on_gpu_work_ns = registry.take_its_host_waits_on_gpu_work_ns();
+        let frames_in_flight = registry
+            .pass_lists_of_the_helper()
+            .frames_in_flight(sandbox.host_inner())
+            .unwrap_or_else(|failure| {
+                tracing::warn!(tick = delta.tick, %failure, "the frames in flight were not read");
+                0
+            });
+        answered.frames_in_flight = u32::try_from(frames_in_flight).unwrap_or(u32::MAX);
+    }
+    answered
+}
+
+/// The answer [`run_a_frame_program_tick`] gives, less what it counts over
+/// the helper's other requests.
+fn the_tick_answered(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     delta: &FrameProgramDelta,

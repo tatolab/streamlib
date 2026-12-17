@@ -452,7 +452,9 @@ pub(crate) fn process_bridge_message(
     let mut response = match parsed {
         // Fire-and-forget ops (log) return `None` from the handler — no
         // reply is written back to the subprocess.
-        Ok(op) => handle_escalate_op(sandbox, registry, what_the_node_reaches, op)?,
+        Ok(op) => registry.counting_its_host_waits_on_gpu_work(|| {
+            handle_escalate_op(sandbox, registry, what_the_node_reaches, op)
+        })?,
         Err(err) => err.into_response(),
     };
     // A batch's reply says how long its decode and its whole handling took, so

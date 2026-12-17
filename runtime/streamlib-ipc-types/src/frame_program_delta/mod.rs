@@ -67,11 +67,11 @@ pub const FRAME_PROGRAM_DELTA_ARENA_OFFSET: usize = 592;
 pub const FRAME_PROGRAM_DELTA_BYTES: usize = 16_976;
 
 /// Byte offset of [`FrameProgramTickAnswered::exported`].
-pub const FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET: usize = 120;
+pub const FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET: usize = 128;
 /// Byte offset of [`FrameProgramTickAnswered::gpu_times`].
-pub const FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET: usize = 472;
+pub const FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET: usize = 480;
 /// Bytes of one [`FrameProgramTickAnswered`].
-pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 2_008;
+pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 2_016;
 
 /// The pass an entry of [`FrameProgramTickAnswered::gpu_times`] names when it
 /// carries the GPU's time on its tick's whole submission rather than on one
@@ -491,8 +491,10 @@ pub struct FrameProgramTickAnswered {
     pub gpu_times_count: u32,
     /// How many GPU times found complete did not fit.
     pub gpu_times_lost: u32,
-    /// Zero.
-    pub pad: u32,
+    /// How many of the node's frames were still running on the GPU when the
+    /// tick was answered, its own among them while it still ran; 0 where none
+    /// did or the engine could not tell.
+    pub frames_in_flight: u32,
     /// The number the tick's submission is counted under among the helper's.
     pub batch_number: u64,
     /// The CPU's time through the submit, recording included, in nanoseconds.
@@ -518,6 +520,10 @@ pub struct FrameProgramTickAnswered {
     /// requests the helper waits on an answer to, its log records and its
     /// replies left out.
     pub bytes_of_requests_read_from_the_helpers_socket: u64,
+    /// How long the engine's threads blocked on the GPU's work for this
+    /// helper, in nanoseconds: in this tick, and in every request and tick it
+    /// handled for the helper since it last answered one that ran.
+    pub host_waits_on_gpu_work_ns: u64,
     pub exported: [FrameProgramAnsweredExportedFrame; FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
     pub gpu_times: [FrameProgramAnsweredGpuTime; FRAME_PROGRAM_ANSWER_GPU_TIMES],
 }
@@ -543,7 +549,7 @@ impl FrameProgramTickAnswered {
             exported_count: 0,
             gpu_times_count: 0,
             gpu_times_lost: 0,
-            pad: 0,
+            frames_in_flight: 0,
             batch_number: 0,
             cpu_ns_through_the_submit: 0,
             gpu_wait_ns: 0,
@@ -552,6 +558,7 @@ impl FrameProgramTickAnswered {
             handled_ns: 0,
             decode_ns: 0,
             bytes_of_requests_read_from_the_helpers_socket: 0,
+            host_waits_on_gpu_work_ns: 0,
             exported: [FrameProgramAnsweredExportedFrame::NONE;
                 FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
             gpu_times: [FrameProgramAnsweredGpuTime::NONE; FRAME_PROGRAM_ANSWER_GPU_TIMES],

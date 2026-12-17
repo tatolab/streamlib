@@ -10,6 +10,7 @@ use vulkanalia::vk;
 
 use crate::core::rhi::TextureFormat;
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::HostVulkanDevice;
 
@@ -329,7 +330,7 @@ impl HostVulkanTexture {
             }
             return Err(e);
         }
-        let wait_result = unsafe { device.wait_for_fences(&[fence], true, u64::MAX) }
+        let wait_result = unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }
             .map(|_| ())
             .map_err(|e| Error::GpuError(format!("transition_to_general: wait_for_fences: {e}")));
         unsafe {
