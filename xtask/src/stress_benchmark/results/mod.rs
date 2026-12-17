@@ -58,9 +58,6 @@ pub struct StressBenchmarkResults {
     /// The speed gate's verdict, when the run was compared with baselines.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Verdict>,
-    /// The baselines the verdict compared with.
-    #[serde(skip)]
-    pub compared_with: Vec<Baseline>,
 }
 
 impl StressBenchmarkResults {
@@ -72,7 +69,6 @@ impl StressBenchmarkResults {
             more_runs: BTreeMap::new(),
             unpaced: BTreeMap::new(),
             verdict: None,
-            compared_with: Vec::new(),
         }
     }
 
@@ -108,8 +104,9 @@ impl StressBenchmarkResults {
     }
 
     /// The results as a Markdown table, one row a Scene Render, under what they were measured
-    /// on, with each failed stress project and why below it.
-    pub fn markdown_summary(&self) -> String {
+    /// on, with each failed stress project and why below it, and the verdict against
+    /// `baselines` when there is one.
+    pub fn markdown_summary(&self, baselines: &[Baseline]) -> String {
         let named = |value: Option<&str>| value.unwrap_or("unknown").to_owned();
         let on = &self.measured_on;
         let mut lines = vec![
@@ -196,7 +193,10 @@ impl StressBenchmarkResults {
                         )
                     ),
                     self.unpaced_frames_per_second(name, render.scene_render)
-                        .map_or_else(|| "–".to_owned(), |fps| format!("{fps:.1}")),
+                        .map_or_else(
+                            || "–".to_owned(),
+                            |frames_per_second| format!("{frames_per_second:.1}")
+                        ),
                 ));
             }
         }
@@ -206,7 +206,7 @@ impl StressBenchmarkResults {
         }
         if let Some(verdict) = &self.verdict {
             lines.push(String::new());
-            lines.push(verdict.markdown(&self.compared_with));
+            lines.push(verdict.markdown(baselines));
         }
         if !failures.is_empty() {
             lines.push(String::new());
@@ -256,7 +256,7 @@ fn the_end_of(why: &str) -> String {
 
 /// The shortest fence of backticks, at least three, longer than any run of backticks in `text`,
 /// so no line of `text` closes the block it opens.
-pub fn a_fence_for(text: &str) -> String {
+fn a_fence_for(text: &str) -> String {
     let longest_run = text
         .split(|character| character != '`')
         .map(str::len)

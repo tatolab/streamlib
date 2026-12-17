@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use super::{NodeNotReady, ProjectListing, ProjectState};
+use super::own_runtime::{NodeNotReady, ProjectListing, ProjectState};
 
 /// How many of the project log's last records a give-up quotes.
 pub(super) const LOG_RECORDS_QUOTED: usize = 20;

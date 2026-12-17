@@ -24,6 +24,7 @@ mod own_runtime;
 pub mod pacing;
 pub mod records;
 pub mod results;
+pub mod speed_gate_metric;
 pub mod staging;
 pub mod stress_set;
 pub mod verdict;
@@ -41,11 +42,14 @@ use self::baseline::{Baseline, BaselineCapture};
 use self::first_frames::{
     FirstFramesPass, FirstFramesWait, LOG_RECORDS_QUOTED, after_the_pass, quoted_log, with_the_log,
 };
-use self::gate::{RunPlan, gate, run_each_stress_project};
+use self::gate::{StressBenchmarkRunPlan, gate_against_the_baselines, run_each_stress_project};
 use self::gpu_sharing::GpuSharingWatch;
 use self::inference_overlap::{NodePlaces, chrome_trace, inferences_of_the_window};
 use self::measurement::{StressProjectMeasurement, each_frame_table};
-use self::own_runtime::*;
+use self::own_runtime::{
+    NodeNotReady, ProjectState, RUNTIME_ANSWERS_WITHIN, RuntimeUnderItsOwnRoot, TATOLAB, TATOLABD,
+    refuse_a_unit_that_would_take_the_machine_s_runtime, runtime_executable,
+};
 use self::pacing::StressPacing;
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
 use self::results::{MeasuredOn, StressBenchmarkResults, StressProjectOutcome, driver_version_in};
@@ -83,7 +87,8 @@ pub struct StressBenchmarkArguments {
     /// Print each measured frame's split, as `frames.tsv` holds it, beside the summary.
     #[arg(long)]
     print_each_frame: bool,
-    /// Directory each stress project's project, runtime log and `stress-benchmark.json` are written under.
+    /// Directory each stress project's project, runtime log and `stress-benchmark.json` are
+    /// written under.
     #[arg(long, default_value = "target/stress-benchmark")]
     out: PathBuf,
     /// Paced runs of each stress project; the gate and a written baseline read each metric's
@@ -138,15 +143,15 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         arguments.first_frames_within_seconds,
         "--first-frames-within-seconds",
     )?;
-    let measured_checkout = match &arguments.checkout {
-        Some(checkout) => std::fs::canonicalize(checkout)
-            .with_context(|| format!("the checkout {}", checkout.display()))?,
-        None => repository_root.clone(),
+    let sources = match &arguments.checkout {
+        Some(checkout) => StressSources {
+            stress_projects_checkout: repository_root.clone(),
+            measured_checkout: std::fs::canonicalize(checkout)
+                .with_context(|| format!("the checkout {}", checkout.display()))?,
+        },
+        None => StressSources::of_one_checkout(&repository_root),
     };
-    let sources = StressSources {
-        stress_projects_checkout: repository_root.clone(),
-        measured_checkout: measured_checkout.clone(),
-    };
+    let measured_checkout = sources.measured_checkout.clone();
     let every_one = every_stress_project(&repository_root)?;
     let stress_projects = the_stress_projects_named(&arguments.stress_projects, every_one)?;
     let stress_set = StressSet::read(
@@ -198,7 +203,7 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
     if let Some(path) = &arguments.write_baseline {
         refuse_a_baseline_of(&results.measured_on, path)?;
     }
-    let plan = RunPlan {
+    let plan = StressBenchmarkRunPlan {
         runs: arguments.runs,
         unpaced: arguments.unpaced,
         reruns_of_a_gated_failure: arguments.reruns_of_a_gated_failure,
@@ -244,7 +249,7 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         &mut run_one,
     )?;
     if !baselines.is_empty() {
-        gate(
+        gate_against_the_baselines(
             &mut results,
             &baselines,
             &stress_set,
@@ -295,14 +300,18 @@ const RESULTS_SUMMARY_FILE_NAME: &str = "stress-benchmark.md";
 
 /// Write `results` under `out_root`, as JSON and as a Markdown table, each replacing the
 /// previous whole.
-fn write_the_results(out_root: &Path, results: &StressBenchmarkResults) -> Result<()> {
+fn write_the_results(
+    out_root: &Path,
+    results: &StressBenchmarkResults,
+    baselines: &[Baseline],
+) -> Result<()> {
     write_whole(
         &out_root.join(RESULTS_FILE_NAME),
         serde_json::to_string_pretty(results)? + "\n",
     )?;
     write_whole(
         &out_root.join(RESULTS_SUMMARY_FILE_NAME),
-        results.markdown_summary(),
+        results.markdown_summary(baselines),
     )
 }
 
@@ -388,7 +397,12 @@ fn write_the_baseline(
 
 /// Today's date, as `YYYY-MM-DD`.
 fn today() -> Option<String> {
-    let answered = Command::new("date").arg("+%F").output().ok()?;
+    stdout_of_success(Command::new("date").arg("+%F"))
+}
+
+/// What `command` printed, trimmed, when it ran and succeeded; `None` otherwise.
+fn stdout_of_success(command: &mut Command) -> Option<String> {
+    let answered = command.output().ok()?;
     answered
         .status
         .success()
@@ -397,15 +411,11 @@ fn today() -> Option<String> {
 
 /// The commit `repository_root` has checked out, or `None` outside a Git checkout.
 fn the_checkout_s_commit(repository_root: &Path) -> Option<String> {
-    let answered = Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .current_dir(repository_root)
-        .output()
-        .ok()?;
-    answered
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&answered.stdout).trim().to_owned())
+    stdout_of_success(
+        Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(repository_root),
+    )
 }
 
 /// Whether a tracked file of `repository_root` differs from its commit.
@@ -419,14 +429,9 @@ fn the_checkout_has_uncommitted_changes(repository_root: &Path) -> bool {
 
 /// The GPU driver's version as `nvidia-smi` prints it, or `None` on a machine without it.
 fn the_gpu_driver_version() -> Option<String> {
-    let answered = Command::new("nvidia-smi")
-        .args(["--query-gpu=driver_version", "--format=csv,noheader"])
-        .output()
-        .ok()?;
-    if !answered.status.success() {
-        return None;
-    }
-    driver_version_in(&String::from_utf8_lossy(&answered.stdout))
+    driver_version_in(&stdout_of_success(
+        Command::new("nvidia-smi").args(["--query-gpu=driver_version", "--format=csv,noheader"]),
+    )?)
 }
 
 /// The stress projects `named` names, of `every_one`: each in the order named, once, or all of

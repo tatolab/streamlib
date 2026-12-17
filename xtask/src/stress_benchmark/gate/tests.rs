@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::build_runtime::RuntimeUnitBuildProfile;
+use crate::stress_benchmark::RESULTS_SUMMARY_FILE_NAME;
 use crate::stress_benchmark::baseline::BaselineStressProject;
 use crate::stress_benchmark::baseline::tests::{measured, render};
 use crate::stress_benchmark::results::MeasuredOn;
+use crate::stress_benchmark::speed_gate_metric::GatedMetrics;
 use crate::stress_benchmark::stress_set::StressSetEntry;
-use crate::stress_benchmark::{RESULTS_SUMMARY_FILE_NAME, baseline::GatedMetrics};
 
-const ONE_RUN: RunPlan = RunPlan {
+const ONE_RUN: StressBenchmarkRunPlan = StressBenchmarkRunPlan {
     runs: 1,
     unpaced: false,
     reruns_of_a_gated_failure: 2,
@@ -127,7 +128,7 @@ fn a_gated_failure_is_run_twice_more_and_read_as_the_median_of_its_runs() {
             },
         )]),
     };
-    gate(
+    gate_against_the_baselines(
         &mut results,
         &[baseline_of(&["flaky", "steady", "held"], 6.0)],
         &stress_set,
@@ -163,7 +164,7 @@ fn an_unpaced_run_follows_each_stress_project_s_paced_runs() {
         &["virtual-set-1080p".to_owned()],
         out_root.path(),
         &mut results,
-        RunPlan {
+        StressBenchmarkRunPlan {
             runs: 2,
             unpaced: true,
             reruns_of_a_gated_failure: 0,

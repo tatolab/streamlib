@@ -162,7 +162,7 @@ impl StressProjectMeasurement {
             .into_iter()
             .map(|(node_run_id, frames)| {
                 scene_render_over(
-                    places.scene_render(node_run_id),
+                    places.scene_render(node_run_id).unwrap_or_default(),
                     node_run_id,
                     &frames,
                     window,

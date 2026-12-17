@@ -131,7 +131,7 @@ fn the_markdown_summary_has_a_row_for_each_scene_render_and_names_each_failure()
         "virtual-set-1080p".to_owned(),
         StressProjectOutcome::Measured(unpaced),
     );
-    let summary = results.markdown_summary();
+    let summary = results.markdown_summary(&[]);
     assert!(summary.contains("79078b172"), "{summary}");
     assert!(summary.contains("release"), "{summary}");
     assert!(summary.contains("580.95.05"), "{summary}");
@@ -159,10 +159,10 @@ fn the_markdown_summary_has_a_row_for_each_scene_render_and_names_each_failure()
 fn a_build_of_a_debug_unit_is_called_out_in_the_summary() {
     let mut results = results();
     results.measured_on.build_profile = Some(RuntimeUnitBuildProfile::Debug);
-    let summary = results.markdown_summary();
+    let summary = results.markdown_summary(&[]);
     assert!(summary.contains("not comparable"), "{summary}");
     results.measured_on.build_profile = None;
-    assert!(results.markdown_summary().contains("not comparable"));
+    assert!(results.markdown_summary(&[]).contains("not comparable"));
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn the_summary_is_cut_below_a_comment_s_limit_naming_where_the_rest_is() {
             },
         );
     }
-    let summary = results.markdown_summary();
+    let summary = results.markdown_summary(&[]);
     assert!(
         summary.chars().count() <= SUMMARY_CHARACTERS_AT_MOST,
         "{}",
@@ -224,7 +224,7 @@ fn the_summary_is_cut_below_a_comment_s_limit_naming_where_the_rest_is() {
 }
 
 fn results_summary_of_a_short_run() -> String {
-    results().markdown_summary()
+    results().markdown_summary(&[])
 }
 
 /// Mental-revert: a cut that lands inside a failure's text block leaves the block open, and the
@@ -240,7 +240,7 @@ fn a_summary_cut_inside_a_text_block_closes_the_block_before_naming_where_the_re
             },
         );
     }
-    let summary = results.markdown_summary();
+    let summary = results.markdown_summary(&[]);
     let (kept, pointer) = summary
         .rsplit_once("\n\n… The summary is cut here")
         .expect("the summary is cut");
@@ -273,7 +273,7 @@ fn a_failure_quoting_a_fence_line_stays_inside_its_block() {
             why: "RuntimeError: before\n```\nafter ``````".to_owned(),
         },
     );
-    let summary = results.markdown_summary();
+    let summary = results.markdown_summary(&[]);
     let lines: Vec<&str> = summary.lines().collect();
     let before = lines
         .iter()
@@ -298,7 +298,7 @@ fn a_summary_cut_inside_a_long_fenced_block_closes_it_with_its_own_fence() {
             },
         );
     }
-    let summary = results.markdown_summary();
+    let summary = results.markdown_summary(&[]);
     let (kept, _) = summary
         .rsplit_once("\n\n… The summary is cut here")
         .expect("the summary is cut");
@@ -314,7 +314,7 @@ fn a_stress_project_measured_on_a_shared_gpu_is_named_under_the_table() {
     {
         measurement.gpu_shared_with = vec!["chrome (pid 7) at 31% GPU utilization".to_owned()];
     }
-    let summary = results.markdown_summary();
+    let summary = results.markdown_summary(&[]);
     assert!(
         summary.contains(
             "- virtual-set-1080p was measured on a GPU shared with chrome (pid 7) at 31% GPU utilization."

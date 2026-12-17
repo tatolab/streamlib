@@ -11,106 +11,14 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use super::measurement::{FrameProgramEpochs, SceneRenderMeasurement, StressProjectMeasurement};
-use super::results::RESULTS_SCHEMA_VERSION;
+use super::measurement::StressProjectMeasurement;
+use super::speed_gate_metric::GatedMetrics;
+use super::verdict::GatedRuns;
 use crate::build_runtime::RuntimeUnitBuildProfile;
 
-/// The metrics of one Scene Render a baseline holds and the gate compares, in milliseconds
-/// unless named otherwise; a metric the run could not measure is absent.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct GatedMetrics {
-    /// The frames drawn in the measured window.
-    pub frames: f64,
-    pub frame_period_median_ms: f64,
-    pub frame_period_p99_ms: f64,
-    pub cpu_wait_median_ms: f64,
-    /// The median CPU wait on the GPU over the median GPU time.
-    pub cpu_wait_over_gpu_time: Option<f64>,
-    /// The median of each frame's whole frame less its CPU wait.
-    pub cpu_off_the_wait_median_ms: Option<f64>,
-}
-
-impl GatedMetrics {
-    /// The gated metrics of one measured Scene Render.
-    pub fn of(render: &SceneRenderMeasurement) -> Self {
-        Self {
-            frames: render.frames as f64,
-            frame_period_median_ms: render.frame_period.median_ms,
-            frame_period_p99_ms: render.frame_period.p99_ms,
-            cpu_wait_median_ms: render.cpu_wait.median_ms,
-            cpu_wait_over_gpu_time: render.cpu_wait_over_gpu_time,
-            cpu_off_the_wait_median_ms: Some(render.cpu_off_the_wait.median_ms),
-        }
-    }
-
-    /// Each metric's median over `runs`; a metric absent from any run is absent. `None` for no
-    /// runs.
-    pub fn median_of(runs: &[GatedMetrics]) -> Option<Self> {
-        let of = |pick: fn(&GatedMetrics) -> f64| median(runs.iter().map(pick).collect());
-        let of_any = |pick: fn(&GatedMetrics) -> Option<f64>| -> Option<f64> {
-            median(runs.iter().map(pick).collect::<Option<Vec<f64>>>()?)
-        };
-        Some(Self {
-            frames: of(|metrics| metrics.frames)?,
-            frame_period_median_ms: of(|metrics| metrics.frame_period_median_ms)?,
-            frame_period_p99_ms: of(|metrics| metrics.frame_period_p99_ms)?,
-            cpu_wait_median_ms: of(|metrics| metrics.cpu_wait_median_ms)?,
-            cpu_wait_over_gpu_time: of_any(|metrics| metrics.cpu_wait_over_gpu_time),
-            cpu_off_the_wait_median_ms: of_any(|metrics| metrics.cpu_off_the_wait_median_ms),
-        })
-    }
-}
-
-/// `renders`' metrics ranked: each metric's values sorted from least to most across the Scene
-/// Renders, the first entry holding each metric's least. Like Scene Renders sharing a GPU take
-/// turns being the one that waits, and which drew first changes from run to run, so runs and
-/// baselines are compared rank by rank, never place by place.
-pub fn ranked(renders: &[GatedMetrics]) -> Vec<GatedMetrics> {
-    let mut ranked = renders.to_vec();
-    let sorted = |pick: fn(&GatedMetrics) -> f64| -> Vec<f64> {
-        let mut values: Vec<f64> = renders.iter().map(pick).collect();
-        values.sort_by(f64::total_cmp);
-        values
-    };
-    let sorted_any = |pick: fn(&GatedMetrics) -> Option<f64>| -> Option<Vec<f64>> {
-        let mut values = renders.iter().map(pick).collect::<Option<Vec<f64>>>()?;
-        values.sort_by(f64::total_cmp);
-        Some(values)
-    };
-    let frames = sorted(|metrics| metrics.frames);
-    let frame_period_median_ms = sorted(|metrics| metrics.frame_period_median_ms);
-    let frame_period_p99_ms = sorted(|metrics| metrics.frame_period_p99_ms);
-    let cpu_wait_median_ms = sorted(|metrics| metrics.cpu_wait_median_ms);
-    let cpu_wait_over_gpu_time = sorted_any(|metrics| metrics.cpu_wait_over_gpu_time);
-    let cpu_off_the_wait_median_ms = sorted_any(|metrics| metrics.cpu_off_the_wait_median_ms);
-    for (rank, metrics) in ranked.iter_mut().enumerate() {
-        metrics.frames = frames[rank];
-        metrics.frame_period_median_ms = frame_period_median_ms[rank];
-        metrics.frame_period_p99_ms = frame_period_p99_ms[rank];
-        metrics.cpu_wait_median_ms = cpu_wait_median_ms[rank];
-        if let Some(values) = &cpu_wait_over_gpu_time {
-            metrics.cpu_wait_over_gpu_time = Some(values[rank]);
-        }
-        if let Some(values) = &cpu_off_the_wait_median_ms {
-            metrics.cpu_off_the_wait_median_ms = Some(values[rank]);
-        }
-    }
-    ranked
-}
-
-/// The median of `values`: the middle one, or the mean of the middle two; `None` for none.
-pub fn median(mut values: Vec<f64>) -> Option<f64> {
-    if values.is_empty() {
-        return None;
-    }
-    values.sort_by(f64::total_cmp);
-    let middle = values.len() / 2;
-    Some(if values.len() % 2 == 1 {
-        values[middle]
-    } else {
-        (values[middle - 1] + values[middle]) / 2.0
-    })
-}
+/// The version of a baseline's layout, written in it so the gate refuses a layout it does not
+/// read.
+pub const BASELINE_SCHEMA_VERSION: u32 = 2;
 
 /// One stress project in a baseline: its Scene Renders' gated metrics, ranked.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -148,8 +56,8 @@ impl Baseline {
         let version: serde_json::Value = serde_json::from_str(&text)
             .with_context(|| format!("the baseline {} is not JSON", path.display()))?;
         anyhow::ensure!(
-            version["schema_version"] == RESULTS_SCHEMA_VERSION,
-            "the baseline {} has schema version {}; this benchmark reads {RESULTS_SCHEMA_VERSION}",
+            version["schema_version"] == BASELINE_SCHEMA_VERSION,
+            "the baseline {} has schema version {}; this benchmark reads {BASELINE_SCHEMA_VERSION}",
             path.display(),
             version["schema_version"]
         );
@@ -201,39 +109,19 @@ impl Baseline {
                 "the runs of {name} drew with different numbers of Scene Renders"
             );
             most_runs = most_runs.max(measured.len());
-            // The runs on an idle GPU when there are any, as the gate reads a pull request's.
-            let on_an_idle_gpu: Vec<&StressProjectMeasurement> = measured
-                .iter()
-                .filter(|run| run.gpu_shared_with.is_empty())
-                .collect();
-            let read: Vec<&StressProjectMeasurement> = if on_an_idle_gpu.is_empty() {
-                gpu_shared = true;
-                measured.iter().collect()
-            } else {
-                on_an_idle_gpu
-            };
-            let ranked_runs: Vec<Vec<GatedMetrics>> = read
-                .iter()
-                .map(|run| {
-                    ranked(
-                        &run.scene_renders
-                            .iter()
-                            .map(GatedMetrics::of)
-                            .collect::<Vec<_>>(),
-                    )
-                })
-                .collect();
-            let scene_renders = (0..renders)
-                .map(|rank| {
-                    let of_each_run: Vec<GatedMetrics> =
-                        ranked_runs.iter().map(|run| run[rank]).collect();
-                    GatedMetrics::median_of(&of_each_run).context("a run measured")
-                })
-                .collect::<Result<Vec<_>>>()?;
-            stress_projects.insert(name.clone(), BaselineStressProject { scene_renders });
+            // Read as the gate reads a pull request's runs: those on an idle GPU when there are
+            // any.
+            let read = GatedRuns::of_measurements(&measured.iter().collect::<Vec<_>>(), Vec::new());
+            gpu_shared |= read.idle_runs == 0;
+            stress_projects.insert(
+                name.clone(),
+                BaselineStressProject {
+                    scene_renders: read.scene_renders,
+                },
+            );
         }
         Ok(Self {
-            schema_version: RESULTS_SCHEMA_VERSION,
+            schema_version: BASELINE_SCHEMA_VERSION,
             label: capture.label.to_owned(),
             reason: capture.reason.to_owned(),
             captured_at_commit: capture.captured_at_commit,
@@ -246,13 +134,6 @@ impl Baseline {
             stress_projects,
         })
     }
-}
-
-/// Whether a Scene Render declared its frame program again on more than half its frames: a
-/// program that is never retained, whatever the timings say. `None` when no record names an
-/// epoch, which passes.
-pub fn redeclared_on_most_frames(frame_program: Option<&FrameProgramEpochs>) -> Option<bool> {
-    frame_program.map(|epochs| epochs.rises * 2 > epochs.frames)
 }
 
 #[cfg(test)]

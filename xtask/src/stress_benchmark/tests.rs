@@ -5,6 +5,10 @@ use std::io::Read as _;
 
 use streamlib_runtime_client_contract::runtime_log_file_paths::LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE;
 
+use super::own_runtime::{
+    ProjectListing, TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE, first_node_not_ready,
+    runtime_environment,
+};
 use super::*;
 
 #[test]
@@ -230,7 +234,7 @@ fn a_project_s_state_is_read_from_its_listing_line() {
 fn the_aggregate_results_are_replaced_whole_never_rewritten_in_place() {
     let out_root = tempfile::tempdir().unwrap();
     let mut results = StressBenchmarkResults::new(MeasuredOn::default());
-    write_the_results(out_root.path(), &results).unwrap();
+    write_the_results(out_root.path(), &results, &[]).unwrap();
     let mut held: Vec<std::fs::File> = [RESULTS_FILE_NAME, RESULTS_SUMMARY_FILE_NAME]
         .iter()
         .map(|name| std::fs::File::open(out_root.path().join(name)).unwrap())
@@ -245,7 +249,7 @@ fn the_aggregate_results_are_replaced_whole_never_rewritten_in_place() {
             why: "it drew no frame".to_owned(),
         },
     );
-    write_the_results(out_root.path(), &results).unwrap();
+    write_the_results(out_root.path(), &results, &[]).unwrap();
     for (file, previous) in held.iter_mut().zip(&previous) {
         let mut read = String::new();
         file.read_to_string(&mut read).unwrap();

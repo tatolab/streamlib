@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::stress_benchmark::baseline::BaselineStressProject;
+use crate::stress_benchmark::baseline::tests::{measured, render};
 
-const RELEASE: GatedOn<'static> = GatedOn {
+const RELEASE: MeasuredOnForTheGate<'static> = MeasuredOnForTheGate {
     build_profile: Some(RuntimeUnitBuildProfile::Release),
     driver: Some("595.112.07"),
 };
@@ -43,8 +44,8 @@ fn baseline(label: &str, gpu_shared: bool, renders: Vec<GatedMetrics>) -> Baseli
     }
 }
 
-fn measured_run(renders: Vec<GatedMetrics>, shared: bool) -> GatedRun {
-    GatedRun::Measured {
+fn measured_run(renders: Vec<GatedMetrics>, shared: bool) -> GatedRuns {
+    GatedRuns {
         redeclared_on_most_frames: vec![Some(false); renders.len()],
         scene_renders: renders,
         gpu_shared_with: if shared {
@@ -52,17 +53,42 @@ fn measured_run(renders: Vec<GatedMetrics>, shared: bool) -> GatedRun {
         } else {
             Vec::new()
         },
+        idle_runs: usize::from(!shared),
+        shared_runs: usize::from(shared),
+        failures: Vec::new(),
+        measured_seconds: Some(10.0),
     }
 }
 
-fn verdict(run: &GatedRun, baselines: &[Baseline]) -> StressProjectVerdict {
-    verdict_of("virtual-set-1080p", run, 1, None, baselines, RELEASE)
+fn failed_run(why: &str) -> GatedRuns {
+    GatedRuns {
+        failures: vec![why.to_owned()],
+        ..measured_run(Vec::new(), false)
+    }
+    .without_measured_runs()
+}
+
+trait WithoutMeasuredRuns {
+    fn without_measured_runs(self) -> Self;
+}
+
+impl WithoutMeasuredRuns for GatedRuns {
+    fn without_measured_runs(mut self) -> Self {
+        self.idle_runs = 0;
+        self.shared_runs = 0;
+        self.measured_seconds = None;
+        self
+    }
+}
+
+fn verdict(run: &GatedRuns, baselines: &[Baseline]) -> StressProjectVerdict {
+    verdict_of("virtual-set-1080p", run, None, baselines, RELEASE)
 }
 
 #[test]
 fn each_tolerance_fails_only_past_its_limit_and_its_floor_keeps_small_metrics_from_noise() {
     let cpu_wait = TOLERANCES[3];
-    assert_eq!(cpu_wait.metric, Metric::CpuWaitMedian);
+    assert_eq!(cpu_wait.metric, SpeedGateMetric::CpuWaitMedian);
     assert!((cpu_wait.limit(6.0) - 7.1).abs() < 1e-9);
     assert!(cpu_wait.within(7.1, 6.0));
     assert!(!cpu_wait.within(7.11, 6.0));
@@ -82,19 +108,25 @@ fn each_tolerance_fails_only_past_its_limit_and_its_floor_keeps_small_metrics_fr
 fn a_metric_past_its_limit_against_a_baseline_fails_the_stress_project_and_names_the_metric() {
     let baselines = [baseline("main", false, vec![metrics(624.0, 6.0)])];
     let passing = verdict(&measured_run(vec![metrics(620.0, 6.5)], false), &baselines);
-    assert_eq!(passing.standing, Standing::Pass);
+    assert_eq!(
+        passing.standing,
+        StressProjectStandingAgainstBaselines::Pass
+    );
     assert!(!passing.fails_the_gate());
 
     let failing = verdict(&measured_run(vec![metrics(620.0, 7.2)], false), &baselines);
-    assert_eq!(failing.standing, Standing::Fail);
+    assert_eq!(
+        failing.standing,
+        StressProjectStandingAgainstBaselines::Fail
+    );
     assert!(failing.fails_the_gate() && failing.is_worth_running_again());
-    let past: Vec<Metric> = failing.against[0]
+    let past: Vec<SpeedGateMetric> = failing.against[0]
         .metrics
         .iter()
         .filter(|comparison| !comparison.within)
         .map(|comparison| comparison.metric)
         .collect();
-    assert_eq!(past, [Metric::CpuWaitMedian]);
+    assert_eq!(past, [SpeedGateMetric::CpuWaitMedian]);
 }
 
 /// Mental-revert: a shared GPU read as a fail fails a pull request for a browser left open on
@@ -104,7 +136,10 @@ fn a_regression_measured_on_a_shared_gpu_is_inconclusive_unless_the_baseline_was
     let slow = measured_run(vec![metrics(560.0, 7.5)], true);
     let idle_baseline = [baseline("main", false, vec![metrics(624.0, 6.0)])];
     let against_idle = verdict(&slow, &idle_baseline);
-    assert_eq!(against_idle.standing, Standing::Inconclusive);
+    assert_eq!(
+        against_idle.standing,
+        StressProjectStandingAgainstBaselines::Inconclusive
+    );
     assert!(!against_idle.fails_the_gate());
     assert!(against_idle.is_worth_running_again());
     assert!(
@@ -116,12 +151,15 @@ fn a_regression_measured_on_a_shared_gpu_is_inconclusive_unless_the_baseline_was
     );
 
     let shared_baseline = [baseline("main", true, vec![metrics(624.0, 6.0)])];
-    assert_eq!(verdict(&slow, &shared_baseline).standing, Standing::Fail);
+    assert_eq!(
+        verdict(&slow, &shared_baseline).standing,
+        StressProjectStandingAgainstBaselines::Fail
+    );
 
     let fast_on_a_shared_gpu = measured_run(vec![metrics(624.0, 6.0)], true);
     assert_eq!(
         verdict(&fast_on_a_shared_gpu, &idle_baseline).standing,
-        Standing::Pass
+        StressProjectStandingAgainstBaselines::Pass
     );
 }
 
@@ -131,27 +169,19 @@ fn a_regression_measured_on_a_shared_gpu_is_inconclusive_unless_the_baseline_was
 fn a_program_declared_again_on_most_frames_fails_whatever_the_timings_and_missing_epochs_pass() {
     let baselines = [baseline("main", false, vec![metrics(624.0, 6.0)])];
     let mut run = measured_run(vec![metrics(624.0, 6.0)], false);
-    if let GatedRun::Measured {
-        redeclared_on_most_frames,
-        ..
-    } = &mut run
-    {
-        *redeclared_on_most_frames = vec![None];
-    }
-    assert_eq!(verdict(&run, &baselines).standing, Standing::Pass);
-    if let GatedRun::Measured {
-        redeclared_on_most_frames,
-        gpu_shared_with,
-        ..
-    } = &mut run
-    {
-        *redeclared_on_most_frames = vec![Some(true)];
-        *gpu_shared_with = vec!["chrome (pid 7) at 30% GPU utilization".to_owned()];
-    }
+    run.redeclared_on_most_frames = vec![None];
+    assert_eq!(
+        verdict(&run, &baselines).standing,
+        StressProjectStandingAgainstBaselines::Pass
+    );
+    run = GatedRuns {
+        redeclared_on_most_frames: vec![Some(true)],
+        ..measured_run(run.scene_renders.clone(), true)
+    };
     let redeclared = verdict(&run, &baselines);
     assert_eq!(
         redeclared.standing,
-        Standing::Fail,
+        StressProjectStandingAgainstBaselines::Fail,
         "a shared GPU never explains a program declared again"
     );
     assert!(
@@ -169,12 +199,14 @@ fn a_stress_project_no_baseline_holds_is_reported_as_having_none() {
     let other = verdict_of(
         "virtual-set-4k",
         &measured_run(vec![metrics(300.0, 20.0)], false),
-        1,
         None,
         &baselines,
         RELEASE,
     );
-    assert_eq!(other.standing, Standing::NoBaseline);
+    assert_eq!(
+        other.standing,
+        StressProjectStandingAgainstBaselines::NoBaseline
+    );
     assert!(!other.fails_the_gate());
 }
 
@@ -187,20 +219,19 @@ fn a_report_only_stress_project_is_compared_and_never_fails_the_gate() {
     let report_only = verdict_of(
         "virtual-set-1080p",
         &measured_run(vec![metrics(300.0, 20.0)], false),
-        1,
         Some("TAT-1128"),
         &baselines,
         RELEASE,
     );
-    assert_eq!(report_only.standing, Standing::Fail);
+    assert_eq!(
+        report_only.standing,
+        StressProjectStandingAgainstBaselines::Fail
+    );
     assert!(!report_only.fails_the_gate());
     assert!(!report_only.is_worth_running_again());
     let failed_to_run = verdict_of(
         "virtual-set-1080p",
-        &GatedRun::Failed {
-            why: "no frame".to_owned(),
-        },
-        1,
+        &failed_run("no frame"),
         Some("TAT-1128"),
         &baselines,
         RELEASE,
@@ -213,9 +244,7 @@ fn a_report_only_stress_project_is_compared_and_never_fails_the_gate() {
 #[test]
 fn a_gated_stress_project_that_failed_to_run_fails_the_gate() {
     let failed = verdict(
-        &GatedRun::Failed {
-            why: "the project failed".to_owned(),
-        },
+        &failed_run("the project failed"),
         &[baseline("main", false, vec![metrics(624.0, 6.0)])],
     );
     assert!(failed.fails_the_gate(), "{failed:?}");
@@ -236,15 +265,17 @@ fn a_different_driver_or_a_unit_not_built_for_release_is_inconclusive() {
     let other_driver = verdict_of(
         "virtual-set-1080p",
         &slow,
-        1,
         None,
         &baselines,
-        GatedOn {
+        MeasuredOnForTheGate {
             driver: Some("600.1"),
             ..RELEASE
         },
     );
-    assert_eq!(other_driver.standing, Standing::Inconclusive);
+    assert_eq!(
+        other_driver.standing,
+        StressProjectStandingAgainstBaselines::Inconclusive
+    );
     assert!(!other_driver.is_worth_running_again());
     assert!(
         other_driver.against[0]
@@ -256,15 +287,17 @@ fn a_different_driver_or_a_unit_not_built_for_release_is_inconclusive() {
     let debug = verdict_of(
         "virtual-set-1080p",
         &slow,
-        1,
         None,
         &baselines,
-        GatedOn {
+        MeasuredOnForTheGate {
             build_profile: Some(RuntimeUnitBuildProfile::Debug),
             ..RELEASE
         },
     );
-    assert_eq!(debug.standing, Standing::Inconclusive);
+    assert_eq!(
+        debug.standing,
+        StressProjectStandingAgainstBaselines::Inconclusive
+    );
 }
 
 /// A stress project fails when it fails against either baseline.
@@ -277,14 +310,23 @@ fn a_fail_against_any_baseline_fails_and_a_metric_a_baseline_lacks_is_not_compar
         baseline("before", false, vec![old]),
     ];
     let measured = verdict(&measured_run(vec![metrics(624.0, 6.6)], false), &baselines);
-    assert_eq!(measured.against[0].standing, Standing::Pass);
-    assert_eq!(measured.against[1].standing, Standing::Fail);
-    assert_eq!(measured.standing, Standing::Fail);
+    assert_eq!(
+        measured.against[0].standing,
+        StressProjectStandingAgainstBaselines::Pass
+    );
+    assert_eq!(
+        measured.against[1].standing,
+        StressProjectStandingAgainstBaselines::Fail
+    );
+    assert_eq!(
+        measured.standing,
+        StressProjectStandingAgainstBaselines::Fail
+    );
     assert!(
         measured.against[1]
             .metrics
             .iter()
-            .all(|comparison| comparison.metric != Metric::CpuOffTheWaitMedian)
+            .all(|comparison| comparison.metric != SpeedGateMetric::CpuOffTheWaitMedian)
     );
 }
 
@@ -292,47 +334,30 @@ fn a_fail_against_any_baseline_fails_and_a_metric_a_baseline_lacks_is_not_compar
 #[test]
 fn several_runs_are_read_as_their_medians_preferring_runs_on_an_idle_gpu() {
     let runs = [
-        measured_run(vec![metrics(560.0, 9.0)], true),
-        measured_run(vec![metrics(620.0, 6.2)], false),
-        GatedRun::Failed {
-            why: "a flake".to_owned(),
-        },
-        measured_run(vec![metrics(624.0, 6.0)], false),
-        measured_run(vec![metrics(610.0, 6.4)], false),
+        measured(vec![render(1, 560, 9.0)], true),
+        measured(vec![render(1, 620, 6.2)], false),
+        measured(vec![render(1, 624, 6.0)], false),
+        measured(vec![render(1, 610, 6.4)], false),
     ];
-    let GatedRun::Measured {
-        scene_renders,
-        gpu_shared_with,
-        ..
-    } = GatedRun::median_of(&runs)
-    else {
-        panic!("three runs measured")
-    };
-    assert_eq!(scene_renders[0].frames, 620.0);
-    assert_eq!(scene_renders[0].cpu_wait_median_ms, 6.2);
-    assert!(gpu_shared_with.is_empty(), "the idle runs are read");
+    let read =
+        GatedRuns::of_measurements(&runs.iter().collect::<Vec<_>>(), vec!["a flake".to_owned()]);
+    assert_eq!(read.scene_renders[0].frames, 620.0);
+    assert_eq!(read.scene_renders[0].cpu_wait_median_ms, 6.2);
+    assert_eq!((read.idle_runs, read.shared_runs, read.runs()), (3, 1, 5));
 
     let all_shared = [
-        measured_run(vec![metrics(560.0, 9.0)], true),
-        measured_run(vec![metrics(600.0, 7.0)], true),
+        measured(vec![render(1, 560, 9.0)], true),
+        measured(vec![render(1, 600, 7.0)], true),
     ];
-    let GatedRun::Measured {
-        scene_renders,
-        gpu_shared_with,
-        ..
-    } = GatedRun::median_of(&all_shared)
-    else {
-        panic!("two runs measured")
-    };
-    assert_eq!(scene_renders[0].frames, 580.0);
-    assert!(!gpu_shared_with.is_empty());
+    let read = GatedRuns::of_measurements(&all_shared.iter().collect::<Vec<_>>(), Vec::new());
+    assert_eq!(read.scene_renders[0].frames, 580.0);
+    assert!(!read.gpu_shared_with.is_empty());
 
-    assert!(matches!(
-        GatedRun::median_of(&[GatedRun::Failed {
-            why: "no frame".to_owned()
-        }]),
-        GatedRun::Failed { .. }
-    ));
+    let none = GatedRuns::of(&[&StressProjectOutcome::Failed {
+        why: "no frame\nmore".to_owned(),
+    }]);
+    assert!(none.scene_renders.is_empty());
+    assert_eq!(none.failures, ["no frame"]);
 }
 
 #[test]
@@ -344,7 +369,6 @@ fn the_verdict_s_markdown_names_each_standing_each_metric_past_its_limit_and_the
             verdict_of(
                 "virtual-set-50-materials-cubes-moving",
                 &measured_run(vec![metrics(200.0, 7.5)], false),
-                1,
                 Some("TAT-1128"),
                 &baselines,
                 RELEASE,
@@ -387,7 +411,11 @@ fn like_scene_renders_are_paired_by_rank_on_each_metric_whatever_order_they_drew
         &measured_run(vec![waits_first, waits_less], false),
         &baselines,
     );
-    assert_eq!(swapped.standing, Standing::Pass, "{swapped:?}");
+    assert_eq!(
+        swapped.standing,
+        StressProjectStandingAgainstBaselines::Pass,
+        "{swapped:?}"
+    );
 }
 
 /// Of several Scene Renders sharing the GPU, all but the one that waits least also wait on the
@@ -409,7 +437,11 @@ fn the_cpu_wait_is_gated_on_the_scene_render_that_waits_least() {
         &measured_run(vec![least, waiting_on_the_other], false),
         &baselines,
     );
-    assert_eq!(measured.standing, Standing::Pass, "{measured:?}");
+    assert_eq!(
+        measured.standing,
+        StressProjectStandingAgainstBaselines::Pass,
+        "{measured:?}"
+    );
     let mut slower = least;
     slower.cpu_wait_median_ms = 7.5;
     slower.cpu_wait_over_gpu_time = Some(1.2);
@@ -417,5 +449,37 @@ fn the_cpu_wait_is_gated_on_the_scene_render_that_waits_least() {
         &measured_run(vec![slower, waiting_on_the_other], false),
         &baselines,
     );
-    assert_eq!(slower_least.standing, Standing::Fail);
+    assert_eq!(
+        slower_least.standing,
+        StressProjectStandingAgainstBaselines::Fail
+    );
+}
+
+/// Mental-revert: a missing epoch read as a re-declaration fails every scene of a build whose
+/// records name none.
+#[test]
+fn a_program_re_declared_on_most_frames_is_caught_and_missing_epochs_pass() {
+    let epochs = |rises, frames| crate::stress_benchmark::measurement::FrameProgramEpochs {
+        first_epoch: 1,
+        last_epoch: 1 + rises as u64,
+        rises,
+        frames,
+    };
+    assert_eq!(
+        redeclared_on_most_frames(Some(&epochs(1148, 1148))),
+        Some(true)
+    );
+    assert_eq!(
+        redeclared_on_most_frames(Some(&epochs(301, 600))),
+        Some(true)
+    );
+    assert_eq!(
+        redeclared_on_most_frames(Some(&epochs(300, 600))),
+        Some(false)
+    );
+    assert_eq!(
+        redeclared_on_most_frames(Some(&epochs(1, 600))),
+        Some(false)
+    );
+    assert_eq!(redeclared_on_most_frames(None), None);
 }

@@ -14,12 +14,12 @@ use super::measurement::StressProjectMeasurement;
 use super::pacing::StressPacing;
 use super::results::{StressBenchmarkResults, StressProjectOutcome};
 use super::stress_set::StressSet;
-use super::verdict::{GatedOn, GatedRun, Verdict, verdict_of};
+use super::verdict::{GatedRuns, MeasuredOnForTheGate, Verdict, verdict_of};
 use super::{RESULTS_FILE_NAME, write_the_results, write_to};
 
 /// How many times each stress project runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct RunPlan {
+pub(super) struct StressBenchmarkRunPlan {
     /// Paced runs of each stress project.
     pub(super) runs: usize,
     /// Whether each stress project also runs once unpaced.
@@ -78,7 +78,7 @@ pub(super) fn run_each_stress_project(
     stress_projects: &[String],
     out_root: &Path,
     results: &mut StressBenchmarkResults,
-    plan: RunPlan,
+    plan: StressBenchmarkRunPlan,
     mut run_one: impl FnMut(&str, &Path, StressPacing) -> Result<StressProjectMeasurement>,
 ) -> Result<()> {
     for stress_project in stress_projects {
@@ -101,13 +101,13 @@ pub(super) fn run_each_stress_project(
                     .or_default()
                     .push(outcome);
             }
-            write_the_results(out_root, results)?;
+            write_the_results(out_root, results, &[])?;
         }
         if plan.unpaced {
             let out = out_of_a_run(out_root, stress_project, StressPacing::Unpaced, 1);
             let outcome = one_run(stress_project, &out, StressPacing::Unpaced, &mut run_one)?;
             results.unpaced.insert(stress_project.clone(), outcome);
-            write_the_results(out_root, results)?;
+            write_the_results(out_root, results, &[])?;
         }
     }
     Ok(())
@@ -120,7 +120,7 @@ pub(super) fn the_verdict(
     baselines: &[Baseline],
     stress_set: &StressSet,
 ) -> Verdict {
-    let gated_on = GatedOn {
+    let measured_on = MeasuredOnForTheGate {
         build_profile: results.measured_on.build_profile,
         driver: results.measured_on.driver.as_deref(),
     };
@@ -129,18 +129,12 @@ pub(super) fn the_verdict(
             .stress_projects
             .keys()
             .map(|stress_project| {
-                let runs: Vec<GatedRun> = results
-                    .every_run_of(stress_project)
-                    .into_iter()
-                    .map(GatedRun::of)
-                    .collect();
                 verdict_of(
                     stress_project,
-                    &GatedRun::median_of(&runs),
-                    runs.len(),
+                    &GatedRuns::of(&results.every_run_of(stress_project)),
                     stress_set.report_only_until(stress_project),
                     baselines,
-                    gated_on,
+                    measured_on,
                 )
             })
             .collect(),
@@ -151,15 +145,14 @@ pub(super) fn the_verdict(
 /// inconclusive on a shared GPU, `plan.reruns_of_a_gated_failure` more times with `run_one`
 /// before reading it as the median of its runs; the verdict is kept in `results` and written
 /// under `out_root`.
-pub(super) fn gate(
+pub(super) fn gate_against_the_baselines(
     results: &mut StressBenchmarkResults,
     baselines: &[Baseline],
     stress_set: &StressSet,
-    plan: RunPlan,
+    plan: StressBenchmarkRunPlan,
     out_root: &Path,
     mut run_one: impl FnMut(&str, &Path, StressPacing) -> Result<StressProjectMeasurement>,
 ) -> Result<()> {
-    results.compared_with = baselines.to_vec();
     let first = the_verdict(results, baselines, stress_set);
     let worth_running_again: Vec<String> = first
         .stress_projects
@@ -168,7 +161,7 @@ pub(super) fn gate(
         .map(|verdict| verdict.stress_project.clone())
         .collect();
     results.verdict = Some(first);
-    write_the_results(out_root, results)?;
+    write_the_results(out_root, results, baselines)?;
     for stress_project in worth_running_again {
         for _ in 0..plan.reruns_of_a_gated_failure {
             let run = results.every_run_of(&stress_project).len() + 1;
@@ -180,10 +173,10 @@ pub(super) fn gate(
                 .entry(stress_project.clone())
                 .or_default()
                 .push(outcome);
-            write_the_results(out_root, results)?;
+            write_the_results(out_root, results, baselines)?;
         }
         results.verdict = Some(the_verdict(results, baselines, stress_set));
-        write_the_results(out_root, results)?;
+        write_the_results(out_root, results, baselines)?;
     }
     Ok(())
 }

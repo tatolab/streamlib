@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::stress_benchmark::measurement::Spread;
+use crate::stress_benchmark::measurement::{SceneRenderMeasurement, Spread};
 use crate::stress_benchmark::pacing::StressPacing;
 
 pub(crate) fn spread(median_ms: f64, p99_ms: f64) -> Spread {
@@ -102,13 +102,6 @@ fn a_baseline_holds_each_scene_render_s_medians_over_its_runs() {
     );
 }
 
-#[test]
-fn a_median_of_an_even_count_is_the_mean_of_the_middle_two() {
-    assert_eq!(median(vec![3.0, 1.0, 2.0]), Some(2.0));
-    assert_eq!(median(vec![4.0, 1.0, 2.0, 3.0]), Some(2.5));
-    assert_eq!(median(Vec::new()), None);
-}
-
 /// Mental-revert: a baseline read whatever its version compares fields of another meaning.
 #[test]
 fn a_baseline_is_written_and_read_back_and_refused_for_another_version_or_no_reason() {
@@ -131,35 +124,6 @@ fn a_baseline_is_written_and_read_back_and_refused_for_another_version_or_no_rea
     no_reason["reason"] = " ".into();
     std::fs::write(&path, no_reason.to_string()).unwrap();
     assert!(format!("{:#}", Baseline::read(&path).unwrap_err()).contains("no reason"));
-}
-
-/// Mental-revert: a missing epoch read as a re-declaration fails every scene of a build whose
-/// records name none.
-#[test]
-fn a_program_re_declared_on_most_frames_is_caught_and_missing_epochs_pass() {
-    let epochs = |rises, frames| FrameProgramEpochs {
-        first_epoch: 1,
-        last_epoch: 1 + rises as u64,
-        rises,
-        frames,
-    };
-    assert_eq!(
-        redeclared_on_most_frames(Some(&epochs(1148, 1148))),
-        Some(true)
-    );
-    assert_eq!(
-        redeclared_on_most_frames(Some(&epochs(301, 600))),
-        Some(true)
-    );
-    assert_eq!(
-        redeclared_on_most_frames(Some(&epochs(300, 600))),
-        Some(false)
-    );
-    assert_eq!(
-        redeclared_on_most_frames(Some(&epochs(1, 600))),
-        Some(false)
-    );
-    assert_eq!(redeclared_on_most_frames(None), None);
 }
 
 /// Every committed baseline reads in the layout the gate reads and names only stress projects
