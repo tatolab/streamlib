@@ -240,52 +240,37 @@ pub(crate) fn reconcile_graphics_binding_declarations(
 }
 
 impl GraphicsBindingSpec {
-    pub const fn sampled_texture(binding: u32, stages: GraphicsShaderStageFlags) -> Self {
+    /// A declaration of one resource of `kind` at `binding`, read by `stages`.
+    const fn declared(
+        binding: u32,
+        kind: GraphicsBindingKind,
+        stages: GraphicsShaderStageFlags,
+    ) -> Self {
         Self {
             binding,
-            kind: GraphicsBindingKind::SampledTexture,
+            kind,
             stages,
             name: None,
             sampler: None,
             count: 1,
             written_by_the_shaders: true,
         }
+    }
+
+    pub const fn sampled_texture(binding: u32, stages: GraphicsShaderStageFlags) -> Self {
+        Self::declared(binding, GraphicsBindingKind::SampledTexture, stages)
     }
 
     pub const fn storage_buffer(binding: u32, stages: GraphicsShaderStageFlags) -> Self {
-        Self {
-            binding,
-            kind: GraphicsBindingKind::StorageBuffer,
-            stages,
-            name: None,
-            sampler: None,
-            count: 1,
-            written_by_the_shaders: true,
-        }
+        Self::declared(binding, GraphicsBindingKind::StorageBuffer, stages)
     }
 
     pub const fn uniform_buffer(binding: u32, stages: GraphicsShaderStageFlags) -> Self {
-        Self {
-            binding,
-            kind: GraphicsBindingKind::UniformBuffer,
-            stages,
-            name: None,
-            sampler: None,
-            count: 1,
-            written_by_the_shaders: true,
-        }
+        Self::declared(binding, GraphicsBindingKind::UniformBuffer, stages)
     }
 
     pub const fn storage_image(binding: u32, stages: GraphicsShaderStageFlags) -> Self {
-        Self {
-            binding,
-            kind: GraphicsBindingKind::StorageImage,
-            stages,
-            name: None,
-            sampler: None,
-            count: 1,
-            written_by_the_shaders: true,
-        }
+        Self::declared(binding, GraphicsBindingKind::StorageImage, stages)
     }
 
     /// Assert the shader's spelling of this binding as well as its slot.
