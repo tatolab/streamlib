@@ -269,7 +269,6 @@ impl PassListsOfOneHelper {
     }
 
     /// How many of the node's frames are still running on the GPU.
-    #[cfg(test)]
     pub(crate) fn frames_in_flight(&self, gpu: &GpuContext) -> Result<usize> {
         self.frames_in_flight
             .as_ref()

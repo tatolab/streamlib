@@ -16,7 +16,7 @@ use crate::build_runtime::RuntimeUnitBuildProfile;
 
 /// The version of the results' layout, written beside them so a reader such as a comparison
 /// with a baseline can refuse a layout it does not read.
-pub const RESULTS_SCHEMA_VERSION: u32 = 3;
+pub const RESULTS_SCHEMA_VERSION: u32 = 4;
 
 /// What a run was measured on.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -141,17 +141,19 @@ impl StressBenchmarkResults {
         }
         lines.extend([
             String::new(),
-            "Times in ms, median / p99, or the median alone. CPU wait is each frame's wait on the \
-             GPU for its submission; CPU wait / GPU time is the ratio of their medians; CPU off \
-             the wait is each frame's whole frame less its wait. Unpaced fps is the frames a \
-             second each Scene Render drew on a clock stepped with no pace, reported, not gated."
+            "Times in ms, median / p99, or the median alone. CPU wait is what the engine waited on \
+             the GPU for the node from one frame to the next; CPU wait / GPU time is the ratio \
+             of their medians; CPU off the wait is each frame's whole frame less what \
+             its submission blocked on the GPU. Ticks not run are those dropped or refused between two frames \
+             drawn. Unpaced fps is the frames a second each Scene Render drew on a clock \
+             stepped with no pace, reported, not gated."
                 .to_owned(),
             String::new(),
             "| stress project | Scene Render | frames | frame period | CPU wait | CPU wait / GPU \
-             time | whole frame | CPU off the wait | GPU time | gaps | GPU busy | program epoch \
-             | unpaced fps |"
+             time | whole frame | CPU off the wait | GPU time | gaps | ticks not run | most in \
+             flight | GPU busy | program epoch | unpaced fps |"
                 .to_owned(),
-            "|---|---|---|---|---|---|---|---|---|---|---|---|---|".to_owned(),
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|".to_owned(),
         ]);
         let mut notes_under_the_table = Vec::new();
         let mut failures = Vec::new();
@@ -175,7 +177,7 @@ impl StressBenchmarkResults {
             }
             for render in &measurement.scene_renders {
                 lines.push(format!(
-                    "| {name} | {} | {} | {} | {} | {} | {:.2} | {:.2} | {:.2} | {} | {:.0}% | {} | {} |",
+                    "| {name} | {} | {} | {} | {} | {} | {:.2} | {:.2} | {:.2} | {} | {} | {} | {:.0}% | {} | {} |",
                     render.scene_render,
                     render.frames,
                     median_and_p99(&render.frame_period),
@@ -186,9 +188,9 @@ impl StressBenchmarkResults {
                     render.whole_frame.median_ms,
                     render.cpu_off_the_wait.median_ms,
                     render.gpu_time.median_ms,
-                    render
-                        .gaps
-                        .map_or_else(|| "–".to_owned(), |gaps| gaps.to_string()),
+                    counted_or_a_dash(render.gaps),
+                    counted_or_a_dash(render.ticks_not_run),
+                    counted_or_a_dash(render.most_frames_in_flight),
                     measurement.scene_render_gpu_busy_share * 100.0,
                     render.frame_program.map_or_else(
                         || "–".to_owned(),
@@ -319,6 +321,11 @@ fn at_most_summary_characters(summary: String) -> String {
         kept.push_str(&fence);
     }
     kept + THE_REST
+}
+
+/// `count`, or a dash where no record said it.
+fn counted_or_a_dash(count: Option<impl ToString>) -> String {
+    count.map_or_else(|| "–".to_owned(), |count| count.to_string())
 }
 
 /// A spread's median and 99th percentile, in milliseconds.

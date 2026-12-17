@@ -22,6 +22,7 @@ use vulkanalia::vk;
 use vulkanalia::vk::{DeviceV1_0, Handle, HasBuilder};
 
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 use crate::vulkan::rhi::device::vulkan_device::HostVulkanDevice;
 
 /// Owns a private `VkCommandPool` + `VkCommandBuffer` + `VkFence` for
@@ -116,7 +117,7 @@ impl Drop for HostVulkanUploadResources {
         // unsignaled and no submit pending, the wait returns
         // immediately (timeout 0 would be a tiny micro-opt but
         // u64::MAX matches the upload-path wait).
-        let _ = unsafe { raw_device.wait_for_fences(&[self.fence], true, u64::MAX) };
+        let _ = unsafe { raw_device.wait_for_every_fence_timed(&[self.fence], u64::MAX) };
         unsafe { raw_device.destroy_fence(self.fence, None) };
         // Destroying the pool frees the cb automatically.
         unsafe { raw_device.destroy_command_pool(self.pool, None) };

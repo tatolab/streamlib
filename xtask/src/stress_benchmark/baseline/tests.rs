@@ -21,6 +21,8 @@ pub(crate) fn render(
     SceneRenderMeasurement {
         scene_render,
         frames,
+        ticks_not_run: None,
+        most_frames_in_flight: None,
         frame_period: spread(16.0, 17.0),
         gaps: Some(0),
         gap_threshold_ms: Some(24.0),
@@ -46,7 +48,6 @@ pub(crate) fn measured(
         measured_seconds: 10.0,
         scene_renders: renders,
         scene_render_gpu_busy_share: 0.38,
-        frames_in_flight: 1,
         inference_overlap: Vec::new(),
         gpu_shared_with: if shared {
             vec!["chrome (pid 7) at 30% GPU utilization".to_owned()]
@@ -209,7 +210,7 @@ fn every_committed_baseline_reads_and_names_only_stress_projects_that_exist() {
 #[test]
 fn baselines_and_results_each_carry_their_own_schema_version() {
     assert_eq!(BASELINE_SCHEMA_VERSION, 3);
-    assert_eq!(crate::stress_benchmark::results::RESULTS_SCHEMA_VERSION, 3);
+    assert_eq!(crate::stress_benchmark::results::RESULTS_SCHEMA_VERSION, 4);
     let runs = BTreeMap::from([(
         "virtual-set-1080p".to_owned(),
         vec![measured(vec![render(1, 620, 6.0)], false)],

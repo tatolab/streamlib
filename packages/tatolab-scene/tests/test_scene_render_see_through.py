@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy
+import pytest
 from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, geometry
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render import VERTEX_INPUT
@@ -144,6 +145,65 @@ def test_an_index_buffer_is_written_again_only_when_the_order_it_draws_in_change
     assert in_the_editor.writes == written[1] + 1, "the order turned, with the camera"
     assert rendered.writes == written[0]
     assert drawn_in(bytes(in_the_editor.data)) == [*range(6), 9, 10, 11, 6, 7, 8]
+
+
+def test_an_index_buffer_whose_write_failed_after_landing_is_written_again(tmp_path: Path):
+    scene = tmp_path / "veils.usda"
+    scene.write_text(TWO_VEILS_USDA)
+    editor = EditorViewInputs()
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(scene)))
+    editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
+    each_frame(ctx)
+    _, in_the_editor = geometry(ctx, "index")
+    as_first_drawn = drawn_in(bytes(in_the_editor.data))
+    lands = in_the_editor.write
+
+    def lands_and_fails(data: bytes) -> None:
+        lands(data)
+        raise RuntimeError("the write failed")
+
+    in_the_editor.write = lands_and_fails
+    editor.camera.value = a_camera_at((0.0, 0.5, 8.0), (0.0, 0.5, 0.0))
+    with pytest.raises(RuntimeError, match="the write failed"):
+        each_frame(ctx)
+    in_the_editor.write = lands
+    assert drawn_in(bytes(in_the_editor.data)) != as_first_drawn
+    editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
+    each_frame(ctx)
+
+    assert drawn_in(bytes(in_the_editor.data)) == as_first_drawn
+
+
+def test_moving_an_object_writes_no_index_buffer_while_the_order_stays(tmp_path: Path):
+    scene, moved = tmp_path / "veils.usda", tmp_path / "moved.usda"
+    scene.write_text(TWO_VEILS_USDA)
+    moved.write_text(TWO_VEILS_USDA.replace("(0, 0, -3), (1, 0, -3), (0, 1, -3)", "(0, 0, -2), (1, 0, -2), (0, 1, -2)"))
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(scene)))
+    each_frame(ctx)
+    index_buffers = geometry(ctx, "index")
+    written = [buffer.writes for buffer in index_buffers]
+    states.waiting.append(SceneState(str(moved)))
+    each_frame(ctx)
+
+    assert [buffer.writes for buffer in index_buffers] == written
+    assert geometry(ctx, "index") == index_buffers
+    assert drawn_in(bytes(index_buffers[0].data)) == [*range(6), 9, 10, 11, 6, 7, 8]
+
+
+def test_a_drawing_whose_veils_turn_solid_is_drawn_in_the_order_it_is_laid_out(tmp_path: Path):
+    scene, solid = tmp_path / "veils.usda", tmp_path / "solid.usda"
+    scene.write_text(TWO_VEILS_USDA)
+    solid.write_text(TWO_VEILS_USDA.replace("inputs:opacity = 0.3", "inputs:opacity = 1.0"))
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(scene)))
+    each_frame(ctx)
+    states.waiting.append(SceneState(str(solid)))
+    each_frame(ctx)
+
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    assert drawn_in(bytes(color_kernel.draws[-1]["index_buffer"].data)) == list(range(12))
 
 
 def test_the_pick_pass_draws_through_the_editor_views_index_buffer(tmp_path: Path):

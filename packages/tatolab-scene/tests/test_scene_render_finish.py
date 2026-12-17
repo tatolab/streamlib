@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy
+from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import (
     PassListStandIn,
     ValueInput,
@@ -306,7 +307,7 @@ def a_frame_refused_once(tmp_path: Path, monkeypatch: Any, refuse: Any) -> "list
     refuse(ctx)
     try:
         each_frame(ctx)
-    except RuntimeError:
+    except (RuntimeError, FrameDroppedStandIn):
         pass
     each_frame(ctx)
     return kernel_labeled(ctx, "scene-render-anti-aliasing").draws
@@ -326,6 +327,13 @@ def test_a_frame_whose_batch_is_refused_leaves_the_next_reading_the_last_one_dra
         ctx.gpu_limited_access.refusing = "batch"
 
     assert_the_last_drawn_is_read(a_frame_refused_once(tmp_path, monkeypatch, refuse))
+
+
+def test_a_frame_dropped_with_two_on_the_gpu_leaves_the_next_reading_the_last_one_drawn(tmp_path: Path, monkeypatch: Any):
+    def drop(ctx: Any) -> None:
+        ctx.gpu_limited_access.refusing = "past the budget"
+
+    assert_the_last_drawn_is_read(a_frame_refused_once(tmp_path, monkeypatch, drop))
 
 
 def test_a_frame_whose_bloom_cannot_be_planned_leaves_the_next_reading_the_last_one_drawn(tmp_path: Path, monkeypatch: Any):

@@ -41,6 +41,8 @@ fn a_frame_answers_its_submission_split_and_each_tick_s_whole_gpu_time() {
         answer.gpu_wait_ns = 2_000_000;
         answer.handled_ns = 4_000_000;
         answer.bytes_of_requests_read_from_the_helpers_socket = 512;
+        answer.host_waits_on_gpu_work_ns = 1_500_000;
+        answer.frames_in_flight = 2;
         if delta.tick == 2 {
             answer.gpu_times[0] = FrameProgramAnsweredGpuTime {
                 tick: 1,
@@ -65,6 +67,7 @@ assert first.wire_ms is not None and first.wire_ms > -4.0, first.wire_ms
 assert first.building_ms is not None and first.building_ms >= 0.0, first.building_ms
 assert first.sent_ns is not None and first.returned_ns >= first.sent_ns, (first.sent_ns, first.returned_ns)
 assert first.bytes_of_the_requests_the_engine_read_from_this_helper == 512
+assert (first.host_waits_on_gpu_work_ms, first.frames_in_flight) == (1.5, 2)
 with program.frame() as second:
     pass
 (times,) = second.gpu_times_of_completed_ticks

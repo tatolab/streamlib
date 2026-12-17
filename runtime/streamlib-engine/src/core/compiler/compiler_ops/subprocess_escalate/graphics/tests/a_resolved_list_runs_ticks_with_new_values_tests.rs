@@ -29,7 +29,7 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 ";
 
 /// Paints every pixel the color its uniform buffer holds.
-const PAINT_THE_UNIFORM_COLOR_FRAGMENT_SLANG: &str = "\
+pub(super) const PAINT_THE_UNIFORM_COLOR_FRAGMENT_SLANG: &str = "\
 cbuffer shade
 {
     float4 color;

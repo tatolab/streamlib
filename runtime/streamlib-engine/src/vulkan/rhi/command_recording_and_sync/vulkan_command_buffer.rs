@@ -8,6 +8,7 @@ use std::sync::Arc;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanTexture};
 
 /// Vulkan command buffer wrapper.
@@ -209,7 +210,7 @@ impl VulkanCommandBuffer {
                 .values(&wait_values)
                 .build();
             self.device
-                .wait_semaphores(&wait_info, u64::MAX)
+                .wait_semaphores_timed(&wait_info, u64::MAX)
                 .expect("Failed to wait for command buffer timeline semaphore");
 
             self.device.destroy_semaphore(timeline_semaphore, None);
@@ -273,7 +274,7 @@ impl VulkanCommandBuffer {
                 .values(&wait_values)
                 .build();
             self.device
-                .wait_semaphores(&wait_info, u64::MAX)
+                .wait_semaphores_timed(&wait_info, u64::MAX)
                 .expect("Failed to wait for command buffer timeline semaphore");
 
             self.device.destroy_semaphore(timeline_semaphore, None);

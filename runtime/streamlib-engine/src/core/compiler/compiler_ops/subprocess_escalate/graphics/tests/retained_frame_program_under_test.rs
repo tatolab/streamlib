@@ -44,6 +44,8 @@ pub(super) const BLUE_RGBA: [u8; 4] = [0, 0, 255, 255];
 /// Red, green and blue inverted, as the inverting kernel leaves them.
 pub(super) const CYAN_RGBA: [u8; 4] = [0, 255, 255, 255];
 pub(super) const MAGENTA_RGBA: [u8; 4] = [255, 0, 255, 255];
+pub(super) const YELLOW_RGBA: [u8; 4] = [255, 255, 0, 255];
+pub(super) const WHITE_RGBA: [u8; 4] = [255, 255, 255, 255];
 
 /// One node's helper declaring retained programs: the GPU, the helper's
 /// registry, what its node reaches, a kernel painting its uniform buffer's

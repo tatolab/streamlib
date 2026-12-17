@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
   "label": "before the retained frame program",
-  "reason": "Three runs of each stress project on 29d91d0c2, main before Scene Render declared a retained frame program, measured with the stress projects as they are now; each metric is the median of the runs on an idle GPU. The release unit predates the build-profile file, so its profile is unrecorded.",
+  "reason": "Three runs of each stress project on 29d91d0c2, main before Scene Render declared a retained frame program, measured with the stress projects as they are now; each metric is the median of the runs on an idle GPU. The release unit predates the build-profile file, so its profile is unrecorded. Its CPU wait is each frame's submission's alone, so a wait anywhere else in the frame is not in it.",
   "captured_at_commit": "29d91d0c29614b6b55f19e292a7b6db981f078a7",
   "captured_on": "2026-12-16",
   "device": "NVIDIA GeForce RTX 3090",

@@ -13,6 +13,7 @@ use vulkanalia::vk;
 
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_sync::HostVulkanTimelineSemaphore;
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 /// One of the engine device's queues, each owning a submission mutex and a
 /// completion timeline.
@@ -270,8 +271,8 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
             .values(&values)
             .build();
         let timeout_ns = u64::try_from(timeout.as_nanos()).unwrap_or(u64::MAX);
-        let outcome =
-            unsafe { self.device.wait_semaphores(&wait_info, timeout_ns) }.map_err(|e| {
+        let outcome = unsafe { self.device.wait_semaphores_timed(&wait_info, timeout_ns) }
+            .map_err(|e| {
                 Error::GpuError(format!(
                     "vkWaitSemaphores on the queue completion timelines: {e}"
                 ))

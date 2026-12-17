@@ -179,10 +179,11 @@ class CardImages:
         # another card shows none of the frames landed for the one before.
         self._landed_for: "list[str | None]" = [None] * CARD_IMAGE_SLOTS
         # The slots as they stood before this frame's landing, put back if the frame fails before
-        # its submission has run.
+        # the engine takes its submission.
         self._before_this_landing: "tuple[Any, ...] | None" = None
-        # This landing's source frames, held until the submission copying them has run, so no
-        # producer takes a frame's slot back before its copy reads it.
+        # This landing's source frames, held until the engine takes the submission copying them
+        # and holds each itself until its copy completes, so no producer takes a frame's slot back
+        # before its copy reads it.
         self._source_frames_held: "list[Any]" = []
         self._stand_ins: "list[Any] | None" = None
 
@@ -254,8 +255,8 @@ class CardImages:
         """Name each slot's newest frames as this frame's imports, each landing in the next of its
         landing textures, and forget the frames of a slot no element holds or whose element names
         another card. Returns why each frame the GPU refused a texture for was skipped; the slot
-        keeps the frame before it. A frame that fails before its submission has run puts the
-        slots back with `undo_this_landing`."""
+        keeps the frame before it. A frame that fails before the engine takes its
+        submission puts the slots back with `undo_this_landing`."""
         refused: "list[str]" = []
         self.imported = {}
         self.copies = []
@@ -317,7 +318,7 @@ class CardImages:
         return CardLanding(copies, enabled, dict(self.imported))
 
     def landed(self) -> None:
-        """Keep this frame's landing: the submission holding its copies has run."""
+        """Keep this frame's landing: the engine took the submission holding its copies."""
         self._before_this_landing = None
         self.imported = {}
         self.copies = []
@@ -325,7 +326,7 @@ class CardImages:
 
     def undo_this_landing(self) -> None:
         """Put the slots back as they stood before this frame's landing, when the frame failed
-        before the submission holding its copies ran: no slot shows a frame whose texture missed
+        before the engine took the submission holding its copies: no slot shows a frame whose texture missed
         its copy, and each landing texture this frame named receives the next frame to land."""
         if self._before_this_landing is None:
             return

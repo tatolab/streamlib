@@ -82,3 +82,31 @@ fn each_metric_s_tolerance_is_its_own() {
     let cpu_off = SpeedGateMetric::CpuOffTheWaitMedian.tolerance();
     assert_eq!((cpu_off.relative, cpu_off.absolute), (0.30, 0.5));
 }
+
+/// Runs of one commit have medians a beat apart where frames miss beats, which a baseline median
+/// past 25 ms stands for.
+///
+/// Mental-revert: without the beat, a run at 83 ms fails against a baseline of 67 ms though it
+/// drew as many frames.
+#[test]
+fn a_median_frame_period_may_land_one_beat_later_only_past_a_baseline_of_one_and_a_half_beats() {
+    let period = SpeedGateMetric::FramePeriodMedian.tolerance();
+    assert!(period.within(82.96, 67.34));
+    assert!(!period.within(99.6, 67.34), "two beats later is slower");
+    assert!(
+        !period.within(33.3, 16.7),
+        "a frame that fit in the beat and no longer does is slower"
+    );
+    assert!(!period.within(40.0, 24.9));
+    assert!(period.within(40.0, 25.1));
+    assert!(
+        period
+            .describe()
+            .ends_with("+ 16.7 where the baseline's is over 25.0"),
+        "{}",
+        period.describe()
+    );
+    let frames = SpeedGateMetric::Frames.tolerance();
+    assert!(frames.within(132.0, 135.0));
+    assert!(!frames.within(120.0, 135.0));
+}

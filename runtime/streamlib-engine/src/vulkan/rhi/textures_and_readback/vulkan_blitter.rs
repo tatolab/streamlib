@@ -9,6 +9,7 @@ use vulkanalia::vk;
 use crate::core::rhi::PixelBuffer;
 use crate::core::rhi::blitter::RhiBlitter;
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::HostVulkanDevice;
 
@@ -145,7 +146,7 @@ impl RhiBlitter for VulkanBlitter {
                 .values(&wait_values)
                 .build();
             self.device
-                .wait_semaphores(&wait_info, u64::MAX)
+                .wait_semaphores_timed(&wait_info, u64::MAX)
                 .map_err(|e| {
                     self.device.destroy_semaphore(timeline_semaphore, None);
                     Error::GpuError(format!("Failed to wait for blit timeline semaphore: {e}"))

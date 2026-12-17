@@ -26,6 +26,7 @@ pub(crate) use command_recording_and_sync::vulkan_command_buffer::VulkanCommandB
 pub(crate) use command_recording_and_sync::vulkan_command_queue::VulkanCommandQueue;
 pub(crate) use command_recording_and_sync::vulkan_queue_submission_completion::HostVulkanQueueSubmissionsSnapshot;
 pub use device::host_marker::HostMarker;
+pub(crate) use device::host_waits_on_gpu_work::this_threads_host_waits_on_gpu_work;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use device::vulkan_device::PixelBufferUploadFinalTextureLayout;
 pub use device::vulkan_device::{HostVulkanDevice, RayTracingPipelineProperties};

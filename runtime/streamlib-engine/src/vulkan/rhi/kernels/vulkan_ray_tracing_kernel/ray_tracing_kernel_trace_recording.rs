@@ -8,6 +8,7 @@ use vulkanalia::vk;
 use vulkanalia::vk::KhrRayTracingPipelineExtensionDeviceCommands as _;
 
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::HostVulkanDevice;
 
@@ -43,7 +44,7 @@ impl VulkanRayTracingKernelInner {
 
         unsafe {
             self.device
-                .wait_for_fences(&[self.fence], true, u64::MAX)
+                .wait_for_every_fence_timed(&[self.fence], u64::MAX)
                 .map_err(|e| {
                     Error::GpuError(format!(
                         "Ray-tracing kernel '{}': wait_for_fences failed: {e}",
@@ -140,7 +141,7 @@ impl VulkanRayTracingKernelInner {
             )?;
 
             self.device
-                .wait_for_fences(&[self.fence], true, u64::MAX)
+                .wait_for_every_fence_timed(&[self.fence], u64::MAX)
                 .map(|_| ())
                 .map_err(|e| {
                     Error::GpuError(format!(

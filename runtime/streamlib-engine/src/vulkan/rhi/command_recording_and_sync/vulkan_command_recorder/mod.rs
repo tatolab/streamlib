@@ -12,6 +12,7 @@ use vulkanalia::vk;
 
 use crate::core::rhi::{Texture, VulkanLayout};
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, HostVulkanTimelineSemaphore,
@@ -248,7 +249,7 @@ impl RhiCommandRecorderInner {
             if self.submission_in_flight {
                 // Once the submission's completion timeline value is reached its
                 // work has retired, and the fence signal that may trail it is no
-                // stall on GPU work, so that wait goes uncounted.
+                // stall on GPU work, so that wait is timed and not counted.
                 let already_signaled = self
                     .device
                     .get_fence_status(self.completion_fence)
@@ -260,7 +261,7 @@ impl RhiCommandRecorderInner {
                         .unwrap_or(false);
                     if completion_timeline_reached {
                         self.device
-                            .wait_for_fences(&[self.completion_fence], true, u64::MAX)
+                            .wait_for_every_fence_timed(&[self.completion_fence], u64::MAX)
                             .map_err(|e| {
                                 Error::GpuError(format!(
                                     "RhiCommandRecorder '{}': wait_for_fences at begin(): {e}",
@@ -349,7 +350,7 @@ impl Drop for RhiCommandRecorderInner {
             if self.submission_in_flight {
                 let _ = self
                     .device
-                    .wait_for_fences(&[self.completion_fence], true, u64::MAX);
+                    .wait_for_every_fence_timed(&[self.completion_fence], u64::MAX);
             }
             self.device.destroy_fence(self.completion_fence, None);
             self.device.destroy_command_pool(self.command_pool, None);

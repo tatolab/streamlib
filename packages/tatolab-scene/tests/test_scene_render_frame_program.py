@@ -477,6 +477,12 @@ def test_each_frame_s_record_carries_the_epoch_of_the_program_it_ran(tmp_path: P
     each_frame(ctx)
 
     assert [record.get("frame_program_epoch") for record in records] == [1, 1, 2]
+    for name, as_the_frames_answered in (
+        ("host_waits_on_gpu_work_ms", [0.25] * 3),
+        ("frames_in_flight", [2] * 3),
+        ("frame_program_tick", [1, 2, 3]),
+    ):
+        assert [record.get(name) for record in records] == as_the_frames_answered, name
     value_bytes = [record.get("frame_program_value_bytes") for record in records]
     assert all(isinstance(count, int) and 0 < count <= ARENA_BYTES_FOR_VALUES for count in value_bytes), (
         f"each record names the bytes of the per-frame values its program lays out: {value_bytes}"

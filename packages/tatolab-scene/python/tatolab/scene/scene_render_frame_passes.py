@@ -433,6 +433,15 @@ class PassesDrawn:
     #: Of those, the bytes of the requests the node waited on an answer to, its log records
     #: left out.
     bytes_of_the_requests_the_engine_read_from_this_helper: "int | None" = None
+    #: How long the engine blocked on the GPU's work for this node since the frame before, this
+    #: frame's submission and every other request among it; `None` for a pass list.
+    host_waits_on_gpu_work_ms: "float | None" = None
+    #: How many of the node's frames were on the GPU when this one was answered; `None` for a
+    #: pass list.
+    frames_in_flight: "int | None" = None
+    #: The frame program's count of this frame, which a frame dropped or refused takes one of too;
+    #: `None` for a pass list.
+    frame_program_tick: "int | None" = None
     #: A diagnostic: the epoch of the frame program the frame ran, which rises by one each time
     #: the program is declared again; `None` for a pass list.
     frame_program_epoch: "int | None" = None
@@ -546,8 +555,11 @@ def passes_drawn_of_a_frame(
         opened_at,
         frame.bytes_the_engine_read_from_this_helper,
         frame.bytes_of_the_requests_the_engine_read_from_this_helper,
-        epoch,
-        value_bytes,
+        host_waits_on_gpu_work_ms=frame.host_waits_on_gpu_work_ms,
+        frames_in_flight=frame.frames_in_flight,
+        frame_program_tick=frame.tick,
+        frame_program_epoch=epoch,
+        frame_program_value_bytes=value_bytes,
     )
 
 

@@ -9,6 +9,7 @@ use vulkanalia::vk;
 use vulkanalia::vk::KhrExternalSemaphoreFdExtensionDeviceCommands;
 
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 /// Vulkan **timeline** semaphore wrapper.
 ///
@@ -245,11 +246,12 @@ impl HostVulkanTimelineSemaphore {
             .semaphores(&semaphores)
             .values(&values)
             .build();
-        let outcome = unsafe { self.device.wait_semaphores(&info, timeout_ns) }.map_err(|e| {
-            Error::GpuError(format!(
-                "vkWaitSemaphores(value={value}, timeout_ns={timeout_ns}): {e}"
-            ))
-        })?;
+        let outcome =
+            unsafe { self.device.wait_semaphores_timed(&info, timeout_ns) }.map_err(|e| {
+                Error::GpuError(format!(
+                    "vkWaitSemaphores(value={value}, timeout_ns={timeout_ns}): {e}"
+                ))
+            })?;
         if outcome == vk::SuccessCode::TIMEOUT {
             return Err(Error::GpuError(format!(
                 "vkWaitSemaphores(value={value}) timed out after {timeout_ns} ns"
