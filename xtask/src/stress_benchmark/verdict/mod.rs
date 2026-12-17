@@ -35,8 +35,9 @@ pub struct GatedRuns {
     /// The Scene Renders' gated metrics, ranked: each metric's median over the runs on an idle
     /// GPU, or over every measured run when none was. Empty when no run measured.
     pub scene_renders: Vec<GatedMetrics>,
-    /// Whether each Scene Render declared its frame program again on most frames in most of
-    /// the runs read; `None` when its records name no epoch.
+    /// Whether the Scene Render that declared its frame program again most, the next most and
+    /// so on, did so on most frames in most of the runs read, whatever place each drew at;
+    /// `None` when its records name no epoch.
     pub redeclared_on_most_frames: Vec<Option<bool>>,
     /// Each other process seen computing on the GPU, over every run.
     pub gpu_shared_with: Vec<String>,
@@ -87,13 +88,30 @@ impl GatedRuns {
                 )
             })
             .collect();
-        let redeclared_on_most_frames = (0..renders)
-            .map(|place| {
-                let named: Vec<bool> = read
+        // Each run's Scene Renders are read most redeclaring first, not by the place each drew
+        // at: their first draws race, so a render's place can differ between runs, and a vote
+        // place by place would split one that always redeclares across two places.
+        let redeclared_runs: Vec<Vec<Option<bool>>> = read
+            .iter()
+            .map(|run| {
+                let mut redeclared: Vec<Option<bool>> = run
+                    .scene_renders
                     .iter()
-                    .filter_map(|run| {
-                        redeclared_on_most_frames(run.scene_renders[place].frame_program.as_ref())
-                    })
+                    .map(|render| redeclared_on_most_frames(render.frame_program.as_ref()))
+                    .collect();
+                redeclared.sort_by_key(|redeclared| match redeclared {
+                    Some(true) => 0,
+                    Some(false) => 1,
+                    None => 2,
+                });
+                redeclared
+            })
+            .collect();
+        let redeclared_on_most_frames = (0..renders)
+            .map(|nth_most| {
+                let named: Vec<bool> = redeclared_runs
+                    .iter()
+                    .filter_map(|run| run[nth_most])
                     .collect();
                 (!named.is_empty()).then(|| {
                     named.iter().filter(|redeclared| **redeclared).count() * 2 > named.len()
@@ -326,14 +344,17 @@ pub fn verdict_of(
     if !runs.failures.is_empty() {
         verdict.standing = StressProjectStandingAgainstBaselines::Fail;
     }
-    for (index, redeclared) in redeclared.iter().enumerate() {
-        if *redeclared == Some(true) {
-            verdict.standing = StressProjectStandingAgainstBaselines::Fail;
-            verdict.notes.push(format!(
-                "Scene Render {} declared its frame program again on most of its frames",
-                index + 1
-            ));
-        }
+    let redeclaring = redeclared
+        .iter()
+        .filter(|redeclared| **redeclared == Some(true))
+        .count();
+    if redeclaring > 0 {
+        verdict.standing = StressProjectStandingAgainstBaselines::Fail;
+        verdict.notes.push(format!(
+            "{redeclaring} of its {} Scene Render(s) declared its frame program again on most of \
+             its frames",
+            redeclared.len()
+        ));
     }
     verdict
 }
