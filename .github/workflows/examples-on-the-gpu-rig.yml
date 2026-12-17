@@ -258,7 +258,11 @@ jobs:
           fi
           stress_projects="tests/project-on-runtime/stress-projects"
           for name in rig-baseline-of-main.json rig-baseline-before-milestone-2.json rig-baseline-before-the-retained-frame-program.json stress-set.json; do
-            if ! git cat-file -e "$GATED_COMMIT:$stress_projects/$name" 2> /dev/null; then
+            # Only a path the base's tree lacks is left out; one it holds whose contents cannot
+            # be read fails the step at `git show`, so a damaged object never turns the gate
+            # report-only.
+            listed="$(git ls-tree --name-only "$GATED_COMMIT" -- "$stress_projects/$name")"
+            if [ -z "$listed" ]; then
               echo "::notice title=Stress benchmark::$GATED_COMMIT has no $name, so the gate leaves it out"
               continue
             fi
