@@ -344,3 +344,28 @@ fn an_unpaced_run_that_failed_is_named_with_why_under_the_table() {
         "{summary}"
     );
 }
+
+/// A stress project fails when any of its runs failed, a later paced run or its unpaced one as
+/// much as its first, so a benchmark run with no baselines to gate against still fails on it.
+///
+/// Mental-revert: reading only each stress project's first run returns success for a project
+/// that measured once and then crashed.
+#[test]
+fn a_stress_project_any_of_whose_runs_failed_is_failed() {
+    let crashed = || StressProjectOutcome::Failed {
+        why: "the runtime exited with signal 11".to_owned(),
+    };
+    let mut results = results();
+    results
+        .more_runs
+        .entry("virtual-set-1080p".to_owned())
+        .or_default()
+        .push(crashed());
+    results
+        .unpaced
+        .insert("two-scene-renders".to_owned(), crashed());
+    assert_eq!(
+        results.failed(),
+        ["two-scene-renders", "virtual-set-1080p", "virtual-set-4k"]
+    );
+}

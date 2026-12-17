@@ -94,12 +94,17 @@ impl StressBenchmarkResults {
         (unpaced.measured_seconds > 0.0).then(|| render.frames as f64 / unpaced.measured_seconds)
     }
 
-    /// The stress projects that failed, by name.
+    /// The stress projects any run of which failed, paced or unpaced, by name.
     pub fn failed(&self) -> Vec<&str> {
         self.stress_projects
-            .iter()
-            .filter(|(_, outcome)| matches!(outcome, StressProjectOutcome::Failed { .. }))
-            .map(|(name, _)| name.as_str())
+            .keys()
+            .filter(|stress_project| {
+                self.every_run_of(stress_project)
+                    .into_iter()
+                    .chain(self.unpaced.get(stress_project.as_str()))
+                    .any(|outcome| matches!(outcome, StressProjectOutcome::Failed { .. }))
+            })
+            .map(String::as_str)
             .collect()
     }
 
