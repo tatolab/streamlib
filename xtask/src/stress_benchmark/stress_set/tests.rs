@@ -26,20 +26,22 @@ fn the_committed_stress_set_names_only_stress_projects_that_exist() {
 
 #[test]
 fn a_stress_project_the_set_does_not_name_is_gated_on_the_default_warm_up() {
-    let stress_set: StressSet = serde_json::from_value(serde_json::json!({
-        "stress_projects": {
-            "slow-to-settle": {"warm_up_seconds": 90.0},
-        }
-    }))
-    .unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("stress-set.json");
+    let read = |text: &str| {
+        std::fs::write(&path, text).unwrap();
+        StressSet::read(&path)
+    };
+    let stress_set =
+        read(r#"{"stress_projects": {"slow-to-settle": {"warm_up_seconds": 90.0}}}"#).unwrap();
     assert_eq!(stress_set.report_only_until("virtual-set-1080p"), None);
-    assert_eq!(stress_set.warm_up_seconds("virtual-set-1080p"), None);
-    assert_eq!(stress_set.warm_up_seconds("slow-to-settle"), Some(90.0));
+    assert_eq!(stress_set.warm_up("virtual-set-1080p"), None);
+    assert_eq!(
+        stress_set.warm_up("slow-to-settle"),
+        Some(std::time::Duration::from_secs(90))
+    );
     assert!(
-        serde_json::from_value::<StressSet>(serde_json::json!({
-            "stress_projects": {"a": {"gated": false}}
-        }))
-        .is_err(),
+        read(r#"{"stress_projects": {"a": {"gated": false}}}"#).is_err(),
         "an unknown field is refused"
     );
 }

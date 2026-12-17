@@ -69,3 +69,16 @@ fn ranking_sorts_each_metric_on_its_own() {
         (621.0, 9.0, Some(5.0))
     );
 }
+
+/// Each metric names its own tolerance, so no list ties the two by position.
+///
+/// Mental-revert: a metric added to `ALL` out of step with a separate tolerance list is held to
+/// another metric's tolerance.
+#[test]
+fn each_metric_s_tolerance_is_its_own() {
+    for metric in SpeedGateMetric::ALL {
+        assert_eq!(metric.tolerance().metric, metric);
+    }
+    let cpu_off = SpeedGateMetric::CpuOffTheWaitMedian.tolerance();
+    assert_eq!((cpu_off.relative, cpu_off.absolute), (0.30, 0.5));
+}

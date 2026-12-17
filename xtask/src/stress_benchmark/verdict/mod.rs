@@ -12,7 +12,7 @@ use super::baseline::Baseline;
 use super::measurement::{FrameProgramEpochs, StressProjectMeasurement};
 use super::results::StressProjectOutcome;
 use super::speed_gate_metric::{
-    GatedMetrics, SpeedGateMetric, SpeedGateMetricTolerance, TOLERANCES, ranked,
+    GatedMetrics, SpeedGateMetric, SpeedGateMetricTolerance, median, ranked,
 };
 use crate::build_runtime::RuntimeUnitBuildProfile;
 
@@ -113,9 +113,7 @@ impl GatedRuns {
             idle_runs,
             shared_runs: measured.len() - idle_runs,
             failures,
-            measured_seconds: super::speed_gate_metric::median(
-                read.iter().map(|run| run.measured_seconds).collect(),
-            ),
+            measured_seconds: median(read.iter().map(|run| run.measured_seconds).collect()),
         }
     }
 
@@ -205,6 +203,8 @@ pub struct StressProjectVerdict {
     /// Whether its measurement was taken while another process computed on the GPU.
     pub gpu_shared: bool,
     pub runs: usize,
+    /// How many of its runs failed; any fails a gated stress project.
+    pub failed_runs: usize,
     pub notes: Vec<String>,
     pub against: Vec<BaselineComparison>,
 }
@@ -216,13 +216,37 @@ impl StressProjectVerdict {
             && self.standing == StressProjectStandingAgainstBaselines::Fail
     }
 
-    /// Whether running it again could change its standing: a gated fail, or a gated
-    /// inconclusive measurement taken on a shared GPU.
+    /// Whether running it again could change its standing: a gated fail on its metrics, or a
+    /// gated inconclusive measurement taken on a shared GPU; never one with a failed run, which
+    /// fails whatever another run measures.
     pub fn is_worth_running_again(&self) -> bool {
         self.report_only_until.is_none()
+            && self.failed_runs == 0
             && (self.standing == StressProjectStandingAgainstBaselines::Fail
                 || (self.standing == StressProjectStandingAgainstBaselines::Inconclusive
                     && self.gpu_shared))
+    }
+}
+
+/// The verdict of `stress_project`, which the base's baselines or stress set name and this
+/// checkout has no stress project of: inconclusive, as its removal or rename may be meant, and
+/// named, so it never drops out of the gate unseen.
+pub fn verdict_of_a_stress_project_this_checkout_lacks(
+    stress_project: &str,
+) -> StressProjectVerdict {
+    StressProjectVerdict {
+        stress_project: stress_project.to_owned(),
+        standing: StressProjectStandingAgainstBaselines::Inconclusive,
+        report_only_until: None,
+        gpu_shared: false,
+        runs: 0,
+        failed_runs: 0,
+        notes: vec![
+            "a baseline or the stress set names it, and this checkout has no stress project of \
+             that name"
+                .to_owned(),
+        ],
+        against: Vec::new(),
     }
 }
 
@@ -249,6 +273,7 @@ pub fn verdict_of(
         report_only_until: report_only_until.map(str::to_owned),
         gpu_shared: false,
         runs: runs.runs(),
+        failed_runs: runs.failures.len(),
         notes: Vec::new(),
         against: Vec::new(),
     };
@@ -260,7 +285,7 @@ pub fn verdict_of(
         ));
         return verdict;
     }
-    let (scene_renders, redeclared) = (&runs.scene_renders, &runs.redeclared_on_most_frames);
+    let redeclared = &runs.redeclared_on_most_frames;
     if !runs.failures.is_empty() {
         verdict.notes.push(format!(
             "{} of its {} runs failed: {}",
@@ -276,7 +301,6 @@ pub fn verdict_of(
             verdict.against.push(compared_with(
                 baseline,
                 &of_the_project.scene_renders,
-                scene_renders,
                 runs,
                 ComparedOn {
                     driver: measured_on.driver,
@@ -320,15 +344,15 @@ struct ComparedOn<'a> {
     not_built_for_release: bool,
 }
 
-/// `scene_renders`, ranked, of `runs`, against `baseline`'s, `of_the_baseline`: each gated
-/// metric each holds, rank by rank.
+/// The Scene Renders of `runs`, ranked as they are read, against `baseline`'s,
+/// `of_the_baseline`: each gated metric each holds, rank by rank.
 fn compared_with(
     baseline: &Baseline,
     of_the_baseline: &[GatedMetrics],
-    scene_renders: &[GatedMetrics],
     runs: &GatedRuns,
     compared_on: ComparedOn<'_>,
 ) -> BaselineComparison {
+    let scene_renders = &runs.scene_renders;
     let mut notes = Vec::new();
     if of_the_baseline.len() != scene_renders.len() {
         notes.push(format!(
@@ -339,11 +363,11 @@ fn compared_with(
     }
     let mut metrics = Vec::new();
     let of_the_baseline = ranked(of_the_baseline);
-    let scene_renders = ranked(scene_renders);
     for (index, (measured, baseline_metrics)) in
         scene_renders.iter().zip(&of_the_baseline).enumerate()
     {
-        for tolerance in TOLERANCES
+        for tolerance in SpeedGateMetric::ALL
+            .map(SpeedGateMetric::tolerance)
             .iter()
             .filter(|tolerance| tolerance.metric.is_gated_at(index + 1))
         {
@@ -559,9 +583,11 @@ impl Verdict {
                  A Scene Render that declares its frame program again on more than half its \
                  frames fails whatever its timings. A project's Scene Renders are compared rank by \
                  rank on each metric, the least with the least; the CPU wait only at the least, \
-                 as the others also wait on another Scene Render's GPU work. A gated failure is run twice \
-                 more and read as the median of its runs.",
-                TOLERANCES
+                 as the others also wait on another Scene Render's GPU work. A gated stress project past a \
+                 limit is run twice more and read as the median of its runs; one with a failed \
+                 run fails, and is not run again.",
+                SpeedGateMetric::ALL
+                    .map(SpeedGateMetric::tolerance)
                     .iter()
                     .map(SpeedGateMetricTolerance::describe)
                     .collect::<Vec<_>>()

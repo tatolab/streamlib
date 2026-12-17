@@ -128,7 +128,7 @@ fn a_gated_failure_is_run_twice_more_and_read_as_the_median_of_its_runs() {
             "held".to_owned(),
             StressSetEntry {
                 report_only_until: Some("TAT-1128".to_owned()),
-                warm_up_seconds: None,
+                warm_up: None,
             },
         )]),
     };
@@ -137,6 +137,7 @@ fn a_gated_failure_is_run_twice_more_and_read_as_the_median_of_its_runs() {
         &[baseline_of(&["flaky", "steady", "held"], 6.0)],
         &stress_set,
         ONE_RUN,
+        &stress_projects,
         out_root.path(),
         &mut run_one,
     )
@@ -206,7 +207,7 @@ fn a_report_only_stress_project_is_not_run_unpaced() {
             "held".to_owned(),
             StressSetEntry {
                 report_only_until: Some("TAT-1128".to_owned()),
-                warm_up_seconds: None,
+                warm_up: None,
             },
         )]),
     };
@@ -233,5 +234,104 @@ fn a_report_only_stress_project_is_not_run_unpaced() {
             ("gated".to_owned(), StressPacing::Paced),
             ("gated".to_owned(), StressPacing::Unpaced),
         ]
+    );
+}
+
+/// A run that failed fails its gated stress project whatever the others measure, so running it
+/// again cannot change its standing and is skipped.
+///
+/// Mental-revert: a crashed stress project runs twice more for a verdict already decided.
+#[test]
+fn a_gated_stress_project_with_a_failed_run_is_not_run_again() {
+    let out_root = tempfile::tempdir().unwrap();
+    let mut results = release_results();
+    let stress_projects = ["crashed".to_owned()];
+    let mut runs = 0;
+    let mut run_one = |_: &str, _: &Path, _: StressPacing| {
+        runs += 1;
+        anyhow::bail!("the project failed while it was measured")
+    };
+    run_each_stress_project(
+        &stress_projects,
+        out_root.path(),
+        &mut results,
+        ONE_RUN,
+        &StressSet::default(),
+        &mut run_one,
+    )
+    .unwrap();
+    gate_against_the_baselines(
+        &mut results,
+        &[baseline_of(&["crashed"], 6.0)],
+        &StressSet::default(),
+        ONE_RUN,
+        &stress_projects,
+        out_root.path(),
+        &mut run_one,
+    )
+    .unwrap();
+    assert_eq!(runs, 1);
+    assert_eq!(results.verdict.unwrap().failing(), ["crashed"]);
+}
+
+/// A stress project the base's baselines or stress set name that this checkout no longer has,
+/// as when a pull request removes or renames its comp, is named inconclusive: never passed in
+/// silence, never failed, as its removal may be meant.
+///
+/// Mental-revert: the gate reads only the stress projects that ran, and a removed comp drops
+/// out of the gate unseen.
+#[test]
+fn a_stress_project_the_base_names_and_this_checkout_lacks_is_inconclusive() {
+    let out_root = tempfile::tempdir().unwrap();
+    let mut results = release_results();
+    let stress_projects = ["kept".to_owned()];
+    let mut run_one =
+        |_: &str, _: &Path, _: StressPacing| Ok(measured(vec![render(1, 624, 6.0)], false));
+    run_each_stress_project(
+        &stress_projects,
+        out_root.path(),
+        &mut results,
+        ONE_RUN,
+        &StressSet::default(),
+        &mut run_one,
+    )
+    .unwrap();
+    let stress_set = StressSet {
+        stress_projects: BTreeMap::from([(
+            "named-in-the-stress-set".to_owned(),
+            StressSetEntry {
+                report_only_until: None,
+                warm_up: Some(std::time::Duration::from_secs(90)),
+            },
+        )]),
+    };
+    gate_against_the_baselines(
+        &mut results,
+        &[baseline_of(&["kept", "removed"], 6.0)],
+        &stress_set,
+        ONE_RUN,
+        &stress_projects,
+        out_root.path(),
+        &mut run_one,
+    )
+    .unwrap();
+    let verdict = results.verdict.unwrap();
+    assert!(verdict.failing().is_empty(), "{verdict:?}");
+    assert_eq!(
+        verdict.inconclusive(),
+        ["named-in-the-stress-set", "removed"],
+        "{verdict:?}"
+    );
+    let removed = verdict
+        .stress_projects
+        .iter()
+        .find(|project| project.stress_project == "removed")
+        .unwrap();
+    assert!(
+        removed
+            .notes
+            .iter()
+            .any(|note| note.contains("this checkout has no stress project of that name")),
+        "{removed:?}"
     );
 }

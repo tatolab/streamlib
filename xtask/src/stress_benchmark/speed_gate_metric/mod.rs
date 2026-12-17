@@ -154,6 +154,27 @@ impl SpeedGateMetric {
         }
     }
 
+    /// The metric's tolerance, each at least one and a half times the most it moved between
+    /// five runs of one commit on the rig. The CPU wait is gated both in milliseconds and as a
+    /// ratio to the GPU time. The 99th percentile frame period moves the most: one run on a
+    /// loaded box can spike it by two thirds, so its tolerance is set against the medians of
+    /// three runs, which is what a stress project past it is read as once it runs twice more.
+    pub fn tolerance(self) -> SpeedGateMetricTolerance {
+        let (relative, absolute) = match self {
+            Self::Frames => (0.10, 0.0),
+            Self::FramePeriodMedian => (0.10, 0.5),
+            Self::FramePeriodP99 => (0.25, 1.0),
+            Self::CpuWaitMedian => (0.10, 0.5),
+            Self::CpuWaitOverGpuTime => (0.0, 0.05),
+            Self::CpuOffTheWaitMedian => (0.30, 0.5),
+        };
+        SpeedGateMetricTolerance {
+            metric: self,
+            relative,
+            absolute,
+        }
+    }
+
     /// Whether the metric is gated at `rank` among a project's Scene Renders. The CPU wait is
     /// gated only on the Scene Render that waits least: the others also wait on another Scene
     /// Render's GPU work, which moves from run to run as they take turns.
@@ -216,44 +237,6 @@ impl SpeedGateMetricTolerance {
         )
     }
 }
-
-/// The tolerance of each gated metric, each at least one and a half times the most it moved
-/// between five runs of one commit on the rig. The CPU wait is gated both in milliseconds and as
-/// a ratio to the GPU time. The 99th percentile frame period moves the most: one run on a loaded
-/// box can spike it by two thirds, so its tolerance is set against the medians of three runs,
-/// which is what a stress project past it is read as once it runs twice more.
-pub const TOLERANCES: [SpeedGateMetricTolerance; 6] = [
-    SpeedGateMetricTolerance {
-        metric: SpeedGateMetric::Frames,
-        relative: 0.10,
-        absolute: 0.0,
-    },
-    SpeedGateMetricTolerance {
-        metric: SpeedGateMetric::FramePeriodMedian,
-        relative: 0.10,
-        absolute: 0.5,
-    },
-    SpeedGateMetricTolerance {
-        metric: SpeedGateMetric::FramePeriodP99,
-        relative: 0.25,
-        absolute: 1.0,
-    },
-    SpeedGateMetricTolerance {
-        metric: SpeedGateMetric::CpuWaitMedian,
-        relative: 0.10,
-        absolute: 0.5,
-    },
-    SpeedGateMetricTolerance {
-        metric: SpeedGateMetric::CpuWaitOverGpuTime,
-        relative: 0.0,
-        absolute: 0.05,
-    },
-    SpeedGateMetricTolerance {
-        metric: SpeedGateMetric::CpuOffTheWaitMedian,
-        relative: 0.30,
-        absolute: 0.5,
-    },
-];
 
 #[cfg(test)]
 mod tests;

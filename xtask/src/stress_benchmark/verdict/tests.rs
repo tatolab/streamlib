@@ -46,10 +46,11 @@ fn baseline(label: &str, gpu_shared: bool, renders: Vec<GatedMetrics>) -> Baseli
     }
 }
 
+/// The runs read as `GatedRuns::of_measurements` reads them: the Scene Renders ranked.
 fn measured_run(renders: Vec<GatedMetrics>, shared: bool) -> GatedRuns {
     GatedRuns {
         redeclared_on_most_frames: vec![Some(false); renders.len()],
-        scene_renders: renders,
+        scene_renders: ranked(&renders),
         gpu_shared_with: if shared {
             vec!["chrome (pid 7) at 30% GPU utilization".to_owned()]
         } else {
@@ -89,7 +90,7 @@ fn verdict(run: &GatedRuns, baselines: &[Baseline]) -> StressProjectVerdict {
 
 #[test]
 fn each_tolerance_fails_only_past_its_limit_and_its_floor_keeps_small_metrics_from_noise() {
-    let cpu_wait = TOLERANCES[3];
+    let cpu_wait = SpeedGateMetric::CpuWaitMedian.tolerance();
     assert_eq!(cpu_wait.metric, SpeedGateMetric::CpuWaitMedian);
     assert!((cpu_wait.limit(6.0) - 7.1).abs() < 1e-9);
     assert!(cpu_wait.within(7.1, 6.0));
@@ -98,10 +99,10 @@ fn each_tolerance_fails_only_past_its_limit_and_its_floor_keeps_small_metrics_fr
         cpu_wait.within(0.6, 0.1),
         "six times a tenth of a millisecond is noise"
     );
-    let frames = TOLERANCES[0];
+    let frames = SpeedGateMetric::Frames.tolerance();
     assert_eq!(frames.limit(600.0), 540.0);
     assert!(frames.within(540.0, 600.0) && !frames.within(539.0, 600.0));
-    let ratio = TOLERANCES[4];
+    let ratio = SpeedGateMetric::CpuWaitOverGpuTime.tolerance();
     assert!(ratio.within(1.07, 1.02) && !ratio.within(1.0701, 1.02));
 }
 

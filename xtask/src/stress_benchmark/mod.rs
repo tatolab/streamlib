@@ -146,7 +146,7 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
     };
     let measured_checkout = sources.measured_checkout.clone();
     let every_one = every_stress_project(&repository_root)?;
-    let stress_projects = the_stress_projects_named(&arguments.stress_projects, every_one)?;
+    let stress_projects = the_stress_projects_named(&arguments.stress_projects, every_one.clone())?;
     let stress_set = StressSet::read(
         &arguments
             .stress_set
@@ -234,6 +234,7 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
             &baselines,
             &stress_set,
             plan,
+            &every_one,
             &out_root,
             &mut run_one,
         )?;

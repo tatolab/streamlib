@@ -148,9 +148,7 @@ impl StressBenchmarkResults {
                 .to_owned(),
             "|---|---|---|---|---|---|---|---|---|---|---|---|---|".to_owned(),
         ]);
-        let mut shared = Vec::new();
-        // Notes under the table: each stress project measured on a shared GPU, and each unpaced
-        // run that failed.
+        let mut notes_under_the_table = Vec::new();
         let mut failures = Vec::new();
         for (name, outcome) in &self.stress_projects {
             let measurement = match outcome {
@@ -165,7 +163,7 @@ impl StressBenchmarkResults {
                 }
             };
             if !measurement.gpu_shared_with.is_empty() {
-                shared.push(format!(
+                notes_under_the_table.push(format!(
                     "- {name} was measured on a GPU shared with {}.",
                     measurement.gpu_shared_with.join(", ")
                 ));
@@ -204,15 +202,15 @@ impl StressBenchmarkResults {
         }
         for (name, outcome) in &self.unpaced {
             if let StressProjectOutcome::Failed { why } = outcome {
-                shared.push(format!(
+                notes_under_the_table.push(format!(
                     "- {name}'s unpaced run failed: {}",
                     why.lines().next().unwrap_or_default()
                 ));
             }
         }
-        if !shared.is_empty() {
+        if !notes_under_the_table.is_empty() {
             lines.push(String::new());
-            lines.extend(shared);
+            lines.extend(notes_under_the_table);
         }
         if let Some(verdict) = &self.verdict {
             lines.push(String::new());

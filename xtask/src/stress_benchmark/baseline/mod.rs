@@ -89,8 +89,7 @@ pub struct BaselineCapture<'a> {
 impl Baseline {
     /// The baseline of `runs`, each stress project's measured runs, its metrics the medians over
     /// its runs on an idle GPU, or over all when none was, of its Scene Renders' ranked metrics;
-    /// refused unless every run of a stress
-    /// project has the same number of Scene Renders.
+    /// refused unless every run of a stress project has the same number of Scene Renders.
     pub fn of_runs(
         capture: BaselineCapture<'_>,
         runs: &BTreeMap<String, Vec<StressProjectMeasurement>>,

@@ -5,6 +5,7 @@
 //! times as asked, and once unpaced when asked; then, against the baselines, each gated failure
 //! run again and read as the median of its runs.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -14,7 +15,10 @@ use super::measurement::StressProjectMeasurement;
 use super::pacing::StressPacing;
 use super::results::{StressBenchmarkResults, StressProjectOutcome};
 use super::stress_set::StressSet;
-use super::verdict::{GatedRuns, MeasuredOnForTheGate, Verdict, verdict_of};
+use super::verdict::{
+    GatedRuns, MeasuredOnForTheGate, StressProjectVerdict, Verdict, verdict_of,
+    verdict_of_a_stress_project_this_checkout_lacks,
+};
 use super::{RESULTS_FILE_NAME, write_the_results, write_to};
 
 /// How many times each stress project runs.
@@ -71,10 +75,9 @@ fn one_run(
 }
 
 /// Run each of `stress_projects` as `plan` asks with `run_one`, each gated one also unpaced when
-/// asked as `stress_set` says, each run's out directory under
-/// `out_root`, into `results`, writing them under `out_root` as each run ends, so a run cut
-/// short keeps what it measured; a stress project that fails is reported beside the others,
-/// which still run.
+/// asked as `stress_set` says, each run's out directory under `out_root`, into `results`,
+/// writing them under `out_root` as each run ends, so a run cut short keeps what it measured; a
+/// stress project that fails is reported beside the others, which still run.
 pub(super) fn run_each_stress_project(
     stress_projects: &[String],
     out_root: &Path,
@@ -117,31 +120,48 @@ pub(super) fn run_each_stress_project(
 }
 
 /// The verdict of every stress project `results` holds, each read as the median of its runs,
-/// against `baselines`.
+/// against `baselines`, and of each stress project `baselines` or `stress_set` names that is
+/// not among `stress_projects_of_this_checkout`.
 pub(super) fn the_verdict(
     results: &StressBenchmarkResults,
     baselines: &[Baseline],
     stress_set: &StressSet,
+    stress_projects_of_this_checkout: &[String],
 ) -> Verdict {
     let measured_on = MeasuredOnForTheGate {
         build_profile: results.measured_on.build_profile,
         driver: results.measured_on.driver.as_deref(),
     };
-    Verdict {
-        stress_projects: results
-            .stress_projects
-            .keys()
-            .map(|stress_project| {
-                verdict_of(
-                    stress_project,
-                    &GatedRuns::of(&results.every_run_of(stress_project)),
-                    stress_set.report_only_until(stress_project),
-                    baselines,
-                    measured_on,
-                )
+    let mut stress_projects: Vec<StressProjectVerdict> = results
+        .stress_projects
+        .keys()
+        .map(|stress_project| {
+            verdict_of(
+                stress_project,
+                &GatedRuns::of(&results.every_run_of(stress_project)),
+                stress_set.report_only_until(stress_project),
+                baselines,
+                measured_on,
+            )
+        })
+        .collect();
+    let named_by_the_base: BTreeSet<&str> = baselines
+        .iter()
+        .flat_map(|baseline| baseline.stress_projects.keys())
+        .chain(stress_set.stress_projects.keys())
+        .map(String::as_str)
+        .collect();
+    stress_projects.extend(
+        named_by_the_base
+            .into_iter()
+            .filter(|named| {
+                !stress_projects_of_this_checkout
+                    .iter()
+                    .any(|stress_project| stress_project == named)
             })
-            .collect(),
-    }
+            .map(verdict_of_a_stress_project_this_checkout_lacks),
+    );
+    Verdict { stress_projects }
 }
 
 /// Compare `results` with `baselines`, and run each gated stress project that fails, or is
@@ -153,10 +173,16 @@ pub(super) fn gate_against_the_baselines(
     baselines: &[Baseline],
     stress_set: &StressSet,
     plan: StressBenchmarkRunPlan,
+    stress_projects_of_this_checkout: &[String],
     out_root: &Path,
     mut run_one: impl FnMut(&str, &Path, StressPacing) -> Result<StressProjectMeasurement>,
 ) -> Result<()> {
-    let first = the_verdict(results, baselines, stress_set);
+    let first = the_verdict(
+        results,
+        baselines,
+        stress_set,
+        stress_projects_of_this_checkout,
+    );
     let worth_running_again: Vec<String> = first
         .stress_projects
         .iter()
@@ -178,7 +204,12 @@ pub(super) fn gate_against_the_baselines(
                 .push(outcome);
             write_the_results(out_root, results, baselines)?;
         }
-        results.verdict = Some(the_verdict(results, baselines, stress_set));
+        results.verdict = Some(the_verdict(
+            results,
+            baselines,
+            stress_set,
+            stress_projects_of_this_checkout,
+        ));
         write_the_results(out_root, results, baselines)?;
     }
     Ok(())
