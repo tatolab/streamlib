@@ -70,8 +70,7 @@ class UploadedDrawing:
         held = self._held.get(name)
         if held is not None and held.byte_size == byte_size:
             if self._written.get(name) != contents_key:
-                held.write(data())
-                self._written[name] = contents_key
+                self._write(name, contents_key, lambda: held.write(data()))
             return held
         # Made before the one held is let go, so a refusal leaves it as it was; the engine frees
         # the one let go once no draw reads it.
@@ -79,6 +78,13 @@ class UploadedDrawing:
         self._held[name] = made
         self._written[name] = contents_key
         return made
+
+    def _write(self, name: str, contents_key: Any, write: Callable[[], None]) -> None:
+        """Have `write` fill `name` with what `contents_key` stands for. A write that fails may
+        have landed, so `name` then stands for nothing and is written again."""
+        self._written.pop(name, None)
+        write()
+        self._written[name] = contents_key
 
     def forget_what_was_written(self) -> None:
         """Write everything again at the next upload, as after one that failed part way
@@ -89,8 +95,7 @@ class UploadedDrawing:
         width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
         held = self._texture(gpu, name, width, rows, DATA_TEXTURE_FORMAT)
         if self._written.get(name) != texels:
-            write_texels_into(held, texels, width, rows, numpy.float32)
-            self._written[name] = texels
+            self._write(name, texels, lambda: write_texels_into(held, texels, width, rows, numpy.float32))
         return held
 
     def _deformations(self, gpu: Any, textures: Any) -> Any:
@@ -101,27 +106,27 @@ class UploadedDrawing:
         rows = textures.deformation_rows
         held = self._texture(gpu, "deformations", width, rows, DATA_TEXTURE_FORMAT)
         if self._written.get("deformations") != textures.deformations_generation:
-            write_texels_into(held, textures.deformations, width, rows, numpy.float32)
-            self._written["deformations"] = textures.deformations_generation
+            self._write(
+                "deformations",
+                textures.deformations_generation,
+                lambda: write_texels_into(held, textures.deformations, width, rows, numpy.float32),
+            )
         return held
 
     def index_buffer_for(self, name: str, textures: Any, view: Any) -> Any:
         """The index buffer `name` of `INDEX_BUFFERS`, as `upload` made it for `textures`,
-        written to draw its see-through meshes farthest from `view`'s eye first. It is written
-        only when that order changed, and never for a drawing with no see-through mesh."""
+        drawing its see-through meshes farthest from `view`'s eye first, and every corner in the
+        order it is laid out where it has none. It is written only when that order changed."""
         held = self._held[name]
-        if not textures.see_through:
-            return held
         order = see_through_farthest_first(textures.see_through, view)
-        # The order stands for the bytes, so `upload` writes the drawing's own order again.
         if self._written.get(name) != order:
-            held.write(corners_in_order(max(textures.corner_count, 3), order))
-            self._written[name] = order
+            corners = max(textures.corner_count, 3)
+            self._write(name, order, lambda: held.write(corners_in_order(corners, order)))
         return held
 
     def upload(self, gpu: Any, textures: Any) -> "dict[str, Any]":
         """`textures` uploaded, as the arguments every draw of it takes but the index buffer,
-        which each view takes from `index_buffer_for`; its index buffers are made in order."""
+        which each view takes from `index_buffer_for`."""
         # An empty scene draws three corners the vertex stage puts behind the camera, since a
         # draw of none is refused.
         corners = max(textures.corner_count, 3)
@@ -136,16 +141,12 @@ class UploadedDrawing:
             lambda: textures.vertices.ljust(vertex_bytes, b"\0"),
             "vertex",
         )
-        # Made here, so a refusal leaves the last drawing drawn; each view orders its own.
+        # Made here, so a refusal leaves the last drawing drawn. One that fits keeps the order it
+        # was last written in, as each view writes its own only where it differs.
         for name in INDEX_BUFFERS:
-            self._buffer(
-                gpu,
-                name,
-                corners * 4,
-                ("in order", corners),
-                lambda: numpy.arange(corners, dtype="<u4").tobytes(),
-                "index",
-            )
+            if name in self._written and self._held[name].byte_size == corners * 4:
+                continue
+            self._buffer(gpu, name, corners * 4, [], lambda: corners_in_order(corners, []), "index")
         records = self._float_texture(gpu, "records", textures.records, textures.record_rows)
         images = self._images.array(gpu, textures)
         return {
