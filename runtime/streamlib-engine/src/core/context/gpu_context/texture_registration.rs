@@ -226,7 +226,7 @@ impl GpuContext {
             };
             check_out_leases
                 .gpu_pool_claim_tables()
-                .row_leased_to_the_slot(pool_slot_key)
+                .table_and_row_index_of_the_slot(pool_slot_key)
                 .is_some_and(|(table, row_index)| {
                     table.whether_a_claim_holds_the_frame(row_index, generation)
                 })

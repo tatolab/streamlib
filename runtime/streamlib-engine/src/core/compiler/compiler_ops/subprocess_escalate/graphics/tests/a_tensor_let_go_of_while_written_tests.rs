@@ -123,7 +123,7 @@ fn the_claim_on_the_frame(
     let (table, row_index) = live_service
         .check_out_leases()
         .gpu_pool_claim_tables()
-        .row_leased_to_the_slot(pool_slot_key)
+        .table_and_row_index_of_the_slot(pool_slot_key)
         .expect("a pool shared through the service leases its slot a claim table row");
     (table, row_index, generation)
 }
