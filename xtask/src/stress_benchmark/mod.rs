@@ -135,14 +135,7 @@ pub struct StressBenchmarkArguments {
 
 pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
     let repository_root = crate::workspace_root()?;
-    let seconds = |value: f64, flag: &str| {
-        Duration::try_from_secs_f64(value)
-            .with_context(|| format!("{flag} must be a non-negative number of seconds"))
-    };
-    let first_frames_within = seconds(
-        arguments.first_frames_within_seconds,
-        "--first-frames-within-seconds",
-    )?;
+    let durations = StressRunDurationsOfTheRun::of(&arguments)?;
     let sources = match &arguments.checkout {
         Some(checkout) => StressSources {
             stress_projects_checkout: repository_root.clone(),
@@ -218,26 +211,12 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
     let mut run_one = |stress_project: &str, out: &Path, pacing: StressPacing| {
         let durations = match pacing {
             StressPacing::Paced => StressRunDurations {
-                warm_up: seconds(
-                    stress_set
-                        .warm_up_seconds(stress_project)
-                        .unwrap_or(arguments.warm_up_seconds),
-                    "--warm-up-seconds",
-                )?,
-                measured_for: seconds(arguments.seconds, "--seconds")?,
-                first_frames_within,
+                warm_up: stress_set
+                    .warm_up(stress_project)
+                    .unwrap_or(durations.paced.warm_up),
+                ..durations.paced
             },
-            StressPacing::Unpaced => StressRunDurations {
-                warm_up: seconds(
-                    arguments.unpaced_warm_up_seconds,
-                    "--unpaced-warm-up-seconds",
-                )?,
-                measured_for: seconds(arguments.unpaced_seconds, "--unpaced-seconds")?,
-                first_frames_within: seconds(
-                    arguments.unpaced_first_frames_within_seconds,
-                    "--unpaced-first-frames-within-seconds",
-                )?,
-            },
+            StressPacing::Unpaced => durations.unpaced,
         };
         run_one_stress_project(&run_settings(pacing), stress_project, out, &durations)
     };
@@ -246,6 +225,7 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         &out_root,
         &mut results,
         plan,
+        &stress_set,
         &mut run_one,
     )?;
     if !baselines.is_empty() {
@@ -467,8 +447,47 @@ fn every_stress_project(repository_root: &Path) -> Result<Vec<String>> {
     Ok(stress_projects)
 }
 
+/// The durations of every paced and every unpaced run, read from the flags as the run starts.
+#[derive(Debug, Clone, Copy)]
+struct StressRunDurationsOfTheRun {
+    paced: StressRunDurations,
+    unpaced: StressRunDurations,
+}
+
+impl StressRunDurationsOfTheRun {
+    /// The durations `arguments` give; refused for a flag that is no number of seconds.
+    fn of(arguments: &StressBenchmarkArguments) -> Result<Self> {
+        let seconds = |value: f64, flag: &str| {
+            Duration::try_from_secs_f64(value)
+                .with_context(|| format!("{flag} must be a non-negative number of seconds"))
+        };
+        let paced = StressRunDurations {
+            warm_up: seconds(arguments.warm_up_seconds, "--warm-up-seconds")?,
+            measured_for: seconds(arguments.seconds, "--seconds")?,
+            first_frames_within: seconds(
+                arguments.first_frames_within_seconds,
+                "--first-frames-within-seconds",
+            )?,
+        };
+        Ok(Self {
+            paced,
+            unpaced: StressRunDurations {
+                warm_up: seconds(
+                    arguments.unpaced_warm_up_seconds,
+                    "--unpaced-warm-up-seconds",
+                )?,
+                measured_for: seconds(arguments.unpaced_seconds, "--unpaced-seconds")?,
+                first_frames_within: seconds(
+                    arguments.unpaced_first_frames_within_seconds,
+                    "--unpaced-first-frames-within-seconds",
+                )?,
+            },
+        })
+    }
+}
+
 /// How long each stage of a stress project's run takes, or may take.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 struct StressRunDurations {
     /// From every node running to the measured window's start.
     warm_up: Duration,

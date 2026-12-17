@@ -70,7 +70,8 @@ fn one_run(
     })
 }
 
-/// Run each of `stress_projects` as `plan` asks with `run_one`, each run's out directory under
+/// Run each of `stress_projects` as `plan` asks with `run_one`, each gated one also unpaced when
+/// asked as `stress_set` says, each run's out directory under
 /// `out_root`, into `results`, writing them under `out_root` as each run ends, so a run cut
 /// short keeps what it measured; a stress project that fails is reported beside the others,
 /// which still run.
@@ -79,6 +80,7 @@ pub(super) fn run_each_stress_project(
     out_root: &Path,
     results: &mut StressBenchmarkResults,
     plan: StressBenchmarkRunPlan,
+    stress_set: &StressSet,
     mut run_one: impl FnMut(&str, &Path, StressPacing) -> Result<StressProjectMeasurement>,
 ) -> Result<()> {
     for stress_project in stress_projects {
@@ -103,7 +105,8 @@ pub(super) fn run_each_stress_project(
             }
             write_the_results(out_root, results, &[])?;
         }
-        if plan.unpaced {
+        // A stress project held from the gate may not draw on a stepped clock at all.
+        if plan.unpaced && stress_set.report_only_until(stress_project).is_none() {
             let out = out_of_a_run(out_root, stress_project, StressPacing::Unpaced, 1);
             let outcome = one_run(stress_project, &out, StressPacing::Unpaced, &mut run_one)?;
             results.unpaced.insert(stress_project.clone(), outcome);

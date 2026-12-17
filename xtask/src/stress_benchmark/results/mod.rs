@@ -16,7 +16,7 @@ use crate::build_runtime::RuntimeUnitBuildProfile;
 
 /// The version of the results' layout, written beside them so a reader such as a comparison
 /// with a baseline can refuse a layout it does not read.
-pub const RESULTS_SCHEMA_VERSION: u32 = 2;
+pub const RESULTS_SCHEMA_VERSION: u32 = 3;
 
 /// What a run was measured on.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -149,6 +149,8 @@ impl StressBenchmarkResults {
             "|---|---|---|---|---|---|---|---|---|---|---|---|---|".to_owned(),
         ]);
         let mut shared = Vec::new();
+        // Notes under the table: each stress project measured on a shared GPU, and each unpaced
+        // run that failed.
         let mut failures = Vec::new();
         for (name, outcome) in &self.stress_projects {
             let measurement = match outcome {
@@ -197,6 +199,14 @@ impl StressBenchmarkResults {
                             || "–".to_owned(),
                             |frames_per_second| format!("{frames_per_second:.1}")
                         ),
+                ));
+            }
+        }
+        for (name, outcome) in &self.unpaced {
+            if let StressProjectOutcome::Failed { why } = outcome {
+                shared.push(format!(
+                    "- {name}'s unpaced run failed: {}",
+                    why.lines().next().unwrap_or_default()
                 ));
             }
         }

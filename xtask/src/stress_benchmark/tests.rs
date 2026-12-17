@@ -325,3 +325,35 @@ fn an_unpaced_run_gives_up_on_its_first_frames_sooner_than_a_paced_one() {
     assert_eq!(parsed.first_frames_within_seconds, 300.0);
     assert_eq!(parsed.unpaced_first_frames_within_seconds, 120.0);
 }
+
+/// Every duration flag is checked once, as the run starts, before any stress project runs.
+///
+/// Mental-revert: a negative unpaced warm-up is found only after every paced run is done.
+#[test]
+fn each_duration_flag_is_checked_before_any_stress_project_runs() {
+    #[derive(clap::Parser)]
+    struct Command {
+        #[command(flatten)]
+        arguments: StressBenchmarkArguments,
+    }
+    let parse = |extra: &[&str]| {
+        <Command as clap::Parser>::try_parse_from(
+            ["stress-benchmark", "all"].iter().chain(extra).copied(),
+        )
+        .unwrap()
+        .arguments
+    };
+    let durations = StressRunDurationsOfTheRun::of(&parse(&[])).unwrap();
+    assert_eq!(durations.paced.warm_up, Duration::from_secs(20));
+    assert_eq!(durations.unpaced.measured_for, Duration::from_secs(5));
+    assert_eq!(
+        durations.unpaced.first_frames_within,
+        Duration::from_secs(120)
+    );
+    let refused =
+        StressRunDurationsOfTheRun::of(&parse(&["--unpaced-warm-up-seconds=-1"])).unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("--unpaced-warm-up-seconds"),
+        "{refused:#}"
+    );
+}

@@ -96,7 +96,7 @@ fn results() -> StressBenchmarkResults {
 #[test]
 fn the_results_record_what_they_were_measured_on_and_key_each_stress_project_by_name() {
     let written: serde_json::Value = serde_json::to_value(results()).unwrap();
-    assert_eq!(written["schema_version"], 2);
+    assert_eq!(written["schema_version"], 3);
     assert_eq!(written["commit"], "79078b172");
     assert_eq!(written["uncommitted_changes"], false);
     assert_eq!(written["build_profile"], "release");
@@ -318,6 +318,28 @@ fn a_stress_project_measured_on_a_shared_gpu_is_named_under_the_table() {
     assert!(
         summary.contains(
             "- virtual-set-1080p was measured on a GPU shared with chrome (pid 7) at 31% GPU utilization."
+        ),
+        "{summary}"
+    );
+}
+
+/// A stress project's unpaced run that failed says why under the table, as its column only
+/// shows a dash.
+///
+/// Mental-revert: an unpaced failure leaves a dash and no reason anywhere in the summary.
+#[test]
+fn an_unpaced_run_that_failed_is_named_with_why_under_the_table() {
+    let mut results = results();
+    results.unpaced.insert(
+        "virtual-set-1080p".to_owned(),
+        StressProjectOutcome::Failed {
+            why: "0 of 1 Scene Render(s) drew within 120s\nthe end of the log".to_owned(),
+        },
+    );
+    let summary = results.markdown_summary(&[]);
+    assert!(
+        summary.contains(
+            "- virtual-set-1080p's unpaced run failed: 0 of 1 Scene Render(s) drew within 120s"
         ),
         "{summary}"
     );

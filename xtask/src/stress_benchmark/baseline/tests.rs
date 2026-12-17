@@ -162,3 +162,20 @@ fn every_committed_baseline_reads_and_names_only_stress_projects_that_exist() {
         ]
     );
 }
+
+/// The baseline's layout is versioned on its own, apart from the results'.
+///
+/// Mental-revert: a results layout change bumps the one shared version and refuses every
+/// committed baseline, or a baseline change slips past a reader of the old layout.
+#[test]
+fn baselines_and_results_each_carry_their_own_schema_version() {
+    assert_eq!(BASELINE_SCHEMA_VERSION, 3);
+    assert_eq!(crate::stress_benchmark::results::RESULTS_SCHEMA_VERSION, 3);
+    let runs = BTreeMap::from([(
+        "virtual-set-1080p".to_owned(),
+        vec![measured(vec![render(1, 620, 6.0)], false)],
+    )]);
+    let baseline = Baseline::of_runs(capture(), &runs).unwrap();
+    assert_eq!(baseline.schema_version, BASELINE_SCHEMA_VERSION);
+    assert_eq!(baseline.measured_seconds, 10.0, "the runs' window");
+}

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::build_runtime::RuntimeUnitBuildProfile;
 use crate::stress_benchmark::RESULTS_SUMMARY_FILE_NAME;
+use crate::stress_benchmark::baseline::BASELINE_SCHEMA_VERSION;
 use crate::stress_benchmark::baseline::BaselineStressProject;
 use crate::stress_benchmark::baseline::tests::{measured, render};
 use crate::stress_benchmark::results::MeasuredOn;
@@ -33,6 +34,7 @@ fn the_results_are_written_as_each_stress_project_ends() {
         out_root.path(),
         &mut results,
         ONE_RUN,
+        &StressSet::default(),
         |name, _, _| {
             runs += 1;
             if name == "second" {
@@ -68,7 +70,7 @@ fn release_results() -> StressBenchmarkResults {
 
 fn baseline_of(stress_projects: &[&str], cpu_wait_median_ms: f64) -> Baseline {
     Baseline {
-        schema_version: 2,
+        schema_version: BASELINE_SCHEMA_VERSION,
         label: "main".to_owned(),
         reason: "a test".to_owned(),
         captured_at_commit: None,
@@ -77,6 +79,7 @@ fn baseline_of(stress_projects: &[&str], cpu_wait_median_ms: f64) -> Baseline {
         driver: Some("595.112.07".to_owned()),
         build_profile: Some(RuntimeUnitBuildProfile::Release),
         gpu_shared: false,
+        measured_seconds: 10.0,
         runs: 3,
         stress_projects: stress_projects
             .iter()
@@ -116,6 +119,7 @@ fn a_gated_failure_is_run_twice_more_and_read_as_the_median_of_its_runs() {
         out_root.path(),
         &mut results,
         ONE_RUN,
+        &StressSet::default(),
         &mut run_one,
     )
     .unwrap();
@@ -169,6 +173,7 @@ fn an_unpaced_run_follows_each_stress_project_s_paced_runs() {
             unpaced: true,
             reruns_of_a_gated_failure: 0,
         },
+        &StressSet::default(),
         |_, out, pacing| {
             paced_as.push((out.file_name().unwrap().to_owned(), pacing));
             Ok(measured(vec![render(1, 624, 6.0)], false))
@@ -185,4 +190,48 @@ fn an_unpaced_run_follows_each_stress_project_s_paced_runs() {
     );
     assert_eq!(results.every_run_of("virtual-set-1080p").len(), 2);
     assert!(results.unpaced.contains_key("virtual-set-1080p"));
+}
+
+/// A stress project held from the gate is not run unpaced: the moving cubes never draw on a
+/// stepped clock.
+///
+/// Mental-revert: each pull request waits out the unpaced bound on a scene that cannot draw.
+#[test]
+fn a_report_only_stress_project_is_not_run_unpaced() {
+    let out_root = tempfile::tempdir().unwrap();
+    let mut results = release_results();
+    let mut paced_as = Vec::new();
+    let stress_set = StressSet {
+        stress_projects: BTreeMap::from([(
+            "held".to_owned(),
+            StressSetEntry {
+                report_only_until: Some("TAT-1128".to_owned()),
+                warm_up_seconds: None,
+            },
+        )]),
+    };
+    run_each_stress_project(
+        &["held".to_owned(), "gated".to_owned()],
+        out_root.path(),
+        &mut results,
+        StressBenchmarkRunPlan {
+            runs: 1,
+            unpaced: true,
+            reruns_of_a_gated_failure: 0,
+        },
+        &stress_set,
+        |name, _, pacing| {
+            paced_as.push((name.to_owned(), pacing));
+            Ok(measured(vec![render(1, 624, 6.0)], false))
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        paced_as,
+        [
+            ("held".to_owned(), StressPacing::Paced),
+            ("gated".to_owned(), StressPacing::Paced),
+            ("gated".to_owned(), StressPacing::Unpaced),
+        ]
+    );
 }

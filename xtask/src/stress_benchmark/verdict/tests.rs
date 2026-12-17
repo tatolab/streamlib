@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::stress_benchmark::baseline::BASELINE_SCHEMA_VERSION;
 use crate::stress_benchmark::baseline::BaselineStressProject;
 use crate::stress_benchmark::baseline::tests::{measured, render};
 
@@ -25,7 +26,7 @@ fn metrics(frames: f64, cpu_wait_median_ms: f64) -> GatedMetrics {
 
 fn baseline(label: &str, gpu_shared: bool, renders: Vec<GatedMetrics>) -> Baseline {
     Baseline {
-        schema_version: 2,
+        schema_version: BASELINE_SCHEMA_VERSION,
         label: label.to_owned(),
         reason: "a test".to_owned(),
         captured_at_commit: None,
@@ -34,6 +35,7 @@ fn baseline(label: &str, gpu_shared: bool, renders: Vec<GatedMetrics>) -> Baseli
         driver: Some("595.112.07".to_owned()),
         build_profile: Some(RuntimeUnitBuildProfile::Release),
         gpu_shared,
+        measured_seconds: 10.0,
         runs: 3,
         stress_projects: BTreeMap::from([(
             "virtual-set-1080p".to_owned(),
@@ -482,4 +484,96 @@ fn a_program_re_declared_on_most_frames_is_caught_and_missing_epochs_pass() {
         Some(false)
     );
     assert_eq!(redeclared_on_most_frames(None), None);
+}
+
+/// An inconclusive gated stress project heads the gate's text, so nobody reads a pass.
+///
+/// Mental-revert: the headline says no project is slower while one could not be judged.
+#[test]
+fn the_headline_names_each_inconclusive_gated_stress_project() {
+    let baselines = [baseline("main", false, vec![metrics(624.0, 6.0)])];
+    let shared_and_slow = verdict(&measured_run(vec![metrics(560.0, 7.5)], true), &baselines);
+    assert_eq!(
+        shared_and_slow.standing,
+        StressProjectStandingAgainstBaselines::Inconclusive
+    );
+    let markdown = Verdict {
+        stress_projects: vec![shared_and_slow],
+    }
+    .markdown(&baselines);
+    assert!(
+        markdown.contains("**Inconclusive, run again:** virtual-set-1080p."),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("No gated stress project"), "{markdown}");
+}
+
+/// One idle run past a limit beside runs on a shared GPU within it is not enough to fail.
+///
+/// Mental-revert: the idle run alone is read, and one noisy idle run fails the pull request
+/// although the shared runs say otherwise.
+#[test]
+fn a_fail_read_from_fewer_than_two_idle_runs_beside_shared_ones_is_inconclusive() {
+    let baselines = [baseline("main", false, vec![metrics(624.0, 6.0)])];
+    let runs = [
+        measured(vec![render(1, 624, 9.0)], false),
+        measured(vec![render(1, 624, 6.0)], true),
+        measured(vec![render(1, 624, 6.0)], true),
+    ];
+    let read = GatedRuns::of_measurements(&runs.iter().collect::<Vec<_>>(), Vec::new());
+    let judged = verdict(&read, &baselines);
+    assert_eq!(
+        judged.standing,
+        StressProjectStandingAgainstBaselines::Inconclusive,
+        "{judged:?}"
+    );
+    assert!(judged.is_worth_running_again());
+}
+
+/// A gated stress project that crashed on any of its runs fails, though its other runs pass.
+///
+/// Mental-revert: an intermittent crash hides behind the runs that measured.
+#[test]
+fn a_failed_run_of_a_gated_stress_project_fails_the_gate() {
+    let baselines = [baseline("main", false, vec![metrics(624.0, 6.0)])];
+    let runs = [
+        measured(vec![render(1, 624, 6.0)], false),
+        measured(vec![render(1, 624, 6.0)], false),
+    ];
+    let read = GatedRuns::of_measurements(
+        &runs.iter().collect::<Vec<_>>(),
+        vec!["the project failed while it was measured".to_owned()],
+    );
+    let judged = verdict(&read, &baselines);
+    assert!(judged.fails_the_gate(), "{judged:?}");
+    assert!(
+        judged
+            .notes
+            .iter()
+            .any(|note| note.contains("the project failed while it was measured")),
+        "{judged:?}"
+    );
+}
+
+/// Frames are counted over the window, so a run measured over another window is not compared.
+///
+/// Mental-revert: a five-second run has half the frames of a ten-second baseline and fails.
+#[test]
+fn a_run_measured_over_another_window_than_the_baseline_s_is_inconclusive() {
+    let baselines = [baseline("main", false, vec![metrics(624.0, 6.0)])];
+    let mut short = measured_run(vec![metrics(312.0, 6.0)], false);
+    short.measured_seconds = Some(5.0);
+    let judged = verdict(&short, &baselines);
+    assert_eq!(
+        judged.standing,
+        StressProjectStandingAgainstBaselines::Inconclusive
+    );
+    assert!(
+        judged.against[0]
+            .notes
+            .iter()
+            .any(|note| note.contains("5.0 s") && note.contains("10.0 s")),
+        "{judged:?}"
+    );
+    assert!(!judged.is_worth_running_again());
 }

@@ -83,3 +83,35 @@ fn the_users_seen_over_a_window_are_each_named_once_at_their_highest_share() {
         ["chrome (pid 7) at 40% GPU utilization"]
     );
 }
+
+/// The watch stops sampling as soon as it ends or is dropped, as on a failed run's way out.
+///
+/// Mental-revert: with no `Drop`, a run that bails between the window's start and end leaves
+/// the sampling thread running for the rest of the benchmark; sleeping a whole second between
+/// samples, ending waits up to a second.
+#[test]
+fn the_watch_stops_promptly_when_it_ends_or_is_dropped() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let samples = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&samples);
+    let watch = GpuSharingWatch::start_with(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Vec::new()
+    });
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    drop(watch);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let after_the_drop = samples.load(Ordering::SeqCst);
+    std::thread::sleep(std::time::Duration::from_millis(1_500));
+    assert_eq!(
+        samples.load(Ordering::SeqCst),
+        after_the_drop,
+        "a dropped watch samples no more"
+    );
+
+    let watch = GpuSharingWatch::start_with(Vec::new);
+    let ending = std::time::Instant::now();
+    assert!(watch.end().is_empty());
+    assert!(ending.elapsed() < std::time::Duration::from_millis(400));
+}

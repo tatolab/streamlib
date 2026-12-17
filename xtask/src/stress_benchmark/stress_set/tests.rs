@@ -43,3 +43,33 @@ fn a_stress_project_the_set_does_not_name_is_gated_on_the_default_warm_up() {
         "an unknown field is refused"
     );
 }
+
+/// A stress project's own warm-up is checked when the stress set is read, before any project
+/// runs.
+///
+/// Mental-revert: a negative warm-up is found only when its stress project's turn comes,
+/// after the others ran.
+#[test]
+fn a_warm_up_that_is_no_duration_is_refused_when_the_stress_set_is_read() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("stress-set.json");
+    std::fs::write(
+        &path,
+        r#"{"stress_projects": {"virtual-set-1080p": {"warm_up_seconds": -5.0}}}"#,
+    )
+    .unwrap();
+    let refused = StressSet::read(&path).unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("virtual-set-1080p"),
+        "{refused:#}"
+    );
+    std::fs::write(
+        &path,
+        r#"{"stress_projects": {"virtual-set-1080p": {"warm_up_seconds": 90.0}}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        StressSet::read(&path).unwrap().warm_up("virtual-set-1080p"),
+        Some(std::time::Duration::from_secs(90))
+    );
+}

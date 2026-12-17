@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "label": "main",
   "reason": "Three runs of each stress project on main at 4f1b2c789, whose engine, packages and SDK this measured checkout holds unchanged; each metric is the median of the runs on an idle GPU. It moves forward as main improves, through a reviewed change of the baseline alone.",
   "captured_at_commit": "7194b723cedb0b0bebefeaf5a22991116291ea53",
@@ -8,6 +8,7 @@
   "driver": "595.112.07",
   "build_profile": "release",
   "gpu_shared": false,
+  "measured_seconds": 10.0,
   "runs": 3,
   "stress_projects": {
     "two-scene-renders": {

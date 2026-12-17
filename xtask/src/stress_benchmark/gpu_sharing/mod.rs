@@ -148,35 +148,61 @@ fn sample_the_foreign_gpu_users(runtime_pid: u32) -> Vec<ForeignGpuUser> {
     )
 }
 
-/// How long the watch waits between two samples.
+/// How long the watch waits between two samples, and the steps it waits in, so it stops soon
+/// after it is asked to.
 const SAMPLED_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+const WAITED_IN_STEPS_OF: std::time::Duration = std::time::Duration::from_millis(50);
 
-/// Samples the GPU's other users on a thread of its own until it is ended.
+/// Samples the GPU's other users on a thread of its own until it is ended or dropped.
 pub struct GpuSharingWatch {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    sampler: std::thread::JoinHandle<Vec<ForeignGpuUser>>,
+    sampler: Option<std::thread::JoinHandle<Vec<ForeignGpuUser>>>,
 }
 
 impl GpuSharingWatch {
     /// Start sampling the processes outside `runtime_pid`'s tree computing on the GPU.
     pub fn start(runtime_pid: u32) -> Self {
+        Self::start_with(move || sample_the_foreign_gpu_users(runtime_pid))
+    }
+
+    /// Start sampling with `sample`, once a sample.
+    pub fn start_with(sample: impl Fn() -> Vec<ForeignGpuUser> + Send + 'static) -> Self {
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stopped = std::sync::Arc::clone(&stop);
         let sampler = std::thread::spawn(move || {
+            let is_stopped = || stopped.load(std::sync::atomic::Ordering::Relaxed);
             let mut seen = Vec::new();
-            while !stopped.load(std::sync::atomic::Ordering::Relaxed) {
-                seen.extend(sample_the_foreign_gpu_users(runtime_pid));
-                std::thread::sleep(SAMPLED_EVERY);
+            while !is_stopped() {
+                seen.extend(sample());
+                let sampled = std::time::Instant::now();
+                while !is_stopped() && sampled.elapsed() < SAMPLED_EVERY {
+                    std::thread::sleep(WAITED_IN_STEPS_OF);
+                }
             }
             seen
         });
-        Self { stop, sampler }
+        Self {
+            stop,
+            sampler: Some(sampler),
+        }
     }
 
     /// End the sampling: each other process seen computing on the GPU, described once.
-    pub fn end(self) -> Vec<String> {
+    pub fn end(mut self) -> Vec<String> {
         self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        each_once_at_its_highest_share(self.sampler.join().unwrap_or_default().into_iter())
+        let seen = self
+            .sampler
+            .take()
+            .and_then(|sampler| sampler.join().ok())
+            .unwrap_or_default();
+        each_once_at_its_highest_share(seen.into_iter())
+    }
+}
+
+impl Drop for GpuSharingWatch {
+    /// Stop the sampling of a watch never ended, as on a failed run's way out.
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 

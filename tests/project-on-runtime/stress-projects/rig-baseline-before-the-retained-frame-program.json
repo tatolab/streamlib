@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "label": "before the retained frame program",
   "reason": "Three runs of each stress project on 29d91d0c2, main before Scene Render declared a retained frame program, measured with the stress projects as they are now; each metric is the median of the runs on an idle GPU. The release unit predates the build-profile file, so its profile is unrecorded.",
   "captured_at_commit": "29d91d0c29614b6b55f19e292a7b6db981f078a7",
@@ -8,6 +8,7 @@
   "driver": "595.112.07",
   "build_profile": null,
   "gpu_shared": false,
+  "measured_seconds": 10.0,
   "runs": 3,
   "stress_projects": {
     "two-scene-renders": {

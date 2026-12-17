@@ -23,6 +23,12 @@ pub fn redeclared_on_most_frames(frame_program: Option<&FrameProgramEpochs>) -> 
     frame_program.map(|epochs| epochs.rises * 2 > epochs.frames)
 }
 
+/// The idle runs a regression must be read from when some run was on a shared GPU.
+const MOST_IDLE_RUNS_TO_JUDGE_BESIDE_SHARED_ONES: usize = 2;
+
+/// How far a run's window may be from its baseline's and still count the same frames.
+const WINDOW_DIFFERENCE_AT_MOST: f64 = 0.01;
+
 /// What the gate reads of a stress project's runs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GatedRuns {
@@ -133,9 +139,10 @@ impl GatedRuns {
         self.idle_runs + self.shared_runs + self.failures.len()
     }
 
-    /// Whether the runs read were all on a GPU another process computed on.
-    fn read_from_a_shared_gpu(&self) -> bool {
-        self.shared_runs > 0 && self.idle_runs == 0
+    /// Whether the runs read are too few on an idle GPU to judge a regression by: another
+    /// process computed on the GPU during some run, and fewer than two ran on an idle one.
+    fn judged_on_a_shared_gpu(&self) -> bool {
+        self.shared_runs > 0 && self.idle_runs < MOST_IDLE_RUNS_TO_JUDGE_BESIDE_SHARED_ONES
     }
 }
 
@@ -254,7 +261,15 @@ pub fn verdict_of(
         return verdict;
     }
     let (scene_renders, redeclared) = (&runs.scene_renders, &runs.redeclared_on_most_frames);
-    verdict.gpu_shared = runs.read_from_a_shared_gpu();
+    if !runs.failures.is_empty() {
+        verdict.notes.push(format!(
+            "{} of its {} runs failed: {}",
+            runs.failures.len(),
+            runs.runs(),
+            runs.failures.join("; ")
+        ));
+    }
+    verdict.gpu_shared = runs.judged_on_a_shared_gpu();
     let not_built_for_release = measured_on.build_profile != Some(RuntimeUnitBuildProfile::Release);
     for baseline in baselines {
         if let Some(of_the_project) = baseline.stress_projects.get(stress_project) {
@@ -283,6 +298,9 @@ pub fn verdict_of(
         .map(|comparison| comparison.standing)
         .max()
         .unwrap_or(StressProjectStandingAgainstBaselines::NoBaseline);
+    if !runs.failures.is_empty() {
+        verdict.standing = StressProjectStandingAgainstBaselines::Fail;
+    }
     for (index, redeclared) in redeclared.iter().enumerate() {
         if *redeclared == Some(true) {
             verdict.standing = StressProjectStandingAgainstBaselines::Fail;
@@ -358,13 +376,27 @@ fn compared_with(
              baseline again on this driver"
         ));
     }
-    if runs.read_from_a_shared_gpu() && !baseline.gpu_shared {
+    let other_window = runs.measured_seconds.filter(|measured_seconds| {
+        (measured_seconds - baseline.measured_seconds).abs()
+            > baseline.measured_seconds * WINDOW_DIFFERENCE_AT_MOST
+    });
+    if let Some(measured_seconds) = other_window {
+        unlike.push(format!(
+            "it was measured over {measured_seconds:.1} s and the baseline over {:.1} s, so \
+             their frames count different windows",
+            baseline.measured_seconds
+        ));
+    }
+    if runs.judged_on_a_shared_gpu() && !baseline.gpu_shared {
         unlike.push(format!(
             "the GPU was shared, with {}, and the baseline was taken on an idle GPU",
             runs.gpu_shared_with.join(", ")
         ));
     }
-    let standing = if (past_a_limit && !unlike.is_empty()) || compared_on.not_built_for_release {
+    let standing = if (past_a_limit && !unlike.is_empty())
+        || compared_on.not_built_for_release
+        || other_window.is_some()
+    {
         StressProjectStandingAgainstBaselines::Inconclusive
     } else if past_a_limit {
         StressProjectStandingAgainstBaselines::Fail
@@ -382,6 +414,10 @@ fn compared_with(
     }
 }
 
+/// How the verdict's text starts the line naming the gated stress projects it could not judge;
+/// the rig's workflow looks for it to warn.
+pub const INCONCLUSIVE_HEADLINE: &str = "**Inconclusive, run again:**";
+
 /// Each stress project's verdict.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Verdict {
@@ -398,19 +434,38 @@ impl Verdict {
             .collect()
     }
 
+    /// The gated stress projects that could not be judged like for like, by name.
+    pub fn inconclusive(&self) -> Vec<&str> {
+        self.stress_projects
+            .iter()
+            .filter(|verdict| {
+                verdict.report_only_until.is_none()
+                    && verdict.standing == StressProjectStandingAgainstBaselines::Inconclusive
+            })
+            .map(|verdict| verdict.stress_project.as_str())
+            .collect()
+    }
+
     /// The verdict as Markdown: a row a stress project with its standing against each baseline,
     /// then each metric past its limit and each note.
     pub fn markdown(&self, baselines: &[Baseline]) -> String {
-        let mut lines = vec![
-            "### Speed gate".to_owned(),
-            String::new(),
-            match self.failing().as_slice() {
-                [] => "No gated stress project is slower than a baseline past its tolerance."
-                    .to_owned(),
-                failing => format!("**Failing:** {}.", failing.join(", ")),
-            },
-            String::new(),
-        ];
+        let mut lines = vec!["### Speed gate".to_owned(), String::new()];
+        let (failing, inconclusive) = (self.failing(), self.inconclusive());
+        if !failing.is_empty() {
+            lines.push(format!("**Failing:** {}.", failing.join(", ")));
+        }
+        if !inconclusive.is_empty() {
+            lines.push(format!(
+                "{INCONCLUSIVE_HEADLINE} {}.",
+                inconclusive.join(", ")
+            ));
+        }
+        if failing.is_empty() && inconclusive.is_empty() {
+            lines.push(
+                "No gated stress project is slower than a baseline past its tolerance.".to_owned(),
+            );
+        }
+        lines.push(String::new());
         for baseline in baselines {
             lines.push(format!(
                 "- **{}**: {} at {}, {} run(s), driver {}{}. {}",
