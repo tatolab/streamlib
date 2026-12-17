@@ -86,6 +86,7 @@ const FOUND_ANYWHERE_IN_A_WORD: &[(&str, &str)] = &[
 
 /// The spellings found only as a whole word or identifier part, British first.
 const FOUND_AS_A_WHOLE_WORD: &[(&str, &str)] = &[
+    ("misspelt", "misspelled"),
     ("grey", "gray"),
     ("greys", "grays"),
     ("greyed", "grayed"),

@@ -132,3 +132,12 @@ fn a_malformed_allowed_spellings_line_is_refused_by_its_line_number() {
     let refusal = AllowedBritishSpellings::parse("one/path\n").unwrap_err();
     assert!(refusal.to_string().contains(":1:"), "{refusal}");
 }
+
+/// Mental-revert: without `misspelt` in the list, a British past tense of `misspell` passes.
+#[test]
+fn a_british_past_tense_of_misspell_is_found() {
+    assert_eq!(
+        the_spellings_found_in("a misspelt name"),
+        vec![pair("misspelt", "misspelled")]
+    );
+}
