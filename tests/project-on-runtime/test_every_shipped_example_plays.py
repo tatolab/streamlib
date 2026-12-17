@@ -13,6 +13,13 @@ example is its own test, so a failure names the example and the step.
 An example that needs what a CI runner lacks says so in `RIG_ONLY_CAPABILITY_BY_EXAMPLE` and runs
 on the rig alone; one missing from that table fails the listing test, so a new example is never
 left out of this check.
+
+A camera, microphone or speaker an example holds plays on a virtual device, never on one someone
+plugged in: the camera on `vivid` (`camera_under_test`), the speaker on a PipeWire null sink and
+the microphone on that sink's monitor (`audio_under_test`). Each such node's `device_id` is set
+before the project first plays, so an example with one is laid out from the sample the runtime
+unit carries with its devices set, and opened, rather than created, which plays it at once. An
+example the rig alone plays fails without its virtual device, naming how to make it.
 """
 
 from __future__ import annotations
@@ -20,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -30,6 +38,13 @@ from mcp.client.client import Client
 from mcp.client.stdio import StdioServerParameters
 from mcp.types import TextContent
 
+from audio_under_test import (
+    VirtualAudioDevices,
+    reason_this_rig_has_no_virtual_audio_device,
+    start_the_virtual_audio_devices,
+    stop_the_virtual_audio_devices,
+)
+from camera_under_test import reason_this_rig_has_no_camera, the_camera_under_test
 from conftest import PrivateMachineDirectories, TatolabdUnderTest
 from local_api_client import (
     GRAPH_INTERFACE_COMPONENT_KEY,
@@ -79,6 +94,18 @@ ENVIRONMENT_VARIABLE_AN_EXAMPLE_NEEDS: dict[str, tuple[str, str]] = {
     ),
 }
 
+#: Each node type that opens a device of the machine, and what kind of device it opens.
+CAMERA_SOURCE_NODE_TYPE = "tatolab.camera.camera_source:CameraSource"
+MICROPHONE_SOURCE_NODE_TYPE = "tatolab.microphone:MicrophoneSource"
+SPEAKER_SINK_NODE_TYPE = "tatolab.speaker:SpeakerSink"
+AUDIO_DEVICE_NODE_TYPES = {MICROPHONE_SOURCE_NODE_TYPE, SPEAKER_SINK_NODE_TYPE}
+
+#: The input every device node names its device by.
+DEVICE_ID_INPUT = "device_id"
+
+#: The folder beside the runtime unit's lend that holds the samples it carries.
+SAMPLE_PROJECTS_DIRECTORY_NAME = "samples"
+
 #: A sample's first load makes its venv, building any module it takes from the checkout.
 PROJECT_LOAD_TIMEOUT_SECONDS = 900.0
 EVERY_NODE_RUNNING_TIMEOUT_SECONDS = 180.0
@@ -87,6 +114,47 @@ POLL_INTERVAL_SECONDS = 0.5
 
 #: What the runtime logs when Stop abandons a node thread that did not return.
 A_NODE_THREAD_IGNORED_STOP = "ignored shutdown past their budget"
+
+
+def nodes_in_a_comp_document(document: Any) -> list[dict[str, Any]]:
+    """Every node of a comp document, at every level of the graphs it holds."""
+    found: list[dict[str, Any]] = []
+    if isinstance(document, dict):
+        if isinstance(document.get("nodes"), list):
+            found.extend(node for node in document["nodes"] if isinstance(node, dict))
+        for value in document.values():
+            found.extend(nodes_in_a_comp_document(value))
+    elif isinstance(document, list):
+        for value in document:
+            found.extend(nodes_in_a_comp_document(value))
+    return found
+
+
+def device_node_types_of(project_directory: Path) -> set[str]:
+    """The types of the device nodes the project's comps hold."""
+    return {
+        node["type"]
+        for comp in sorted((project_directory / "comps").rglob("*.comp.json"))
+        for node in nodes_in_a_comp_document(json.loads(comp.read_text()))
+        if node.get("type") in AUDIO_DEVICE_NODE_TYPES | {CAMERA_SOURCE_NODE_TYPE}
+    }
+
+
+def set_every_device_node_to_its_virtual_device(
+    project_directory: Path, device_id_of_each_node_type: dict[str, str]
+) -> int:
+    """Set `device_id` on each device node of the project's comps to its virtual device, and
+    answer how many were set."""
+    set_count = 0
+    for comp in sorted((project_directory / "comps").rglob("*.comp.json")):
+        document = json.loads(comp.read_text())
+        for node in nodes_in_a_comp_document(document):
+            device_id = device_id_of_each_node_type.get(node.get("type", ""))
+            if device_id is not None:
+                node.setdefault("input_values", {})[DEVICE_ID_INPUT] = device_id
+                set_count += 1
+        comp.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
+    return set_count
 
 
 def examples_shipped() -> list[str]:
@@ -313,6 +381,54 @@ def each_view_shows_frames(
     asyncio.run(viewers_held())
 
 
+@pytest.fixture(scope="module")
+def virtual_audio_devices() -> Any:
+    """The PipeWire null sink and its monitor, made once for the module and destroyed after it;
+    None where no PipeWire session is reachable."""
+    if reason_this_rig_has_no_virtual_audio_device() is not None:
+        yield None
+        return
+    devices = start_the_virtual_audio_devices()
+    try:
+        yield devices
+    finally:
+        stop_the_virtual_audio_devices()
+
+
+def virtual_device_of_each_node_type(
+    example: str,
+    device_node_types: set[str],
+    virtual_audio_devices: VirtualAudioDevices | None,
+) -> dict[str, str]:
+    """The virtual device each device node type of the example opens. An example the rig alone
+    plays fails without one, naming how to make it; one any runner plays keeps a node with no
+    virtual device unset, as a runner with no such device has nothing for it to open."""
+    rig_only = RIG_ONLY_CAPABILITY_BY_EXAMPLE[example] is not None
+    device_ids: dict[str, str] = {}
+    if CAMERA_SOURCE_NODE_TYPE in device_node_types:
+        camera = the_camera_under_test()
+        if camera is not None:
+            device_ids[CAMERA_SOURCE_NODE_TYPE] = camera
+        elif rig_only:
+            pytest.fail(
+                f"{example} plays on a virtual camera: {reason_this_rig_has_no_camera()}"
+            )
+    if device_node_types & AUDIO_DEVICE_NODE_TYPES:
+        if virtual_audio_devices is not None:
+            device_ids[SPEAKER_SINK_NODE_TYPE] = (
+                virtual_audio_devices.playback_device_id
+            )
+            device_ids[MICROPHONE_SOURCE_NODE_TYPE] = (
+                virtual_audio_devices.capture_device_id
+            )
+        elif rig_only:
+            pytest.fail(
+                f"{example} plays on a virtual audio device: "
+                f"{reason_this_rig_has_no_virtual_audio_device()}"
+            )
+    return device_ids
+
+
 @pytest.mark.requires_gpu
 @pytest.mark.parametrize("example", each_example_with_what_it_needs())
 def test_the_example_opens_plays_shows_in_each_view_and_stops(
@@ -320,6 +436,7 @@ def test_the_example_opens_plays_shows_in_each_view_and_stops(
     runtime_unit: RuntimeUnitUnderTest,
     private_machine_directories: PrivateMachineDirectories,
     start_tatolabd: Callable[..., TatolabdUnderTest],
+    virtual_audio_devices: VirtualAudioDevices | None,
     tmp_path: Path,
 ):
     if example in ENVIRONMENT_VARIABLE_AN_EXAMPLE_NEEDS:
@@ -328,16 +445,33 @@ def test_the_example_opens_plays_shows_in_each_view_and_stops(
             pytest.skip(
                 f"{example} needs {variable}, {what_it_names}, set where the suite runs"
             )
+    sample = (
+        runtime_unit.lend_directory.parent / SAMPLE_PROJECTS_DIRECTORY_NAME / example
+    )
+    device_ids = virtual_device_of_each_node_type(
+        example, device_node_types_of(sample), virtual_audio_devices
+    )
     tatolabd = start_tatolabd()
     local_api = tatolabd.local_api_client()
 
-    created = local_api.call_tool(
-        "create_project",
-        {"project_directory": str(tmp_path / example), "sample": example},
-    )
-    project_directory = created["project_directory"]
+    if device_ids:
+        laid_out = tmp_path / example
+        shutil.copytree(sample, laid_out, symlinks=True)
+        assert set_every_device_node_to_its_virtual_device(laid_out, device_ids) > 0, (
+            example
+        )
+        queued = local_api.call_tool(
+            "open_project", {"project_directory": str(laid_out)}
+        )
+        project_directory = str(laid_out)
+    else:
+        queued = local_api.call_tool(
+            "create_project",
+            {"project_directory": str(tmp_path / example), "sample": example},
+        )
+        project_directory = queued["project_directory"]
     opened = local_api.project_action_once_ended(
-        created["action"], timeout=PROJECT_LOAD_TIMEOUT_SECONDS
+        queued["action"], timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
     assert opened["state"] == "done", (
         f"{example} did not open: {json.dumps(opened)}\n{tatolabd.recent_stderr()}"

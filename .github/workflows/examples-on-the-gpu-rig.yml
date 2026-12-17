@@ -3,13 +3,14 @@ name: Examples on the GPU rig
 # Every shipped example, played on the owner's Linux GPU rig the way a person meets it: created
 # from its sample, played, watched through each view node the way Tato Studio's Preview watches
 # it, and stopped (tests/project-on-runtime/test_every_shipped_example_plays.py). The rig has
-# what a hosted runner lacks: a real GPU, a camera and an audio device, so the examples needing
-# them play here too. Once they have played, the stress-benchmark job runs the stress projects on a
+# what a hosted runner lacks: a real GPU, the `vivid` virtual camera and a PipeWire session for a
+# virtual audio device, so the examples needing them play here too, on those virtual devices and
+# never on a camera, microphone or speaker plugged into the rig. Once they have played, the stress-benchmark job runs the stress projects on a
 # release unit, reports their timings and fails a pull request that makes the engine slower than
 # a committed baseline past its tolerance.
 #
 # The rig is a self-hosted runner labeled `tatolab-gpu-rig`, running as the owner's own user so
-# it has the toolchains, the camera and the audio session. This repository is public, and a pull
+# it has the toolchains and the audio session. This repository is public, and a pull
 # request runs the workflow files on its own branch, so the job's `if` below only spares a fork's
 # pull request a run; what keeps an outside contributor's code off the owner's machine is the
 # repository's Actions setting requiring approval for every outside contributor's run.
@@ -146,10 +147,37 @@ jobs:
           .venv/bin/pytest -v -rfEs --basetemp="$RUNNER_TEMP/pytest-frame-ordering"
           test_picture_read_before_drawn.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
+      # Every camera example plays on `vivid` and every audio example on a PipeWire null sink, so
+      # the job fails here, naming the one command that loads `vivid`, rather than example by
+      # example. Loading it needs root, so it is the rig owner's step, kept across reboots by a
+      # file in /etc/modules-load.d.
+      - name: The rig's virtual camera and audio device are there
+        working-directory: tests/project-on-runtime
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          .venv/bin/python - <<'EOF' 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+          import sys
+
+          from audio_under_test import reason_this_rig_has_no_virtual_audio_device
+          from camera_under_test import reason_this_rig_has_no_camera, the_camera_under_test
+
+          missing = [
+              reason
+              for reason in (reason_this_rig_has_no_camera(), reason_this_rig_has_no_virtual_audio_device())
+              if reason is not None
+          ]
+          for reason in missing:
+              print(f"::error title=Virtual devices::{reason}")
+          if missing:
+              sys.exit(1)
+          print(f"the camera examples play on {the_camera_under_test()}")
+          EOF
+
       # Each example's project and venv go under the runner's own temporary directory, on disk
       # and emptied after each run, never the rig's size-capped `/tmp`.
       # The runner is a service, so it is handed the owner's desktop session: PipeWire for the
-      # audio examples and the display for the examples that open a window.
+      # audio examples' null sink and the display for the examples that open a window.
       - name: Every shipped example plays, shows in each view and stops
         working-directory: tests/project-on-runtime
         env:
