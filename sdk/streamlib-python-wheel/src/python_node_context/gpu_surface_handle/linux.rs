@@ -10,8 +10,7 @@ use super::PythonGpuSurfaceHandle;
 use crate::python_gpu_surface_pixel_exchange::{
     DlpackExchangeShape, GpuSurfaceOwnedMemory, StagedWriteBackSource, device_dlpack_capsule,
     device_export_available, dlpack_device_as_python_pair, imported_device_for,
-    prepare_device_export, publish_tensor_storage_buffer_device_writes,
-    read_the_frame_into_its_cpu_staging,
+    prepare_device_export, read_the_frame_into_its_cpu_staging,
 };
 use crate::python_helper_process_pixel_exchange::{
     GpuSurfaceGeometry, HelperAcquiredTexture, HelperCheckedOutSurface, PixelSurfaceGeometry,
@@ -103,9 +102,8 @@ impl PythonGpuSurfaceHandle {
         if self
             .a_writable_tensor_capsule_went_out
             .load(std::sync::atomic::Ordering::SeqCst)
-            && let Some(owned_memory) = self.owned_memory.lock().clone()
         {
-            return publish_tensor_storage_buffer_device_writes(python, &owned_memory);
+            return self.order_tensor_device_writes_ahead_of_a_read(python);
         }
         self.publish_pending_staged_write(python)
     }
@@ -127,10 +125,14 @@ impl PythonGpuSurfaceHandle {
         let Some(owned_memory) = self.owned_memory.lock().clone() else {
             return Ok(());
         };
-        match owned_memory.tensor_storage_buffer() {
-            Some(storage_buffer) => storage_buffer.order_a_rewrite(python, TensorRewrite::Ends),
-            None => Ok(()),
-        }
+        let Some(storage_buffer) = owned_memory.tensor_storage_buffer() else {
+            return Ok(());
+        };
+        // Every write the capsule took is ordered ahead before the engine is
+        // told the rewrite is over, on every path that ends it.
+        self.order_tensor_device_writes_ahead_of_a_read(python)?;
+        self.note_a_step_taken(super::THE_REWRITES_END_ORDERED);
+        storage_buffer.order_a_rewrite(python, TensorRewrite::Ends)
     }
 
     pub(in crate::python_node_context) fn from_helper_acquired_texture(

@@ -70,7 +70,7 @@ impl HelperProcessGpuExchangeClient {
     //
     // Linux alone: the engine answers a batch only reading such a tensor at
     // its submit only where its
-    // `A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT`
+    // `A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT`
     // holds, and this gate must name the same platforms.
     #[cfg(target_os = "linux")]
     pub(crate) fn order_a_tensor_rewrite(

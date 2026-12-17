@@ -120,16 +120,12 @@ impl HelperCheckedOutStorageBuffer {
 
     /// Order `rewrite` of this tensor with the engine, as
     /// [`HelperProcessGpuExchangeClient::order_a_tensor_rewrite`] orders it.
-    /// A tensor this helper may not write, as one it resolved, orders
-    /// nothing: it hands out no writable view.
+    /// Only a handle handing out a writable view of the tensor orders one.
     pub(crate) fn order_a_rewrite(
         &self,
         python: Python<'_>,
         rewrite: super::super::TensorRewrite,
     ) -> PyResult<()> {
-        if !self.writable {
-            return Ok(());
-        }
         self.exchange_client
             .order_a_tensor_rewrite(python, &self.surface_id, rewrite)
     }
