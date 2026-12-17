@@ -35,9 +35,10 @@ pub struct GatedRuns {
     /// The Scene Renders' gated metrics, ranked: each metric's median over the runs on an idle
     /// GPU, or over every measured run when none was. Empty when no run measured.
     pub scene_renders: Vec<GatedMetrics>,
-    /// Whether each Scene Render declared its frame program again on most frames in most of
-    /// the runs read; `None` when its records name no epoch.
-    pub redeclared_on_most_frames: Vec<Option<bool>>,
+    /// Whether, in most of the runs read, some Scene Render declared its frame program again on
+    /// most of its frames, whatever its place, as a tie in when two first drew places them by
+    /// run ids that change every run; `None` when no record names an epoch.
+    pub redeclared_on_most_frames: Option<bool>,
     /// Each other process seen computing on the GPU, over every run.
     pub gpu_shared_with: Vec<String>,
     /// The measured runs on an idle GPU, and those on a GPU another process computed on.
@@ -87,19 +88,25 @@ impl GatedRuns {
                 )
             })
             .collect();
-        let redeclared_on_most_frames = (0..renders)
-            .map(|place| {
-                let named: Vec<bool> = read
+        let redeclared_in_each_run: Vec<bool> = read
+            .iter()
+            .filter_map(|run| {
+                let named: Vec<bool> = run
+                    .scene_renders
                     .iter()
-                    .filter_map(|run| {
-                        redeclared_on_most_frames(run.scene_renders[place].frame_program.as_ref())
-                    })
+                    .filter_map(|render| redeclared_on_most_frames(render.frame_program.as_ref()))
                     .collect();
-                (!named.is_empty()).then(|| {
-                    named.iter().filter(|redeclared| **redeclared).count() * 2 > named.len()
-                })
+                (!named.is_empty()).then(|| named.contains(&true))
             })
             .collect();
+        let redeclared_on_most_frames = (!redeclared_in_each_run.is_empty()).then(|| {
+            redeclared_in_each_run
+                .iter()
+                .filter(|redeclared| **redeclared)
+                .count()
+                * 2
+                > redeclared_in_each_run.len()
+        });
         let mut gpu_shared_with: Vec<String> = measured
             .iter()
             .flat_map(|run| run.gpu_shared_with.iter().cloned())
@@ -285,7 +292,6 @@ pub fn verdict_of(
         ));
         return verdict;
     }
-    let redeclared = &runs.redeclared_on_most_frames;
     if !runs.failures.is_empty() {
         verdict.notes.push(format!(
             "{} of its {} runs failed: {}",
@@ -325,14 +331,13 @@ pub fn verdict_of(
     if !runs.failures.is_empty() {
         verdict.standing = StressProjectStandingAgainstBaselines::Fail;
     }
-    for (index, redeclared) in redeclared.iter().enumerate() {
-        if *redeclared == Some(true) {
-            verdict.standing = StressProjectStandingAgainstBaselines::Fail;
-            verdict.notes.push(format!(
-                "Scene Render {} declared its frame program again on most of its frames",
-                index + 1
-            ));
-        }
+    if runs.redeclared_on_most_frames == Some(true) {
+        verdict.standing = StressProjectStandingAgainstBaselines::Fail;
+        verdict.notes.push(
+            "a Scene Render declared its frame program again on most of its frames, in most of \
+             its runs"
+                .to_owned(),
+        );
     }
     verdict
 }

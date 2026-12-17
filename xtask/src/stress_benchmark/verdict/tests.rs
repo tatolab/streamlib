@@ -49,7 +49,7 @@ fn baseline(label: &str, gpu_shared: bool, renders: Vec<GatedMetrics>) -> Baseli
 /// The runs read as `GatedRuns::of_measurements` reads them: the Scene Renders ranked.
 fn measured_run(renders: Vec<GatedMetrics>, shared: bool) -> GatedRuns {
     GatedRuns {
-        redeclared_on_most_frames: vec![Some(false); renders.len()],
+        redeclared_on_most_frames: Some(false),
         scene_renders: ranked(&renders),
         gpu_shared_with: if shared {
             vec!["chrome (pid 7) at 30% GPU utilization".to_owned()]
@@ -172,13 +172,13 @@ fn a_regression_measured_on_a_shared_gpu_is_inconclusive_unless_the_baseline_was
 fn a_program_declared_again_on_most_frames_fails_whatever_the_timings_and_missing_epochs_pass() {
     let baselines = [baseline("main", false, vec![metrics(624.0, 6.0)])];
     let mut run = measured_run(vec![metrics(624.0, 6.0)], false);
-    run.redeclared_on_most_frames = vec![None];
+    run.redeclared_on_most_frames = None;
     assert_eq!(
         verdict(&run, &baselines).standing,
         StressProjectStandingAgainstBaselines::Pass
     );
     run = GatedRuns {
-        redeclared_on_most_frames: vec![Some(true)],
+        redeclared_on_most_frames: Some(true),
         ..measured_run(run.scene_renders.clone(), true)
     };
     let redeclared = verdict(&run, &baselines);
@@ -577,4 +577,44 @@ fn a_run_measured_over_another_window_than_the_baseline_s_is_inconclusive() {
         "{judged:?}"
     );
     assert!(!judged.is_worth_running_again());
+}
+
+/// Two Scene Renders that first drew at the same instant are placed by their run ids, which
+/// change every run, so the one declaring its frame program again can take either place from
+/// run to run. The check reads every Scene Render of a run, whatever its place.
+///
+/// Mental-revert: read place by place, the redeclaring render counts once at each place, a
+/// majority at neither, and the program never retained passes.
+#[test]
+fn a_redeclaring_scene_render_fails_whichever_place_a_tie_gives_it() {
+    use crate::stress_benchmark::measurement::FrameProgramEpochs;
+    let epochs = |rises| {
+        Some(FrameProgramEpochs {
+            first_epoch: 1,
+            last_epoch: 1 + rises as u64,
+            rises,
+            frames: 600,
+        })
+    };
+    let run_with = |first_redeclares: bool| {
+        let mut run = measured(vec![render(1, 600, 6.0), render(2, 600, 6.0)], false);
+        run.scene_renders[0].frame_program = epochs(if first_redeclares { 600 } else { 0 });
+        run.scene_renders[1].frame_program = epochs(if first_redeclares { 0 } else { 600 });
+        run
+    };
+    let baselines = [baseline(
+        "main",
+        false,
+        vec![metrics(600.0, 6.0), metrics(600.0, 6.0)],
+    )];
+    for places in [[true, false], [false, true], [true, true]] {
+        let runs: Vec<_> = places.iter().map(|first| run_with(*first)).collect();
+        let read = GatedRuns::of_measurements(&runs.iter().collect::<Vec<_>>(), Vec::new());
+        let judged = verdict(&read, &baselines);
+        assert_eq!(
+            judged.standing,
+            StressProjectStandingAgainstBaselines::Fail,
+            "{places:?}: {judged:?}"
+        );
+    }
 }
