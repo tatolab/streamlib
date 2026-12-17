@@ -43,8 +43,6 @@ from ..neon_overlay_canvas import (
     draw_neon_overlay,
 )
 
-OVERLAY_REDRAW_INTERVAL_MS = 33
-
 
 class OverlayHostPixels:
     """The host buffer skia draws the overlay into, at one size, and the skia surface over it."""
@@ -59,7 +57,7 @@ class OverlayHostPixels:
 
 
 @node.meta(description="Cyberpunk lower third and spray-paint watermark, drawn with skia")
-@node(execution="continuous", interval_ms=OVERLAY_REDRAW_INTERVAL_MS)
+@node(execution="continuous")
 def NeonOverlaySource(
     *,
     width: Input[

@@ -88,13 +88,17 @@ fn frame_times_spread_by_nearest_rank() {
     assert_eq!(spread.worst_ms, 100.0);
 }
 
+/// Mental-revert: a frame inside a 16 ms interval counts 16 ms on screen, though Scene Render
+/// draws once on each tick of the 60/1 beat.
 #[test]
-fn a_frame_inside_scene_renders_interval_takes_the_interval_on_screen() {
+fn a_frame_inside_a_tick_of_the_beat_takes_the_tick_on_screen() {
+    let period_ms = 1_000.0 / 60.0;
     let spread = FrameTimeSpread::of(&[10.0, 16.0, 17.0, 21.0]).unwrap();
 
-    assert_eq!(
-        spread.mean_on_screen_frame_ms,
-        (16.0 + 16.0 + 17.0 + 21.0) / 4.0
+    assert!(
+        (spread.mean_on_screen_frame_ms - (period_ms + period_ms + 17.0 + 21.0) / 4.0).abs() < 1e-9,
+        "{}",
+        spread.mean_on_screen_frame_ms
     );
 }
 

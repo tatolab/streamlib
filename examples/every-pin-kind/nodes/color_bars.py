@@ -71,7 +71,7 @@ def refuse_a_width_narrower_than_the_color_bars(frame_width: int) -> None:
     category="Every pin kind",
     description="Four bars of known colors, written as bgra8_unorm pictures.",
 )
-@node(execution="continuous", interval_ms=33)
+@node(execution="continuous")
 def BgraColorBars(
     *,
     width: Input[

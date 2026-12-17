@@ -14,11 +14,6 @@ from typing import Any, Self
 
 from tatolab.sdk import named_pin_type
 
-#: How often a `Scene` drives its prims with the numbers wired into `prim_inputs` and sends its
-#: stage, and a `Model` sends the scene on: once a frame at 60 frames a second, so a prop a wire
-#: moves, such as one a face moves, keeps up with the picture it is drawn over.
-SCENE_INTERVAL_BETWEEN_DRIVES_MS = 16
-
 
 @dataclass(frozen=True)
 class AddedObject:

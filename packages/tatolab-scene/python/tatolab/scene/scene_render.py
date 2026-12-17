@@ -131,9 +131,6 @@ from .scene_state import SceneState
 
 __all__ = ["SceneRender"]
 
-#: How often a Scene Render draws a frame.
-SCENE_RENDER_INTERVAL_MS = 16
-
 #: The row a Scene Render reports while it draws an editor view, holding what an editor draws a
 #: gizmo over that view with.
 EDITOR_VIEW_ROW_PATH = "/EditorView"
@@ -193,7 +190,7 @@ EDITOR_VIEW_ROW_KIND = "EditorView"
         "an Output transform through that view gives the presenter back as they arrived."
     ),
 )
-@node(execution="continuous", interval_ms=SCENE_RENDER_INTERVAL_MS)
+@node(execution="continuous")
 def SceneRender(
     *,
     scene: InputPin[

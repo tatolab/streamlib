@@ -250,7 +250,7 @@ MAX_RECURSION_DEPTH = 2
 
 
 @node.meta(description="The showcase scene with ray-traced shadows and a mirror floor")
-@node(execution="continuous", interval_ms=16)
+@node(execution="continuous")
 def RayTracedSceneRenderer(
     *,
     width: Input[

@@ -33,7 +33,7 @@ from tatolab.sdk import (
 )
 
 from .model import missing_shape, scene_with_the_object_added
-from .scene_state import SCENE_INTERVAL_BETWEEN_DRIVES_MS, AddedObject, ObjectCopies, SceneState
+from .scene_state import AddedObject, ObjectCopies, SceneState
 
 #: The row an Instances node reports its live count in.
 COPIES_ROW_PATH = "/ObjectCopies"
@@ -131,7 +131,7 @@ def scene_with_the_copies(arrived: "SceneState | None", added: "AddedObject | No
         "drawn through MaterialX is drawn in its preview colors."
     ),
 )
-@node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_DRIVES_MS)
+@node(execution="continuous")
 def Instances(
     *,
     scene: InputPin[

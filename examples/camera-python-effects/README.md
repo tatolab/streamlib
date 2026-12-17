@@ -70,7 +70,7 @@ and leaves the project running; `tatolab close` stops it.
 | `CyberpunkGlitch` | Teal/magenta grade with intermittent glitch flashes |
 | `CrtFilmGrain` | Barrel curve, scanlines, aberration, vignette, 24 fps grain |
 | `CyberpunkAvatar` | MediaPipe 3D pose driving a procedural android on a neon stage |
-| `NeonOverlaySource` | Lower third, ticker and watermark, drawn with skia, redrawn every 33 ms |
+| `NeonOverlaySource` | Lower third, ticker and watermark, drawn with skia, redrawn on each tick of the project's beat |
 | `BreakingNewsCompositor` | Blends the three layers with a sliding picture-in-picture |
 
 The effects live in `src/camera_python_effects/shaders/` as ordinary `.slang`

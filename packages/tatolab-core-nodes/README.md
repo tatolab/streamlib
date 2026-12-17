@@ -54,7 +54,8 @@ strict TypeScript on the view SDK alone, as an example for a view of your own.
   Gradient, Noise and the rest read the size of what is wired into `size_from` and none of its
   pixels. Wire a Solid Color into it.
 - **A shader runs once per picture it is sent.** A number changing does not run it, so the
-  picture source sets the frame rate: Solid Color sends its picture about 60 times a second.
+  picture source sets the frame rate: Solid Color sends its picture once on each tick of the
+  project's beat, 60 times a second unless the project names another rate.
 - **A shader is not told the picture's size.** Circles, rotations and blur radii assume a 16:9
   frame and stretch on any other shape.
 - **A shader is handed its frame's time, not a clock.** `image.time` on any `ImageInput` is the

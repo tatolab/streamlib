@@ -208,6 +208,7 @@ def _upload_overlay_into_a_texture(
         "captions, rendered on the GPU — demos a pipeline with no camera attached"
     ),
 )
+# It stands in for a 30 fps camera, so it keeps a camera's own rate rather than the project's beat.
 @node(execution="continuous", interval_ms=33)
 def TestPatternSource(
     *,

@@ -248,9 +248,11 @@ impl SuiteRow {
             (!values.is_empty() && values.len() == against_cycles.len())
                 .then(|| values.iter().sum::<f64>() / values.len() as f64)
         };
-        let holds_sixty_fps = report
-            .frame_times
-            .map(|frame_times| frame_times.mean_on_screen_frame_ms <= SIXTY_FPS_FRAME_MS);
+        let holds_sixty_fps = report.frame_times.map(|frame_times| {
+            // A mean of frames that each take one tick is the tick, give or take the
+            // rounding of the sum.
+            frame_times.mean_on_screen_frame_ms <= SIXTY_FPS_FRAME_MS + 1e-9
+        });
         Self {
             scene: scene.name.clone(),
             kind: scene.kind.clone(),
