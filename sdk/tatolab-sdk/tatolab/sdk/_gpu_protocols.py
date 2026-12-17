@@ -106,10 +106,11 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         or a node output pool is refused with the flag.
 
         `stays_in_the_node` marks a texture this node never publishes, such as
-        one its own passes draw into and read. The engine then allocates it
-        without sharing it where it can, which spares the memory a GPU driver
-        limits. The CPU doors reach its pixels as any texture's; a node in
-        another process given its id is refused.
+        one its own passes draw into and read. The CPU doors reach its pixels
+        as any texture's. On Linux the engine allocates it without sharing it,
+        which spares the memory a GPU driver limits, and a node in another
+        process given its id is refused; on macOS it stays over its IOSurface
+        like any other texture.
         """
         ...
 
