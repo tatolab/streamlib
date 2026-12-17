@@ -7,9 +7,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(tag = "type")]
 pub enum ProcessExecution {
-    /// Runtime calls `process()` continuously in a loop.
+    /// Runtime calls `process()` continuously in a loop: once on each tick of
+    /// the project's beat, or on its own interval when it declares one.
     Continuous {
-        /// Minimum interval between `process()` calls in milliseconds.
+        /// Minimum interval between `process()` calls in milliseconds, for a
+        /// real-time schedule such as an audio block or a poll; zero follows
+        /// the project's beat.
         #[serde(default)]
         interval_ms: u32,
     },
@@ -23,7 +26,7 @@ pub enum ProcessExecution {
 }
 
 impl ProcessExecution {
-    /// Create a Continuous execution with default interval (as fast as possible).
+    /// Create a Continuous execution that follows the project's beat.
     pub const fn continuous() -> Self {
         ProcessExecution::Continuous { interval_ms: 0 }
     }
@@ -70,7 +73,7 @@ impl ProcessExecution {
     pub fn description(&self) -> String {
         match self {
             ProcessExecution::Continuous { interval_ms: 0 } => {
-                "Continuous (runtime loops as fast as possible)".to_string()
+                "Continuous (runtime calls it once on each tick of the project's beat)".to_string()
             }
             ProcessExecution::Continuous { interval_ms } => {
                 format!("Continuous (runtime loops every {}ms minimum)", interval_ms)

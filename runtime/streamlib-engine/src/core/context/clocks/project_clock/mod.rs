@@ -12,6 +12,7 @@ use streamlib_ipc_types::{
     PROJECT_CLOCK_BOARD_MODE_STEPPED, ProjectClockBoardEntry,
 };
 
+use crate::core::context::clocks::project_beat::ProjectBeat;
 use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
 use crate::iceoryx2::ProjectClockBoard;
@@ -319,6 +320,13 @@ impl ProjectClock {
     /// The spec this clock runs.
     pub fn spec(&self) -> ProjectClockSpec {
         *self.spec.read()
+    }
+
+    /// The beat the project's continuous nodes follow on this clock's pace
+    /// time while it runs free of the step barrier; behind the barrier each
+    /// step is a tick.
+    pub fn beat(&self) -> ProjectBeat {
+        ProjectBeat::DEFAULT
     }
 
     /// Run a scaled clock at `scale` from now on, publishing it to the

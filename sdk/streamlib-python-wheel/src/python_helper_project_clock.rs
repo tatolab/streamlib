@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 use pyo3::prelude::*;
 use streamlib::sdk::context::{
-    ProjectClockReading, machine_time_ns_a_published_clock_reaches,
+    ProjectBeat, ProjectClockReading, machine_time_ns_a_published_clock_reaches,
     pace_time_ns_on_a_published_clock, project_clock_reading_of_a_published_clock,
     project_time_ns_on_a_published_clock,
 };
@@ -113,6 +113,10 @@ impl ClockANodeSchedulingLoopPacesOn for HelperProcessProjectClock {
 
     fn runs_behind_the_step_barrier(&self) -> bool {
         helper_project_clock_reading().step_ns.is_some()
+    }
+
+    fn beat(&self) -> ProjectBeat {
+        ProjectBeat::DEFAULT
     }
 }
 

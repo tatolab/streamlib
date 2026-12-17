@@ -99,6 +99,7 @@ pub use capture_and_playback_devices::video_device_backend::{
     VideoCaptureDevice, VideoCaptureStream, VideoCaptureStreamFormat, VideoDeviceBackend,
     VideoDeviceStreamRequest, probe_video_device_backend,
 };
+pub use clocks::project_beat::{ProjectBeat, ProjectBeatTick};
 pub(crate) use clocks::project_clock::project_time_now_ns_on;
 pub use clocks::project_clock::{
     DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectClock, ProjectClockReading, ProjectClockSpec,

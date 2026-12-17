@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::context::ProjectBeat;
 use crate::core::execution::node_scheduling_loop::{
-    ContinuousLoopWaitOutcome, ReactiveLoopFdWaiter, ReactiveLoopWaitedFds,
-    ReactiveLoopWakeOutcome, next_continuous_deadline_ns, wait_for_a_deadline_or_a_control,
+    ContinuousLoopWaitOutcome, ContinuousPace, ContinuousSchedule, ReactiveLoopFdWaiter,
+    ReactiveLoopWaitedFds, ReactiveLoopWakeOutcome, next_continuous_deadline_ns,
+    wait_for_a_deadline_or_a_control,
 };
 use crate::core::graph::{NodeState, ShutdownChannelComponent};
 use crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix;
@@ -773,6 +775,140 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
         (40.0..=62.5).contains(&runs_a_second),
         "ran {runs_a_second:.1} times a second over {} runs",
         run_starts.len()
+    );
+}
+
+#[test]
+fn a_continuous_node_declaring_no_interval_follows_the_projects_beat() {
+    assert_eq!(
+        ContinuousPace::of(0, ProjectBeat::DEFAULT),
+        ContinuousPace::TheProjectsBeat(ProjectBeat::DEFAULT)
+    );
+    assert_eq!(
+        ContinuousPace::of(1_000, ProjectBeat::DEFAULT),
+        ContinuousPace::Interval {
+            interval_ns: 1_000_000_000
+        }
+    );
+}
+
+#[test]
+fn a_node_on_the_beat_starts_on_the_tick_fallen_and_runs_on_each_tick_after() {
+    let beat = ProjectBeat::DEFAULT;
+    let mut schedule =
+        ContinuousSchedule::starting_at(ContinuousPace::TheProjectsBeat(beat), 20_000_000);
+    assert_eq!(schedule.deadline_ns(), beat.pace_ns_of_tick(1));
+    for tick in 2..10 {
+        assert_eq!(
+            schedule.after_a_run_ended_at(schedule.deadline_ns() + 4_000_000),
+            0
+        );
+        assert_eq!(schedule.deadline_ns(), beat.pace_ns_of_tick(tick));
+    }
+    assert_eq!(schedule.ticks_skipped(), 0);
+}
+
+#[test]
+fn a_node_on_the_beat_whose_run_goes_past_ticks_skips_and_counts_them() {
+    let beat = ProjectBeat::DEFAULT;
+    let mut schedule = ContinuousSchedule::starting_at(ContinuousPace::TheProjectsBeat(beat), 0);
+    // A run of 40 ms from tick 0 ends inside tick 2: tick 1 is skipped and
+    // tick 2 runs at once, never tick 1 late.
+    assert_eq!(schedule.after_a_run_ended_at(40_000_000), 1);
+    assert_eq!(schedule.deadline_ns(), beat.pace_ns_of_tick(2));
+    assert_eq!(
+        schedule.after_a_run_ended_at(beat.pace_ns_of_tick(2) + 1),
+        0
+    );
+    assert_eq!(schedule.deadline_ns(), beat.pace_ns_of_tick(3));
+    assert_eq!(schedule.ticks_skipped(), 1);
+}
+
+/// Every node on the project's beat runs on the same ticks, wherever on the
+/// beat it starts, so two continuous nodes are in phase with no drift.
+///
+/// Fail-without-fix: on a private grid of `start + k × 16 ms` the two nodes
+/// below run 8 ms apart forever, and 62.5 times a second against a 60 Hz beat.
+#[test]
+fn two_nodes_on_the_beat_run_on_the_same_ticks_whenever_each_started() {
+    let beat = ProjectBeat::DEFAULT;
+    let deadlines_of_a_node_starting_at = |start_ns: i64| {
+        let mut schedule = ContinuousSchedule::starting_at(ContinuousPace::of(0, beat), start_ns);
+        let mut deadlines = Vec::new();
+        while deadlines.len() < 600 {
+            deadlines.push(schedule.deadline_ns());
+            schedule.after_a_run_ended_at(schedule.deadline_ns() + 1_000_000);
+        }
+        deadlines
+    };
+    let early = deadlines_of_a_node_starting_at(0);
+    let late = deadlines_of_a_node_starting_at(beat.pace_ns_of_tick(10) + 8_000_000);
+    assert!(
+        early[10..] == late[..590],
+        "the two nodes ran out of phase: {:?} against {:?}",
+        &early[10..13],
+        &late[..3]
+    );
+    assert_eq!(*early.last().unwrap(), beat.pace_ns_of_tick(599));
+    assert_eq!(beat.pace_ns_of_tick(600), 10_000_000_000);
+}
+
+/// A continuous node declaring no interval runs once on each tick of its
+/// project's 60 Hz beat on the machine's clock, never twice on one tick.
+///
+/// Fail-without-fix: a node with no interval ran every 100 µs, thousands of
+/// times a second.
+#[test]
+fn a_real_time_loop_with_no_interval_runs_once_on_each_tick_of_the_beat() {
+    let (mut shutdown_channel, shutdown_wake_fd) = shutdown_channel_and_its_wake_fd();
+    let shutdown_receiver = shutdown_channel
+        .take_receiver()
+        .expect("a fresh shutdown channel holds its receiver");
+    let project_clock = Arc::new(ProjectClock::starting_now(
+        crate::core::context::ProjectClockSpec::Real,
+    ));
+    let run_pace_times = Arc::new(Mutex::new(Vec::new()));
+    let run_pace_times_noted_by_the_loop = Arc::clone(&run_pace_times);
+    let project_clock_of_the_loop = Arc::clone(&project_clock);
+    let loop_thread = std::thread::spawn(move || {
+        let node = Arc::new(Mutex::new(a_mock_output_only_node()));
+        let step_progress = StepProgressOfOneNode::default();
+        let clock = &*project_clock_of_the_loop;
+        let mut host = NodeSchedulingLoopHostOnAnEngineThread {
+            node: &node,
+            shutdown_rx: &shutdown_receiver,
+            shutdown_wake_fd: Some(shutdown_wake_fd),
+            project_clock: clock,
+            step_progress: &step_progress,
+            process: |_| {
+                run_pace_times_noted_by_the_loop
+                    .lock()
+                    .push(clock.pace_now_ns());
+            },
+        };
+        run_continuous_scheduling_loop_on_its_project_clock(&mut host, clock, 0);
+    });
+
+    std::thread::sleep(Duration::from_millis(500));
+    shutdown_channel.signal_shutdown();
+    loop_thread
+        .join()
+        .expect("the scheduling loop must not panic");
+
+    let beat = project_clock.beat();
+    let ticks: Vec<i64> = run_pace_times
+        .lock()
+        .iter()
+        .map(|&pace_ns| beat.tick_at(pace_ns).index)
+        .collect();
+    assert!(
+        (20..=32).contains(&ticks.len()),
+        "ran {} times in half a second",
+        ticks.len()
+    );
+    assert!(
+        ticks.windows(2).all(|pair| pair[0] < pair[1]),
+        "a tick ran twice: {ticks:?}"
     );
 }
 
