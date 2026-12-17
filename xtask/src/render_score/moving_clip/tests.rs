@@ -91,12 +91,38 @@ fn frame_times_spread_by_nearest_rank() {
 /// Mental-revert: a frame inside a 16 ms interval counts 16 ms on screen, though Scene Render
 /// draws once on each tick of the 60/1 beat.
 #[test]
-fn a_frame_inside_a_tick_of_the_beat_takes_the_tick_on_screen() {
+fn frames_inside_a_tick_of_the_beat_take_the_tick_on_screen() {
     let period_ms = 1_000.0 / 60.0;
-    let spread = FrameTimeSpread::of(&[10.0, 16.0, 17.0, 21.0]).unwrap();
+    let spread = FrameTimeSpread::of(&[10.0, 16.0, 12.0, 3.0]).unwrap();
 
     assert!(
-        (spread.mean_on_screen_frame_ms - (period_ms + period_ms + 17.0 + 21.0) / 4.0).abs() < 1e-9,
+        (spread.mean_on_screen_frame_ms - period_ms).abs() < 1e-6,
+        "{}",
+        spread.mean_on_screen_frame_ms
+    );
+}
+
+/// Mental-revert: charging each frame at least a tick reads 21 ms and 10 ms frames as
+/// (21 + 16.67) / 2 = 18.83 ms, 53.1 fps. On the beat the 10 ms frame starts at once after the
+/// overrun and ends before the next tick, so the two together take two ticks: 60 fps.
+#[test]
+fn a_short_frame_after_an_overrun_is_on_screen_for_less_than_a_tick() {
+    let spread = FrameTimeSpread::of(&[21.0, 10.0, 21.0, 10.0, 21.0, 10.0]).unwrap();
+
+    assert!(
+        (spread.on_screen_fps() - 60.0).abs() < 1e-3,
+        "{}",
+        spread.on_screen_fps()
+    );
+}
+
+/// A frame that runs past two ticks is followed by the next at once, with no tick caught up.
+#[test]
+fn frames_longer_than_a_tick_take_their_own_time_on_screen() {
+    let spread = FrameTimeSpread::of(&[40.0, 40.0, 40.0]).unwrap();
+
+    assert!(
+        (spread.mean_on_screen_frame_ms - 40.0).abs() < 1e-6,
         "{}",
         spread.mean_on_screen_frame_ms
     );

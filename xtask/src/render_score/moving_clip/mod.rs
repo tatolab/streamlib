@@ -189,9 +189,9 @@ pub struct FrameTimeSpread {
     pub median_ms: f64,
     pub ninety_ninth_percentile_ms: f64,
     pub worst_ms: f64,
-    /// The mean time between frames on screen: each frame takes its own time or the beat's
-    /// period, whichever is longer, since Scene Render draws once on each tick of the beat and a
-    /// frame that overran is followed by the tick it ran into.
+    /// The mean time between frames on screen, with the frames run in their order on the beat's
+    /// schedule: each starts on its tick, or at once when the frame before it ran past that tick,
+    /// so a short frame after an overrun can be on screen for less than a tick.
     pub mean_on_screen_frame_ms: f64,
 }
 
@@ -224,13 +224,24 @@ impl FrameTimeSpread {
             median_ms: nearest_rank(50.0),
             ninety_ninth_percentile_ms: nearest_rank(99.0),
             worst_ms: sorted[sorted.len() - 1],
-            mean_on_screen_frame_ms: sorted
-                .iter()
-                .map(|time| time.max(project_beat_period_ms()))
-                .sum::<f64>()
-                / sorted.len() as f64,
+            mean_on_screen_frame_ms: mean_on_screen_frame_ms_on_the_beat(frame_times_ms),
         })
     }
+}
+
+/// The mean time between the starts of `frame_times_ms`, run in order on the default beat as
+/// the engine schedules a node that follows it (`ProjectBeat::tick_after`).
+fn mean_on_screen_frame_ms_on_the_beat(frame_times_ms: &[f64]) -> f64 {
+    const NANOSECONDS_PER_MILLISECOND: f64 = 1_000_000.0;
+    let beat = ProjectBeat::DEFAULT;
+    let mut tick = beat.tick_at(0);
+    let mut start_ns = 0_i64;
+    for time_ms in frame_times_ms {
+        let end_ns = start_ns + (time_ms * NANOSECONDS_PER_MILLISECOND).round() as i64;
+        tick = beat.tick_after(tick, end_ns).0;
+        start_ns = end_ns.max(tick.pace_ns);
+    }
+    start_ns as f64 / NANOSECONDS_PER_MILLISECOND / frame_times_ms.len() as f64
 }
 
 #[cfg(test)]
