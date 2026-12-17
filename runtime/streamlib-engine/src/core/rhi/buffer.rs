@@ -16,7 +16,7 @@ use crate::core::{Error, Result};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::ffi::c_void;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 /// What a [`Buffer`] may be used as, fixed when it is allocated. A binding
 /// site refuses a buffer whose usages lack the role it binds it in.
@@ -199,15 +199,12 @@ impl Buffer {
 
     /// This buffer as a weak reference, which keeps none of its memory alive
     /// and names this buffer and no other while any reference does.
-    pub(crate) fn weak_reference(&self) -> std::sync::Weak<crate::vulkan::rhi::HostVulkanBuffer> {
-        std::sync::Arc::downgrade(&self.host_inner_arc())
+    pub(crate) fn weak_reference(&self) -> Weak<crate::vulkan::rhi::HostVulkanBuffer> {
+        Arc::downgrade(&self.host_inner_arc())
     }
 
     /// Whether `weak` is a weak reference to this buffer.
-    pub(crate) fn is_named_by(
-        &self,
-        weak: &std::sync::Weak<crate::vulkan::rhi::HostVulkanBuffer>,
-    ) -> bool {
+    pub(crate) fn is_named_by(&self, weak: &Weak<crate::vulkan::rhi::HostVulkanBuffer>) -> bool {
         std::ptr::eq(weak.as_ptr(), self.host_inner())
     }
 

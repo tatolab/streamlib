@@ -104,16 +104,27 @@ impl GpuPoolClaimTable {
     }
 
     /// Whether a claim holds frame `generation` of the row `row_index`: some
-    /// process claims the row while it still publishes that frame, retiring
-    /// none. A row republishing its slot as a later frame is no longer held
-    /// for this one, and it cannot be republished while a claim is on it.
+    /// process claims the row while the row still publishes that frame. A row
+    /// is never republished under a claim, so a claim on a row publishing a
+    /// later frame holds that one. The row's pool marks it retiring while it
+    /// tests whether a claim holds it, so the mark says nothing of the claim.
     pub(crate) fn whether_a_claim_holds_the_frame(&self, row_index: u32, generation: u64) -> bool {
         self.shared_rows
             .rows()
             .get(row_index as usize)
             .is_some_and(|row| {
-                row.is_claimed() && row.published_generation_and_retiring() == (generation, false)
+                let (published_generation, _retiring) = row.published_generation_and_retiring();
+                published_generation == generation && row.is_claimed()
             })
+    }
+
+    /// The row leased to the pool slot `pool_slot_key`.
+    fn row_leased_to(&self, pool_slot_key: &str) -> Option<u32> {
+        self.bookkeeping()
+            .occupant_by_row
+            .iter()
+            .position(|occupant| occupant.pool_slot_key.as_deref() == Some(pool_slot_key))
+            .map(|row_index| row_index as u32)
     }
 
     /// The shared rows, for handing the table to another process.
@@ -296,21 +307,15 @@ impl GpuPoolClaimTables {
         &self,
         pool_slot_key: &str,
     ) -> Option<(Arc<GpuPoolClaimTable>, u32)> {
-        let tables: Vec<Arc<GpuPoolClaimTable>> = self
-            .table_by_pool_uuid
+        self.table_by_pool_uuid
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .values()
             .filter_map(Weak::upgrade)
-            .collect();
-        tables.into_iter().find_map(|table| {
-            let row_index = table
-                .rows_leased_to_slots()
-                .into_iter()
-                .find(|leased| leased.pool_slot_key == pool_slot_key)?
-                .row_index;
-            Some((table, row_index))
-        })
+            .find_map(|table| {
+                let row_index = table.row_leased_to(pool_slot_key)?;
+                Some((table, row_index))
+            })
     }
 
     fn create_table(&self, pool_name: &str) -> Result<Arc<GpuPoolClaimTable>> {
@@ -413,6 +418,53 @@ pub(crate) fn gpu_pool_claim_table_row_for_a_shared_slot(
 mod tests {
     use super::*;
     use streamlib_ipc_types::GpuPoolSlotRehandTest;
+
+    #[test]
+    fn a_claim_holds_the_frame_its_row_publishes_and_no_other() {
+        let every_claim_table = GpuPoolClaimTables::default();
+        let mut pool = GpuPoolClaimTablesOfOnePool::named("claimed-pool");
+        let _another_slot = pool
+            .lease_a_row_for_a_slot(&every_claim_table, "another-slot")
+            .unwrap();
+        let slot = pool
+            .lease_a_row_for_a_slot(&every_claim_table, "slot")
+            .unwrap();
+        let column = GpuPoolClaimantColumn::at(0).unwrap();
+        let held = |generation| {
+            let (table, row_index) = every_claim_table.row_leased_to_the_slot("slot").unwrap();
+            assert_eq!(row_index, slot.row_index());
+            table.whether_a_claim_holds_the_frame(row_index, generation)
+        };
+        assert!(
+            every_claim_table
+                .row_leased_to_the_slot("no-slot")
+                .is_none()
+        );
+
+        slot.row().publish_generation(1);
+        assert!(!held(1), "a frame no process claims is held by none");
+        slot.row().claim_frame(column, 1).unwrap();
+        assert!(held(1));
+        assert_eq!(
+            slot.row().retire_for_a_rehand(1),
+            GpuPoolSlotRehandTest::HeldByAClaim,
+            "the slot is not handed out again under the claim"
+        );
+        assert!(held(1), "the claim outlives its pool's test of the slot");
+
+        slot.row().release_frame_claim(column);
+        assert_eq!(
+            slot.row().retire_for_a_rehand(1),
+            GpuPoolSlotRehandTest::RetiredForTheRehand
+        );
+        slot.row().publish_generation(3);
+        slot.row().claim_frame(column, 3).unwrap();
+        assert!(held(3));
+        assert!(
+            !held(1),
+            "a claim on the slot's later frame holds the earlier one"
+        );
+    }
 
     #[test]
     fn a_pool_past_one_tables_rows_leases_from_a_second_named_table() {

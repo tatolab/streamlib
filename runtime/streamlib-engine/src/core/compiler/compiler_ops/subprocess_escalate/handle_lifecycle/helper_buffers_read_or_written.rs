@@ -8,8 +8,11 @@
 //! one lets complete before it writes; and the tensors the helper holds a
 //! writable view of outside the engine, which a batch binding one waits for.
 
+use std::sync::Weak;
+
 use super::IndexBytesKeptOnTheHost;
 use crate::core::rhi::{Buffer, GpuQueueSubmissionsSnapshot};
+use crate::vulkan::rhi::HostVulkanBuffer;
 
 /// A kind of buffer a helper rewrites while its batches may still read it,
 /// each tracked apart so a rewrite of one kind waits only for the
@@ -71,7 +74,7 @@ pub(crate) struct HelperBuffersReadOrWritten {
 /// of, so it holds no pool frame against its pool's reuse.
 struct TensorWrittenOutsideTheEngine {
     surface_id: String,
-    tensor: std::sync::Weak<crate::vulkan::rhi::HostVulkanBuffer>,
+    tensor: Weak<HostVulkanBuffer>,
 }
 
 /// A refill generation of a helper's geometry buffers: the same from one
@@ -140,8 +143,9 @@ impl HelperBuffersReadOrWritten {
     }
 
     /// Forget each rewrite whose tensor is gone, or whose surface
-    /// `still_held` says no check-out holds any more: the helper let go of
-    /// it, whether or not its rewrite was ever ended.
+    /// `still_held` says neither a check-out nor a claim on the frame holds
+    /// any more: the helper let go of it, whether or not its rewrite was ever
+    /// ended.
     pub(crate) fn forget_the_rewrites_of_tensors_let_go_of(
         &mut self,
         still_held: impl Fn(&str) -> bool,

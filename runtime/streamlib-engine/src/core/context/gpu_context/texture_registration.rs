@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::core::rhi::split_pool_slot_and_frame_generation;
 
 impl GpuContext {
     /// Register a texture in the same-process texture cache.
@@ -218,7 +220,7 @@ impl GpuContext {
             .map_or(true, |outstanding| outstanding > 0);
         let claimed = || {
             let Some((pool_slot_key, generation)) =
-                crate::core::rhi::split_pool_slot_and_frame_generation(surface_id)
+                split_pool_slot_and_frame_generation(surface_id)
             else {
                 return false;
             };

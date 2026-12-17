@@ -7,6 +7,9 @@
 //! check-out of a pool frame being let go of, so a batch reading the frame is
 //! answered at its submit again and the frame is not held for the rewrite.
 
+use std::cell::Cell;
+use std::sync::Arc;
+
 use super::a_picture_handed_off_at_its_submit_tests::{
     AHelperReadingATensor, assert_the_batch_waited_on_the_gpu_while_held_back,
     picture_whose_writes_signal,
@@ -19,6 +22,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_f
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestReleaseHandle, EscalateStorageBufferRewrite,
 };
+use crate::core::context::{GpuPoolClaimTable, GpuPoolClaimantColumn};
+use crate::core::rhi::split_pool_slot_and_frame_generation;
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 
 /// A one-off tensor whose rewrite began is released with no end ordered:
@@ -112,12 +117,8 @@ fn a_pool_frame_written_outside_the_engine_is_waited_on_until_let_go(
 fn the_claim_on_the_frame(
     live_service: &LiveSurfaceShareServiceForATest,
     frame: &str,
-) -> (
-    std::sync::Arc<crate::core::context::GpuPoolClaimTable>,
-    u32,
-    u64,
-) {
-    let (pool_slot_key, generation) = crate::core::rhi::split_pool_slot_and_frame_generation(frame)
+) -> (Arc<GpuPoolClaimTable>, u32, u64) {
+    let (pool_slot_key, generation) = split_pool_slot_and_frame_generation(frame)
         .expect("a pool frame names its slot and generation");
     let (table, row_index) = live_service
         .check_out_leases()
@@ -133,8 +134,7 @@ const THE_HELPERS_CLAIMANT_COLUMN: usize = 0;
 /// check-out, the frame's rewrite holds until the claim is let go.
 #[test]
 fn letting_go_of_the_claim_on_a_pool_frame_written_outside_the_engine_ends_its_rewrite() {
-    let column = crate::core::context::GpuPoolClaimantColumn::at(THE_HELPERS_CLAIMANT_COLUMN)
-        .expect("a claimant column");
+    let column = GpuPoolClaimantColumn::at(THE_HELPERS_CLAIMANT_COLUMN).expect("a claimant column");
     a_pool_frame_written_outside_the_engine_is_waited_on_until_let_go(
         "claimed-pool-frame",
         |live_service, frame| {
@@ -154,7 +154,7 @@ fn letting_go_of_the_claim_on_a_pool_frame_written_outside_the_engine_ends_its_r
 /// until the check-out is let go.
 #[test]
 fn letting_go_of_the_check_out_of_a_pool_frame_written_outside_the_engine_ends_its_rewrite() {
-    let holder = std::cell::Cell::new(None);
+    let holder = Cell::new(None);
     a_pool_frame_written_outside_the_engine_is_waited_on_until_let_go(
         "checked-out-pool-frame",
         |live_service, frame| {
