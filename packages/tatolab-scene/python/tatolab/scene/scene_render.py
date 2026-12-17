@@ -822,6 +822,7 @@ def SceneRender(
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         began = time.perf_counter()
         with timed(ctx, "whole frame"):
+            time.sleep(0.005)
             try:
                 published = draw_one_frame(ctx)
             except BaseException:
