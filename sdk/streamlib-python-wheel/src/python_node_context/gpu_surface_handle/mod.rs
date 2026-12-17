@@ -9,6 +9,8 @@ mod macos;
 mod neither_linux_nor_macos;
 #[cfg(all(test, target_os = "linux"))]
 mod tensor_cpu_door_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod tensor_rewrite_order_tests;
 
 use std::sync::Arc;
 
@@ -278,8 +280,16 @@ impl Drop for PythonGpuSurfaceHandle {
     /// Covers a handle the author never closed. Runs attached (pyclass
     /// deallocation) — acceptable because the release path attaches with
     /// `Python::attach` where it needs Python, which is re-entrant from an
-    /// attached thread; `close()` remains the detached fast path.
+    /// attached thread; `close()` remains the detached fast path. A rewrite
+    /// a writable tensor capsule began ends here too, so the engine stops
+    /// waiting on the batches binding the tensor.
     fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        Python::attach(|python| {
+            if let Err(not_ended) = self.end_the_tensor_rewrite_a_writable_capsule_began(python) {
+                tracing::warn!(%not_ended, "a dropped tensor handle's rewrite did not end");
+            }
+        });
         self.release_owned_engine_value();
     }
 }

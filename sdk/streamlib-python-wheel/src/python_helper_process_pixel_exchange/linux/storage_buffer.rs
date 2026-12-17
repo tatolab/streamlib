@@ -117,20 +117,21 @@ impl HelperCheckedOutStorageBuffer {
             .get()
             .cloned()
     }
+
     /// Order `rewrite` of this tensor with the engine, as
-    /// [`HelperProcessGpuExchangeClient::order_a_tensor_rewrite`] orders it:
-    /// only a one-off this helper acquired, whose release it owes, orders one.
+    /// [`HelperProcessGpuExchangeClient::order_a_tensor_rewrite`] orders it.
+    /// A tensor this helper may not write, as one it resolved, orders
+    /// nothing: it hands out no writable view.
     pub(crate) fn order_a_rewrite(
         &self,
         python: Python<'_>,
         rewrite: super::super::TensorRewrite,
     ) -> PyResult<()> {
-        self.exchange_client.order_a_tensor_rewrite(
-            python,
-            &self.surface_id,
-            self.release_to_parent.is_some(),
-            rewrite,
-        )
+        if !self.writable {
+            return Ok(());
+        }
+        self.exchange_client
+            .order_a_tensor_rewrite(python, &self.surface_id, rewrite)
     }
 }
 

@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A helper's order of a rewrite of a tensor it acquired, as the parent is
-//! asked it: a one-off's order names the tensor and whether the rewrite
-//! begins or ends, and waits past the engine's own bound on its wait for the
-//! GPU; a pool slot's asks the parent nothing.
+//! asked it: the order names the tensor and whether the rewrite begins or
+//! ends, and waits past the engine's own bound on its wait for the GPU.
 
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -62,17 +61,17 @@ fn asked<'py>(python: Python<'py>, parent: &Py<PyAny>) -> Vec<(Bound<'py, PyDict
 }
 
 #[test]
-fn a_one_off_tensors_rewrite_names_it_and_waits_past_the_engines_bound() {
+fn a_tensors_rewrite_names_it_and_waits_past_the_engines_bound() {
     Python::initialize();
     Python::attach(|python| {
         let parent = a_recording_parent(python);
         let client = a_client_asking(python, &parent);
 
         client
-            .order_a_tensor_rewrite(python, "a-one-off-tensor", true, TensorRewrite::Begins)
+            .order_a_tensor_rewrite(python, "a-one-off-tensor", TensorRewrite::Begins)
             .expect("the parent answers the order as it begins");
         client
-            .order_a_tensor_rewrite(python, "a-one-off-tensor", true, TensorRewrite::Ends)
+            .order_a_tensor_rewrite(python, "a-one-off-tensor", TensorRewrite::Ends)
             .expect("the parent answers the order as it ends");
 
         let asked = asked(python, &parent);
@@ -111,26 +110,5 @@ fn a_one_off_tensors_rewrite_names_it_and_waits_past_the_engines_bound() {
                  own wait of {engine_bound:?} is refused by name"
             );
         }
-    });
-}
-
-#[test]
-fn a_pool_slots_rewrite_asks_the_parent_nothing() {
-    Python::initialize();
-    Python::attach(|python| {
-        let parent = a_recording_parent(python);
-        let client = a_client_asking(python, &parent);
-
-        client
-            .order_a_tensor_rewrite(python, "a-pool-slot#3", false, TensorRewrite::Begins)
-            .expect("a pool slot's order needs no parent");
-        client
-            .order_a_tensor_rewrite(python, "a-pool-slot#3", false, TensorRewrite::Ends)
-            .expect("a pool slot's order needs no parent");
-
-        assert!(
-            asked(python, &parent).is_empty(),
-            "a pool slot's rewrite asked the parent"
-        );
     });
 }
