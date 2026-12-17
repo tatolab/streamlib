@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::measurement::SceneRenderMeasurement;
+use crate::render_score::moving_clip::project_beat_period_ms;
 
 /// The metrics of one Scene Render a baseline holds and the gate compares, in milliseconds
 /// unless named otherwise; a metric the run could not measure is absent.
@@ -198,12 +199,28 @@ pub struct SpeedGateMetricTolerance {
 }
 
 impl SpeedGateMetricTolerance {
+    /// What a median may move past its baseline with nothing slower. A frame that does not fit in
+    /// the beat's period starts on a later tick, so a run's frames last one whole number of
+    /// periods or the next, and their median is either; the frames drawn tell a slower run.
+    fn period_the_median_may_land_past(&self, baseline_value: f64) -> f64 {
+        let beat_period_ms = project_beat_period_ms();
+        if self.metric == SpeedGateMetric::FramePeriodMedian
+            && baseline_value > 1.5 * beat_period_ms
+        {
+            beat_period_ms
+        } else {
+            0.0
+        }
+    }
+
     /// The worst a metric may be against `baseline_value`.
     pub fn limit(&self, baseline_value: f64) -> f64 {
         if self.metric.fewer_is_worse() {
             baseline_value * (1.0 - self.relative) - self.absolute
         } else {
-            baseline_value * (1.0 + self.relative) + self.absolute
+            baseline_value * (1.0 + self.relative)
+                + self.absolute
+                + self.period_the_median_may_land_past(baseline_value)
         }
     }
 
@@ -229,6 +246,9 @@ impl SpeedGateMetricTolerance {
         }
         if self.absolute > 0.0 {
             past.push(format!("{sign} {}", self.absolute));
+        }
+        if self.metric == SpeedGateMetric::FramePeriodMedian {
+            past.push("+ one beat where the baseline's frames miss beats".to_owned());
         }
         format!(
             "{} {direction} the baseline's {}",
