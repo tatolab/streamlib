@@ -149,7 +149,15 @@ fn sample_the_foreign_gpu_users(runtime_pid: u32) -> Result<Vec<ForeignGpuUser>,
 /// How a window the GPU's users could not all be sampled over is named among them, so the run
 /// is judged as one on a shared GPU rather than an idle one.
 fn an_unknown_user(why: &str) -> String {
-    format!("an unknown process, as the GPU's users could not be sampled: {why}")
+    format!("{AN_UNKNOWN_USER}{why}")
+}
+
+const AN_UNKNOWN_USER: &str = "an unknown process, as the GPU's users could not be sampled: ";
+
+/// Whether `described`, one of the users a watch ended with, stands for users that could not
+/// be sampled rather than one that was seen.
+pub fn is_an_unknown_user(described: &str) -> bool {
+    described.starts_with(AN_UNKNOWN_USER)
 }
 
 /// How long the watch waits between two samples, and the steps it waits in, so it stops soon
