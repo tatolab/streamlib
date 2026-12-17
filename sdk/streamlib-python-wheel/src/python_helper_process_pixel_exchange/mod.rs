@@ -32,6 +32,8 @@ mod parent_and_surface_share_round_trips;
 mod pooled_gpu_frame_claims;
 #[cfg(target_os = "linux")]
 mod raw_handle_export;
+#[cfg(all(test, target_os = "linux"))]
+mod release_once_the_interpreter_is_gone_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod storage_buffer;
 #[cfg(all(test, target_os = "linux"))]
@@ -39,6 +41,7 @@ mod storage_buffer_rewrite_order_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surface_color_conversion;
 mod surface_copy;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod tensor_steps_taken;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod vk_image_creation_recipe_wire_parse;

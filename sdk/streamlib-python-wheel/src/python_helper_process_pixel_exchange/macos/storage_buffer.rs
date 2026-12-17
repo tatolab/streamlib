@@ -7,6 +7,7 @@
 //! and MLX read and write.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -45,6 +46,10 @@ pub(crate) struct HelperCheckedOutStorageBuffer {
     /// Whether this process may write the tensor: the acquirer may, a
     /// resolver may not.
     pub(crate) writable: bool,
+    /// Whether a writable capsule over this tensor went out, whose Metal writes
+    /// every settle, every kernel bound to the tensor and the drop of its
+    /// unclosed handle must order. Never cleared.
+    a_writable_capsule_went_out: AtomicBool,
     storage_buffer_pool_slot_import: Arc<HelperIOSurfaceStorageBufferPoolSlotImport>,
     /// Present only on an acquired one-off — a pooled tensor belongs to its
     /// pool, and a resolved one to its acquirer.
@@ -62,6 +67,18 @@ pub(crate) struct HelperCheckedOutStorageBuffer {
 }
 
 impl HelperCheckedOutStorageBuffer {
+    /// Note that a writable capsule over this tensor goes out.
+    pub(crate) fn note_a_writable_capsule_goes_out(&self) {
+        self.a_writable_capsule_went_out
+            .store(true, Ordering::SeqCst);
+    }
+
+    /// Whether a writable capsule over this tensor went out, so writes the
+    /// engine knows nothing of may be on the device.
+    pub(crate) fn a_writable_capsule_went_out(&self) -> bool {
+        self.a_writable_capsule_went_out.load(Ordering::SeqCst)
+    }
+
     /// The tensor's IOSurface.
     pub(crate) fn iosurface(&self) -> &objc2_io_surface::IOSurfaceRef {
         &self.storage_buffer_pool_slot_import.iosurface
@@ -150,6 +167,7 @@ pub(super) fn storage_buffer_frame_over_a_pool_slot_import(
         surface_id: surface_id.to_string(),
         tensor_layout: storage_buffer_pool_slot_import.tensor_layout.clone(),
         writable: false,
+        a_writable_capsule_went_out: AtomicBool::new(false),
         iosurface_use_count_claim: HelperIOSurfaceUseCountClaim::claiming(
             HelperPoolSlotImport::StorageBuffer(Arc::clone(&storage_buffer_pool_slot_import)),
         ),

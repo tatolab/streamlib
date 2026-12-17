@@ -10,7 +10,11 @@ use super::PythonGpuSurfaceHandle;
 use crate::python_gpu_surface_pixel_exchange::{
     DlpackExchangeShape, GpuSurfaceOwnedMemory, StagedWriteBackSource, device_dlpack_capsule,
     device_export_available, dlpack_device_as_python_pair, imported_device_for,
-    prepare_device_export, read_the_frame_into_its_cpu_staging,
+    prepare_device_export, publish_tensor_storage_buffer_device_writes,
+    read_the_frame_into_its_cpu_staging,
+};
+use crate::python_helper_process_pixel_exchange::tensor_steps_taken::{
+    THE_REWRITES_END_ORDERED, note_a_step_taken,
 };
 use crate::python_helper_process_pixel_exchange::{
     GpuSurfaceGeometry, HelperAcquiredTexture, HelperCheckedOutSurface, PixelSurfaceGeometry,
@@ -99,43 +103,28 @@ impl PythonGpuSurfaceHandle {
         &self,
         python: Python<'_>,
     ) -> PyResult<()> {
-        if self
-            .a_writable_tensor_capsule_went_out
-            .load(std::sync::atomic::Ordering::SeqCst)
-        {
+        if self.a_writable_tensor_capsule_went_out() {
             return self.order_tensor_device_writes_ahead_of_a_read(python);
         }
         self.publish_pending_staged_write(python)
     }
 
-    /// End the rewrite of a tensor this handle's writable capsule began, so
-    /// a batch binding the tensor is answered at its submit again. Run at the
-    /// close, after the CUDA writes are ordered ahead; a handle that handed
-    /// out no writable capsule, or is already closed, ends nothing.
-    pub(super) fn end_the_tensor_rewrite_a_writable_capsule_began(
-        &self,
-        python: Python<'_>,
-    ) -> PyResult<()> {
-        if !self
-            .a_writable_tensor_capsule_went_out
-            .load(std::sync::atomic::Ordering::SeqCst)
-        {
-            return Ok(());
-        }
-        let Some(owned_memory) = self.owned_memory.lock().clone() else {
+    /// Close a tensor's handle: order the CUDA writes its writable capsules
+    /// took, end the rewrite they began, and let go of the tensor, whether or
+    /// not the first two succeeded. Idempotent.
+    pub(super) fn close_the_tensor(&self, python: Python<'_>) -> PyResult<()> {
+        // The handle's share is taken first: no capsule is handed out past
+        // this, so a share found alone stays alone.
+        let taken_share = self.owned_memory.lock().take();
+        let Some(mut share) = taken_share else {
             return Ok(());
         };
-        let Some(storage_buffer) = owned_memory.tensor_storage_buffer() else {
-            return Ok(());
-        };
-        // Every write the capsule took is ordered ahead before the engine is
-        // told the rewrite is over, on every path that ends it.
-        self.order_tensor_device_writes_ahead_of_a_read(python)?;
-        crate::python_helper_process_pixel_exchange::tensor_steps_taken::note_a_step_taken(
-            &storage_buffer.surface_id,
-            crate::python_helper_process_pixel_exchange::tensor_steps_taken::THE_REWRITES_END_ORDERED,
-        );
-        storage_buffer.order_a_rewrite(python, TensorRewrite::Ends)
+        let rewrite_ended = end_the_rewrite_a_writable_capsule_began(python, &mut share);
+        python.detach(|| {
+            self.cpu_access.unlock();
+            drop(share);
+        });
+        rewrite_ended
     }
 
     pub(in crate::python_node_context) fn from_helper_acquired_texture(
@@ -248,6 +237,43 @@ impl PythonGpuSurfaceHandle {
         self.cpu_staging_holds_this_locks_frame
             .store(false, std::sync::atomic::Ordering::SeqCst);
         Ok(())
+    }
+}
+
+/// End the rewrite of the tensor `share` holds that a writable capsule over it
+/// began, so a batch binding the tensor is answered at its submit again: the
+/// capsules' writes ordered on the device, then the parent asked. A tensor no
+/// writable capsule went out over ends nothing.
+fn end_the_rewrite_a_writable_capsule_began(
+    python: Python<'_>,
+    share: &mut Arc<GpuSurfaceOwnedMemory>,
+) -> PyResult<()> {
+    let no_capsule_is_left = Arc::get_mut(share).is_some();
+    let Some(storage_buffer) = share.tensor_storage_buffer() else {
+        return Ok(());
+    };
+    if !storage_buffer.a_writable_capsule_went_out() {
+        return Ok(());
+    }
+    publish_tensor_storage_buffer_device_writes(python, share)?;
+    if no_capsule_is_left {
+        storage_buffer.note_every_capsule_gone_and_its_writes_ordered();
+    }
+    note_a_step_taken(&storage_buffer.surface_id, THE_REWRITES_END_ORDERED);
+    storage_buffer.order_a_rewrite(python, TensorRewrite::Ends)
+}
+
+/// Order the writes a tensor's writable capsule may have left on the device,
+/// as its handle is dropped unclosed while a capsule, or a tensor library's
+/// tensor over one, lives on: a reader naming the tensor by its surface id
+/// reads what was written before the drop. A handle that is the last share
+/// leaves it to the share's own drop, so the device is waited on once.
+pub(super) fn order_the_writes_a_dropped_handle_leaves(share: &mut Arc<GpuSurfaceOwnedMemory>) {
+    if Arc::get_mut(share).is_some() {
+        return;
+    }
+    if let Some(storage_buffer) = share.tensor_storage_buffer() {
+        storage_buffer.order_the_writes_as_a_share_is_let_go_of();
     }
 }
 

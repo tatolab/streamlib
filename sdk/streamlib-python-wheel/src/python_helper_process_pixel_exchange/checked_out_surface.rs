@@ -10,6 +10,7 @@ use std::sync::Arc;
 use pyo3::prelude::*;
 use streamlib::sdk::rhi::PixelFormat;
 
+use super::tensor_steps_taken::{THE_RELEASE_HANDED_TO_THE_PARENT, note_a_step_taken};
 use super::{
     GpuPoolSlotFrameClaimOfThisImporter, GpuSurfaceGeometry, HelperCheckedOutStorageBuffer,
     HelperCheckedOutTextureSurface, HelperProcessGpuExchangeClient, PixelSurfaceGeometry,
@@ -24,6 +25,7 @@ use super::{
     HelperIOSurfaceCpuLock, HelperIOSurfacePixelBufferPoolSlotImport, HelperIOSurfaceUseCountClaim,
     HelperParentOnlyTexture,
 };
+use crate::python_attached_from_any_thread::attached_from_any_thread;
 
 /// The refusal every pixel-shaped door gives a tensor surface.
 pub(crate) fn a_tensor_surface_is_not_a_pixel_surface() -> PyErr {
@@ -179,9 +181,9 @@ pub(crate) struct HelperSurfaceReleaseDebt {
     pub(super) handle_id: String,
 }
 
+#[cfg(all(test, target_os = "linux"))]
 impl HelperSurfaceReleaseDebt {
     /// The release of `handle_id` owed through `release_to_parent_without_waiting`.
-    #[cfg(test)]
     pub(crate) fn owed_through(
         release_to_parent_without_waiting: Py<PyAny>,
         handle_id: &str,
@@ -195,13 +197,12 @@ impl HelperSurfaceReleaseDebt {
 
 impl Drop for HelperSurfaceReleaseDebt {
     /// Best-effort: a parent that is already gone has released everything
-    /// with the connection, so a failure here is logged, never raised.
+    /// with the connection, so a failure here is logged, never raised. Once
+    /// the interpreter is gone, as in a capsule deleter run past it, so is
+    /// the channel to the parent, and nothing is handed over.
     fn drop(&mut self) {
-        super::tensor_steps_taken::note_a_step_taken(
-            &self.handle_id,
-            super::tensor_steps_taken::THE_RELEASE_HANDED_TO_THE_PARENT,
-        );
-        Python::attach(|python| {
+        attached_from_any_thread(|python| {
+            note_a_step_taken(&self.handle_id, THE_RELEASE_HANDED_TO_THE_PARENT);
             if let Err(release_failure) = hand_a_release_handle_to_the_release_worker(
                 python,
                 &self.release_to_parent_without_waiting,
@@ -235,9 +236,10 @@ pub(crate) struct HelperSurfaceCheckOutLeaseDebt {
 impl Drop for HelperSurfaceCheckOutLeaseDebt {
     /// Best-effort: a parent that is already gone dropped this connection, and
     /// the service reclaims every lease on a connection's socket closing — so
-    /// a failure here is logged, never raised.
+    /// a failure here is logged, never raised. Once the interpreter is gone
+    /// the lease is left to the connection's closing.
     fn drop(&mut self) {
-        Python::attach(|python| {
+        attached_from_any_thread(|python| {
             // The round trip blocks, so it runs detached — this can be a
             // capsule deleter running under the child's GIL.
             let released =
