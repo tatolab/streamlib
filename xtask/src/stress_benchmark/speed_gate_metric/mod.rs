@@ -189,8 +189,14 @@ impl SpeedGateMetric {
     }
 }
 
+/// The median frame period past which a baseline's frames are taken to miss beats.
+fn median_period_taken_to_miss_beats_ms() -> f64 {
+    1.5 * project_beat_period_ms()
+}
+
 /// How far a metric may move the worse way from its baseline: a share of the baseline and an
-/// absolute amount past it, which keeps a small metric from failing on noise.
+/// absolute amount past it, which keeps a small metric from failing on noise. The median frame
+/// period may move one beat further where the baseline's is past one and a half beats.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct SpeedGateMetricTolerance {
     pub metric: SpeedGateMetric,
@@ -199,15 +205,15 @@ pub struct SpeedGateMetricTolerance {
 }
 
 impl SpeedGateMetricTolerance {
-    /// What a median may move past its baseline with nothing slower. A frame that does not fit in
-    /// the beat's period starts on a later tick, so a run's frames last one whole number of
-    /// periods or the next, and their median is either; the frames drawn tell a slower run.
+    /// What a median may move past its baseline with nothing slower. Frames that miss beats last
+    /// a whole number of them, so runs of one commit have medians a beat apart; the frames drawn
+    /// tell a slower run. A baseline does not say whether beats were missed, so one whose median
+    /// is long is taken to miss them.
     fn period_the_median_may_land_past(&self, baseline_value: f64) -> f64 {
-        let beat_period_ms = project_beat_period_ms();
         if self.metric == SpeedGateMetric::FramePeriodMedian
-            && baseline_value > 1.5 * beat_period_ms
+            && baseline_value > median_period_taken_to_miss_beats_ms()
         {
-            beat_period_ms
+            project_beat_period_ms()
         } else {
             0.0
         }
@@ -248,7 +254,11 @@ impl SpeedGateMetricTolerance {
             past.push(format!("{sign} {}", self.absolute));
         }
         if self.metric == SpeedGateMetric::FramePeriodMedian {
-            past.push("+ one beat where the baseline's frames miss beats".to_owned());
+            past.push(format!(
+                "+ {:.1} where the baseline's is over {:.1}",
+                project_beat_period_ms(),
+                median_period_taken_to_miss_beats_ms()
+            ));
         }
         format!(
             "{} {direction} the baseline's {}",
