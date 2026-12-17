@@ -97,11 +97,16 @@ impl PythonGpuContextFullAccess {
     /// a frame program's copies write into, such as a frame an input landed
     /// for a later frame to pick: the node may hold up to 32 of one shape,
     /// counted apart from its other one-offs, and the 33rd is refused by name.
+    ///
+    /// `stays_in_the_node` marks a texture this node never publishes: the
+    /// engine allocates it without sharing it where it can, the CPU doors
+    /// reach its pixels as any texture's, and no node in another
+    /// process can open it.
     #[allow(
         clippy::too_many_arguments,
         reason = "pyo3 maps each Python keyword argument to its own parameter"
     )]
-    #[pyo3(signature = (width, height, format, usage, mip_level_count = 1, cube = false, depth = None, copied_into_by_a_frame_program = false))]
+    #[pyo3(signature = (width, height, format, usage, mip_level_count = 1, cube = false, depth = None, copied_into_by_a_frame_program = false, stays_in_the_node = false))]
     fn acquire_texture(
         &self,
         python: Python<'_>,
@@ -113,6 +118,7 @@ impl PythonGpuContextFullAccess {
         cube: bool,
         depth: Option<u32>,
         copied_into_by_a_frame_program: bool,
+        stays_in_the_node: bool,
     ) -> PyResult<PythonGpuSurfaceHandle> {
         acquire_texture_through_the_helper_process_exchange(
             self.helper_process_exchange_client.as_ref(),
@@ -125,6 +131,7 @@ impl PythonGpuContextFullAccess {
             AcquiredTextureShape::of(cube, depth)?,
             None,
             copied_into_by_a_frame_program,
+            stays_in_the_node,
         )
     }
 
@@ -163,6 +170,7 @@ impl PythonGpuContextFullAccess {
                 pool_key,
                 rotation_depth,
             }),
+            false,
             false,
         )
     }

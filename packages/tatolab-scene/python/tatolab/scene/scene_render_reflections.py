@@ -547,7 +547,7 @@ class SceneReflections:
         otherwise."""
         if self._nothing_reflected is None:
             self._nothing_reflected = {
-                name: gpu.acquire_texture(1, 1, texture_format, DRAWN_AND_READ_USAGE)
+                name: gpu.acquire_texture(1, 1, texture_format, DRAWN_AND_READ_USAGE, stays_in_the_node=True)
                 for name, texture_format in (
                     (SCENE_REFLECTIONS_BINDING, REFLECTIONS_FORMAT),
                     (SCENE_REFLECTIONS_NEARNESS_BINDING, DEPTH_TEXTURE_FORMAT),

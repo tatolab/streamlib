@@ -137,6 +137,7 @@ class TextureStandIn:
         self.copied_from: "str | None" = None
         # Whether it was acquired as a texture a frame program copies into.
         self.copied_into_by_a_frame_program = False
+        self.stays_in_the_node = False
 
     def lock(self, read_only: bool = True) -> None:
         assert self.mip_level_count == 1 and not self.cube, "a chained texture or cube has no CPU doors"
@@ -336,6 +337,7 @@ class GpuStandIn:
         mip_level_count: int = 1,
         cube: bool = False,
         copied_into_by_a_frame_program: bool = False,
+        stays_in_the_node: bool = False,
     ) -> TextureStandIn:
         if texture_format == self.refusing:
             self.refusing = None
@@ -354,6 +356,7 @@ class GpuStandIn:
                 raise RuntimeError(f"every texture a frame program copies into of {shape} the node may hold is held")
         texture = TextureStandIn(width, height, texture_format, usage, mip_level_count, cube)
         texture.copied_into_by_a_frame_program = copied_into_by_a_frame_program
+        texture.stays_in_the_node = stays_in_the_node
         self.acquired.append(texture)
         return texture
 

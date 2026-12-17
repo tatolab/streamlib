@@ -108,6 +108,7 @@ fn next_node_output_frame_of_width_over_the_escalate_op(
                 rotation_depth,
             }),
             copied_into_by_a_frame_program: false,
+            stays_in_the_node: false,
             usage: vec!["texture_binding".to_string()],
         }),
     ) {

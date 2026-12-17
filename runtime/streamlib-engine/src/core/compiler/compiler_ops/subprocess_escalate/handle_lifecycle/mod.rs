@@ -86,11 +86,10 @@ pub(crate) enum RegisteredHandle {
         consume_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
         #[cfg(target_os = "macos")]
         timeline_pair: Option<Arc<crate::apple::surface_share::CrossProcessTimelinePair>>,
-        /// Whether the engine holds the texture for the helper's pass lists
-        /// alone, which is never checked in with the surface-share service;
-        /// a texture a helper acquires is not.
+        /// Whether the texture was never checked in with the surface-share
+        /// service, as one no other process imports is not.
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        held_for_the_pass_lists_alone: bool,
+        never_checked_in_with_surface_share: bool,
     },
     /// Render-target image handed out via `AcquireImage`. The texture
     /// itself returns to its pool when the variant drops; the
@@ -115,7 +114,7 @@ pub(crate) enum RegisteredHandle {
 
 impl RegisteredHandle {
     /// A pooled texture held with no timeline pair and never checked in with
-    /// the surface-share service, as one no other process reads is.
+    /// the surface-share service, as one no other process imports is.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn texture_no_other_process_reads(texture: PooledTextureHandle) -> Self {
         Self::Texture {
@@ -126,23 +125,22 @@ impl RegisteredHandle {
             consume_done: None,
             #[cfg(target_os = "macos")]
             timeline_pair: None,
-            held_for_the_pass_lists_alone: true,
+            never_checked_in_with_surface_share: true,
         }
     }
 
     /// Whether releasing this handle owes the surface-share service a
     /// release of its id: every handle on Linux, where each acquire is checked
     /// in, and a texture or a buffer on macOS, where a pixel buffer's id names
-    /// its pool slot's registration, which outlives the handle. A texture
-    /// the engine holds for the helper's pass lists alone was never checked
-    /// in, and owes none on either.
+    /// its pool slot's registration, which outlives the handle. A texture no
+    /// other process imports was never checked in, and owes none on either.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn owes_a_surface_share_release(&self) -> bool {
         match self {
             Self::Texture {
-                held_for_the_pass_lists_alone,
+                never_checked_in_with_surface_share,
                 ..
-            } => !held_for_the_pass_lists_alone,
+            } => !never_checked_in_with_surface_share,
             Self::PixelBuffer(_) => cfg!(target_os = "linux"),
             #[cfg(target_os = "linux")]
             Self::Image { .. } => true,

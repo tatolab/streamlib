@@ -496,7 +496,9 @@ def _draw_arguments(
 
 def _upload_table(gpu: Any, texture: Any) -> Any:
     rows = rgba_rows(texture.getValues(), texture.channel, texture.width, max(texture.height, 1))
-    handle = gpu.acquire_texture(texture.width, max(texture.height, 1), TABLE_FORMAT, TABLE_USAGE)
+    handle = gpu.acquire_texture(
+        texture.width, max(texture.height, 1), TABLE_FORMAT, TABLE_USAGE, stays_in_the_node=True
+    )
     try:
         _write_rows(handle, rows)
     except BaseException:
@@ -516,7 +518,7 @@ def _upload_volume(gpu: Any, volume_slice_copy_kernel: Any, texture: Any) -> Any
     try:
         for first in range(0, edge, slices_per_stack):
             count = min(slices_per_stack, edge - first)
-            stacked = gpu.acquire_texture(edge, count * edge, TABLE_FORMAT, TABLE_USAGE)
+            stacked = gpu.acquire_texture(edge, count * edge, TABLE_FORMAT, TABLE_USAGE, stays_in_the_node=True)
             try:
                 _write_rows(stacked, rows[first * edge : (first + count) * edge])
                 for index in range(count):

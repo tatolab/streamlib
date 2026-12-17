@@ -105,7 +105,7 @@ pub(super) fn allocate_registered_texture_for_helper(
             texture,
             produce_done,
             consume_done,
-            held_for_the_pass_lists_alone: false,
+            never_checked_in_with_surface_share: false,
         },
     ))
 }

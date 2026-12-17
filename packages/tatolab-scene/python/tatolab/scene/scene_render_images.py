@@ -158,7 +158,7 @@ class UploadedImages:
             width, height, texture_format, CHAINED_USAGE, mip_level_count=levels
         )
         try:
-            staged = gpu.acquire_texture(width, height, texture_format, STAGED_USAGE)
+            staged = gpu.acquire_texture(width, height, texture_format, STAGED_USAGE, stays_in_the_node=True)
             try:
                 write_texels_into(staged, texels, width, height, IMAGE_CHANNEL_TYPES[texture_format])
                 self._kernels.copy_into[texture_format].draw(
@@ -179,7 +179,7 @@ class UploadedImages:
 
     def _the_white_texel(self, gpu: Any) -> Any:
         if self._white is None:
-            white = gpu.acquire_texture(1, 1, "rgba8_unorm", STAGED_USAGE)
+            white = gpu.acquire_texture(1, 1, "rgba8_unorm", STAGED_USAGE, stays_in_the_node=True)
             try:
                 write_texels_into(white, bytes([255, 255, 255, 255]), 1, 1, numpy.uint8)
             except BaseException:

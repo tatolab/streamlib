@@ -398,5 +398,7 @@ class AmbientOcclusion:
         if drawn:
             return {AMBIENT_OCCLUSION_BINDING: self.targets[OCCLUSION]}
         if self._nothing_occluded is None:
-            self._nothing_occluded = gpu.acquire_texture(1, 1, OCCLUSION_FORMAT, DRAWN_AND_READ_USAGE)
+            self._nothing_occluded = gpu.acquire_texture(
+                1, 1, OCCLUSION_FORMAT, DRAWN_AND_READ_USAGE, stays_in_the_node=True
+            )
         return {AMBIENT_OCCLUSION_BINDING: self._nothing_occluded}

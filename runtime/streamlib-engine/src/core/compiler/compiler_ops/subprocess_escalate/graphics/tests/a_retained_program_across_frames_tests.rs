@@ -299,6 +299,7 @@ fn a_texture_the_helper_acquires(helper: &HelperDeclaringPrograms, side: u32) ->
             depth: None,
             node_output_pool: None,
             copied_into_by_a_frame_program: false,
+            stays_in_the_node: false,
             request_id: "acquire-a-static-import".to_string(),
             texture_shape: None,
             usage: vec![

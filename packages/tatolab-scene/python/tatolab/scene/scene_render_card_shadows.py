@@ -65,7 +65,11 @@ class CardShadows:
                         SHADOW_DEPTH_ATTACHMENT_USAGE,
                     )
                     self._atlas = gpu.acquire_texture(
-                        CARD_SHADOW_ATLAS_SIZE, CARD_SHADOW_ATLAS_SIZE, CARD_SHADOW_ATLAS_FORMAT, DRAWN_AND_READ_USAGE
+                        CARD_SHADOW_ATLAS_SIZE,
+                        CARD_SHADOW_ATLAS_SIZE,
+                        CARD_SHADOW_ATLAS_FORMAT,
+                        DRAWN_AND_READ_USAGE,
+                        stays_in_the_node=True,
                     )
                 except RuntimeError as refusal:
                     self._let_go()
@@ -75,7 +79,9 @@ class CardShadows:
         else:
             self._let_go()
         if self._atlas is None and self._nothing_cast is None:
-            self._nothing_cast = gpu.acquire_texture(1, 1, CARD_SHADOW_ATLAS_FORMAT, DRAWN_AND_READ_USAGE)
+            self._nothing_cast = gpu.acquire_texture(
+                1, 1, CARD_SHADOW_ATLAS_FORMAT, DRAWN_AND_READ_USAGE, stays_in_the_node=True
+            )
         atlas = self._atlas if self._atlas is not None else self._nothing_cast
         return {**shadowed_by, CARD_SHADOW_ATLAS_BINDING: atlas}
 

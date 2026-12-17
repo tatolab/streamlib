@@ -276,6 +276,7 @@ fn handle_escalate_op_end_to_end() {
         format: "rgba8_unorm".to_string(),
         node_output_pool: None,
         copied_into_by_a_frame_program: false,
+        stays_in_the_node: false,
         texture_shape: None,
         usage: vec!["texture_binding".to_string(), "copy_src".to_string()],
     });

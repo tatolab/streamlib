@@ -81,6 +81,22 @@ def test_a_card_s_shadow_is_drawn_every_frame_through_each_tile_from_its_caster_
     assert color_kernel.draws[-1]["bindings"][CARD_SHADOW_ATLAS_BINDING] is atlas
 
 
+def test_every_flat_texture_the_node_acquires_for_itself_stays_in_the_node(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    states.waiting.append(SceneState(the_lit_room_with_a_presenter(tmp_path)))
+    each_frame(ctx)
+
+    assert len(render.writes) == 1
+    # A depth texture, a mip chain and a cube stay in the engine whatever the node asks.
+    flat = [
+        each
+        for each in ctx.gpu_limited_access.acquired
+        if each.mip_level_count == 1 and not each.cube and not each.format.startswith("depth")
+    ]
+    assert CARD_SHADOW_ATLAS_SIZE in {each.width for each in flat}, "the atlases are among them"
+    assert [each for each in flat if not each.stays_in_the_node] == [], "the node publishes its output rings alone"
+
+
 def test_a_card_that_casts_no_shadow_draws_no_card_shadow_atlas(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(SceneState(the_lit_room_with_a_presenter(tmp_path, "bool castShadow = 0")))

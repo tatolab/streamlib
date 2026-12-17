@@ -110,6 +110,18 @@ pub(super) fn write_copied_into_by_a_frame_program_onto_escalate_op(
     Ok(())
 }
 
+/// Write onto an acquire op that the node never publishes the texture;
+/// nothing for any other, which the wire reads as the default.
+pub(super) fn write_stays_in_the_node_onto_escalate_op(
+    stays_in_the_node: bool,
+    op: &Bound<'_, PyDict>,
+) -> PyResult<()> {
+    if stays_in_the_node {
+        op.set_item("stays_in_the_node", true)?;
+    }
+    Ok(())
+}
+
 /// Hand the parent's `release_handle` for `handle_id` to the bridge's release
 /// worker and return without waiting on its answer.
 ///

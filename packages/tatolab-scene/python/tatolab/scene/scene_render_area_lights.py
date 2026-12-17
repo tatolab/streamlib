@@ -79,9 +79,9 @@ class AreaLightTable:
         `RuntimeError` when the GPU refuses a texture, leaving nothing held."""
         if self._held is None:
             side = AREA_LIGHT_TABLE_SIDE
-            held = gpu.acquire_texture(side, side, AREA_LIGHT_TABLE_FORMAT, _HELD_USAGE)
+            held = gpu.acquire_texture(side, side, AREA_LIGHT_TABLE_FORMAT, _HELD_USAGE, stays_in_the_node=True)
             try:
-                staged = gpu.acquire_texture(side, side, AREA_LIGHT_TABLE_FORMAT, STAGED_USAGE)
+                staged = gpu.acquire_texture(side, side, AREA_LIGHT_TABLE_FORMAT, STAGED_USAGE, stays_in_the_node=True)
                 try:
                     write_texels_into(
                         staged,

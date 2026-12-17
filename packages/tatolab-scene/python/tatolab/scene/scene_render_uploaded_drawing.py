@@ -49,7 +49,7 @@ class UploadedDrawing:
             del self._held[name]
             self._written.pop(name, None)
             held.close()
-        held = gpu.acquire_texture(width, height, texture_format, SAMPLED_USAGE)
+        held = gpu.acquire_texture(width, height, texture_format, SAMPLED_USAGE, stays_in_the_node=True)
         self._held[name] = held
         self._written.pop(name, None)
         return held

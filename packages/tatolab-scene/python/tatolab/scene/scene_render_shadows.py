@@ -341,7 +341,11 @@ class Shadows:
                     SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE, SHADOW_DEPTH_ATTACHMENT_FORMAT, SHADOW_DEPTH_ATTACHMENT_USAGE
                 )
                 self._atlas = gpu.acquire_texture(
-                    SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE, SHADOW_ATLAS_FORMAT, DRAWN_AND_READ_USAGE
+                    SHADOW_ATLAS_SIZE,
+                    SHADOW_ATLAS_SIZE,
+                    SHADOW_ATLAS_FORMAT,
+                    DRAWN_AND_READ_USAGE,
+                    stays_in_the_node=True,
                 )
             except RuntimeError as refusal:
                 if self._depth_attachment is not None:
@@ -353,7 +357,9 @@ class Shadows:
                 views = shadow_views_of(textures, casting=False)
         width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
         if self._views is None or self._views.height != views.rows:
-            replacement = gpu.acquire_texture(width, views.rows, SHADOW_VIEWS_FORMAT, ["texture_binding"])
+            replacement = gpu.acquire_texture(
+                width, views.rows, SHADOW_VIEWS_FORMAT, ["texture_binding"], stays_in_the_node=True
+            )
             if self._views is not None:
                 self._views.close()
             self._views = replacement
@@ -361,7 +367,9 @@ class Shadows:
         self.tiles, self.stale = views.tiles, views.tiles > 0
         if self._atlas is None and self._nothing_cast is None:
             # Never read: every light's entry says it casts no shadow.
-            self._nothing_cast = gpu.acquire_texture(1, 1, SHADOW_ATLAS_FORMAT, DRAWN_AND_READ_USAGE)
+            self._nothing_cast = gpu.acquire_texture(
+                1, 1, SHADOW_ATLAS_FORMAT, DRAWN_AND_READ_USAGE, stays_in_the_node=True
+            )
         return {
             SHADOW_VIEWS_BINDING: self._views,
             SHADOW_ATLAS_BINDING: self._atlas if self._atlas is not None else self._nothing_cast,

@@ -124,6 +124,7 @@ pub(super) fn handle_acquire_texture(
         depth,
         node_output_pool,
         copied_into_by_a_frame_program,
+        stays_in_the_node,
         texture_shape,
         usage,
     } = request;
@@ -172,6 +173,14 @@ pub(super) fn handle_acquire_texture(
                 .to_string(),
         });
     }
+    if stays_in_the_node && node_output_pool.is_some() {
+        return EscalateResponse::Err(EscalateResponseErr {
+            request_id: rid,
+            message: "acquire_texture: a texture that stays in the node is never published, so \
+                      it comes from no node output pool"
+                .to_string(),
+        });
+    }
     let acquired = match node_output_pool {
         None => registry
             .acquire_a_one_off_for_the_helper_counted_under_its_shape(
@@ -200,6 +209,18 @@ pub(super) fn handle_acquire_texture(
                     }
                 },
                 |full| {
+                    // On macOS the node's CPU reads and writes the texture
+                    // through the IOSurface it is allocated over.
+                    #[cfg(target_os = "linux")]
+                    if stays_in_the_node && !kept_in_the_engine {
+                        return allocate_a_flat_texture_no_other_process_imports(
+                            full,
+                            width,
+                            height,
+                            parsed_format,
+                            parsed_usage,
+                        );
+                    }
                     allocate_registered_texture_for_helper(
                         full,
                         width,
@@ -357,15 +378,15 @@ fn allocate_registered_node_output_slot(
     }
 }
 
-/// Allocate one flat texture of one level for the engine to hold on a
-/// helper's behalf, which only the helper's pass lists name and which never
-/// leaves the parent: device-local memory with no export, whatever the device
+/// Allocate one flat texture of one level for a helper that no other process
+/// imports, as one only its pass lists name or one its node never publishes:
+/// device-local memory with no export, whatever the device
 /// exports, no timeline pair and no surface-share entry. Registered in the
 /// parent's texture cache, which resolves the lists' passes, under the id it
 /// answers, as a texture no other process imports, so a list writing it is
 /// answered at its submit as far as this texture goes.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) fn allocate_a_texture_the_engine_holds_for_the_helper(
+pub(super) fn allocate_a_flat_texture_no_other_process_imports(
     full: &crate::core::context::GpuContextFullAccess,
     width: u32,
     height: u32,

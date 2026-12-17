@@ -418,7 +418,9 @@ class EnvironmentLight:
             self._cubes = None
 
     def _the_dfg_table(self, gpu: Any) -> Any:
-        table = gpu.acquire_texture(DFG_SIDE, DFG_SIDE, ENVIRONMENT_FORMAT, DRAWN_AND_SAMPLED_USAGE)
+        table = gpu.acquire_texture(
+            DFG_SIDE, DFG_SIDE, ENVIRONMENT_FORMAT, DRAWN_AND_SAMPLED_USAGE, stays_in_the_node=True
+        )
         self._kernels.dfg.draw(
             bindings={},
             color_targets=[table],
@@ -445,7 +447,7 @@ class EnvironmentLight:
         source_side = source_side_for(width)
         made: "list[Any]" = []
         try:
-            image = gpu.acquire_texture(width, height, texture_format, SAMPLED_USAGE)
+            image = gpu.acquire_texture(width, height, texture_format, SAMPLED_USAGE, stays_in_the_node=True)
             made.append(image)
             channel = numpy.uint8 if texture_format == "rgba8_unorm" else numpy.float16
             image.lock(read_only=False)

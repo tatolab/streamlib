@@ -290,7 +290,9 @@ class FrameProgramStandIn:
         textures: "list[Any]" = []
         try:
             for _ in range(2 if held.kind == "history" else 1):
-                textures.append(self.gpu.acquire_texture(width, height, held.texture_format, held.usage))
+                textures.append(
+                    self.gpu.acquire_texture(width, height, held.texture_format, held.usage, stays_in_the_node=True)
+                )
         except RuntimeError as refusal:
             for texture in textures:
                 texture.close()

@@ -616,7 +616,7 @@ def SceneRender(
         refuses the pick target."""
         nonlocal pick_target
         if pick_target is None or (pick_target.width, pick_target.height) != view_size:
-            target = gpu.acquire_texture(*view_size, PICK_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE)
+            target = gpu.acquire_texture(*view_size, PICK_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE, stays_in_the_node=True)
             if pick_target is not None:
                 pick_target.close()
             pick_target = target

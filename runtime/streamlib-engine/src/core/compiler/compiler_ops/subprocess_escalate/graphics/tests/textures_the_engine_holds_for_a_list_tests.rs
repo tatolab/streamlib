@@ -12,7 +12,7 @@ use super::graphics_draw_rendering_and_synchronization_tests::{
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::acquisition::{
-    PublishedThroughAPool, allocate_a_texture_the_engine_holds_for_the_helper,
+    PublishedThroughAPool, allocate_a_flat_texture_no_other_process_imports,
     texture_format_and_usage_of_the_wire,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -590,143 +590,6 @@ fn a_transient_replaced_by_a_failed_escalate_is_put_back() {
     assert_eq!(held_for_the_helper.held_count(), 1);
 }
 
-/// A texture the engine holds for a node's lists never leaves the parent: it
-/// takes no cross-process flavor and no timeline pair, the parent's texture
-/// cache resolves it by its id as a texture no other process imports, and
-/// letting go of it sends the surface-share service no release, while a
-/// texture a helper acquired is registered as one another process may import
-/// and letting go of it sends a release.
-///
-/// Mental-revert: allocating it as a texture a helper receives takes an
-/// exportable flavor and a timeline pair where the device has them, and
-/// refuses it outright where the device exports no DMA-BUF and the format
-/// cannot cross as OPAQUE_FD; holding it as a texture a helper acquired sends
-/// the surface-share service a release of an id it never checked in;
-/// registering it as any flat color texture is registered has a list writing
-/// it wait for the GPU as for a texture another process reads.
-#[test]
-fn a_texture_the_engine_holds_for_a_list_takes_no_export() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_texture_the_engine_holds_for_a_list_takes_no_export: no GPU — skipping");
-        return;
-    };
-    let (handle_id, held) = sandbox
-        .escalate(|full| {
-            allocate_a_texture_the_engine_holds_for_the_helper(
-                full,
-                64,
-                64,
-                TextureFormat::Rgba8Unorm,
-                TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
-            )
-        })
-        .expect("a texture the engine holds allocates");
-    assert_it_takes_no_cross_process_flavor_and_no_timeline_pair(&held);
-    let registered = sandbox
-        .host_inner()
-        .producer_registered_texture_for_surface_id(&handle_id)
-        .expect("the parent's texture cache resolves it by its id");
-    assert!(
-        !registered.may_cross_a_process(),
-        "a texture no other process reads is registered as one no other process imports"
-    );
-    assert!(
-        !held.owes_a_surface_share_release(),
-        "a texture no other process reads was never checked in with the surface-share service"
-    );
-
-    let registry = EscalateHandleRegistry::new();
-    let acquired_by_a_helper = handle_escalate_op(
-        &sandbox,
-        &registry,
-        &WhatAHelperPlacedNodeReaches::default(),
-        EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
-            depth: None,
-            mip_level_count: None,
-            texture_shape: None,
-            request_id: "acquired-by-a-helper".to_string(),
-            width: 64,
-            height: 64,
-            format: "rgba8_unorm".to_string(),
-            node_output_pool: None,
-            copied_into_by_a_frame_program: false,
-            usage: vec![
-                "render_attachment".to_string(),
-                "texture_binding".to_string(),
-            ],
-        }),
-    );
-    let acquired_handle_id = match acquired_by_a_helper {
-        Some(EscalateResponse::Ok(acquired)) => acquired.handle_id,
-        other => panic!("a helper acquires a texture: {other:?}"),
-    };
-    assert!(
-        registry.read_the_one_off_held_under(&acquired_handle_id, |acquired| {
-            acquired.is_some_and(RegisteredHandle::owes_a_surface_share_release)
-        }),
-        "a texture a helper acquired owes the surface-share service its release"
-    );
-    assert!(
-        sandbox
-            .host_inner()
-            .producer_registered_texture_for_surface_id(&acquired_handle_id)
-            .expect("the parent's texture cache resolves a texture a helper acquired")
-            .may_cross_a_process(),
-        "a texture a helper acquired is registered as one another process may import"
-    );
-}
-
-/// `held` is a pooled texture with no timeline pair, in memory exported
-/// neither as OPAQUE_FD nor as a DMA-BUF render target.
-#[cfg(target_os = "linux")]
-fn assert_it_takes_no_cross_process_flavor_and_no_timeline_pair(held: &RegisteredHandle) {
-    let RegisteredHandle::Texture {
-        texture,
-        produce_done,
-        consume_done,
-        ..
-    } = held
-    else {
-        panic!("a texture the engine holds is held as a pooled texture");
-    };
-    assert!(
-        produce_done.is_none() && consume_done.is_none(),
-        "a texture no other process reads has no timeline pair"
-    );
-    let vulkan_texture = crate::host_rhi::HostTextureExt::vulkan_inner(texture.texture());
-    assert!(
-        !vulkan_texture.is_opaque_fd_export(),
-        "a texture no other process reads is no OPAQUE_FD export"
-    );
-    assert!(
-        !vulkan_texture.is_a_dma_buf_image_with_a_tiled_drm_format_modifier(),
-        "a texture no other process reads is no DMA-BUF render target"
-    );
-}
-
-/// `held` is a pooled texture with no timeline pair, over no IOSurface.
-#[cfg(target_os = "macos")]
-fn assert_it_takes_no_cross_process_flavor_and_no_timeline_pair(held: &RegisteredHandle) {
-    let RegisteredHandle::Texture {
-        texture,
-        timeline_pair,
-        ..
-    } = held
-    else {
-        panic!("a texture the engine holds is held as a pooled texture");
-    };
-    assert!(
-        timeline_pair.is_none(),
-        "a texture no other process reads has no timeline pair"
-    );
-    assert!(
-        crate::host_rhi::HostTextureExt::vulkan_inner(texture.texture())
-            .backing_iosurface()
-            .is_none(),
-        "a texture no other process reads is over no IOSurface"
-    );
-}
-
 /// On a device that exports no DMA-BUF and cannot export the texture as
 /// OPAQUE_FD, a texture the engine holds for a list still allocates, while a
 /// helper acquiring one of the same format and usage is refused.
@@ -758,6 +621,7 @@ fn where_no_texture_can_cross_the_engine_still_holds_one_and_a_helper_is_refused
                 format: "rgba16_float".to_string(),
                 node_output_pool: None,
                 copied_into_by_a_frame_program: false,
+                stays_in_the_node: false,
                 usage: vec![
                     "render_attachment".to_string(),
                     "texture_binding".to_string(),
@@ -778,7 +642,7 @@ fn where_no_texture_can_cross_the_engine_still_holds_one_and_a_helper_is_refused
 
     let held_by_the_engine = with_the_device_exporting_nothing(|| {
         sandbox.escalate(|full| {
-            allocate_a_texture_the_engine_holds_for_the_helper(
+            allocate_a_flat_texture_no_other_process_imports(
                 full,
                 64,
                 64,
