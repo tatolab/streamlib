@@ -110,21 +110,24 @@ fn a_scene_render_that_never_draws_ends_the_wait_at_its_bound_naming_the_node_no
 /// raised.
 #[test]
 fn a_give_up_quotes_the_end_of_the_log_after_why() {
-    let end_of_the_log = [
-        "[error] Traceback (most recent call last):".to_owned(),
-        "[error] AttributeError: module 'tatolab.scene._native' has no attribute \
-         'DrawingTextures'"
-            .to_owned(),
-    ];
+    let quoted = QuotedLog {
+        errors: Vec::new(),
+        end: vec![
+            "[info] Traceback (most recent call last):".to_owned(),
+            "[info] AttributeError: module 'tatolab.scene._native' has no attribute \
+             'DrawingTextures'"
+                .to_owned(),
+        ],
+    };
     assert_eq!(
-        with_the_end_of_the_log("scene_render cannot start", &end_of_the_log),
+        with_the_log("scene_render cannot start", &quoted),
         "scene_render cannot start; the end of the log:\n  \
-         [error] Traceback (most recent call last):\n  \
-         [error] AttributeError: module 'tatolab.scene._native' has no attribute \
+         [info] Traceback (most recent call last):\n  \
+         [info] AttributeError: module 'tatolab.scene._native' has no attribute \
          'DrawingTextures'"
     );
     assert_eq!(
-        with_the_end_of_the_log("scene_render cannot start", &[]),
+        with_the_log("scene_render cannot start", &QuotedLog::default()),
         "scene_render cannot start; the project log holds no record of a node not drawing"
     );
 }
@@ -142,26 +145,72 @@ fn the_end_of_the_log_quoted_is_of_the_nodes_not_drawing() {
         r#"{"host_ts":2,"level":"info","message":"a record of the runtime's own","attrs":{}}"#
             .to_owned(),
         line("Pbroken", "error", "ImportError: no DrawingTextures"),
+        line("Pdrawing", "error", "a drawing node's error"),
         line("Pdrawing", "debug", "Scene Render drew a frame"),
         "a line the runtime is still writing".to_owned(),
     ]
     .join("\n");
     let drawing = BTreeSet::from(["Pdrawing".to_owned()]);
     assert_eq!(
-        end_of_the_log_of_the_nodes_not_drawing(&project_log, &drawing, 1),
+        quoted_log(&project_log, &drawing, 1).end,
         ["[error] ImportError: no DrawingTextures"]
     );
+    let quoted = quoted_log(&project_log, &drawing, 5);
     assert_eq!(
-        end_of_the_log_of_the_nodes_not_drawing(&project_log, &drawing, 5),
+        quoted.end,
         [
             "[info] helper process started",
             "[error] ImportError: no DrawingTextures"
         ]
     );
+    assert_eq!(
+        quoted.errors,
+        ["[error] ImportError: no DrawingTextures"],
+        "a drawing node's errors are left out"
+    );
     let everything_drawing = BTreeSet::from(["Pdrawing".to_owned(), "Pbroken".to_owned()]);
     assert_eq!(
-        end_of_the_log_of_the_nodes_not_drawing(&project_log, &everything_drawing, 1),
+        quoted_log(&project_log, &everything_drawing, 1).end,
         ["[debug] Scene Render drew a frame"],
         "with no node outside the drawing ones, the log's own end"
+    );
+}
+
+/// A project that fails while its venv syncs ends its log on the sync's own lines; the
+/// runtime's reason is an error-level record before them, which leads the quote.
+///
+/// Mental-revert: quoting the log's end alone shows only uv's install lines.
+#[test]
+fn a_give_up_quotes_the_runtime_s_errors_before_the_end_of_the_log() {
+    let line = |level: &str, message: &str| {
+        format!(r#"{{"host_ts":1,"level":"{level}","message":"{message}","attrs":{{}}}}"#)
+    };
+    let mut project_log = vec![
+        line("info", "syncing the project's venv"),
+        line(
+            "error",
+            "the node tatolab.scene:SceneRender failed to load: ImportError",
+        ),
+        line("ERROR", "the project failed"),
+    ];
+    project_log.extend((0..30).map(|index| line("info", &format!(" + package-{index}==1.0"))));
+    let quoted = quoted_log(
+        &project_log.join("\n"),
+        &BTreeSet::new(),
+        LOG_RECORDS_QUOTED,
+    );
+    let why = with_the_log("the project failed: 6d0a… failed", &quoted);
+    let errors_at = why
+        .find("[error] the node tatolab.scene:SceneRender failed to load: ImportError")
+        .unwrap_or_else(|| panic!("{why}"));
+    let end_at = why
+        .find("the end of the log")
+        .unwrap_or_else(|| panic!("{why}"));
+    assert!(errors_at < end_at, "{why}");
+    assert!(why.contains("[ERROR] the project failed"), "{why}");
+    assert!(why.ends_with("[info]  + package-29==1.0"), "{why}");
+    assert!(
+        !why.contains("package-9=="),
+        "the end is cut to its count: {why}"
     );
 }

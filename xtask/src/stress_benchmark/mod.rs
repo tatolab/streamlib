@@ -31,8 +31,7 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 
 use self::first_frames::{
-    FirstFramesPass, FirstFramesWait, LOG_RECORDS_QUOTED, after_the_pass,
-    end_of_the_log_of_the_nodes_not_drawing, with_the_end_of_the_log,
+    FirstFramesPass, FirstFramesWait, LOG_RECORDS_QUOTED, after_the_pass, quoted_log, with_the_log,
 };
 use self::inference_overlap::{NodePlaces, chrome_trace, inferences_of_the_window};
 use self::measurement::{StressProjectMeasurement, each_frame_table};
@@ -696,21 +695,7 @@ fn run_one_stress_project(
         match after_the_pass(&pass) {
             FirstFramesWait::Drawn => break,
             FirstFramesWait::KeepWaiting => std::thread::sleep(Duration::from_secs(2)),
-            FirstFramesWait::GiveUp(why) => {
-                // Read only on giving up, so a log that cannot be read never ends a wait.
-                let quoted = match std::fs::read_to_string(&log) {
-                    Ok(project_log) => with_the_end_of_the_log(
-                        &why,
-                        &end_of_the_log_of_the_nodes_not_drawing(
-                            &project_log,
-                            &drawing,
-                            LOG_RECORDS_QUOTED,
-                        ),
-                    ),
-                    Err(unread) => format!("{why}; the project log could not be read: {unread}"),
-                };
-                bail!("{quoted}\nsee {}", project.join(".tatolab/logs").display())
-            }
+            FirstFramesWait::GiveUp(why) => bail!(quoting_the_log(&why, &log, &drawing)),
         }
     }
     // A model node may still be loading its weights after Scene Render's first frame; the
@@ -718,7 +703,11 @@ fn run_one_stress_project(
     loop {
         match runtime.a_node_not_ready(&runtime.the_project_listing()?)? {
             None => break,
-            Some(NodeNotReady::Unhealthy(why)) => bail!("a node is unhealthy: {why}"),
+            Some(NodeNotReady::Unhealthy(why)) => bail!(quoting_the_log(
+                &format!("a node is unhealthy: {why}"),
+                &log,
+                &BTreeSet::new()
+            )),
             Some(NodeNotReady::StillStarting(why)) => anyhow::ensure!(
                 opened_at.elapsed() < first_frames_within,
                 "not every node ran within {first_frames_within:?}: {why}"
@@ -749,14 +738,23 @@ fn run_one_stress_project(
     }
     let listing = runtime.the_project_listing()?;
     if listing.state == ProjectState::Failed {
-        bail!(
-            "the project failed while it was measured: {}; see {}",
-            listing.line_or_not_listed(),
-            project.join(".tatolab/logs").display()
-        );
+        bail!(quoting_the_log(
+            &format!(
+                "the project failed while it was measured: {}",
+                listing.line_or_not_listed()
+            ),
+            &log,
+            &BTreeSet::new()
+        ));
     }
     if let Some(not_ready) = runtime.a_node_not_ready(&listing)? {
-        bail!("a node was not running, ready and healthy when the window ended: {not_ready}");
+        bail!(quoting_the_log(
+            &format!(
+                "a node was not running, ready and healthy when the window ended: {not_ready}"
+            ),
+            &log,
+            &BTreeSet::new()
+        ));
     }
     let removed = runtime.tatolab(&["rm", "--dir", &project_argument])?;
     if !removed.status.success() {
@@ -786,6 +784,19 @@ fn run_one_stress_project(
         &window,
         staged.scene_render_count,
     )
+}
+
+/// `why` a stress project failed, followed by the runtime's errors and the end of `log`, the
+/// project's log, of the nodes outside `drawing`, and where the log is. The log is read only
+/// here, so a log that cannot be read never ends a wait.
+fn quoting_the_log(why: &str, log: &Path, drawing: &BTreeSet<String>) -> String {
+    let quoted = match std::fs::read_to_string(log) {
+        Ok(project_log) => {
+            with_the_log(why, &quoted_log(&project_log, drawing, LOG_RECORDS_QUOTED))
+        }
+        Err(unread) => format!("{why}; the project log could not be read: {unread}"),
+    };
+    format!("{quoted}\nsee {}", log.parent().unwrap_or(log).display())
 }
 
 /// Write each measured frame's split as `frames.tsv`, and print it when asked.
