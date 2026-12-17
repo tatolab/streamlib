@@ -28,10 +28,6 @@ SOLID_COLOR_TEXTURE_FORMAT = "rgba8_unorm"
 #: still holding the one before it.
 SOLID_COLOR_OUTPUT_RING_DEPTH = 2
 
-#: How often a `SolidColor` sends its picture: about 60 times a second. A shader node runs once
-#: per picture it is sent, so this is the frame rate of every picture node downstream.
-SOLID_COLOR_INTERVAL_BETWEEN_PICTURES_MS = 16
-
 #: The color space its color's channels are read in: sRGB, full range.
 SOLID_COLOR_COLOR = ColorInfo(primaries="bt709", transfer="srgb", matrix="identity", range="full")
 
@@ -46,9 +42,9 @@ def rgba_bytes_of_the_color(color: Color) -> tuple[int, int, int, int]:
 
 @node.meta(
     category="Generators",
-    description="A flat color at the size you set, sent about 60 times a second. Also the blank canvas a generator such as Noise or Gradient takes its size and its frame rate from.",
+    description="A flat color at the size you set, sent once on each tick of the project's beat. Also the blank canvas a generator such as Noise or Gradient takes its size and its frame rate from.",
 )
-@node(execution="continuous", interval_ms=SOLID_COLOR_INTERVAL_BETWEEN_PICTURES_MS)
+@node(execution="continuous")
 def SolidColor(
     *,
     width: Input[Annotated[int, NumberRange(minimum=1)]] = Input(1920),

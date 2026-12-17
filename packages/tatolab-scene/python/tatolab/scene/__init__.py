@@ -43,7 +43,7 @@ from . import _native
 from .instances import Instances
 from .model import Model
 from .scene_render import SceneRender
-from .scene_state import SCENE_INTERVAL_BETWEEN_DRIVES_MS, SceneState
+from .scene_state import SceneState
 
 __all__ = ["Instances", "Model", "PrimInput", "Scene", "SceneRender", "SceneState"]
 
@@ -402,7 +402,7 @@ def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
         "Link `stage` to a Scene Render node to draw the scene."
     ),
 )
-@node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_DRIVES_MS)
+@node(execution="continuous")
 def Scene(
     *,
     scene: Input[Annotated[Asset, AssetMedia("scene")] | None] = Input(None),

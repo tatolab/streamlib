@@ -63,10 +63,10 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tatolab.scene.log, "info", lambda message, **attrs: None)
 
 
-def test_the_scene_drives_once_a_frame():
+def test_the_scene_drives_once_on_each_tick_of_the_projects_beat():
     declared: "dict[str, Any]" = getattr(Scene, NODE_DECLARATION_EXECUTION_STAMP)
 
-    assert declared == {"mode": "continuous", "interval_ms": 16}
+    assert declared == {"mode": "continuous", "interval_ms": 0}
 
 
 def test_a_wired_number_reaches_the_stage_sent_at_the_next_frame_and_its_prims_at_the_next_look(

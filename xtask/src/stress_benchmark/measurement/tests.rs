@@ -360,7 +360,7 @@ fn an_unpaced_run_counts_no_gaps_and_a_paced_run_counts_them_past_its_pacing_s_t
     let paced = measured_at(StressPacing::Paced);
     assert_eq!(paced.pacing, StressPacing::Paced);
     assert_eq!(paced.scene_renders[0].gaps, Some(10));
-    assert_eq!(paced.scene_renders[0].gap_threshold_ms, Some(24.0));
+    assert_eq!(paced.scene_renders[0].gap_threshold_ms, Some(25.0));
     let unpaced = measured_at(StressPacing::Unpaced);
     assert_eq!(unpaced.pacing, StressPacing::Unpaced);
     assert_eq!(unpaced.scene_renders[0].gaps, None);

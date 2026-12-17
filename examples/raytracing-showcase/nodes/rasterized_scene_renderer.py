@@ -164,7 +164,7 @@ float4 main(RasterVertexToFragment fragment) : SV_Target0 {
 
 
 @node.meta(description="The showcase scene rasterized — direct lighting and nothing else")
-@node(execution="continuous", interval_ms=16)
+@node(execution="continuous")
 def RasterizedSceneRenderer(
     *,
     width: Input[

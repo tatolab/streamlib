@@ -154,23 +154,30 @@ fn a_scene_whose_median_frame_fits_but_whose_slow_frames_drag_the_screen_below_s
         row.reason
             .as_deref()
             .unwrap()
-            .contains("43.5 fps on screen"),
+            .contains("42.9 fps on screen"),
         "{:?}",
         row.reason
     );
 }
 
+/// Scene Render draws once on each tick of the 60/1 beat, so a scene whose every frame fits a
+/// tick holds 60 fps exactly, and one whose frames now and then run past a tick misses it.
+///
+/// Mental-revert: on a 16 ms interval, frames of 16.5 ms now and then still read as 60 fps.
 #[test]
-fn a_scene_whose_frames_run_just_past_the_interval_still_holds_sixty_fps() {
+fn a_scene_holds_sixty_fps_only_while_every_frame_fits_a_tick_of_the_beat() {
     let suite = repository_suite();
-    let mostly_on_the_interval: Vec<f64> = [15.0; 270].into_iter().chain([20.0; 30]).collect();
+    let every_frame_fits: Vec<f64> = [15.0; 300].to_vec();
+    let some_frames_run_past: Vec<f64> = [15.0; 270].into_iter().chain([20.0; 30]).collect();
 
-    let row = SuiteRow::graded(
+    let fits = SuiteRow::graded(&suite.scenes[0], &graded_report(Some(&every_frame_fits)));
+    let runs_past = SuiteRow::graded(
         &suite.scenes[0],
-        &graded_report(Some(&mostly_on_the_interval)),
+        &graded_report(Some(&some_frames_run_past)),
     );
 
-    assert_eq!(row.holds_sixty_fps, Some(true));
+    assert_eq!(fits.holds_sixty_fps, Some(true));
+    assert_eq!(runs_past.holds_sixty_fps, Some(false));
 }
 
 #[test]

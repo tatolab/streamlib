@@ -6,6 +6,7 @@
 
 use anyhow::Result;
 use serde::Serialize;
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeat;
 
 use super::picture_scores::{ScoredPixels, bt709_luma_of};
 use crate::rgba8_image::Rgba8Image;
@@ -174,10 +175,12 @@ pub fn luma_thumbnail(frame: &Rgba8Image, shrink_factor: u32) -> Vec<f64> {
         .collect()
 }
 
-/// Scene Render's interval, `SCENE_RENDER_INTERVAL_MS` in
-/// `packages/tatolab-scene/python/tatolab/scene/scene_render.py`: no frame reaches the screen
-/// sooner than this after the one before it.
-pub const SCENE_RENDER_INTERVAL_MS: f64 = 16.0;
+/// The period of the beat a project runs at when its clock names none, which Scene Render draws
+/// once on each tick of: no frame reaches the screen sooner than this after the one before it.
+pub fn project_beat_period_ms() -> f64 {
+    let beat = ProjectBeat::DEFAULT;
+    1_000.0 * f64::from(beat.per_seconds()) / f64::from(beat.frames())
+}
 
 /// How a run's frame times spread, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -186,9 +189,9 @@ pub struct FrameTimeSpread {
     pub median_ms: f64,
     pub ninety_ninth_percentile_ms: f64,
     pub worst_ms: f64,
-    /// The mean time between frames on screen: each frame takes its own time or Scene Render's
-    /// interval, whichever is longer, since the scheduler starts the next frame at once after
-    /// one that overran and on the interval after one that did not.
+    /// The mean time between frames on screen: each frame takes its own time or the beat's
+    /// period, whichever is longer, since Scene Render draws once on each tick of the beat and a
+    /// frame that overran is followed by the tick it ran into.
     pub mean_on_screen_frame_ms: f64,
 }
 
@@ -223,7 +226,7 @@ impl FrameTimeSpread {
             worst_ms: sorted[sorted.len() - 1],
             mean_on_screen_frame_ms: sorted
                 .iter()
-                .map(|time| time.max(SCENE_RENDER_INTERVAL_MS))
+                .map(|time| time.max(project_beat_period_ms()))
                 .sum::<f64>()
                 / sorted.len() as f64,
         })

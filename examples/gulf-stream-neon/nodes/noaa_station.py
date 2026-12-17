@@ -130,7 +130,7 @@ class LiveStationPoller:
     category="Gulf Stream Neon",
     description="Real readings from NOAA tide station 8723214 Virginia Key, Miami: water level, wind, temperatures. Live from the CO-OPS API, or replayed from a logged snapshot.",
 )
-@node(execution="continuous", interval_ms=16)
+@node(execution="continuous")
 def NoaaStationFeed(
     *,
     mode: Input[

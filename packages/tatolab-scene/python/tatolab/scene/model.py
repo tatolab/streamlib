@@ -33,7 +33,7 @@ from tatolab.sdk import (
 
 from . import _native
 from .scene_render_opened_stage import OpenedStage
-from .scene_state import SCENE_INTERVAL_BETWEEN_DRIVES_MS, AddedObject, SceneState
+from .scene_state import AddedObject, SceneState
 
 #: The extensions of the USD files a Model reads the default prim of before adding one.
 _USD_EXTENSIONS = (".usd", ".usda", ".usdc", ".usdz")
@@ -162,7 +162,7 @@ def scene_with_the_object_added(
         "parent now; it picks up again as soon as the part or file is back."
     ),
 )
-@node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_DRIVES_MS)
+@node(execution="continuous")
 def Model(
     *,
     scene: InputPin[

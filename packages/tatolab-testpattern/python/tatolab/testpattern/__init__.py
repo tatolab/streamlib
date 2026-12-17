@@ -208,7 +208,7 @@ def _upload_overlay_into_a_texture(
         "captions, rendered on the GPU — demos a pipeline with no camera attached"
     ),
 )
-@node(execution="continuous", interval_ms=33)
+@node(execution="continuous")
 def TestPatternSource(
     *,
     width: Input[

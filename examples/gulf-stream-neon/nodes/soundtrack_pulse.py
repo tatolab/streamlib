@@ -43,7 +43,7 @@ def analyzed_soundtrack(soundtrack_path: str) -> SoundtrackCurves:
     category="Gulf Stream Neon",
     description="The soundtrack heard: its kick envelope and loudness at project time, which every compute node pulses on.",
 )
-@node(execution="continuous", interval_ms=16)
+@node(execution="continuous")
 def SoundtrackPulse(
     *,
     soundtrack_path: Input[

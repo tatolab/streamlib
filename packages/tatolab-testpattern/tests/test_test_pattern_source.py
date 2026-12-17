@@ -50,7 +50,7 @@ def test_the_node_is_a_continuous_source_with_one_rgba8_texture_output():
     }
     assert getattr(TestPatternSource, NODE_DECLARATION_EXECUTION_STAMP) == {
         "mode": "continuous",
-        "interval_ms": 33,
+        "interval_ms": 0,
     }
 
 

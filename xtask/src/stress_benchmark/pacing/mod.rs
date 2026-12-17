@@ -1,14 +1,14 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! How a stress project's frames are paced: on the real clock at Scene Render's frame interval,
-//! or unpaced, on a clock stepped one frame interval at a time as fast as every node finishes,
-//! which measures how many frames a second the engine can draw.
+//! How a stress project's frames are paced: on the real clock at the project's beat, or unpaced,
+//! on a clock stepped one beat period at a time as fast as every node finishes, which measures how
+//! many frames a second the engine can draw.
 
 use serde::Serialize;
 use streamlib_runtime_client_contract::local_api_wire_contract::ProjectClockSpec;
 
-use crate::render_score::moving_clip::SCENE_RENDER_INTERVAL_MS;
+use crate::render_score::moving_clip::project_beat_period_ms;
 
 /// A frame period past this many frame intervals is a gap: a frame that came late enough to be
 /// seen.
@@ -18,17 +18,17 @@ pub const GAP_INTERVALS: f64 = 1.5;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StressPacing {
-    /// On the machine's clock, each Scene Render drawing once a frame interval.
+    /// On the machine's clock, each Scene Render drawing once on each tick of the project's beat.
     Paced,
-    /// On a clock stepped by one frame interval, with no pace: each step follows the last as
-    /// soon as every node finished it.
+    /// On a clock stepped by one beat period, with no pace: each step follows the last as soon
+    /// as every node finished it.
     Unpaced,
 }
 
 impl StressPacing {
-    /// The project time between two frames.
+    /// The project time between two frames: the period of the project's beat.
     pub fn frame_interval_ms(self) -> f64 {
-        SCENE_RENDER_INTERVAL_MS
+        project_beat_period_ms()
     }
 
     /// The frame period past which a frame is a gap; none for an unpaced run, which nothing

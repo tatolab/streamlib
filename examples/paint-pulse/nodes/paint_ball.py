@@ -282,7 +282,7 @@ def half_pair_word(clock: float, level: float) -> int:
     category="Paint Pulse",
     description="A ball of small cubes, colored by the spectrum, that scatters and gathers with each band of the music.",
 )
-@node(execution="continuous", interval_ms=16)
+@node(execution="continuous")
 def PaintBall(
     *,
     width: Input[Annotated[int, NumberRange(minimum=64), Description("The frame's width in pixels.")]] = Input(1280),
