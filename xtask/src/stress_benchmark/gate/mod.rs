@@ -164,10 +164,10 @@ pub(super) fn the_verdict(
     Verdict { stress_projects }
 }
 
-/// Compare `results` with `baselines`, and run each gated stress project that fails, or is
-/// inconclusive on a shared GPU, `plan.reruns_of_a_gated_failure` more times with `run_one`
-/// before reading it as the median of its runs; the verdict is kept in `results` and written
-/// under `out_root`.
+/// Compare `results` with `baselines`, and run each gated stress project past a limit, or
+/// inconclusive on a shared GPU, up to `plan.reruns_of_a_gated_failure` more times with
+/// `run_one`, reading it as the median of its runs; its reruns stop at the first that fails.
+/// The verdict is kept in `results` and written under `out_root` after each rerun.
 pub(super) fn gate_against_the_baselines(
     results: &mut StressBenchmarkResults,
     baselines: &[Baseline],
@@ -197,20 +197,24 @@ pub(super) fn gate_against_the_baselines(
             println!("{stress_project}: running it again, run {run}, as it failed the gate");
             let out = out_of_a_run(out_root, &stress_project, StressPacing::Paced, run);
             let outcome = one_run(&stress_project, &out, StressPacing::Paced, &mut run_one)?;
+            let this_rerun_failed = matches!(outcome, StressProjectOutcome::Failed { .. });
             results
                 .more_runs
                 .entry(stress_project.clone())
                 .or_default()
                 .push(outcome);
+            results.verdict = Some(the_verdict(
+                results,
+                baselines,
+                stress_set,
+                stress_projects_of_this_checkout,
+            ));
             write_the_results(out_root, results, baselines)?;
+            // A failed run fails the stress project, which no further run changes.
+            if this_rerun_failed {
+                break;
+            }
         }
-        results.verdict = Some(the_verdict(
-            results,
-            baselines,
-            stress_set,
-            stress_projects_of_this_checkout,
-        ));
-        write_the_results(out_root, results, baselines)?;
     }
     Ok(())
 }

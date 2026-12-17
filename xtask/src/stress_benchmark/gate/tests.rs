@@ -335,3 +335,89 @@ fn a_stress_project_the_base_names_and_this_checkout_lacks_is_inconclusive() {
         "{removed:?}"
     );
 }
+
+/// A rerun that fails decides the stress project, so the reruns stop there.
+///
+/// Mental-revert: the reruns go on to the last one after a failed run already failed the gate.
+#[test]
+fn a_gated_stress_project_s_reruns_stop_at_the_first_that_fails() {
+    let out_root = tempfile::tempdir().unwrap();
+    let mut results = release_results();
+    let stress_projects = ["flaky".to_owned()];
+    let mut runs = 0;
+    let mut run_one = |_: &str, _: &Path, _: StressPacing| {
+        runs += 1;
+        match runs {
+            1 => Ok(measured(vec![render(1, 624, 9.0)], false)),
+            _ => anyhow::bail!("the project failed while it was measured"),
+        }
+    };
+    run_each_stress_project(
+        &stress_projects,
+        out_root.path(),
+        &mut results,
+        ONE_RUN,
+        &StressSet::default(),
+        &mut run_one,
+    )
+    .unwrap();
+    gate_against_the_baselines(
+        &mut results,
+        &[baseline_of(&["flaky"], 6.0)],
+        &StressSet::default(),
+        ONE_RUN,
+        &stress_projects,
+        out_root.path(),
+        &mut run_one,
+    )
+    .unwrap();
+    assert_eq!(runs, 2);
+    assert_eq!(results.verdict.unwrap().failing(), ["flaky"]);
+}
+
+/// The results written after each rerun hold the verdict of the runs so far.
+///
+/// Mental-revert: written before the verdict is read again, the results of a run cut short
+/// after a rerun pair that rerun with the verdict of one run fewer.
+#[test]
+fn the_results_written_after_each_rerun_hold_the_verdict_of_the_runs_so_far() {
+    let out_root = tempfile::tempdir().unwrap();
+    let mut results = release_results();
+    let stress_projects = ["flaky".to_owned()];
+    let mut runs = 0;
+    let results_path = out_root
+        .path()
+        .join(crate::stress_benchmark::RESULTS_FILE_NAME);
+    let mut run_one = |_: &str, _: &Path, _: StressPacing| {
+        runs += 1;
+        if runs == 3 {
+            let written: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&results_path).unwrap()).unwrap();
+            assert_eq!(
+                written["verdict"]["stress_projects"][0]["runs"], 2,
+                "the verdict written after the first rerun reads two runs: {written}"
+            );
+        }
+        Ok(measured(vec![render(1, 624, 9.0)], false))
+    };
+    run_each_stress_project(
+        &stress_projects,
+        out_root.path(),
+        &mut results,
+        ONE_RUN,
+        &StressSet::default(),
+        &mut run_one,
+    )
+    .unwrap();
+    gate_against_the_baselines(
+        &mut results,
+        &[baseline_of(&["flaky"], 6.0)],
+        &StressSet::default(),
+        ONE_RUN,
+        &stress_projects,
+        out_root.path(),
+        &mut run_one,
+    )
+    .unwrap();
+    assert_eq!(runs, 3);
+}
