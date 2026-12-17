@@ -68,8 +68,9 @@ fn capture() -> BaselineCapture<'static> {
     }
 }
 
-/// Mental-revert: a baseline of one run carries that run's noise into every comparison, and one
-/// run on a shared GPU marks the whole baseline shared.
+/// Mental-revert: a baseline of one run carries that run's noise into every comparison; one
+/// run on a shared GPU marks the stress project shared; and one stress project measured only
+/// on a shared GPU marks every other stress project shared too.
 #[test]
 fn a_baseline_holds_each_scene_render_s_medians_over_its_runs() {
     let runs = BTreeMap::from([(
@@ -83,7 +84,7 @@ fn a_baseline_holds_each_scene_render_s_medians_over_its_runs() {
     let baseline = Baseline::of_runs(capture(), &runs).unwrap();
     assert_eq!(baseline.runs, 3);
     assert!(
-        !baseline.gpu_shared,
+        !baseline.stress_projects["virtual-set-1080p"].gpu_shared,
         "the runs on an idle GPU are read, so the baseline is of an idle GPU"
     );
     let metrics = baseline.stress_projects["virtual-set-1080p"].scene_renders[0];
@@ -91,14 +92,21 @@ fn a_baseline_holds_each_scene_render_s_medians_over_its_runs() {
     assert_eq!(metrics.cpu_wait_median_ms, 6.25);
     assert_eq!(metrics.cpu_off_the_wait_median_ms, Some(3.75));
 
-    let every_run_shared = BTreeMap::from([(
-        "virtual-set-1080p".to_owned(),
-        vec![measured(vec![render(1, 620, 6.0)], true)],
-    )]);
+    let one_project_every_run_shared = BTreeMap::from([
+        (
+            "virtual-set-1080p".to_owned(),
+            vec![measured(vec![render(1, 620, 6.0)], true)],
+        ),
+        (
+            "virtual-set-4k".to_owned(),
+            vec![measured(vec![render(1, 340, 24.0)], false)],
+        ),
+    ]);
+    let baseline = Baseline::of_runs(capture(), &one_project_every_run_shared).unwrap();
+    assert!(baseline.stress_projects["virtual-set-1080p"].gpu_shared);
     assert!(
-        Baseline::of_runs(capture(), &every_run_shared)
-            .unwrap()
-            .gpu_shared
+        !baseline.stress_projects["virtual-set-4k"].gpu_shared,
+        "another stress project's shared runs say nothing of this one's"
     );
 }
 
@@ -169,7 +177,7 @@ fn every_committed_baseline_reads_and_names_only_stress_projects_that_exist() {
 /// committed baseline, or a baseline change slips past a reader of the old layout.
 #[test]
 fn baselines_and_results_each_carry_their_own_schema_version() {
-    assert_eq!(BASELINE_SCHEMA_VERSION, 3);
+    assert_eq!(BASELINE_SCHEMA_VERSION, 4);
     assert_eq!(crate::stress_benchmark::results::RESULTS_SCHEMA_VERSION, 3);
     let runs = BTreeMap::from([(
         "virtual-set-1080p".to_owned(),

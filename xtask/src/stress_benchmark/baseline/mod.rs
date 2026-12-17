@@ -18,12 +18,15 @@ use crate::build_runtime::RuntimeUnitBuildProfile;
 
 /// The version of a baseline's layout, written in it so the gate refuses a layout it does not
 /// read.
-pub const BASELINE_SCHEMA_VERSION: u32 = 3;
+pub const BASELINE_SCHEMA_VERSION: u32 = 4;
 
 /// One stress project in a baseline: its Scene Renders' gated metrics, ranked.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BaselineStressProject {
     pub scene_renders: Vec<GatedMetrics>,
+    /// Whether its metrics are of runs on a GPU another process computed on, as none of its
+    /// runs was on an idle GPU.
+    pub gpu_shared: bool,
 }
 
 /// A committed baseline.
@@ -40,9 +43,6 @@ pub struct Baseline {
     pub device: Option<String>,
     pub driver: Option<String>,
     pub build_profile: Option<RuntimeUnitBuildProfile>,
-    /// Whether a stress project's metrics are of runs on a GPU another process computed on, as
-    /// none of its runs was on an idle GPU.
-    pub gpu_shared: bool,
     /// The measured window of the runs it was taken from, which the frames it holds count over.
     pub measured_seconds: f64,
     /// How many runs each stress project's metrics are the medians of.
@@ -95,7 +95,6 @@ impl Baseline {
         runs: &BTreeMap<String, Vec<StressProjectMeasurement>>,
     ) -> Result<Self> {
         let mut stress_projects = BTreeMap::new();
-        let mut gpu_shared = false;
         let mut most_runs = 0;
         let mut measured_seconds = None;
         for (name, measured) in runs {
@@ -114,11 +113,11 @@ impl Baseline {
             // Read as the gate reads a pull request's runs: those on an idle GPU when there are
             // any.
             let read = GatedRuns::of_measurements(&measured.iter().collect::<Vec<_>>(), Vec::new());
-            gpu_shared |= read.idle_runs == 0;
             measured_seconds = measured_seconds.or(read.measured_seconds);
             stress_projects.insert(
                 name.clone(),
                 BaselineStressProject {
+                    gpu_shared: read.idle_runs == 0,
                     scene_renders: read.scene_renders,
                 },
             );
@@ -132,7 +131,6 @@ impl Baseline {
             device: capture.device,
             driver: capture.driver,
             build_profile: capture.build_profile,
-            gpu_shared,
             measured_seconds: measured_seconds.context("no stress project measured")?,
             runs: most_runs,
             stress_projects,

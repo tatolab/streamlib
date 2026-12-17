@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "label": "before milestone 2",
   "reason": "The rig's first stress benchmark, one run of each stress project on main before any change to the batch wait, moved to this layout. It records no driver or build profile and no CPU time off the wait, which is not compared with it; two-scene-renders' Scene Renders are placed in the order the run listed them.",
   "captured_at_commit": "ae9dcd8c6",
@@ -7,7 +7,6 @@
   "device": "NVIDIA GeForce RTX 3090",
   "driver": null,
   "build_profile": null,
-  "gpu_shared": false,
   "measured_seconds": 10.0,
   "runs": 1,
   "stress_projects": {
@@ -29,7 +28,8 @@
           "cpu_wait_over_gpu_time": 1.0297916371915594,
           "cpu_off_the_wait_median_ms": null
         }
-      ]
+      ],
+      "gpu_shared": false
     },
     "virtual-set-1080p": {
       "scene_renders": [
@@ -41,7 +41,8 @@
           "cpu_wait_over_gpu_time": 1.0191611439197983,
           "cpu_off_the_wait_median_ms": null
         }
-      ]
+      ],
+      "gpu_shared": false
     },
     "virtual-set-4k": {
       "scene_renders": [
@@ -53,7 +54,8 @@
           "cpu_wait_over_gpu_time": 1.0066180965168463,
           "cpu_off_the_wait_median_ms": null
         }
-      ]
+      ],
+      "gpu_shared": false
     },
     "virtual-set-instanced": {
       "scene_renders": [
@@ -65,7 +67,8 @@
           "cpu_wait_over_gpu_time": 1.001641299618358,
           "cpu_off_the_wait_median_ms": null
         }
-      ]
+      ],
+      "gpu_shared": false
     },
     "virtual-set-with-a-depth-model": {
       "scene_renders": [
@@ -77,7 +80,8 @@
           "cpu_wait_over_gpu_time": 1.014730662416197,
           "cpu_off_the_wait_median_ms": null
         }
-      ]
+      ],
+      "gpu_shared": false
     }
   }
 }

@@ -8,7 +8,7 @@
 
 use serde::Serialize;
 
-use super::baseline::Baseline;
+use super::baseline::{Baseline, BaselineStressProject};
 use super::measurement::{FrameProgramEpochs, StressProjectMeasurement};
 use super::results::StressProjectOutcome;
 use super::speed_gate_metric::{
@@ -300,7 +300,7 @@ pub fn verdict_of(
         if let Some(of_the_project) = baseline.stress_projects.get(stress_project) {
             verdict.against.push(compared_with(
                 baseline,
-                &of_the_project.scene_renders,
+                of_the_project,
                 runs,
                 ComparedOn {
                     driver: measured_on.driver,
@@ -348,11 +348,13 @@ struct ComparedOn<'a> {
 /// `of_the_baseline`: each gated metric each holds, rank by rank.
 fn compared_with(
     baseline: &Baseline,
-    of_the_baseline: &[GatedMetrics],
+    of_the_baseline: &BaselineStressProject,
     runs: &GatedRuns,
     compared_on: ComparedOn<'_>,
 ) -> BaselineComparison {
     let scene_renders = &runs.scene_renders;
+    let baseline_gpu_shared = of_the_baseline.gpu_shared;
+    let of_the_baseline = &of_the_baseline.scene_renders;
     let mut notes = Vec::new();
     if of_the_baseline.len() != scene_renders.len() {
         notes.push(format!(
@@ -411,7 +413,7 @@ fn compared_with(
             baseline.measured_seconds
         ));
     }
-    if runs.judged_on_a_shared_gpu() && !baseline.gpu_shared {
+    if runs.judged_on_a_shared_gpu() && !baseline_gpu_shared {
         unlike.push(format!(
             "the GPU was shared, with {}, and the baseline was taken on an idle GPU",
             runs.gpu_shared_with.join(", ")
@@ -504,8 +506,12 @@ impl Verdict {
                 ),
                 baseline.runs,
                 baseline.driver.as_deref().unwrap_or("unrecorded"),
-                if baseline.gpu_shared {
-                    ", on a shared GPU"
+                if baseline
+                    .stress_projects
+                    .values()
+                    .any(|stress_project| stress_project.gpu_shared)
+                {
+                    ", some stress projects on a shared GPU"
                 } else {
                     ""
                 },

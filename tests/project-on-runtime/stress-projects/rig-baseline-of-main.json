@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "label": "main",
   "reason": "Three runs of each stress project on main at 4f1b2c789, whose engine, packages and SDK this measured checkout holds unchanged; each metric is the median of the runs on an idle GPU. It moves forward as main improves, through a reviewed change of the baseline alone.",
   "captured_at_commit": "7194b723cedb0b0bebefeaf5a22991116291ea53",
@@ -7,7 +7,6 @@
   "device": "NVIDIA GeForce RTX 3090",
   "driver": "595.112.07",
   "build_profile": "release",
-  "gpu_shared": false,
   "measured_seconds": 10.0,
   "runs": 3,
   "stress_projects": {
@@ -29,7 +28,8 @@
           "cpu_wait_over_gpu_time": 1.0416509661771651,
           "cpu_off_the_wait_median_ms": 5.130365977232069
         }
-      ]
+      ],
+      "gpu_shared": false
     },
     "virtual-set-1080p": {
       "scene_renders": [
@@ -41,7 +41,8 @@
           "cpu_wait_over_gpu_time": 1.0137254080689069,
           "cpu_off_the_wait_median_ms": 4.766460960384547
         }
-      ]
+      ],
+      "gpu_shared": false
     },
     "virtual-set-4k": {
       "scene_renders": [
@@ -53,7 +54,8 @@
           "cpu_wait_over_gpu_time": 1.0039179206840183,
           "cpu_off_the_wait_median_ms": 4.714787005852891
         }
-      ]
+      ],
+      "gpu_shared": false
     },
     "virtual-set-50-materials-camera-orbiting": {
       "scene_renders": [
@@ -65,7 +67,8 @@
           "cpu_wait_over_gpu_time": 1.0145558101458232,
           "cpu_off_the_wait_median_ms": 11.044151965343659
         }
-      ]
+      ],
+      "gpu_shared": false
     },
     "virtual-set-50-materials-cubes-moving": {
       "scene_renders": [
@@ -77,7 +80,8 @@
           "cpu_wait_over_gpu_time": 1.0119250395747101,
           "cpu_off_the_wait_median_ms": 63.3207550197975
         }
-      ]
+      ],
+      "gpu_shared": false
     },
     "virtual-set-instanced": {
       "scene_renders": [
@@ -89,7 +93,8 @@
           "cpu_wait_over_gpu_time": 1.0016320104643592,
           "cpu_off_the_wait_median_ms": 8.830085997487956
         }
-      ]
+      ],
+      "gpu_shared": false
     },
     "virtual-set-with-a-depth-model": {
       "scene_renders": [
@@ -101,7 +106,8 @@
           "cpu_wait_over_gpu_time": 1.0155990770420245,
           "cpu_off_the_wait_median_ms": 4.292554018151462
         }
-      ]
+      ],
+      "gpu_shared": false
     },
     "virtual-set-with-segmentation-and-depth": {
       "scene_renders": [
@@ -113,7 +119,8 @@
           "cpu_wait_over_gpu_time": 1.0167461908313578,
           "cpu_off_the_wait_median_ms": 4.473713010631055
         }
-      ]
+      ],
+      "gpu_shared": false
     }
   }
 }

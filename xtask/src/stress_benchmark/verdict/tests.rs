@@ -34,13 +34,13 @@ fn baseline(label: &str, gpu_shared: bool, renders: Vec<GatedMetrics>) -> Baseli
         device: None,
         driver: Some("595.112.07".to_owned()),
         build_profile: Some(RuntimeUnitBuildProfile::Release),
-        gpu_shared,
         measured_seconds: 10.0,
         runs: 3,
         stress_projects: BTreeMap::from([(
             "virtual-set-1080p".to_owned(),
             BaselineStressProject {
                 scene_renders: renders,
+                gpu_shared,
             },
         )]),
     }
