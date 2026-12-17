@@ -118,28 +118,56 @@ fn the_watch_stops_promptly_when_it_ends_or_is_dropped() {
 
 /// A window the GPU's other users could not be sampled over is never read as an idle GPU: a
 /// failed `nvidia-smi pmon`, one that could not start, or a sampler that panicked each name an
-/// unknown user, so the run is judged as one on a shared GPU.
+/// unknown user, so the run is judged as one on a shared GPU. Each watch is ended at once: the
+/// first sample is taken however soon it ends.
 ///
 /// Mental-revert: reading a failed sample as no users counts the run as idle, so an over-limit
-/// run on a busy GPU fails the pull request instead of being inconclusive.
+/// run on a busy GPU fails the pull request instead of being inconclusive; and a watch ended
+/// before its thread first sampled reads as idle, whatever the GPU was doing.
 #[test]
 fn a_window_whose_gpu_users_could_not_be_sampled_is_never_read_as_idle() {
-    let watch = GpuSharingWatch::start_with(|| Err("nvidia-smi pmon exited with 9".to_owned()));
-    std::thread::sleep(std::time::Duration::from_millis(50));
-    let seen = watch.end();
+    let seen =
+        GpuSharingWatch::start_with(|| Err("nvidia-smi pmon exited with 9".to_owned())).end();
     assert_eq!(seen.len(), 1, "{seen:?}");
     assert!(
         seen[0].contains("nvidia-smi pmon exited with 9"),
         "{seen:?}"
     );
 
-    let watch = GpuSharingWatch::start_with(|| panic!("the sampler broke"));
-    std::thread::sleep(std::time::Duration::from_millis(50));
-    let seen = watch.end();
+    let seen = GpuSharingWatch::start_with(|| panic!("the sampler broke")).end();
     assert_eq!(seen.len(), 1, "{seen:?}");
     assert!(seen[0].contains("unknown"), "{seen:?}");
 
-    let watch = GpuSharingWatch::start_with(|| Ok(Vec::new()));
-    std::thread::sleep(std::time::Duration::from_millis(50));
-    assert!(watch.end().is_empty(), "a sampled idle GPU stays idle");
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let samples = std::sync::Arc::new(AtomicUsize::new(0));
+    let sampled = std::sync::Arc::clone(&samples);
+    let seen = GpuSharingWatch::start_with(move || {
+        sampled.fetch_add(1, Ordering::SeqCst);
+        Ok(Vec::new())
+    })
+    .end();
+    assert!(seen.is_empty(), "a sampled idle GPU stays idle");
+    assert_eq!(
+        samples.load(Ordering::SeqCst),
+        1,
+        "the idle GPU was sampled"
+    );
+}
+
+/// A watch ended at once still samples the GPU's users once, so a user computing on the GPU
+/// then is seen.
+///
+/// Mental-revert: a sampler thread not scheduled before the end takes no sample, and the
+/// window reads as idle.
+#[test]
+fn a_watch_ended_at_once_still_samples_the_gpu_once() {
+    let seen = GpuSharingWatch::start_with(|| {
+        Ok(vec![ForeignGpuUser {
+            pid: 7,
+            command: "a game".to_owned(),
+            gpu_utilization_percent: 40,
+        }])
+    })
+    .end();
+    assert_eq!(seen.len(), 1, "{seen:?}");
 }

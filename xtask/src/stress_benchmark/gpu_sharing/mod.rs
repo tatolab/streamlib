@@ -182,7 +182,9 @@ impl GpuSharingWatch {
             let is_stopped = || stopped.load(std::sync::atomic::Ordering::Relaxed);
             let mut seen = Vec::new();
             let mut failed = None;
-            while !is_stopped() {
+            // The first sample is taken however soon the watch ends, so a window is never
+            // read as idle for having had no sample in it.
+            loop {
                 match sample() {
                     Ok(users) => seen.extend(users),
                     Err(why) => {
@@ -192,6 +194,9 @@ impl GpuSharingWatch {
                 let sampled = std::time::Instant::now();
                 while !is_stopped() && sampled.elapsed() < SAMPLED_EVERY {
                     std::thread::sleep(WAITED_IN_STEPS_OF);
+                }
+                if is_stopped() {
+                    break;
                 }
             }
             (seen, failed)
