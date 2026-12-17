@@ -100,6 +100,9 @@ pub(crate) enum EscalateRequest {
     #[serde(rename = "order_a_raw_handle_export")]
     OrderARawHandleExport(EscalateRequestOrderARawHandleExport),
 
+    #[serde(rename = "order_a_storage_buffer_rewrite")]
+    OrderAStorageBufferRewrite(EscalateRequestOrderAStorageBufferRewrite),
+
     #[serde(rename = "read_shared_native_service_lease_state")]
     ReadSharedNativeServiceLeaseState(EscalateRequestReadSharedNativeServiceLeaseState),
 

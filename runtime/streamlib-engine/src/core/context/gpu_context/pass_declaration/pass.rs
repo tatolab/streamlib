@@ -180,8 +180,8 @@ pub(crate) enum StoreOp {
     not(test),
     expect(
         dead_code,
-        reason = "every storage binding the wire carries is read and written, so only the \
-                  module's tests declare a read-only or a write-only one"
+        reason = "a storage binding the wire carries is read, or read and written, so only \
+                  the module's tests declare a write-only one"
     )
 )]
 pub(crate) enum StorageAccess {
@@ -191,6 +191,13 @@ pub(crate) enum StorageAccess {
 }
 
 impl StorageAccess {
+    /// Read and written where `written`, as a binding its shaders may write
+    /// is; read alone otherwise, so a batch binding it hands its readers
+    /// nothing new to wait for.
+    pub(crate) fn read_unless_written(written: bool) -> Self {
+        if written { Self::ReadWrite } else { Self::Read }
+    }
+
     #[cfg_attr(
         not(test),
         expect(

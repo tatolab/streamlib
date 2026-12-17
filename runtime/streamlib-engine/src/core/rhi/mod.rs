@@ -36,6 +36,11 @@ mod shader_specialization_constants_tests;
 mod slang_shader_source_compiler;
 #[cfg(test)]
 pub(crate) mod spirv_module_rewriting_for_tests;
+mod spirv_set_0_variables;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod storage_buffers_no_shader_writes;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod storage_buffers_no_shader_writes_tests;
 mod tensor_storage_buffer_layout;
 pub(crate) mod texture;
 mod texture_readback;
@@ -126,6 +131,8 @@ pub use slang_shader_source_compiler::{
     DEFAULT_SHADER_ENTRY_POINT, ShaderCompilationBackend, ShaderCompilationTargetStage,
     SlangShaderSourceCompiler,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use storage_buffers_no_shader_writes::storage_buffers_declared_never_written_in_set_0;
 pub use tensor_storage_buffer_layout::{TensorElementType, TensorStorageBufferLayout};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use tone_mapper::ToneMapperFinalTextureLayouts;

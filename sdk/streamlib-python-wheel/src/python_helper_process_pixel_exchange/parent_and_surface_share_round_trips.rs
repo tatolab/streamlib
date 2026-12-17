@@ -42,14 +42,43 @@ pub(super) fn escalate_round_trip_to_parent<'py>(
     escalate_request_to_parent: &Py<PyAny>,
     op: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    escalate_request_to_parent
-        .bind(python)
-        .call1((op,))
-        .map_err(|request_failure| {
-            crate::python_node_context::gpu_operation_error(format!(
-                "the parent refused or failed the GPU request: {request_failure}"
-            ))
-        })
+    answered_or_refused_by_name(escalate_request_to_parent.bind(python).call1((op,)))
+}
+
+/// How long the helper waits for an op the engine answers only once the GPU
+/// has run the batches it depends on: past the engine's own bound on that
+/// wait, so the engine's refusal naming a hung GPU arrives before the helper
+/// gives up on the answer.
+pub(super) const AN_OP_WAITING_ON_THE_GPU_IS_WAITED_ON_AT_MOST: std::time::Duration =
+    streamlib_consumer_rhi::LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE
+        .saturating_add(std::time::Duration::from_secs(15));
+
+/// One escalate round trip to the parent for an op the engine answers only
+/// once the GPU has run what it depends on, waited on at most
+/// [`AN_OP_WAITING_ON_THE_GPU_IS_WAITED_ON_AT_MOST`].
+pub(super) fn escalate_round_trip_waiting_on_the_gpu_to_parent<'py>(
+    python: Python<'py>,
+    escalate_request_to_parent: &Py<PyAny>,
+    op: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let waited_on_at_most = PyDict::new(python);
+    waited_on_at_most.set_item(
+        "timeout_seconds",
+        AN_OP_WAITING_ON_THE_GPU_IS_WAITED_ON_AT_MOST.as_secs_f64(),
+    )?;
+    answered_or_refused_by_name(
+        escalate_request_to_parent
+            .bind(python)
+            .call((op,), Some(&waited_on_at_most)),
+    )
+}
+
+fn answered_or_refused_by_name(answered: PyResult<Bound<'_, PyAny>>) -> PyResult<Bound<'_, PyAny>> {
+    answered.map_err(|request_failure| {
+        crate::python_node_context::gpu_operation_error(format!(
+            "the parent refused or failed the GPU request: {request_failure}"
+        ))
+    })
 }
 
 impl NodeOutputPoolRequest<'_> {

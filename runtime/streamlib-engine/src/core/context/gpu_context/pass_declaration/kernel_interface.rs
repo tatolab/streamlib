@@ -3,11 +3,22 @@
 
 //! The shape of a kernel's bindings a pass is checked against, as data.
 
-use super::PassStages;
+use super::{PassStages, StorageAccess};
 use crate::core::rhi::{
     ComputeBindingKind, ComputeBindingSpec, GraphicsBindingKind, GraphicsBindingSpec,
     GraphicsShaderStageFlags,
 };
+
+/// How a draw accesses the storage buffer it binds at the binding `declared`
+/// specifies: read alone where the kernel's shaders never write it, read and
+/// written otherwise, as where the kernel declares no spec for the binding.
+pub(crate) fn storage_access_of_a_graphics_binding(
+    declared: Option<&GraphicsBindingSpec>,
+) -> StorageAccess {
+    StorageAccess::read_unless_written(
+        declared.is_none_or(GraphicsBindingSpec::written_by_the_shaders),
+    )
+}
 
 /// The kind of resource a kernel declares at one binding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

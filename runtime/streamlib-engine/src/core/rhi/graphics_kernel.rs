@@ -142,6 +142,12 @@ pub enum GraphicsBindingKind {
 /// as `Sampler2D textures[n]`, every element read through the binding's one
 /// sampler, an element a draw leaves unset reading element 0's texture. Only a
 /// sampled texture binding may be an array.
+///
+/// `written_by_the_shaders` is whether any stage may write the binding's
+/// resource: `true` on a declaration, and on every spec a kernel has
+/// reconciled against its shaders `false` only for a storage buffer each
+/// stage's SPIR-V decorates as never written, as Slang decorates a
+/// `StructuredBuffer`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphicsBindingSpec {
     pub binding: u32,
@@ -150,6 +156,7 @@ pub struct GraphicsBindingSpec {
     pub name: Option<Cow<'static, str>>,
     pub sampler: Option<SamplerDescriptor>,
     pub count: u32,
+    pub(crate) written_by_the_shaders: bool,
 }
 
 /// What a caller asserts about one graphics binding before reflection has
@@ -233,48 +240,37 @@ pub(crate) fn reconcile_graphics_binding_declarations(
 }
 
 impl GraphicsBindingSpec {
-    pub const fn sampled_texture(binding: u32, stages: GraphicsShaderStageFlags) -> Self {
+    /// A declaration of one resource of `kind` at `binding`, read by `stages`.
+    const fn declared(
+        binding: u32,
+        kind: GraphicsBindingKind,
+        stages: GraphicsShaderStageFlags,
+    ) -> Self {
         Self {
             binding,
-            kind: GraphicsBindingKind::SampledTexture,
+            kind,
             stages,
             name: None,
             sampler: None,
             count: 1,
+            written_by_the_shaders: true,
         }
+    }
+
+    pub const fn sampled_texture(binding: u32, stages: GraphicsShaderStageFlags) -> Self {
+        Self::declared(binding, GraphicsBindingKind::SampledTexture, stages)
     }
 
     pub const fn storage_buffer(binding: u32, stages: GraphicsShaderStageFlags) -> Self {
-        Self {
-            binding,
-            kind: GraphicsBindingKind::StorageBuffer,
-            stages,
-            name: None,
-            sampler: None,
-            count: 1,
-        }
+        Self::declared(binding, GraphicsBindingKind::StorageBuffer, stages)
     }
 
     pub const fn uniform_buffer(binding: u32, stages: GraphicsShaderStageFlags) -> Self {
-        Self {
-            binding,
-            kind: GraphicsBindingKind::UniformBuffer,
-            stages,
-            name: None,
-            sampler: None,
-            count: 1,
-        }
+        Self::declared(binding, GraphicsBindingKind::UniformBuffer, stages)
     }
 
     pub const fn storage_image(binding: u32, stages: GraphicsShaderStageFlags) -> Self {
-        Self {
-            binding,
-            kind: GraphicsBindingKind::StorageImage,
-            stages,
-            name: None,
-            sampler: None,
-            count: 1,
-        }
+        Self::declared(binding, GraphicsBindingKind::StorageImage, stages)
     }
 
     /// Assert the shader's spelling of this binding as well as its slot.
@@ -289,6 +285,11 @@ impl GraphicsBindingSpec {
     pub const fn with_sampler(mut self, sampler: SamplerDescriptor) -> Self {
         self.sampler = Some(sampler);
         self
+    }
+
+    /// Whether any shader stage may write the binding's resource.
+    pub fn written_by_the_shaders(&self) -> bool {
+        self.written_by_the_shaders
     }
 
     /// Declare this binding an array of `count` resources, as the shader's
@@ -827,6 +828,7 @@ pub fn derive_bindings_from_spirv_multistage(
                 name: Some(Cow::Owned(binding.name)),
                 sampler: None,
                 count: binding.count,
+                written_by_the_shaders: true,
             })
             .map(|spec| {
                 spec.refuse_an_array_of_a_kind_that_cannot_be_one("Graphics kernel")

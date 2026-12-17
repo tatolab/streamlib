@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use super::super::clear_value_of_the_wire::clear_value_of_the_wire;
 use super::super::handle_lifecycle::{
-    EscalateHandleRegistry, GeometryBuffersReadOrWritten, GeometryRefillGeneration,
+    EscalateHandleRegistry, GeometryRefillGeneration, HelperBuffersReadOrWritten,
 };
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::pass_lists::{
@@ -39,7 +39,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
     PassStages, RasterDraw, RasterPass, ResourceAccess, StorageAccess, StoreOp, SubresourceRange,
-    UniformBufferFill,
+    UniformBufferFill, storage_access_of_a_graphics_binding,
 };
 use crate::core::context::{
     BoundKernel, BoundResource, PassListBoundForOneSubmission, SurfaceBoundKernelBindingResource,
@@ -419,7 +419,7 @@ pub(in super::super) fn every_subresource_of(
 pub(in super::super) fn resolve_one_graphics_draw<'list>(
     host_gpu_context: &crate::core::context::GpuContext,
     registry: &EscalateHandleRegistry,
-    geometry_buffers: &mut GeometryBuffersReadOrWritten,
+    geometry_buffers: &mut HelperBuffersReadOrWritten,
     request: EscalateRequestDrawPass,
     render_area: EscalateRequestExtent,
     surface_id_the_helper_names: &dyn Fn(u32) -> Result<&'list str>,
@@ -660,7 +660,7 @@ fn uniform_buffers_for_one_tick(
 fn check_the_geometry_for_one_tick<'list>(
     resolved: &mut GraphicsDrawResolvedOnce,
     registry: &EscalateHandleRegistry,
-    geometry_buffers: &mut GeometryBuffersReadOrWritten,
+    geometry_buffers: &mut HelperBuffersReadOrWritten,
     counts: DrawCountsForOneTick,
     surface_id_of: &dyn Fn(u32) -> Result<&'list str>,
 ) -> Result<()> {
@@ -704,7 +704,7 @@ fn check_the_geometry_for_one_tick<'list>(
 pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     host_gpu_context: &crate::core::context::GpuContext,
     registry: &EscalateHandleRegistry,
-    geometry_buffers: &mut GeometryBuffersReadOrWritten,
+    geometry_buffers: &mut HelperBuffersReadOrWritten,
     resolved: &mut GraphicsDrawResolvedOnce,
     values: Option<&DrawValuesForOneTick<'_>>,
     surface_id_of: &dyn Fn(u32) -> Result<&'list str>,
@@ -812,11 +812,11 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
 
     let mut accesses = Vec::new();
     for input in &bound_inputs {
-        let stages = resolved
+        let declared = resolved
             .declared_specs
             .iter()
-            .find(|spec| spec.binding == input.binding_slot)
-            .map_or(PassStages::NONE, |spec| pass_stages_of(spec.stages));
+            .find(|spec| spec.binding == input.binding_slot);
+        let stages = declared.map_or(PassStages::NONE, |spec| pass_stages_of(spec.stages));
         let (resource, usage, subresources) = match &input.surface_bound_resource {
             SurfaceBoundKernelBindingResource::SampledTexture(registration) => (
                 bound.resource_of_the_surface(
@@ -850,7 +850,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
                 ),
                 AccessUsage::StorageBuffer {
                     binding: input.binding_slot,
-                    access: StorageAccess::ReadWrite,
+                    access: storage_access_of_a_graphics_binding(declared),
                 },
                 SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
             ),

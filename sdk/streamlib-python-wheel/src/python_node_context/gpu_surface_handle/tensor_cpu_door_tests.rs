@@ -71,7 +71,7 @@ fn exported_memory_fd(buffer: &HostVulkanBuffer) -> OwnedFd {
 }
 
 /// The device-local tensor the producer writes, as the engine registers it.
-fn register_the_tensor(
+pub(super) fn register_the_tensor(
     share: &SurfaceShareUnderTest,
     host_device: &std::sync::Arc<HostVulkanDevice>,
     tensor_surface_id: &str,

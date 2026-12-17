@@ -7,7 +7,7 @@
 mod compute_kernel_registrations_of_one_helper;
 #[cfg(test)]
 mod failures_a_test_injects;
-mod geometry_buffers_read_or_written;
+mod helper_buffers_read_or_written;
 mod index_bytes_kept_on_the_host;
 mod node_output_pool_slots_kept_until_unheld;
 mod node_output_pools_of_one_helper;
@@ -18,8 +18,8 @@ mod textures_the_pass_lists_let_go_of;
 
 pub(crate) use compute_kernel_registrations_of_one_helper::ComputeKernelHold;
 use compute_kernel_registrations_of_one_helper::ComputeKernelRegistrationsOfOneHelper;
-pub(crate) use geometry_buffers_read_or_written::{
-    GeometryBuffersReadOrWritten, GeometryRefillGeneration,
+pub(crate) use helper_buffers_read_or_written::{
+    GeometryRefillGeneration, HelperBufferKind, HelperBuffersReadOrWritten,
 };
 pub(crate) use index_bytes_kept_on_the_host::{IndexBytesKeptOnTheHost, IndexRangeChecked};
 pub(crate) use node_output_pools_of_one_helper::{
@@ -211,14 +211,35 @@ impl RegisteredHandle {
     /// indices or both.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn is_geometry_buffer(&self) -> bool {
-        use crate::core::rhi::BufferUsages;
-        matches!(self, Self::Buffer { buffer } if buffer.usages().contains(BufferUsages::VERTEX) || buffer.usages().contains(BufferUsages::INDEX))
+        matches!(self, Self::Buffer { buffer } if buffer.is_bound_as_geometry())
     }
 
     /// No geometry buffer is made off Linux and macOS.
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     pub(crate) fn is_geometry_buffer(&self) -> bool {
         false
+    }
+
+    /// The tensor storage buffer this is, where it is one another process
+    /// may import: a buffer made to be bound as neither vertices nor indices.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn storage_buffer_another_process_may_import(
+        &self,
+    ) -> Option<&crate::core::rhi::Buffer> {
+        match self {
+            Self::Buffer { buffer } if buffer.is_a_tensor_another_process_may_import() => {
+                Some(buffer)
+            }
+            _ => None,
+        }
+    }
+
+    /// No tensor is acquired off Linux and macOS.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn storage_buffer_another_process_may_import(
+        &self,
+    ) -> Option<&crate::core::rhi::Buffer> {
+        None
     }
 
     /// Whether releasing this handle also owes the parent-wide buffer map an
@@ -264,8 +285,10 @@ pub(crate) struct EscalateHandleRegistry {
     /// every helper's registrations, so this is how a torn-down helper's are
     /// let go of.
     compute_kernel_registrations_held_for_the_helper: Mutex<ComputeKernelRegistrationsOfOneHelper>,
-    /// Held by a batch of draws from its geometry check through its submit, and by a refill.
-    geometry_buffers_read_or_written: Mutex<GeometryBuffersReadOrWritten>,
+    /// Held by a batch of draws from its geometry check through its submit,
+    /// by a refill, and by a rewrite of a storage buffer another process may
+    /// import once no submission reads one.
+    helper_buffers_read_or_written: Mutex<HelperBuffersReadOrWritten>,
     /// The helper's batches of graphics draws answered at their submit and not
     /// yet found complete, their GPU times no reply carried yet, and its
     /// node's frames counted against its project's budget.
@@ -283,10 +306,10 @@ pub(crate) struct EscalateHandleRegistry {
     /// Where a failure of the helper's GPU work, found after the reply that
     /// answered it, fails the node.
     failure_the_node_reported_of_itself: Arc<FailureTheNodeReportedOfItself>,
-    /// The times a refill went to wait for a submission reading this helper's
-    /// geometry buffers, for a test that holds such a submission back.
+    /// The times a rewrite went to wait for a submission reading this helper's
+    /// buffers, for a test that holds such a submission back.
     #[cfg(test)]
-    refills_waiting_for_a_submission_reading_the_geometry: std::sync::atomic::AtomicUsize,
+    rewrites_waiting_for_a_submission_reading_the_buffers: std::sync::atomic::AtomicUsize,
     /// Which escalate holding textures for the node's pass lists from now
     /// fails once it holds them, as one whose device wait fails does, for a
     /// test of what it let go of: the first at 1, the second at 2; none at 0.
@@ -300,38 +323,38 @@ pub(crate) struct EscalateHandleRegistry {
 }
 
 impl EscalateHandleRegistry {
-    /// Hold this helper's geometry buffers against every other draw and
-    /// refill of theirs until the guard drops, with the host copies of their
-    /// index buffers. Recovers from poisoning: a copy is written whole by one
+    /// Hold this helper's buffers against every other draw and rewrite of
+    /// theirs until the guard drops, with the host copies of their index
+    /// buffers. Recovers from poisoning: a copy is written whole by one
     /// refill's copy, which cannot panic part way.
-    pub(crate) fn hold_the_geometry_buffers(&self) -> MutexGuard<'_, GeometryBuffersReadOrWritten> {
-        self.geometry_buffers_read_or_written
+    pub(crate) fn hold_the_helper_buffers(&self) -> MutexGuard<'_, HelperBuffersReadOrWritten> {
+        self.helper_buffers_read_or_written
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whether a draw or a refill holds this helper's geometry buffers now.
+    /// Whether a draw or a rewrite holds this helper's buffers now.
     #[cfg(test)]
-    pub(crate) fn geometry_buffers_are_held(&self) -> bool {
+    pub(crate) fn helper_buffers_are_held(&self) -> bool {
         matches!(
-            self.geometry_buffers_read_or_written.try_lock(),
+            self.helper_buffers_read_or_written.try_lock(),
             Err(std::sync::TryLockError::WouldBlock)
         )
     }
 
-    /// Count a refill going to wait for a submission reading this helper's
-    /// geometry buffers.
+    /// Count a rewrite going to wait for a submission reading this helper's
+    /// buffers.
     #[cfg(test)]
-    pub(crate) fn count_a_refill_waiting_for_a_submission_reading_the_geometry(&self) {
-        self.refills_waiting_for_a_submission_reading_the_geometry
+    pub(crate) fn count_a_rewrite_waiting_for_a_submission_reading_the_buffers(&self) {
+        self.rewrites_waiting_for_a_submission_reading_the_buffers
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
-    /// How many times a refill went to wait for a submission reading this
-    /// helper's geometry buffers.
+    /// How many times a rewrite went to wait for a submission reading this
+    /// helper's buffers.
     #[cfg(test)]
-    pub(crate) fn refills_waiting_for_a_submission_reading_the_geometry(&self) -> usize {
-        self.refills_waiting_for_a_submission_reading_the_geometry
+    pub(crate) fn rewrites_waiting_for_a_submission_reading_the_buffers(&self) -> usize {
+        self.rewrites_waiting_for_a_submission_reading_the_buffers
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
@@ -567,20 +590,8 @@ impl EscalateHandleRegistry {
         let removed = self
             .locked_one_off_acquisitions_held_for_the_helper()
             .release_held_acquisition(handle_id);
-        if removed
-            .as_ref()
-            .is_some_and(RegisteredHandle::is_geometry_buffer)
-        {
-            let mut geometry_buffers = self.hold_the_geometry_buffers();
-            geometry_buffers.note_a_refill_or_a_release();
-            if removed
-                .as_ref()
-                .is_some_and(RegisteredHandle::is_index_buffer)
-            {
-                geometry_buffers
-                    .index_bytes_kept_on_the_host()
-                    .forget(handle_id);
-            }
+        if let Some(removed) = &removed {
+            self.note_the_buffers_let_go_of([(handle_id, removed)]);
         }
         removed
     }
@@ -592,22 +603,51 @@ impl EscalateHandleRegistry {
         let drained = self
             .locked_one_off_acquisitions_held_for_the_helper()
             .release_every_held_acquisition();
-        if drained
-            .iter()
-            .any(|(_, handle)| handle.is_geometry_buffer())
-        {
-            let mut geometry_buffers = self.hold_the_geometry_buffers();
-            geometry_buffers.note_a_refill_or_a_release();
-            for (handle_id, _) in drained
+        self.note_the_buffers_let_go_of(
+            drained
                 .iter()
-                .filter(|(_, handle)| handle.is_index_buffer())
-            {
-                geometry_buffers
+                .map(|(handle_id, handle)| (handle_id.as_str(), handle)),
+        );
+        drained
+    }
+
+    /// Note, under one hold of the helper's buffers, what letting go of
+    /// `released` ends: the rewrite outside the engine of each tensor among
+    /// them, and, where a geometry buffer is among them, the refill
+    /// generation, with each index buffer's host copy forgotten. Takes no
+    /// hold where none of them is a buffer it tracks.
+    fn note_the_buffers_let_go_of<'released>(
+        &self,
+        released: impl IntoIterator<Item = (&'released str, &'released RegisteredHandle)>,
+    ) {
+        let released: Vec<_> = released
+            .into_iter()
+            .filter_map(|(handle_id, handle)| {
+                let tensor = handle.storage_buffer_another_process_may_import();
+                (handle.is_geometry_buffer() || tensor.is_some())
+                    .then_some((handle_id, handle, tensor))
+            })
+            .collect();
+        if released.is_empty() {
+            return;
+        }
+        let mut helper_buffers = self.hold_the_helper_buffers();
+        if released
+            .iter()
+            .any(|(_, handle, _)| handle.is_geometry_buffer())
+        {
+            helper_buffers.note_a_refill_or_a_release();
+        }
+        for (handle_id, handle, tensor) in released {
+            if handle.is_index_buffer() {
+                helper_buffers
                     .index_bytes_kept_on_the_host()
                     .forget(handle_id);
             }
+            if let Some(tensor) = tensor {
+                helper_buffers.note_a_rewrite_outside_the_engine_ended(tensor);
+            }
         }
-        drained
     }
 
     /// Number of currently-held handles; visible for tests.

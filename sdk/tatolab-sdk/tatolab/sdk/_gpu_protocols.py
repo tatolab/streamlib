@@ -138,7 +138,9 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         `shape` and `dtype` and no pixel geometry; `torch.from_dlpack` writes it
         on the GPU in place, over the engine's own memory with no staging and
         no copy — `kDLCUDA` on Linux, `kDLMetal` on macOS, which torch imports
-        as `mps` and MLX as an array. Closing the handle (or leaving its `with`
+        as `mps` and MLX as an array. On Linux the writable tensor is handed
+        out once every draw of this node still reading the buffer on the GPU
+        has completed. Closing the handle (or leaving its `with`
         block) orders torch's writes ahead of every other holder's read, so
         publish the id after it; an MLX write is ordered by the `mx.eval` it
         owes inside the block. A one-off is released at close; a tensor

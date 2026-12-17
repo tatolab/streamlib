@@ -9,6 +9,8 @@ mod macos;
 mod neither_linux_nor_macos;
 #[cfg(all(test, target_os = "linux"))]
 mod tensor_cpu_door_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod tensor_rewrite_order_tests;
 
 use std::sync::Arc;
 
@@ -28,6 +30,8 @@ use crate::python_gpu_surface_pixel_exchange::{
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
+#[cfg(target_os = "linux")]
+use crate::python_helper_process_pixel_exchange::TensorRewrite;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::a_tensor_surface_is_not_a_pixel_surface;
 use crate::python_helper_process_pixel_exchange::{GpuSurfaceGeometry, PixelSurfaceGeometry};
@@ -36,9 +40,9 @@ use streamlib::sdk::rhi::TensorStorageBufferLayout;
 use super::gpu_surface_device_tensor_scope::PythonGpuSurfaceDeviceTensorScope;
 use super::left_by_a_propagating_exception;
 #[cfg(target_os = "linux")]
-use linux::tensor_storage_buffer_dlpack_device;
+use linux::{order_the_writes_a_dropped_handle_leaves, tensor_storage_buffer_dlpack_device};
 #[cfg(target_os = "macos")]
-use macos::tensor_storage_buffer_dlpack_device;
+use macos::{order_the_writes_a_dropped_handle_leaves, tensor_storage_buffer_dlpack_device};
 
 /// An owned GPU surface as seen from Python.
 ///
@@ -54,12 +58,6 @@ pub(crate) struct PythonGpuSurfaceHandle {
     /// Pixels with a width, height and format, or a tensor storage buffer
     /// with a shape and dtype.
     surface_geometry: GpuSurfaceGeometry,
-    /// Whether a writable tensor capsule went out, whose CUDA or Metal writes
-    /// every settle and every kernel bound to this handle must order ahead of
-    /// the read. Never cleared: the capsule outlives any scope, so torch can
-    /// write through it again.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    a_writable_tensor_capsule_went_out: std::sync::atomic::AtomicBool,
     owned_memory: Mutex<Option<Arc<GpuSurfaceOwnedMemory>>>,
     cpu_access: CpuAccessGate,
     /// Whether the readback staging already holds this lock scope's
@@ -90,8 +88,6 @@ impl PythonGpuSurfaceHandle {
         Self {
             minted_surface_id,
             surface_geometry,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            a_writable_tensor_capsule_went_out: std::sync::atomic::AtomicBool::new(false),
             owned_memory: Mutex::new(Some(owned_memory)),
             cpu_access: CpuAccessGate::new_unlocked(),
             #[cfg(target_os = "linux")]
@@ -105,6 +101,16 @@ impl PythonGpuSurfaceHandle {
         }
     }
 
+    /// Whether a writable capsule over the tensor this handle holds went out;
+    /// `false` once it is closed, and for pixels.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn a_writable_tensor_capsule_went_out(&self) -> bool {
+        self.owned_memory
+            .lock()
+            .as_deref()
+            .is_some_and(a_writable_tensor_capsule_went_out_over)
+    }
+
     /// Order the CUDA or Metal writes a writable tensor capsule took ahead of
     /// a kernel or a CPU copy that reads this surface.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -112,16 +118,13 @@ impl PythonGpuSurfaceHandle {
         &self,
         python: Python<'_>,
     ) -> PyResult<()> {
-        if !self
-            .a_writable_tensor_capsule_went_out
-            .load(std::sync::atomic::Ordering::SeqCst)
-        {
-            return Ok(());
+        let owned_memory = self.owned_memory.lock().clone();
+        match owned_memory {
+            Some(owned_memory) if a_writable_tensor_capsule_went_out_over(&owned_memory) => {
+                publish_tensor_storage_buffer_device_writes(python, &owned_memory)
+            }
+            _ => Ok(()),
         }
-        let Some(owned_memory) = self.owned_memory.lock().clone() else {
-            return Ok(());
-        };
-        publish_tensor_storage_buffer_device_writes(python, &owned_memory)
     }
 
     /// Width, height and format, or the refusal a tensor surface gives every
@@ -172,8 +175,11 @@ impl PythonGpuSurfaceHandle {
     /// A tensor surface's device DLPack capsule, `None` for a pixel surface
     /// or a host request. It needs no lock. A host request goes on to the CPU
     /// door, which on Linux reads the numbers into the readback staging under
-    /// a read-only lock. The acquirer's capsule is writable, and
-    /// the close orders its writes; a resolver's is read-only. A write through
+    /// a read-only lock. The acquirer's capsule is writable; on Linux it is
+    /// handed out once every batch of the helper's still reading the tensor
+    /// has completed, and until the close a batch binding the tensor is
+    /// answered once it is done. The close orders its writes; a resolver's
+    /// capsule is read-only. A write through
     /// the acquirer's tensor after the close is out of contract, not revoked.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn tensor_storage_buffer_dlpack_capsule<'py>(
@@ -209,8 +215,11 @@ impl PythonGpuSurfaceHandle {
         }
         let writable = storage_buffer.writable;
         if writable {
-            self.a_writable_tensor_capsule_went_out
-                .store(true, std::sync::atomic::Ordering::SeqCst);
+            // The tensor is written in place, on another API than the
+            // engine's queue, so every batch still reading it completes first.
+            #[cfg(target_os = "linux")]
+            storage_buffer.order_a_rewrite(python, TensorRewrite::Begins)?;
+            storage_buffer.note_a_writable_capsule_goes_out();
         }
         tensor_storage_buffer_dlpack_capsule(
             python,
@@ -264,13 +273,34 @@ impl PythonGpuSurfaceHandle {
     }
 }
 
+/// Whether `owned_memory` is a tensor a writable capsule went out over.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_writable_tensor_capsule_went_out_over(owned_memory: &GpuSurfaceOwnedMemory) -> bool {
+    owned_memory
+        .tensor_storage_buffer()
+        .is_some_and(|storage_buffer| storage_buffer.a_writable_capsule_went_out())
+}
+
 impl Drop for PythonGpuSurfaceHandle {
-    /// Covers a handle the author never closed. Runs attached (pyclass
-    /// deallocation) — acceptable because the release path attaches with
-    /// `Python::attach` where it needs Python, which is re-entrant from an
-    /// attached thread; `close()` remains the detached fast path.
+    /// Covers a handle the author never closed. It makes no round trip over
+    /// the bridge, as it can be a garbage collector's finalizer on the
+    /// bridge's reader; letting go of a check-out still waits on the
+    /// surface-share service. The writes a writable tensor capsule took before
+    /// this are ordered by the time it returns. On Linux a capsule that
+    /// outlives the handle has its later writes ordered as the tensor's last
+    /// share goes; on macOS nothing orders those. The engine ends the rewrite
+    /// once the tensor is let go of.
     fn drop(&mut self) {
-        self.release_owned_engine_value();
+        #[cfg_attr(
+            not(any(target_os = "linux", target_os = "macos")),
+            expect(unused_mut, reason = "only a tensor's drop looks at its other shares")
+        )]
+        let mut released_share = self.owned_memory.lock().take();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(share) = released_share.as_mut() {
+            order_the_writes_a_dropped_handle_leaves(share);
+        }
+        drop(released_share);
     }
 }
 
@@ -346,6 +376,10 @@ impl PythonGpuSurfaceHandle {
 
     /// Release the underlying GPU resource. Idempotent.
     fn close(&self, python: Python<'_>) -> PyResult<()> {
+        #[cfg(target_os = "linux")]
+        if self.tensor_layout().is_some() {
+            return self.close_the_tensor(python);
+        }
         // Releasing can return a slot to a pool under engine locks and talk to
         // the surface-share daemon — detached, like every potentially-blocking
         // engine call. A pending device write publishes first: the

@@ -320,9 +320,9 @@ impl PassRecorder {
 
         // A buffer has no layout to compare, so it is barriered on every
         // pass: the barrier is the memory dependency itself.
-        for buffer in &raster.bound_storage_buffers {
+        for bound in &raster.bound_storage_buffers {
             recorder.record_buffer_barrier(
-                buffer,
+                &bound.buffer,
                 VulkanStage::ALL_COMMANDS,
                 VulkanStage::ALL_GRAPHICS,
                 VulkanAccess::MEMORY_WRITE,

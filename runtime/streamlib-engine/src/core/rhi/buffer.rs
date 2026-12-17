@@ -16,7 +16,7 @@ use crate::core::{Error, Result};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::ffi::c_void;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 /// What a [`Buffer`] may be used as, fixed when it is allocated. A binding
 /// site refuses a buffer whose usages lack the role it binds it in.
@@ -183,6 +183,31 @@ impl Buffer {
         self.host_inner().may_cross_a_process()
     }
 
+    /// Whether this is a tensor storage buffer another process may import: one
+    /// made to be bound as neither vertices nor indices, whose memory may
+    /// cross a process.
+    pub(crate) fn is_a_tensor_another_process_may_import(&self) -> bool {
+        !self.is_bound_as_geometry() && self.may_cross_a_process()
+    }
+
+    /// Whether this buffer was made to be bound as vertices, indices or both:
+    /// a geometry buffer.
+    pub(crate) fn is_bound_as_geometry(&self) -> bool {
+        let usages = self.usages();
+        usages.contains(BufferUsages::VERTEX) || usages.contains(BufferUsages::INDEX)
+    }
+
+    /// This buffer as a weak reference, which keeps none of its memory alive
+    /// and names this buffer and no other while any reference does.
+    pub(crate) fn weak_reference(&self) -> Weak<crate::vulkan::rhi::HostVulkanBuffer> {
+        Arc::downgrade(&self.host_inner_arc())
+    }
+
+    /// Whether `weak` is a weak reference to this buffer.
+    pub(crate) fn is_named_by(&self, weak: &Weak<crate::vulkan::rhi::HostVulkanBuffer>) -> bool {
+        std::ptr::eq(weak.as_ptr(), self.host_inner())
+    }
+
     /// Total buffer size in bytes. Cached at construction; pure POD
     /// read.
     pub fn byte_size(&self) -> u64 {
@@ -300,7 +325,7 @@ impl Buffer {
     /// **Panics if called from cdylib code** for the same reason
     /// [`Self::host_inner`] does — the handle is only dereferenceable in
     /// host-compiled code.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn host_inner_arc(&self) -> Arc<crate::vulkan::rhi::HostVulkanBuffer> {
         // SAFETY: `self.handle` is `Arc::into_raw(Arc<HostVulkanBuffer>)`
         // (see `from_arc_into_raw`). Incrementing the strong count and

@@ -30,6 +30,14 @@ pub(crate) fn attached_from_any_thread<R>(f: impl FnOnce(Python<'_>) -> R) -> Op
     f.map(|f| f(unsafe { Python::assume_attached() }))
 }
 
+/// Run `wait`, which blocks and touches no Python, with the interpreter released, from any thread,
+/// as [`attached_from_any_thread`] attaches from any: a `Drop` that waits holds no other Python
+/// thread up. Once the interpreter is gone there is nothing to release, and `wait` just runs.
+#[cfg(target_os = "linux")]
+pub(crate) fn detached_from_any_thread<R: Send>(wait: impl Fn() -> R + Sync) -> R {
+    attached_from_any_thread(|python| python.detach(&wait)).unwrap_or_else(&wait)
+}
+
 /// One `PyGILState_Ensure`, released once on drop, also when `f` unwinds.
 struct InterpreterAttachedOnThisThread(pyo3::ffi::PyGILState_STATE);
 

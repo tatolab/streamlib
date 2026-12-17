@@ -30,7 +30,9 @@ mod tests;
 pub(crate) use dependency_edges::{DependencyHazard, PassDependency};
 #[cfg(test)]
 pub(crate) use kernel_interface::KernelBindingInterface;
-pub(crate) use kernel_interface::{KernelBindingKind, KernelInterface};
+pub(crate) use kernel_interface::{
+    KernelBindingKind, KernelInterface, storage_access_of_a_graphics_binding,
+};
 pub(crate) use pass::{
     AccessUsage, ClearValue, ComputePass, DeclaredKernel, LoadOp, NamedResource, PassDeclaration,
     PassKind, PassStages, RasterDraw, RasterPass, ResourceAccess, StorageAccess, StoreOp,

@@ -376,18 +376,11 @@ pub(crate) fn publish_tensor_storage_buffer_device_writes(
     python: Python<'_>,
     owned_memory: &Arc<GpuSurfaceOwnedMemory>,
 ) -> PyResult<()> {
-    let Some(cuda_import) = owned_memory
-        .tensor_storage_buffer()
-        .and_then(|storage_buffer| storage_buffer.cuda_import_already_made())
-    else {
+    let Some(storage_buffer) = owned_memory.tensor_storage_buffer() else {
         return Ok(());
     };
     python
-        .detach(|| {
-            crate::python_cuda_pixel_exchange::synchronize_every_stream_on_the_import_device(
-                &cuda_import,
-            )
-        })
+        .detach(|| storage_buffer.order_the_device_writes())
         .map_err(crate::python_node_context::gpu_operation_error)
 }
 

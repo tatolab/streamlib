@@ -657,8 +657,7 @@ pub(in super::super) fn resolve_a_frame_program(
                     let draw = resolve_one_graphics_draw(
                         host_gpu_context,
                         registry,
-                        geometry_buffers
-                            .get_or_insert_with(|| registry.hold_the_geometry_buffers()),
+                        geometry_buffers.get_or_insert_with(|| registry.hold_the_helper_buffers()),
                         *draw,
                         render_area,
                         &surface_id_the_helper_names,

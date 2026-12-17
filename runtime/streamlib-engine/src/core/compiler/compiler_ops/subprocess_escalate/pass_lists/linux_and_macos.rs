@@ -6,7 +6,7 @@ use super::super::compute::declare_one_dispatch_for_a_tick;
 use super::super::graphics::{
     GpuTimesKeptFor, PassListAdmission, declare_one_graphics_draw_for_a_tick, every_subresource_of,
 };
-use super::super::handle_lifecycle::EscalateHandleRegistry;
+use super::super::handle_lifecycle::{EscalateHandleRegistry, HelperBufferKind};
 use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     TexturesResolvedOnce, publish_bound_surface_layouts_to_surface_share,
@@ -35,8 +35,9 @@ use crate::core::context::pass_declaration::{
 };
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::{
-    BoundResource, GpuContextLimitedAccess, LoweredPassNamed, PassListBoundForOneSubmission,
-    PassListHandedOff, SurfaceClaimedAgainstProducerReuse,
+    A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, BoundResource,
+    GpuContextLimitedAccess, LoweredPassNamed, PassListBoundForOneSubmission, PassListHandedOff,
+    SurfaceClaimedAgainstProducerReuse,
 };
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::GpuPoolSlotFrameDescriptorBody;
@@ -309,22 +310,21 @@ struct WhatAPassListReads {
 /// among it set to its fallback candidate for this tick.
 /// Every other selector reads its first candidate.
 ///
-/// The helper's geometry buffers are held, when the list draws, from the
-/// first draw's declaration through the submit, and the submission is noted
-/// as one reading them, which a refill waits for; a draw's geometry is
-/// checked again where a refill or a release since it was last checked, or
-/// the tick's draw counts, may have moved it. They are taken before the
-/// context's lock over pass lists, and nothing takes that lock before a
-/// geometry hold, so the order cannot deadlock. The lock over the helper's
-/// lists is taken alone, before the geometry hold, and after it is let go,
-/// never around either lock. What the list reads is handed to it once
-/// submitted, and held until its submission completes, the claim on each
-/// frame it imports among it; the frame it is counted in is reserved before
-/// it resolves anything, and let go of unless it is submitted. Each temporal
-/// history the list names is flipped once it is submitted, its current
-/// texture noted written where a pass writes it. The GPU times of a retained
-/// program's submission are kept for the answer to a later tick of it, and
-/// any other's for the next reply.
+/// The helper's buffers are held, when the list draws, from the first draw's
+/// declaration through the submit, and the submission is noted as one reading
+/// its geometry buffers, which a refill waits for; a draw's geometry is checked
+/// again where a refill or a release since it was last checked, or the tick's
+/// draw counts, may have moved it. They are taken before the context's lock
+/// over pass lists, and nothing takes that lock before a hold of the helper's
+/// buffers, so the order cannot deadlock. The lock over the helper's lists is
+/// taken alone, before that hold, and after it is let go, never around either
+/// lock. What the list reads is handed to it once submitted, and held until its
+/// submission completes, the claim on each frame it imports among it; the frame
+/// it is counted in is reserved before it resolves anything, and let go of
+/// unless it is submitted. Each temporal history the list names is flipped once
+/// it is submitted, its current texture noted written where a pass writes it.
+/// The GPU times of a retained program's submission are kept for the answer to
+/// a later tick of it, and any other's for the next reply.
 ///
 /// The tick follows the extent it carries, and is held by a
 /// [`TickInFlight`] until its submission is queued: from there the extent
@@ -441,7 +441,7 @@ pub(super) fn run_one_tick(
         &fallbacks_this_tick,
         tick.choices,
     )?;
-    let mut geometry_buffers = draws.then(|| registry.hold_the_geometry_buffers());
+    let mut helper_buffers = draws.then(|| registry.hold_the_helper_buffers());
     let mut bound = PassListBoundForOneSubmission::default();
     for (surface_id, held) in resources.held_by_the_engine {
         bound.hold_the_surface(surface_id, held);
@@ -494,7 +494,7 @@ pub(super) fn run_one_tick(
             PassKindResolvedOnce::Draw(draw) => declare_one_graphics_draw_for_a_tick(
                 host_gpu_context,
                 registry,
-                geometry_buffers.get_or_insert_with(|| registry.hold_the_geometry_buffers()),
+                helper_buffers.get_or_insert_with(|| registry.hold_the_helper_buffers()),
                 draw,
                 values.and_then(PassValuesForOneTick::of_a_draw),
                 &surface_id_of,
@@ -550,21 +550,60 @@ pub(super) fn run_one_tick(
     }
     let passes = host_gpu_context.lower_the_pass_list(&bound)?;
     let binding_resolution = resolution_started.elapsed();
+    // A list binding a storage buffer another process may import holds the
+    // helper's buffers through its submit too, and its submission is noted as
+    // one reading such a buffer, which a rewrite of one waits for; only on
+    // the platforms that answer a batch only reading one at its submit.
+    let tracks_reads_of_a_storage_buffer_another_process_may_import =
+        A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT
+            && passes
+                .iter()
+                .any(|named| named.pass.binds_a_storage_buffer_that_may_cross_a_process());
+    if tracks_reads_of_a_storage_buffer_another_process_may_import {
+        helper_buffers.get_or_insert_with(|| registry.hold_the_helper_buffers());
+    }
+    // A tensor the helper holds a writable view of may be written while the
+    // list reads it, so such a list is answered only once it is done; one the
+    // helper let go of, as by dropping its handle, no longer is written.
+    if let Some(held) = helper_buffers.as_mut() {
+        held.forget_the_rewrites_of_tensors_let_go_of(|surface_id| {
+            host_gpu_context
+                .whether_another_process_holds_the_surface(surface_id)
+                .unwrap_or(true)
+        });
+    }
+    let binds_a_tensor_written_outside_the_engine =
+        tracks_reads_of_a_storage_buffer_another_process_may_import
+            && helper_buffers.as_ref().is_some_and(|held| {
+                passes.iter().any(|named| {
+                    named
+                        .pass
+                        .storage_buffers_bound()
+                        .any(|buffer| held.is_written_outside_the_engine(buffer))
+                })
+            });
     let in_flight = host_gpu_context.submit_the_lowered_passes(&passes)?;
     if let Some(submission) = in_flight.submission() {
         if let Some(frame_reservation) = frame_reservation {
             frame_reservation
                 .note_the_submission(submission, in_flight.completions_signaled().to_vec());
         }
-        if let Some(geometry_buffers) = geometry_buffers.as_mut()
-            && passes
+        if let Some(helper_buffers) = helper_buffers.as_mut() {
+            if passes
                 .iter()
                 .any(|named| named.pass.reads_geometry_buffers())
-        {
-            geometry_buffers.read_by(submission);
+            {
+                helper_buffers.read_by(HelperBufferKind::Geometry, submission);
+            }
+            if tracks_reads_of_a_storage_buffer_another_process_may_import {
+                helper_buffers.read_by(
+                    HelperBufferKind::StorageBufferAnotherProcessMayImport,
+                    submission,
+                );
+            }
         }
     }
-    drop(geometry_buffers);
+    drop(helper_buffers);
     tick_in_flight.submitted();
     {
         // Flipped once the frame writing it is submitted: the next frame
@@ -608,7 +647,7 @@ pub(super) fn run_one_tick(
     // A list that draws is handed to its readers at its submit where its
     // pictures carry their completion; any other is answered once its work is
     // done, so its caller reads what it wrote as soon as the reply arrives.
-    let handed_off = if draws {
+    let handed_off = if draws && !binds_a_tensor_written_outside_the_engine {
         host_gpu_context.hand_off_the_pass_list(in_flight)?
     } else {
         let (times, gpu_times) = host_gpu_context.wait_for_the_pass_list(in_flight)?;

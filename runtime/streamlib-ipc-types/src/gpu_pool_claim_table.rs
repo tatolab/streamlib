@@ -162,6 +162,17 @@ impl GpuPoolClaimTableRow {
             .any(|column_count| column_count.load(Ordering::SeqCst) != 0)
     }
 
+    /// Whether a claim holds frame `generation`: some column claims the row
+    /// while the row still publishes that frame. A row is never republished
+    /// under a claim, so a claim on a row publishing a later frame holds that
+    /// one. [`Self::retire_for_a_rehand`] marks the row retiring before it
+    /// looks for a claim the second time, so the mark says nothing of one: a
+    /// claimed frame is held through it, from its claim to its release.
+    pub fn is_the_frame_claimed(&self, generation: u64) -> bool {
+        let (published_generation, _retiring) = self.published_generation_and_retiring();
+        published_generation == generation && self.is_claimed()
+    }
+
     /// The generation the slot publishes, its retiring bit included.
     pub fn published_generation(&self) -> u64 {
         self.published_generation.load(Ordering::SeqCst)
@@ -341,6 +352,46 @@ mod tests {
                 .is_err()
         );
         assert!(!row.is_claimed());
+    }
+
+    #[test]
+    fn a_claim_holds_the_frame_its_row_publishes_and_no_other() {
+        let row = GpuPoolClaimTableRow::unpublished();
+        let column = GpuPoolClaimantColumn::at(0).unwrap();
+        row.publish_generation(7);
+        assert!(!row.is_the_frame_claimed(7), "no process claims the frame");
+
+        row.claim_frame(column, 7).unwrap();
+        assert!(row.is_the_frame_claimed(7));
+        assert!(
+            !row.is_the_frame_claimed(6),
+            "a claim on the slot's later frame holds the earlier one"
+        );
+
+        row.release_frame_claim(column);
+        assert!(!row.is_the_frame_claimed(7));
+    }
+
+    /// The state a rehand test leaves between marking the row retiring and
+    /// finding the claim that landed after its first look.
+    #[test]
+    fn a_claimed_frame_stays_claimed_while_its_row_is_marked_retiring() {
+        let row = GpuPoolClaimTableRow::unpublished();
+        let column = GpuPoolClaimantColumn::at(0).unwrap();
+        row.publish_generation(7);
+        row.claim_frame(column, 7).unwrap();
+
+        row.published_generation.store(
+            7 | GPU_POOL_CLAIM_TABLE_RETIRING_GENERATION_BIT,
+            Ordering::SeqCst,
+        );
+
+        assert!(
+            row.is_the_frame_claimed(7),
+            "the retiring mark hid the claim on the frame"
+        );
+        row.release_frame_claim(column);
+        assert!(!row.is_the_frame_claimed(7));
     }
 
     #[test]

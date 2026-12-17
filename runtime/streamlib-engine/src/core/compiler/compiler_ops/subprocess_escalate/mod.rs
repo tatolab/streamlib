@@ -110,6 +110,7 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::ReleaseSharedNativeServiceLease(p) => Some(&p.request_id),
         EscalateRequest::RunCpuReadbackCopy(p) => Some(&p.request_id),
         EscalateRequest::OrderARawHandleExport(p) => Some(&p.request_id),
+        EscalateRequest::OrderAStorageBufferRewrite(p) => Some(&p.request_id),
         EscalateRequest::CreateGeometryBuffer(p) => Some(&p.request_id),
         EscalateRequest::ConvertSurfaceInto(p) => Some(&p.request_id),
         EscalateRequest::WaitDeviceIdle(p) => Some(&p.request_id),
@@ -300,6 +301,9 @@ pub(crate) fn handle_escalate_op(
         ),
         EscalateRequest::RefillGeometryBuffer(req) => Some(
             graphics::handle_refill_geometry_buffer(sandbox, registry, rid, req),
+        ),
+        EscalateRequest::OrderAStorageBufferRewrite(req) => Some(
+            graphics::handle_order_a_storage_buffer_rewrite(sandbox, registry, rid, req),
         ),
         EscalateRequest::RegisterAccelerationStructureBlas(req) => Some(
             ray_tracing::handle_register_acceleration_structure_blas(sandbox, registry, rid, req),

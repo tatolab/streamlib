@@ -103,6 +103,25 @@ impl GpuPoolClaimTable {
             .map(GpuPoolClaimTableRow::published_generation_and_retiring)
     }
 
+    /// Whether a claim holds frame `generation` of the row `row_index`, as
+    /// [`GpuPoolClaimTableRow::is_the_frame_claimed`] answers it; `false` for
+    /// a row past the table's.
+    pub(crate) fn whether_a_claim_holds_the_frame(&self, row_index: u32, generation: u64) -> bool {
+        self.shared_rows
+            .rows()
+            .get(row_index as usize)
+            .is_some_and(|row| row.is_the_frame_claimed(generation))
+    }
+
+    /// The index of the row the pool slot `pool_slot_key` leases here.
+    fn row_index_of_the_slot(&self, pool_slot_key: &str) -> Option<u32> {
+        self.bookkeeping()
+            .occupant_by_row
+            .iter()
+            .position(|occupant| occupant.pool_slot_key.as_deref() == Some(pool_slot_key))
+            .map(|row_index| row_index as u32)
+    }
+
     /// The shared rows, for handing the table to another process.
     pub(crate) fn shared_rows(&self) -> &GpuPoolClaimTableSharedRows {
         &self.shared_rows
@@ -277,6 +296,23 @@ impl GpuPoolClaimTables {
             .and_then(Weak::upgrade)
     }
 
+    /// The table the pool slot `pool_slot_key` leases its row from and that
+    /// row's index, while a pool holds the table.
+    pub(crate) fn table_and_row_index_of_the_slot(
+        &self,
+        pool_slot_key: &str,
+    ) -> Option<(Arc<GpuPoolClaimTable>, u32)> {
+        self.table_by_pool_uuid
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .filter_map(Weak::upgrade)
+            .find_map(|table| {
+                let row_index = table.row_index_of_the_slot(pool_slot_key)?;
+                Some((table, row_index))
+            })
+    }
+
     fn create_table(&self, pool_name: &str) -> Result<Arc<GpuPoolClaimTable>> {
         let table = Arc::new(GpuPoolClaimTable::create(pool_name)?);
         let mut table_by_pool_uuid = self
@@ -377,6 +413,37 @@ pub(crate) fn gpu_pool_claim_table_row_for_a_shared_slot(
 mod tests {
     use super::*;
     use streamlib_ipc_types::GpuPoolSlotRehandTest;
+
+    #[test]
+    fn a_slots_claimed_frame_is_held_in_the_table_its_row_is_leased_from() {
+        let every_claim_table = GpuPoolClaimTables::default();
+        let mut pool = GpuPoolClaimTablesOfOnePool::named("claimed-pool");
+        let _another_slot = pool
+            .lease_a_row_for_a_slot(&every_claim_table, "another-slot")
+            .unwrap();
+        let slot = pool
+            .lease_a_row_for_a_slot(&every_claim_table, "slot")
+            .unwrap();
+        let column = GpuPoolClaimantColumn::at(0).unwrap();
+        let held = |generation| {
+            let (table, row_index) = every_claim_table
+                .table_and_row_index_of_the_slot("slot")
+                .unwrap();
+            assert_eq!(row_index, slot.row_index());
+            table.whether_a_claim_holds_the_frame(row_index, generation)
+        };
+        assert!(
+            every_claim_table
+                .table_and_row_index_of_the_slot("no-slot")
+                .is_none()
+        );
+
+        slot.row().publish_generation(1);
+        assert!(!held(1), "a frame no process claims is held by none");
+        slot.row().claim_frame(column, 1).unwrap();
+        assert!(held(1));
+        assert!(!held(2), "the claim holds a frame its row never published");
+    }
 
     #[test]
     fn a_pool_past_one_tables_rows_leases_from_a_second_named_table() {

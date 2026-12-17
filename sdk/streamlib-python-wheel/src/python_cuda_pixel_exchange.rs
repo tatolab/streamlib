@@ -112,10 +112,17 @@ impl Drop for CudaImportedSurface {
 /// import (and torch) live in, and the thread's prior current device is
 /// restored — this runs on the thread user Python executes on, and
 /// leaving it repointed would surprise a multi-GPU consumer.
+///
+/// It is not for use beside a CUDA graph capture on the device, by any
+/// thread: CUDA can refuse the synchronize, which fails this, and the
+/// synchronize can invalidate the capture.
 pub(crate) fn synchronize_every_stream_on_the_import_device(
     import: &CudaImportedSurface,
 ) -> Result<(), String> {
     let device_ordinal = import.dlpack_device.device_id;
+    // SAFETY: each call reads or sets this thread's current device, through a
+    // pointer to a live local or by the ordinal `import` was made on, and
+    // `import` keeps that device's CUDA context in use throughout.
     unsafe {
         let mut device_before_the_sync: i32 = 0;
         sys::cudaGetDevice(&mut device_before_the_sync)

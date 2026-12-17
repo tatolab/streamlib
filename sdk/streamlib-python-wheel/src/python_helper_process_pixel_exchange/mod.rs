@@ -32,11 +32,17 @@ mod parent_and_surface_share_round_trips;
 mod pooled_gpu_frame_claims;
 #[cfg(target_os = "linux")]
 mod raw_handle_export;
+#[cfg(all(test, target_os = "linux"))]
+mod release_once_the_interpreter_is_gone_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod storage_buffer;
+#[cfg(all(test, target_os = "linux"))]
+mod storage_buffer_rewrite_order_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surface_color_conversion;
 mod surface_copy;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod tensor_steps_taken;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod vk_image_creation_recipe_wire_parse;
 
@@ -48,12 +54,15 @@ pub(crate) use checked_out_surface::{
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use parent_and_surface_share_round_trips::{
-    escalate_round_trip_to_parent, hand_a_release_handle_to_the_release_worker,
-    refuse_check_out_the_service_declined, required_positive_u32_check_out_metadata_field,
-    response_field, write_copied_into_by_a_frame_program_onto_escalate_op,
+    escalate_round_trip_to_parent, escalate_round_trip_waiting_on_the_gpu_to_parent,
+    hand_a_release_handle_to_the_release_worker, refuse_check_out_the_service_declined,
+    required_positive_u32_check_out_metadata_field, response_field,
+    write_copied_into_by_a_frame_program_onto_escalate_op,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pooled_gpu_frame_claims::pooled_frame_an_acquire_answered;
+#[cfg(target_os = "linux")]
+pub(crate) use storage_buffer::TensorRewrite;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use vk_image_creation_recipe_wire_parse::vk_image_creation_recipe_of_check_out;
 

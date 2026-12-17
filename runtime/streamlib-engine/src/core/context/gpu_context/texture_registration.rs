@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::core::rhi::split_pool_slot_and_frame_generation;
 
 impl GpuContext {
     /// Register a texture in the same-process texture cache.
@@ -197,6 +199,39 @@ impl GpuContext {
             .lock()
             .get(pool_slot_key_of_surface_id(surface_id))
             .map(|registered| registered.buffer.clone())
+    }
+
+    /// Whether another process still holds `surface_id`: a check-out of its
+    /// slot, or, for a frame of a pool sharing a claim table, a claim on the
+    /// frame's row while the row still publishes that frame, as a helper holds
+    /// a frame of its own node output pool. `None` where this process keeps
+    /// no record of either, and `Some(true)` where its check-outs cannot be
+    /// read.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn whether_another_process_holds_the_surface(
+        &self,
+        surface_id: &str,
+    ) -> Option<bool> {
+        let check_out_leases = SurfaceStore::check_out_lease_registry_of_the_engines_own(
+            &self.engines_own_surface_store,
+        )?;
+        let checked_out = check_out_leases
+            .outstanding_check_out_count(surface_id)
+            .map_or(true, |outstanding| outstanding > 0);
+        let claimed = || {
+            let Some((pool_slot_key, generation)) =
+                split_pool_slot_and_frame_generation(surface_id)
+            else {
+                return false;
+            };
+            check_out_leases
+                .gpu_pool_claim_tables()
+                .table_and_row_index_of_the_slot(pool_slot_key)
+                .is_some_and(|(table, row_index)| {
+                    table.whether_a_claim_holds_the_frame(row_index, generation)
+                })
+        };
+        Some(checked_out || claimed())
     }
 
     /// Acquire this process's registered texture for `surface_id` back from

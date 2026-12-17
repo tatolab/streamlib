@@ -14,6 +14,7 @@ use super::concurrent_helper_draw_batch_tests::{
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestNodeOutputPool;
 use crate::core::test_support::rig_only_capability_skip::{
     RigOnlyCapability, skip_because_this_machine_lacks_naming_the_refusal,
 };
@@ -540,48 +541,96 @@ float4 main(float4 position : SV_Position) : SV_Target {
 }
 ";
 
-/// A batch binding a tensor storage buffer another process may import names
-/// no completion value for it, as a storage buffer carries none: the batch
-/// waits on the GPU before its reply, though the picture it draws carries a
-/// completion timeline.
-#[test]
-fn a_batch_binding_a_storage_buffer_another_process_reads_is_handed_off_only_once_drawn() {
-    let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("no GPU — skipping");
-        return;
-    };
-    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-tensor");
-    let registry = EscalateHandleRegistry::new();
-    let storage = answered(
-        &sandbox,
-        &registry,
-        EscalateRequest::AcquireStorageBuffer(EscalateRequestAcquireStorageBuffer {
-            request_id: "acquire-tensor".to_string(),
-            dtype: "int32".to_string(),
-            shape: vec![4],
-            node_output_pool: None,
-        }),
-    );
-    let EscalateResponse::Ok(storage) = storage else {
-        panic!("acquiring a tensor storage buffer failed: {storage:?}");
-    };
-    let kernel_id = register_graphics_kernel_or_panic(
-        &sandbox,
-        &registry,
-        register_from_slang("reading-a-tensor", STORAGE_BUFFER_READ_FRAGMENT_SLANG),
-    )
-    .handle_id;
-    let drawing = |request_id: &str| {
-        let mut drawing = drawing_into(request_id, &kernel_id, "picture-beside-a-tensor");
+/// A helper drawing over a picture beside a tensor storage buffer it acquired
+/// and its draw reads, which another process may import.
+pub(super) struct AHelperReadingATensor {
+    pub(super) registry: Arc<EscalateHandleRegistry>,
+    pub(super) tensor_surface_id: String,
+    kernel_id: String,
+    picture_surface_id: String,
+}
+
+impl AHelperReadingATensor {
+    /// A helper that acquired a one-off tensor and registered a kernel reading
+    /// it, drawing over `picture_surface_id`.
+    pub(super) fn drawing_over(
+        sandbox: &GpuContextLimitedAccess,
+        picture_surface_id: &str,
+    ) -> Self {
+        Self::acquiring(sandbox, picture_surface_id, None)
+    }
+
+    /// As [`Self::drawing_over`], the tensor a frame of the node output pool
+    /// `pool_key` instead.
+    pub(super) fn drawing_over_a_frame_of_the_pool(
+        sandbox: &GpuContextLimitedAccess,
+        picture_surface_id: &str,
+        pool_key: &str,
+    ) -> Self {
+        let node_output_pool = EscalateRequestNodeOutputPool {
+            pool_key: pool_key.to_string(),
+            rotation_depth: 1,
+        };
+        Self::acquiring(sandbox, picture_surface_id, Some(node_output_pool))
+    }
+
+    fn acquiring(
+        sandbox: &GpuContextLimitedAccess,
+        picture_surface_id: &str,
+        node_output_pool: Option<EscalateRequestNodeOutputPool>,
+    ) -> Self {
+        let registry = EscalateHandleRegistry::new();
+        let storage = answered(
+            sandbox,
+            &registry,
+            EscalateRequest::AcquireStorageBuffer(EscalateRequestAcquireStorageBuffer {
+                request_id: "acquire-tensor".to_string(),
+                dtype: "int32".to_string(),
+                shape: vec![4],
+                node_output_pool,
+            }),
+        );
+        let EscalateResponse::Ok(storage) = storage else {
+            panic!("acquiring a tensor storage buffer failed: {storage:?}");
+        };
+        let kernel_id = register_graphics_kernel_or_panic(
+            sandbox,
+            &registry,
+            register_from_slang("reading-a-tensor", STORAGE_BUFFER_READ_FRAGMENT_SLANG),
+        )
+        .handle_id;
+        Self {
+            registry,
+            tensor_surface_id: storage.handle_id,
+            kernel_id,
+            picture_surface_id: picture_surface_id.to_string(),
+        }
+    }
+
+    /// A draw over the picture reading the tensor.
+    pub(super) fn drawing(&self, request_id: &str) -> DrawRequest {
+        let mut drawing = drawing_into(request_id, &self.kernel_id, &self.picture_surface_id);
         drawing.bindings = vec![DrawBindingUnderTest {
             element: 0,
             kind: EscalateGraphicsBindingKind::StorageBuffer,
             name: "scores".to_string(),
-            surface_uuid: storage.handle_id.clone(),
+            surface_uuid: self.tensor_surface_id.clone(),
         }];
         drawing
-    };
+    }
+}
+
+/// A batch whose draw only reads a tensor storage buffer another process may
+/// import, its shader declaring it a `StructuredBuffer`, is held back on the
+/// GPU and still answered at its submit: nothing it hands its readers is new,
+/// so it waits on the GPU for nothing, and a rewrite of the tensor waits for
+/// it instead.
+#[test]
+fn a_batch_only_reading_a_storage_buffer_another_process_reads_is_handed_off_at_its_submit() {
+    let sandbox = a_gpu_sandbox();
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-tensor");
+    let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-a-tensor");
 
     let gate = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
@@ -597,22 +646,24 @@ fn a_batch_binding_a_storage_buffer_another_process_reads_is_handed_off_only_onc
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
-    let while_held_back = draw(&sandbox, &registry, drawing("frame-1"));
+    let waits_before = sandbox.host_inner().counted_host_waits_on_gpu_work_count();
+    let while_held_back = draw(&sandbox, &helper.registry, helper.drawing("frame-1"));
+    let waited_while_held_back =
+        sandbox.host_inner().counted_host_waits_on_gpu_work_count() - waits_before;
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(None);
     gpu.let_go();
     gpu.drain();
-    let once_let_go = draw(&sandbox, &registry, drawing("frame-1-again"));
 
-    assert_the_batch_waited_on_the_gpu_while_held_back(
-        while_held_back,
-        "the batch handed off a tensor storage buffer another process reads before the GPU ran \
-         it",
-    );
     assert!(
-        matches!(once_let_go, EscalateResponse::Ok(_)),
-        "{once_let_go:?}"
+        matches!(while_held_back, EscalateResponse::Ok(_)),
+        "the batch only reading a tensor storage buffer was not answered at its submit: \
+         {while_held_back:?}"
+    );
+    assert_eq!(
+        waited_while_held_back, 0,
+        "the batch only reading a tensor storage buffer waited on the GPU"
     );
 }
 

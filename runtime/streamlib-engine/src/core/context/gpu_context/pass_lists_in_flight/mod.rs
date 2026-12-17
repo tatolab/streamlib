@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION;
 use super::pass_list_submission::PassListSubmitted;
-use super::pass_lowering::{LoweredPass, LoweredPassNamed};
+use super::pass_lowering::{LoweredBoundStorageBuffer, LoweredPass, LoweredPassNamed};
 use super::whether_a_batch_completed::BatchCompletionRead;
 use crate::core::context::held_until_queue_submissions_complete::{
     HeldUntilItsQueueSubmissionsComplete, HeldUntilQueueSubmissionsComplete,
@@ -68,8 +68,10 @@ pub(super) struct SurfacesAPassListWrites {
     /// carries no completion timeline, whose readers the engine orders after
     /// the write only by the batch's own wait: a texture that may cross a
     /// process on a device that exports none, a storage buffer a draw binds
-    /// that may cross a process, or any pixel buffer a copy fills. A texture
-    /// whose memory was handed out as a raw handle is waited on too, as
+    /// that may cross a process and whose shaders do not declare it never
+    /// written, or any pixel buffer a copy fills. A storage buffer a draw only
+    /// reads needs no wait: what rewrites it waits for the batch's read. A
+    /// texture whose memory was handed out as a raw handle is waited on too, as
     /// [`PassListInFlight`] reads once its values are recorded. Any other
     /// texture with a completion timeline needs no wait: a reader whose frame names the value waits for
     /// it, and every other reader checks the texture out, which the engine
@@ -115,11 +117,12 @@ impl SurfacesAPassListWrites {
                                     .map(|bound| &bound.registration),
                             ),
                     );
-                    if raster
-                        .bound_storage_buffers
-                        .iter()
-                        .any(crate::core::rhi::Buffer::may_cross_a_process)
-                    {
+                    if raster.bound_storage_buffers.iter().any(|bound| {
+                        a_bound_storage_buffer_needs_the_batchs_wait(
+                            bound,
+                            A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT,
+                        )
+                    }) {
                         writes.writes_a_surface_another_process_reads_with_no_completion_timeline =
                             true;
                     }
@@ -177,6 +180,34 @@ impl SurfacesAPassListWrites {
         }
         Ok(writes)
     }
+}
+
+/// Whether, on the platform `target_os` names as `std::env::consts::OS`
+/// does, a batch only reading a storage buffer another process may import
+/// is answered at its submit, and the reads of such buffers are tracked for
+/// a rewrite to wait for: only on Linux, the one platform whose helpers order
+/// their rewrites of a tensor after the reads of it.
+pub(crate) const fn a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(
+    target_os: &str,
+) -> bool {
+    matches!(target_os.as_bytes(), b"linux")
+}
+
+/// [`a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on`]
+/// this platform.
+pub(crate) const A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT: bool =
+    a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(std::env::consts::OS);
+
+/// Whether a raster pass binding `bound` makes its batch wait before its
+/// reply: where the buffer may cross a process and the pass may write it, or
+/// where `a_batch_only_reading_one_returns_at_its_submit` is false, as off
+/// Linux.
+fn a_bound_storage_buffer_needs_the_batchs_wait(
+    bound: &LoweredBoundStorageBuffer,
+    a_batch_only_reading_one_returns_at_its_submit: bool,
+) -> bool {
+    bound.buffer.may_cross_a_process()
+        && (bound.written || !a_batch_only_reading_one_returns_at_its_submit)
 }
 
 /// The value `completions_signaled` signals on `registration`'s completion
@@ -519,9 +550,10 @@ impl GpuContext {
     /// every write submitted to each picture. A batch is waited on, as
     /// [`Self::wait_for_the_pass_list`] does, where nothing else tells its
     /// readers when it is drawn: it binds a storage buffer another process may
-    /// import, copies into a pixel buffer, writes a texture another process may
-    /// import that carries no completion timeline, as on a device that exports
-    /// none, or writes a texture whose memory was handed out as a raw handle.
+    /// import that its shaders do not declare never written, copies into a
+    /// pixel buffer, writes a texture another process may import that carries
+    /// no completion timeline, as on a device that exports none, or writes a
+    /// texture whose memory was handed out as a raw handle.
     #[tracing::instrument(level = "trace", skip_all, fields(timed_passes = in_flight.names_of_the_timed_passes.len()))]
     pub(crate) fn hand_off_the_pass_list(
         &self,
@@ -641,3 +673,6 @@ impl GpuContext {
         self.pass_list_holds.count()
     }
 }
+
+#[cfg(test)]
+mod tests;

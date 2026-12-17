@@ -6,9 +6,10 @@ use std::sync::Arc;
 use pyo3::prelude::*;
 
 use super::PythonGpuSurfaceHandle;
+use crate::python_attached_from_any_thread::attached_from_any_thread;
 use crate::python_gpu_surface_pixel_exchange::{
     DlpackExchangeShape, GpuSurfaceOwnedMemory, METAL_DLPACK_DEVICE, dlpack_device_as_python_pair,
-    metal_dlpack_capsule,
+    metal_dlpack_capsule, publish_tensor_storage_buffer_device_writes,
 };
 use crate::python_metal_framework_queue_synchronization::drain_torch_mps_queue_if_imported;
 
@@ -39,10 +40,7 @@ impl PythonGpuSurfaceHandle {
         &self,
         python: Python<'_>,
     ) -> PyResult<()> {
-        if self
-            .a_writable_tensor_capsule_went_out
-            .load(std::sync::atomic::Ordering::SeqCst)
-        {
+        if self.a_writable_tensor_capsule_went_out() {
             return self.order_tensor_device_writes_ahead_of_a_read(python);
         }
         let metal_writes_retired = if self
@@ -127,6 +125,21 @@ impl PythonGpuSurfaceHandle {
     ) -> PyResult<()> {
         self.settle_this_lock_scopes_pending_writes(python)
     }
+}
+
+/// Retire the torch-MPS writes a tensor's writable capsule may have left
+/// queued, as its handle is dropped unclosed: a reader naming the tensor by
+/// its surface id reads what was written before the drop. The tensor's own
+/// last share drains nothing, so this runs whether or not a capsule lives on.
+pub(super) fn order_the_writes_a_dropped_handle_leaves(share: &mut Arc<GpuSurfaceOwnedMemory>) {
+    if !super::a_writable_tensor_capsule_went_out_over(share) {
+        return;
+    }
+    attached_from_any_thread(|python| {
+        if let Err(not_ordered) = publish_tensor_storage_buffer_device_writes(python, share) {
+            tracing::warn!(%not_ordered, "a dropped tensor handle's writes were not ordered");
+        }
+    });
 }
 
 /// The DLPack device a tensor storage buffer's capsule lives on: `kDLMetal`.
