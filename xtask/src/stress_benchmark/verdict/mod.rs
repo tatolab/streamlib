@@ -91,7 +91,9 @@ impl GatedRuns {
         // Each run's Scene Renders are read most redeclaring first, not by the place each drew
         // at: their first draws race, so a render's place can differ between runs, and a vote
         // place by place would split one that always redeclares across two places.
-        let redeclared_runs: Vec<Vec<Option<bool>>> = read
+        // Every measured run votes, also one on a shared GPU: sharing the GPU waives a run's
+        // timing, never what its frame program did.
+        let redeclared_runs: Vec<Vec<Option<bool>>> = measured
             .iter()
             .map(|run| {
                 let mut redeclared: Vec<Option<bool>> = run

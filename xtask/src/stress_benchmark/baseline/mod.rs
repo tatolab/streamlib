@@ -124,6 +124,15 @@ impl Baseline {
                     .all(|run| run.scene_renders.len() == renders),
                 "the runs of {name} drew with different numbers of Scene Renders"
             );
+            anyhow::ensure!(
+                !measured.iter().any(|run| run
+                    .gpu_shared_with
+                    .iter()
+                    .any(|user| super::gpu_sharing::is_an_unknown_user(user))),
+                "the GPU's users could not be sampled during a run of {name}, so whether its \
+                 baseline was measured on a shared GPU is unknown; capture it again once \
+                 sampling works"
+            );
             most_runs = most_runs.max(measured.len());
             // Read as the gate reads a pull request's runs: those on an idle GPU when there are
             // any.

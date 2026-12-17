@@ -218,3 +218,21 @@ fn baselines_and_results_each_carry_their_own_schema_version() {
     assert_eq!(baseline.schema_version, BASELINE_SCHEMA_VERSION);
     assert_eq!(baseline.measured_seconds, 10.0, "the runs' window");
 }
+
+/// A baseline is never captured from a run whose GPU users could not be sampled: whether it
+/// was measured on a shared GPU is unknown, and recording it as shared would later judge a
+/// shared run against it as if the two were alike.
+///
+/// Mental-revert: the capture succeeds and writes the project as measured on a shared GPU.
+#[test]
+fn a_baseline_is_not_captured_from_a_run_whose_gpu_users_could_not_be_sampled() {
+    let mut unsampled = measured(vec![render(1, 620, 6.0)], false);
+    unsampled.gpu_shared_with =
+        crate::stress_benchmark::gpu_sharing::GpuSharingWatch::start_with(|| {
+            Err("nvidia-smi pmon exited with 9".to_owned())
+        })
+        .end();
+    let runs = BTreeMap::from([("virtual-set-1080p".to_owned(), vec![unsampled])]);
+    let refused = Baseline::of_runs(capture(), &runs).unwrap_err().to_string();
+    assert!(refused.contains("could not be sampled"), "{refused}");
+}

@@ -642,3 +642,30 @@ fn a_render_redeclaring_on_most_frames_fails_whatever_place_it_drew_at_in_each_r
         "{read:?}"
     );
 }
+
+/// A run on a shared GPU waives its timing, never its frame program's votes: a render that
+/// redeclares on two of three runs, both on a GPU another process shared, still fails.
+///
+/// Mental-revert: voting only on the runs read for timing leaves the one idle run, which did
+/// not redeclare, and the render passes.
+#[test]
+fn a_run_on_a_shared_gpu_still_votes_on_its_frame_program() {
+    let with_rises = |rises, shared| {
+        let mut drawn = render(1, 600, 6.0);
+        drawn.frame_program = Some(crate::stress_benchmark::measurement::FrameProgramEpochs {
+            first_epoch: 1,
+            last_epoch: 1 + rises as u64,
+            rises,
+            frames: 600,
+        });
+        measured(vec![drawn], shared)
+    };
+    let runs = [
+        with_rises(600, true),
+        with_rises(0, false),
+        with_rises(600, true),
+    ];
+    let read = GatedRuns::of_measurements(&runs.iter().collect::<Vec<_>>(), Vec::new());
+    assert_eq!(read.idle_runs, 1);
+    assert_eq!(read.redeclared_on_most_frames, vec![Some(true)], "{read:?}");
+}
