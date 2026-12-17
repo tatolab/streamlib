@@ -17,6 +17,7 @@
 pub mod first_frames;
 pub mod inference_overlap;
 pub mod measurement;
+pub mod pacing;
 pub mod records;
 pub mod results;
 pub mod staging;
@@ -35,9 +36,10 @@ use self::first_frames::{
 };
 use self::inference_overlap::{NodePlaces, chrome_trace, inferences_of_the_window};
 use self::measurement::{StressProjectMeasurement, each_frame_table};
+use self::pacing::StressPacing;
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
 use self::results::{MeasuredOn, StressBenchmarkResults, StressProjectOutcome, driver_version_in};
-use self::staging::{package_build_root, stage_the_stress_project};
+use self::staging::{StressSources, package_build_root, stage_the_stress_project};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     GraphNodeComponentsOnTheWire, NodeHealthOnTheWire, NodeStateOnTheWire,
 };
@@ -649,7 +651,7 @@ fn run_one_stress_project(
     std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
     let project = out.join("project");
     let staged = stage_the_stress_project(
-        repository_root,
+        &StressSources::of_one_checkout(repository_root),
         stress_project,
         &project,
         &package_build_root(
@@ -657,6 +659,7 @@ fn run_one_stress_project(
             std::env::var_os("CARGO_TARGET_DIR"),
             &std::env::current_dir()?,
         ),
+        StressPacing::Paced,
     )?;
     let runtime = RuntimeUnderItsOwnRoot::start(runtime_unit, &out.join("tatolabd.log"))?;
     let project_argument = project.display().to_string();
@@ -783,6 +786,7 @@ fn run_one_stress_project(
         &inferences,
         &window,
         staged.scene_render_count,
+        StressPacing::Paced,
     )
 }
 

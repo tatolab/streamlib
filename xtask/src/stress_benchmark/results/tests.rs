@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::stress_benchmark::measurement::{FrameProgramEpochs, SceneRenderMeasurement};
+use crate::stress_benchmark::pacing::StressPacing;
 
 fn spread(median_ms: f64, p99_ms: f64) -> Spread {
     Spread {
@@ -20,11 +21,12 @@ fn scene_render(
         scene_render,
         frames: 624,
         frame_period: spread(16.02, 17.18),
-        gaps: 1,
-        gap_threshold_ms: 24.0,
+        gaps: Some(1),
+        gap_threshold_ms: Some(24.0),
         cpu_wait: spread(6.26, 6.41),
         cpu_through_the_submit: spread(0.5, 5.3),
         whole_frame: spread(10.33, 12.0),
+        cpu_off_the_wait: spread(4.07, 5.6),
         gpu_time: spread(6.18, 6.3),
         cpu_wait_over_gpu_time: Some(6.26 / 6.18),
         frame_program,
@@ -38,6 +40,7 @@ fn measured(
 ) -> StressProjectMeasurement {
     StressProjectMeasurement {
         stress_project: stress_project.to_owned(),
+        pacing: StressPacing::Paced,
         device: Some("NVIDIA GeForce RTX 3090".to_owned()),
         measured_seconds: 10.0,
         scene_renders,

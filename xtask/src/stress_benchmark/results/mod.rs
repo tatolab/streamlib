@@ -131,7 +131,9 @@ impl StressBenchmarkResults {
                         .map_or_else(|| "–".to_owned(), |ratio| format!("{ratio:.3}")),
                     render.whole_frame.median_ms,
                     render.gpu_time.median_ms,
-                    render.gaps,
+                    render
+                        .gaps
+                        .map_or_else(|| "–".to_owned(), |gaps| gaps.to_string()),
                     measurement.scene_render_gpu_busy_share * 100.0,
                     render.frame_program.map_or_else(
                         || "–".to_owned(),

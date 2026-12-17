@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use super::*;
+use crate::stress_benchmark::pacing::StressPacing;
 
 fn pyproject_of(node_types: &[&str]) -> toml::Table {
     pyproject_for(
@@ -128,10 +129,11 @@ fn every_stress_project_stages_with_its_scene_renders_counted() {
     for (stress_project, scene_renders) in [("virtual-set-1080p", 1), ("two-scene-renders", 2)] {
         let project = scratch.path().join(stress_project);
         let staged = stage_the_stress_project(
-            &repository_root,
+            &StressSources::of_one_checkout(&repository_root),
             stress_project,
             &project,
             &scratch.path().join("builds"),
+            StressPacing::Paced,
         )
         .unwrap();
         assert_eq!(staged.scene_render_count, scene_renders, "{stress_project}");
@@ -218,5 +220,75 @@ fn a_relative_cargo_target_directory_is_resolved_against_the_directory_the_bench
             Path::new("/elsewhere")
         ),
         Path::new("/shared-target/stress-benchmark-package-builds")
+    );
+}
+
+/// Mental-revert: staged with no clock, an unpaced run draws at Scene Render's interval.
+#[test]
+fn an_unpaced_stress_project_is_staged_on_the_pacing_s_stepped_clock() {
+    let repository_root = crate::workspace_root().expect("the repository root");
+    let scratch = tempfile::tempdir().unwrap();
+    for pacing in [StressPacing::Paced, StressPacing::Unpaced] {
+        let project = scratch.path().join(format!("{pacing:?}"));
+        stage_the_stress_project(
+            &StressSources::of_one_checkout(&repository_root),
+            "virtual-set-1080p",
+            &project,
+            &scratch.path().join("builds"),
+            pacing,
+        )
+        .unwrap();
+        let project_file: TatolabProjectFile =
+            serde_json::from_slice(&std::fs::read(project.join(PROJECT_FILE_NAME)).unwrap())
+                .unwrap();
+        assert_eq!(project_file.clock, pacing.clock(), "{pacing:?}");
+    }
+}
+
+/// A run of an older checkout measures its packages, scene and runtime with this checkout's
+/// stress projects, so a stress project added since runs on it too.
+///
+/// Mental-revert: staged from one root, the older checkout's missing comp refuses the run.
+#[test]
+fn a_stress_project_of_this_checkout_stages_with_another_checkout_s_scene_and_packages() {
+    let repository_root = crate::workspace_root().expect("the repository root");
+    let scratch = tempfile::tempdir().unwrap();
+    let measured_checkout = scratch.path().join("older");
+    std::fs::create_dir_all(measured_checkout.join(VIRTUAL_SET_SCENES)).unwrap();
+    copy_the_folder(
+        &repository_root.join(VIRTUAL_SET_SCENES),
+        &measured_checkout.join(VIRTUAL_SET_SCENES),
+    )
+    .unwrap();
+    let sources = StressSources {
+        stress_projects_checkout: repository_root.clone(),
+        measured_checkout: measured_checkout.clone(),
+    };
+    let project = scratch.path().join("project");
+    stage_the_stress_project(
+        &sources,
+        "virtual-set-1080p",
+        &project,
+        &scratch.path().join("builds"),
+        StressPacing::Paced,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(project.join("comps/main.comp.json")).unwrap(),
+        std::fs::read(stress_comp_path(&repository_root, "virtual-set-1080p")).unwrap()
+    );
+    let pyproject: toml::Table = std::fs::read_to_string(project.join("pyproject.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(
+        pyproject["tool"]["uv"]["sources"]["tatolab-scene"]["path"].as_str(),
+        Some(
+            measured_checkout
+                .join("packages/tatolab-scene")
+                .display()
+                .to_string()
+                .as_str()
+        )
     );
 }

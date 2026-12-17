@@ -16,6 +16,7 @@ use streamlib_project_repository::{
 use uuid::{Uuid, uuid};
 
 use super::STRESS_PROJECTS_DIRECTORY;
+use super::pacing::StressPacing;
 
 /// The virtual set's scene folder, whose scene and sidecar the stress projects' graphs name.
 const VIRTUAL_SET_SCENES: &str = "examples/virtual-set/scenes";
@@ -54,6 +55,27 @@ const NODE_DISTRIBUTIONS: &[NodeDistribution] = &[
     },
 ];
 
+/// Where a staged stress project's parts come from: its comp document from one checkout, and the
+/// scene, packages and SDK it measures from another, which is the same one unless an older
+/// checkout is measured with this one's stress projects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StressSources {
+    /// The checkout whose `tests/project-on-runtime/stress-projects` holds the comp documents.
+    pub stress_projects_checkout: PathBuf,
+    /// The checkout whose virtual set scene, node packages and SDK are measured.
+    pub measured_checkout: PathBuf,
+}
+
+impl StressSources {
+    /// Every part from `checkout`.
+    pub fn of_one_checkout(checkout: &Path) -> Self {
+        Self {
+            stress_projects_checkout: checkout.to_owned(),
+            measured_checkout: checkout.to_owned(),
+        }
+    }
+}
+
 /// What the staged project holds that the run waits on.
 pub struct StagedStressProject {
     /// How many Scene Render nodes the project draws with.
@@ -87,15 +109,17 @@ pub fn stress_comp_path(repository_root: &Path, stress_project: &str) -> PathBuf
         .join(format!("{stress_project}.comp.json"))
 }
 
-/// Stage `stress_project`'s comp document as the project at `project`, its packages built under
-/// `package_builds`.
+/// Stage `stress_project`'s comp document as the project at `project` from `sources`, on the
+/// clock `pacing` runs on, its packages built under `package_builds`.
 pub fn stage_the_stress_project(
-    repository_root: &Path,
+    sources: &StressSources,
     stress_project: &str,
     project: &Path,
     package_builds: &Path,
+    pacing: StressPacing,
 ) -> Result<StagedStressProject> {
-    let graph_path = stress_comp_path(repository_root, stress_project);
+    let measured_checkout = &sources.measured_checkout;
+    let graph_path = stress_comp_path(&sources.stress_projects_checkout, stress_project);
     let graph_text = std::fs::read_to_string(&graph_path)
         .with_context(|| format!("no stress project at {}", graph_path.display()))?;
     let graph: serde_json::Value = serde_json::from_str(&graph_text)?;
@@ -109,7 +133,7 @@ pub fn stage_the_stress_project(
     std::fs::create_dir_all(project.join("comps"))?;
     std::fs::write(project.join("comps/main.comp.json"), &graph_text)?;
     copy_the_folder(
-        &repository_root.join(VIRTUAL_SET_SCENES),
+        &measured_checkout.join(VIRTUAL_SET_SCENES),
         &project.join("scenes"),
     )?;
     write_a_scene_asset_sidecar(
@@ -127,7 +151,7 @@ pub fn stage_the_stress_project(
         dependencies: Vec::new(),
         node_type_groups: BTreeMap::new(),
         ocio: None,
-        clock: None,
+        clock: pacing.clock(),
     };
     std::fs::write(
         project.join(PROJECT_FILE_NAME),
@@ -136,7 +160,12 @@ pub fn stage_the_stress_project(
     std::fs::write(project.join(".python-version"), "3.12\n")?;
     std::fs::write(
         project.join("pyproject.toml"),
-        pyproject_for(repository_root, stress_project, &node_types, package_builds)?,
+        pyproject_for(
+            measured_checkout,
+            stress_project,
+            &node_types,
+            package_builds,
+        )?,
     )?;
     Ok(StagedStressProject {
         scene_render_count: node_types
