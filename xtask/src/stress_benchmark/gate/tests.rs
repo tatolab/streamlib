@@ -336,3 +336,125 @@ fn a_stress_project_the_base_names_and_this_checkout_lacks_is_inconclusive() {
         "{removed:?}"
     );
 }
+
+/// Once a run of a gated stress project fails, its standing is decided, so neither its paced
+/// repetitions nor its reruns go on; a report-only stress project keeps its repetitions.
+///
+/// Mental-revert: a crashed gated stress project waits out every remaining run's timeout for a
+/// verdict already decided.
+#[test]
+fn a_gated_stress_project_runs_no_more_once_one_of_its_runs_failed() {
+    let out_root = tempfile::tempdir().unwrap();
+    let mut results = release_results();
+    let stress_projects = ["crashes".to_owned(), "held".to_owned()];
+    let stress_set = StressSet {
+        stress_projects: BTreeMap::from([(
+            "held".to_owned(),
+            StressSetEntry {
+                report_only_until: Some("TAT-1128".to_owned()),
+                warm_up: None,
+            },
+        )]),
+    };
+    let mut runs: BTreeMap<String, usize> = BTreeMap::new();
+    run_each_stress_project(
+        &stress_projects,
+        out_root.path(),
+        &mut results,
+        StressBenchmarkRunPlan {
+            runs: 3,
+            unpaced: false,
+            reruns_of_a_gated_failure: 2,
+        },
+        &stress_set,
+        |name, _, _| {
+            *runs.entry(name.to_owned()).or_default() += 1;
+            anyhow::bail!("{name} drew no frame")
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        runs,
+        BTreeMap::from([("crashes".to_owned(), 1), ("held".to_owned(), 3)])
+    );
+
+    let out_root = tempfile::tempdir().unwrap();
+    let mut results = release_results();
+    let stress_projects = ["slow-then-crashes".to_owned()];
+    let mut runs = 0;
+    let mut run_one = |_: &str, _: &Path, _: StressPacing| {
+        runs += 1;
+        if runs == 1 {
+            Ok(measured(vec![render(1, 624, 9.0)], false))
+        } else {
+            anyhow::bail!("the runtime exited with signal 11")
+        }
+    };
+    run_each_stress_project(
+        &stress_projects,
+        out_root.path(),
+        &mut results,
+        ONE_RUN,
+        &StressSet::default(),
+        &mut run_one,
+    )
+    .unwrap();
+    gate_against_the_baselines(
+        &mut results,
+        &[baseline_of(&["slow-then-crashes"], 6.0)],
+        &StressSet::default(),
+        ONE_RUN,
+        &stress_projects,
+        out_root.path(),
+        &mut run_one,
+    )
+    .unwrap();
+    assert_eq!(runs, 2, "the rerun that crashed is the last");
+    assert_eq!(results.verdict.unwrap().failing(), ["slow-then-crashes"]);
+}
+
+/// The verdict written beside each rerun's result counts that rerun, so a job cut short after
+/// it publishes a standing that agrees with the runs it holds.
+///
+/// Mental-revert: writing the verdict from before the reruns beside a failed rerun publishes no
+/// failed run.
+#[test]
+fn the_verdict_written_beside_each_rerun_counts_it() {
+    let out_root = tempfile::tempdir().unwrap();
+    let mut results = release_results();
+    let stress_projects = ["slow".to_owned()];
+    let mut runs = 0;
+    let results_file = out_root.path().join(RESULTS_FILE_NAME);
+    let mut run_one = |_: &str, _: &Path, _: StressPacing| {
+        runs += 1;
+        if runs == 3 {
+            let written: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&results_file).unwrap()).unwrap();
+            assert_eq!(
+                written["verdict"]["stress_projects"][0]["runs"], 2,
+                "{written}"
+            );
+        }
+        Ok(measured(vec![render(1, 624, 9.0)], false))
+    };
+    run_each_stress_project(
+        &stress_projects,
+        out_root.path(),
+        &mut results,
+        ONE_RUN,
+        &StressSet::default(),
+        &mut run_one,
+    )
+    .unwrap();
+    gate_against_the_baselines(
+        &mut results,
+        &[baseline_of(&["slow"], 6.0)],
+        &StressSet::default(),
+        ONE_RUN,
+        &stress_projects,
+        out_root.path(),
+        &mut run_one,
+    )
+    .unwrap();
+    assert_eq!(runs, 3);
+}
