@@ -103,6 +103,19 @@ impl GpuPoolClaimTable {
             .map(GpuPoolClaimTableRow::published_generation_and_retiring)
     }
 
+    /// Whether a claim holds frame `generation` of the row `row_index`: some
+    /// process claims the row while it still publishes that frame, retiring
+    /// none. A row republishing its slot as a later frame is no longer held
+    /// for this one, and it cannot be republished while a claim is on it.
+    pub(crate) fn whether_a_claim_holds_the_frame(&self, row_index: u32, generation: u64) -> bool {
+        self.shared_rows
+            .rows()
+            .get(row_index as usize)
+            .is_some_and(|row| {
+                row.is_claimed() && row.published_generation_and_retiring() == (generation, false)
+            })
+    }
+
     /// The shared rows, for handing the table to another process.
     pub(crate) fn shared_rows(&self) -> &GpuPoolClaimTableSharedRows {
         &self.shared_rows
@@ -275,6 +288,29 @@ impl GpuPoolClaimTables {
             .unwrap_or_else(PoisonError::into_inner)
             .get(pool_uuid)
             .and_then(Weak::upgrade)
+    }
+
+    /// The table and row leased to the pool slot `pool_slot_key`, while a
+    /// pool holds the table.
+    pub(crate) fn row_leased_to_the_slot(
+        &self,
+        pool_slot_key: &str,
+    ) -> Option<(Arc<GpuPoolClaimTable>, u32)> {
+        let tables: Vec<Arc<GpuPoolClaimTable>> = self
+            .table_by_pool_uuid
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .filter_map(Weak::upgrade)
+            .collect();
+        tables.into_iter().find_map(|table| {
+            let row_index = table
+                .rows_leased_to_slots()
+                .into_iter()
+                .find(|leased| leased.pool_slot_key == pool_slot_key)?
+                .row_index;
+            Some((table, row_index))
+        })
     }
 
     fn create_table(&self, pool_name: &str) -> Result<Arc<GpuPoolClaimTable>> {

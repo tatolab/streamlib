@@ -66,26 +66,22 @@ fn releasing_a_one_off_tensor_written_outside_the_engine_ends_its_rewrite() {
     );
 }
 
-/// A frame of a node output pool the helper holds checked out, whose
-/// rewrite began, makes a batch reading it wait; once its last check-out is
-/// let go of, with no end ordered, a batch reading it is answered at its
-/// submit.
-#[test]
-fn letting_go_of_a_pool_frame_written_outside_the_engine_ends_its_rewrite() {
+/// A frame of a node output pool the helper writes outside the engine,
+/// which the helper holds as `held_by` holds it: a batch reading it waits
+/// while it is held, and once `let_go` lets it go, with no end ordered, a
+/// batch reading it is answered at its submit.
+fn a_pool_frame_written_outside_the_engine_is_waited_on_until_let_go(
+    label: &str,
+    held_by: impl FnOnce(&LiveSurfaceShareServiceForATest, &str),
+    let_go: impl FnOnce(&LiveSurfaceShareServiceForATest, &str),
+) {
     let gpu = a_gpu();
     let live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let sandbox = GpuContextLimitedAccess::new(gpu);
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-let-go-pool-frame");
-    let helper = AHelperReadingATensor::drawing_over_a_frame_of_the_pool(
-        &sandbox,
-        "picture-beside-a-let-go-pool-frame",
-        "let-go-tensors",
-    );
-    let holder = live_service.check_out_leases().mint_holder_id();
-    live_service
-        .check_out_leases()
-        .record_check_out_lease(&helper.tensor_surface_id, holder)
-        .expect("the helper checks the frame out");
+    let picture = format!("picture-beside-a-{label}");
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, &picture);
+    let helper = AHelperReadingATensor::drawing_over_a_frame_of_the_pool(&sandbox, &picture, label);
+    held_by(&live_service, &helper.tensor_surface_id);
     let begun = a_rewrite_ordered(
         &sandbox,
         &helper.registry,
@@ -95,21 +91,85 @@ fn letting_go_of_a_pool_frame_written_outside_the_engine_ends_its_rewrite() {
     );
 
     let read_while_held = a_read_of_the_tensor_held_back_on_the_gpu(&sandbox, &helper, "frame-1");
-    live_service
-        .check_out_leases()
-        .release_one_check_out_lease(&helper.tensor_surface_id, holder)
-        .expect("the helper lets the frame go");
+    let_go(&live_service, &helper.tensor_surface_id);
     let read_once_let_go = a_read_of_the_tensor_held_back_on_the_gpu(&sandbox, &helper, "frame-2");
 
     assert!(matches!(begun, EscalateResponse::Ok(_)), "{begun:?}");
     assert_the_batch_waited_on_the_gpu_while_held_back(
         read_while_held,
-        "the batch reading a pool frame the helper writes outside the engine was answered \
-         before the GPU read it",
+        "the batch reading a pool frame the helper holds and writes outside the engine was \
+         answered before the GPU read it",
     );
     assert!(
         matches!(read_once_let_go, EscalateResponse::Ok(_)),
         "the batch reading a pool frame the helper let go of was not answered at its submit: \
          {read_once_let_go:?}"
+    );
+}
+
+/// The claim a helper holds a frame of its own node output pool by, as its
+/// acquisition takes one on the frame's row: the row and its claimant column.
+fn the_claim_on_the_frame(
+    live_service: &LiveSurfaceShareServiceForATest,
+    frame: &str,
+) -> (
+    std::sync::Arc<crate::core::context::GpuPoolClaimTable>,
+    u32,
+    u64,
+) {
+    let (pool_slot_key, generation) = crate::core::rhi::split_pool_slot_and_frame_generation(frame)
+        .expect("a pool frame names its slot and generation");
+    let (table, row_index) = live_service
+        .check_out_leases()
+        .gpu_pool_claim_tables()
+        .row_leased_to_the_slot(pool_slot_key)
+        .expect("a pool shared through the service leases its slot a claim table row");
+    (table, row_index, generation)
+}
+
+const THE_HELPERS_CLAIMANT_COLUMN: usize = 0;
+
+/// Held only by the claim on its row the helper's acquisition takes, with no
+/// check-out, the frame's rewrite holds until the claim is let go.
+#[test]
+fn letting_go_of_the_claim_on_a_pool_frame_written_outside_the_engine_ends_its_rewrite() {
+    let column = crate::core::context::GpuPoolClaimantColumn::at(THE_HELPERS_CLAIMANT_COLUMN)
+        .expect("a claimant column");
+    a_pool_frame_written_outside_the_engine_is_waited_on_until_let_go(
+        "claimed-pool-frame",
+        |live_service, frame| {
+            let (table, row_index, generation) = the_claim_on_the_frame(live_service, frame);
+            table.shared_rows().rows()[row_index as usize]
+                .claim_frame(column, generation)
+                .expect("the helper claims the frame its pool published");
+        },
+        |live_service, frame| {
+            let (table, row_index, _) = the_claim_on_the_frame(live_service, frame);
+            table.shared_rows().rows()[row_index as usize].release_frame_claim(column);
+        },
+    );
+}
+
+/// Held by a check-out of it, as a consumer's, the frame's rewrite holds
+/// until the check-out is let go.
+#[test]
+fn letting_go_of_the_check_out_of_a_pool_frame_written_outside_the_engine_ends_its_rewrite() {
+    let holder = std::cell::Cell::new(None);
+    a_pool_frame_written_outside_the_engine_is_waited_on_until_let_go(
+        "checked-out-pool-frame",
+        |live_service, frame| {
+            let check_out_holder = live_service.check_out_leases().mint_holder_id();
+            live_service
+                .check_out_leases()
+                .record_check_out_lease(frame, check_out_holder)
+                .expect("the frame checks out");
+            holder.set(Some(check_out_holder));
+        },
+        |live_service, frame| {
+            live_service
+                .check_out_leases()
+                .release_one_check_out_lease(frame, holder.get().expect("a check-out"))
+                .expect("the check-out is let go");
+        },
     );
 }

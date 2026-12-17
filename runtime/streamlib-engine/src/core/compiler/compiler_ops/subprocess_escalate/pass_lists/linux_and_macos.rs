@@ -568,7 +568,7 @@ pub(super) fn run_one_tick(
     if let Some(held) = helper_buffers.as_mut() {
         held.forget_the_rewrites_of_tensors_let_go_of(|surface_id| {
             host_gpu_context
-                .whether_a_check_out_holds_the_surface(surface_id)
+                .whether_another_process_holds_the_surface(surface_id)
                 .unwrap_or(true)
         });
     }
