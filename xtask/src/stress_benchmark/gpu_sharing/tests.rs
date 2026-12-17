@@ -97,7 +97,7 @@ fn the_watch_stops_promptly_when_it_ends_or_is_dropped() {
     let counted = Arc::clone(&samples);
     let watch = GpuSharingWatch::start_with(move || {
         counted.fetch_add(1, Ordering::SeqCst);
-        Vec::new()
+        Ok(Vec::new())
     });
     std::thread::sleep(std::time::Duration::from_millis(50));
     drop(watch);
@@ -110,8 +110,33 @@ fn the_watch_stops_promptly_when_it_ends_or_is_dropped() {
         "a dropped watch samples no more"
     );
 
-    let watch = GpuSharingWatch::start_with(Vec::new);
+    let watch = GpuSharingWatch::start_with(|| Ok(Vec::new()));
     let ending = std::time::Instant::now();
     assert!(watch.end().is_empty());
     assert!(ending.elapsed() < std::time::Duration::from_millis(400));
+}
+
+/// A window the GPU's other users could not be sampled over is never read as an idle GPU: a
+/// failed `nvidia-smi pmon`, one that could not start, or a sampler that panicked each name an
+/// unknown user, so the run is judged as one on a shared GPU.
+///
+/// Mental-revert: reading a failed sample as no users counts the run as idle, so an over-limit
+/// run on a busy GPU fails the pull request instead of being inconclusive.
+#[test]
+fn a_window_whose_gpu_users_could_not_be_sampled_is_never_read_as_idle() {
+    let watch = GpuSharingWatch::start_with(|| Err("nvidia-smi pmon exited with 9".to_owned()));
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let seen = watch.end();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(seen[0].contains("nvidia-smi pmon exited with 9"), "{seen:?}");
+
+    let watch = GpuSharingWatch::start_with(|| panic!("the sampler broke"));
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let seen = watch.end();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(seen[0].contains("unknown"), "{seen:?}");
+
+    let watch = GpuSharingWatch::start_with(|| Ok(Vec::new()));
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert!(watch.end().is_empty(), "a sampled idle GPU stays idle");
 }

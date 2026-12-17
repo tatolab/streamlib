@@ -129,23 +129,27 @@ fn every_process_s_parent() -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// One sample of the processes outside `runtime_pid`'s tree computing on the GPU; none on a
-/// machine without `nvidia-smi`.
-fn sample_the_foreign_gpu_users(runtime_pid: u32) -> Vec<ForeignGpuUser> {
-    let Ok(answered) = std::process::Command::new("nvidia-smi")
+/// One sample of the processes outside `runtime_pid`'s tree computing on the GPU, or why the
+/// GPU's users could not be sampled: `nvidia-smi` could not start or answered with a failure.
+fn sample_the_foreign_gpu_users(runtime_pid: u32) -> Result<Vec<ForeignGpuUser>, String> {
+    let answered = std::process::Command::new("nvidia-smi")
         .args(["pmon", "--count", "1", "--select", "u"])
         .output()
-    else {
-        return Vec::new();
-    };
+        .map_err(|why| format!("nvidia-smi pmon could not start: {why}"))?;
     if !answered.status.success() {
-        return Vec::new();
+        return Err(format!("nvidia-smi pmon exited with {}", answered.status));
     }
     let ours = process_tree_of(runtime_pid, &every_process_s_parent());
-    foreign_gpu_users(
+    Ok(foreign_gpu_users(
         &process_monitor_samples(&String::from_utf8_lossy(&answered.stdout)),
         &ours,
-    )
+    ))
+}
+
+/// How a window the GPU's users could not all be sampled over is named among them, so the run
+/// is judged as one on a shared GPU rather than an idle one.
+fn an_unknown_user(why: &str) -> String {
+    format!("an unknown process, as the GPU's users could not be sampled: {why}")
 }
 
 /// How long the watch waits between two samples, and the steps it waits in, so it stops soon
@@ -153,10 +157,13 @@ fn sample_the_foreign_gpu_users(runtime_pid: u32) -> Vec<ForeignGpuUser> {
 const SAMPLED_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 const WAITED_IN_STEPS_OF: std::time::Duration = std::time::Duration::from_millis(50);
 
+/// What a watch sampled: each other user seen, and why the first sample that failed did.
+type Sampled = (Vec<ForeignGpuUser>, Option<String>);
+
 /// Samples the GPU's other users on a thread of its own until it is ended or dropped.
 pub struct GpuSharingWatch {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    sampler: Option<std::thread::JoinHandle<Vec<ForeignGpuUser>>>,
+    sampler: Option<std::thread::JoinHandle<Sampled>>,
 }
 
 impl GpuSharingWatch {
@@ -165,21 +172,29 @@ impl GpuSharingWatch {
         Self::start_with(move || sample_the_foreign_gpu_users(runtime_pid))
     }
 
-    /// Start sampling with `sample`, once a sample.
-    pub fn start_with(sample: impl Fn() -> Vec<ForeignGpuUser> + Send + 'static) -> Self {
+    /// Start sampling with `sample`, once a sample; a sample that fails names why.
+    pub fn start_with(
+        sample: impl Fn() -> Result<Vec<ForeignGpuUser>, String> + Send + 'static,
+    ) -> Self {
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stopped = std::sync::Arc::clone(&stop);
         let sampler = std::thread::spawn(move || {
             let is_stopped = || stopped.load(std::sync::atomic::Ordering::Relaxed);
             let mut seen = Vec::new();
+            let mut failed = None;
             while !is_stopped() {
-                seen.extend(sample());
+                match sample() {
+                    Ok(users) => seen.extend(users),
+                    Err(why) => {
+                        failed.get_or_insert(why);
+                    }
+                }
                 let sampled = std::time::Instant::now();
                 while !is_stopped() && sampled.elapsed() < SAMPLED_EVERY {
                     std::thread::sleep(WAITED_IN_STEPS_OF);
                 }
             }
-            seen
+            (seen, failed)
         });
         Self {
             stop,
@@ -187,15 +202,18 @@ impl GpuSharingWatch {
         }
     }
 
-    /// End the sampling: each other process seen computing on the GPU, described once.
+    /// End the sampling: each other process seen computing on the GPU, described once, and an
+    /// unknown one when a sample failed or the sampler did not finish, so a window the GPU's
+    /// users are not known over is never read as idle.
     pub fn end(mut self) -> Vec<String> {
         self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        let seen = self
-            .sampler
-            .take()
-            .and_then(|sampler| sampler.join().ok())
-            .unwrap_or_default();
-        each_once_at_its_highest_share(seen.into_iter())
+        let (seen, failed) = match self.sampler.take().map(std::thread::JoinHandle::join) {
+            Some(Ok(sampled)) => sampled,
+            Some(Err(_)) | None => (Vec::new(), Some("the sampler did not finish".to_owned())),
+        };
+        let mut described = each_once_at_its_highest_share(seen.into_iter());
+        described.extend(failed.as_deref().map(an_unknown_user));
+        described
     }
 }
 
