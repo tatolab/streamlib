@@ -176,6 +176,19 @@ impl OutOfProcessFarSideLinkDelivery for SubprocessBridgeLinkDelivery {
             .write_frame_or_give_up_on_the_subprocess(&command)
     }
 
+    /// Unanswered, like `set_input_values`: a depth that arrives late only
+    /// orders one step's runs, since the helper notes the depth it waits at.
+    fn tell_the_far_side_its_depth_in_each_step(&self, depth: u32) -> Result<()> {
+        if self.parent_side.the_subprocess_was_given_up_on() {
+            return Ok(());
+        }
+        self.parent_side
+            .write_frame_or_give_up_on_the_subprocess(&serde_json::json!({
+                "cmd": "set_depth_in_each_step",
+                "depth": depth,
+            }))
+    }
+
     /// Answered on its own rpc tag, like `wire_link`, and taken by the helper on its main
     /// thread between two runs of its node, so the edit never races one.
     fn ask_the_far_sides_node_to_edit_its_contents(

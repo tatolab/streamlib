@@ -94,6 +94,69 @@ fn a_stepped_clock_reads_no_open_step_on_its_board_until_the_first_opens() {
 }
 
 #[test]
+fn a_step_opens_to_a_deeper_node_only_once_its_wave_opens() {
+    let project_clock = ProjectClock::starting_at(
+        ProjectClockSpec::Stepped {
+            step_ns: 100,
+            pace: None,
+            stop_after_steps: None,
+        },
+        7_000,
+    );
+    assert_eq!(project_clock.open_the_waiting_step_at(7_000), Some(0));
+    assert_eq!(
+        project_clock.wait_for_a_step_opened_to_depth_after(None, || 0, Duration::ZERO),
+        Some(0)
+    );
+    assert_eq!(
+        project_clock.wait_for_a_step_opened_to_depth_after(None, || 1, Duration::ZERO),
+        None
+    );
+    assert_eq!(
+        step_open_to_depth_on_a_published_clock(&project_clock.published(), 1),
+        None
+    );
+
+    assert!(project_clock.open_the_waves_of_the_step_to(0, 1));
+    assert_eq!(
+        project_clock.wait_for_a_step_opened_to_depth_after(None, || 1, Duration::ZERO),
+        Some(0)
+    );
+    assert_eq!(
+        step_open_to_depth_on_a_published_clock(&project_clock.published(), 1),
+        Some(0)
+    );
+    assert_eq!(
+        project_clock.wait_for_a_step_opened_to_depth_after(None, || 2, Duration::ZERO),
+        None
+    );
+}
+
+#[test]
+fn the_next_step_opens_at_the_first_wave_again() {
+    let project_clock = ProjectClock::starting_at(
+        ProjectClockSpec::Stepped {
+            step_ns: 100,
+            pace: None,
+            stop_after_steps: None,
+        },
+        7_000,
+    );
+    assert_eq!(project_clock.open_the_waiting_step_at(7_000), Some(0));
+    assert!(project_clock.open_the_waves_of_the_step_to(0, 3));
+    assert!(project_clock.open_the_step_after(0));
+    assert_eq!(project_clock.published().wave_open, 0);
+    assert_eq!(
+        project_clock.wait_for_a_step_opened_to_depth_after(Some(0), || 1, Duration::ZERO),
+        None
+    );
+    assert!(
+        !project_clock.open_the_waves_of_the_step_to(0, 1),
+        "a wave of a step no longer open opens nothing"
+    );
+}
+
+#[test]
 fn the_spec_reads_and_writes_the_graph_documents_clock_key() {
     let read = |json: serde_json::Value| serde_json::from_value::<ProjectClockSpec>(json);
     assert_eq!(

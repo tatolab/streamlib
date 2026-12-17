@@ -313,6 +313,14 @@ impl HelperProcessLossCountBoardWriter {
         });
     }
 
+    /// Note the depth among the project's continuous nodes the helper's node waits at in each
+    /// step, which the step coordinator opens the step's waves to.
+    pub fn note_it_waits_at_depth(&self, depth: u32) {
+        self.write_on_the_step_progress_entry(|last_written| {
+            last_written.waits_at_depth = depth;
+        });
+    }
+
     /// Note a call to the function node the parent numbered
     /// `function_node_breadcrumb_number` started at `call_started_at_monotonic_ns`,
     /// which is never zero; it stays under way until the call it answers is

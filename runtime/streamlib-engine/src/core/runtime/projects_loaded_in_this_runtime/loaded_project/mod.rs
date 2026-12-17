@@ -29,7 +29,8 @@ use crate::core::runtime::node_interpreters::node_interpreter_launch_record::Nod
 use crate::core::runtime::projects_loaded_in_this_runtime::graph_change_listener::GraphChangeListener;
 use crate::core::runtime::projects_loaded_in_this_runtime::project_actions_of_this_runtime::LoadedProjectHolding;
 use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::{
-    ProjectStepCoordinatorOfOneProject, StepLedgerReading,
+    DepthToTellOneContinuousNode, ProjectStepCoordinatorOfOneProject, StepLedgerReading,
+    depths_to_tell_the_continuous_nodes,
 };
 use crate::core::runtime::runtime::EngineResourcesSharedByEveryProject;
 use crate::core::runtime::{
@@ -498,6 +499,13 @@ impl LoadedProjectInThisRuntime {
     /// each link's bags.
     pub(crate) fn step_ledger_reading(&self) -> StepLedgerReading {
         self.compiler.scope_reading(StepLedgerReading::read_off)
+    }
+
+    /// The depth each continuous node of this project runs at in each step,
+    /// and where it is told.
+    pub(crate) fn depths_to_tell_its_continuous_nodes(&self) -> Vec<DepthToTellOneContinuousNode> {
+        self.compiler
+            .scope_reading(depths_to_tell_the_continuous_nodes)
     }
 
     pub(in crate::core::runtime) fn publish_on_this_projects_topic(&self, event: RuntimeEvent) {

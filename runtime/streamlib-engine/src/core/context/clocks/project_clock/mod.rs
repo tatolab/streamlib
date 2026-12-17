@@ -225,12 +225,16 @@ struct StepBarrierPosition {
     /// The step open now; `None` before one opens and while the clock runs
     /// free of the barrier.
     step_open_now: Option<u64>,
+    /// The deepest continuous nodes that may run in the step open now.
+    wave_open: u32,
 }
 
 impl StepBarrierPosition {
-    fn holds_a_step_opened_after(&self, after: Option<u64>) -> Option<u64> {
+    /// The step open now to a node at `depth`, when it is later than `after`.
+    fn holds_a_step_opened_after(&self, after: Option<u64>, depth: u32) -> Option<u64> {
         self.step_open_now
             .filter(|step_open_now| after.is_none_or(|after| *step_open_now > after))
+            .filter(|_| self.wave_open >= depth)
     }
 }
 
@@ -644,6 +648,7 @@ impl ProjectClock {
                 );
             }
             published.a_step_is_open = 1;
+            published.wave_open = 0;
             self.publish_and_note_the_open_step(&published);
             waiting_step
         };
@@ -686,6 +691,7 @@ impl ProjectClock {
                         ));
             }
             published.step_index = next_step;
+            published.wave_open = 0;
             self.publish_and_note_the_open_step(&published);
         }
         self.a_step_opened.notify_all();
@@ -699,6 +705,7 @@ impl ProjectClock {
         let mut step_barrier_position = self.step_barrier_position.lock();
         step_barrier_position.steps_opened = published.step_index.saturating_add(1);
         step_barrier_position.step_open_now = Some(published.step_index);
+        step_barrier_position.wave_open = published.wave_open;
     }
 
     /// The step open behind the barrier now; `None` while none is, or the
@@ -736,9 +743,23 @@ impl ProjectClock {
         after: Option<u64>,
         longest_wait: Duration,
     ) -> Option<u64> {
+        self.wait_for_a_step_opened_to_depth_after(after, || 0, longest_wait)
+    }
+
+    /// [`Self::wait_for_a_step_opened_after`] for a continuous node at the
+    /// depth `depth` reads among the project's continuous nodes: the step
+    /// counts as open to it once the step's open wave reaches its depth. The
+    /// depth is read again each time the wait wakes, so a depth set while the
+    /// node waits holds it for the right wave.
+    pub fn wait_for_a_step_opened_to_depth_after(
+        &self,
+        after: Option<u64>,
+        depth: impl Fn() -> u32,
+        longest_wait: Duration,
+    ) -> Option<u64> {
         let mut step_barrier_position = self.step_barrier_position.lock();
         if step_barrier_position
-            .holds_a_step_opened_after(after)
+            .holds_a_step_opened_after(after, depth())
             .is_none()
             && self.runs_behind_the_step_barrier()
         {
@@ -746,14 +767,37 @@ impl ProjectClock {
                 &mut step_barrier_position,
                 |step_barrier_position| {
                     step_barrier_position
-                        .holds_a_step_opened_after(after)
+                        .holds_a_step_opened_after(after, depth())
                         .is_none()
                         && self.runs_behind_the_step_barrier()
                 },
                 longest_wait,
             );
         }
-        step_barrier_position.holds_a_step_opened_after(after)
+        step_barrier_position.holds_a_step_opened_after(after, depth())
+    }
+
+    /// Open the waves of step `step_index` up to `wave`, so every continuous
+    /// node no deeper than it may run in the step; `false`, opening nothing,
+    /// when `step_index` is not the step open now. A wave once open stays open
+    /// for the rest of its step.
+    pub fn open_the_waves_of_the_step_to(&self, step_index: u64, wave: u32) -> bool {
+        {
+            let mut published = self.published.write();
+            if !a_published_clock_runs_behind_the_step_barrier(&published)
+                || published.a_step_is_open == 0
+                || published.step_index != step_index
+            {
+                return false;
+            }
+            if published.wave_open >= wave {
+                return true;
+            }
+            published.wave_open = wave;
+            self.publish_and_note_the_open_step(&published);
+        }
+        self.a_step_opened.notify_all();
+        true
     }
 
     /// Whether this clock runs behind the step barrier, waiting up to
@@ -807,6 +851,17 @@ impl ProjectClock {
 /// The beat `published` names: 60/1 when it names none.
 pub fn beat_of_a_published_clock(published: &ProjectClockBoardEntry) -> ProjectBeat {
     ProjectBeat::new(published.beat_frames, published.beat_per_seconds).unwrap_or_default()
+}
+
+/// The step `published` holds open to a continuous node at `depth`: `None`
+/// before the step's open wave reaches that depth.
+pub fn step_open_to_depth_on_a_published_clock(
+    published: &ProjectClockBoardEntry,
+    depth: u32,
+) -> Option<u64> {
+    project_clock_reading_of_a_published_clock(published)
+        .step_index
+        .filter(|_| published.wave_open >= depth)
 }
 
 /// Which clock `published` is and where it stands.

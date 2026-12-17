@@ -77,7 +77,8 @@ pub use context::{
     open_capture_stream_in_requested_format, open_playback_stream_in_requested_format,
     pace_time_ns_on_a_published_clock, platform_audio_clock_for_one_stream,
     probe_audio_device_backend, probe_video_device_backend,
-    project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock, texture_pool,
+    project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
+    step_open_to_depth_on_a_published_clock, texture_pool,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use context::{

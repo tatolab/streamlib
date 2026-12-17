@@ -323,7 +323,7 @@ fn the_helpers_step_progress_is_what_its_parent_reads_off_the_current_board() {
         Some(HelperProcessStepProgressBoardEntry {
             steps_finished: 0,
             callbacks_in_flight: 1,
-            reserved: 0,
+            waits_at_depth: 0,
         })
     );
     writer.note_a_callback_returned(Some(4));
@@ -334,7 +334,7 @@ fn the_helpers_step_progress_is_what_its_parent_reads_off_the_current_board() {
         Some(HelperProcessStepProgressBoardEntry {
             steps_finished: 5,
             callbacks_in_flight: 0,
-            reserved: 0,
+            waits_at_depth: 0,
         }),
         "a callback that names no step leaves the steps finished where they were"
     );

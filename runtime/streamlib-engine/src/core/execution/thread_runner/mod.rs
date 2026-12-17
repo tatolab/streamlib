@@ -209,8 +209,11 @@ where
         after: Option<u64>,
         longest_wait: Duration,
     ) -> Option<u64> {
-        self.project_clock
-            .wait_for_a_step_opened_after(after, longest_wait)
+        self.project_clock.wait_for_a_step_opened_to_depth_after(
+            after,
+            || self.step_progress.depth_in_each_step(),
+            longest_wait,
+        )
     }
 }
 

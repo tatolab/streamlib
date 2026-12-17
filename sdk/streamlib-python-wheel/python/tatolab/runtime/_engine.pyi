@@ -484,6 +484,10 @@ def run_the_scheduling_loop_of_this_helper(
     `execution_mode`, `"reactive"` or `"continuous"`, until a lifecycle command
     stops it, raising what any callback into `node_interpreter` raised."""
 
+def set_the_depth_of_this_helpers_node_in_each_step(depth: int) -> None:
+    """Note the depth among its project's continuous nodes this helper's node
+    runs at in each step: it runs in a step once the step's open wave reaches it."""
+
 def engine_build_id_compiled_into_this_extension() -> str:
     """The build id of the engine compiled into this extension:
     `<crate version>+<git sha>.<per-build nonce>`, the sha `unknown` where the

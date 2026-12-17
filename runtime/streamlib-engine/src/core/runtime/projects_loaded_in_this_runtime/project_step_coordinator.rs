@@ -17,13 +17,16 @@ use crate::core::graph::display_view_of_a_viewer::{
 };
 use crate::core::graph::{
     Graph, GraphEdgeWithComponents, GraphNodeWithComponents, GraphWeight, LinkState,
-    LinkStateComponent, NodeMetrics, StateComponent, StepProgressOfOneNodeComponent,
-    StepProgressReadingOfOneNode,
+    LinkStateComponent, NodeMetrics, StateComponent, StepProgressReadingOfOneNode,
 };
 use crate::core::media_clock::MediaClock;
 use crate::core::nodes::NodeState;
 use crate::core::runtime::LoadedProjectInThisRuntime;
 use crate::core::{Error, Result};
+
+mod waves;
+pub(crate) use waves::{DepthToTellOneContinuousNode, depths_to_tell_the_continuous_nodes};
+use waves::{DepthsToldTheHelperProcesses, step_progress_of_a_node};
 
 /// Longest the coordinator waits for a node to note progress before it reads
 /// the ledger again.
@@ -116,17 +119,7 @@ impl StepLedgerReading {
             if node_state == Some(NodeState::Restarting) {
                 node_run_ids_restarting_their_helper.insert(node.id().to_string());
             }
-            let step_progress_of_its_host = node
-                .get::<StepProgressOfOneNodeComponent>()
-                .map(|step_progress| step_progress.0.reading())
-                .unwrap_or_default();
-            let step_progress = match metrics
-                .and_then(|metrics| metrics.loss_counts.step_progress_its_helper_process_wrote())
-            {
-                Some(written_by_its_helper_process) => step_progress_of_its_host
-                    .with_what_its_helper_process_wrote(written_by_its_helper_process),
-                None => step_progress_of_its_host,
-            };
+            let step_progress = step_progress_of_a_node(node);
             if step_progress.stands_outside_the_step_barrier {
                 node_run_ids_paced_by_real_time.insert(node.id().to_string());
             }
@@ -443,6 +436,7 @@ fn run_the_step_barrier(
         }
     };
     let mut baselines = StepLedgerLinkBaselines::default();
+    let mut depths_told = DepthsToldTheHelperProcesses::default();
     let mut waits_for_every_node_to_start = project_clock.runs_behind_the_step_barrier();
 
     loop {
@@ -470,6 +464,7 @@ fn run_the_step_barrier(
                     .observable_graph_readiness()
                     .wait_until_every_node_has_finished_setup(STEP_COORDINATOR_START_RECHECK);
             if the_project_runs {
+                depths_told.tell(project_now.depths_to_tell_its_continuous_nodes());
                 baselines.follow_the_links_in(&project_now.step_ledger_reading());
                 drop(project_now);
                 match open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
@@ -498,6 +493,7 @@ fn run_the_step_barrier(
             }
             continue;
         };
+        depths_told.tell(project_now.depths_to_tell_its_continuous_nodes());
         drop(project_now);
 
         match watch_the_open_step_until_it_closes(
@@ -575,7 +571,8 @@ fn run_the_step_barrier(
 }
 
 /// Read the ledger until step `step_index` closes on two equal readings in a
-/// row, a node fails, or the step is no longer the one open.
+/// row, a node fails, or the step is no longer the one open, opening the
+/// step's next wave each time two equal readings in a row let it open.
 fn watch_the_open_step_until_it_closes(
     project: &Weak<LoadedProjectInThisRuntime>,
     project_clock: &ProjectClock,
@@ -584,6 +581,7 @@ fn watch_the_open_step_until_it_closes(
     a_stop_was_requested: &impl Fn() -> bool,
 ) -> OpenStepWatchOutcome {
     let mut progress_notes_seen = 0;
+    let mut wave_opened = 0;
     let mut previous_reading: Option<StepLedgerReading> = None;
     loop {
         if a_stop_was_requested() {
@@ -605,11 +603,24 @@ fn watch_the_open_step_until_it_closes(
         drop(project);
         baselines.follow_the_links_in(&reading);
         let closes = reading.lets_the_step_close(step_index, baselines);
-        if closes && previous_reading.as_ref() == Some(&reading) {
-            return OpenStepWatchOutcome::Closed;
+        let wave_to_open = (!closes)
+            .then(|| reading.wave_that_may_open(step_index, baselines))
+            .flatten()
+            .filter(|wave| *wave > wave_opened);
+        let settled = closes || wave_to_open.is_some();
+        if settled && previous_reading.as_ref() == Some(&reading) {
+            let Some(wave) = wave_to_open else {
+                return OpenStepWatchOutcome::Closed;
+            };
+            if !project_clock.open_the_waves_of_the_step_to(step_index, wave) {
+                return OpenStepWatchOutcome::NoLongerOpen;
+            }
+            wave_opened = wave;
+            previous_reading = None;
+            continue;
         }
-        previous_reading = closes.then_some(reading);
-        if !closes {
+        previous_reading = settled.then_some(reading);
+        if !settled {
             progress_notes_seen = project_clock
                 .wait_for_step_progress_after(progress_notes_seen, STEP_COORDINATOR_LEDGER_RECHECK);
         }
@@ -655,6 +666,7 @@ mod tests {
             callbacks_in_flight: 0,
             panicked_mid_callback: false,
             stands_outside_the_step_barrier: false,
+            waits_at_depth: 0,
         };
 
     const A_REACTIVE_NODE_IN_A_CALLBACK: StepProgressReadingOfOneNode =
@@ -664,6 +676,7 @@ mod tests {
             callbacks_in_flight: 1,
             panicked_mid_callback: false,
             stands_outside_the_step_barrier: false,
+            waits_at_depth: 0,
         };
 
     const AN_IDLE_REACTIVE_NODE: StepProgressReadingOfOneNode = StepProgressReadingOfOneNode {
@@ -672,6 +685,7 @@ mod tests {
         callbacks_in_flight: 0,
         panicked_mid_callback: false,
         stands_outside_the_step_barrier: false,
+        waits_at_depth: 0,
     };
 
     fn a_link(written_bags: u64, taken_bags: u64, dropped_bags: u64) -> StepLedgerEntryOfOneLink {
@@ -730,6 +744,7 @@ mod tests {
                 callbacks_in_flight: 0,
                 panicked_mid_callback: false,
                 stands_outside_the_step_barrier: false,
+                waits_at_depth: 0,
             }],
             [],
         );
