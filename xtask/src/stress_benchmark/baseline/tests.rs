@@ -193,7 +193,8 @@ fn every_committed_baseline_reads_and_names_only_stress_projects_that_exist() {
         read,
         [
             "rig-baseline-before-milestone-2.json",
-            "rig-baseline-before-the-retained-frame-program.json"
+            "rig-baseline-before-the-retained-frame-program.json",
+            "rig-baseline-of-main.json"
         ]
     );
 }

@@ -249,7 +249,7 @@ jobs:
           rm -rf "$directory"
           mkdir -p "$directory"
           stress_projects="tests/project-on-runtime/stress-projects"
-          for name in rig-baseline-before-milestone-2.json rig-baseline-before-the-retained-frame-program.json stress-set.json; do
+          for name in rig-baseline-of-main.json rig-baseline-before-milestone-2.json rig-baseline-before-the-retained-frame-program.json stress-set.json; do
             if git show "$GATED_COMMIT:$stress_projects/$name" > "$directory/$name" 2>/dev/null; then
               echo "the gate reads $name from $GATED_COMMIT"
             else
