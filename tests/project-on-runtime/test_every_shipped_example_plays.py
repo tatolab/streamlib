@@ -388,7 +388,15 @@ def virtual_audio_devices() -> Any:
     if reason_this_rig_has_no_virtual_audio_device() is not None:
         yield None
         return
-    devices = start_the_virtual_audio_devices()
+    try:
+        devices = start_the_virtual_audio_devices()
+    except BaseException:
+        # A start that failed part way may have made the sink; it is not left in the session.
+        try:
+            stop_the_virtual_audio_devices()
+        except Exception:
+            pass
+        raise
     try:
         yield devices
     finally:

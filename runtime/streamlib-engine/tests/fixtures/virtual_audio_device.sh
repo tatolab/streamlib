@@ -41,8 +41,13 @@ fi
 
 NODE_NAME="streamlib-fixture-audio-sink"
 
+# Prints the sink's node id, or nothing when the session lists no such sink; fails when the
+# session's nodes could not be listed, so a cleanup never takes a failed listing for an absent
+# sink.
 node_id_of_the_fixture_sink() {
-    pw-cli ls Node 2>/dev/null \
+    local nodes
+    nodes="$(timeout 10 pw-cli ls Node 2>/dev/null)" || return 1
+    printf '%s\n' "$nodes" \
         | awk -v name="\"$NODE_NAME\"" '
             /^[[:space:]]*id / { id = $2; sub(/,$/, "", id) }
             $0 ~ "node.name = " name { print id; exit }
@@ -89,7 +94,10 @@ case "${1:-}" in
         exit 1
         ;;
     stop)
-        id="$(node_id_of_the_fixture_sink)"
+        if ! id="$(node_id_of_the_fixture_sink)"; then
+            echo "ERROR: the session's nodes could not be listed, so $NODE_NAME may still be there" >&2
+            exit 1
+        fi
         if [ -z "$id" ]; then
             echo "not running"
             exit 0
@@ -98,7 +106,11 @@ case "${1:-}" in
         # Confirmed rather than assumed: a sink left behind can be promoted to
         # the session default and silence the machine, so a cleanup that failed
         # has to say so rather than report success.
-        if [ -n "$(node_id_of_the_fixture_sink)" ]; then
+        if ! id="$(node_id_of_the_fixture_sink)"; then
+            echo "ERROR: the session's nodes could not be listed after destroy, so $NODE_NAME may still be there" >&2
+            exit 1
+        fi
+        if [ -n "$id" ]; then
             echo "ERROR: $NODE_NAME survived destroy and is still in the graph" >&2
             exit 1
         fi
