@@ -239,33 +239,50 @@ jobs:
         run: cargo xtask build-runtime --release --machine-directories-under-a-test-root
 
       # The gate reads the baselines and the stress set as the base branch has them, never as
-      # the pull request changes them, so a pull request cannot loosen its own gate. A push to
-      # main reads its own. A baseline the base branch does not have yet is left out.
+      # the pull request changes them, so a pull request cannot loosen its own gate through the
+      # baseline files or the stress set. A push to main reads its own. The step fails when the
+      # base commit does not resolve or a file it holds cannot be read; a baseline the base
+      # commit does not hold is left out, and a base commit without a stress set has no gate
+      # yet, so the run reports only.
       - name: Take the baselines the gate reads
+        id: baselines
         env:
           GATED_COMMIT: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}
         run: |
           directory="$RUNNER_TEMP/stress-baselines"
           rm -rf "$directory"
           mkdir -p "$directory"
+          if ! git rev-parse --verify --quiet "$GATED_COMMIT^{commit}" > /dev/null; then
+            echo "::error title=Stress benchmark::$GATED_COMMIT does not resolve to a commit, so the gate has no base to read"
+            exit 1
+          fi
           stress_projects="tests/project-on-runtime/stress-projects"
           for name in rig-baseline-of-main.json rig-baseline-before-milestone-2.json rig-baseline-before-the-retained-frame-program.json stress-set.json; do
-            if git show "$GATED_COMMIT:$stress_projects/$name" > "$directory/$name" 2>/dev/null; then
-              echo "the gate reads $name from $GATED_COMMIT"
-            else
-              rm -f "$directory/$name"
+            if ! git cat-file -e "$GATED_COMMIT:$stress_projects/$name" 2> /dev/null; then
               echo "::notice title=Stress benchmark::$GATED_COMMIT has no $name, so the gate leaves it out"
+              continue
             fi
+            git show "$GATED_COMMIT:$stress_projects/$name" > "$directory/$name"
+            echo "the gate reads $name from $GATED_COMMIT"
           done
-          if [ ! -f "$directory/stress-set.json" ]; then
-            cp "$stress_projects/stress-set.json" "$directory/stress-set.json"
+          if [ -f "$directory/stress-set.json" ]; then
+            echo "gated=true" >> "$GITHUB_OUTPUT"
+            : > "$RUNNER_TEMP/stress-gate-note.md"
+          else
+            echo "gated=false" >> "$GITHUB_OUTPUT"
+            rm -f "$directory"/rig-baseline-*.json
+            echo '{"stress_projects": {}}' > "$directory/stress-set.json"
+            {
+              echo "> $GATED_COMMIT has no stress set, so there is no gate yet: this run reports the timings and fails no pull request on them."
+              echo
+            } > "$RUNNER_TEMP/stress-gate-note.md"
           fi
 
       # The projects and their venvs go under the runner's own temporary directory, on disk,
-      # never the rig's size-capped `/tmp`. Each stress project runs once paced and once
-      # unpaced; a gated one that fails, or that ran while another process computed on the GPU,
-      # runs twice more and is read as the median of its runs. A push to main is measured and
-      # compared, and never fails on its timings.
+      # never the rig's size-capped `/tmp`. Each stress project runs paced, and each gated one
+      # once unpaced; a gated one that fails, or that ran while another process computed on the
+      # GPU, runs twice more and is read as the median of its runs. A push to main is measured
+      # and compared, and never fails on its timings.
       - name: Run every stress project and gate it against the baselines
         id: stress
         timeout-minutes: 80
@@ -284,11 +301,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           results="$RUNNER_TEMP/stress-benchmark/stress-benchmark.md"
-          if [ -f "$results" ]; then
-            cp "$results" "$RUNNER_TEMP/stress-benchmark-summary.md"
-          else
-            echo "The stress benchmark wrote no results; see the job's log." > "$RUNNER_TEMP/stress-benchmark-summary.md"
-          fi
+          {
+            cat "$RUNNER_TEMP/stress-gate-note.md" 2> /dev/null || true
+            if [ -f "$results" ]; then cat "$results"; else echo "The stress benchmark wrote no results; see the job's log."; fi
+          } > "$RUNNER_TEMP/stress-benchmark-summary.md"
           cat "$RUNNER_TEMP/stress-benchmark-summary.md" >> "$GITHUB_STEP_SUMMARY"
 
       # One comment, found again by its first line and edited in place on each run.
@@ -349,11 +365,17 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           OUTCOME: ${{ steps.stress.outcome }}
+          GATED: ${{ steps.baselines.outputs.gated }}
         run: |
-          if [ "$OUTCOME" = "success" ]; then
-            echo "::notice title=Stress benchmark::No gated stress project is slower than a baseline past its tolerance."
-          else
+          results="$RUNNER_TEMP/stress-benchmark/stress-benchmark.md"
+          if [ "$OUTCOME" != "success" ]; then
             echo "::error title=Stress benchmark::A gated stress project failed the speed gate or did not run; see the job's summary."
+          elif [ "$GATED" != "true" ]; then
+            echo "::notice title=Stress benchmark::The base branch has no stress set yet, so the run reported its timings and gated nothing."
+          elif grep -q '^\*\*Inconclusive, run again:\*\*' "$results"; then
+            echo "::warning title=Stress benchmark::$(grep '^\*\*Inconclusive, run again:\*\*' "$results" | sed 's/\*//g; s/\.$//'); no gated stress project failed, and these could not be judged like for like."
+          else
+            echo "::notice title=Stress benchmark::No gated stress project is slower than a baseline past its tolerance."
           fi
 
       - name: Keep the results with the run
