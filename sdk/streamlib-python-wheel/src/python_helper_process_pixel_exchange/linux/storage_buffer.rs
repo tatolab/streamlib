@@ -110,6 +110,23 @@ impl HelperCheckedOutStorageBuffer {
         ))
     }
 
+    /// Order every write a CUDA kernel took to this tensor on the device,
+    /// where CUDA imported it: the device-wide synchronize. A tensor CUDA
+    /// never imported has nothing to order.
+    pub(crate) fn order_the_device_writes(&self) -> Result<(), String> {
+        let Some(cuda_import) = self.cuda_import_already_made() else {
+            return Ok(());
+        };
+        crate::python_cuda_pixel_exchange::synchronize_every_stream_on_the_import_device(
+            &cuda_import,
+        )?;
+        super::super::tensor_steps_taken::note_a_step_taken(
+            &self.surface_id,
+            super::super::tensor_steps_taken::THE_TENSORS_WRITES_ORDERED,
+        );
+        Ok(())
+    }
+
     /// CUDA's import, if an export has already made it.
     pub(crate) fn cuda_import_already_made(&self) -> Option<Arc<CudaImportedSurface>> {
         self.storage_buffer_pool_slot_import
@@ -128,6 +145,26 @@ impl HelperCheckedOutStorageBuffer {
     ) -> PyResult<()> {
         self.exchange_client
             .order_a_tensor_rewrite(python, &self.surface_id, rewrite)
+    }
+}
+
+impl Drop for HelperCheckedOutStorageBuffer {
+    /// The last share of a tensor this helper may write, past its handle and
+    /// every capsule over it, orders the writes CUDA took to it on the device
+    /// before its release and its claim are paid, which run after this as its
+    /// fields drop. Nothing is asked of the parent here: this can run in a
+    /// garbage collector's finalizer.
+    fn drop(&mut self) {
+        if !self.writable {
+            return;
+        }
+        if let Err(not_ordered) = self.order_the_device_writes() {
+            tracing::warn!(
+                surface_id = %self.surface_id,
+                %not_ordered,
+                "a let-go tensor's device writes were not ordered"
+            );
+        }
     }
 }
 

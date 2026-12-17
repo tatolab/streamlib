@@ -131,7 +131,10 @@ impl PythonGpuSurfaceHandle {
         // Every write the capsule took is ordered ahead before the engine is
         // told the rewrite is over, on every path that ends it.
         self.order_tensor_device_writes_ahead_of_a_read(python)?;
-        self.note_a_step_taken(super::THE_REWRITES_END_ORDERED);
+        crate::python_helper_process_pixel_exchange::tensor_steps_taken::note_a_step_taken(
+            &storage_buffer.surface_id,
+            crate::python_helper_process_pixel_exchange::tensor_steps_taken::THE_REWRITES_END_ORDERED,
+        );
         storage_buffer.order_a_rewrite(python, TensorRewrite::Ends)
     }
 

@@ -39,6 +39,7 @@ mod storage_buffer_rewrite_order_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surface_color_conversion;
 mod surface_copy;
+pub(crate) mod tensor_steps_taken;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod vk_image_creation_recipe_wire_parse;
 

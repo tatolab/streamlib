@@ -81,19 +81,7 @@ pub(crate) struct PythonGpuSurfaceHandle {
     /// `__dlpack__` cannot disagree across calls.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     natural_dlpack_side_is_device: std::sync::OnceLock<bool>,
-    /// Each step this handle took toward the parent and the device, in
-    /// order, for a test of their order.
-    #[cfg(test)]
-    steps_taken: Mutex<Vec<&'static str>>,
 }
-
-/// The step a handle takes as it orders the writes a writable tensor capsule
-/// took ahead of whatever reads the tensor next.
-const THE_TENSORS_WRITES_ORDERED: &str = "the tensor's writes ordered";
-
-/// The step a handle takes as it asks the parent to end a tensor's rewrite.
-#[cfg(target_os = "linux")]
-const THE_REWRITES_END_ORDERED: &str = "the rewrite's end ordered";
 
 impl PythonGpuSurfaceHandle {
     fn new(
@@ -116,8 +104,6 @@ impl PythonGpuSurfaceHandle {
             ),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             natural_dlpack_side_is_device: std::sync::OnceLock::new(),
-            #[cfg(test)]
-            steps_taken: Mutex::new(Vec::new()),
         }
     }
 
@@ -137,23 +123,7 @@ impl PythonGpuSurfaceHandle {
         let Some(owned_memory) = self.owned_memory.lock().clone() else {
             return Ok(());
         };
-        publish_tensor_storage_buffer_device_writes(python, &owned_memory)?;
-        self.note_a_step_taken(THE_TENSORS_WRITES_ORDERED);
-        Ok(())
-    }
-
-    /// Note `step` taken, for a test of the order of this handle's steps.
-    fn note_a_step_taken(&self, step: &'static str) {
-        #[cfg(test)]
-        self.steps_taken.lock().push(step);
-        #[cfg(not(test))]
-        let _ = step;
-    }
-
-    /// Each step this handle took, in order.
-    #[cfg(test)]
-    pub(super) fn steps_taken(&self) -> Vec<&'static str> {
-        self.steps_taken.lock().clone()
+        publish_tensor_storage_buffer_device_writes(python, &owned_memory)
     }
 
     /// Width, height and format, or the refusal a tensor surface gives every

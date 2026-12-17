@@ -179,10 +179,28 @@ pub(crate) struct HelperSurfaceReleaseDebt {
     pub(super) handle_id: String,
 }
 
+impl HelperSurfaceReleaseDebt {
+    /// The release of `handle_id` owed through `release_to_parent_without_waiting`.
+    #[cfg(test)]
+    pub(crate) fn owed_through(
+        release_to_parent_without_waiting: Py<PyAny>,
+        handle_id: &str,
+    ) -> Self {
+        Self {
+            release_to_parent_without_waiting,
+            handle_id: handle_id.to_string(),
+        }
+    }
+}
+
 impl Drop for HelperSurfaceReleaseDebt {
     /// Best-effort: a parent that is already gone has released everything
     /// with the connection, so a failure here is logged, never raised.
     fn drop(&mut self) {
+        super::tensor_steps_taken::note_a_step_taken(
+            &self.handle_id,
+            super::tensor_steps_taken::THE_RELEASE_HANDED_TO_THE_PARENT,
+        );
         Python::attach(|python| {
             if let Err(release_failure) = hand_a_release_handle_to_the_release_worker(
                 python,

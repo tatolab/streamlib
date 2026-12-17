@@ -124,6 +124,8 @@ pub(crate) fn synchronize_every_stream_on_the_import_device(
         sys::cudaSetDevice(device_ordinal)
             .result()
             .map_err(|failure| format!("cudaSetDevice({device_ordinal}): {failure:?}"))?;
+        // A device-wide synchronize while another thread captures a CUDA graph
+        // on the device can invalidate that capture.
         let synchronized = sys::cudaDeviceSynchronize()
             .result()
             .map_err(|failure| format!("cudaDeviceSynchronize: {failure:?}"));
