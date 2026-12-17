@@ -12,9 +12,9 @@ use std::sync::OnceLock;
 
 use pyo3::prelude::*;
 use streamlib::sdk::context::{
-    ProjectBeat, ProjectClockReading, machine_time_ns_a_published_clock_reaches,
-    pace_time_ns_on_a_published_clock, project_clock_reading_of_a_published_clock,
-    project_time_ns_on_a_published_clock,
+    ProjectBeat, ProjectClockReading, beat_of_a_published_clock,
+    machine_time_ns_a_published_clock_reaches, pace_time_ns_on_a_published_clock,
+    project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
 };
 use streamlib::sdk::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
 use streamlib::sdk::iceoryx2::{ProjectClockBoardEntry, ProjectClockBoardReader};
@@ -116,7 +116,11 @@ impl ClockANodeSchedulingLoopPacesOn for HelperProcessProjectClock {
     }
 
     fn beat(&self) -> ProjectBeat {
-        ProjectBeat::DEFAULT
+        on_the_adopted_board_or_the_machine_clock(
+            || 0,
+            |published, _| beat_of_a_published_clock(published),
+            |_| ProjectBeat::DEFAULT,
+        )
     }
 }
 

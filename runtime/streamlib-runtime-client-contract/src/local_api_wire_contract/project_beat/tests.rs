@@ -118,3 +118,52 @@ fn the_rounded_period_reads_the_rate() {
         6_944_444
     );
 }
+
+#[test]
+fn a_beat_is_written_as_its_frames_and_seconds_and_read_back() {
+    let written = serde_json::to_value(NTSC).unwrap();
+    assert_eq!(
+        written,
+        serde_json::json!({"frames": 60_000, "per_seconds": 1_001})
+    );
+    assert_eq!(
+        serde_json::from_value::<ProjectBeat>(written).unwrap(),
+        NTSC
+    );
+}
+
+#[test]
+fn a_beat_naming_a_zero_or_an_unknown_key_is_refused() {
+    for refused in [
+        serde_json::json!({"frames": 0, "per_seconds": 1}),
+        serde_json::json!({"frames": 60, "per_seconds": 0}),
+        serde_json::json!({"frames": 60, "per_seconds": 1, "fps": 60}),
+        serde_json::json!({"frames": 60}),
+    ] {
+        assert!(
+            serde_json::from_value::<ProjectBeat>(refused.clone()).is_err(),
+            "{refused} was read as a beat"
+        );
+    }
+}
+
+#[test]
+fn a_real_clock_reads_its_beat_and_writes_it_only_when_it_is_not_60() {
+    use super::super::ProjectClockSpec;
+
+    let bare: ProjectClockSpec =
+        serde_json::from_value(serde_json::json!({"mode": "real"})).unwrap();
+    assert_eq!(bare, ProjectClockSpec::real());
+    assert_eq!(
+        serde_json::to_value(bare).unwrap(),
+        serde_json::json!({"mode": "real"})
+    );
+
+    let ntsc_document = serde_json::json!({
+        "mode": "real",
+        "beat": {"frames": 60_000, "per_seconds": 1_001},
+    });
+    let ntsc: ProjectClockSpec = serde_json::from_value(ntsc_document.clone()).unwrap();
+    assert_eq!(ntsc, ProjectClockSpec::Real { beat: NTSC });
+    assert_eq!(serde_json::to_value(ntsc).unwrap(), ntsc_document);
+}

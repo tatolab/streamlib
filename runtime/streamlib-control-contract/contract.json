@@ -9298,7 +9298,12 @@
         "oneOf": [
           {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
+              "beat": {
+                "$ref": "#/components/schemas/ProjectBeat",
+                "description": "The project's frame rate: the beat its continuous nodes follow; 60/1 when absent,\nand left out when it is 60/1."
+              },
               "mode": {
                 "type": "string",
                 "const": "real"
@@ -9307,7 +9312,6 @@
             "required": [
               "mode"
             ],
-            "additionalProperties": false,
             "description": "The machine's monotonic clock."
           },
           {
@@ -9381,6 +9385,29 @@
           }
         ],
         "description": "The clock a project's spec names: the graph document's `clock` key, tagged by its `mode`."
+      },
+      "ProjectBeat": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "frames": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1,
+            "description": "Ticks every `per_seconds` seconds; at least one."
+          },
+          "per_seconds": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1,
+            "description": "Seconds `frames` ticks take; at least one."
+          }
+        },
+        "required": [
+          "frames",
+          "per_seconds"
+        ],
+        "description": "An exact rate of `frames` ticks every `per_seconds` seconds, such as 60/1\nor 60000/1001; the graph document writes it `{\"frames\": 60000, \"per_seconds\": 1001}`."
       },
       "CompThatDoesNotRead": {
         "type": "object",

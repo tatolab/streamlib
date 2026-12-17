@@ -229,7 +229,7 @@ impl Graph {
             loaded_project_id: None,
             comp_asset: None,
             comp_display_name: None,
-            project_clock_spec: ProjectClockSpec::Real,
+            project_clock_spec: ProjectClockSpec::real(),
             project_root: false,
             comps_the_project_places: HashSet::new(),
             comps_that_do_not_read: Vec::new(),

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A project's beat: the one frame loop every continuous node of the project
-//! follows, at an exact rational rate.
+//! follows, at an exact rational rate, as its real clock names it.
 //!
 //! Ticks are counted on the project's pace time from its zero, so every node
 //! of the project, in this process or in a helper, reads the same tick at the
@@ -10,17 +10,47 @@
 //! `k × 1 s × per_seconds / frames`, never at a sum of rounded periods, so the
 //! beat never drifts from its rate.
 
+use serde::{Deserialize, Serialize};
+
 #[cfg(test)]
 mod tests;
 
 const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
 
 /// An exact rate of `frames` ticks every `per_seconds` seconds, such as 60/1
-/// or 60000/1001.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// or 60000/1001; the graph document writes it `{"frames": 60000, "per_seconds": 1001}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(try_from = "ProjectBeatOnTheWire")]
 pub struct ProjectBeat {
     frames: u32,
     per_seconds: u32,
+}
+
+/// A beat as it is read, before a zero is refused.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct ProjectBeatOnTheWire {
+    /// Ticks every `per_seconds` seconds; at least one.
+    #[cfg_attr(feature = "json-schema", schemars(range(min = 1)))]
+    frames: u32,
+    /// Seconds `frames` ticks take; at least one.
+    #[cfg_attr(feature = "json-schema", schemars(range(min = 1)))]
+    per_seconds: u32,
+}
+
+impl TryFrom<ProjectBeatOnTheWire> for ProjectBeat {
+    type Error = String;
+
+    fn try_from(read: ProjectBeatOnTheWire) -> Result<Self, Self::Error> {
+        Self::new(read.frames, read.per_seconds).ok_or_else(|| {
+            format!(
+                "a beat of {} frames every {} seconds names a zero; both are at least one",
+                read.frames, read.per_seconds
+            )
+        })
+    }
 }
 
 impl Default for ProjectBeat {
@@ -56,6 +86,11 @@ impl ProjectBeat {
                 per_seconds,
             })
         }
+    }
+
+    /// Whether this is [`Self::DEFAULT`], 60/1.
+    pub fn is_the_default(&self) -> bool {
+        *self == Self::DEFAULT
     }
 
     /// Ticks every [`Self::per_seconds`] seconds.

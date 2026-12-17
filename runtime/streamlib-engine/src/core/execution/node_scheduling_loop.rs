@@ -264,7 +264,7 @@ pub fn run_continuous_scheduling_loop_on_real_time(
     host: &mut impl NodeSchedulingLoopHost,
     interval_ms: u32,
 ) {
-    let machine_clock = ProjectClock::starting_now(ProjectClockSpec::Real);
+    let machine_clock = ProjectClock::starting_now(ProjectClockSpec::real());
     let why_the_loop_left =
         run_continuous_scheduling_on_the_interval_grid(host, &machine_clock, interval_ms, || false);
     debug_assert_eq!(why_the_loop_left, ContinuousLoopLeftItsMode::Stopped);

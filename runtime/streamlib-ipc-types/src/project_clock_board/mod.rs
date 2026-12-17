@@ -37,11 +37,13 @@ pub const PROJECT_CLOCK_BOARD_MODE_STEPPED: u32 = 2;
 /// Project time is `held_at_project_ns` while `time_is_held`, and the pace time less
 /// `project_ns_behind_the_pace` otherwise. The two `f64` fields travel as their IEEE-754 bits.
 ///
-/// Pinned under a type name of its own that no build before `about_to_be_replaced` used, so a
-/// helper and an engine that disagree about those bytes are refused the board rather than share
-/// it.
+/// The project's beat is `beat_frames` ticks every `beat_per_seconds` seconds of pace time,
+/// counted from pace time zero; both are zero on an entry that names none, read as 60/1.
+///
+/// Pinned under a type name of its own that no build before the beat used, so a helper and an
+/// engine that disagree about those bytes are refused the board rather than share it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("ProjectClockBoardEntryWithItsReplacementMark")]
+#[type_name("ProjectClockBoardEntryWithItsBeat")]
 #[repr(C)]
 pub struct ProjectClockBoardEntry {
     /// One of the `PROJECT_CLOCK_BOARD_MODE_*` values.
@@ -71,6 +73,10 @@ pub struct ProjectClockBoardEntry {
     /// reads after marking it, zero otherwise; a reader waits for the replacement rather than
     /// read a machine time against this entry that the replacement may already lie behind.
     pub about_to_be_replaced: u32,
+    /// Ticks of the project's beat every `beat_per_seconds` seconds.
+    pub beat_frames: u32,
+    /// Seconds `beat_frames` ticks take.
+    pub beat_per_seconds: u32,
 }
 
 impl ProjectClockBoardEntry {

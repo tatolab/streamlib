@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn a_real_clock_reads_the_machine_clock_itself() {
-    let clock = ProjectClock::starting_now(ProjectClockSpec::Real);
+    let clock = ProjectClock::starting_now(ProjectClockSpec::real());
     let before = machine_monotonic_now_ns();
     let project_now = clock.now_ns();
     let after = machine_monotonic_now_ns();
@@ -98,7 +98,7 @@ fn the_spec_reads_and_writes_the_graph_documents_clock_key() {
     let read = |json: serde_json::Value| serde_json::from_value::<ProjectClockSpec>(json);
     assert_eq!(
         read(serde_json::json!({"mode": "real"})).unwrap(),
-        ProjectClockSpec::Real
+        ProjectClockSpec::real()
     );
     assert_eq!(
         read(serde_json::json!({"mode": "scaled", "scale": 0.5})).unwrap(),
@@ -181,7 +181,7 @@ fn a_spec_this_runtime_cannot_run_is_refused_naming_the_project() {
         "rig",
     )
     .unwrap();
-    refuse_a_project_clock_this_runtime_cannot_run(&ProjectClockSpec::Real, "rig").unwrap();
+    refuse_a_project_clock_this_runtime_cannot_run(&ProjectClockSpec::real(), "rig").unwrap();
     refuse_a_project_clock_this_runtime_cannot_run(
         &ProjectClockSpec::Scaled {
             scale: 1.0,
@@ -231,7 +231,7 @@ fn a_rescale_carries_project_time_on_from_where_it_stands() {
 
 #[test]
 fn a_rescale_is_refused_on_a_clock_that_does_not_scale_or_past_what_runs() {
-    let real = ProjectClock::starting_at(ProjectClockSpec::Real, 0);
+    let real = ProjectClock::starting_at(ProjectClockSpec::real(), 0);
     let refusal = real.rescale_at("on-the-wall", 0.5, 10).unwrap_err();
     assert!(
         refusal
@@ -256,7 +256,7 @@ fn a_project_deadline_converts_to_the_machine_time_the_clock_reaches_it() {
         .expect("a scaled clock rescales");
     assert_eq!(clock.machine_time_ns_reaching(1_750, 2_000), 3_000);
 
-    let real = ProjectClock::starting_at(ProjectClockSpec::Real, 0);
+    let real = ProjectClock::starting_at(ProjectClockSpec::real(), 0);
     assert_eq!(real.machine_time_ns_reaching(700, 500), 700);
 }
 
@@ -486,7 +486,7 @@ fn a_held_clock_behind_the_step_barrier_still_opens_every_step_while_its_project
 
 #[test]
 fn a_held_real_time_clock_stands_still_while_the_machine_clock_runs_on_then_runs_behind_it() {
-    let clock = ProjectClock::starting_at(ProjectClockSpec::Real, 1_000);
+    let clock = ProjectClock::starting_at(ProjectClockSpec::real(), 1_000);
     clock.hold_where_it_stands_at(4_000);
     assert!(clock.is_held());
     assert_eq!(clock.project_time_ns_at(9_000), 4_000);

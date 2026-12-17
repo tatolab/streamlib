@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::ProjectBeat;
+
 /// Stream nanoseconds per step a scaled clock takes when its spec names none: one frame at
 /// 60 Hz.
 pub const DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS: u64 = 16_666_667;
@@ -14,13 +16,17 @@ fn default_scaled_project_clock_step_ns() -> u64 {
 }
 
 /// The clock a project's spec names: the graph document's `clock` key, tagged by its `mode`.
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProjectClockSpec {
     /// The machine's monotonic clock.
-    #[default]
-    Real,
+    Real {
+        /// The project's frame rate: the beat its continuous nodes follow; 60/1 when absent,
+        /// and left out when it is 60/1.
+        #[serde(default, skip_serializing_if = "ProjectBeat::is_the_default")]
+        beat: ProjectBeat,
+    },
     /// `base + scale × elapsed` on the machine's monotonic clock.
     Scaled {
         /// Project seconds per machine second; greater than zero.
@@ -49,16 +55,30 @@ pub enum ProjectClockSpec {
     },
 }
 
+impl Default for ProjectClockSpec {
+    /// The machine's clock at the default beat.
+    fn default() -> Self {
+        Self::real()
+    }
+}
+
 impl ProjectClockSpec {
+    /// The machine's clock at the default beat, 60/1.
+    pub const fn real() -> Self {
+        Self::Real {
+            beat: ProjectBeat::DEFAULT,
+        }
+    }
+
     /// Whether this is the machine's own clock.
     pub fn is_real(&self) -> bool {
-        matches!(self, Self::Real)
+        matches!(self, Self::Real { .. })
     }
 
     /// The mode's name, as the graph document spells it.
     pub fn mode_name(&self) -> &'static str {
         match self {
-            Self::Real => "real",
+            Self::Real { .. } => "real",
             Self::Scaled { .. } => "scaled",
             Self::Stepped { .. } => "stepped",
         }

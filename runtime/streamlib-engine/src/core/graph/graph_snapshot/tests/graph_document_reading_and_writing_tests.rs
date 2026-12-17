@@ -49,7 +49,7 @@ fn a_graph_serializes_exactly_the_spec_keys() {
         asset: None,
         display_name: None,
         project_id: None,
-        clock: ProjectClockSpec::Real,
+        clock: ProjectClockSpec::real(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),
         nodes: vec![GraphSnapshotNode {

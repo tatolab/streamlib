@@ -52,7 +52,7 @@ fn run_reactive_scheduling_loop_calling_on_process(
     shutdown_wake_fd: Option<OwnedFd>,
     mut on_process: impl FnMut(),
 ) {
-    let project_clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Real);
+    let project_clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::real());
     let step_progress = StepProgressOfOneNode::default();
     let mut host = NodeSchedulingLoopHostOnAnEngineThread {
         node,
@@ -738,7 +738,7 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
     let loop_thread = std::thread::spawn(move || {
         let node = Arc::new(Mutex::new(a_mock_output_only_node()));
         let project_clock =
-            ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Real);
+            ProjectClock::starting_now(crate::core::context::ProjectClockSpec::real());
         let step_progress = StepProgressOfOneNode::default();
         let mut host = NodeSchedulingLoopHostOnAnEngineThread {
             node: &node,
@@ -865,7 +865,7 @@ fn a_real_time_loop_with_no_interval_runs_once_on_each_tick_of_the_beat() {
         .take_receiver()
         .expect("a fresh shutdown channel holds its receiver");
     let project_clock = Arc::new(ProjectClock::starting_now(
-        crate::core::context::ProjectClockSpec::Real,
+        crate::core::context::ProjectClockSpec::real(),
     ));
     let run_pace_times = Arc::new(Mutex::new(Vec::new()));
     let run_pace_times_noted_by_the_loop = Arc::clone(&run_pace_times);
@@ -1066,7 +1066,7 @@ fn a_reactive_loop_sends_a_kept_message_to_a_reader_that_connects_while_it_idles
     let received = what_a_reader_connected_while_the_loop_idles_reads(
         node,
         &output_writer,
-        crate::core::context::ProjectClockSpec::Real,
+        crate::core::context::ProjectClockSpec::real(),
         Duration::from_secs(5),
         |host, _| run_reactive_scheduling_loop("Preactive-kept-message", host),
     );
@@ -1083,7 +1083,7 @@ fn a_continuous_loop_waiting_for_its_deadline_sends_a_kept_message() {
     let received = what_a_reader_connected_while_the_loop_idles_reads(
         node,
         &output_writer,
-        crate::core::context::ProjectClockSpec::Real,
+        crate::core::context::ProjectClockSpec::real(),
         Duration::from_secs(5),
         |host, _| run_continuous_scheduling_loop_on_real_time(host, 60_000),
     );
