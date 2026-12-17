@@ -60,6 +60,7 @@ fn acquire_texture_through_the_helper_process_exchange(
     shape: AcquiredTextureShape,
     node_output_pool: Option<NodeOutputPoolRequest<'_>>,
     copied_into_by_a_frame_program: bool,
+    stays_in_the_node: bool,
 ) -> PyResult<PythonGpuSurfaceHandle> {
     let texture_format = parse_texture_format_name(format)?;
     #[cfg(target_os = "linux")]
@@ -74,6 +75,7 @@ fn acquire_texture_through_the_helper_process_exchange(
             shape,
             node_output_pool,
             copied_into_by_a_frame_program,
+            stays_in_the_node,
         )?;
         return Ok(PythonGpuSurfaceHandle::from_helper_acquired_texture(
             acquired,
@@ -91,6 +93,7 @@ fn acquire_texture_through_the_helper_process_exchange(
             shape,
             node_output_pool,
             copied_into_by_a_frame_program,
+            stays_in_the_node,
         )?;
         return Ok(PythonGpuSurfaceHandle::from_helper_checked_out_surface(
             acquired,

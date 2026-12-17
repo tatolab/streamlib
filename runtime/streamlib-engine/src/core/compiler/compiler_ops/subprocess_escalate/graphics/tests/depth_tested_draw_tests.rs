@@ -464,6 +464,7 @@ fn a_depth_target_from_the_acquire_op_draws_and_is_released_with_its_handle() {
             format: "depth32_float".to_string(),
             node_output_pool: None,
             copied_into_by_a_frame_program: false,
+            stays_in_the_node: false,
             usage: vec!["depth_attachment".to_string()],
         }),
     )

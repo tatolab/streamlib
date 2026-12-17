@@ -7,7 +7,7 @@
 //! the engine holds for the node's lists under a name.
 
 use super::super::acquisition::{
-    PublishedThroughAPool, allocate_a_texture_the_engine_holds_for_the_helper,
+    PublishedThroughAPool, allocate_a_flat_texture_no_other_process_imports,
     hand_off_node_output_frame, texture_format_and_usage_of_the_wire,
 };
 use super::super::handle_lifecycle::{
@@ -661,7 +661,7 @@ fn held_for_the_pass_lists(
         let (held, let_go_of_by_the_registry) = registry
             .locked_one_off_acquisitions_held_for_the_helper()
             .held_for_its_pass_lists(name, held_as, &shape, replaced_by_the_tick, || {
-                allocate_a_texture_the_engine_holds_for_the_helper(
+                allocate_a_flat_texture_no_other_process_imports(
                     full,
                     descriptor.width,
                     descriptor.height,

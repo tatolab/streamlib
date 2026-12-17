@@ -611,7 +611,7 @@ class PassTargets:
         acquired: "dict[str, Any]" = {}
         try:
             for name, (texture_format, usage) in self.kinds.items():
-                acquired[name] = gpu.acquire_texture(width, height, texture_format, usage)
+                acquired[name] = gpu.acquire_texture(width, height, texture_format, usage, stays_in_the_node=True)
         except BaseException:
             for texture in acquired.values():
                 texture.close()

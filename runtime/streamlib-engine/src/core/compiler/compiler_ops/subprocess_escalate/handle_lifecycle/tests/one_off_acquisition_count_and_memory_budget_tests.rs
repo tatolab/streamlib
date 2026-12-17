@@ -173,6 +173,7 @@ fn an_acquisition_at_the_budget_refuses_at_once_and_never_waits() {
                     rotation_depth: 2,
                 }),
                 copied_into_by_a_frame_program: false,
+                stays_in_the_node: false,
                 usage: vec!["texture_binding".to_string()],
             }),
         ),
@@ -792,6 +793,7 @@ fn a_one_off_64x32_rgba8_unorm_texture_request()
             .to_string(),
         node_output_pool: None,
         copied_into_by_a_frame_program: false,
+        stays_in_the_node: false,
         usage: vec!["texture_binding".to_string()],
     })
 }

@@ -59,6 +59,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         cube: bool = False,
         depth: int | None = None,
         copied_into_by_a_frame_program: bool = False,
+        stays_in_the_node: bool = False,
     ) -> GpuSurfaceHandle:
         """A one-off device texture, named by the surface id the engine minted.
 
@@ -103,6 +104,12 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         other one-offs: it holds at most 32 of one shape, and the 33rd raises,
         naming the shape. A texture with a mip chain, a cube's faces, a volume
         or a node output pool is refused with the flag.
+
+        `stays_in_the_node` marks a texture this node never publishes, such as
+        one its own passes draw into and read. The engine then allocates it
+        without sharing it where it can, which spares the memory a GPU driver
+        limits. The CPU doors reach its pixels as any texture's; a node in
+        another process given its id is refused.
         """
         ...
 

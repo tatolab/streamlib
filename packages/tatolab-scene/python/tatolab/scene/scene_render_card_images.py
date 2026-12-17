@@ -189,7 +189,10 @@ class CardImages:
 
     def _stand_ins_for(self, gpu: Any) -> "list[Any]":
         if self._stand_ins is None:
-            stand_ins = [gpu.acquire_texture(1, 1, image_format, CARD_IMAGE_USAGE) for image_format in CARD_IMAGE_FORMATS]
+            stand_ins = [
+                gpu.acquire_texture(1, 1, image_format, CARD_IMAGE_USAGE, stays_in_the_node=True)
+                for image_format in CARD_IMAGE_FORMATS
+            ]
             for stand_in, fill in zip(stand_ins, (0, 255, 0.0)):
                 stand_in.lock(read_only=False)
                 try:
@@ -239,7 +242,11 @@ class CardImages:
             for _ in range(count):
                 textures.append(
                     gpu.acquire_texture(
-                        *size, CARD_IMAGE_FORMATS[kind], CARD_IMAGE_USAGE, copied_into_by_a_frame_program=True
+                        *size,
+                        CARD_IMAGE_FORMATS[kind],
+                        CARD_IMAGE_USAGE,
+                        copied_into_by_a_frame_program=True,
+                        stays_in_the_node=True,
                     )
                 )
         except RuntimeError:

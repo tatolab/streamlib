@@ -60,7 +60,7 @@ pub(super) fn allocate_registered_texture_for_helper(
         RegisteredHandle::Texture {
             texture,
             timeline_pair,
-            held_for_the_pass_lists_alone: false,
+            never_checked_in_with_surface_share: false,
         },
     ))
 }

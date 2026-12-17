@@ -95,6 +95,13 @@ pub(crate) struct EscalateRequestAcquireTexture {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) copied_into_by_a_frame_program: bool,
 
+    /// Whether the node never publishes the texture, so no other process
+    /// imports it: on Linux it takes device-local memory with no export, and
+    /// the node's CPU and CUDA reads and writes go through its staging as any
+    /// texture's do. Absent means false. From no node output pool only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) stays_in_the_node: bool,
+
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,
 

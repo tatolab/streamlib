@@ -174,7 +174,9 @@ class RefusingGpu:
         self.refused = refused
         self.handed_out: "list[HeldTexture]" = []
 
-    def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]") -> "HeldTexture":
+    def acquire_texture(
+        self, width: int, height: int, texture_format: str, usage: "list[str]", stays_in_the_node: bool = False
+    ) -> "HeldTexture":
         if texture_format == self.refused:
             raise RuntimeError(f"the GPU refused a {texture_format} texture")
         texture = HeldTexture(width, height)

@@ -89,6 +89,7 @@ fn acquired_with_levels(
             texture_shape: None,
             node_output_pool: None,
             copied_into_by_a_frame_program: false,
+            stays_in_the_node: false,
             usage: vec![
                 "texture_binding".to_string(),
                 "render_attachment".to_string(),
@@ -452,6 +453,7 @@ fn a_fill_or_a_sampler_or_a_chain_that_cannot_be_is_refused_by_name() {
                     }
                 }),
                 copied_into_by_a_frame_program: false,
+                stays_in_the_node: false,
                 usage: vec!["texture_binding".to_string()],
             }),
         )

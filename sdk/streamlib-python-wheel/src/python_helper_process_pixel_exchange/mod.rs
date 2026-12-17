@@ -58,6 +58,7 @@ use parent_and_surface_share_round_trips::{
     hand_a_release_handle_to_the_release_worker, refuse_check_out_the_service_declined,
     required_positive_u32_check_out_metadata_field, response_field,
     write_copied_into_by_a_frame_program_onto_escalate_op,
+    write_stays_in_the_node_onto_escalate_op,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pooled_gpu_frame_claims::pooled_frame_an_acquire_answered;

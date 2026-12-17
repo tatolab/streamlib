@@ -70,6 +70,7 @@ fn a_helpers_texture_and_image_carry_timeline_edges_exactly_where_the_device_exp
             format: TextureFormat::Rgba8Unorm.wire_name().to_string(),
             node_output_pool: None,
             copied_into_by_a_frame_program: false,
+            stays_in_the_node: false,
             usage: vec!["texture_binding".to_string(), "storage_binding".to_string()],
         }),
     );
@@ -175,6 +176,7 @@ fn a_helpers_render_target_texture_registers_the_flavor_its_device_can_carry() {
             format: TextureFormat::Rgba8Unorm.wire_name().to_string(),
             node_output_pool: None,
             copied_into_by_a_frame_program: false,
+            stays_in_the_node: false,
             usage: vec![
                 "render_attachment".to_string(),
                 "texture_binding".to_string(),
@@ -260,6 +262,7 @@ fn a_texture_no_opaque_fd_image_can_carry_is_refused_at_the_acquisition_where_dm
             format: TextureFormat::Nv12.wire_name().to_string(),
             node_output_pool: None,
             copied_into_by_a_frame_program: false,
+            stays_in_the_node: false,
             usage: vec!["texture_binding".to_string()],
         }),
     ))
