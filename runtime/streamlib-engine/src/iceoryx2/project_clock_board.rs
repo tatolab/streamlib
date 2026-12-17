@@ -378,7 +378,7 @@ mod tests {
     #[test]
     fn a_helper_reads_a_real_time_projects_time_held_and_carried_on_off_its_board() {
         let service_name = a_board_service_name();
-        let clock = ProjectClock::starting_at(ProjectClockSpec::Real, 1_000);
+        let clock = ProjectClock::starting_at(ProjectClockSpec::real(), 1_000);
         let board = Iceoryx2Node::for_this_test_process()
             .create_project_clock_board(&service_name, clock.published())
             .expect("the engine creates a real-time project's clock board");
@@ -422,7 +422,7 @@ mod tests {
     fn a_real_time_clock_on_a_board_and_a_helper_reading_it(
         started_at: i64,
     ) -> (ProjectClock, super::ProjectClockBoardReader) {
-        a_clock_on_a_board_and_a_helper_reading_it(ProjectClockSpec::Real, started_at)
+        a_clock_on_a_board_and_a_helper_reading_it(ProjectClockSpec::real(), started_at)
     }
 
     fn a_half_speed_clock_on_a_board_and_a_helper_reading_it(
@@ -435,6 +435,25 @@ mod tests {
             },
             started_at,
         )
+    }
+
+    /// The beat a project's real clock names reaches every helper of the
+    /// project, which follows the same ticks as the engine's own nodes.
+    ///
+    /// Fail-without-fix: the board carries no beat, and a helper reads 60/1
+    /// whatever the project names.
+    #[test]
+    fn a_helper_reads_the_beat_its_projects_real_clock_names() {
+        let ntsc = crate::core::context::ProjectBeat::new(60_000, 1_001).unwrap();
+        let (clock, reader) = a_clock_on_a_board_and_a_helper_reading_it(
+            ProjectClockSpec::Real { beat: ntsc },
+            1_000,
+        );
+        assert_eq!(clock.beat(), ntsc);
+        assert_eq!(
+            crate::core::context::beat_of_a_published_clock(&reader.read()),
+            ntsc
+        );
     }
 
     #[test]
@@ -576,7 +595,7 @@ mod tests {
 
     #[test]
     fn a_steady_read_waits_out_a_marked_entry_and_goes_round_again_on_a_changed_one() {
-        let first = ProjectClock::starting_at(ProjectClockSpec::Real, 1_000).published();
+        let first = ProjectClock::starting_at(ProjectClockSpec::real(), 1_000).published();
         let marked = streamlib_ipc_types::ProjectClockBoardEntry {
             about_to_be_replaced: 1,
             ..first

@@ -84,7 +84,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 0;
+pub const CONTROL_CONTRACT_REVISION: u32 = 1;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,

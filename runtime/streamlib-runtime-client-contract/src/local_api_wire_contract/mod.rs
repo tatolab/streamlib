@@ -17,6 +17,7 @@ mod node_type_wire_types;
 mod node_ui_wire_types;
 mod ocio_wire_types;
 mod open_project_listing_wire_types;
+mod project_beat;
 mod project_clock_spec;
 mod project_code_check_wire_types;
 mod project_condition_wire_types;
@@ -91,6 +92,7 @@ pub use open_project_listing_wire_types::{
     ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire,
     SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
 };
+pub use project_beat::{ProjectBeat, ProjectBeatTick};
 pub use project_clock_spec::{DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectClockSpec};
 pub use project_code_check_wire_types::{
     ProjectCodeCheckFinding, ProjectCodeCheckKind, ProjectCodeCheckResult, ProjectCodeCheckRun,

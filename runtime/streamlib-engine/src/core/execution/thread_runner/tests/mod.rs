@@ -4,7 +4,7 @@
 use super::*;
 use crate::core::execution::node_scheduling_loop::{
     ContinuousLoopWaitOutcome, ReactiveLoopFdWaiter, ReactiveLoopWaitedFds,
-    ReactiveLoopWakeOutcome, next_continuous_deadline_ns, wait_for_a_deadline_or_a_control,
+    ReactiveLoopWakeOutcome, wait_for_a_deadline_or_a_control,
 };
 use crate::core::graph::{NodeState, ShutdownChannelComponent};
 use crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix;
@@ -50,7 +50,7 @@ fn run_reactive_scheduling_loop_calling_on_process(
     shutdown_wake_fd: Option<OwnedFd>,
     mut on_process: impl FnMut(),
 ) {
-    let project_clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Real);
+    let project_clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::real());
     let step_progress = StepProgressOfOneNode::default();
     let mut host = NodeSchedulingLoopHostOnAnEngineThread {
         node,
@@ -682,44 +682,6 @@ fn a_helper_that_ran_healthily_before_dying_starts_again_after_the_first_wait() 
     assert!(next_start < before + Duration::from_secs(2));
 }
 
-#[test]
-fn a_continuous_deadline_steps_one_interval_on_its_grid() {
-    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_050), 1_100);
-    assert_eq!(next_continuous_deadline_ns(1_000, 100, 900), 1_100);
-}
-
-#[test]
-fn a_run_that_ends_on_its_next_deadline_keeps_the_grid() {
-    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_100), 1_100);
-}
-
-#[test]
-fn an_overrun_runs_again_at_once_instead_of_waiting_for_the_next_grid_slot() {
-    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_117), 1_117);
-    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_350), 1_350);
-}
-
-/// How many runs of `run_ns` each a continuous loop on `interval_ns` starts in one second.
-fn runs_in_one_second(interval_ns: i64, run_ns: i64) -> u32 {
-    let (mut deadline_ns, mut runs) = (0_i64, 0);
-    while deadline_ns < 1_000_000_000 {
-        runs += 1;
-        deadline_ns = next_continuous_deadline_ns(deadline_ns, interval_ns, deadline_ns + run_ns);
-    }
-    runs
-}
-
-#[test]
-fn a_frame_a_little_over_its_16_ms_interval_runs_near_60_a_second() {
-    assert_eq!(runs_in_one_second(16_000_000, 17_000_000), 59);
-    assert_eq!(runs_in_one_second(16_000_000, 20_000_000), 50);
-}
-
-#[test]
-fn a_frame_inside_its_16_ms_interval_keeps_the_grid_cadence() {
-    assert_eq!(runs_in_one_second(16_000_000, 12_000_000), 63);
-}
-
 /// A continuous loop on real time whose every run takes 17 ms of its 16 ms interval runs close
 /// to 59 times a second, measured over its first 60 runs or more.
 ///
@@ -736,7 +698,7 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
     let loop_thread = std::thread::spawn(move || {
         let node = Arc::new(Mutex::new(a_mock_output_only_node()));
         let project_clock =
-            ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Real);
+            ProjectClock::starting_now(crate::core::context::ProjectClockSpec::real());
         let step_progress = StepProgressOfOneNode::default();
         let mut host = NodeSchedulingLoopHostOnAnEngineThread {
             node: &node,
@@ -773,6 +735,62 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
         (40.0..=62.5).contains(&runs_a_second),
         "ran {runs_a_second:.1} times a second over {} runs",
         run_starts.len()
+    );
+}
+
+/// A continuous node declaring no interval runs once on each tick of its project's 60 Hz beat,
+/// never twice on one. Fail-without-fix: it ran every 100 µs, thousands of times a second.
+#[test]
+fn a_real_time_loop_with_no_interval_runs_once_on_each_tick_of_the_beat() {
+    let (mut shutdown_channel, shutdown_wake_fd) = shutdown_channel_and_its_wake_fd();
+    let shutdown_receiver = shutdown_channel
+        .take_receiver()
+        .expect("a fresh shutdown channel holds its receiver");
+    let project_clock = Arc::new(ProjectClock::starting_now(
+        crate::core::context::ProjectClockSpec::real(),
+    ));
+    let run_pace_times = Arc::new(Mutex::new(Vec::new()));
+    let run_pace_times_noted_by_the_loop = Arc::clone(&run_pace_times);
+    let project_clock_of_the_loop = Arc::clone(&project_clock);
+    let loop_thread = std::thread::spawn(move || {
+        let node = Arc::new(Mutex::new(a_mock_output_only_node()));
+        let step_progress = StepProgressOfOneNode::default();
+        let clock = &*project_clock_of_the_loop;
+        let mut host = NodeSchedulingLoopHostOnAnEngineThread {
+            node: &node,
+            shutdown_rx: &shutdown_receiver,
+            shutdown_wake_fd: Some(shutdown_wake_fd),
+            project_clock: clock,
+            step_progress: &step_progress,
+            process: |_| {
+                run_pace_times_noted_by_the_loop
+                    .lock()
+                    .push(clock.pace_now_ns());
+            },
+        };
+        run_continuous_scheduling_loop_on_its_project_clock(&mut host, clock, 0);
+    });
+
+    std::thread::sleep(Duration::from_millis(500));
+    shutdown_channel.signal_shutdown();
+    loop_thread
+        .join()
+        .expect("the scheduling loop must not panic");
+
+    let beat = project_clock.beat();
+    let ticks: Vec<i64> = run_pace_times
+        .lock()
+        .iter()
+        .map(|&pace| beat.tick_at(pace).index)
+        .collect();
+    assert!(
+        (20..=32).contains(&ticks.len()),
+        "ran {} times in half a second",
+        ticks.len()
+    );
+    assert!(
+        ticks.windows(2).all(|pair| pair[0] < pair[1]),
+        "a tick ran twice: {ticks:?}"
     );
 }
 
@@ -930,7 +948,7 @@ fn a_reactive_loop_sends_a_kept_message_to_a_reader_that_connects_while_it_idles
     let received = what_a_reader_connected_while_the_loop_idles_reads(
         node,
         &output_writer,
-        crate::core::context::ProjectClockSpec::Real,
+        crate::core::context::ProjectClockSpec::real(),
         Duration::from_secs(5),
         |host, _| run_reactive_scheduling_loop("Preactive-kept-message", host),
     );
@@ -947,7 +965,7 @@ fn a_continuous_loop_waiting_for_its_deadline_sends_a_kept_message() {
     let received = what_a_reader_connected_while_the_loop_idles_reads(
         node,
         &output_writer,
-        crate::core::context::ProjectClockSpec::Real,
+        crate::core::context::ProjectClockSpec::real(),
         Duration::from_secs(5),
         |host, _| run_continuous_scheduling_loop_on_real_time(host, 60_000),
     );

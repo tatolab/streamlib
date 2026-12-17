@@ -262,7 +262,7 @@ fn a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
 #[serial]
 fn a_real_time_projects_nodes_keep_running_while_its_time_is_held() {
     a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
-        ProjectClockSpec::Real,
+        ProjectClockSpec::real(),
         1.0,
     );
 }

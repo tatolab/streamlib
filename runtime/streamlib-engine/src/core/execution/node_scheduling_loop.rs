@@ -7,7 +7,10 @@ use std::time::Duration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::os::fd::OwnedFd;
 
-use crate::core::context::{ProjectClock, ProjectClockSpec};
+pub use super::continuous_schedule::{
+    ContinuousPace, ContinuousSchedule, next_continuous_deadline_ns,
+};
+use crate::core::context::{ProjectBeat, ProjectClock, ProjectClockSpec};
 use crate::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 
 pub const NO_WAITER_FALLBACK_SLEEP: Duration = Duration::from_millis(100);
@@ -32,6 +35,9 @@ pub trait ClockANodeSchedulingLoopPacesOn {
     fn machine_ns_until(&self, deadline_ns: i64) -> i64;
     /// Whether it advances one step at a time behind the step barrier now.
     fn runs_behind_the_step_barrier(&self) -> bool;
+    /// The beat a continuous node that declares no interval follows on its
+    /// pace time while it runs free of the step barrier.
+    fn beat(&self) -> ProjectBeat;
 }
 
 impl ClockANodeSchedulingLoopPacesOn for ProjectClock {
@@ -47,6 +53,10 @@ impl ClockANodeSchedulingLoopPacesOn for ProjectClock {
 
     fn runs_behind_the_step_barrier(&self) -> bool {
         ProjectClock::runs_behind_the_step_barrier(self)
+    }
+
+    fn beat(&self) -> ProjectBeat {
+        ProjectClock::beat(self)
     }
 }
 
@@ -257,7 +267,7 @@ pub fn run_continuous_scheduling_loop_on_real_time(
     host: &mut impl NodeSchedulingLoopHost,
     interval_ms: u32,
 ) {
-    let machine_clock = ProjectClock::starting_now(ProjectClockSpec::Real);
+    let machine_clock = ProjectClock::starting_now(ProjectClockSpec::real());
     let why_the_loop_left =
         run_continuous_scheduling_on_the_interval_grid(host, &machine_clock, interval_ms, || false);
     debug_assert_eq!(why_the_loop_left, ContinuousLoopLeftItsMode::Stopped);
@@ -294,14 +304,16 @@ fn run_continuous_scheduling_on_the_interval_grid(
     interval_ms: u32,
     leaves_when: impl Fn() -> bool,
 ) -> ContinuousLoopLeftItsMode {
-    let interval_ns = continuous_interval_ns(interval_ms);
-    let mut next_deadline_ns = clock_it_paces_on.pace_now_ns();
+    let mut schedule = ContinuousSchedule::starting_at(
+        ContinuousPace::of(interval_ms, clock_it_paces_on.beat()),
+        clock_it_paces_on.pace_now_ns(),
+    );
 
     loop {
         match wait_for_a_deadline_or_a_control(
             host,
             clock_it_paces_on,
-            next_deadline_ns,
+            schedule.deadline_ns(),
             &leaves_when,
         ) {
             ContinuousLoopWaitOutcome::Stopped => return ContinuousLoopLeftItsMode::Stopped,
@@ -313,11 +325,14 @@ fn run_continuous_scheduling_on_the_interval_grid(
 
         host.process(false);
 
-        next_deadline_ns = next_continuous_deadline_ns(
-            next_deadline_ns,
-            interval_ns,
-            clock_it_paces_on.pace_now_ns(),
-        );
+        let ticks_skipped = schedule.after_a_run_ended_at(clock_it_paces_on.pace_now_ns());
+        if ticks_skipped > 0 {
+            tracing::debug!(
+                "a continuous run went past {ticks_skipped} tick(s) of the project's beat, which \
+                 are skipped, not caught up ({} skipped so far)",
+                schedule.ticks_skipped()
+            );
+        }
     }
 }
 
@@ -327,7 +342,10 @@ fn run_continuous_scheduling_in_steps(
     interval_ms: u32,
     last_step_handled: &mut Option<u64>,
 ) -> ContinuousLoopLeftItsMode {
-    let interval_ns = continuous_interval_ns(interval_ms);
+    let interval_ns = match ContinuousPace::of(interval_ms, project_clock.beat()) {
+        ContinuousPace::Interval { interval_ns } => Some(interval_ns),
+        ContinuousPace::TheProjectsBeat(_) => None,
+    };
     let mut next_deadline_ns: Option<i64> = None;
 
     loop {
@@ -344,37 +362,25 @@ fn run_continuous_scheduling_in_steps(
             continue;
         };
 
-        let step_ns = project_clock.pace_now_ns();
-        let deadline_ns = *next_deadline_ns.get_or_insert(step_ns);
-        if deadline_ns <= step_ns {
-            host.process(true);
-            next_deadline_ns = Some(next_continuous_deadline_ns(
-                deadline_ns,
-                interval_ns,
-                step_ns,
-            ));
+        match interval_ns {
+            // Behind the barrier each step is a tick of the project's beat.
+            None => host.process(true),
+            Some(interval_ns) => {
+                let step_ns = project_clock.pace_now_ns();
+                let deadline_ns = *next_deadline_ns.get_or_insert(step_ns);
+                if deadline_ns <= step_ns {
+                    host.process(true);
+                    next_deadline_ns = Some(next_continuous_deadline_ns(
+                        deadline_ns,
+                        interval_ns,
+                        step_ns,
+                    ));
+                }
+            }
         }
         host.note_step_finished(step_index);
         *last_step_handled = Some(step_index);
     }
-}
-
-pub fn continuous_interval_ns(interval_ms: u32) -> i64 {
-    if interval_ms > 0 {
-        i64::from(interval_ms) * 1_000_000
-    } else {
-        100_000
-    }
-}
-
-/// The deadline of a continuous node's next run, from the deadline of the run that just finished
-/// and the time it finished at: one interval on, or now when the run went past that.
-pub fn next_continuous_deadline_ns(
-    previous_deadline_ns: i64,
-    interval_ns: i64,
-    now_ns: i64,
-) -> i64 {
-    previous_deadline_ns.saturating_add(interval_ns).max(now_ns)
 }
 
 /// Wait until `clock` reaches `deadline_ns`, a control stops the loop, or

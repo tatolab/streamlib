@@ -17,7 +17,7 @@ use crate::core::{Error, Result};
 use crate::iceoryx2::ProjectClockBoard;
 
 pub use streamlib_runtime_client_contract::local_api_wire_contract::{
-    DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectClockSpec,
+    DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectBeat, ProjectBeatTick, ProjectClockSpec,
 };
 
 /// Refuse `spec` when it names a value no clock can run on, or a mode this runtime does not run
@@ -27,7 +27,7 @@ pub fn refuse_a_project_clock_this_runtime_cannot_run(
     project_id: &str,
 ) -> Result<()> {
     match *spec {
-        ProjectClockSpec::Real => Ok(()),
+        ProjectClockSpec::Real { .. } => Ok(()),
         ProjectClockSpec::Scaled { scale, step_ns } => {
             if !(scale.is_finite() && scale > 0.0) {
                 return Err(Error::GraphError(format!(
@@ -259,8 +259,14 @@ impl ProjectClock {
 
     /// The clock `spec` names, started at machine monotonic `machine_now_ns`.
     pub fn starting_at(spec: ProjectClockSpec, machine_now_ns: i64) -> Self {
+        let beat = match spec {
+            ProjectClockSpec::Real { beat } => beat,
+            ProjectClockSpec::Scaled { .. } | ProjectClockSpec::Stepped { .. } => {
+                ProjectBeat::DEFAULT
+            }
+        };
         let published = match spec {
-            ProjectClockSpec::Real => ProjectClockBoardEntry {
+            ProjectClockSpec::Real { .. } => ProjectClockBoardEntry {
                 mode: PROJECT_CLOCK_BOARD_MODE_REAL,
                 scale_f64_bits: 1.0f64.to_bits(),
                 base_ns: machine_now_ns,
@@ -284,6 +290,11 @@ impl ProjectClock {
                 pace_f64_bits: pace.map_or(0, f64::to_bits),
                 ..ProjectClockBoardEntry::default()
             },
+        };
+        let published = ProjectClockBoardEntry {
+            beat_frames: beat.frames(),
+            beat_per_seconds: beat.per_seconds(),
+            ..published
         };
         Self {
             spec: RwLock::new(spec),
@@ -319,6 +330,13 @@ impl ProjectClock {
     /// The spec this clock runs.
     pub fn spec(&self) -> ProjectClockSpec {
         *self.spec.read()
+    }
+
+    /// The beat the project's continuous nodes follow on this clock's pace
+    /// time while it runs free of the step barrier; behind the barrier each
+    /// step is a tick.
+    pub fn beat(&self) -> ProjectBeat {
+        beat_of_a_published_clock(&self.published.read())
     }
 
     /// Run a scaled clock at `scale` from now on, publishing it to the
@@ -784,6 +802,11 @@ impl ProjectClock {
         }
         *step_progress_notes
     }
+}
+
+/// The beat `published` names: 60/1 when it names none.
+pub fn beat_of_a_published_clock(published: &ProjectClockBoardEntry) -> ProjectBeat {
+    ProjectBeat::new(published.beat_frames, published.beat_per_seconds).unwrap_or_default()
 }
 
 /// Which clock `published` is and where it stands.

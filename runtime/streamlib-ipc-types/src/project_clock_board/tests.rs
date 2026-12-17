@@ -17,7 +17,7 @@ fn the_project_clock_board_key_is_one_u32_under_its_pinned_name() {
 
 #[test]
 fn a_project_clock_board_entry_is_its_u32s_and_eight_byte_fields_under_its_pinned_name() {
-    assert_eq!(std::mem::size_of::<ProjectClockBoardEntry>(), 80);
+    assert_eq!(std::mem::size_of::<ProjectClockBoardEntry>(), 88);
     assert_eq!(std::mem::align_of::<ProjectClockBoardEntry>(), 8);
     assert_eq!(std::mem::offset_of!(ProjectClockBoardEntry, mode), 0);
     assert_eq!(
@@ -53,8 +53,16 @@ fn a_project_clock_board_entry_is_its_u32s_and_eight_byte_fields_under_its_pinne
         76
     );
     assert_eq!(
+        std::mem::offset_of!(ProjectClockBoardEntry, beat_frames),
+        80
+    );
+    assert_eq!(
+        std::mem::offset_of!(ProjectClockBoardEntry, beat_per_seconds),
+        84
+    );
+    assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
         unsafe { <ProjectClockBoardEntry as ZeroCopySend>::type_name() },
-        "ProjectClockBoardEntryWithItsReplacementMark"
+        "ProjectClockBoardEntryWithItsBeat"
     );
 }

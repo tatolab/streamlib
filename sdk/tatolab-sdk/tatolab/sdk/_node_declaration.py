@@ -319,7 +319,9 @@ class NodeDeclarationDecorator:
         InputPin[Texture]` or `result: OutputPin[Texture]`, or the context `ctx:
         RuntimeContextFullAccess`. `StreamDelivery(...)` inside an `InputPin` states how it
         reads its messages. It takes `execution`, `interval_ms`, `scheduling` and
-        `paced_by_real_time`.
+        `paced_by_real_time`. A continuous node with no `interval_ms` runs once on each tick of
+        its project's beat; `interval_ms` is for a real-time schedule of its own, such as an
+        audio block or a poll.
 
         A class is refused, as the retired form of a node, with the function that replaces it.
 
