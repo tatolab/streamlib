@@ -111,9 +111,10 @@ impl StressBenchmarkResults {
             let measurement = match outcome {
                 StressProjectOutcome::Measured(measurement) => measurement,
                 StressProjectOutcome::Failed { why } => {
+                    let why = the_end_of(why);
+                    let fence = a_fence_for(&why);
                     failures.push(format!(
-                        "- **{name}** failed; the end of why:\n\n```text\n{}\n```",
-                        the_end_of(why)
+                        "- **{name}** failed; the end of why:\n\n{fence}text\n{why}\n{fence}"
                     ));
                     continue;
                 }
@@ -188,30 +189,56 @@ fn the_end_of(why: &str) -> String {
     if left_out { format!("…{kept}") } else { kept }
 }
 
+/// The shortest fence of backticks, at least three, longer than any run of backticks in `text`,
+/// so no line of `text` closes the block it opens.
+pub fn a_fence_for(text: &str) -> String {
+    let longest_run = text
+        .split(|character| character != '`')
+        .map(str::len)
+        .max()
+        .unwrap_or_default();
+    "`".repeat((longest_run + 1).max(3))
+}
+
+/// The fence of the text block still open at the end of `markdown`, if one is: a block opens on
+/// a line starting with three or more backticks, and closes on a line of the same fence alone.
+fn the_fence_left_open(markdown: &str) -> Option<String> {
+    let mut open: Option<String> = None;
+    for line in markdown.lines() {
+        match &open {
+            Some(fence) if line.trim_end() == fence => open = None,
+            Some(_) => {}
+            None => {
+                let fence: String = line
+                    .chars()
+                    .take_while(|character| *character == '`')
+                    .collect();
+                if fence.len() >= 3 {
+                    open = Some(fence);
+                }
+            }
+        }
+    }
+    open
+}
+
 /// `summary`, cut to `SUMMARY_CHARACTERS_AT_MOST` characters, naming where the rest is; a text
-/// block the cut lands in is closed first, so the pointer renders outside it.
+/// block the cut lands in is closed first with its own fence, so the pointer renders outside it.
 fn at_most_summary_characters(summary: String) -> String {
     const THE_REST: &str = "\n\n… The summary is cut here; the stress-benchmark artifact holds \
                             the results whole.\n";
-    const A_FENCE: &str = "```";
-    const THE_CLOSING_FENCE: &str = "\n```";
     if summary.chars().count() <= SUMMARY_CHARACTERS_AT_MOST {
         return summary;
     }
+    // Room for the longest fence a failure's text can need to be closed with.
+    let closing_room = FAILURE_CHARACTERS_SHOWN + 2;
     let mut kept: String = summary
         .chars()
-        .take(
-            SUMMARY_CHARACTERS_AT_MOST
-                - THE_REST.chars().count()
-                - THE_CLOSING_FENCE.chars().count(),
-        )
+        .take(SUMMARY_CHARACTERS_AT_MOST - THE_REST.chars().count() - closing_room)
         .collect();
-    let fences = kept
-        .lines()
-        .filter(|line| line.starts_with(A_FENCE))
-        .count();
-    if fences % 2 == 1 {
-        kept.push_str(THE_CLOSING_FENCE);
+    if let Some(fence) = the_fence_left_open(&kept) {
+        kept.push('\n');
+        kept.push_str(&fence);
     }
     kept + THE_REST
 }

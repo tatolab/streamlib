@@ -53,13 +53,14 @@ fn each_model_s_inference_is_laid_against_every_submission_it_ran_during() {
     let overlaps = inference_overlaps(
         &frames.iter().collect::<Vec<_>>(),
         &inferences.iter().collect::<Vec<_>>(),
+        &NodePlaces::of(&frames, &inferences),
     )
     .unwrap();
 
     let depth = &overlaps[0];
     assert_eq!(
-        (depth.model.as_str(), depth.scene_render.as_str()),
-        ("estimate depth", "R")
+        (depth.model.as_str(), depth.scene_render),
+        ("estimate depth", 1)
     );
     assert_eq!((depth.inferences, depth.submissions), (2, 3));
     assert_eq!(depth.submissions_overlapped, 2);
@@ -80,6 +81,7 @@ fn two_scene_renders_submitting_at_once_are_each_laid_against_on_their_own() {
     let overlaps = inference_overlaps(
         &frames.iter().collect::<Vec<_>>(),
         &inferences.iter().collect::<Vec<_>>(),
+        &NodePlaces::of(&frames, &inferences),
     )
     .unwrap();
 
@@ -97,7 +99,8 @@ fn two_scene_renders_submitting_at_once_are_each_laid_against_on_their_own() {
 fn the_trace_lays_each_scene_render_and_model_on_a_row_of_its_own_from_the_first_span() {
     let frames = [submission_of("R", 10, 20)];
     let depth = inference("estimate depth", 12, 30);
-    let trace = chrome_trace(&frames.iter().collect::<Vec<_>>(), &[&depth]);
+    let places = NodePlaces::of(&frames, std::slice::from_ref(&depth));
+    let trace = chrome_trace(&frames.iter().collect::<Vec<_>>(), &[&depth], &places);
     let spans: Vec<(&str, f64, f64)> = trace["traceEvents"]
         .as_array()
         .unwrap()
@@ -114,8 +117,8 @@ fn the_trace_lays_each_scene_render_and_model_on_a_row_of_its_own_from_the_first
     assert_eq!(
         spans,
         [
-            ("Scene Render R", 0.0, 10_000.0),
-            ("estimate depth D1", 2_000.0, 18_000.0)
+            ("Scene Render 1", 0.0, 10_000.0),
+            ("estimate depth 1", 2_000.0, 18_000.0)
         ]
     );
 }
@@ -131,23 +134,25 @@ fn two_nodes_of_one_model_are_laid_against_the_submissions_apart() {
     let overlaps = inference_overlaps(
         &frames.iter().collect::<Vec<_>>(),
         &inferences.iter().collect::<Vec<_>>(),
+        &NodePlaces::of(&frames, &inferences),
     )
     .unwrap();
 
-    let by_node: Vec<(&str, usize, f64)> = overlaps
+    let by_node: Vec<(usize, usize, f64)> = overlaps
         .iter()
         .map(|overlap| {
             (
-                overlap.model_node.as_str(),
+                overlap.model_node,
                 overlap.inferences,
                 overlap.share_of_inference_time_overlapping,
             )
         })
         .collect();
-    assert_eq!(by_node, [("D1", 1, 1.0), ("D2", 1, 0.0)]);
+    assert_eq!(by_node, [(1, 1, 1.0), (2, 1, 0.0)]);
     let trace = chrome_trace(
         &frames.iter().collect::<Vec<_>>(),
         &inferences.iter().collect::<Vec<_>>(),
+        &NodePlaces::of(&frames, &inferences),
     );
     let rows: Vec<&str> = trace["traceEvents"]
         .as_array()
@@ -158,7 +163,7 @@ fn two_nodes_of_one_model_are_laid_against_the_submissions_apart() {
         .collect();
     assert_eq!(
         rows,
-        ["Scene Render R", "estimate depth D1", "estimate depth D2"]
+        ["Scene Render 1", "estimate depth 1", "estimate depth 2"]
     );
 }
 
@@ -185,16 +190,73 @@ fn the_windows_inferences_are_those_logged_in_it_and_those_that_ran_during_its_s
     let taken = inferences_of_the_window(&window, &frames, &inferences);
     assert_eq!(taken.len(), 4, "{taken:?}");
 
-    let overlaps = inference_overlaps(&frames, &taken).unwrap();
-    let by_node: Vec<(&str, usize, f64)> = overlaps
+    let places = NodePlaces::of(&[], &inferences);
+    let overlaps = inference_overlaps(&frames, &taken, &places).unwrap();
+    let by_node: Vec<(usize, usize, f64)> = overlaps
         .iter()
         .map(|overlap| {
             (
-                overlap.model_node.as_str(),
+                overlap.model_node,
                 overlap.inferences,
                 overlap.share_of_inference_time_overlapping,
             )
         })
         .collect();
-    assert_eq!(by_node, [("D1", 3, 10.0 / 65.0), ("D2", 1, 0.0)]);
+    assert_eq!(by_node, [(1, 3, 10.0 / 65.0), (2, 1, 0.0)]);
+}
+
+/// An overlap and a trace row name each Scene Render and each model node by its place, as the
+/// Scene Render headings do, never by a run id that differs on every run.
+///
+/// Mental-revert: labelled by run id, the overlap says "beside Scene Render Pq7…" under the
+/// headings "Scene Render 1" and "Scene Render 2".
+#[test]
+fn overlaps_and_trace_rows_name_nodes_by_their_place_of_the_whole_run() {
+    let mut early = inference_of_node("estimate depth", "Pzzz", 0, 1);
+    early.host_ns = MS;
+    let frames = [
+        FrameRecord {
+            host_ns: MS,
+            ..submission_of("Pyyy", 0, 1)
+        },
+        submission_of("Pxxx", 100, 110),
+        submission_of("Pyyy", 100, 110),
+    ];
+    let inferences = [
+        early,
+        inference_of_node("estimate depth", "Pzzz", 100, 110),
+        inference_of_node("estimate depth", "Paaa", 100, 105),
+    ];
+    let places = NodePlaces::of(&frames, &inferences);
+    let in_the_window: Vec<&FrameRecord> = frames[1..].iter().collect();
+    let inferences_in_the_window: Vec<&InferenceRecord> = inferences[1..].iter().collect();
+
+    let overlaps = inference_overlaps(&in_the_window, &inferences_in_the_window, &places).unwrap();
+    let named: Vec<(usize, usize)> = overlaps
+        .iter()
+        .map(|overlap| (overlap.model_node, overlap.scene_render))
+        .collect();
+    assert_eq!(named, [(1, 1), (1, 2), (2, 1), (2, 2)]);
+    let trace = chrome_trace(&in_the_window, &inferences_in_the_window, &places);
+    let rows: Vec<&str> = trace["traceEvents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["ph"] == "M")
+        .map(|event| event["args"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "Scene Render 1",
+            "Scene Render 2",
+            "estimate depth 1",
+            "estimate depth 2"
+        ]
+    );
+    let written = serde_json::to_string(&overlaps).unwrap();
+    assert!(
+        !written.contains("Pzzz") && !written.contains("Pyyy"),
+        "{written}"
+    );
 }

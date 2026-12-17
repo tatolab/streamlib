@@ -255,3 +255,47 @@ fn the_results_are_written_as_each_stress_project_ends() {
     assert_eq!(runs, 2);
     assert_eq!(results.failed(), ["first", "second"]);
 }
+
+/// Each aggregate is replaced whole: written beside itself and renamed into place, so a write
+/// that stops partway leaves the previous one complete.
+///
+/// Mental-revert: written in place, the file is truncated first, and a reader holding the
+/// previous aggregate open reads the replacement, or the part of it written so far.
+#[test]
+fn the_aggregate_results_are_replaced_whole_never_rewritten_in_place() {
+    let out_root = tempfile::tempdir().unwrap();
+    let mut results = StressBenchmarkResults::new(MeasuredOn::default());
+    write_the_results(out_root.path(), &results).unwrap();
+    let mut held: Vec<std::fs::File> = [RESULTS_FILE_NAME, RESULTS_SUMMARY_FILE_NAME]
+        .iter()
+        .map(|name| std::fs::File::open(out_root.path().join(name)).unwrap())
+        .collect();
+    let previous: Vec<String> = [RESULTS_FILE_NAME, RESULTS_SUMMARY_FILE_NAME]
+        .iter()
+        .map(|name| std::fs::read_to_string(out_root.path().join(name)).unwrap())
+        .collect();
+    results.stress_projects.insert(
+        "a stress project".to_owned(),
+        StressProjectOutcome::Failed {
+            why: "it drew no frame".to_owned(),
+        },
+    );
+    write_the_results(out_root.path(), &results).unwrap();
+    for (file, previous) in held.iter_mut().zip(&previous) {
+        let mut read = String::new();
+        file.read_to_string(&mut read).unwrap();
+        assert_eq!(&read, previous, "the open aggregate keeps its contents");
+    }
+    let replaced =
+        std::fs::read_to_string(out_root.path().join(RESULTS_SUMMARY_FILE_NAME)).unwrap();
+    assert!(replaced.contains("a stress project"), "{replaced}");
+    let left_beside: Vec<_> = std::fs::read_dir(out_root.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(
+        left_beside.len(),
+        2,
+        "no temporary file is left: {left_beside:?}"
+    );
+}

@@ -34,7 +34,7 @@ use self::first_frames::{
     FirstFramesPass, FirstFramesWait, LOG_RECORDS_QUOTED, after_the_pass,
     end_of_the_log_of_the_nodes_not_drawing, with_the_end_of_the_log,
 };
-use self::inference_overlap::{chrome_trace, inferences_of_the_window};
+use self::inference_overlap::{NodePlaces, chrome_trace, inferences_of_the_window};
 use self::measurement::{StressProjectMeasurement, each_frame_table};
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
 use self::results::{MeasuredOn, StressBenchmarkResults, StressProjectOutcome, driver_version_in};
@@ -205,16 +205,33 @@ const RESULTS_FILE_NAME: &str = "stress-benchmark.json";
 /// The file a run's results are written to as a Markdown table.
 const RESULTS_SUMMARY_FILE_NAME: &str = "stress-benchmark.md";
 
-/// Write `results` under `out_root`, as JSON and as a Markdown table.
+/// Write `results` under `out_root`, as JSON and as a Markdown table, each replacing the
+/// previous whole.
 fn write_the_results(out_root: &Path, results: &StressBenchmarkResults) -> Result<()> {
-    write_to(
+    write_whole(
         &out_root.join(RESULTS_FILE_NAME),
         serde_json::to_string_pretty(results)? + "\n",
     )?;
-    write_to(
+    write_whole(
         &out_root.join(RESULTS_SUMMARY_FILE_NAME),
         results.markdown_summary(),
     )
+}
+
+/// Write `contents` to a file beside `path` and rename it over `path`, so `path` holds either its
+/// previous contents or `contents`, never part of them.
+fn write_whole(path: &Path, contents: String) -> Result<()> {
+    use std::io::Write as _;
+    let directory = path.parent().context("a results file has a directory")?;
+    let mut written = tempfile::NamedTempFile::new_in(directory)
+        .with_context(|| format!("creating a file beside {}", path.display()))?;
+    written
+        .write_all(contents.as_bytes())
+        .with_context(|| format!("writing the file beside {}", path.display()))?;
+    written
+        .persist(path)
+        .with_context(|| format!("renaming the written file to {}", path.display()))?;
+    Ok(())
 }
 
 /// Write `contents` to `path`, naming the path when it cannot be written.
@@ -636,7 +653,11 @@ fn run_one_stress_project(
         repository_root,
         stress_project,
         &project,
-        &package_build_root(repository_root, std::env::var_os("CARGO_TARGET_DIR")),
+        &package_build_root(
+            repository_root,
+            std::env::var_os("CARGO_TARGET_DIR"),
+            &std::env::current_dir()?,
+        ),
     )?;
     let runtime = RuntimeUnderItsOwnRoot::start(runtime_unit, &out.join("tatolabd.log"))?;
     let project_argument = project.display().to_string();
@@ -755,6 +776,7 @@ fn run_one_stress_project(
         out,
         &frames_in_the_window,
         &inferences_of_the_window(&window, &frames_in_the_window, &inferences),
+        &NodePlaces::of(&records, &inferences),
     )?;
     StressProjectMeasurement::of(
         stress_project,
@@ -786,13 +808,14 @@ fn write_the_inference_trace(
     out: &Path,
     frames: &[&FrameRecord],
     inferences: &[&InferenceRecord],
+    places: &NodePlaces,
 ) -> Result<()> {
     if inferences.is_empty() {
         return Ok(());
     }
     std::fs::write(
         out.join("trace.json"),
-        serde_json::to_string(&chrome_trace(frames, inferences))?,
+        serde_json::to_string(&chrome_trace(frames, inferences, places))?,
     )?;
     Ok(())
 }

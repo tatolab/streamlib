@@ -65,13 +65,18 @@ pub struct StagedStressProject {
 const PACKAGE_BUILDS_FOLDER: &str = "stress-benchmark-package-builds";
 
 /// Where each package a stress project takes from the checkout builds its compiled library:
-/// under `cargo_target_directory`, the `CARGO_TARGET_DIR` set, or else the checkout's `target`.
+/// under `cargo_target_directory`, the `CARGO_TARGET_DIR` set, read from `working_directory` as
+/// cargo reads it when relative, or else the checkout's `target`.
 pub fn package_build_root(
     repository_root: &Path,
     cargo_target_directory: Option<std::ffi::OsString>,
+    working_directory: &Path,
 ) -> PathBuf {
     cargo_target_directory
-        .map_or_else(|| repository_root.join("target"), PathBuf::from)
+        .map_or_else(
+            || repository_root.join("target"),
+            |target| working_directory.join(target),
+        )
         .join(PACKAGE_BUILDS_FOLDER)
 }
 

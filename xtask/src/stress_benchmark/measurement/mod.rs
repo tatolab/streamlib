@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result};
 use serde::Serialize;
 
-use super::inference_overlap::{InferenceOverlap, inference_overlaps, inferences_of_the_window};
+use super::inference_overlap::{
+    InferenceOverlap, NodePlaces, inference_overlaps, inferences_of_the_window,
+};
 use super::records::{FrameRecord, InferenceRecord, MeasuredWindow, SubmissionSplit};
 use crate::render_score::moving_clip::{FrameTimeSpread, SCENE_RENDER_INTERVAL_MS};
 
@@ -145,19 +147,21 @@ impl StressProjectMeasurement {
             "{} of the project's {scene_render_count} Scene Render(s) drew in the measured window",
             by_node.len()
         );
-        // A node's run id differs on every run; the order the Scene Renders first drew in does
-        // not, ties broken by run id.
+        // A node's run id differs on every run; the order the Scene Renders first drew in over
+        // the whole run does not.
+        let places = NodePlaces::of(records, inferences);
         let mut in_the_order_they_drew: Vec<(&str, Vec<&FrameRecord>)> =
             by_node.into_iter().collect();
-        in_the_order_they_drew.sort_by_key(|(node_run_id, frames)| {
-            let first_ns = frames.iter().map(|frame| frame.host_ns).min();
-            (first_ns, *node_run_id)
-        });
+        in_the_order_they_drew.sort_by_key(|(node_run_id, _)| places.scene_render(node_run_id));
         let scene_renders = in_the_order_they_drew
             .into_iter()
-            .enumerate()
-            .map(|(index, (node_run_id, frames))| {
-                scene_render_over(index + 1, node_run_id, &frames, window)
+            .map(|(node_run_id, frames)| {
+                scene_render_over(
+                    places.scene_render(node_run_id),
+                    node_run_id,
+                    &frames,
+                    window,
+                )
             })
             .collect::<Result<Vec<_>>>()?;
         let gpu_ms: f64 = in_window.iter().filter_map(|record| record.gpu_ms).sum();
@@ -171,6 +175,7 @@ impl StressProjectMeasurement {
             inference_overlap: inference_overlaps(
                 &in_window,
                 &inferences_of_the_window(window, &in_window, inferences),
+                &places,
             )?,
         })
     }
@@ -228,7 +233,7 @@ impl StressProjectMeasurement {
         }
         for overlap in &self.inference_overlap {
             lines.push(format!(
-                "  {} ({}) beside Scene Render {} ({} inferences, {} ms): during {} of its {} \
+                "  {} {} beside Scene Render {} ({} inferences, {} ms): during {} of its {} \
                  submissions{}, {:.0}% of its inference time",
                 overlap.model,
                 overlap.model_node,

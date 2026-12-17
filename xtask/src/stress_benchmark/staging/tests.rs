@@ -184,11 +184,39 @@ fn each_package_taken_from_the_checkout_builds_into_a_target_directory_of_its_ow
 #[test]
 fn the_packages_build_under_the_cargo_target_directory_or_else_the_checkout_s() {
     assert_eq!(
-        package_build_root(Path::new("/checkout"), Some("/shared-target".into())),
+        package_build_root(
+            Path::new("/checkout"),
+            Some("/shared-target".into()),
+            Path::new("/checkout")
+        ),
         Path::new("/shared-target/stress-benchmark-package-builds")
     );
     assert_eq!(
-        package_build_root(Path::new("/checkout"), None),
+        package_build_root(Path::new("/checkout"), None, Path::new("/checkout")),
         Path::new("/checkout/target/stress-benchmark-package-builds")
+    );
+}
+
+/// Cargo reads a relative `CARGO_TARGET_DIR` from the directory it runs in; a package's build
+/// runs in the package's folder, so the benchmark resolves it first.
+///
+/// Mental-revert: passed on relative, `target/custom` lands under each package's own folder.
+#[test]
+fn a_relative_cargo_target_directory_is_resolved_against_the_directory_the_benchmark_runs_in() {
+    assert_eq!(
+        package_build_root(
+            Path::new("/checkout"),
+            Some("target/custom".into()),
+            Path::new("/checkout/xtask")
+        ),
+        Path::new("/checkout/xtask/target/custom/stress-benchmark-package-builds")
+    );
+    assert_eq!(
+        package_build_root(
+            Path::new("/checkout"),
+            Some("/shared-target".into()),
+            Path::new("/elsewhere")
+        ),
+        Path::new("/shared-target/stress-benchmark-package-builds")
     );
 }

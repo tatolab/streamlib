@@ -239,3 +239,50 @@ fn a_summary_cut_inside_a_text_block_closes_the_block_before_naming_where_the_re
     );
     assert!(summary.chars().count() <= SUMMARY_CHARACTERS_AT_MOST);
 }
+
+/// A failure's text quoting a fence line stays inside its block: the block's fence is longer
+/// than any run of backticks the text holds.
+///
+/// Mental-revert: under a fixed three-backtick fence, a line of three backticks in the text
+/// closes the block, and the rest of the comment renders inside the block the template's
+/// closing fence opens.
+#[test]
+fn a_failure_quoting_a_fence_line_stays_inside_its_block() {
+    let mut results = results();
+    results.stress_projects.insert(
+        "virtual-set-4k".to_owned(),
+        StressProjectOutcome::Failed {
+            why: "RuntimeError: before\n```\nafter ``````".to_owned(),
+        },
+    );
+    let summary = results.markdown_summary();
+    let lines: Vec<&str> = summary.lines().collect();
+    let before = lines
+        .iter()
+        .position(|line| line.contains("RuntimeError: before"))
+        .unwrap();
+    let opening = lines[before - 1];
+    assert_eq!(opening, "```````text", "{summary}");
+    assert_eq!(lines[before + 1], "```");
+    assert_eq!(lines[before + 2], "after ``````");
+    assert_eq!(lines[before + 3], "```````", "{summary}");
+}
+
+/// Mental-revert: closing a cut block with three backticks leaves a longer fence open.
+#[test]
+fn a_summary_cut_inside_a_long_fenced_block_closes_it_with_its_own_fence() {
+    let mut results = results();
+    for index in 0..40 {
+        results.stress_projects.insert(
+            format!("failed-{index}"),
+            StressProjectOutcome::Failed {
+                why: format!("{}\n```", "x".repeat(10_000)),
+            },
+        );
+    }
+    let summary = results.markdown_summary();
+    let (kept, _) = summary
+        .rsplit_once("\n\n… The summary is cut here")
+        .expect("the summary is cut");
+    assert!(kept.ends_with("x\n````"), "{}", &kept[kept.len() - 200..]);
+}
