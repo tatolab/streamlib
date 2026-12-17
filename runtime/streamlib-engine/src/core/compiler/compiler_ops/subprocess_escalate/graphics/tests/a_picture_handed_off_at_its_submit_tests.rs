@@ -14,6 +14,7 @@ use super::concurrent_helper_draw_batch_tests::{
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestNodeOutputPool;
 use crate::core::test_support::rig_only_capability_skip::{
     RigOnlyCapability, skip_because_this_machine_lacks_naming_the_refusal,
 };
@@ -550,11 +551,33 @@ pub(super) struct AHelperReadingATensor {
 }
 
 impl AHelperReadingATensor {
-    /// A helper that acquired a tensor and registered a kernel reading it,
-    /// drawing over `picture_surface_id`.
+    /// A helper that acquired a one-off tensor and registered a kernel reading
+    /// it, drawing over `picture_surface_id`.
     pub(super) fn drawing_over(
         sandbox: &GpuContextLimitedAccess,
         picture_surface_id: &str,
+    ) -> Self {
+        Self::acquiring(sandbox, picture_surface_id, None)
+    }
+
+    /// As [`Self::drawing_over`], the tensor a frame of the node output pool
+    /// `pool_key` instead.
+    pub(super) fn drawing_over_a_frame_of_the_pool(
+        sandbox: &GpuContextLimitedAccess,
+        picture_surface_id: &str,
+        pool_key: &str,
+    ) -> Self {
+        let node_output_pool = EscalateRequestNodeOutputPool {
+            pool_key: pool_key.to_string(),
+            rotation_depth: 1,
+        };
+        Self::acquiring(sandbox, picture_surface_id, Some(node_output_pool))
+    }
+
+    fn acquiring(
+        sandbox: &GpuContextLimitedAccess,
+        picture_surface_id: &str,
+        node_output_pool: Option<EscalateRequestNodeOutputPool>,
     ) -> Self {
         let registry = EscalateHandleRegistry::new();
         let storage = answered(
@@ -564,7 +587,7 @@ impl AHelperReadingATensor {
                 request_id: "acquire-tensor".to_string(),
                 dtype: "int32".to_string(),
                 shape: vec![4],
-                node_output_pool: None,
+                node_output_pool,
             }),
         );
         let EscalateResponse::Ok(storage) = storage else {

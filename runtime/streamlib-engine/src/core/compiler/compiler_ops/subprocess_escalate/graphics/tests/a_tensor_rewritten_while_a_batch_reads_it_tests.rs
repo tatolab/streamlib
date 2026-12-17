@@ -157,7 +157,7 @@ fn a_rewrite_of_a_surface_that_is_no_tensor_the_helper_acquired_is_refused_by_na
     assert!(
         refusal
             .message
-            .contains("is not a tensor storage buffer this helper acquired"),
+            .contains("names no tensor storage buffer another process may"),
         "{}",
         refusal.message
     );
@@ -168,14 +168,13 @@ fn a_rewrite_of_a_surface_that_is_no_tensor_the_helper_acquired_is_refused_by_na
 /// batch is answered only once it is done, refused once its wait runs out,
 /// since the helper may write the tensor while the GPU reads it. Once the
 /// rewrite ends, a batch reading the tensor is answered at its submit again.
-#[test]
-fn a_batch_reading_a_tensor_the_helper_holds_a_writable_view_of_waits_for_the_gpu() {
-    let sandbox = a_gpu_sandbox();
+fn a_batch_reading_a_tensor_written_outside_the_engine_waits_for_the_gpu(
+    sandbox: &GpuContextLimitedAccess,
+    helper: &AHelperReadingATensor,
+) {
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-written-tensor");
-    let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-a-written-tensor");
     let begun = a_rewrite_ordered(
-        &sandbox,
+        sandbox,
         &helper.registry,
         "rewrite-begins",
         &helper.tensor_surface_id,
@@ -196,7 +195,7 @@ fn a_batch_reading_a_tensor_the_helper_holds_a_writable_view_of_waits_for_the_gp
         sandbox
             .host_inner()
             .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
-        let read = draw(&sandbox, &helper.registry, helper.drawing(request_id));
+        let read = draw(sandbox, &helper.registry, helper.drawing(request_id));
         sandbox
             .host_inner()
             .wait_on_a_batchs_submission_at_most(None);
@@ -207,7 +206,7 @@ fn a_batch_reading_a_tensor_the_helper_holds_a_writable_view_of_waits_for_the_gp
 
     let read_while_the_view_is_out = held_back_read("frame-1");
     let ended = a_rewrite_ordered(
-        &sandbox,
+        sandbox,
         &helper.registry,
         "rewrite-ends",
         &helper.tensor_surface_id,
@@ -227,4 +226,29 @@ fn a_batch_reading_a_tensor_the_helper_holds_a_writable_view_of_waits_for_the_gp
         "the batch reading the tensor once its writable view closed was not answered at its \
          submit: {read_once_the_view_is_closed:?}"
     );
+}
+
+#[test]
+fn a_batch_reading_a_one_off_tensor_the_helper_holds_a_writable_view_of_waits_for_the_gpu() {
+    let sandbox = a_gpu_sandbox();
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-written-tensor");
+    let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-a-written-tensor");
+    a_batch_reading_a_tensor_written_outside_the_engine_waits_for_the_gpu(&sandbox, &helper);
+}
+
+/// As a one-off's, so a frame of a node output pool the helper holds a
+/// writable view of and binds in its own batch: the binding names the frame
+/// by its surface id, as any binding names a tensor, and holding the frame
+/// against its producer's reuse keeps none of the helper's own writes off it.
+#[test]
+fn a_batch_reading_a_pool_frame_the_helper_holds_a_writable_view_of_waits_for_the_gpu() {
+    let sandbox = a_gpu_sandbox();
+    let (_picture, _) =
+        picture_whose_writes_signal(&sandbox, "picture-beside-a-written-pool-frame");
+    let helper = AHelperReadingATensor::drawing_over_a_frame_of_the_pool(
+        &sandbox,
+        "picture-beside-a-written-pool-frame",
+        "written-tensors",
+    );
+    a_batch_reading_a_tensor_written_outside_the_engine_waits_for_the_gpu(&sandbox, &helper);
 }

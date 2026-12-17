@@ -228,9 +228,7 @@ impl RegisteredHandle {
         &self,
     ) -> Option<&crate::core::rhi::Buffer> {
         match self {
-            Self::Buffer { buffer }
-                if !self.is_geometry_buffer() && buffer.may_cross_a_process() =>
-            {
+            Self::Buffer { buffer } if buffer.is_a_tensor_another_process_may_import() => {
                 Some(buffer)
             }
             _ => None,
@@ -585,28 +583,8 @@ impl EscalateHandleRegistry {
         let removed = self
             .locked_one_off_acquisitions_held_for_the_helper()
             .release_held_acquisition(handle_id);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if let Some(tensor) = removed
-            .as_ref()
-            .and_then(RegisteredHandle::storage_buffer_another_process_may_import)
-        {
-            self.hold_the_helper_buffers()
-                .note_a_rewrite_outside_the_engine_ended(tensor);
-        }
-        if removed
-            .as_ref()
-            .is_some_and(RegisteredHandle::is_geometry_buffer)
-        {
-            let mut geometry_buffers = self.hold_the_helper_buffers();
-            geometry_buffers.note_a_refill_or_a_release();
-            if removed
-                .as_ref()
-                .is_some_and(RegisteredHandle::is_index_buffer)
-            {
-                geometry_buffers
-                    .index_bytes_kept_on_the_host()
-                    .forget(handle_id);
-            }
+        if let Some(removed) = &removed {
+            self.note_the_buffers_let_go_of([(handle_id, removed)]);
         }
         removed
     }
@@ -618,29 +596,50 @@ impl EscalateHandleRegistry {
         let drained = self
             .locked_one_off_acquisitions_held_for_the_helper()
             .release_every_held_acquisition();
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        for (_, tensor) in &drained {
-            if let Some(tensor) = tensor.storage_buffer_another_process_may_import() {
-                self.hold_the_helper_buffers()
-                    .note_a_rewrite_outside_the_engine_ended(tensor);
-            }
+        self.note_the_buffers_let_go_of(
+            drained
+                .iter()
+                .map(|(handle_id, handle)| (handle_id.as_str(), handle)),
+        );
+        drained
+    }
+
+    /// Note, under one hold of the helper's buffers, what letting go of
+    /// `released` ends: the rewrite outside the engine of each tensor among
+    /// them, and, where a geometry buffer is among them, the refill
+    /// generation, with each index buffer's host copy forgotten. Takes no
+    /// hold where none of them is a buffer it tracks.
+    fn note_the_buffers_let_go_of<'released>(
+        &self,
+        released: impl IntoIterator<Item = (&'released str, &'released RegisteredHandle)>,
+    ) {
+        let released: Vec<_> = released
+            .into_iter()
+            .filter(|(_, handle)| {
+                handle.is_geometry_buffer()
+                    || tensor_written_outside_the_engine_of(handle).is_some()
+            })
+            .collect();
+        if released.is_empty() {
+            return;
         }
-        if drained
+        let mut helper_buffers = self.hold_the_helper_buffers();
+        if released
             .iter()
             .any(|(_, handle)| handle.is_geometry_buffer())
         {
-            let mut geometry_buffers = self.hold_the_helper_buffers();
-            geometry_buffers.note_a_refill_or_a_release();
-            for (handle_id, _) in drained
-                .iter()
-                .filter(|(_, handle)| handle.is_index_buffer())
-            {
-                geometry_buffers
+            helper_buffers.note_a_refill_or_a_release();
+        }
+        for (handle_id, handle) in released {
+            if handle.is_index_buffer() {
+                helper_buffers
                     .index_bytes_kept_on_the_host()
                     .forget(handle_id);
             }
+            if let Some(tensor) = tensor_written_outside_the_engine_of(handle) {
+                helper_buffers.note_a_rewrite_outside_the_engine_ended(tensor);
+            }
         }
-        drained
     }
 
     /// Number of currently-held handles; visible for tests.
@@ -670,6 +669,22 @@ impl EscalateHandleRegistry {
             self.locked_one_off_acquisitions_held_for_the_helper()
                 .held_acquisition(handle_id),
         )
+    }
+}
+
+/// The tensor storage buffer `handle` is, where it is one another process may
+/// import and so one a helper may write outside the engine.
+fn tensor_written_outside_the_engine_of(
+    handle: &RegisteredHandle,
+) -> Option<&crate::core::rhi::Buffer> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        handle.storage_buffer_another_process_may_import()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = handle;
+        None
     }
 }
 

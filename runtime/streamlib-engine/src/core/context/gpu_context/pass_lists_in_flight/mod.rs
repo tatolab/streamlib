@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION;
 use super::pass_list_submission::PassListSubmitted;
-use super::pass_lowering::{LoweredPass, LoweredPassNamed};
+use super::pass_lowering::{LoweredBoundStorageBuffer, LoweredPass, LoweredPassNamed};
 use super::whether_a_batch_completed::BatchCompletionRead;
 use crate::core::context::held_until_queue_submissions_complete::{
     HeldUntilItsQueueSubmissionsComplete, HeldUntilQueueSubmissionsComplete,
@@ -119,8 +119,7 @@ impl SurfacesAPassListWrites {
                     );
                     if raster.bound_storage_buffers.iter().any(|bound| {
                         a_bound_storage_buffer_needs_the_batchs_wait(
-                            bound.buffer.may_cross_a_process(),
-                            bound.written,
+                            bound,
                             A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT,
                         )
                     }) {
@@ -183,22 +182,32 @@ impl SurfacesAPassListWrites {
     }
 }
 
-/// Whether a batch only reading a storage buffer another process may import
-/// is answered at its submit: only on Linux, the one platform whose helpers
-/// order their rewrites of a tensor after the reads of it.
-const A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT: bool =
-    cfg!(target_os = "linux");
+/// Whether, on the platform `target_os` names as `std::env::consts::OS`
+/// does, a batch only reading a storage buffer another process may import
+/// is answered at its submit, and the reads of such buffers are tracked for
+/// a rewrite to wait for: only on Linux, the one platform whose helpers order
+/// their rewrites of a tensor after the reads of it.
+pub(crate) const fn a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(
+    target_os: &str,
+) -> bool {
+    matches!(target_os.as_bytes(), b"linux")
+}
 
-/// Whether a raster pass binding a storage buffer makes its batch wait before
-/// its reply: where the buffer may cross a process and the pass may write it,
-/// or where a batch only reading such a buffer is not answered at its submit
-/// on this platform.
+/// [`a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on`]
+/// this platform.
+pub(crate) const A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT: bool =
+    a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(std::env::consts::OS);
+
+/// Whether a raster pass binding `bound` makes its batch wait before its
+/// reply: where the buffer may cross a process and the pass may write it, or
+/// where `a_batch_only_reading_one_returns_at_its_submit` is false, as off
+/// Linux.
 fn a_bound_storage_buffer_needs_the_batchs_wait(
-    may_cross_a_process: bool,
-    written: bool,
+    bound: &LoweredBoundStorageBuffer,
     a_batch_only_reading_one_returns_at_its_submit: bool,
 ) -> bool {
-    may_cross_a_process && (written || !a_batch_only_reading_one_returns_at_its_submit)
+    bound.buffer.may_cross_a_process()
+        && (bound.written || !a_batch_only_reading_one_returns_at_its_submit)
 }
 
 /// The value `completions_signaled` signals on `registration`'s completion

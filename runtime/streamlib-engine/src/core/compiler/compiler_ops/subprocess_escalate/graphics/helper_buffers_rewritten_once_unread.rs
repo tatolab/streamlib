@@ -74,12 +74,13 @@ pub(super) fn hold_the_helper_buffers_once_no_submission_reading_them_runs<'regi
     }
 }
 
-/// Order a rewrite of the tensor storage buffer the request names: as it
-/// begins, answer once every submission of the helper's batches that read a
-/// storage buffer another process may import has completed, and note the
-/// tensor written outside the engine; as it ends, note it no longer is.
-/// Refused by name for a surface that is no such buffer the helper holds as
-/// a one-off, and for a wait that runs out.
+/// Order a rewrite of the tensor storage buffer the request names, a one-off
+/// the helper holds or a frame of a node output pool, as a binding names one:
+/// as it begins, answer once every submission of the helper's batches that
+/// read a storage buffer another process may import has completed, and note
+/// the tensor written outside the engine; as it ends, note it no longer is.
+/// Refused by name for a surface that is no such tensor, and for a wait that
+/// runs out.
 #[tracing::instrument(level = "trace", skip_all, fields(surface_id = %request.surface_id, rewrite = ?request.rewrite))]
 pub(in super::super) fn handle_order_a_storage_buffer_rewrite(
     sandbox: &GpuContextLimitedAccess,
@@ -106,15 +107,24 @@ fn order_a_storage_buffer_rewrite(
     request: &EscalateRequestOrderAStorageBufferRewrite,
 ) -> Result<()> {
     let surface_id = &request.surface_id;
-    let tensor: Buffer = registry.read_the_one_off_held_under(surface_id, |held| {
+    let one_off: Option<Buffer> = registry.read_the_one_off_held_under(surface_id, |held| {
         held.and_then(RegisteredHandle::storage_buffer_another_process_may_import)
             .cloned()
+    });
+    let tensor = match one_off {
+        Some(tensor) => tensor,
+        None => sandbox
+            .host_inner()
+            .resolve_buffer_from_the_parent_wide_map_by_surface_id(surface_id)
+            .ok()
+            .filter(Buffer::is_a_tensor_another_process_may_import)
             .ok_or_else(|| {
                 Error::Configuration(format!(
-                    "surface {surface_id:?} is not a tensor storage buffer this helper acquired"
+                    "surface {surface_id:?} names no tensor storage buffer another process may \
+                     import"
                 ))
-            })
-    })?;
+            })?,
+    };
     match request.rewrite {
         EscalateStorageBufferRewrite::Begins => {
             hold_the_helper_buffers_once_no_submission_reading_them_runs(

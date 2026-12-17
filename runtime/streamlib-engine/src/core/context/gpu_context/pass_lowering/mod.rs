@@ -395,6 +395,17 @@ pub(crate) struct LoweredBoundStorageBuffer {
     pub(crate) written: bool,
 }
 
+impl LoweredBoundStorageBuffer {
+    /// `buffer` as a raster pass binds it under `usage`: written where the
+    /// usage writes it.
+    pub(crate) fn of_the_access(buffer: &crate::core::rhi::Buffer, usage: AccessUsage) -> Self {
+        Self {
+            buffer: buffer.clone(),
+            written: usage.writes(),
+        }
+    }
+}
+
 /// A raster pass lowered: its draw's bindings staged on a value of their own,
 /// everything it barriers, and its attachments.
 pub(crate) struct LoweredRasterPass {
@@ -535,24 +546,24 @@ impl LoweredPass {
     }
 
     /// Every storage buffer this pass binds.
-    pub(crate) fn storage_buffers_bound(
-        &self,
-    ) -> Box<dyn Iterator<Item = &crate::core::rhi::Buffer> + '_> {
-        match self {
-            Self::Raster(raster) => Box::new(
-                raster
-                    .bound_storage_buffers
-                    .iter()
-                    .map(|bound| &bound.buffer),
-            ),
-            Self::Compute(compute) => Box::new(compute.bindings.iter().filter_map(|bound| {
+    pub(crate) fn storage_buffers_bound(&self) -> impl Iterator<Item = &crate::core::rhi::Buffer> {
+        let raster_bound: &[LoweredBoundStorageBuffer] = match self {
+            Self::Raster(raster) => &raster.bound_storage_buffers,
+            _ => &[],
+        };
+        let compute_bound: &[LoweredComputeBinding] = match self {
+            Self::Compute(compute) => &compute.bindings,
+            _ => &[],
+        };
+        raster_bound
+            .iter()
+            .map(|bound| &bound.buffer)
+            .chain(compute_bound.iter().filter_map(|bound| {
                 match &bound.dispatch_binding.surface_bound_resource {
                     SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => Some(buffer),
                     _ => None,
                 }
-            })),
-            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => Box::new(std::iter::empty()),
-        }
+            }))
     }
 
     /// Whether this pass binds a storage buffer another process may import.
@@ -663,10 +674,10 @@ impl GpuContext {
                     BoundResource::StorageBuffer(buffer),
                 ) => {
                     draw_bindings.set_storage_buffer(binding, buffer)?;
-                    bound_storage_buffers.push(LoweredBoundStorageBuffer {
-                        buffer: buffer.clone(),
-                        written: access.usage.writes(),
-                    });
+                    bound_storage_buffers.push(LoweredBoundStorageBuffer::of_the_access(
+                        buffer,
+                        access.usage,
+                    ));
                 }
                 (
                     AccessUsage::VertexBuffer {

@@ -39,7 +39,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
     PassStages, RasterDraw, RasterPass, ResourceAccess, StorageAccess, StoreOp, SubresourceRange,
-    UniformBufferFill,
+    UniformBufferFill, storage_access_of_a_graphics_binding,
 };
 use crate::core::context::{
     BoundKernel, BoundResource, PassListBoundForOneSubmission, SurfaceBoundKernelBindingResource,
@@ -850,9 +850,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
                 ),
                 AccessUsage::StorageBuffer {
                     binding: input.binding_slot,
-                    access: StorageAccess::read_unless_written(
-                        declared.is_none_or(GraphicsBindingSpec::written_by_the_shaders),
-                    ),
+                    access: storage_access_of_a_graphics_binding(declared),
                 },
                 SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
             ),

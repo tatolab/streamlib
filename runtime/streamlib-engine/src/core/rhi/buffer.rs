@@ -183,6 +183,16 @@ impl Buffer {
         self.host_inner().may_cross_a_process()
     }
 
+    /// Whether this is a tensor storage buffer another process may import: one
+    /// made to be bound as neither vertices nor indices, whose memory may
+    /// cross a process.
+    pub(crate) fn is_a_tensor_another_process_may_import(&self) -> bool {
+        let usages = self.usages();
+        !usages.contains(BufferUsages::VERTEX)
+            && !usages.contains(BufferUsages::INDEX)
+            && self.may_cross_a_process()
+    }
+
     /// Whether `other` is this buffer, rather than another holding the same
     /// bytes.
     pub(crate) fn is_the_same_buffer_as(&self, other: &Buffer) -> bool {

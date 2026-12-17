@@ -35,6 +35,7 @@ use crate::core::context::pass_declaration::{
 };
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::{
+    A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT,
     BoundResource, GpuContextLimitedAccess, LoweredPassNamed, PassListBoundForOneSubmission,
     PassListHandedOff, SurfaceClaimedAgainstProducerReuse,
 };
@@ -311,20 +312,19 @@ struct WhatAPassListReads {
 ///
 /// The helper's buffers are held, when the list draws, from the first draw's
 /// declaration through the submit, and the submission is noted as one reading
-/// its geometry buffers, which a refill waits for; a draw's geometry is
-/// checked again where a refill or a release since it was last checked, or
-/// the tick's draw counts, may have moved it. They are taken before the
-/// context's lock over pass lists, and nothing takes that lock before a hold
-/// of the helper's buffers, so the order cannot deadlock. The lock over the helper's lists is taken alone,
-/// before that hold, and after it is let go, never around either lock. What
-/// the list reads is handed to it once submitted, and held until its
-/// submission completes, the claim on each frame it imports among it; the
-/// frame it is counted in is reserved before it resolves anything, and let
-/// go of unless it is submitted. Each temporal
-/// history the list names is flipped once it is submitted, its current
-/// texture noted written where a pass writes it. The GPU times of a retained
-/// program's submission are kept for the answer to a later tick of it, and
-/// any other's for the next reply.
+/// its geometry buffers, which a refill waits for; a draw's geometry is checked
+/// again where a refill or a release since it was last checked, or the tick's
+/// draw counts, may have moved it. They are taken before the context's lock
+/// over pass lists, and nothing takes that lock before a hold of the helper's
+/// buffers, so the order cannot deadlock. The lock over the helper's lists is
+/// taken alone, before that hold, and after it is let go, never around either
+/// lock. What the list reads is handed to it once submitted, and held until its
+/// submission completes, the claim on each frame it imports among it; the frame
+/// it is counted in is reserved before it resolves anything, and let go of
+/// unless it is submitted. Each temporal history the list names is flipped once
+/// it is submitted, its current texture noted written where a pass writes it.
+/// The GPU times of a retained program's submission are kept for the answer to
+/// a later tick of it, and any other's for the next reply.
 ///
 /// The tick follows the extent it carries, and is held by a
 /// [`TickInFlight`] until its submission is queued: from there the extent
@@ -552,19 +552,20 @@ pub(super) fn run_one_tick(
     let binding_resolution = resolution_started.elapsed();
     // A list binding a storage buffer another process may import holds the
     // helper's buffers through its submit too, and its submission is noted as
-    // one reading such a buffer, which a rewrite of one waits for. Only on
-    // Linux, the one platform whose helpers order their rewrites of a tensor.
-    let binds_a_storage_buffer_another_process_may_import = cfg!(target_os = "linux")
-        && passes
-            .iter()
-            .any(|named| named.pass.binds_a_storage_buffer_that_may_cross_a_process());
-    if binds_a_storage_buffer_another_process_may_import {
+    // one reading such a buffer, which a rewrite of one waits for; only on
+    // the platforms that answer a batch only reading one at its submit.
+    let tracks_reads_of_a_storage_buffer_another_process_may_import =
+        A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT
+            && passes
+                .iter()
+                .any(|named| named.pass.binds_a_storage_buffer_that_may_cross_a_process());
+    if tracks_reads_of_a_storage_buffer_another_process_may_import {
         helper_buffers.get_or_insert_with(|| registry.hold_the_helper_buffers());
     }
     // A tensor the helper holds a writable view of may be written while the
     // list reads it, so such a list is answered only once it is done.
     let binds_a_tensor_written_outside_the_engine =
-        binds_a_storage_buffer_another_process_may_import
+        tracks_reads_of_a_storage_buffer_another_process_may_import
             && helper_buffers.as_ref().is_some_and(|held| {
                 passes.iter().any(|named| {
                     named
@@ -586,7 +587,7 @@ pub(super) fn run_one_tick(
             {
                 helper_buffers.read_by(HelperBufferKind::Geometry, submission);
             }
-            if binds_a_storage_buffer_another_process_may_import {
+            if tracks_reads_of_a_storage_buffer_another_process_may_import {
                 helper_buffers.read_by(
                     HelperBufferKind::StorageBufferAnotherProcessMayImport,
                     submission,
