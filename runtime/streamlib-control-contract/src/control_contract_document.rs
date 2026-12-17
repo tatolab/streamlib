@@ -270,11 +270,13 @@ mod tests {
     fn a_project_clock_spec_with_a_scale_step_pace_or_step_count_of_zero_is_no_clock_the_contract_takes()
      {
         let document = control_contract_document();
-        let schema = &document["components"]["schemas"]["ProjectClockSpec"];
-        let validator = jsonschema::validator_for(schema)
+        let mut schema = document["components"]["schemas"]["ProjectClockSpec"].clone();
+        schema["components"] = document["components"].clone();
+        let validator = jsonschema::validator_for(&schema)
             .unwrap_or_else(|refusal| panic!("`ProjectClockSpec` is a schema: {refusal}"));
         for taken in [
             json!({"mode": "real"}),
+            json!({"mode": "real", "beat": {"frames": 60_000, "per_seconds": 1_001}}),
             json!({"mode": "scaled", "scale": 0.5}),
             json!({"mode": "scaled", "scale": 2.0, "step_ns": 1}),
             json!({"mode": "stepped", "step_ns": 1}),
@@ -286,6 +288,8 @@ mod tests {
             assert!(validator.is_valid(&taken), "{taken} is a clock");
         }
         for refused in [
+            json!({"mode": "real", "beat": {"frames": 0, "per_seconds": 1}}),
+            json!({"mode": "real", "beat": {"frames": 60}}),
             json!({"mode": "scaled", "scale": 0}),
             json!({"mode": "scaled", "scale": 1.0, "step_ns": 0}),
             json!({"mode": "stepped", "step_ns": 0}),
