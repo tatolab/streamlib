@@ -149,11 +149,16 @@ jobs:
 
       # Every camera example plays on `vivid` and every audio example on a PipeWire null sink, so
       # the job fails here, naming the one command that loads `vivid`, rather than example by
-      # example. Loading it needs root, so it is the rig owner's step, kept across reboots by a
-      # file in /etc/modules-load.d.
+      # example. The rig's user may load a module without a password, so the job loads `vivid`
+      # itself when a reboot has unloaded it; where that is refused, the check below names the
+      # command.
       - name: The rig's virtual camera and audio device are there
         working-directory: tests/project-on-runtime
         run: |
+          if ! grep -qs '^vivid-.*-vid-cap$' /sys/class/video4linux/*/name; then
+            sudo -n modprobe vivid n_devs=1 node_types=0x1 2>&1 | tee -a "$RUNNER_TEMP/rig.log" || true
+            udevadm settle --timeout=10 || true
+          fi
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           .venv/bin/python - <<'EOF' 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
