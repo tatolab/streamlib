@@ -1,0 +1,85 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+
+const PROCESS_MONITOR: &str = "\
+# gpu         pid   type     sm    mem    enc    dec    jpg    ofa    command
+# Idx           #    C/G      %      %      %      %      %      %    name
+    0       5693     G      2      1      -      -      -      -    gnome-shell
+    0       6129     G      -      -      -      -      -      -    Xwayland
+    0    1790844   C+G     31     12      -      -      -      -    chrome
+    0       4242   C+G     80     40      -      -      -      -    tatolabd
+    0       4300     C     55     20      -      -      -      -    python3
+";
+
+/// The GPU counts as shared only while another process computes on it, past an idle desktop's
+/// share; the benchmark's own runtime and its helper processes are never another.
+///
+/// Mental-revert: listing every process holding the GPU calls the desktop's compositor and an
+/// idle browser's GPU process a share on every run.
+#[test]
+fn the_gpu_is_shared_with_processes_outside_the_runtime_s_tree_past_the_idle_share() {
+    let samples = process_monitor_samples(PROCESS_MONITOR);
+    assert_eq!(samples.len(), 5);
+    let ours = BTreeSet::from([4242, 4300]);
+    let foreign = foreign_gpu_users(&samples, &ours);
+    assert_eq!(
+        foreign,
+        [ForeignGpuUser {
+            pid: 1_790_844,
+            command: "chrome".to_owned(),
+            streaming_multiprocessor_percent: 31,
+        }]
+    );
+    assert_eq!(
+        foreign[0].to_string(),
+        "chrome (pid 1790844) on 31% of the GPU's SMs"
+    );
+}
+
+#[test]
+fn a_process_tree_is_every_descendant_of_its_root() {
+    let parents = [
+        (1, 0),
+        (100, 1),
+        (200, 100),
+        (201, 200),
+        (300, 1),
+        (400, 300),
+    ];
+    assert_eq!(
+        process_tree_of(100, &parents),
+        BTreeSet::from([100, 200, 201])
+    );
+}
+
+#[test]
+fn a_process_s_parent_is_read_from_its_stat_past_a_command_holding_spaces_and_parentheses() {
+    assert_eq!(
+        parent_in_stat("4242 (python3 (x) y) S 4100 4242 4100 0 -1"),
+        Some(4100)
+    );
+    assert_eq!(parent_in_stat("garbage"), None);
+}
+
+/// Mental-revert: keeping each sample apart names one process once a sample.
+#[test]
+fn the_users_seen_over_a_window_are_each_named_once_at_their_highest_share() {
+    let seen = [
+        ForeignGpuUser {
+            pid: 7,
+            command: "chrome".to_owned(),
+            streaming_multiprocessor_percent: 12,
+        },
+        ForeignGpuUser {
+            pid: 7,
+            command: "chrome".to_owned(),
+            streaming_multiprocessor_percent: 40,
+        },
+    ];
+    assert_eq!(
+        each_once_at_its_highest_share(seen.into_iter()),
+        ["chrome (pid 7) on 40% of the GPU's SMs"]
+    );
+}

@@ -47,6 +47,7 @@ fn measured(
         scene_render_gpu_busy_share: 0.386,
         frames_in_flight: 1,
         inference_overlap: Vec::new(),
+        gpu_shared_with: Vec::new(),
     }
 }
 
@@ -114,9 +115,23 @@ fn the_results_record_what_they_were_measured_on_and_key_each_stress_project_by_
     assert_eq!(results().failed(), ["virtual-set-4k"]);
 }
 
+/// The unpaced run's frames a second sit beside the paced run's row, so the table shows how
+/// fast the engine draws, not only that it keeps its pace.
+///
+/// Mental-revert: without the unpaced column, every paced scene reads 16 ms and its headroom is
+/// hidden.
 #[test]
 fn the_markdown_summary_has_a_row_for_each_scene_render_and_names_each_failure() {
-    let summary = results().markdown_summary();
+    let mut results = results();
+    let mut unpaced = measured("virtual-set-1080p", vec![scene_render(1, None)]);
+    unpaced.pacing = StressPacing::Unpaced;
+    unpaced.scene_renders[0].frames = 716;
+    unpaced.measured_seconds = 5.0;
+    results.unpaced.insert(
+        "virtual-set-1080p".to_owned(),
+        StressProjectOutcome::Measured(unpaced),
+    );
+    let summary = results.markdown_summary();
     assert!(summary.contains("79078b172"), "{summary}");
     assert!(summary.contains("release"), "{summary}");
     assert!(summary.contains("580.95.05"), "{summary}");
@@ -127,9 +142,9 @@ fn the_markdown_summary_has_a_row_for_each_scene_render_and_names_each_failure()
     assert_eq!(
         rows,
         [
-            "| two-scene-renders | 1 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 6.18 | 1 | 39% | – |",
-            "| two-scene-renders | 2 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 6.18 | 1 | 39% | – |",
-            "| virtual-set-1080p | 1 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 6.18 | 1 | 39% | 2 → 2, 0 rises |",
+            "| two-scene-renders | 1 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 4.07 | 6.18 | 1 | 39% | – | – |",
+            "| two-scene-renders | 2 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 4.07 | 6.18 | 1 | 39% | – | – |",
+            "| virtual-set-1080p | 1 | 624 | 16.02 / 17.18 | 6.26 / 6.41 | 1.013 | 10.33 | 4.07 | 6.18 | 1 | 39% | 2 → 2, 0 rises | 143.2 |",
         ],
         "{summary}"
     );
@@ -288,4 +303,22 @@ fn a_summary_cut_inside_a_long_fenced_block_closes_it_with_its_own_fence() {
         .rsplit_once("\n\n… The summary is cut here")
         .expect("the summary is cut");
     assert!(kept.ends_with("x\n````"), "{}", &kept[kept.len() - 200..]);
+}
+
+/// Mental-revert: a measurement on a shared GPU reads as the engine's own speed.
+#[test]
+fn a_stress_project_measured_on_a_shared_gpu_is_named_under_the_table() {
+    let mut results = results();
+    if let Some(StressProjectOutcome::Measured(measurement)) =
+        results.stress_projects.get_mut("virtual-set-1080p")
+    {
+        measurement.gpu_shared_with = vec!["chrome (pid 7) on 31% of the GPU's SMs".to_owned()];
+    }
+    let summary = results.markdown_summary();
+    assert!(
+        summary.contains(
+            "- virtual-set-1080p was measured on a GPU shared with chrome (pid 7) on 31% of the GPU's SMs."
+        ),
+        "{summary}"
+    );
 }

@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use super::baseline::Baseline;
 use super::measurement::{Spread, StressProjectMeasurement};
+use super::verdict::Verdict;
 use crate::build_runtime::RuntimeUnitBuildProfile;
 
 /// The version of the results' layout, written beside them so a reader such as a comparison
@@ -45,7 +47,20 @@ pub struct StressBenchmarkResults {
     pub schema_version: u32,
     #[serde(flatten)]
     pub measured_on: MeasuredOn,
+    /// Each stress project's first run.
     pub stress_projects: BTreeMap<String, StressProjectOutcome>,
+    /// Each stress project's runs after its first, asked for or run again on a gated failure.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub more_runs: BTreeMap<String, Vec<StressProjectOutcome>>,
+    /// Each stress project run unpaced, when asked for.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub unpaced: BTreeMap<String, StressProjectOutcome>,
+    /// The speed gate's verdict, when the run was compared with baselines.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<Verdict>,
+    /// The baselines the verdict compared with.
+    #[serde(skip)]
+    pub compared_with: Vec<Baseline>,
 }
 
 impl StressBenchmarkResults {
@@ -54,7 +69,33 @@ impl StressBenchmarkResults {
             schema_version: RESULTS_SCHEMA_VERSION,
             measured_on,
             stress_projects: BTreeMap::new(),
+            more_runs: BTreeMap::new(),
+            unpaced: BTreeMap::new(),
+            verdict: None,
+            compared_with: Vec::new(),
         }
+    }
+
+    /// Every run of `stress_project`, its first first.
+    pub fn every_run_of(&self, stress_project: &str) -> Vec<&StressProjectOutcome> {
+        self.stress_projects
+            .get(stress_project)
+            .into_iter()
+            .chain(self.more_runs.get(stress_project).into_iter().flatten())
+            .collect()
+    }
+
+    /// The frames a second `stress_project`'s Scene Render at `place` drew unpaced, when it was
+    /// run unpaced.
+    fn unpaced_frames_per_second(&self, stress_project: &str, place: usize) -> Option<f64> {
+        let StressProjectOutcome::Measured(unpaced) = self.unpaced.get(stress_project)? else {
+            return None;
+        };
+        let render = unpaced
+            .scene_renders
+            .iter()
+            .find(|render| render.scene_render == place)?;
+        (unpaced.measured_seconds > 0.0).then(|| render.frames as f64 / unpaced.measured_seconds)
     }
 
     /// The stress projects that failed, by name.
@@ -97,15 +138,19 @@ impl StressBenchmarkResults {
         }
         lines.extend([
             String::new(),
-            "Times in ms, median / p99. CPU wait is each frame's wait on the GPU for its \
-             submission; CPU wait / GPU time is the ratio of their medians."
+            "Times in ms, median / p99, or the median alone. CPU wait is each frame's wait on the \
+             GPU for its submission; CPU wait / GPU time is the ratio of their medians; CPU off \
+             the wait is each frame's whole frame less its wait. Unpaced fps is the frames a \
+             second each Scene Render drew on a clock stepped with no pace, reported, not gated."
                 .to_owned(),
             String::new(),
             "| stress project | Scene Render | frames | frame period | CPU wait | CPU wait / GPU \
-             time | whole frame | GPU time | gaps | GPU busy | program epoch |"
+             time | whole frame | CPU off the wait | GPU time | gaps | GPU busy | program epoch \
+             | unpaced fps |"
                 .to_owned(),
-            "|---|---|---|---|---|---|---|---|---|---|---|".to_owned(),
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|".to_owned(),
         ]);
+        let mut shared = Vec::new();
         let mut failures = Vec::new();
         for (name, outcome) in &self.stress_projects {
             let measurement = match outcome {
@@ -119,9 +164,15 @@ impl StressBenchmarkResults {
                     continue;
                 }
             };
+            if !measurement.gpu_shared_with.is_empty() {
+                shared.push(format!(
+                    "- {name} was measured on a GPU shared with {}.",
+                    measurement.gpu_shared_with.join(", ")
+                ));
+            }
             for render in &measurement.scene_renders {
                 lines.push(format!(
-                    "| {name} | {} | {} | {} | {} | {} | {:.2} | {:.2} | {} | {:.0}% | {} |",
+                    "| {name} | {} | {} | {} | {} | {} | {:.2} | {:.2} | {:.2} | {} | {:.0}% | {} | {} |",
                     render.scene_render,
                     render.frames,
                     median_and_p99(&render.frame_period),
@@ -130,6 +181,7 @@ impl StressBenchmarkResults {
                         .cpu_wait_over_gpu_time
                         .map_or_else(|| "–".to_owned(), |ratio| format!("{ratio:.3}")),
                     render.whole_frame.median_ms,
+                    render.cpu_off_the_wait.median_ms,
                     render.gpu_time.median_ms,
                     render
                         .gaps
@@ -142,8 +194,18 @@ impl StressBenchmarkResults {
                             epochs.first_epoch, epochs.last_epoch, epochs.rises
                         )
                     ),
+                    self.unpaced_frames_per_second(name, render.scene_render)
+                        .map_or_else(|| "–".to_owned(), |fps| format!("{fps:.1}")),
                 ));
             }
+        }
+        if !shared.is_empty() {
+            lines.push(String::new());
+            lines.extend(shared);
+        }
+        if let Some(verdict) = &self.verdict {
+            lines.push(String::new());
+            lines.push(verdict.markdown(&self.compared_with));
         }
         if !failures.is_empty() {
             lines.push(String::new());

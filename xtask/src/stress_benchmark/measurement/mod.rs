@@ -125,6 +125,8 @@ pub struct StressProjectMeasurement {
     /// How each model node's inference fell against each Scene Render's submissions, for each
     /// model that recorded its inferences.
     pub inference_overlap: Vec<InferenceOverlap>,
+    /// Each other process seen computing on the GPU over the measured window.
+    pub gpu_shared_with: Vec<String>,
 }
 
 impl StressProjectMeasurement {
@@ -182,6 +184,7 @@ impl StressProjectMeasurement {
                 &inferences_of_the_window(window, &in_window, inferences),
                 &places,
             )?,
+            gpu_shared_with: Vec::new(),
         })
     }
 

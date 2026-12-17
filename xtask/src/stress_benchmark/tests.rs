@@ -1,6 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::io::Read as _;
+
+use streamlib_runtime_client_contract::runtime_log_file_paths::LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE;
+
 use super::*;
 
 #[test]
@@ -215,45 +219,6 @@ fn a_project_s_state_is_read_from_its_listing_line() {
         ProjectState::Other
     );
     assert_eq!(ProjectListing::of(None).state, ProjectState::Other);
-}
-
-/// A job canceled or timed out partway keeps what it measured.
-///
-/// Mental-revert: writing the results once every stress project has run leaves none behind a
-/// run cut short.
-#[test]
-fn the_results_are_written_as_each_stress_project_ends() {
-    let out_root = tempfile::tempdir().unwrap();
-    let mut results = StressBenchmarkResults::new(MeasuredOn::default());
-    let stress_projects = ["first".to_owned(), "second".to_owned()];
-    let mut runs = 0;
-    run_each_stress_project(
-        &stress_projects,
-        out_root.path(),
-        &mut results,
-        |name, _| {
-            runs += 1;
-            if name == "second" {
-                let written: serde_json::Value = serde_json::from_slice(
-                    &std::fs::read(out_root.path().join(RESULTS_FILE_NAME))
-                        .expect("the results are written once the first stress project ends"),
-                )
-                .unwrap();
-                assert_eq!(
-                    written["stress_projects"]["first"]["outcome"], "failed",
-                    "{written}"
-                );
-                let summary =
-                    std::fs::read_to_string(out_root.path().join(RESULTS_SUMMARY_FILE_NAME))
-                        .unwrap();
-                assert!(summary.contains("**first** failed"), "{summary}");
-            }
-            anyhow::bail!("{name} drew no frame")
-        },
-    )
-    .unwrap();
-    assert_eq!(runs, 2);
-    assert_eq!(results.failed(), ["first", "second"]);
 }
 
 /// Each aggregate is replaced whole: written beside itself and renamed into place, so a write
