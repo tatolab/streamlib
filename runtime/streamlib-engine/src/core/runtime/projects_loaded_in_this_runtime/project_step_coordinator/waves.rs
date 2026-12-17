@@ -136,7 +136,12 @@ pub(super) fn depths_of_the_continuous_nodes(
 /// Where a continuous node is told its depth in each step.
 enum WhereItsDepthIsTold {
     ItsHost(Arc<StepProgressOfOneNode>),
-    ItsHelperProcess(Arc<OutOfProcessLinkWiringEnvelope>),
+    /// The node's helper process, with the depth the helper now running it
+    /// last noted it waits at.
+    ItsHelperProcess {
+        link_wiring: Arc<OutOfProcessLinkWiringEnvelope>,
+        waits_at_depth: u32,
+    },
 }
 
 /// The depth one continuous node of a project runs at in each step, read off
@@ -172,7 +177,10 @@ pub(crate) fn depths_to_tell_the_continuous_nodes(
             node.get::<OutOfProcessLinkWiringComponent>(),
             node.get::<StepProgressOfOneNodeComponent>(),
         ) {
-            (Some(link_wiring), _) => WhereItsDepthIsTold::ItsHelperProcess(link_wiring.0.clone()),
+            (Some(link_wiring), _) => WhereItsDepthIsTold::ItsHelperProcess {
+                link_wiring: link_wiring.0.clone(),
+                waits_at_depth: step_progress.waits_at_depth,
+            },
             (None, Some(step_progress)) => WhereItsDepthIsTold::ItsHost(step_progress.0.clone()),
             (None, None) => continue,
         };
@@ -208,49 +216,37 @@ pub(crate) fn depths_to_tell_the_continuous_nodes(
         .collect()
 }
 
-/// The depth the coordinator last told each continuous node run in a helper
-/// process, so it tells a helper again only when its depth changes.
-#[derive(Debug, Default)]
-pub(super) struct DepthsToldTheHelperProcesses {
-    depth_by_node_run_id: HashMap<String, u32>,
-}
-
-impl DepthsToldTheHelperProcesses {
-    /// Tell each node in `depths` its depth in each step: a node on this
-    /// process's host directly, and a node in a helper process once its
-    /// helper is past its setup command and its depth is new to it.
-    pub(super) fn tell(&mut self, depths: Vec<DepthToTellOneContinuousNode>) {
-        let node_run_ids_told: BTreeSet<String> =
-            depths.iter().map(|told| told.node_run_id.clone()).collect();
-        self.depth_by_node_run_id
-            .retain(|node_run_id, _| node_run_ids_told.contains(node_run_id));
-        for DepthToTellOneContinuousNode {
-            node_run_id,
-            depth,
-            told_at,
-        } in depths
-        {
-            match told_at {
-                WhereItsDepthIsTold::ItsHost(step_progress) => {
-                    step_progress.set_depth_in_each_step(depth);
+/// Tell each node in `depths` its depth in each step: a node on this
+/// process's host directly, and a node in a helper process whenever the
+/// helper running it does not yet wait at that depth. A helper started in
+/// place of one that died waits at depth 0 until told again, so it is.
+pub(super) fn tell_the_continuous_nodes_their_depths(depths: Vec<DepthToTellOneContinuousNode>) {
+    for DepthToTellOneContinuousNode {
+        node_run_id,
+        depth,
+        told_at,
+    } in depths
+    {
+        match told_at {
+            WhereItsDepthIsTold::ItsHost(step_progress) => {
+                step_progress.set_depth_in_each_step(depth);
+            }
+            WhereItsDepthIsTold::ItsHelperProcess {
+                link_wiring,
+                waits_at_depth,
+            } => {
+                if waits_at_depth == depth {
+                    continue;
                 }
-                WhereItsDepthIsTold::ItsHelperProcess(link_wiring) => {
-                    if self.depth_by_node_run_id.get(&node_run_id) == Some(&depth) {
-                        continue;
-                    }
-                    match link_wiring
-                        .tell_a_far_side_past_its_setup_command_its_depth_in_each_step(depth)
-                    {
-                        Ok(()) => {
-                            self.depth_by_node_run_id.insert(node_run_id, depth);
-                        }
-                        Err(NotHandedToTheFarSide::NotSetUpYet) => {}
-                        Err(NotHandedToTheFarSide::Refused(refusal)) => {
-                            tracing::debug!(
-                                "the helper process of the node `{node_run_id}` was not told \
-                                 its depth in each step: {refusal}"
-                            );
-                        }
+                match link_wiring
+                    .tell_a_far_side_past_its_setup_command_its_depth_in_each_step(depth)
+                {
+                    Ok(()) | Err(NotHandedToTheFarSide::NotSetUpYet) => {}
+                    Err(NotHandedToTheFarSide::Refused(refusal)) => {
+                        tracing::debug!(
+                            "the helper process of the node `{node_run_id}` was not told its \
+                             depth in each step: {refusal}"
+                        );
                     }
                 }
             }

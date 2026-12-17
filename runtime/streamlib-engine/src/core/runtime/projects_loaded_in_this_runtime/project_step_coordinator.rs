@@ -26,7 +26,7 @@ use crate::core::{Error, Result};
 
 mod waves;
 pub(crate) use waves::{DepthToTellOneContinuousNode, depths_to_tell_the_continuous_nodes};
-use waves::{DepthsToldTheHelperProcesses, step_progress_of_a_node};
+use waves::{step_progress_of_a_node, tell_the_continuous_nodes_their_depths};
 
 /// Longest the coordinator waits for a node to note progress before it reads
 /// the ledger again.
@@ -436,7 +436,6 @@ fn run_the_step_barrier(
         }
     };
     let mut baselines = StepLedgerLinkBaselines::default();
-    let mut depths_told = DepthsToldTheHelperProcesses::default();
     let mut waits_for_every_node_to_start = project_clock.runs_behind_the_step_barrier();
 
     loop {
@@ -464,7 +463,9 @@ fn run_the_step_barrier(
                     .observable_graph_readiness()
                     .wait_until_every_node_has_finished_setup(STEP_COORDINATOR_START_RECHECK);
             if the_project_runs {
-                depths_told.tell(project_now.depths_to_tell_its_continuous_nodes());
+                tell_the_continuous_nodes_their_depths(
+                    project_now.depths_to_tell_its_continuous_nodes(),
+                );
                 baselines.follow_the_links_in(&project_now.step_ledger_reading());
                 drop(project_now);
                 match open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
@@ -493,7 +494,7 @@ fn run_the_step_barrier(
             }
             continue;
         };
-        depths_told.tell(project_now.depths_to_tell_its_continuous_nodes());
+        tell_the_continuous_nodes_their_depths(project_now.depths_to_tell_its_continuous_nodes());
         drop(project_now);
 
         match watch_the_open_step_until_it_closes(
