@@ -57,12 +57,21 @@ pub(crate) struct HelperBuffersReadOrWritten {
     /// them all complete.
     latest_submissions_reading: [Option<GpuQueueSubmissionsSnapshot>; HelperBufferKind::COUNT],
     /// The tensors the helper holds a writable view of that it writes in
-    /// place, outside the engine's queue, from the rewrite's start to its end.
-    written_outside_the_engine: Vec<Buffer>,
+    /// place, outside the engine's queue, from the rewrite's start until it
+    /// ends or the helper lets go of the tensor.
+    written_outside_the_engine: Vec<TensorWrittenOutsideTheEngine>,
     /// Counted up by every refill of any of the geometry buffers and every
     /// release of one, so a draw resolved under one refill generation checks
     /// its geometry again under another.
     refill_generation: GeometryRefillGeneration,
+}
+
+/// A tensor a helper writes outside the engine: the surface id it ordered the
+/// rewrite under, and the tensor, which the record keeps none of the memory
+/// of, so it holds no pool frame against its pool's reuse.
+struct TensorWrittenOutsideTheEngine {
+    surface_id: String,
+    tensor: std::sync::Weak<crate::vulkan::rhi::HostVulkanBuffer>,
 }
 
 /// A refill generation of a helper's geometry buffers: the same from one
@@ -107,11 +116,19 @@ impl HelperBuffersReadOrWritten {
         self.latest_submissions_reading[kind.index()] = None;
     }
 
-    /// Note that the helper holds a writable view of `tensor` it writes
-    /// outside the engine's queue.
-    pub(crate) fn note_a_rewrite_outside_the_engine_begun(&mut self, tensor: &Buffer) {
+    /// Note that the helper holds a writable view of `tensor`, named by
+    /// `surface_id`, that it writes outside the engine's queue.
+    pub(crate) fn note_a_rewrite_outside_the_engine_begun(
+        &mut self,
+        surface_id: &str,
+        tensor: &Buffer,
+    ) {
         if !self.is_written_outside_the_engine(tensor) {
-            self.written_outside_the_engine.push(tensor.clone());
+            self.written_outside_the_engine
+                .push(TensorWrittenOutsideTheEngine {
+                    surface_id: surface_id.to_string(),
+                    tensor: tensor.weak_reference(),
+                });
         }
     }
 
@@ -119,7 +136,18 @@ impl HelperBuffersReadOrWritten {
     /// tensor let go of.
     pub(crate) fn note_a_rewrite_outside_the_engine_ended(&mut self, tensor: &Buffer) {
         self.written_outside_the_engine
-            .retain(|written| !written.is_the_same_buffer_as(tensor));
+            .retain(|written| !tensor.is_named_by(&written.tensor));
+    }
+
+    /// Forget each rewrite whose tensor is gone, or whose surface
+    /// `still_held` says no check-out holds any more: the helper let go of
+    /// it, whether or not its rewrite was ever ended.
+    pub(crate) fn forget_the_rewrites_of_tensors_let_go_of(
+        &mut self,
+        still_held: impl Fn(&str) -> bool,
+    ) {
+        self.written_outside_the_engine
+            .retain(|written| written.tensor.strong_count() > 0 && still_held(&written.surface_id));
     }
 
     /// Whether the helper holds a writable view of `buffer` it writes outside
@@ -128,7 +156,7 @@ impl HelperBuffersReadOrWritten {
     pub(crate) fn is_written_outside_the_engine(&self, buffer: &Buffer) -> bool {
         self.written_outside_the_engine
             .iter()
-            .any(|written| written.is_the_same_buffer_as(buffer))
+            .any(|written| buffer.is_named_by(&written.tensor))
     }
 
     /// The refill generation of the geometry buffers: the same until one of

@@ -35,9 +35,9 @@ use crate::core::context::pass_declaration::{
 };
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::{
-    A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT,
-    BoundResource, GpuContextLimitedAccess, LoweredPassNamed, PassListBoundForOneSubmission,
-    PassListHandedOff, SurfaceClaimedAgainstProducerReuse,
+    A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, BoundResource,
+    GpuContextLimitedAccess, LoweredPassNamed, PassListBoundForOneSubmission, PassListHandedOff,
+    SurfaceClaimedAgainstProducerReuse,
 };
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::GpuPoolSlotFrameDescriptorBody;
@@ -555,7 +555,7 @@ pub(super) fn run_one_tick(
     // one reading such a buffer, which a rewrite of one waits for; only on
     // the platforms that answer a batch only reading one at its submit.
     let tracks_reads_of_a_storage_buffer_another_process_may_import =
-        A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT
+        A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT
             && passes
                 .iter()
                 .any(|named| named.pass.binds_a_storage_buffer_that_may_cross_a_process());
@@ -563,7 +563,15 @@ pub(super) fn run_one_tick(
         helper_buffers.get_or_insert_with(|| registry.hold_the_helper_buffers());
     }
     // A tensor the helper holds a writable view of may be written while the
-    // list reads it, so such a list is answered only once it is done.
+    // list reads it, so such a list is answered only once it is done; one the
+    // helper let go of, as by dropping its handle, no longer is written.
+    if let Some(held) = helper_buffers.as_mut() {
+        held.forget_the_rewrites_of_tensors_let_go_of(|surface_id| {
+            host_gpu_context
+                .whether_a_check_out_holds_the_surface(surface_id)
+                .unwrap_or(true)
+        });
+    }
     let binds_a_tensor_written_outside_the_engine =
         tracks_reads_of_a_storage_buffer_another_process_may_import
             && helper_buffers.as_ref().is_some_and(|held| {

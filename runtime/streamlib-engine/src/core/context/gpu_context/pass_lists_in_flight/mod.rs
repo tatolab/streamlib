@@ -120,7 +120,7 @@ impl SurfacesAPassListWrites {
                     if raster.bound_storage_buffers.iter().any(|bound| {
                         a_bound_storage_buffer_needs_the_batchs_wait(
                             bound,
-                            A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT,
+                            A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT,
                         )
                     }) {
                         writes.writes_a_surface_another_process_reads_with_no_completion_timeline =
@@ -195,7 +195,7 @@ pub(crate) const fn a_batch_only_reading_a_shared_storage_buffer_returns_at_its_
 
 /// [`a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on`]
 /// this platform.
-pub(crate) const A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT: bool =
+pub(crate) const A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT: bool =
     a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(std::env::consts::OS);
 
 /// Whether a raster pass binding `bound` makes its batch wait before its

@@ -22,8 +22,40 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
+/// `helper`'s batch reading its tensor, held back on the GPU, its wait on the
+/// GPU bounded by [`A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER`]: refused where the
+/// batch waits on the GPU, answered where it is answered at its submit.
+pub(super) fn a_read_of_the_tensor_held_back_on_the_gpu(
+    sandbox: &GpuContextLimitedAccess,
+    helper: &AHelperReadingATensor,
+    request_id: &str,
+) -> EscalateResponse {
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    sandbox
+        .host_inner()
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let read = draw(sandbox, &helper.registry, helper.drawing(request_id));
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    gpu.drain();
+    read
+}
+
 /// The helper's order of `rewrite` of the tensor `surface_id`, answered.
-fn a_rewrite_ordered(
+pub(super) fn a_rewrite_ordered(
     sandbox: &GpuContextLimitedAccess,
     registry: &Arc<EscalateHandleRegistry>,
     request_id: &str,
@@ -157,7 +189,7 @@ fn a_rewrite_of_a_surface_that_is_no_tensor_the_helper_acquired_is_refused_by_na
     assert!(
         refusal
             .message
-            .contains("names no tensor storage buffer another process may"),
+            .contains("names no tensor this helper acquired"),
         "{}",
         refusal.message
     );
@@ -172,7 +204,6 @@ fn a_batch_reading_a_tensor_written_outside_the_engine_waits_for_the_gpu(
     sandbox: &GpuContextLimitedAccess,
     helper: &AHelperReadingATensor,
 ) {
-    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let begun = a_rewrite_ordered(
         sandbox,
         &helper.registry,
@@ -180,31 +211,9 @@ fn a_batch_reading_a_tensor_written_outside_the_engine_waits_for_the_gpu(
         &helper.tensor_surface_id,
         EscalateStorageBufferRewrite::Begins,
     );
-    let held_back_read = |request_id: &str| {
-        let gate = Arc::new(
-            HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
-        );
-        sandbox
-            .host_inner()
-            .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
-        sandbox
-            .host_inner()
-            .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
-        let read = draw(sandbox, &helper.registry, helper.drawing(request_id));
-        sandbox
-            .host_inner()
-            .wait_on_a_batchs_submission_at_most(None);
-        gpu.let_go();
-        gpu.drain();
-        read
-    };
 
-    let read_while_the_view_is_out = held_back_read("frame-1");
+    let read_while_the_view_is_out =
+        a_read_of_the_tensor_held_back_on_the_gpu(sandbox, helper, "frame-1");
     let ended = a_rewrite_ordered(
         sandbox,
         &helper.registry,
@@ -212,7 +221,8 @@ fn a_batch_reading_a_tensor_written_outside_the_engine_waits_for_the_gpu(
         &helper.tensor_surface_id,
         EscalateStorageBufferRewrite::Ends,
     );
-    let read_once_the_view_is_closed = held_back_read("frame-2");
+    let read_once_the_view_is_closed =
+        a_read_of_the_tensor_held_back_on_the_gpu(sandbox, helper, "frame-2");
 
     assert!(matches!(begun, EscalateResponse::Ok(_)), "{begun:?}");
     assert!(matches!(ended, EscalateResponse::Ok(_)), "{ended:?}");
@@ -251,4 +261,43 @@ fn a_batch_reading_a_pool_frame_the_helper_holds_a_writable_view_of_waits_for_th
         "written-tensors",
     );
     a_batch_reading_a_tensor_written_outside_the_engine_waits_for_the_gpu(&sandbox, &helper);
+}
+
+/// The order of a rewrite naming a geometry buffer, which resolves to a
+/// buffer but no tensor, is refused by name as such.
+#[test]
+fn a_rewrite_of_a_geometry_buffer_is_refused_as_no_tensor() {
+    let sandbox = a_gpu_sandbox();
+    let registry = EscalateHandleRegistry::new();
+    let geometry = answered(
+        &sandbox,
+        &registry,
+        EscalateRequest::CreateGeometryBuffer(EscalateRequestCreateGeometryBuffer {
+            byte_size: "64".to_string(),
+            request_id: "create-vertices".to_string(),
+            usage: vec![EscalateGeometryBufferUsage::Vertex],
+        }),
+    );
+    let EscalateResponse::Ok(geometry) = geometry else {
+        panic!("creating a geometry buffer failed: {geometry:?}");
+    };
+
+    let refused = a_rewrite_ordered(
+        &sandbox,
+        &registry,
+        "rewrite",
+        &geometry.handle_id,
+        EscalateStorageBufferRewrite::Begins,
+    );
+
+    let EscalateResponse::Err(refusal) = refused else {
+        panic!("the order of a rewrite of a geometry buffer was answered: {refused:?}");
+    };
+    assert!(
+        refusal
+            .message
+            .contains("is a buffer, but no tensor storage buffer another process may import"),
+        "{}",
+        refusal.message
+    );
 }

@@ -211,8 +211,7 @@ impl RegisteredHandle {
     /// indices or both.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn is_geometry_buffer(&self) -> bool {
-        use crate::core::rhi::BufferUsages;
-        matches!(self, Self::Buffer { buffer } if buffer.usages().contains(BufferUsages::VERTEX) || buffer.usages().contains(BufferUsages::INDEX))
+        matches!(self, Self::Buffer { buffer } if buffer.is_bound_as_geometry())
     }
 
     /// No geometry buffer is made off Linux and macOS.
@@ -233,6 +232,14 @@ impl RegisteredHandle {
             }
             _ => None,
         }
+    }
+
+    /// No tensor is acquired off Linux and macOS.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn storage_buffer_another_process_may_import(
+        &self,
+    ) -> Option<&crate::core::rhi::Buffer> {
+        None
     }
 
     /// Whether releasing this handle also owes the parent-wide buffer map an
@@ -615,9 +622,10 @@ impl EscalateHandleRegistry {
     ) {
         let released: Vec<_> = released
             .into_iter()
-            .filter(|(_, handle)| {
-                handle.is_geometry_buffer()
-                    || tensor_written_outside_the_engine_of(handle).is_some()
+            .filter_map(|(handle_id, handle)| {
+                let tensor = handle.storage_buffer_another_process_may_import();
+                (handle.is_geometry_buffer() || tensor.is_some())
+                    .then_some((handle_id, handle, tensor))
             })
             .collect();
         if released.is_empty() {
@@ -626,17 +634,17 @@ impl EscalateHandleRegistry {
         let mut helper_buffers = self.hold_the_helper_buffers();
         if released
             .iter()
-            .any(|(_, handle)| handle.is_geometry_buffer())
+            .any(|(_, handle, _)| handle.is_geometry_buffer())
         {
             helper_buffers.note_a_refill_or_a_release();
         }
-        for (handle_id, handle) in released {
+        for (handle_id, handle, tensor) in released {
             if handle.is_index_buffer() {
                 helper_buffers
                     .index_bytes_kept_on_the_host()
                     .forget(handle_id);
             }
-            if let Some(tensor) = tensor_written_outside_the_engine_of(handle) {
+            if let Some(tensor) = tensor {
                 helper_buffers.note_a_rewrite_outside_the_engine_ended(tensor);
             }
         }
@@ -669,22 +677,6 @@ impl EscalateHandleRegistry {
             self.locked_one_off_acquisitions_held_for_the_helper()
                 .held_acquisition(handle_id),
         )
-    }
-}
-
-/// The tensor storage buffer `handle` is, where it is one another process may
-/// import and so one a helper may write outside the engine.
-fn tensor_written_outside_the_engine_of(
-    handle: &RegisteredHandle,
-) -> Option<&crate::core::rhi::Buffer> {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        handle.storage_buffer_another_process_may_import()
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        let _ = handle;
-        None
     }
 }
 

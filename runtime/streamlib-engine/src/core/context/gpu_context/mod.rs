@@ -101,8 +101,8 @@ pub use limited_access::GpuContextLimitedAccess;
 pub use pass_list_submission::PassListTimes;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pass_lists_in_flight::{
-    A_BATCH_ONLY_READING_A_STORAGE_BUFFER_ANOTHER_PROCESS_MAY_IMPORT_RETURNS_AT_ITS_SUBMIT,
-    PassListCompletionRead, PassListGpuTimes, PassListHandedOff, PassListInFlight,
+    A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, PassListCompletionRead,
+    PassListGpuTimes, PassListHandedOff, PassListInFlight,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pass_lowering::{

@@ -187,16 +187,28 @@ impl Buffer {
     /// made to be bound as neither vertices nor indices, whose memory may
     /// cross a process.
     pub(crate) fn is_a_tensor_another_process_may_import(&self) -> bool {
-        let usages = self.usages();
-        !usages.contains(BufferUsages::VERTEX)
-            && !usages.contains(BufferUsages::INDEX)
-            && self.may_cross_a_process()
+        !self.is_bound_as_geometry() && self.may_cross_a_process()
     }
 
-    /// Whether `other` is this buffer, rather than another holding the same
-    /// bytes.
-    pub(crate) fn is_the_same_buffer_as(&self, other: &Buffer) -> bool {
-        std::ptr::eq(self.handle, other.handle)
+    /// Whether this buffer was made to be bound as vertices, indices or both:
+    /// a geometry buffer.
+    pub(crate) fn is_bound_as_geometry(&self) -> bool {
+        let usages = self.usages();
+        usages.contains(BufferUsages::VERTEX) || usages.contains(BufferUsages::INDEX)
+    }
+
+    /// This buffer as a weak reference, which keeps none of its memory alive
+    /// and names this buffer and no other while any reference does.
+    pub(crate) fn weak_reference(&self) -> std::sync::Weak<crate::vulkan::rhi::HostVulkanBuffer> {
+        std::sync::Arc::downgrade(&self.host_inner_arc())
+    }
+
+    /// Whether `weak` is a weak reference to this buffer.
+    pub(crate) fn is_named_by(
+        &self,
+        weak: &std::sync::Weak<crate::vulkan::rhi::HostVulkanBuffer>,
+    ) -> bool {
+        std::ptr::eq(weak.as_ptr(), self.host_inner())
     }
 
     /// Total buffer size in bytes. Cached at construction; pure POD

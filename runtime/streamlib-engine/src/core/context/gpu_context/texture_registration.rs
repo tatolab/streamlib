@@ -199,6 +199,21 @@ impl GpuContext {
             .map(|registered| registered.buffer.clone())
     }
 
+    /// Whether a check-out from another process still holds `surface_id`'s
+    /// slot; `None` where this process keeps no record of check-outs, and
+    /// `Some(true)` where its record cannot be read.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn whether_a_check_out_holds_the_surface(&self, surface_id: &str) -> Option<bool> {
+        let check_out_leases = SurfaceStore::check_out_lease_registry_of_the_engines_own(
+            &self.engines_own_surface_store,
+        )?;
+        Some(
+            check_out_leases
+                .outstanding_check_out_count(surface_id)
+                .map_or(true, |outstanding| outstanding > 0),
+        )
+    }
+
     /// Acquire this process's registered texture for `surface_id` back from
     /// the external queue family when a helper that held its slot checked out
     /// released it there — a module drawing on its own device into this

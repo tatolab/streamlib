@@ -547,13 +547,13 @@ impl LoweredPass {
 
     /// Every storage buffer this pass binds.
     pub(crate) fn storage_buffers_bound(&self) -> impl Iterator<Item = &crate::core::rhi::Buffer> {
-        let raster_bound: &[LoweredBoundStorageBuffer] = match self {
-            Self::Raster(raster) => &raster.bound_storage_buffers,
-            _ => &[],
-        };
-        let compute_bound: &[LoweredComputeBinding] = match self {
-            Self::Compute(compute) => &compute.bindings,
-            _ => &[],
+        let (raster_bound, compute_bound): (
+            &[LoweredBoundStorageBuffer],
+            &[LoweredComputeBinding],
+        ) = match self {
+            Self::Raster(raster) => (&raster.bound_storage_buffers, &[]),
+            Self::Compute(compute) => (&[], &compute.bindings),
+            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => (&[], &[]),
         };
         raster_bound
             .iter()
@@ -561,7 +561,8 @@ impl LoweredPass {
             .chain(compute_bound.iter().filter_map(|bound| {
                 match &bound.dispatch_binding.surface_bound_resource {
                     SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => Some(buffer),
-                    _ => None,
+                    SurfaceBoundKernelBindingResource::StorageImage(_)
+                    | SurfaceBoundKernelBindingResource::SampledTexture(_) => None,
                 }
             }))
     }

@@ -113,17 +113,23 @@ fn order_a_storage_buffer_rewrite(
     });
     let tensor = match one_off {
         Some(tensor) => tensor,
-        None => sandbox
-            .host_inner()
-            .resolve_buffer_from_the_parent_wide_map_by_surface_id(surface_id)
-            .ok()
-            .filter(Buffer::is_a_tensor_another_process_may_import)
-            .ok_or_else(|| {
-                Error::Configuration(format!(
-                    "surface {surface_id:?} names no tensor storage buffer another process may \
-                     import"
-                ))
-            })?,
+        None => {
+            let resolved = sandbox
+                .host_inner()
+                .resolve_buffer_from_the_parent_wide_map_by_surface_id(surface_id)
+                .map_err(|unresolved| {
+                    Error::Configuration(format!(
+                        "surface {surface_id:?} names no tensor this helper acquired: {unresolved}"
+                    ))
+                })?;
+            if !resolved.is_a_tensor_another_process_may_import() {
+                return Err(Error::Configuration(format!(
+                    "surface {surface_id:?} is a buffer, but no tensor storage buffer another \
+                     process may import"
+                )));
+            }
+            resolved
+        }
     };
     match request.rewrite {
         EscalateStorageBufferRewrite::Begins => {
@@ -132,7 +138,7 @@ fn order_a_storage_buffer_rewrite(
                 registry,
                 HelperBufferKind::StorageBufferAnotherProcessMayImport,
             )?
-            .note_a_rewrite_outside_the_engine_begun(&tensor);
+            .note_a_rewrite_outside_the_engine_begun(surface_id, &tensor);
         }
         EscalateStorageBufferRewrite::Ends => registry
             .hold_the_helper_buffers()

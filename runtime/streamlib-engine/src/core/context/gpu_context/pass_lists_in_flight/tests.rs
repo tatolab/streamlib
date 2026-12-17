@@ -32,15 +32,12 @@ fn only_linux_answers_a_batch_only_reading_a_shared_storage_buffer_at_its_submit
     );
 }
 
-/// The way one draw's binding of a storage buffer another process may import
-/// is classified, from the kernel's reconciled spec through the pass's access
-/// and its lowering to whether its batch waits before its reply: a binding
-/// the shaders may write is read and written, lowered as written, and makes
-/// its batch wait wherever a reading batch is answered at its submit; one the
-/// shaders never write is read alone, lowered as unwritten, and waits only
-/// where a reading batch is not answered at its submit.
-#[test]
-fn a_draw_binding_a_shared_storage_buffer_its_shaders_write_makes_its_batch_wait() {
+/// A storage buffer another process may import, bound at binding 0 of a
+/// draw, as the kernel's reconciled `spec` declares it: the access the draw
+/// declares, and the buffer as its raster pass is lowered.
+fn a_shared_storage_buffer_bound_as(
+    spec: &GraphicsBindingSpec,
+) -> (StorageAccess, LoweredBoundStorageBuffer) {
     let gpu = GpuContext::init_for_platform_sync()
         .expect("the rig must produce a GPU context for this test");
     let layout = TensorStorageBufferLayout::from_wire(vec![4], "int32").expect("a tensor layout");
@@ -51,46 +48,61 @@ fn a_draw_binding_a_shared_storage_buffer_its_shaders_write_makes_its_batch_wait
         )
         .expect("a storage buffer another process may import");
     assert!(shared.may_cross_a_process());
-    let lowered_as_the_spec_declares = |spec: &GraphicsBindingSpec| {
-        let access = storage_access_of_a_graphics_binding(Some(spec));
-        let lowered = LoweredBoundStorageBuffer::of_the_access(
-            &shared,
-            AccessUsage::StorageBuffer { binding: 0, access },
-        );
-        (access, lowered)
-    };
+    let access = storage_access_of_a_graphics_binding(Some(spec));
+    let lowered = LoweredBoundStorageBuffer::of_the_access(
+        &shared,
+        AccessUsage::StorageBuffer { binding: 0, access },
+    );
+    (access, lowered)
+}
 
+/// A draw binding a shared storage buffer its shaders may write declares it
+/// read and written, its pass is lowered with it written, and its batch waits
+/// before its reply even where a batch only reading one is answered at its
+/// submit.
+#[test]
+fn a_draw_binding_a_shared_storage_buffer_its_shaders_write_makes_its_batch_wait() {
     let written = GraphicsBindingSpec::storage_buffer(0, GraphicsShaderStageFlags::FRAGMENT);
     assert!(written.written_by_the_shaders());
-    let (written_access, written_lowered) = lowered_as_the_spec_declares(&written);
-    let never_written = GraphicsBindingSpec {
-        written_by_the_shaders: false,
-        ..GraphicsBindingSpec::storage_buffer(0, GraphicsShaderStageFlags::FRAGMENT)
-    };
-    let (read_access, read_lowered) = lowered_as_the_spec_declares(&never_written);
+
+    let (access, lowered) = a_shared_storage_buffer_bound_as(&written);
 
     assert_eq!(
-        written_access,
+        access,
         StorageAccess::ReadWrite,
         "a binding its shaders may write is declared read alone"
     );
     assert!(
-        written_lowered.written,
+        lowered.written,
         "a binding its shaders may write is lowered as unwritten"
     );
     assert!(
-        a_bound_storage_buffer_needs_the_batchs_wait(&written_lowered, true),
+        a_bound_storage_buffer_needs_the_batchs_wait(&lowered, true),
         "a batch whose draw may write a shared storage buffer is answered at its submit"
     );
-    assert_eq!(read_access, StorageAccess::Read);
-    assert!(!read_lowered.written);
+}
+
+/// A draw binding a shared storage buffer its shaders never write declares it
+/// read alone, its pass is lowered with it unwritten, and its batch waits only
+/// where a batch only reading one is not answered at its submit.
+#[test]
+fn a_draw_binding_a_shared_storage_buffer_its_shaders_never_write_waits_only_off_linux() {
+    let never_written = GraphicsBindingSpec {
+        written_by_the_shaders: false,
+        ..GraphicsBindingSpec::storage_buffer(0, GraphicsShaderStageFlags::FRAGMENT)
+    };
+
+    let (access, lowered) = a_shared_storage_buffer_bound_as(&never_written);
+
+    assert_eq!(access, StorageAccess::Read);
+    assert!(!lowered.written);
     assert!(
-        !a_bound_storage_buffer_needs_the_batchs_wait(&read_lowered, true),
+        !a_bound_storage_buffer_needs_the_batchs_wait(&lowered, true),
         "a batch only reading a shared storage buffer waits where a reading batch is answered \
          at its submit"
     );
     assert!(
-        a_bound_storage_buffer_needs_the_batchs_wait(&read_lowered, false),
+        a_bound_storage_buffer_needs_the_batchs_wait(&lowered, false),
         "a batch only reading a shared storage buffer is answered at its submit where a reading \
          batch is not"
     );
