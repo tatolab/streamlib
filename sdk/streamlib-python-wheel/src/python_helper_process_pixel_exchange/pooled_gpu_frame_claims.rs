@@ -10,7 +10,10 @@ use std::sync::Arc;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use streamlib::sdk::context::GpuPoolSlotFrameDescriptorBody;
-use streamlib_surface_client::{gpu_pool_uuid_of_its_wire_name, published_frame_id_of_pool_slot};
+use streamlib_surface_client::{
+    gpu_pool_uuid_of_its_wire_name, published_frame_id_of_pool_slot,
+    split_pool_slot_and_frame_generation,
+};
 
 use super::HelperProcessGpuExchangeClient;
 use super::parent_and_surface_share_round_trips::optional_decimal_string_field;
@@ -129,8 +132,10 @@ impl HelperProcessGpuExchangeClient {
     }
 
     /// Record the value a run signals on the `produce_done` timeline of each
-    /// tensor it binds that carries one, so a frame of a pooled tensor this
-    /// helper publishes names it for its readers to wait for.
+    /// tensor it binds that carries one: on its frame's descriptor for a frame
+    /// of a pooled tensor, which this helper publishes for its readers to wait
+    /// for, and by surface id for any other tensor, which this helper's own
+    /// read-only views wait for.
     pub(crate) fn note_the_tensor_completions_a_run_signals(
         &self,
         run_response: &Bound<'_, PyAny>,
@@ -138,8 +143,38 @@ impl HelperProcessGpuExchangeClient {
         for (surface_id, tensor_completion) in
             surfaces_a_run_response_lists(run_response, "tensor_completions_after_the_run")
         {
-            self.note_the_timeline_value_a_run_listed(&surface_id, &tensor_completion);
+            if split_pool_slot_and_frame_generation(&surface_id).is_some() {
+                self.note_the_timeline_value_a_run_listed(&surface_id, &tensor_completion);
+                continue;
+            }
+            #[cfg(target_os = "linux")]
+            if let Ok(Some(timeline_value)) =
+                optional_decimal_string_field(&tensor_completion, "timeline_value")
+            {
+                self.latest_run_completion_of_each_tensor_outside_a_pool
+                    .lock()
+                    .entry(surface_id)
+                    .and_modify(|latest| *latest = (*latest).max(timeline_value))
+                    .or_insert(timeline_value);
+            }
         }
+    }
+
+    /// The latest value this helper's runs signal on the completion timeline
+    /// of the tensor `surface_id` names, its frame's descriptor's for a frame
+    /// of a pooled tensor; 0 for a tensor no run of this helper bound.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn latest_run_completion_of_the_tensor_named(&self, surface_id: &str) -> u64 {
+        if split_pool_slot_and_frame_generation(surface_id).is_some() {
+            return self
+                .descriptor_of_the_pooled_gpu_frame_named(surface_id)
+                .map_or(0, |descriptor| descriptor.timeline_value);
+        }
+        self.latest_run_completion_of_each_tensor_outside_a_pool
+            .lock()
+            .get(surface_id)
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Record the `timeline_value` an entry `listed` of a run's response
