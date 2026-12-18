@@ -12,9 +12,9 @@ use super::{EscalateComputeBindingKind, EscalateGraphicsBindingKind};
 /// A frame program declared: passes recorded into one command buffer in the
 /// order they are listed, one submission for the lot. A pass reads what a
 /// pass before it wrote. A declaration naming no `program` is a one-shot: it
-/// runs once, every pass in it, and nothing of it is kept. A one-shot holding
-/// a draw is answered once the queue has it; any other is answered once its
-/// work is done, so its writes are visible to the caller. A declaration with
+/// runs once, every pass in it, and nothing of it is kept. A one-shot is
+/// answered once the queue has it, where every surface it writes carries its
+/// completion; any other is answered once its work is done. A declaration with
 /// anything in it refused is refused whole, before anything is submitted. An
 /// empty one is accepted and submits nothing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

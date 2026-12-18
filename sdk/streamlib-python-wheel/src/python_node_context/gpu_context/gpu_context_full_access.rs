@@ -298,8 +298,7 @@ impl PythonGpuContextFullAccess {
 
     /// Open a scope that records GPU work as one pass list, as
     /// `ctx.gpu_limited_access.pass_list()` does: several dispatches cost one
-    /// round trip, one submission and one stall instead of N of each, and a
-    /// list holding no draw returns with every write visible.
+    /// round trip and one submission instead of N of each.
     fn pass_list(&self) -> PythonPassList {
         PythonPassList::new(self.helper_process_exchange_client.as_ref().map(Arc::clone))
     }

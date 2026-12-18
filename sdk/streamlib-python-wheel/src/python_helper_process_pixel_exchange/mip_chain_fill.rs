@@ -9,9 +9,8 @@ impl HelperProcessGpuExchangeClient {
     /// Have the engine fill every level of a mip-chained surface below 0
     /// from its level 0, as a pass list of the fill alone.
     ///
-    /// Returns once the parent's fill has retired: a list holding no draw is
-    /// answered once its work is done, so the next sampler of the chain sees
-    /// every level.
+    /// Returns once the engine's queue has the fill: the chain's next sampler
+    /// is ordered after it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn fill_mip_chain(&self, python: Python<'_>, surface_id: &str) -> PyResult<()> {
         let fill = super::mip_chain_fill_pass_wire_entry(python, surface_id, None)?;

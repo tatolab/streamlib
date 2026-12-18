@@ -3,7 +3,8 @@
 
 //! One pass list mixing a draw, a dispatch and a copy, recorded under the one
 //! lock every list submits under, signals each surface it writes in the order
-//! its lists reach the queue, whatever kinds of pass they hold.
+//! its lists reach the queue, whatever kinds of pass they hold; and a list of
+//! a dispatch alone is answered at its submit, as one that draws is.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -253,5 +254,113 @@ fn a_list_of_a_draw_a_dispatch_and_a_copy_signals_each_surface_in_queue_order() 
         dispatch_only[0], None,
         "the dispatch alone only reads the drawn surface"
     );
+    drop(surfaces);
+}
+
+/// A list of a dispatch alone, writing a picture whose writes signal a
+/// completion timeline, is answered at its submit while the GPU is held back
+/// from running it, as a list that draws is: the reply names the value the
+/// picture's timeline reaches once the GPU is let go, and nothing waited on
+/// the GPU for it.
+///
+/// Mental-revert: answer only a list that draws at its submit, and the
+/// dispatch alone waits on the GPU, refused once its wait runs out while the
+/// GPU is held back.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_list_of_a_dispatch_alone_is_answered_at_its_submit() {
+    use super::a_picture_handed_off_at_its_submit_tests::A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER;
+    use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
+
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_list_of_a_dispatch_alone_is_answered_at_its_submit: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let draw_kernel_id = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang("reg-alone-draw", &frame_number_fragment_slang(80)),
+    )
+    .handle_id;
+    let brighten_kernel_id = match handle_register_compute_kernel(
+        &sandbox,
+        &registry,
+        "reg-alone-brighten".to_string(),
+        EscalateRequestRegisterComputeKernel {
+            samplers: Vec::new(),
+            bindings: Vec::new(),
+            push_constant_size: 0,
+            request_id: "reg-alone-brighten".to_string(),
+            source: BRIGHTEN_SLANG.to_string(),
+            stage: "compute".to_string(),
+            entry_point: String::new(),
+            spv_hex: String::new(),
+        },
+    ) {
+        EscalateResponse::Ok(ok) => ok.handle_id,
+        other => panic!("registering the brighten kernel failed: {other:?}"),
+    };
+    let surfaces = ["mixed-drawn", "mixed-brightened", "mixed-copied"]
+        .map(|surface_id| a_picture_with_a_completion_timeline(&sandbox, surface_id));
+    // The picture the dispatch samples is drawn, and the GPU has run that,
+    // before the GPU is held back.
+    let drawn = handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        the_list("alone-drawn", &draw_kernel_id, &brighten_kernel_id, true),
+    )
+    .expect("must produce a response");
+    for (index, surface_id) in ["mixed-drawn", "mixed-brightened", "mixed-copied"]
+        .into_iter()
+        .enumerate()
+    {
+        let value = completion_value_the_reply_names(&drawn, surface_id)
+            .unwrap_or_else(|| panic!("the mixed list signals {surface_id}"));
+        wait_until_it_reads(&surfaces[index].1, value);
+    }
+
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    sandbox
+        .host_inner()
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let waits_before = sandbox.host_inner().counted_host_waits_on_gpu_work_count();
+    let dispatched_alone = handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        the_list("alone", &draw_kernel_id, &brighten_kernel_id, false),
+    )
+    .expect("must produce a response");
+    let waited = sandbox.host_inner().counted_host_waits_on_gpu_work_count() - waits_before;
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(None);
+    assert!(
+        matches!(dispatched_alone, EscalateResponse::Ok(_)),
+        "the dispatch alone was not answered at its submit: {dispatched_alone:?}"
+    );
+    assert_eq!(waited, 0, "the dispatch alone waited on the GPU");
+    let brightened = completion_value_the_reply_names(&dispatched_alone, "mixed-brightened")
+        .expect("the dispatch alone signals the picture it writes");
+    assert!(
+        surfaces[1].1.current_value().expect("the timeline reads") < brightened,
+        "the picture's timeline reached the dispatch's value while the GPU was held back"
+    );
+    gpu.let_go();
+    gpu.drain();
+    wait_until_it_reads(&surfaces[1].1, brightened);
     drop(surfaces);
 }

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION;
 use super::pass_list_submission::PassListSubmitted;
-use super::pass_lowering::{LoweredBoundStorageBuffer, LoweredPass, LoweredPassNamed};
+use super::pass_lowering::{LoweredPass, LoweredPassNamed};
 use super::whether_a_batch_completed::BatchCompletionRead;
 use crate::core::context::held_until_queue_submissions_complete::{
     HeldUntilItsQueueSubmissionsComplete, HeldUntilQueueSubmissionsComplete,
@@ -119,7 +119,8 @@ impl SurfacesAPassListWrites {
                     );
                     if raster.bound_storage_buffers.iter().any(|bound| {
                         a_bound_storage_buffer_needs_the_batchs_wait(
-                            bound,
+                            &bound.buffer,
+                            bound.written,
                             A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT,
                         )
                     }) {
@@ -128,14 +129,20 @@ impl SurfacesAPassListWrites {
                     }
                 }
                 LoweredPass::Compute(compute) => {
-                    for bound in compute.bindings.iter().filter(|bound| bound.written) {
+                    for bound in &compute.bindings {
                         match &bound.dispatch_binding.surface_bound_resource {
                             SurfaceBoundKernelBindingResource::StorageImage(registration)
                             | SurfaceBoundKernelBindingResource::SampledTexture(registration) => {
-                                written_textures.push(registration);
+                                if bound.written {
+                                    written_textures.push(registration);
+                                }
                             }
                             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
-                                if buffer.may_cross_a_process() {
+                                if a_bound_storage_buffer_needs_the_batchs_wait(
+                                    buffer,
+                                    bound.written,
+                                    A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT,
+                                ) {
                                     writes
                                         .writes_a_surface_another_process_reads_with_no_completion_timeline =
                                         true;
@@ -198,16 +205,16 @@ pub(crate) const fn a_batch_only_reading_a_shared_storage_buffer_returns_at_its_
 pub(crate) const A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT: bool =
     a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(std::env::consts::OS);
 
-/// Whether a raster pass binding `bound` makes its batch wait before its
-/// reply: where the buffer may cross a process and the pass may write it, or
-/// where `a_batch_only_reading_one_returns_at_its_submit` is false, as off
-/// Linux.
+/// Whether a pass binding the storage `buffer`, `written` where it may write
+/// it, makes its batch wait before its reply: where the buffer may cross a
+/// process and the pass may write it, or where
+/// `a_batch_only_reading_one_returns_at_its_submit` is false, as off Linux.
 fn a_bound_storage_buffer_needs_the_batchs_wait(
-    bound: &LoweredBoundStorageBuffer,
+    buffer: &crate::core::rhi::Buffer,
+    written: bool,
     a_batch_only_reading_one_returns_at_its_submit: bool,
 ) -> bool {
-    bound.buffer.may_cross_a_process()
-        && (bound.written || !a_batch_only_reading_one_returns_at_its_submit)
+    buffer.may_cross_a_process() && (written || !a_batch_only_reading_one_returns_at_its_submit)
 }
 
 /// The value `completions_signaled` signals on `registration`'s completion

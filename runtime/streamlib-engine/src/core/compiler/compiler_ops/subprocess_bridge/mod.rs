@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 mod contents_edits_awaiting_their_answer;
+mod host_wait_on_the_gpu_logged;
 mod lifecycle_commands_to_one_subprocess;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod subprocess_bridge_frame_program_worker;
@@ -11,6 +12,7 @@ mod subprocess_bridge_reader_and_escalate_workers;
 use contents_edits_awaiting_their_answer::{
     ContentsEditsAwaitingTheirAnswer, the_contents_edit_answer_a_frame_carries,
 };
+use host_wait_on_the_gpu_logged::log_a_host_wait_on_the_gpu;
 use lifecycle_commands_to_one_subprocess::LifecycleCommandsToOneSubprocess;
 pub(crate) use lifecycle_commands_to_one_subprocess::{
     LifecycleCommandAnsweredByAReply, LifecycleCommandFields, LifecycleCommandSent,
@@ -35,6 +37,7 @@ use crate::core::logging::carrying_this_threads_project_log_route_entry_and_read
 use crate::core::nodes::{
     LinksAwaitingTheirOutOfProcessWireReply, OutOfProcessCommandId, OutOfProcessLinkWireOutcome,
 };
+use crate::vulkan::rhi::this_threads_host_waits_on_gpu_work;
 
 use super::subprocess_escalate::handle_lifecycle::{
     EscalateHandleRegistry, release_everything_a_torn_down_helper_held,
@@ -570,13 +573,21 @@ impl SubprocessBridge {
 
         let dispatch_registry = Arc::clone(&registry);
         let dispatch_sandbox = sandbox.clone();
+        let dispatch_node_run_id = parent_side.node_run_id.clone();
         let escalate_request_dispatch: EscalateRequestDispatch = Arc::new(move |frame| {
-            process_bridge_message(
+            let waited_before = this_threads_host_waits_on_gpu_work();
+            let answered = process_bridge_message(
                 &dispatch_sandbox,
                 &dispatch_registry,
                 &what_the_node_reaches,
                 frame,
-            )
+            );
+            log_a_host_wait_on_the_gpu(
+                &dispatch_node_run_id,
+                frame,
+                this_threads_host_waits_on_gpu_work() - waited_before,
+            );
+            answered
         });
         let SubprocessBridgeThreads {
             frame_demultiplexing_reader_thread,

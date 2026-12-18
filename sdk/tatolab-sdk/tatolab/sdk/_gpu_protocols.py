@@ -380,9 +380,9 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         `with gpu.pass_list() as frame:` record one each, in call order, and
         leaving the scope sends them all as a single request: one round trip
         and one submission for the frame. A later pass reads what an earlier
-        one wrote. A list holding a draw returns once the engine's GPU queue
-        has it, and every reader of what it writes is ordered after its writes
-        complete; any other returns once its work is done. Its GPU times
+        one wrote. A list returns once the engine's GPU queue has it, and every
+        reader of what it writes is ordered after its writes complete, but
+        where `PassList` names a wait. Its GPU times
         arrive with a later list, and a frame past the project's budget of
         frames on the GPU raises `FrameDroppedAtTheFramesInFlightBudget`, as
         `PassList` says.
@@ -563,9 +563,8 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
     def pass_list(self) -> PassList:
         """Open a scope that records GPU work as one pass list, as
         `GpuContextLimitedAccess.pass_list` does: several dispatches cost one
-        round trip, one submission and one fence wait instead of one of each
-        per dispatch, and a list holding no draw returns when its work has
-        retired. Leaving the scope by a raise runs nothing.
+        round trip and one submission instead of one of each per dispatch.
+        Leaving the scope by a raise runs nothing.
         """
         ...
 
@@ -590,9 +589,9 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         checked out, and they are the same ones a host-side export would mint.
 
         A raw handle carries no ordering of its own, so a texture's export is
-        ordered by the engine: it returns once every draw submitted to the
+        ordered by the engine: it returns once every write submitted to the
         texture has completed, and every later batch writing the texture
-        returns only once the GPU has drawn it.
+        returns only once the GPU has run it.
 
         Refuses by name for:
 
@@ -740,8 +739,10 @@ class ComputeKernel(Protocol):
         its id string: the dispatch orders the writes torch took through a
         handle's tensor ahead of the kernel's reads.
 
-        Returns when the GPU work has retired and the writes are visible — a
-        tensor the dispatch wrote reads back through `torch.from_dlpack`.
+        Returns once the engine's GPU queue has it, and every reader of a
+        texture it writes is ordered after the write, as `PassList` says. A
+        dispatch writing a storage buffer returns once its work is done, so a
+        tensor it wrote reads back through `torch.from_dlpack`.
 
         A dispatch is a pass list of one, as `PassList` says: called inside the node's
         per-frame function it belongs to that call's frame, so a frame past the

@@ -644,10 +644,11 @@ pub(super) fn run_one_tick(
         textures_resolved,
         imported_frames_claimed: std::mem::take(&mut tick.imported_frames_claimed),
     }));
-    // A list that draws is handed to its readers at its submit where its
-    // pictures carry their completion; any other is answered once its work is
-    // done, so its caller reads what it wrote as soon as the reply arrives.
-    let handed_off = if draws && !binds_a_tensor_written_outside_the_engine {
+    // A list is handed to its readers at its submit where everything it
+    // writes carries its completion, whether it draws, dispatches, copies or
+    // fills a mip chain; one reading a tensor the helper may write while it
+    // runs is answered once its work is done.
+    let handed_off = if !binds_a_tensor_written_outside_the_engine {
         host_gpu_context.hand_off_the_pass_list(in_flight)?
     } else {
         let (times, gpu_times) = host_gpu_context.wait_for_the_pass_list(in_flight)?;
