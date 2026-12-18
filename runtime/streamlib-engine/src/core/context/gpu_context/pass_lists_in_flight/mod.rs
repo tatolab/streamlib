@@ -69,14 +69,15 @@ pub(super) struct SurfacesAPassListWrites {
     /// batch's own wait: a texture that may cross a process on a device that
     /// exports none, a storage buffer a draw binds that may cross a process
     /// and whose shaders do not declare it never written, any storage buffer
-    /// a dispatch writes, or any pixel buffer a copy fills. A storage buffer a draw only
+    /// a dispatch writes, or any pixel buffer a copy fills or reads, which the CPU
+    /// writes with no wait for the copy's read. A storage buffer a draw only
     /// reads needs no wait: what rewrites it waits for the batch's read. A
     /// texture whose memory was handed out as a raw handle is waited on too, as
     /// [`PassListInFlight`] reads once its values are recorded. Any other
     /// texture with a completion timeline needs no wait: a reader whose frame names the value waits for
     /// it, and every other reader checks the texture out, which the engine
     /// answers once the writes submitted to it have completed.
-    pub(super) writes_a_surface_its_readers_learn_of_only_by_its_wait: bool,
+    pub(super) touches_a_surface_ordered_against_others_only_by_its_wait: bool,
 }
 
 impl SurfacesAPassListWrites {
@@ -93,7 +94,7 @@ impl SurfacesAPassListWrites {
         let mut written_textures: Vec<&TextureRegistration> = Vec::new();
         let mut writes = Self {
             completions_signaled: Vec::new(),
-            writes_a_surface_its_readers_learn_of_only_by_its_wait: false,
+            touches_a_surface_ordered_against_others_only_by_its_wait: false,
         };
         for named in passes {
             match &named.pass {
@@ -123,7 +124,7 @@ impl SurfacesAPassListWrites {
                             A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT,
                         )
                     }) {
-                        writes.writes_a_surface_its_readers_learn_of_only_by_its_wait = true;
+                        writes.touches_a_surface_ordered_against_others_only_by_its_wait = true;
                     }
                 }
                 LoweredPass::Compute(compute) => {
@@ -136,7 +137,7 @@ impl SurfacesAPassListWrites {
                             // A storage buffer carries no completion timeline, and the CPU or
                             // a tensor's `__dlpack__` reads it as soon as the batch returns.
                             SurfaceBoundKernelBindingResource::StorageBuffer(_) => {
-                                writes.writes_a_surface_its_readers_learn_of_only_by_its_wait =
+                                writes.touches_a_surface_ordered_against_others_only_by_its_wait =
                                     true;
                             }
                         }
@@ -147,12 +148,20 @@ impl SurfacesAPassListWrites {
                 // A copy's destination that is no texture is a pixel buffer:
                 // a copy refuses a storage buffer on either side when it is
                 // resolved.
-                LoweredPass::Copy(copy) => match copy.destination_texture() {
-                    Some((_, registration)) => written_textures.push(registration),
-                    None => {
-                        writes.writes_a_surface_its_readers_learn_of_only_by_its_wait = true;
+                LoweredPass::Copy(copy) => {
+                    // A source that is no texture is a pixel buffer, which the
+                    // CPU writes through its own mapping without waiting for a
+                    // read of it the GPU has yet to run.
+                    if copy.source_texture().is_none() {
+                        writes.touches_a_surface_ordered_against_others_only_by_its_wait = true;
                     }
-                },
+                    match copy.destination_texture() {
+                        Some((_, registration)) => written_textures.push(registration),
+                        None => {
+                            writes.touches_a_surface_ordered_against_others_only_by_its_wait = true;
+                        }
+                    }
+                }
             }
         }
         for registration in written_textures {
@@ -169,7 +178,7 @@ impl SurfacesAPassListWrites {
                     }
                 }
                 None if registration.may_cross_a_process() => {
-                    writes.writes_a_surface_its_readers_learn_of_only_by_its_wait = true;
+                    writes.touches_a_surface_ordered_against_others_only_by_its_wait = true;
                 }
                 None => {}
             }
@@ -298,7 +307,7 @@ impl PassListInFlight {
             .filter(|submitted| {
                 !submitted
                     .writes
-                    .writes_a_surface_its_readers_learn_of_only_by_its_wait
+                    .touches_a_surface_ordered_against_others_only_by_its_wait
                     && !submitted
                         .writes
                         .completions_signaled
