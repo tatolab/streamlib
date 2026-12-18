@@ -165,8 +165,9 @@ impl PythonComputeKernel {
     ///
     /// Bindings never persist on the kernel, so every dispatch supplies all of
     /// them: there is no implicit default and no value carried over from the
-    /// previous frame. Returns when the GPU work has retired and the writes
-    /// are visible.
+    /// previous frame. Returns once the engine's queue has it, every reader
+    /// of a texture it writes ordered after the write; one writing a storage
+    /// buffer returns once its work is done, so a tensor it wrote is whole.
     ///
     /// A dispatch is a pass list of one: called inside the node's per-frame
     /// function it belongs to that call's frame, so a frame past the project's

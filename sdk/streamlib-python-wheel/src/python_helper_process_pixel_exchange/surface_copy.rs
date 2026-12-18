@@ -9,9 +9,9 @@ impl HelperProcessGpuExchangeClient {
     /// Have the engine copy one surface's pixels into another, as a pass list
     /// of the copy alone.
     ///
-    /// Returns once the parent's copy has retired: a list holding no draw is
-    /// answered once its work is done, so the destination's next reader sees
-    /// the copied pixels.
+    /// Returns once the engine's queue has the copy, but into a pixel buffer,
+    /// which returns once it has retired: the destination's next reader is
+    /// ordered after the copy.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn copy_surface_to_surface(
         &self,

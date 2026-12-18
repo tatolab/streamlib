@@ -3,7 +3,7 @@
 
 //! A batch of compute dispatches signals, in its own submission, the
 //! completion timeline of each texture it writes, as a batch of draws does,
-//! and still returns only once its work is done.
+//! so it may return at its submit.
 
 use std::sync::Arc;
 
@@ -12,8 +12,9 @@ use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 /// A dispatch writing a texture whose writes signal a completion timeline
 /// leaves the timeline signaled past where it stood: the batch signals the
-/// value it takes for its write, the reply comes once that work is done, and
-/// the reply names that value beside the layout it left the texture in.
+/// value it takes for its write, which the timeline reaches once that work is
+/// done, and the reply names that value beside the layout it left the texture
+/// in. The reply may come at the submit, before the GPU has run it.
 ///
 /// Fail-without-fix: leave a compute pass's storage images out of what a
 /// batch writes and the timeline stays at 0; answer no value for a texture's
@@ -63,6 +64,11 @@ fn a_dispatch_signals_the_completion_timeline_of_a_texture_it_writes() {
     let EscalateResponse::Ok(ok) = response else {
         panic!("the dispatch runs: {response:?}");
     };
+    // The reply may come at the batch's submit, so the GPU may not have run it
+    // yet: a slow device, such as a software one, is still drawing.
+    completion_timeline
+        .wait(1, std::time::Duration::from_secs(10).as_nanos() as u64)
+        .expect("the dispatch's submission signals the texture's completion timeline");
     let signaled = completion_timeline
         .current_value()
         .expect("the completion timeline reads");

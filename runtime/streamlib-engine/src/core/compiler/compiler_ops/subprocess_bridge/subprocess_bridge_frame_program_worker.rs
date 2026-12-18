@@ -12,6 +12,7 @@ use std::thread::JoinHandle;
 
 use parking_lot::Mutex;
 
+use super::host_wait_on_the_gpu_logged::{A_FRAME_PROGRAM_TICK, log_a_host_wait_on_the_gpu};
 use super::subprocess_bridge_reader_and_escalate_workers::spawn_a_bridge_thread;
 use super::{FrameProgramTickDispatch, ParentSideOfOneSubprocessBridgeSharedByItsThreads};
 use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::EscalateHandleRegistry;
@@ -24,6 +25,7 @@ use crate::iceoryx2::{
     FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, FrameProgramTickAnswered,
     Iceoryx2Node,
 };
+use crate::vulkan::rhi::this_threads_host_waits_on_gpu_work;
 
 /// What fails the helper's node, saying why.
 pub(crate) type FailTheNode = Arc<dyn Fn(String) + Send + Sync>;
@@ -174,9 +176,16 @@ fn frame_program_worker_loop(
                 return None;
             }
             let handling_started = std::time::Instant::now();
-            match std::panic::catch_unwind(AssertUnwindSafe(|| {
+            let waited_before = this_threads_host_waits_on_gpu_work();
+            let ticked = std::panic::catch_unwind(AssertUnwindSafe(|| {
                 (ticking.frame_program_tick_dispatch)(delta)
-            })) {
+            }));
+            log_a_host_wait_on_the_gpu(
+                &parent_side.node_run_id,
+                A_FRAME_PROGRAM_TICK,
+                this_threads_host_waits_on_gpu_work() - waited_before,
+            );
+            match ticked {
                 Ok(answer) => Some(FrameProgramTickAnswered {
                     bytes_read_from_the_helpers_socket: parent_side
                         .bytes_read_from_the_subprocess(),

@@ -441,3 +441,74 @@ fn a_request_binds_one_tensor_surface_at_two_bindings() {
             .unregister_buffer_from_the_parent_wide_map(surface_id);
     }
 }
+
+/// A dispatch writing a tensor storage buffer, which carries no completion
+/// value its readers could wait on, is answered only once the GPU has run it:
+/// held back on the GPU, its wait runs out and it is refused, and once let go
+/// the tensor holds what it wrote as soon as it is answered.
+///
+/// Mental-revert: hand a dispatch's storage-buffer write to its readers at its
+/// submit, and the dispatch held back is answered before the GPU wrote the
+/// tensor.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dispatch_writing_a_tensor_is_answered_only_once_the_gpu_has_run_it() {
+    use super::super::super::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
+    use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+    use std::sync::Arc;
+
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a dispatch writing a tensor held back: no GPU — skipping");
+        return;
+    };
+    let kernel_id = register_slang_kernel(&sandbox, WRITE_INDEX_PATTERN_SLANG);
+    let surface_id = format!("tensor-held-back-{}", uuid::Uuid::new_v4().simple());
+    let tensor = registered_sentinel_filled_tensor(&sandbox, &surface_id);
+
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    sandbox
+        .host_inner()
+        .hold_every_compute_batch_back_until(Arc::clone(&gate), 1);
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(std::time::Duration::from_millis(200)));
+    let while_held_back = write_index_pattern_into(&sandbox, &kernel_id, &surface_id);
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    gpu.drain();
+    match while_held_back {
+        EscalateResponse::Err(refusal) => assert!(
+            refusal.message.contains("for GPU work it depends on"),
+            "the dispatch held back was refused for another reason: {}",
+            refusal.message
+        ),
+        handed_off => {
+            panic!("the dispatch was answered before the GPU wrote the tensor: {handed_off:?}")
+        }
+    }
+
+    tensor_values_mut(&tensor).fill(TENSOR_UNWRITTEN_SENTINEL);
+    let once_let_go = write_index_pattern_into(&sandbox, &kernel_id, &surface_id);
+    assert!(
+        matches!(once_let_go, EscalateResponse::Ok(_)),
+        "{once_let_go:?}"
+    );
+    assert_every_element_is(
+        tensor_values_mut(&tensor),
+        |index| index as f32,
+        "the tensor as soon as the dispatch was answered",
+    );
+    sandbox
+        .host_inner()
+        .unregister_buffer_from_the_parent_wide_map(&surface_id);
+}

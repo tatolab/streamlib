@@ -71,20 +71,24 @@ class PassList(Protocol):
     inside this scope it pays each once. Leaving the scope normally runs the list; leaving it by
     a raise runs nothing, because half a frame is not what the author wrote.
 
-    A list holding a draw returns once the engine's GPU queue has it, not once the GPU has run
-    it. Every reader of what it writes is ordered after its writes complete: a later list or
-    kernel on the engine's GPU, a CPU readback, a node in another process, which waits for the
-    completion value the frame it reads names or checks the surface out, and native code handed
-    a raw handle through `export_dma_buf` or `export_opaque_fd`, whose export waits for the
-    texture's writes. A node never waits for its own draws. A list holding no draw, only
-    dispatches, copies and mip-chain fills, returns once its work is done, so its writes are
-    visible when the scope is left.
+    On Linux a list returns once the engine's GPU queue has it, not once the GPU has run it,
+    whether it draws, dispatches, copies or fills a mip chain; on macOS it returns once the GPU has
+    written every texture it writes. Every reader of what it writes is ordered
+    after its writes complete: a later list or kernel on the engine's GPU, a CPU readback, a node
+    in another process, which waits for the completion value the frame it reads names or checks
+    the surface out, and native code handed a raw handle through `export_dma_buf` or
+    `export_opaque_fd`, whose export waits for the texture's writes. A node never waits for its
+    own passes.
 
-    A list holding a draw still returns only once the GPU has run it when its readers could
-    learn of its writes no other way: when it binds a storage buffer another process may import,
-    when it copies into a pixel buffer, when it writes a texture another process may import on a
-    device that gives it no completion timeline, or when it writes a texture whose memory was
-    handed out as a raw handle.
+    A list still returns only once the GPU has run it when what it touches could be reached no
+    other way in order: when a dispatch of it writes a storage buffer, as a tensor's, which
+    `__dlpack__` reads as soon as the list returns; on Linux, when a dispatch of it binds, to read
+    or write, a storage buffer whose tensor the node is writing outside the engine; when a draw of it binds a
+    storage buffer another process may import that its shaders do not declare never written, or,
+    on macOS, reads one at all; when it copies into or out of a pixel buffer, whose memory the CPU
+    reads and writes without waiting on the GPU; when it writes a texture another process may import on a device that
+    gives it no completion timeline; or when it writes a texture whose memory was handed out as a
+    raw handle.
 
     The list's own GPU times are not known when it returns: they arrive, pass by pass and by
     name, with a later list's reply, in `gpu_times_of_completed_batches`, named by this list's

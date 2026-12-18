@@ -39,7 +39,7 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 }
 ";
 
-/// A `SIDE`² color texture registered under `surface_id` with a completion
+/// A `SIDE`² color texture, which copies may read and fill, registered under `surface_id` with a completion
 /// timeline of its own, so a batch writing it hands it off at its submit on
 /// any device; returned held with the timeline.
 pub(super) fn picture_whose_writes_signal(
@@ -55,7 +55,8 @@ pub(super) fn picture_whose_writes_signal(
                 &TexturePoolDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm).with_usage(
                     TextureUsages::RENDER_ATTACHMENT
                         | TextureUsages::TEXTURE_BINDING
-                        | TextureUsages::COPY_SRC,
+                        | TextureUsages::COPY_SRC
+                        | TextureUsages::COPY_DST,
                 ),
             )?;
             let completion_timeline = Arc::new(HostVulkanTimelineSemaphore::new(
@@ -729,5 +730,131 @@ fn a_batch_copying_into_a_pixel_buffer_is_handed_off_only_once_drawn() {
     assert!(
         matches!(once_let_go, EscalateResponse::Ok(_)),
         "{once_let_go:?}"
+    );
+}
+
+/// A list of a copy alone into a pixel buffer, with no draw beside it, still
+/// waits on the GPU before its reply: the pixel buffer carries no completion
+/// value a reader in another process could wait on.
+///
+/// Mental-revert: hand a list holding no draw to its readers at its submit
+/// whatever it copies into, and the copy held back is answered before the GPU
+/// ran it.
+#[test]
+fn a_list_of_a_copy_alone_into_a_pixel_buffer_is_answered_only_once_copied() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-copied-alone");
+    let (pixel_buffer_frame_id, _pixel_buffer) = sandbox
+        .host_inner()
+        .acquire_pixel_buffer(SIDE, SIDE, PixelFormat::Rgba32)
+        .expect("a pixel buffer the picture is copied into");
+    let registry = EscalateHandleRegistry::new();
+    let frames = kernels_drawing_frames(&sandbox, &registry, &[1]);
+    let copying = |request_id: &str, draws: Vec<DrawRequest>| {
+        let mut batch = batch_under_test_of(request_id, draws);
+        batch.copies_after_the_draws.push(CopyUnderTest {
+            source_surface_id: "picture-copied-alone".to_string(),
+            destination_surface_id: pixel_buffer_frame_id.to_string(),
+        });
+        answered(&sandbox, &registry, frame_program_of(batch))
+    };
+    let drawn_first = copying(
+        "drawn-first",
+        vec![drawing_into(
+            "drawn-first",
+            &frames[0],
+            "picture-copied-alone",
+        )],
+    );
+    assert!(
+        matches!(drawn_first, EscalateResponse::Ok(_)),
+        "{drawn_first:?}"
+    );
+
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    sandbox
+        .host_inner()
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let while_held_back = copying("copied-alone", Vec::new());
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    gpu.drain();
+
+    assert_the_batch_waited_on_the_gpu_while_held_back(
+        while_held_back,
+        "the copy alone handed off a pixel buffer before the GPU copied into it",
+    );
+}
+
+/// A pixel buffer is written through the CPU's own mapping, which waits for no
+/// read of it the GPU has yet to run, so a list copying out of one is answered
+/// only once the GPU has copied: the helper may write the next frame's pixels
+/// into it as soon as the list is answered.
+///
+/// Mental-revert: hand a copy out of a pixel buffer into a picture with a
+/// completion timeline to its readers at its submit, and the copy held back is
+/// answered before the GPU read the pixel buffer.
+#[test]
+fn a_list_of_a_copy_alone_out_of_a_pixel_buffer_is_answered_only_once_copied() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-filled-from-the-cpu");
+    let (pixel_buffer_frame_id, _pixel_buffer) = sandbox
+        .host_inner()
+        .acquire_pixel_buffer(SIDE, SIDE, PixelFormat::Rgba32)
+        .expect("a pixel buffer the picture is filled from");
+    let registry = EscalateHandleRegistry::new();
+    let filling = |request_id: &str| {
+        let mut batch = batch_under_test_of(request_id, Vec::new());
+        batch.copies_after_the_draws.push(CopyUnderTest {
+            source_surface_id: pixel_buffer_frame_id.to_string(),
+            destination_surface_id: "picture-filled-from-the-cpu".to_string(),
+        });
+        answered(&sandbox, &registry, frame_program_of(batch))
+    };
+
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    sandbox
+        .host_inner()
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let while_held_back = filling("filled-from-the-cpu");
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    gpu.drain();
+
+    assert_the_batch_waited_on_the_gpu_while_held_back(
+        while_held_back,
+        "the copy out of a pixel buffer was answered before the GPU read it",
     );
 }

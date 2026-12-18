@@ -82,8 +82,8 @@ fn picture_whose_writes_signal_taking_copies(
 }
 
 /// Run `op` on a thread while the GPU is held back from the batch `held_draw`
-/// submits first: the batch is answered at its submit, `op` is still waiting
-/// on the GPU when the test lets it go, and once let go `op` answers.
+/// submits first: the batch is answered at its submit, and whether `op` had
+/// answered by the time the test lets the GPU go is returned with its answer.
 fn while_a_batch_is_held_back(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -184,9 +184,9 @@ fn a_copy_out_of_a_picture_handed_off_at_its_submit_reads_what_the_batch_drew() 
     );
 }
 
-/// A copy into a picture whose batch is held back lands after the batch's
-/// write: once let go, the picture holds what was copied, not what the batch
-/// drew.
+/// A copy into a picture whose batch is held back is answered at its submit,
+/// as the batch is, and lands after the batch's write: once let go, the
+/// picture holds what was copied, not what the batch drew.
 #[test]
 fn a_copy_into_a_picture_handed_off_at_its_submit_lands_after_the_batchs_write() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -214,8 +214,8 @@ fn a_copy_into_a_picture_handed_off_at_its_submit_lands_after_the_batchs_write()
     );
     assert!(matches!(answer, EscalateResponse::Ok(_)), "{answer:?}");
     assert!(
-        !answered_while_held,
-        "the copy answered while the batch drawing the picture it overwrites was held back"
+        answered_while_held,
+        "the copy into a picture with a completion timeline waited on the GPU"
     );
     let pixels_not_frame_3 = red_of_every_pixel(&sandbox, picture.texture())
         .iter()
@@ -229,10 +229,10 @@ fn a_copy_into_a_picture_handed_off_at_its_submit_lands_after_the_batchs_write()
 }
 
 /// A fill of the mip chain of a picture whose first level a held-back batch
-/// draws reads that level only once the batch drew it: it answers only once
-/// the GPU is let go.
+/// draws is answered at its submit, as the batch is: the queue orders the fill
+/// after the draw, and the chain's readers after the fill.
 #[test]
-fn a_mip_chain_fill_of_a_picture_handed_off_at_its_submit_answers_once_the_batch_drew() {
+fn a_mip_chain_fill_of_a_picture_handed_off_at_its_submit_is_answered_at_its_submit() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("no GPU — skipping");
         return;
@@ -249,7 +249,7 @@ fn a_mip_chain_fill_of_a_picture_handed_off_at_its_submit_answers_once_the_batch
     );
     assert!(matches!(answer, EscalateResponse::Ok(_)), "{answer:?}");
     assert!(
-        !answered_while_held,
-        "the fill answered while the batch drawing the level it reads was held back"
+        answered_while_held,
+        "the fill of a picture with a completion timeline waited on the GPU"
     );
 }
