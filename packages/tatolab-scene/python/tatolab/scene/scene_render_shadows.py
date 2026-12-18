@@ -356,21 +356,29 @@ class Shadows:
                     self._warned = True
                     log.warning(f"Scene Render lights its scene without shadows: {refusal}")
                 views = shadow_views_of(textures, casting=False)
-        width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
-        if self._views is None or self._views.height != views.rows:
-            replacement = gpu.acquire_texture(
-                width, views.rows, SHADOW_VIEWS_FORMAT, COPIED_INTO_AND_SAMPLED_USAGE, stays_in_the_node=True
-            )
-            if self._views is not None:
-                self._views.close()
-            self._views = replacement
-        self._views_filled_through.fill(gpu, self._views, views.texels.tobytes(), numpy.float32)
-        self.tiles, self.stale = views.tiles, views.tiles > 0
         if self._atlas is None and self._nothing_cast is None:
             # Never read: every light's entry says it casts no shadow.
             self._nothing_cast = gpu.acquire_texture(
                 1, 1, SHADOW_ATLAS_FORMAT, DRAWN_AND_READ_USAGE, stays_in_the_node=True
             )
+        width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
+        if self._views is None or self._views.height != views.rows:
+            # Filled before the views held are let go, so a fill refused or dropped leaves the
+            # color pass reading the views it was handed last.
+            replacement = gpu.acquire_texture(
+                width, views.rows, SHADOW_VIEWS_FORMAT, COPIED_INTO_AND_SAMPLED_USAGE, stays_in_the_node=True
+            )
+            try:
+                self._views_filled_through.fill(gpu, replacement, views.texels.tobytes(), numpy.float32)
+            except BaseException:
+                replacement.close()
+                raise
+            if self._views is not None:
+                self._views.close()
+            self._views = replacement
+        else:
+            self._views_filled_through.fill(gpu, self._views, views.texels.tobytes(), numpy.float32)
+        self.tiles, self.stale = views.tiles, views.tiles > 0
         return {
             SHADOW_VIEWS_BINDING: self._views,
             SHADOW_ATLAS_BINDING: self._atlas if self._atlas is not None else self._nothing_cast,

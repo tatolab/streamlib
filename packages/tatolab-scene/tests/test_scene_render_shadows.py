@@ -12,8 +12,9 @@ from typing import Any
 
 import numpy
 import pytest
-from scene_render_stand_ins import THE_FLOOR_RAISED, a_scene_render
-from tatolab.scene import SceneState, scene_render_shadows
+from scene_render_frame_program_stand_in import FrameDroppedStandIn
+from scene_render_stand_ins import THE_FLOOR_RAISED, GpuStandIn, a_scene_render
+from tatolab.scene import SceneState, _native, scene_render_shadows
 from tatolab.scene.scene_render_shadows import (
     DISTANT,
     FAINTEST_SHADOWED_SHARE,
@@ -25,7 +26,9 @@ from tatolab.scene.scene_render_shadows import (
     SHADOW_VIEWS_BINDING,
     SPHERE,
     TEXELS_PER_SHADOW_TILE,
+    Shadows,
     ShadowedLight,
+    ShadowViews,
     orthographic_tile,
     perspective_tile,
     shadowed,
@@ -239,6 +242,35 @@ def test_a_gpu_refusing_the_atlas_lights_the_scene_without_shadows_warning_once(
     views = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][SHADOW_VIEWS_BINDING]
     assert views.pixels.reshape(-1, 4)[0, 0] == -1.0, "the bulb casts no shadow"
     assert views.locks == 0, "the views are filled through pixel buffers the GPU copies in"
+
+
+def views_of_rows(rows: int) -> ShadowViews:
+    """Views `rows` rows tall, of lights casting no shadow."""
+    return ShadowViews(numpy.full((rows * _native.DrawingTextures.DATA_TEXTURE_WIDTH, 4), -1.0, numpy.float32), rows, 0)
+
+
+@pytest.mark.parametrize(
+    ("refusing", "failure"),
+    [("pixel buffer rgba32_float", RuntimeError), ("fill past the budget", FrameDroppedStandIn)],
+)
+def test_views_of_a_new_height_whose_fill_fails_leave_the_views_handed_out_last_open(
+    monkeypatch: pytest.MonkeyPatch, refusing: str, failure: type
+):
+    gpu = GpuStandIn()
+    shadows = Shadows(kernel=None)
+    monkeypatch.setattr(scene_render_shadows, "shadow_views_of", lambda textures, casting=True: views_of_rows(1))
+    handed_out = shadows.take_up(gpu, None)[SHADOW_VIEWS_BINDING]
+    monkeypatch.setattr(scene_render_shadows, "shadow_views_of", lambda textures, casting=True: views_of_rows(2))
+    gpu.refusing = refusing
+
+    with pytest.raises(failure):
+        shadows.take_up(gpu, None)
+
+    assert not handed_out.closed, "the color pass still reads the views handed out last"
+    taller = [texture for texture in gpu.acquired if texture.format == "rgba32_float" and texture.height == 2]
+    assert [texture.closed for texture in taller] == [True], "the views the fill failed on are let go"
+    assert shadows.take_up(gpu, None)[SHADOW_VIEWS_BINDING].height == 2
+    assert handed_out.closed, "views replaced once the new ones are filled are let go"
 
 
 def test_a_perspective_tile_keeps_bounds_off_its_axis_past_its_near_depth():
