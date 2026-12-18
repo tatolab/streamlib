@@ -11,12 +11,12 @@ from typing import Any, Callable
 import numpy
 
 from . import _native
-from .scene_render_images import CLAMPED_IMAGES_BINDING, IMAGES_BINDING, ImageKernels, UploadedImages, write_texels_into
+from .scene_render_images import CLAMPED_IMAGES_BINDING, IMAGES_BINDING, ImageKernels, UploadedImages
 from .scene_render_see_through import corners_in_order, see_through_farthest_first
+from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_USAGE, TexelsCopiedInOnTheGpu
 
 #: The records texture: four floats a texel.
 DATA_TEXTURE_FORMAT = "rgba32_float"
-SAMPLED_USAGE = ["texture_binding"]
 
 #: The index buffers a drawing is drawn through: the render's, and the editor view's, which
 #: its pick pass draws through too.
@@ -34,6 +34,8 @@ class UploadedDrawing:
         self._held: "dict[str, Any]" = {}
         # What each held texture or buffer was last written with: its bytes, or a generation.
         self._written: "dict[str, Any]" = {}
+        # The pixel buffers each float texture is filled through, by its name.
+        self._filled_through: "dict[str, TexelsCopiedInOnTheGpu]" = {}
 
     def _texture(self, gpu: Any, name: str, width: int, height: int, texture_format: str) -> Any:
         held = self._held.get(name)
@@ -49,7 +51,7 @@ class UploadedDrawing:
             del self._held[name]
             self._written.pop(name, None)
             held.close()
-        held = gpu.acquire_texture(width, height, texture_format, SAMPLED_USAGE, stays_in_the_node=True)
+        held = gpu.acquire_texture(width, height, texture_format, COPIED_INTO_AND_SAMPLED_USAGE, stays_in_the_node=True)
         self._held[name] = held
         self._written.pop(name, None)
         return held
@@ -95,8 +97,13 @@ class UploadedDrawing:
         width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
         held = self._texture(gpu, name, width, rows, DATA_TEXTURE_FORMAT)
         if self._written.get(name) != texels:
-            self._write(name, texels, lambda: write_texels_into(held, texels, width, rows, numpy.float32))
+            self._write(name, texels, lambda: self._fill(gpu, name, held, texels))
         return held
+
+    def _fill(self, gpu: Any, name: str, texture: Any, texels: bytes) -> None:
+        """Have the GPU copy `texels` into `texture`, the float texture `name`, without waiting on
+        the frames it still runs."""
+        self._filled_through.setdefault(name, TexelsCopiedInOnTheGpu()).fill(gpu, texture, texels, numpy.float32)
 
     def _deformations(self, gpu: Any, textures: Any) -> Any:
         """The deformations texture, written only when the drawing's blend shapes or skins
@@ -109,7 +116,7 @@ class UploadedDrawing:
             self._write(
                 "deformations",
                 textures.deformations_generation,
-                lambda: write_texels_into(held, textures.deformations, width, rows, numpy.float32),
+                lambda: self._fill(gpu, "deformations", held, textures.deformations),
             )
         return held
 

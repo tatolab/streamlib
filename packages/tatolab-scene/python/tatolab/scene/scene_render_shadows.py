@@ -37,7 +37,7 @@ import numpy
 from tatolab.sdk import log
 
 from . import _native
-from .scene_render_images import write_texels_into
+from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_USAGE, TexelsCopiedInOnTheGpu
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
 
 #: How many texels wide and high each tile of the shadow atlas is.
@@ -322,6 +322,7 @@ class Shadows:
     def __init__(self, kernel: Any) -> None:
         self.kernel = kernel
         self._views: Any = None
+        self._views_filled_through = TexelsCopiedInOnTheGpu()
         self._atlas: Any = None
         self._depth_attachment: Any = None
         self._nothing_cast: Any = None
@@ -358,12 +359,12 @@ class Shadows:
         width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
         if self._views is None or self._views.height != views.rows:
             replacement = gpu.acquire_texture(
-                width, views.rows, SHADOW_VIEWS_FORMAT, ["texture_binding"], stays_in_the_node=True
+                width, views.rows, SHADOW_VIEWS_FORMAT, COPIED_INTO_AND_SAMPLED_USAGE, stays_in_the_node=True
             )
             if self._views is not None:
                 self._views.close()
             self._views = replacement
-        write_texels_into(self._views, views.texels.tobytes(), width, views.rows, numpy.float32)
+        self._views_filled_through.fill(gpu, self._views, views.texels.tobytes(), numpy.float32)
         self.tiles, self.stale = views.tiles, views.tiles > 0
         if self._atlas is None and self._nothing_cast is None:
             # Never read: every light's entry says it casts no shadow.

@@ -278,6 +278,11 @@ def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(
     records, deformations = uploaded(ctx, "rgba32_float", 4096)[:2]
     assert not image_copy_draws(ctx), "the room reads no image, and a move uploads none"
     assert (vertices.writes, indices.writes, records.writes, deformations.writes) == (1, 1, 2, 1)
+    assert (records.locks, deformations.locks) == (0, 0), (
+        "each is filled through a pixel buffer the GPU copies in, never through its CPU door, which "
+        "waits on the frame still on the GPU"
+    )
+    assert records.copied_from in ctx.gpu_limited_access.pixel_buffers
 
 
 class DrawingRefused:
