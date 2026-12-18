@@ -9,7 +9,9 @@ use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 use std::os::unix::net::UnixStream;
 
 use pyo3::types::{PyDict, PyModule};
-use streamlib::sdk::engine::host_rhi::{HostVulkanBuffer, HostVulkanDevice};
+use streamlib::sdk::engine::host_rhi::{
+    HostVulkanBuffer, HostVulkanDevice, HostVulkanTimelineSemaphore,
+};
 use streamlib_adapter_cuda::dlpack::{DataTypeCode, DeviceType, ManagedTensorVersioned};
 
 use super::*;
@@ -76,8 +78,31 @@ pub(super) fn register_the_tensor(
     host_device: &std::sync::Arc<HostVulkanDevice>,
     tensor_surface_id: &str,
 ) -> (HostVulkanBuffer, UnixStream) {
+    register_the_tensor_with_its_completion_timeline(share, host_device, tensor_surface_id, None)
+}
+
+/// As [`register_the_tensor`], with `produce_done`, the completion timeline
+/// every batch of the engine binding the tensor signals, crossing beside it
+/// where given.
+pub(super) fn register_the_tensor_with_its_completion_timeline(
+    share: &SurfaceShareUnderTest,
+    host_device: &std::sync::Arc<HostVulkanDevice>,
+    tensor_surface_id: &str,
+    produce_done: Option<&HostVulkanTimelineSemaphore>,
+) -> (HostVulkanBuffer, UnixStream) {
     let tensor_memory = HostVulkanBuffer::new_opaque_fd_export(host_device, TENSOR_BYTE_SIZE)
         .expect("an OPAQUE_FD tensor allocation");
+    let mut fds = vec![exported_memory_fd(&tensor_memory)];
+    fds.extend(produce_done.map(|produce_done| {
+        // SAFETY: each export mints a fresh fd this test owns.
+        unsafe {
+            OwnedFd::from_raw_fd(
+                produce_done
+                    .export_opaque_fd()
+                    .expect("the produce_done timeline exports"),
+            )
+        }
+    }));
     let held = register(
         share,
         serde_json::json!({
@@ -97,8 +122,10 @@ pub(super) fn register_the_tensor(
             ),
             "shape": [TENSOR_ROWS, TENSOR_COLUMNS],
             "dtype": "float32",
+            "has_produce_done_fd": produce_done.is_some(),
+            "has_consume_done_fd": false,
         }),
-        &[exported_memory_fd(&tensor_memory)],
+        &fds,
     );
     (tensor_memory, held)
 }

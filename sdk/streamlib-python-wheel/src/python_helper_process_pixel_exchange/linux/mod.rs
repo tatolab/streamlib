@@ -54,7 +54,7 @@ fn decimal_string_field(response: &Bound<'_, PyAny>, field: &str) -> PyResult<u6
 
 /// A decimal-string u64 the parent may leave out of its response; `None`
 /// when it did.
-fn optional_decimal_string_field(
+pub(super) fn optional_decimal_string_field(
     response: &Bound<'_, PyAny>,
     field: &str,
 ) -> PyResult<Option<u64>> {
@@ -596,7 +596,12 @@ impl HelperProcessGpuExchangeClient {
             }
             "storage_buffer" => {
                 return self
-                    .import_checked_out_storage_buffer(surface_id, response, plane_fds)
+                    .import_checked_out_storage_buffer(
+                        surface_id,
+                        response,
+                        plane_fds,
+                        produce_done_fd,
+                    )
                     .map(|imported| HelperPoolSlotImport::StorageBuffer(Arc::new(imported)));
             }
             "pixel_buffer" => {}
@@ -751,13 +756,20 @@ impl HelperProcessGpuExchangeClient {
                 .map(HelperCheckedOutSurface::Texture)
             }
             HelperPoolSlotImport::StorageBuffer(storage_buffer_pool_slot_import) => {
-                Ok(HelperCheckedOutSurface::StorageBuffer(
-                    self.storage_buffer_checked_out_over_a_pool_slot_import(
-                        surface_id,
-                        storage_buffer_pool_slot_import,
-                        held_against_producer_reuse,
-                    ),
-                ))
+                let produce_done_value = match producer_image_layout {
+                    ProducerImageLayoutOfAFrame::StatedByTheCheckOut(_) => 0,
+                    ProducerImageLayoutOfAFrame::StatedByItsDescriptor {
+                        produce_done_value,
+                        ..
+                    } => produce_done_value,
+                };
+                self.storage_buffer_checked_out_over_a_pool_slot_import(
+                    surface_id,
+                    produce_done_value,
+                    storage_buffer_pool_slot_import,
+                    held_against_producer_reuse,
+                )
+                .map(HelperCheckedOutSurface::StorageBuffer)
             }
         }
     }

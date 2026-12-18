@@ -13,6 +13,8 @@ mod pixel_buffer_write_lock_tests;
 mod tensor_cpu_door_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod tensor_rewrite_order_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod tensor_rewrite_waits_for_the_engines_batches_tests;
 
 use std::sync::Arc;
 

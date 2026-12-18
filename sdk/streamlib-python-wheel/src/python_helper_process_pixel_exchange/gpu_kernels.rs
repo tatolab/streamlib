@@ -610,10 +610,11 @@ impl HelperProcessGpuExchangeClient {
     /// the lot, counted in the call of the node's per-frame function running
     /// now, where one runs.
     ///
-    /// Returns once the parent's queue has the list where it draws, and once
-    /// its work is done otherwise. Each target it writes that another process
-    /// reads names the completion value its readers wait for, which this side
-    /// records on the frame it publishes. Hands back the times the parent's
+    /// Returns once the parent's queue has the list where everything it
+    /// writes carries its completion, and once its work is done otherwise.
+    /// Each target it writes that another process reads, and each tensor it
+    /// binds, names the completion value its readers wait for, which this
+    /// side records on the frame it publishes. Hands back the times the parent's
     /// reply carries, from its decode to its submit, the list's number and the
     /// GPU times of this helper's earlier lists found complete since, and the
     /// round trip as this side timed it from when it sent the request. A list
@@ -684,6 +685,7 @@ impl HelperProcessGpuExchangeClient {
             )?;
         }
         self.note_the_texture_layouts_a_run_left(&run_response);
+        self.note_the_tensor_completions_a_run_signals(&run_response);
         let milliseconds = |name: &str| field(name).and_then(|ms| ms.extract::<f64>().ok());
         let times = PassListTimesTheParentReplied {
             batch_number,

@@ -145,6 +145,36 @@ impl HelperProcessGpuExchangeClient {
         }
     }
 
+    /// Record the value a run signals on the `produce_done` timeline of each
+    /// tensor it binds that carries one, so a frame of a pooled tensor this
+    /// helper publishes names it for its readers to wait for.
+    pub(crate) fn note_the_tensor_completions_a_run_signals(
+        &self,
+        run_response: &Bound<'_, PyAny>,
+    ) {
+        let Ok(tensor_completions) = run_response.get_item("tensor_completions_after_the_run")
+        else {
+            return;
+        };
+        let Ok(tensor_completions) = tensor_completions.try_iter() else {
+            return;
+        };
+        for tensor_completion in tensor_completions.flatten() {
+            let surface_id = tensor_completion
+                .get_item("surface_id")
+                .and_then(|value| value.extract::<String>());
+            let timeline_value = tensor_completion
+                .get_item("timeline_value")
+                .and_then(|value| value.extract::<String>())
+                .ok()
+                .and_then(|digits| digits.parse::<u64>().ok());
+            if let (Ok(surface_id), Some(timeline_value)) = (surface_id, timeline_value) {
+                self.gpu_pool_claim_tables
+                    .note_the_timeline_value_a_run_signals(&surface_id, timeline_value);
+            }
+        }
+    }
+
     /// The descriptor a write of the pooled frame `published_frame_id` names
     /// carries, as this helper last read or acquired it.
     pub(crate) fn descriptor_of_the_pooled_gpu_frame_named(
