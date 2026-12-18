@@ -143,6 +143,28 @@ fn an_engine_texture_on_the_encode_device() -> Option<AnEngineTextureOnTheEncode
     })
 }
 
+/// Fails the test once nothing the GPU may still read is destroyed: the
+/// engine's write is signaled, the encoder drains, and a fixture the GPU still
+/// holds after the encoder's bounded wait is left alive rather than dropped.
+fn fail_once_the_gpu_lets_the_fixture_go(
+    mut on_the_device: AnEngineTextureOnTheEncodeDevice,
+    why: String,
+) -> ! {
+    let signaled = on_the_device.produce_done.signal_host(1);
+    let _ = on_the_device.encoder.wait_for_every_encode_in_flight();
+    if signaled.is_err()
+        || !on_the_device
+            .encoder
+            .the_gpu_is_done_with_every_submission()
+    {
+        std::mem::forget(on_the_device);
+        panic!(
+            "{why} (the GPU still held the fixture, so it was left alive; signaling the write: {signaled:?})"
+        );
+    }
+    panic!("{why}");
+}
+
 /// A frame naming a produce_done value the engine has not reached yet is
 /// handed to the GPU without the encoder's thread waiting for it: the hand-over
 /// returns while the write is undone, nothing is read back while it stays
@@ -155,8 +177,8 @@ fn the_encoder_hands_a_frame_over_before_the_write_it_names_is_done_and_reads_it
     };
     let handing_over = Instant::now();
     // SAFETY: the texture and its timeline live until the test ends, after
-    // the GPU lets the frame go, a frame refused included: its write is
-    // signaled and the GPU waited for before the test fails.
+    // the GPU lets the frame go; on a refusal they are dropped only once the
+    // GPU let go of every submission, and are otherwise never dropped.
     let handed = unsafe {
         on_the_device
             .encoder
@@ -172,23 +194,27 @@ fn the_encoder_hands_a_frame_over_before_the_write_it_names_is_done_and_reads_it
     };
     let (submission, layout_left_in) = match handed {
         Ok(handed) => handed,
-        Err(refused) => {
-            on_the_device
-                .produce_done
-                .signal_host(1)
-                .expect("the write is done");
-            let _ = on_the_device.encoder.wait_for_every_encode_in_flight();
-            panic!("the frame is handed to the GPU: {refused:?}");
-        }
+        Err(refused) => fail_once_the_gpu_lets_the_fixture_go(
+            on_the_device,
+            format!("the frame is handed to the GPU: {refused:?}"),
+        ),
     };
     let handed_over_in = handing_over.elapsed();
     std::thread::sleep(UNDONE_FOR.saturating_sub(handed_over_in));
     let read_back_while_undone = on_the_device.encoder.take_the_finished_encodes();
-    on_the_device
-        .produce_done
-        .signal_host(1)
-        .expect("the write is done");
+    if let Err(not_signaled) = on_the_device.produce_done.signal_host(1) {
+        fail_once_the_gpu_lets_the_fixture_go(
+            on_the_device,
+            format!("the write is done: {not_signaled:?}"),
+        );
+    }
     let finished = on_the_device.encoder.wait_for_every_encode_in_flight();
+    if on_the_device.encoder.frames_in_flight() != 0 {
+        fail_once_the_gpu_lets_the_fixture_go(
+            on_the_device,
+            format!("the GPU let the frame go once its write was done: {finished:?}"),
+        );
+    }
 
     assert!(
         handed_over_in < HANDED_OVER_WITHIN,
