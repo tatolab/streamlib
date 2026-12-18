@@ -82,8 +82,8 @@ class PassList(Protocol):
 
     A list still returns only once the GPU has run it when what it touches could be reached no
     other way in order: when a dispatch of it writes a storage buffer, as a tensor's, which
-    `__dlpack__` reads as soon as the list returns; when a dispatch of it binds, to read or write,
-    a storage buffer whose tensor the node is writing outside the engine; when a draw of it binds a
+    `__dlpack__` reads as soon as the list returns; on Linux, when a dispatch of it binds, to read
+    or write, a storage buffer whose tensor the node is writing outside the engine; when a draw of it binds a
     storage buffer another process may import that its shaders do not declare never written, or,
     on macOS, reads one at all; when it copies into or out of a pixel buffer, whose memory the CPU
     reads and writes without waiting on the GPU; when it writes a texture another process may import on a device that
