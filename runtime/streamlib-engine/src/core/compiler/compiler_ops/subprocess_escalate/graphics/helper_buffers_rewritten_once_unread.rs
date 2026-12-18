@@ -189,21 +189,22 @@ fn wait_for_the_gpu_reads_of_a_pixel_buffer(
     let host_gpu_context = sandbox.host_inner();
     let waiting_since = Instant::now();
     loop {
-        let Some(reading_it) = registry
-            .hold_the_helper_buffers()
-            .submissions_reading_the_pixel_buffer(surface_id)
-        else {
-            return Ok(());
+        let reading_it = {
+            let mut helper_buffers = registry.hold_the_helper_buffers();
+            let Some(reading_it) = helper_buffers.submissions_reading_the_pixel_buffer(surface_id)
+            else {
+                return Ok(());
+            };
+            if host_gpu_context
+                .device()
+                .every_queue_submission_in_snapshot_has_completed(&reading_it)?
+            {
+                helper_buffers
+                    .note_the_reads_of_the_pixel_buffer_completed(surface_id, &reading_it);
+                return Ok(());
+            }
+            reading_it
         };
-        if host_gpu_context
-            .device()
-            .every_queue_submission_in_snapshot_has_completed(&reading_it)?
-        {
-            registry
-                .hold_the_helper_buffers()
-                .note_the_reads_of_the_pixel_buffer_completed(surface_id, &reading_it);
-            continue;
-        }
         host_gpu_context.wait_for_a_batchs_submission_before(
             &reading_it,
             WHAT_A_WRITE_OF_A_PIXEL_BUFFER_WAITS_FOR,

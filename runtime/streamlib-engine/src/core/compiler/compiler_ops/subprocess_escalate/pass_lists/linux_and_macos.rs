@@ -128,7 +128,7 @@ fn reply_to_one_tick(
             binding_resolution,
             times,
             batch_number,
-            pixel_buffers_read_after_the_answer,
+            pixel_buffers_read_after_the_reply,
             ..
         })) => EscalateResponse::Ok(EscalateResponseOk {
             request_id,
@@ -140,8 +140,8 @@ fn reply_to_one_tick(
                     .collect()
             }),
             batch_number: Some(batch_number),
-            pixel_buffers_read_after_the_reply: (!pixel_buffers_read_after_the_answer.is_empty())
-                .then_some(pixel_buffers_read_after_the_answer),
+            pixel_buffers_read_after_the_reply: (!pixel_buffers_read_after_the_reply.is_empty())
+                .then_some(pixel_buffers_read_after_the_reply),
             gpu_times_of_completed_batches: Some(
                 registry
                     .pass_lists_of_the_helper()
@@ -250,7 +250,7 @@ pub(super) struct PassListRun {
     /// The surface id of each pixel buffer the run copies out of where it was
     /// answered at its submit, so the GPU reads it after the answer; empty
     /// for a run waited on.
-    pub(super) pixel_buffers_read_after_the_answer: Vec<String>,
+    pub(super) pixel_buffers_read_after_the_reply: Vec<String>,
 }
 
 /// The frame one tick published for one texture its list exports.
@@ -722,7 +722,7 @@ pub(super) fn run_one_tick(
         batch_number: numbered.batch_number,
         passes_run,
         answered_at_its_submit,
-        pixel_buffers_read_after_the_answer: if answered_at_its_submit {
+        pixel_buffers_read_after_the_reply: if answered_at_its_submit {
             pixel_buffers_copied_out_of
         } else {
             Vec::new()

@@ -138,11 +138,10 @@ impl HelperBuffersReadOrWritten {
         self.submissions_reading_each_pixel_buffer
             .retain(|_, reading| !has_completed(reading));
         for surface_id in pixel_buffers {
-            let latest = self
-                .submissions_reading_each_pixel_buffer
+            self.submissions_reading_each_pixel_buffer
                 .entry(surface_id.clone())
+                .and_modify(|latest| *latest = latest.covering_both(&submission))
                 .or_insert(submission);
-            *latest = latest.covering_both(&submission);
         }
     }
 

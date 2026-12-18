@@ -14,9 +14,10 @@ import numpy
 #: The usage a texture filled this way is acquired with: sampled by the draws, copied into.
 COPIED_INTO_AND_SAMPLED_USAGE = ["texture_binding", "copy_dst"]
 
-#: How many pixel buffers a texture is filled through in turn. The engine holds at most two of
-#: a node's frames on the GPU, so the one written now was last copied from by a frame the GPU
-#: has finished.
+#: How many pixel buffers a texture is filled through in turn. The write lock orders each
+#: write after the GPU's copy out of the pixel buffer; the ring keeps that lock from waiting,
+#: since by the time a pixel buffer comes round again the batch that last copied out of it has
+#: usually been reported complete.
 PIXEL_BUFFERS_FILLED_IN_TURN = 3
 
 

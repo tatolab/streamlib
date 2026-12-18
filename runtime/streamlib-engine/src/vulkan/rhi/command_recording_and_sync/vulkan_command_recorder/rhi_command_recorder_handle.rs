@@ -337,6 +337,23 @@ impl RhiCommandRecorder {
         )
     }
 
+    /// Order a transfer write into `buffer` after every command submitted
+    /// before it on the queue, a submission still held back behind a wait
+    /// included: an earlier read of `buffer` reads what it held before the
+    /// write, and an earlier write lands under it.
+    pub fn record_buffer_barrier_before_a_transfer_write_over_earlier_commands(
+        &mut self,
+        buffer: &(impl VulkanBufferLike + ?Sized),
+    ) -> Result<()> {
+        self.record_buffer_barrier(
+            buffer,
+            VulkanStage::ALL_COMMANDS,
+            VulkanStage::ALL_TRANSFER,
+            VulkanAccess::MEMORY_WRITE,
+            VulkanAccess::TRANSFER_WRITE,
+        )
+    }
+
     /// Make a transfer write into `buffer` visible to whoever reads next,
     /// on the GPU or, through a coherent mapping after the host wait, the CPU.
     pub fn record_buffer_barrier_publishing_a_transfer_write(

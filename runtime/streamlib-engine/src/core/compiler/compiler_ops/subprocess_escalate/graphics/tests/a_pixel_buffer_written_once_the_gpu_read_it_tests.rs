@@ -4,17 +4,25 @@
 //! A list copying out of a pixel buffer, held back on the GPU: it is answered
 //! at its submit, naming the pixel buffer the GPU reads after its reply, and
 //! the helper's wait for those reads, which its write of the pixel buffer
-//! sends first, is answered only once the GPU has copied.
+//! sends first, is answered only once the GPU has copied; an engine
+//! write-back into the pixel buffer lands only after the copy too. A tick of
+//! a retained program copying out of one is still answered once copied.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use super::a_picture_handed_off_at_its_submit_tests::{
     A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, HELD_BACK_FOR, picture_whose_writes_signal,
+    red_of_every_pixel,
+};
+use super::retained_frame_program_under_test::{
+    HelperDeclaringPrograms, a_copy, a_delta_of, a_program, a_surface,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestWaitForTheGpuReadsOfAPixelBuffer;
+use crate::core::context::SurfaceExportStagingResidency;
+use crate::iceoryx2::FrameProgramTickOutcome;
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 64;
@@ -22,9 +30,9 @@ const SIDE: u32 = 64;
 /// A pixel buffer and a picture with a completion timeline it fills, and a
 /// helper's request copying the one into the other.
 struct APictureFilledFromAPixelBuffer {
-    _picture: crate::core::context::PooledTextureHandle,
+    picture: crate::core::context::PooledTextureHandle,
     pixel_buffer_surface_id: String,
-    _pixel_buffer: crate::core::rhi::PixelBuffer,
+    pixel_buffer: crate::core::rhi::PixelBuffer,
     registry: Arc<EscalateHandleRegistry>,
 }
 
@@ -36,9 +44,9 @@ impl APictureFilledFromAPixelBuffer {
             .acquire_pixel_buffer(SIDE, SIDE, PixelFormat::Rgba32)
             .expect("a pixel buffer the picture is filled from");
         Self {
-            _picture: picture,
+            picture,
             pixel_buffer_surface_id: pixel_buffer_frame_id.to_string(),
-            _pixel_buffer: pixel_buffer,
+            pixel_buffer,
             registry: EscalateHandleRegistry::new(),
         }
     }
@@ -62,6 +70,50 @@ impl APictureFilledFromAPixelBuffer {
             },
         )
     }
+
+    /// Every byte of the pixel buffer set to `stamp` through its own mapping.
+    fn stamp_every_byte_of_the_pixel_buffer(&self, stamp: u8) {
+        self.pixel_buffer
+            .write_this_plane_from(0, &vec![stamp; (SIDE * SIDE * 4) as usize])
+            .expect("the pixel buffer is written through its mapping");
+    }
+}
+
+/// How long an answer is given to arrive once the GPU is let go.
+const ANSWERED_ONCE_LET_GO_WITHIN: Duration = Duration::from_secs(10);
+
+/// What `run` answers on a thread of its own, started once the GPU is held
+/// back behind `gate` and `before_it` has run: the answer that arrived while
+/// the GPU was held back for [`HELD_BACK_FOR`], or else the one that arrived
+/// once it was let go.
+fn answered_while_held_back_or_once_let_go<Answer: Send>(
+    host_device: &crate::vulkan::rhi::HostVulkanDevice,
+    gate: &HostVulkanTimelineSemaphore,
+    before_it: impl FnOnce(),
+    run: impl FnOnce() -> Answer + Send,
+) -> (Option<Answer>, Option<Answer>) {
+    std::thread::scope(|scope| {
+        // Dropped before the scope joins the run's thread, a panic included.
+        let mut gpu = GpuLetGoOnDrop {
+            host_device,
+            timeline: gate,
+            let_go: false,
+        };
+        before_it();
+        let (answer_sent, answer) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            let _ = answer_sent.send(run());
+        });
+        let answered_while_held_back = answer.recv_timeout(HELD_BACK_FOR).ok();
+        gpu.let_go();
+        let once_let_go = answered_while_held_back.is_none().then(|| {
+            answer
+                .recv_timeout(ANSWERED_ONCE_LET_GO_WITHIN)
+                .expect("the run is answered once the GPU is let go")
+        });
+        gpu.drain();
+        (answered_while_held_back, once_let_go)
+    })
 }
 
 /// A list of a copy alone out of a pixel buffer into a picture with a
@@ -126,10 +178,6 @@ fn a_list_of_a_copy_alone_out_of_a_pixel_buffer_is_answered_at_its_submit() {
     );
 }
 
-/// How long a wait for a pixel buffer's reads is given to answer once the GPU
-/// is let go.
-const A_WAIT_FOR_THE_READS_ANSWERS_ONCE_LET_GO_WITHIN: Duration = Duration::from_secs(10);
-
 /// The helper's wait for the GPU's reads of a pixel buffer, sent once a list
 /// copying out of it was answered at its submit, is not answered while the GPU
 /// is held back from that copy, and is answered once it is let go; a second
@@ -154,45 +202,33 @@ fn a_wait_for_the_reads_of_a_pixel_buffer_is_answered_once_the_gpu_has_copied_ou
     sandbox
         .host_inner()
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let (answered_while_held_back, once_let_go) = std::thread::scope(|scope| {
-        // Dropped before the scope joins the wait's thread, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
-        let filling = answered(
-            &sandbox,
-            &filled.registry,
-            filled.filling("filled-then-written", "picture-filled-then-written"),
-        );
-        assert!(
-            matches!(filling, EscalateResponse::Ok(_)),
-            "the copy out of the pixel buffer: {filling:?}"
-        );
-        let (answer_sent, answer) = std::sync::mpsc::channel();
-        let (sandbox, filled) = (&sandbox, &filled);
-        scope.spawn(move || {
-            let _ = answer_sent.send(answered(
-                sandbox,
+    let (answered_while_held_back, once_let_go) = answered_while_held_back_or_once_let_go(
+        &host_device,
+        &gate,
+        || {
+            let filling = answered(
+                &sandbox,
+                &filled.registry,
+                filled.filling("filled-then-written", "picture-filled-then-written"),
+            );
+            assert!(
+                matches!(filling, EscalateResponse::Ok(_)),
+                "the copy out of the pixel buffer: {filling:?}"
+            );
+        },
+        || {
+            answered(
+                &sandbox,
                 &filled.registry,
                 filled.waiting_for_the_reads("written-while-held-back"),
-            ));
-        });
-        let answered_while_held_back = answer.recv_timeout(HELD_BACK_FOR).ok();
-        gpu.let_go();
-        let once_let_go = answered_while_held_back.is_none().then(|| {
-            answer
-                .recv_timeout(A_WAIT_FOR_THE_READS_ANSWERS_ONCE_LET_GO_WITHIN)
-                .expect("the wait is answered once the GPU is let go")
-        });
-        gpu.drain();
-        (answered_while_held_back, once_let_go)
-    });
+            )
+        },
+    );
 
     assert!(
         answered_while_held_back.is_none(),
-        "the wait for the pixel buffer's reads was answered while the GPU was held back from          copying out of it: {answered_while_held_back:?}"
+        "the wait for the pixel buffer's reads was answered while the GPU was held back from \
+         copying out of it: {answered_while_held_back:?}"
     );
     assert!(
         matches!(once_let_go, Some(EscalateResponse::Ok(_))),
@@ -212,5 +248,143 @@ fn a_wait_for_the_reads_of_a_pixel_buffer_is_answered_once_the_gpu_has_copied_ou
         sandbox.host_inner().counted_host_waits_on_gpu_work_count() - waits_before,
         0,
         "a wait for reads already seen complete waited on the GPU"
+    );
+}
+
+/// The byte a pixel buffer holds as a list copies out of it.
+const COPIED_OUT: u8 = 0x11;
+/// The byte an engine write-back puts in the pixel buffer after that list.
+const WRITTEN_BACK: u8 = 0x77;
+
+/// An engine write-back into a pixel buffer, as a helper's device-tensor scope
+/// publishes its edit, submitted while a list copying out of the pixel buffer
+/// is held back on the GPU, lands only after that copy: it is not answered
+/// while the GPU is held back, and the picture the list fills holds what the
+/// pixel buffer held before the write-back.
+///
+/// A driver that starts no later submission on a queue while an earlier one
+/// waits on a semaphore keeps this order with no barrier before the
+/// write-back's copy, as this machine's GPU may; the barrier on every
+/// earlier command keeps it on every driver.
+#[test]
+fn a_write_back_into_a_pixel_buffer_lands_only_after_a_copy_out_of_it_held_back_on_the_gpu() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let filled =
+        APictureFilledFromAPixelBuffer::registered(&sandbox, "picture-filled-before-a-write-back");
+    let surface_id = filled.pixel_buffer_surface_id.clone();
+    // The staging reads in the frame it writes back, so it holds this frame.
+    filled.stamp_every_byte_of_the_pixel_buffer(WRITTEN_BACK);
+    let staging = sandbox
+        .surface_export_staging(&surface_id, SurfaceExportStagingResidency::DeviceLocal)
+        .expect("a device export of the pixel buffer");
+    sandbox
+        .refill_surface_export_staging(&staging, &surface_id)
+        .expect("the staging reads the pixel buffer in");
+    filled.stamp_every_byte_of_the_pixel_buffer(COPIED_OUT);
+
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    sandbox
+        .host_inner()
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let (written_back_while_held_back, written_back_once_let_go) =
+        answered_while_held_back_or_once_let_go(
+            &host_device,
+            &gate,
+            || {
+                let filling = answered(
+                    &sandbox,
+                    &filled.registry,
+                    filled.filling(
+                        "filled-before-a-write-back",
+                        "picture-filled-before-a-write-back",
+                    ),
+                );
+                assert!(
+                    matches!(filling, EscalateResponse::Ok(_)),
+                    "the copy out of the pixel buffer: {filling:?}"
+                );
+            },
+            || {
+                sandbox
+                    .copy_surface_export_staging_back_to_surface(&staging, &surface_id)
+                    .map_err(|refusal| refusal.to_string())
+            },
+        );
+
+    assert!(
+        written_back_while_held_back.is_none(),
+        "the write-back into the pixel buffer landed while the GPU was held back from copying \
+         out of it: {written_back_while_held_back:?}"
+    );
+    assert!(
+        matches!(written_back_once_let_go, Some(Ok(_))),
+        "{written_back_once_let_go:?}"
+    );
+    let pixels_not_copied_out = red_of_every_pixel(&sandbox, filled.picture.texture())
+        .iter()
+        .filter(|&&red| red != COPIED_OUT)
+        .count();
+    assert_eq!(
+        pixels_not_copied_out, 0,
+        "the copy held back read the bytes written back after it"
+    );
+}
+
+/// A tick of a retained program copying out of a pixel buffer is still
+/// answered only once copied: its answer names no pixel buffers, so the
+/// helper could not order its next write of the pixel buffer after the copy.
+///
+/// Mental-revert: take a tick's answer as naming the pixel buffers it reads,
+/// and the tick held back is answered at its submit.
+#[test]
+fn a_retained_programs_tick_copying_out_of_a_pixel_buffer_is_answered_only_once_copied() {
+    let helper = HelperDeclaringPrograms::of_the_node("pixel_buffer_copier");
+    let (picture, _) = picture_whose_writes_signal(&helper.sandbox, "picture-a-tick-fills");
+    let (pixel_buffer_frame_id, _pixel_buffer) = helper
+        .sandbox
+        .host_inner()
+        .acquire_pixel_buffer(SIDE, SIDE, PixelFormat::Rgba32)
+        .expect("a pixel buffer the picture is filled from");
+    let kept = helper.declare_ok(a_program(
+        "pixel buffer copier",
+        vec![
+            a_surface(&pixel_buffer_frame_id.to_string()),
+            a_surface("picture-a-tick-fills"),
+        ],
+        vec![a_copy(0, 1, None)],
+        Vec::new(),
+    ));
+
+    let host_device = Arc::clone(&helper.sandbox.host_inner().device().inner);
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    helper
+        .sandbox
+        .host_inner()
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let (answered_while_held_back, once_let_go) = answered_while_held_back_or_once_let_go(
+        &host_device,
+        &gate,
+        || {},
+        || helper.tick(&a_delta_of(&kept, 1)).outcome(),
+    );
+    drop(picture);
+
+    assert!(
+        answered_while_held_back.is_none(),
+        "the tick copying out of a pixel buffer was answered while the GPU was held back: \
+         {answered_while_held_back:?}"
+    );
+    assert_eq!(
+        once_let_go,
+        Some(Some(FrameProgramTickOutcome::Completed)),
+        "the tick was not answered once copied"
     );
 }

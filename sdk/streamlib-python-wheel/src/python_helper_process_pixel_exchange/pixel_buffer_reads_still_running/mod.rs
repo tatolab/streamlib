@@ -30,34 +30,24 @@ pub(crate) struct PixelBufferReadsOfThisHelpersLists {
 }
 
 impl PixelBufferReadsOfThisHelpersLists {
-    /// Note what the reply to a `declare_frame_program` names: each batch in
-    /// its `gpu_times_of_completed_batches` no longer reads the pixel buffers
-    /// it copied out of, and its own `batch_number` reads each pixel buffer in
-    /// its `pixel_buffers_read_after_the_reply`. A field the reply does not
-    /// carry, or carries in another shape, notes nothing.
-    pub(crate) fn note_what_a_reply_names(&self, reply: &Bound<'_, PyAny>) {
-        let field = |name: &str| reply.get_item(name).ok().filter(|value| !value.is_none());
-        let completed_batches: Vec<u64> = field("gpu_times_of_completed_batches")
-            .and_then(|completed| completed.try_iter().ok())
-            .map(|completed| {
-                completed
-                    .filter_map(|batch| batch.ok()?.get_item("batch_number").ok()?.extract().ok())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let read_by_this_batch: Option<(u64, Vec<String>)> = field("batch_number")
-            .and_then(|batch_number| batch_number.extract().ok())
-            .zip(
-                field("pixel_buffers_read_after_the_reply")
-                    .and_then(|pixel_buffers| pixel_buffers.extract().ok()),
-            );
+    /// Note what the reply to a `declare_frame_program` names: each of
+    /// `completed_batches` no longer reads the pixel buffers it copied out
+    /// of, and the reply's own `batch_number` reads each of
+    /// `pixel_buffers_read_after_the_reply`.
+    pub(crate) fn note_a_reply(
+        &self,
+        batch_number: Option<u64>,
+        completed_batches: impl IntoIterator<Item = u64>,
+        pixel_buffers_read_after_the_reply: Vec<String>,
+    ) {
+        let completed_batches: Vec<u64> = completed_batches.into_iter().collect();
         let mut batch_reading_each_pixel_buffer = self.batch_reading_each_pixel_buffer.lock();
         if !completed_batches.is_empty() {
             batch_reading_each_pixel_buffer
                 .retain(|_, reading| !completed_batches.contains(reading));
         }
-        if let Some((batch_number, pixel_buffers)) = read_by_this_batch {
-            for surface_id in pixel_buffers {
+        if let Some(batch_number) = batch_number {
+            for surface_id in pixel_buffers_read_after_the_reply {
                 batch_reading_each_pixel_buffer.insert(surface_id, batch_number);
             }
         }
