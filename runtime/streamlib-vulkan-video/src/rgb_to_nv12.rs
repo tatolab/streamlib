@@ -335,6 +335,21 @@ pub(crate) fn the_producers_write_to_wait_for(
     }
 }
 
+/// How many descriptor sets `slot_count` conversion slots take, one each:
+/// refused for none, as Vulkan takes no descriptor pool of zero sets, and for
+/// more than the pool's descriptor counts hold.
+pub(crate) fn the_descriptor_sets_slots_take(slot_count: usize) -> Result<u32, VideoError> {
+    u32::try_from(slot_count)
+        .ok()
+        .filter(|&set_count| set_count > 0 && set_count.checked_mul(2).is_some())
+        .ok_or_else(|| {
+            VideoError::Configuration(format!(
+                "an RGB→NV12 converter takes from 1 to {} conversion slots, not {slot_count}",
+                u32::MAX / 2
+            ))
+        })
+}
+
 /// The encode-src NV12 picture a conversion leaves in
 /// `VIDEO_ENCODE_SRC_KHR`, and the converter's timeline value that says it
 /// is written.
@@ -386,7 +401,8 @@ impl RgbToNv12Converter {
     /// * `compute_queue` - Queue from the compute family
     /// * `encode_queue_family` - Queue family index for video encode (for CONCURRENT sharing)
     /// * `codec_flag` - Codec operation flag for the video profile
-    /// * `slot_count` - How many conversions may be on the GPU at once
+    /// * `slot_count` - How many conversions may be on the GPU at once, at
+    ///   least one
     ///
     /// # Safety
     ///
@@ -406,22 +422,18 @@ impl RgbToNv12Converter {
             let device = ctx.device().clone();
             let allocator = ctx.allocator().clone();
             let codec_device = Arc::clone(ctx.codec_device());
-            let compute_pipeline = RgbToNv12ComputePipeline::new(&device, slot_count as u32)?;
-
-            let command_pool = device.create_command_pool(
-                &vk::CommandPoolCreateInfo::builder()
-                    .queue_family_index(compute_queue_family)
-                    .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
-                None,
-            )?;
-            let converted_timeline = create_timeline_at_zero(&device)?;
+            let set_count = the_descriptor_sets_slots_take(slot_count)?;
+            let compute_pipeline = RgbToNv12ComputePipeline::new(&device, set_count)?;
+            // The converter owns each resource from here on, so a refusal
+            // below drops it and destroys what was built; its destructor
+            // passes over the handles still null.
             let mut converter = Self {
                 device: device.clone(),
                 allocator,
                 compute_pipeline,
                 conversion_slots: Vec::with_capacity(slot_count),
-                command_pool,
-                converted_timeline,
+                command_pool: vk::CommandPool::null(),
+                converted_timeline: vk::Semaphore::null(),
                 last_converted_value: 0,
                 compute_queue,
                 compute_queue_family,
@@ -429,6 +441,13 @@ impl RgbToNv12Converter {
                 width,
                 height,
             };
+            converter.command_pool = device.create_command_pool(
+                &vk::CommandPoolCreateInfo::builder()
+                    .queue_family_index(compute_queue_family)
+                    .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+                None,
+            )?;
+            converter.converted_timeline = create_timeline_at_zero(&device)?;
 
             // The profile list MUST match the video session profile exactly,
             // including the encode_usage pNext chain. Keep every field here in
@@ -461,9 +480,9 @@ impl RgbToNv12Converter {
             };
             let command_buffers = device.allocate_command_buffers(
                 &vk::CommandBufferAllocateInfo::builder()
-                    .command_pool(command_pool)
+                    .command_pool(converter.command_pool)
                     .level(vk::CommandBufferLevel::PRIMARY)
-                    .command_buffer_count(slot_count as u32),
+                    .command_buffer_count(set_count),
             )?;
             let descriptor_sets = converter.compute_pipeline.descriptor_sets.clone();
             for (command_buffer, descriptor_set) in command_buffers.into_iter().zip(descriptor_sets)
@@ -481,10 +500,9 @@ impl RgbToNv12Converter {
     ///
     /// The caller hands out slot `slot_index` only once the GPU is done with
     /// the frame that held it before. The submission first waits on the GPU
-    /// for the write a texture from another process names, when it is not
-    /// done yet. The input is sampled in its sampled layout,
-    /// barriered into it ahead of the dispatch when `rgba_source_barrier` is
-    /// given.
+    /// for the write a texture from another process names. The input is
+    /// sampled in its sampled layout, barriered into it ahead of the
+    /// dispatch when `rgba_source_barrier` is given.
     ///
     /// `source_width` / `source_height` are the real extent of the image
     /// behind `rgba_image_view`: the shader clamps every fetch to it, so a
@@ -542,8 +560,21 @@ impl RgbToNv12Converter {
             timeline: self.converted_timeline,
             value: self.last_converted_value + 1,
         };
-        let producers_write = self.the_producers_write_not_yet_done(source.producers_write)?;
-        let waits: Vec<vk::SemaphoreSubmitInfo> = producers_write
+        // The producer's write is waited for on the GPU even when its
+        // timeline has already reached it: only a queue's wait makes the
+        // write visible to the conversion's reads, which reading the
+        // counter on the CPU does not. The wait sits on the compute queue
+        // every session on the device shares, so it is only ever for a write
+        // whose signal was submitted before the frame naming it was sent:
+        // every value a frame names comes from the engine's surface
+        // completion timeline, which records a write's value only once the
+        // write is submitted
+        // (`SurfaceCompletionTimeline::value_for_a_write_being_submitted`),
+        // and a run's reply names it only after the run's submission. Such a
+        // wait ends with the producer's GPU work, never with the producer's
+        // process.
+        let waits: Vec<vk::SemaphoreSubmitInfo> = source
+            .producers_write
             .into_iter()
             .map(|wait| wait.submit_info(vk::PipelineStageFlags2::ALL_COMMANDS))
             .collect();
@@ -565,27 +596,6 @@ impl RgbToNv12Converter {
             nv12_view: slot.encode_nv12_color_view,
             converted,
         })
-    }
-
-    /// The producer's write the conversion waits for on the GPU, `None` once
-    /// its timeline has reached it, read without waiting.
-    ///
-    /// The wait sits on the compute queue every session on the device
-    /// shares, so it waits only for a write whose signal was submitted
-    /// before the frame naming it was sent: every value a frame names comes
-    /// from the engine's surface completion timeline, which records a
-    /// write's value only once the write is submitted
-    /// (`SurfaceCompletionTimeline::value_for_a_write_being_submitted`), and
-    /// a run's reply names it only after the run's submission. Such a wait
-    /// ends with the producer's GPU work, never with the producer's process.
-    fn the_producers_write_not_yet_done(
-        &self,
-        producers_write: Option<TimelineValueOnTheGpu>,
-    ) -> Result<Option<TimelineValueOnTheGpu>, VideoError> {
-        match producers_write {
-            Some(write) if write.is_reached(&self.device)? => Ok(None),
-            other => Ok(other),
-        }
     }
 
     /// The value every conversion submitted signals, `None` before any.

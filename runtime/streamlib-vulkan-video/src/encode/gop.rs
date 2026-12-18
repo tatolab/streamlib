@@ -31,6 +31,12 @@ impl SimpleEncoder {
         nv12_data: &[u8],
         timestamp_ns: Option<i64>,
     ) -> Result<Vec<EncodePacket>, VideoError> {
+        // A frame the GPU still holds reads the one source image, so the
+        // upload is refused before the group decides this frame's type: a
+        // refusal leaves an IDR the group owes to the next frame taken.
+        if self.frames_in_flight() > 0 {
+            self.hand_out_every_encode_in_flight_later()?;
+        }
         unsafe {
             let display_pts = self.frame_counter;
             let frame_type = self.decide_frame_type();

@@ -193,6 +193,9 @@ pub struct SimpleEncoder {
     // Config
     pub(crate) config: SimpleEncoderConfig,
     pub(crate) prepend_header: bool,
+    // Whether an IDR's packet with the header before it was handed out: the
+    // first IDR handed out carries it, whichever frame that is.
+    pub(crate) a_header_was_handed_out: bool,
 
     // The device every submit and allocation rides through.
     pub(crate) codec_device: Arc<dyn VulkanVideoCodecDevice>,

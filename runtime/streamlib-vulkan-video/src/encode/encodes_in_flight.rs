@@ -104,7 +104,6 @@ pub(crate) struct EncodeInFlight {
     pub(crate) frame_type: FrameType,
     pub(crate) display_pts: u64,
     pub(crate) timestamp_ns: Option<i64>,
-    pub(crate) prepends_the_header: bool,
     /// Whether its packet, or why it has none, was handed out already: a
     /// frame reported before the GPU was done with it stays in the ring,
     /// holding its slot, until it is.
@@ -591,8 +590,16 @@ impl SimpleEncoder {
                 .into_iter()
                 .next();
         }
-        let packet = match self.read_back(encode) {
-            Ok(packet) => packet,
+        // Decided as the packet is handed out, not as the frame is submitted,
+        // so an IDR never handed out, as one that stalled, leaves the header
+        // to the next IDR handed out.
+        let prepends_the_header = encode.frame_type == FrameType::Idr
+            && (self.prepend_header || !self.a_header_was_handed_out);
+        let packet = match self.read_back(encode, prepends_the_header) {
+            Ok(packet) => {
+                self.a_header_was_handed_out |= prepends_the_header;
+                packet
+            }
             Err(unread) => {
                 return self
                     .hand_out_as_not_encoded(index, unread)
@@ -658,7 +665,11 @@ impl SimpleEncoder {
         not_encoded
     }
 
-    fn read_back(&self, encode: &EncodeInFlight) -> VideoResult<EncodePacket> {
+    fn read_back(
+        &self,
+        encode: &EncodeInFlight,
+        prepends_the_header: bool,
+    ) -> VideoResult<EncodePacket> {
         let feedback = self
             .query_pool
             .as_ref()
@@ -689,7 +700,7 @@ impl SimpleEncoder {
             "Encode feedback"
         );
         let mut data = Vec::with_capacity(size + self.cached_header.len());
-        if encode.prepends_the_header {
+        if prepends_the_header {
             data.extend_from_slice(&self.cached_header);
         }
         let header_length = data.len();

@@ -103,6 +103,7 @@ impl SimpleEncoder {
                 cached_header: Vec::new(),
                 config,
                 prepend_header,
+                a_header_was_handed_out: false,
                 codec_device: Arc::clone(&codec_device),
                 #[cfg(test)]
                 encode_queue_submits_refused_for_a_test: 0,
@@ -280,9 +281,13 @@ impl SimpleEncoder {
         timestamp_ns: Option<i64>,
     ) -> Result<Vec<EncodePacket>, VideoError> {
         // A frame the GPU still holds, as one reported stalled is held, still
-        // reads the source image, so nothing is uploaded over it.
-        if self.frames_in_flight() > 0 {
-            self.hand_out_every_encode_in_flight_later()?;
+        // reads the source image, so nothing is uploaded over it; an IDR
+        // refused here is owed to the next frame taken.
+        if self.frames_in_flight() > 0
+            && let Err(refused) = self.hand_out_every_encode_in_flight_later()
+        {
+            self.force_idr_flag |= frame_type == FrameType::Idr;
+            return Err(refused);
         }
         unsafe {
             let width = self.config.width;
@@ -535,7 +540,6 @@ impl SimpleEncoder {
                 frame_type,
                 display_pts,
                 timestamp_ns: None,
-                prepends_the_header: false,
                 handed_out: true,
                 predicts_from_a_frame_not_encoded: None,
             },

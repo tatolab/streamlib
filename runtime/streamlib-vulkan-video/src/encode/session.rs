@@ -305,44 +305,57 @@ impl SimpleEncoder {
 
             let command_pool = device.create_command_pool(&pool_info, None)?;
 
-            let alloc_info = vk::CommandBufferAllocateInfo::builder()
-                .command_pool(command_pool)
-                .level(vk::CommandBufferLevel::PRIMARY)
-                .command_buffer_count(ENCODES_IN_FLIGHT as u32);
-
-            let command_buffers = device.allocate_command_buffers(&alloc_info)?;
-
+            // Every resource after the pool is built under it, and a refusal
+            // destroys the pool, with its command buffers, before returning:
+            // only a configuration that commits hands it to the encoder.
             let bs_size = config.effective_bitstream_buffer_size();
-            let mut encode_slots = Vec::with_capacity(ENCODES_IN_FLIGHT);
-            for command_buffer in command_buffers {
-                encode_slots.push(EncodeSlot {
-                    command_buffer,
-                    bitstream_buffer: self.create_bitstream_buffer(bs_size, &profile_info)?,
-                });
-            }
+            let built_under_the_pool = (|| -> Result<_, VideoError> {
+                let alloc_info = vk::CommandBufferAllocateInfo::builder()
+                    .command_pool(command_pool)
+                    .level(vk::CommandBufferLevel::PRIMARY)
+                    .command_buffer_count(ENCODES_IN_FLIGHT as u32);
 
-            // --- Query pool for encode feedback, one query per encode slot ---
-            // Through the engine RHI primitive: it chains
-            // `VkQueryPoolVideoEncodeFeedbackCreateInfoKHR` + the profile
-            // onto `pNext` and runs `vkCreateQueryPool` under the device
-            // resource lock.
-            let query_pool = crate::VulkanQueryPool::new(
-                self.ctx.codec_device(),
-                &crate::QueryPoolDescriptor {
-                    label: "simple_encoder/feedback",
-                    query_type: vk::QueryType::VIDEO_ENCODE_FEEDBACK_KHR,
-                    query_count: ENCODES_IN_FLIGHT as u32,
-                    pipeline_statistics: vk::QueryPipelineStatisticFlags::empty(),
-                    video_encode_feedback_flags:
-                        vk::VideoEncodeFeedbackFlagsKHR::BITSTREAM_BUFFER_OFFSET
-                            | vk::VideoEncodeFeedbackFlagsKHR::BITSTREAM_BYTES_WRITTEN,
-                    video_profile: Some(&profile_info),
-                },
-            )
-            .map_err(|e| VideoError::BitstreamError(format!("encoder query pool: {e}")))?;
+                let command_buffers = device.allocate_command_buffers(&alloc_info)?;
 
-            // --- The timeline the encode queue signals as each encode completes ---
-            let encoded_timeline = create_timeline_at_zero(device)?;
+                let mut encode_slots = Vec::with_capacity(ENCODES_IN_FLIGHT);
+                for command_buffer in command_buffers {
+                    encode_slots.push(EncodeSlot {
+                        command_buffer,
+                        bitstream_buffer: self.create_bitstream_buffer(bs_size, &profile_info)?,
+                    });
+                }
+
+                // --- Query pool for encode feedback, one query per encode slot ---
+                // Through the engine RHI primitive: it chains
+                // `VkQueryPoolVideoEncodeFeedbackCreateInfoKHR` + the profile
+                // onto `pNext` and runs `vkCreateQueryPool` under the device
+                // resource lock.
+                let query_pool = crate::VulkanQueryPool::new(
+                    self.ctx.codec_device(),
+                    &crate::QueryPoolDescriptor {
+                        label: "simple_encoder/feedback",
+                        query_type: vk::QueryType::VIDEO_ENCODE_FEEDBACK_KHR,
+                        query_count: ENCODES_IN_FLIGHT as u32,
+                        pipeline_statistics: vk::QueryPipelineStatisticFlags::empty(),
+                        video_encode_feedback_flags:
+                            vk::VideoEncodeFeedbackFlagsKHR::BITSTREAM_BUFFER_OFFSET
+                                | vk::VideoEncodeFeedbackFlagsKHR::BITSTREAM_BYTES_WRITTEN,
+                        video_profile: Some(&profile_info),
+                    },
+                )
+                .map_err(|e| VideoError::BitstreamError(format!("encoder query pool: {e}")))?;
+
+                // --- The timeline the encode queue signals as each encode completes ---
+                let encoded_timeline = create_timeline_at_zero(device)?;
+                Ok((encode_slots, query_pool, encoded_timeline))
+            })();
+            let (encode_slots, query_pool, encoded_timeline) = match built_under_the_pool {
+                Ok(built) => built,
+                Err(refused) => {
+                    device.destroy_command_pool(command_pool, None);
+                    return Err(refused);
+                }
+            };
 
             // --- Store state ---
             self.aligned_width = aligned_w;

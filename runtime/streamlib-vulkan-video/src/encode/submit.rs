@@ -933,8 +933,6 @@ impl SimpleEncoder {
                 h265_poc,
             });
 
-            let prepends_the_header =
-                frame_type == FrameType::Idr && (display_pts == 0 || self.prepend_header);
             let submission = self.the_next_submission();
             self.the_encodes_in_flight_mut()?.submitted(
                 EncodeInFlight {
@@ -944,7 +942,6 @@ impl SimpleEncoder {
                     frame_type,
                     display_pts,
                     timestamp_ns,
-                    prepends_the_header,
                     handed_out: false,
                     predicts_from_a_frame_not_encoded: None,
                 },
