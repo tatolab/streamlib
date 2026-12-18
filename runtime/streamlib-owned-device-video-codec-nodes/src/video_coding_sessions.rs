@@ -180,14 +180,20 @@ impl<Session> VideoCodingSessionsOfTheThread<Session> {
                     }
                 }
             }
-            self.drop_what_was_let_go_with_none_newer_waiting();
+            self.drop_what_was_let_go_with_none_newer_waiting(&mut finish);
         }
     }
 
-    fn drop_what_was_let_go_with_none_newer_waiting(&mut self) {
+    /// Drop every session let go of that no newer session waits to take
+    /// over from, each handed to `finish` first.
+    fn drop_what_was_let_go_with_none_newer_waiting(
+        &mut self,
+        finish: &mut impl FnMut(&mut Session),
+    ) {
         while let Some(index) = self.open.iter().rposition(|open| open.let_go)
             && !self.open[index + 1..].iter().any(|open| !open.let_go)
         {
+            finish(&mut self.open[index].session);
             self.open.remove(index);
         }
     }

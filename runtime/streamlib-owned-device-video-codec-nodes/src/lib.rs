@@ -64,6 +64,8 @@ pub mod videotoolbox;
 pub mod vulkan_video_decoder;
 #[cfg(target_os = "linux")]
 pub mod vulkan_video_encoder;
+#[cfg(all(test, target_os = "linux"))]
+mod vulkan_video_encoder_tests;
 
 use crate::encoded_video_publication::{EncodedFramesCollected, EncodedVideoOutputPort};
 use crate::image_frame_on_the_video_port::ImageFrameReadByTheEncoder;

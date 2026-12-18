@@ -127,6 +127,12 @@ impl VulkanVideoEncoder {
             self.node.node_type_name
         );
         let the_frame_sent = answer.the_frame_sent.take();
+        // Consumed before the answer's frames are published, so a frame
+        // published now that asks for a sync point asks for the next.
+        self.next_frame_must_be_a_sync_point = a_sync_point_is_still_asked_for(
+            self.next_frame_must_be_a_sync_point,
+            the_frame_sent.as_ref(),
+        );
         self.publish_what_the_host_answered(answer, encoded_video);
         match the_frame_sent {
             Some(Ok(outcome)) => why_the_frame_sent_was_not_encoded(outcome),
@@ -215,6 +221,16 @@ impl VulkanVideoEncoder {
             );
         }
     }
+}
+
+/// Whether the next frame must still be a sync point after the frame sent,
+/// as `the_frame_sent` came to: a frame on the GPU took the request; a
+/// frame refused or skipped leaves it for the next.
+pub fn a_sync_point_is_still_asked_for(
+    asked_for: bool,
+    the_frame_sent: Option<&Result<VideoFrameEncodeOutcome, String>>,
+) -> bool {
+    asked_for && !matches!(the_frame_sent, Some(Ok(VideoFrameEncodeOutcome::Submitted)))
 }
 
 /// Why the frame sent was not encoded, as `outcome` says: `Ok` for a frame
