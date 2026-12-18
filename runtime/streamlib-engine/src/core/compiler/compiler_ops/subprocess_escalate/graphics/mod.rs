@@ -29,6 +29,7 @@ pub(super) use geometry_buffers::{handle_create_geometry_buffer, handle_refill_g
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use helper_buffers_rewritten_once_unread::{
     handle_order_a_storage_buffer_rewrite, handle_wait_for_the_gpu_reads_of_a_pixel_buffer,
+    wait_for_the_gpu_reads_of_a_pixel_buffer,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use linux_and_macos::handle_register_graphics_kernel;

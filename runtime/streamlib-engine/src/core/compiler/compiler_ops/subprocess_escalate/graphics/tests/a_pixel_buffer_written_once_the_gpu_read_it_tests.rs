@@ -28,15 +28,15 @@ const SIDE: u32 = 64;
 
 /// A pixel buffer and a picture with a completion timeline it fills, and a
 /// helper's request copying the one into the other.
-struct APictureFilledFromAPixelBuffer {
-    picture: crate::core::context::PooledTextureHandle,
-    pixel_buffer_surface_id: String,
-    pixel_buffer: crate::core::rhi::PixelBuffer,
-    registry: Arc<EscalateHandleRegistry>,
+pub(super) struct APictureFilledFromAPixelBuffer {
+    pub(super) picture: crate::core::context::PooledTextureHandle,
+    pub(super) pixel_buffer_surface_id: String,
+    pub(super) pixel_buffer: crate::core::rhi::PixelBuffer,
+    pub(super) registry: Arc<EscalateHandleRegistry>,
 }
 
 impl APictureFilledFromAPixelBuffer {
-    fn registered(sandbox: &GpuContextLimitedAccess, picture_surface_id: &str) -> Self {
+    pub(super) fn registered(sandbox: &GpuContextLimitedAccess, picture_surface_id: &str) -> Self {
         let (picture, _) = picture_whose_writes_signal(sandbox, picture_surface_id);
         let (pixel_buffer_frame_id, pixel_buffer) = sandbox
             .host_inner()
@@ -51,13 +51,12 @@ impl APictureFilledFromAPixelBuffer {
     }
 
     /// The list of a copy alone out of the pixel buffer into the picture.
-    fn filling(&self, request_id: &str, picture_surface_id: &str) -> EscalateRequest {
-        let mut batch = batch_under_test_of(request_id, Vec::new());
-        batch.copies_after_the_draws.push(CopyUnderTest {
-            source_surface_id: self.pixel_buffer_surface_id.clone(),
-            destination_surface_id: picture_surface_id.to_string(),
-        });
-        frame_program_of(batch)
+    pub(super) fn filling(&self, request_id: &str, picture_surface_id: &str) -> EscalateRequest {
+        a_list_copying_out_of(
+            request_id,
+            &self.pixel_buffer_surface_id,
+            picture_surface_id,
+        )
     }
 
     /// The wait for the GPU's reads of the pixel buffer a write of it sends.
@@ -76,6 +75,21 @@ impl APictureFilledFromAPixelBuffer {
             .write_this_plane_from(0, &vec![stamp; (SIDE * SIDE * 4) as usize])
             .expect("the pixel buffer is written through its mapping");
     }
+}
+
+/// The list of a copy alone out of the pixel buffer `pixel_buffer_surface_id`
+/// names into the picture `picture_surface_id` names.
+pub(super) fn a_list_copying_out_of(
+    request_id: &str,
+    pixel_buffer_surface_id: &str,
+    picture_surface_id: &str,
+) -> EscalateRequest {
+    let mut batch = batch_under_test_of(request_id, Vec::new());
+    batch.copies_after_the_draws.push(CopyUnderTest {
+        source_surface_id: pixel_buffer_surface_id.to_string(),
+        destination_surface_id: picture_surface_id.to_string(),
+    });
+    frame_program_of(batch)
 }
 
 /// How long an answer is given to arrive once the GPU is let go.

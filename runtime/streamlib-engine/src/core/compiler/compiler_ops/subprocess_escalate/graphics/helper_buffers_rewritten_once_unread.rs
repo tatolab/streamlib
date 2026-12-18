@@ -202,7 +202,10 @@ pub(in super::super) fn handle_wait_for_the_gpu_reads_of_a_pixel_buffer(
     }
 }
 
-fn wait_for_the_gpu_reads_of_a_pixel_buffer(
+/// Return once every submission of the helper's batches that copied out of
+/// the pixel buffer `surface_id` has completed, the helper's buffers let go
+/// through the wait; refused by name for a wait that runs out.
+pub(in super::super) fn wait_for_the_gpu_reads_of_a_pixel_buffer(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     surface_id: &str,

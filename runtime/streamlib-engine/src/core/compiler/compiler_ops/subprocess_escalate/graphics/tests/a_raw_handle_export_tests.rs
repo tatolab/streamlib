@@ -28,6 +28,7 @@ fn ordering_its_raw_handle_export(sandbox: &GpuContextLimitedAccess) -> Escalate
         EscalateRequest::OrderARawHandleExport(EscalateRequestOrderARawHandleExport {
             request_id: "export".to_string(),
             surface_id: SURFACE_ID.to_string(),
+            of_a_pixel_buffer: false,
         }),
     )
     .expect("must produce a response")

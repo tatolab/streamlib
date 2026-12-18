@@ -69,6 +69,8 @@ pub(crate) use pixel_buffer_reads_still_running::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pooled_gpu_frame_claims::pooled_frame_an_acquire_answered;
 #[cfg(target_os = "linux")]
+pub(crate) use raw_handle_export::SurfaceHandedOutAsARawHandle;
+#[cfg(target_os = "linux")]
 pub(crate) use storage_buffer::TensorRewrite;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use vk_image_creation_recipe_wire_parse::vk_image_creation_recipe_of_check_out;

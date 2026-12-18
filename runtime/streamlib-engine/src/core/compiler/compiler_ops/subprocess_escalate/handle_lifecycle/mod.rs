@@ -162,6 +162,11 @@ impl RegisteredHandle {
         }
     }
 
+    /// Whether this is a pixel buffer.
+    pub(crate) fn is_pixel_buffer(&self) -> bool {
+        matches!(self, Self::PixelBuffer(_))
+    }
+
     /// Whether this handle's resource is an entry of the shared texture or
     /// pixel buffer pools, which free an unheld entry only when swept.
     pub(crate) fn is_drawn_from_a_shared_pool(&self) -> bool {
@@ -614,45 +619,6 @@ impl EscalateHandleRegistry {
         drained
     }
 
-    /// Note, under one hold of the helper's buffers, what letting go of
-    /// `released` ends: the rewrite outside the engine of each tensor among
-    /// them, and, where a geometry buffer is among them, the refill
-    /// generation, with each index buffer's host copy forgotten. Takes no
-    /// hold where none of them is a buffer it tracks.
-    fn note_the_buffers_let_go_of<'released>(
-        &self,
-        released: impl IntoIterator<Item = (&'released str, &'released RegisteredHandle)>,
-    ) {
-        let released: Vec<_> = released
-            .into_iter()
-            .filter_map(|(handle_id, handle)| {
-                let tensor = handle.storage_buffer_another_process_may_import();
-                (handle.is_geometry_buffer() || tensor.is_some())
-                    .then_some((handle_id, handle, tensor))
-            })
-            .collect();
-        if released.is_empty() {
-            return;
-        }
-        let mut helper_buffers = self.hold_the_helper_buffers();
-        if released
-            .iter()
-            .any(|(_, handle, _)| handle.is_geometry_buffer())
-        {
-            helper_buffers.note_a_refill_or_a_release();
-        }
-        for (handle_id, handle, tensor) in released {
-            if handle.is_index_buffer() {
-                helper_buffers
-                    .index_bytes_kept_on_the_host()
-                    .forget(handle_id);
-            }
-            if let Some(tensor) = tensor {
-                helper_buffers.note_a_rewrite_outside_the_engine_ended(tensor);
-            }
-        }
-    }
-
     /// Number of currently-held handles; visible for tests.
     #[cfg(test)]
     pub(crate) fn handle_count(&self) -> usize {
@@ -832,7 +798,7 @@ pub(crate) fn release_surface_share_and_parent_caches_for_handle(
     if removed_handle.is_texture_backed() {
         sandbox.unregister_texture(handle_id);
     }
-    if let RegisteredHandle::PixelBuffer(_) = removed_handle {
+    if removed_handle.is_pixel_buffer() {
         sandbox
             .host_inner()
             .forget_pixel_buffer_looked_up_through_the_surface_store(handle_id);

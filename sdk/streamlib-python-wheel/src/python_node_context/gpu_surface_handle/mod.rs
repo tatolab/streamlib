@@ -10,6 +10,8 @@ mod neither_linux_nor_macos;
 #[cfg(all(test, target_os = "linux"))]
 mod pixel_buffer_write_lock_tests;
 #[cfg(all(test, target_os = "linux"))]
+mod raw_handle_export_ordering_tests;
+#[cfg(all(test, target_os = "linux"))]
 mod tensor_cpu_door_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod tensor_frame_read_waits_for_the_run_writing_it_tests;
