@@ -13,28 +13,16 @@ use std::time::Duration;
 /// for.
 pub const LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE: Duration = Duration::from_secs(60);
 
-/// Wait, at most [`LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE`], for
-/// `produce_done`, the surface's `produce_done` timeline imported onto the
-/// reader's device, to reach `produce_done_value`, the value the frame's write
-/// signals once the GPU has done it.
+/// Wait, at most `longest_wait` — [`LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE`]
+/// unless the reader names its own — for `produce_done`, the surface's
+/// `produce_done` timeline imported onto the reader's device, to reach
+/// `produce_done_value`, the value the frame's write signals once the GPU has
+/// done it.
 ///
 /// A value of 0 names no write still in flight and waits on nothing. A value
 /// named for a surface imported with no `produce_done` timeline is refused:
 /// the reader cannot tell when the write is done, and reading it would read an
 /// undrawn picture.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub fn wait_for_the_producers_write(
-    produce_done: Option<&crate::ConsumerVulkanTimelineSemaphore>,
-    produce_done_value: u64,
-) -> crate::Result<()> {
-    wait_for_the_producers_write_at_most(
-        produce_done,
-        produce_done_value,
-        LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE,
-    )
-}
-
-/// [`wait_for_the_producers_write`], waiting at most `longest_wait`.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn wait_for_the_producers_write_at_most(
     produce_done: Option<&crate::ConsumerVulkanTimelineSemaphore>,

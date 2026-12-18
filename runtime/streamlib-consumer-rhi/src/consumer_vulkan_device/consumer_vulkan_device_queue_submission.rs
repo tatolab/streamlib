@@ -98,13 +98,22 @@ impl ConsumerVulkanDevice {
             "record_release_to_foreign",
             recorded_for_queue_family,
         )?;
-        let barriers = [self.release_to_foreign_barrier(image, src_layout, dst_layout)];
-        let dependency = vk::DependencyInfo::builder().image_memory_barriers(&barriers);
+        let barrier = self.release_to_foreign_barrier(image, src_layout, dst_layout);
+        unsafe { self.record_image_barriers(command_buffer, &[barrier]) };
+        Ok(())
+    }
+
+    /// Record `barriers` into `command_buffer`, recording on this device.
+    unsafe fn record_image_barriers(
+        &self,
+        command_buffer: vk::CommandBuffer,
+        barriers: &[vk::ImageMemoryBarrier2],
+    ) {
+        let dependency = vk::DependencyInfo::builder().image_memory_barriers(barriers);
         unsafe {
             self.device
                 .cmd_pipeline_barrier2(command_buffer, &dependency)
         };
-        Ok(())
     }
 
     fn release_to_foreign_barrier(
@@ -204,17 +213,9 @@ impl ConsumerVulkanDevice {
         let mut acquire_unmodified = vk::ExternalMemoryAcquireUnmodifiedEXT::builder()
             .acquire_unmodified_memory(true)
             .build();
-        let barriers = [self.acquire_from_foreign_barrier(
-            image,
-            target,
-            after_stages,
-            &mut acquire_unmodified,
-        )];
-        let dependency = vk::DependencyInfo::builder().image_memory_barriers(&barriers);
-        unsafe {
-            self.device
-                .cmd_pipeline_barrier2(command_buffer, &dependency)
-        };
+        let barrier =
+            self.acquire_from_foreign_barrier(image, target, after_stages, &mut acquire_unmodified);
+        unsafe { self.record_image_barriers(command_buffer, &[barrier]) };
         Ok(())
     }
 
