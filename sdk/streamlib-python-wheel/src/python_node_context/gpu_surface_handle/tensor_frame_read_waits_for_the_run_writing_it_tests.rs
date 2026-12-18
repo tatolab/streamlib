@@ -7,7 +7,8 @@
 //! frame through its pool claim table waits for it on the imported
 //! `produce_done` timeline, refused by name once the wait runs out. A
 //! read-only capsule over a frame this helper read waits, the same way, for
-//! a run of its own that writes the frame after the read.
+//! a run of its own that writes the frame after the read, as one over a
+//! tensor of no node output pool does.
 
 use std::time::Duration;
 
@@ -280,6 +281,87 @@ fn a_read_only_tensor_capsule_waits_for_this_helpers_run_writing_it() {
 
         let refusal = while_undone
             .expect_err("the read-only capsule was handed out before the run writing it was done");
+        assert!(
+            refusal.to_string().contains("did not reach 1"),
+            "the capsule was refused for another reason: {refusal}"
+        );
+        once_done.expect("the capsule is handed out once the run's write is done");
+    });
+}
+
+/// A helper checks out a tensor of no node output pool, then runs a list whose
+/// reply names a value on the tensor, as a list writing it does. A read-only
+/// capsule over the tensor is refused, naming the value, while the timeline
+/// stands short of it, and is handed out once it reaches it.
+///
+/// Fail-without-fix: keep a run's value only on the descriptors of pooled
+/// frames, and the capsule over a tensor of no pool waits for nothing, handed
+/// out while the run may still write the tensor.
+#[test]
+fn a_read_only_capsule_over_a_tensor_of_no_pool_waits_for_this_helpers_run_writing_it() {
+    let host_device = HostVulkanDevice::new().expect("the rig must have a Vulkan device");
+    if !host_device.supports_semaphore_export() {
+        println!(
+            "hardware test skipped, needing timeline semaphore export: {} exports none",
+            host_device.name()
+        );
+        return;
+    }
+    let produce_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)
+        .expect("an exportable produce_done timeline");
+    let share = SurfaceShareUnderTest::start("tensor-of-no-pool-capsule-waits");
+    let tensor_surface_id = "a-tensor-of-no-pool";
+    let _registered = register_the_tensor_with_its_completion_timeline(
+        &share,
+        &host_device,
+        tensor_surface_id,
+        Some(&produce_done),
+    );
+    Python::initialize();
+    Python::attach(|python| {
+        let parent = PyModule::from_code(
+            python,
+            SCRIPTED_PARENT_SOURCE,
+            c"scripted_parent.py",
+            c"scripted_parent",
+        )
+        .expect("the fake parent's source compiles")
+        .getattr("ScriptedParent")
+        .expect("the module defines it")
+        .call1((tensor_surface_id, THE_VALUE_THE_RUN_SIGNALS.to_string()))
+        .expect("the fake parent constructs")
+        .unbind();
+        let helper = share.exchange_client_labeled_importing_on_answered_by(
+            "tensor-of-no-pool-capsule-reader",
+            Ok(host_device.physical_device_uuid()),
+            parent,
+        );
+        let checked_out = python
+            .detach(|| std::sync::Arc::clone(&helper).check_out_and_import(tensor_surface_id))
+            .expect("the tensor, no run of this helper binding it yet, is read");
+        let pass = copy_pass_wire_entry(python, tensor_surface_id, "texture-copied-into", None)
+            .expect("a pass's wire entry");
+        helper
+            .run_one_pass(python, &pass)
+            .expect("the parent answers the list");
+        helper.read_waits_for_its_producers_write_at_most(Some(A_READ_WAITS_AT_MOST_WHILE_UNDONE));
+        let handle = Bound::new(
+            python,
+            PythonGpuSurfaceHandle::from_helper_checked_out_surface(checked_out),
+        )
+        .expect("the handle binds");
+
+        let while_undone = handle.call_method0("__dlpack__");
+        produce_done
+            .signal_host(THE_VALUE_THE_RUN_SIGNALS)
+            .expect("the run's write is done");
+        let once_done = handle.call_method0("__dlpack__");
+        handle.call_method0("close").expect("the handle closes");
+
+        let refusal = while_undone.expect_err(
+            "the read-only capsule over a tensor of no pool was handed out before the run \
+             writing it was done",
+        );
         assert!(
             refusal.to_string().contains("did not reach 1"),
             "the capsule was refused for another reason: {refusal}"

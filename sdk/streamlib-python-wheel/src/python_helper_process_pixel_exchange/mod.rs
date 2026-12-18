@@ -311,6 +311,13 @@ pub(crate) struct HelperProcessGpuExchangeClient {
     /// copy out of on the GPU, which a CPU write of one waits for.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pixel_buffer_reads_of_this_helpers_lists: Arc<PixelBufferReadsOfThisHelpersLists>,
+    /// The latest value this helper's runs signal on the completion timeline
+    /// of each tensor they bind that is not a frame of a node output pool,
+    /// keyed by its surface id; a pooled tensor's value rides its frame's
+    /// descriptor instead.
+    #[cfg(target_os = "linux")]
+    latest_run_completion_of_each_tensor_outside_a_pool:
+        Mutex<std::collections::HashMap<String, u64>>,
     /// The iceoryx2 node this helper's data plane opened, which its frame
     /// program channel opens on.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -381,6 +388,10 @@ impl HelperProcessGpuExchangeClient {
             gpu_times_no_list_handed_on_yet: Mutex::new(Vec::new()),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             pixel_buffer_reads_of_this_helpers_lists: Arc::default(),
+            #[cfg(target_os = "linux")]
+            latest_run_completion_of_each_tensor_outside_a_pool: Mutex::new(
+                std::collections::HashMap::new(),
+            ),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             iceoryx2_node_of_this_helper: std::sync::OnceLock::new(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]

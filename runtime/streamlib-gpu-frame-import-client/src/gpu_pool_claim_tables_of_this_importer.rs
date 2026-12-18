@@ -299,7 +299,9 @@ impl GpuPoolClaimTablesOfThisImporter {
 
     /// Record the value the run that wrote the frame `published_frame_id`
     /// names signals on its slot's `produce_done` timeline once that write is
-    /// done, which a reader on another device waits for before it reads.
+    /// done, which a reader on another device waits for before it reads. The
+    /// largest value noted stands, however the replies of runs on several
+    /// threads are noted.
     pub fn note_the_timeline_value_a_run_signals(
         &self,
         published_frame_id: &str,
@@ -316,7 +318,7 @@ impl GpuPoolClaimTablesOfThisImporter {
             .get_mut(pool_slot_key)
             .filter(|frame| frame.generation == generation)
         {
-            frame.timeline_value = timeline_value;
+            frame.timeline_value = frame.timeline_value.max(timeline_value);
         }
     }
 
@@ -719,6 +721,24 @@ mod tests {
                 .descriptor_of_the_frame_named("slot-a#2")
                 .map(|frame| frame.timeline_value),
             Some(11)
+        );
+    }
+
+    /// Replies of runs on two threads are noted in either order; the frame
+    /// carries the later run's value, the larger, whichever is noted last.
+    #[test]
+    fn a_run_noted_after_a_later_one_never_lowers_the_value_the_frame_carries() {
+        let tables = GpuPoolClaimTablesOfThisImporter::default();
+        tables.note_an_acquired_pooled_frame("slot-a#2", the_frame([1u8; 16], 0, 2));
+
+        tables.note_the_timeline_value_a_run_signals("slot-a#2", 12);
+        tables.note_the_timeline_value_a_run_signals("slot-a#2", 11);
+
+        assert_eq!(
+            tables
+                .descriptor_of_the_frame_named("slot-a#2")
+                .map(|frame| frame.timeline_value),
+            Some(12)
         );
     }
 
