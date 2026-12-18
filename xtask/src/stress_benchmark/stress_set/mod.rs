@@ -20,6 +20,9 @@ pub const STRESS_SET_PATH: &str = "tests/project-on-runtime/stress-projects/stre
 pub struct StressSetEntry {
     /// The issue the stress project is reported, not gated, until.
     pub report_only_until: Option<String>,
+    /// The issue the stress project's unpaced run is left out until, when only that run cannot
+    /// yet be gated.
+    pub unpaced_run_left_out_until: Option<String>,
     /// Its warm-up, when it needs longer than the default to settle.
     pub warm_up: Option<Duration>,
 }
@@ -29,6 +32,7 @@ pub struct StressSetEntry {
 #[serde(deny_unknown_fields)]
 struct StressSetEntryOnDisk {
     report_only_until: Option<String>,
+    unpaced_run_left_out_until: Option<String>,
     warm_up_seconds: Option<f64>,
 }
 
@@ -72,6 +76,7 @@ impl StressSet {
                     stress_project,
                     StressSetEntry {
                         report_only_until: entry.report_only_until,
+                        unpaced_run_left_out_until: entry.unpaced_run_left_out_until,
                         warm_up,
                     },
                 ))
@@ -86,6 +91,16 @@ impl StressSet {
             .get(stress_project)?
             .report_only_until
             .as_deref()
+    }
+
+    /// Whether `stress_project` runs unpaced when asked: not while it is held from the gate, nor
+    /// while its unpaced run is left out until an issue.
+    pub fn runs_unpaced(&self, stress_project: &str) -> bool {
+        self.stress_projects
+            .get(stress_project)
+            .is_none_or(|entry| {
+                entry.report_only_until.is_none() && entry.unpaced_run_left_out_until.is_none()
+            })
     }
 
     /// `stress_project`'s own warm-up, when it has one.

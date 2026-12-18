@@ -15,7 +15,12 @@ fn the_committed_stress_set_names_only_stress_projects_that_exist() {
     }
     assert_eq!(
         stress_set.report_only_until("virtual-set-50-materials-cubes-moving"),
-        Some("TAT-1154")
+        None,
+        "the moving cubes are gated"
+    );
+    assert!(
+        !stress_set.runs_unpaced("virtual-set-50-materials-cubes-moving"),
+        "the moving cubes' unpaced run is left out until it draws on a stepped clock"
     );
     assert_eq!(
         stress_set.report_only_until("virtual-set-50-materials-camera-orbiting"),
@@ -74,4 +79,31 @@ fn a_warm_up_that_is_no_duration_is_refused_when_the_stress_set_is_read() {
         StressSet::read(&path).unwrap().warm_up("virtual-set-1080p"),
         Some(std::time::Duration::from_secs(90))
     );
+}
+
+/// Mental-revert: a stress project whose unpaced run is left out runs unpaced anyway, and a
+/// stepped clock it cannot yet draw on fails the gate its paced runs pass.
+#[test]
+fn a_stress_project_runs_unpaced_unless_held_from_the_gate_or_its_unpaced_run_is_left_out() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("stress-set.json");
+    std::fs::write(
+        &path,
+        r#"{"stress_projects": {
+            "held": {"report_only_until": "TAT-1"},
+            "paced-only": {"unpaced_run_left_out_until": "TAT-2"},
+            "slow-to-settle": {"warm_up_seconds": 90.0}
+        }}"#,
+    )
+    .unwrap();
+    let stress_set = StressSet::read(&path).unwrap();
+    assert!(!stress_set.runs_unpaced("held"));
+    assert!(!stress_set.runs_unpaced("paced-only"));
+    assert_eq!(
+        stress_set.report_only_until("paced-only"),
+        None,
+        "its paced runs are gated"
+    );
+    assert!(stress_set.runs_unpaced("slow-to-settle"));
+    assert!(stress_set.runs_unpaced("virtual-set-1080p"));
 }

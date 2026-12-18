@@ -113,8 +113,9 @@ pub(super) fn run_each_stress_project(
                 break;
             }
         }
-        // A stress project held from the gate may not draw on a stepped clock at all.
-        if plan.unpaced && stress_set.report_only_until(stress_project).is_none() {
+        // A stress project held from the gate, or whose unpaced run is left out, may not draw
+        // on a stepped clock at all.
+        if plan.unpaced && stress_set.runs_unpaced(stress_project) {
             let out = out_of_a_run(out_root, stress_project, StressPacing::Unpaced, 1);
             let outcome = one_run(stress_project, &out, StressPacing::Unpaced, &mut run_one)?;
             results.unpaced.insert(stress_project.clone(), outcome);

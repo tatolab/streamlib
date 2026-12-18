@@ -129,6 +129,7 @@ fn a_gated_failure_is_run_twice_more_and_read_as_the_median_of_its_runs() {
             "held".to_owned(),
             StressSetEntry {
                 report_only_until: Some("TAT-1128".to_owned()),
+                unpaced_run_left_out_until: None,
                 warm_up: None,
             },
         )]),
@@ -194,26 +195,41 @@ fn an_unpaced_run_follows_each_stress_project_s_paced_runs() {
     assert!(results.unpaced.contains_key("virtual-set-1080p"));
 }
 
-/// A stress project held from the gate is not run unpaced: the moving cubes never draw on a
-/// stepped clock.
+/// A stress project held from the gate, or whose unpaced run is left out, is not run unpaced:
+/// the moving cubes never draw on a stepped clock.
 ///
 /// Mental-revert: each pull request waits out the unpaced bound on a scene that cannot draw.
 #[test]
-fn a_report_only_stress_project_is_not_run_unpaced() {
+fn a_report_only_stress_project_or_one_whose_unpaced_run_is_left_out_is_not_run_unpaced() {
     let out_root = tempfile::tempdir().unwrap();
     let mut results = release_results();
     let mut paced_as = Vec::new();
     let stress_set = StressSet {
-        stress_projects: BTreeMap::from([(
-            "held".to_owned(),
-            StressSetEntry {
-                report_only_until: Some("TAT-1128".to_owned()),
-                warm_up: None,
-            },
-        )]),
+        stress_projects: BTreeMap::from([
+            (
+                "held".to_owned(),
+                StressSetEntry {
+                    report_only_until: Some("TAT-1128".to_owned()),
+                    unpaced_run_left_out_until: None,
+                    warm_up: None,
+                },
+            ),
+            (
+                "paced-only".to_owned(),
+                StressSetEntry {
+                    report_only_until: None,
+                    unpaced_run_left_out_until: Some("TAT-1155".to_owned()),
+                    warm_up: None,
+                },
+            ),
+        ]),
     };
     run_each_stress_project(
-        &["held".to_owned(), "gated".to_owned()],
+        &[
+            "held".to_owned(),
+            "paced-only".to_owned(),
+            "gated".to_owned(),
+        ],
         out_root.path(),
         &mut results,
         StressBenchmarkRunPlan {
@@ -232,6 +248,7 @@ fn a_report_only_stress_project_is_not_run_unpaced() {
         paced_as,
         [
             ("held".to_owned(), StressPacing::Paced),
+            ("paced-only".to_owned(), StressPacing::Paced),
             ("gated".to_owned(), StressPacing::Paced),
             ("gated".to_owned(), StressPacing::Unpaced),
         ]
@@ -302,6 +319,7 @@ fn a_stress_project_the_base_names_and_this_checkout_lacks_is_inconclusive() {
             "named-in-the-stress-set".to_owned(),
             StressSetEntry {
                 report_only_until: None,
+                unpaced_run_left_out_until: None,
                 warm_up: Some(std::time::Duration::from_secs(90)),
             },
         )]),
@@ -352,6 +370,7 @@ fn a_gated_stress_project_runs_no_more_once_one_of_its_runs_failed() {
             "held".to_owned(),
             StressSetEntry {
                 report_only_until: Some("TAT-1128".to_owned()),
+                unpaced_run_left_out_until: None,
                 warm_up: None,
             },
         )]),
