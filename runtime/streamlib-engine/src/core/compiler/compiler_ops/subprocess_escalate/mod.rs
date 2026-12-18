@@ -1,6 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+#[cfg(all(test, target_os = "linux"))]
+mod a_texture_acquired_back_signals_its_completion_tests;
 mod acquisition;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod clear_value_of_the_wire;

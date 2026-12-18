@@ -5,10 +5,10 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::Result;
-use crate::vulkan::rhi::HostVulkanTexture;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::vulkan::rhi::VulkanTextureLike;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
+use crate::vulkan::rhi::{HostVulkanTexture, HostVulkanTimelineSemaphore};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::PixelBufferUploadFinalTextureLayout;
@@ -319,7 +319,8 @@ impl HostVulkanDevice {
             .image(image)
             .subresource_range(host_default_color_subresource_range())
             .build();
-        self.submit_one_shot_image_barriers(&[barrier])
+        self.submit_one_shot_image_barriers(&[barrier], None, &[])?
+            .wait_for_completion()
     }
 
     /// Consumer-side QFOT acquire barrier — receives ownership from
@@ -343,8 +344,27 @@ impl HostVulkanDevice {
     /// calls this to align the consumer-side VkImage tracker with the
     /// surface-share IPC's `current_image_layout` (#633).
     pub fn acquire_from_foreign(&self, image: vk::Image, target: vk::ImageLayout) -> Result<()> {
+        match self.submit_an_acquire_from_foreign(image, target, None, &[])? {
+            Some(acquire_in_flight) => acquire_in_flight.wait_for_completion(),
+            None => Ok(()),
+        }
+    }
+
+    /// Submit [`Self::acquire_from_foreign`]'s barrier without waiting for
+    /// it, GPU-waiting `wait` (`(timeline, value)`) before it runs where there
+    /// is one, and signaling each `(timeline, value)` of `signals` once it has
+    /// completed; `None` when `target == UNDEFINED`, with nothing submitted.
+    /// Each signal value MUST be strictly greater than its timeline's current
+    /// counter and every value already submitted to it.
+    pub(crate) fn submit_an_acquire_from_foreign(
+        &self,
+        image: vk::Image,
+        target: vk::ImageLayout,
+        wait: Option<(&HostVulkanTimelineSemaphore, u64)>,
+        signals: &[(&HostVulkanTimelineSemaphore, u64)],
+    ) -> Result<Option<OneShotImageBarriersInFlight<'_>>> {
         if target == vk::ImageLayout::UNDEFINED {
-            return Ok(());
+            return Ok(None);
         }
         // QFOT path requires only `VK_EXT_external_memory_acquire_unmodified`;
         // `VK_QUEUE_FAMILY_EXTERNAL` is core Vulkan 1.1 and always
@@ -379,15 +399,22 @@ impl HostVulkanDevice {
             barrier_builder = barrier_builder.push_next(&mut acquire_unmodified);
         }
         let barrier = barrier_builder.build();
-        self.submit_one_shot_image_barriers(&[barrier])
+        self.submit_one_shot_image_barriers(&[barrier], wait, signals)
+            .map(Some)
     }
 
-    /// Internal: one-shot pipeline barrier on the host graphics queue.
-    /// Caller passes already-built `vk::ImageMemoryBarrier2` values
-    /// (including any chained pNext structs they keep alive on their
-    /// own stack); this helper handles command-pool/buffer/fence
-    /// creation, submit, wait, and teardown.
-    fn submit_one_shot_image_barriers(&self, barriers: &[vk::ImageMemoryBarrier2]) -> Result<()> {
+    /// Internal: one-shot pipeline barrier on the host graphics queue,
+    /// GPU-waiting `wait` before it runs and signaling each of `signals` once
+    /// it has completed. Caller passes already-built `vk::ImageMemoryBarrier2`
+    /// values (including any chained pNext structs they keep alive on their
+    /// own stack); this helper handles command-pool/buffer/fence creation and
+    /// the submit, and the answer the wait and teardown.
+    fn submit_one_shot_image_barriers(
+        &self,
+        barriers: &[vk::ImageMemoryBarrier2],
+        wait: Option<(&HostVulkanTimelineSemaphore, u64)>,
+        signals: &[(&HostVulkanTimelineSemaphore, u64)],
+    ) -> Result<OneShotImageBarriersInFlight<'_>> {
         use crate::core::Error;
 
         let device = self.device();
@@ -422,6 +449,14 @@ impl HostVulkanDevice {
                 unsafe { device.destroy_command_pool(pool, None) };
                 Error::GpuError(format!("qfot fence: {e}"))
             })?;
+        // Every refusal from here on frees the pool and the fence with it, as
+        // nothing was submitted.
+        let mut in_flight = OneShotImageBarriersInFlight {
+            device: self,
+            pool,
+            fence,
+            submitted: false,
+        };
 
         unsafe {
             device.begin_command_buffer(
@@ -438,20 +473,73 @@ impl HostVulkanDevice {
         unsafe { device.end_command_buffer(cb) }
             .map_err(|e| Error::GpuError(format!("end qfot cb: {e}")))?;
 
+        let semaphore_submit_info = |(timeline, value): (&HostVulkanTimelineSemaphore, u64)| {
+            vk::SemaphoreSubmitInfo::builder()
+                .semaphore(timeline.semaphore())
+                .value(value)
+                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                .build()
+        };
+        let wait_infos: Vec<vk::SemaphoreSubmitInfo> =
+            wait.into_iter().map(semaphore_submit_info).collect();
+        let signal_infos: Vec<vk::SemaphoreSubmitInfo> =
+            signals.iter().copied().map(semaphore_submit_info).collect();
         let cb_submit = vk::CommandBufferSubmitInfo::builder()
             .command_buffer(cb)
             .build();
         let cb_submits = [cb_submit];
         let submit = vk::SubmitInfo2::builder()
+            .wait_semaphore_infos(&wait_infos)
             .command_buffer_infos(&cb_submits)
+            .signal_semaphore_infos(&signal_infos)
             .build();
         unsafe { self.submit_to_queue(queue, &[submit], fence) }?;
-        unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }
-            .map_err(|e| Error::GpuError(format!("qfot wait: {e}")))?;
+        in_flight.submitted = true;
+        Ok(in_flight)
+    }
+}
 
-        unsafe { device.destroy_fence(fence, None) };
-        unsafe { device.destroy_command_pool(pool, None) };
+/// A one-shot barrier submission's command pool and fence, freed once the
+/// submission has completed: by [`Self::wait_for_completion`], or, let go of
+/// without it, after waiting for the submission on drop.
+pub(crate) struct OneShotImageBarriersInFlight<'device> {
+    device: &'device HostVulkanDevice,
+    pool: vk::CommandPool,
+    fence: vk::Fence,
+    submitted: bool,
+}
 
+impl OneShotImageBarriersInFlight<'_> {
+    /// Block until the submission has completed, then free its pool and fence.
+    pub(crate) fn wait_for_completion(mut self) -> Result<()> {
+        self.wait_once()?;
+        self.submitted = false;
         Ok(())
+    }
+
+    fn wait_once(&self) -> Result<()> {
+        if !self.submitted {
+            return Ok(());
+        }
+        unsafe {
+            self.device
+                .device()
+                .wait_for_every_fence_timed(&[self.fence], u64::MAX)
+        }
+        .map(|_| ())
+        .map_err(|e| crate::core::Error::GpuError(format!("qfot wait: {e}")))
+    }
+}
+
+impl Drop for OneShotImageBarriersInFlight<'_> {
+    fn drop(&mut self) {
+        // A submission whose wait was refused may still be running: its pool
+        // and fence are leaked rather than freed under the GPU.
+        if self.wait_once().is_err() {
+            return;
+        }
+        let device = self.device.device();
+        unsafe { device.destroy_fence(self.fence, None) };
+        unsafe { device.destroy_command_pool(self.pool, None) };
     }
 }

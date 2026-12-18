@@ -249,9 +249,13 @@ impl GpuContext {
         ) else {
             return Ok(());
         };
-        let texture_cache = self.texture_cache.lock();
-        let Some(registration) = texture_cache.get(pool_slot_key_of_surface_id(surface_id)) else {
-            return Ok(());
+        let registration = {
+            let texture_cache = self.texture_cache.lock();
+            let Some(registration) = texture_cache.get(pool_slot_key_of_surface_id(surface_id))
+            else {
+                return Ok(());
+            };
+            registration.clone()
         };
         let Some(layout_the_helper_released_in) = check_out_leases
             .take_image_layout_a_check_out_holder_released_in(surface_id)?
@@ -260,13 +264,32 @@ impl GpuContext {
         else {
             return Ok(());
         };
-        if let Some(image) = registration.texture().vulkan_inner().image() {
-            self.device
-                .inner
-                .acquire_from_foreign(image, layout_the_helper_released_in.as_vk())?;
+        // The acquire rewrites the image's layout, so it signals the texture's
+        // completion timeline in its own submission, as any write of it does,
+        // and publishes the layout before its value; answered once it has
+        // completed.
+        let Some(image) = registration.texture().vulkan_inner().image() else {
+            registration.update_layout(layout_the_helper_released_in);
+            return Ok(());
+        };
+        let mut acquire_in_flight = None;
+        self.submit_a_write_of_registered_textures(
+            &[&registration],
+            |wait_and_signals| {
+                acquire_in_flight = self.device.inner.submit_an_acquire_from_foreign(
+                    image,
+                    layout_the_helper_released_in.as_vk(),
+                    wait_and_signals.wait,
+                    wait_and_signals.signals,
+                )?;
+                Ok(())
+            },
+            || registration.update_layout(layout_the_helper_released_in),
+        )?;
+        match acquire_in_flight {
+            Some(acquire_in_flight) => acquire_in_flight.wait_for_completion(),
+            None => Ok(()),
         }
-        registration.update_layout(layout_the_helper_released_in);
-        Ok(())
     }
 
     /// The texture a producer registered of its own under `surface_id`
