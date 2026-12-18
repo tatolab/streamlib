@@ -47,6 +47,13 @@ pub enum VideoError {
         profile: &'static str,
         answer: vk::Result,
     },
+    /// The frame the encoder was handed as `submission_number` did not
+    /// finish encoding within `waited`, so it was let go of unread instead
+    /// of waited on further.
+    EncodeStalled {
+        submission_number: u64,
+        waited: std::time::Duration,
+    },
 }
 
 impl std::fmt::Display for VideoError {
@@ -86,6 +93,14 @@ impl std::fmt::Display for VideoError {
                 f,
                 "the device's Vulkan Video decode does not support {profile} (the capability \
                  query answered {answer:?})"
+            ),
+            Self::EncodeStalled {
+                submission_number,
+                waited,
+            } => write!(
+                f,
+                "frame {submission_number} did not finish encoding within {waited:?}, so it was \
+                 let go of unread; the next frame starts a new group"
             ),
         }
     }

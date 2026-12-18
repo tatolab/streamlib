@@ -71,6 +71,48 @@ impl ConsumerVulkanDevice {
         src_layout: vk::ImageLayout,
         dst_layout: vk::ImageLayout,
     ) -> Result<()> {
+        let barrier = self.release_to_foreign_barrier(image, src_layout, dst_layout);
+        self.submit_one_shot_image_barriers(&[barrier])
+    }
+
+    /// [`Self::release_to_foreign`]'s barrier, recorded into `command_buffer`
+    /// instead of a one-shot submission of its own: the release then runs
+    /// after everything recorded ahead of it, and the caller learns it ran
+    /// when that submission completes.
+    ///
+    /// Refused unless `recorded_for_queue_family` is this device's queue
+    /// family, the only family a release from it names.
+    ///
+    /// # Safety
+    /// `command_buffer` is recording, on a pool of `recorded_for_queue_family`
+    /// on this device, and `image` is this device's.
+    pub unsafe fn record_release_to_foreign(
+        &self,
+        command_buffer: vk::CommandBuffer,
+        recorded_for_queue_family: u32,
+        image: vk::Image,
+        src_layout: vk::ImageLayout,
+        dst_layout: vk::ImageLayout,
+    ) -> Result<()> {
+        self.refuse_a_command_buffer_of_another_queue_family(
+            "record_release_to_foreign",
+            recorded_for_queue_family,
+        )?;
+        let barriers = [self.release_to_foreign_barrier(image, src_layout, dst_layout)];
+        let dependency = vk::DependencyInfo::builder().image_memory_barriers(&barriers);
+        unsafe {
+            self.device
+                .cmd_pipeline_barrier2(command_buffer, &dependency)
+        };
+        Ok(())
+    }
+
+    fn release_to_foreign_barrier(
+        &self,
+        image: vk::Image,
+        src_layout: vk::ImageLayout,
+        dst_layout: vk::ImageLayout,
+    ) -> vk::ImageMemoryBarrier2 {
         // `VK_QUEUE_FAMILY_EXTERNAL` is core Vulkan 1.1 (promoted from
         // VK_KHR_external_memory) — always available. The Khronos
         // proposal for `VK_EXT_external_memory_acquire_unmodified`
@@ -79,7 +121,7 @@ impl ConsumerVulkanDevice {
         // EXTERNAL is the idiomatic choice (FOREIGN_EXT is for
         // non-Vulkan foreign owners — OpenGL adapters in this codebase
         // don't issue Vulkan barriers from GL writes anyway).
-        let barrier = vk::ImageMemoryBarrier2::builder()
+        vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
             .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
             .dst_stage_mask(vk::PipelineStageFlags2::NONE)
@@ -90,8 +132,7 @@ impl ConsumerVulkanDevice {
             .dst_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
             .image(image)
             .subresource_range(default_color_subresource_range())
-            .build();
-        self.submit_one_shot_image_barriers(&[barrier])
+            .build()
     }
 
     /// Consumer-side QFOT acquire barrier — receives ownership from
@@ -117,6 +158,76 @@ impl ConsumerVulkanDevice {
         if target == vk::ImageLayout::UNDEFINED {
             return Ok(());
         }
+        // The chained `VkExternalMemoryAcquireUnmodifiedEXT` lives on the
+        // stack here — must outlive the call to `submit_one_shot_image_barriers`,
+        // since the built barrier holds a raw pointer to it via pNext.
+        let mut acquire_unmodified = vk::ExternalMemoryAcquireUnmodifiedEXT::builder()
+            .acquire_unmodified_memory(true)
+            .build();
+        let barrier = self.acquire_from_foreign_barrier(
+            image,
+            target,
+            vk::PipelineStageFlags2::NONE,
+            &mut acquire_unmodified,
+        );
+        self.submit_one_shot_image_barriers(&[barrier])
+    }
+
+    /// [`Self::acquire_from_foreign`]'s barrier, recorded into
+    /// `command_buffer` instead of a one-shot submission of its own, its
+    /// layout transition ordered after `after_stages` of whatever the
+    /// submission waits on first — the semaphore wait for the foreign
+    /// owner's write, so the acquire never runs ahead of that write. Records
+    /// nothing when `target` is UNDEFINED.
+    ///
+    /// Refused unless `recorded_for_queue_family` is this device's queue
+    /// family, the only family an acquire onto it names.
+    ///
+    /// # Safety
+    /// `command_buffer` is recording, on a pool of `recorded_for_queue_family`
+    /// on this device, and `image` is this device's.
+    pub unsafe fn record_acquire_from_foreign(
+        &self,
+        command_buffer: vk::CommandBuffer,
+        recorded_for_queue_family: u32,
+        image: vk::Image,
+        target: vk::ImageLayout,
+        after_stages: vk::PipelineStageFlags2,
+    ) -> Result<()> {
+        self.refuse_a_command_buffer_of_another_queue_family(
+            "record_acquire_from_foreign",
+            recorded_for_queue_family,
+        )?;
+        if target == vk::ImageLayout::UNDEFINED {
+            return Ok(());
+        }
+        let mut acquire_unmodified = vk::ExternalMemoryAcquireUnmodifiedEXT::builder()
+            .acquire_unmodified_memory(true)
+            .build();
+        let barriers = [self.acquire_from_foreign_barrier(
+            image,
+            target,
+            after_stages,
+            &mut acquire_unmodified,
+        )];
+        let dependency = vk::DependencyInfo::builder().image_memory_barriers(&barriers);
+        unsafe {
+            self.device
+                .cmd_pipeline_barrier2(command_buffer, &dependency)
+        };
+        Ok(())
+    }
+
+    /// The acquire barrier into `target`, its pNext pointing at
+    /// `acquire_unmodified` when the device enabled the extension, so the
+    /// barrier is used while `acquire_unmodified` lives.
+    fn acquire_from_foreign_barrier(
+        &self,
+        image: vk::Image,
+        target: vk::ImageLayout,
+        after_stages: vk::PipelineStageFlags2,
+        acquire_unmodified: &mut vk::ExternalMemoryAcquireUnmodifiedEXT,
+    ) -> vk::ImageMemoryBarrier2 {
         // QFOT path requires only `VK_EXT_external_memory_acquire_unmodified`;
         // `VK_QUEUE_FAMILY_EXTERNAL` is core Vulkan 1.1 and always
         // available. When the optional extension is absent, fall back
@@ -127,14 +238,8 @@ impl ConsumerVulkanDevice {
         } else {
             (self.queue_family_index, vk::ImageLayout::UNDEFINED)
         };
-        // The chained `VkExternalMemoryAcquireUnmodifiedEXT` lives on the
-        // stack here — must outlive the call to `submit_one_shot_image_barriers`,
-        // since the built barrier holds a raw pointer to it via pNext.
-        let mut acquire_unmodified = vk::ExternalMemoryAcquireUnmodifiedEXT::builder()
-            .acquire_unmodified_memory(true)
-            .build();
         let mut barrier_builder = vk::ImageMemoryBarrier2::builder()
-            .src_stage_mask(vk::PipelineStageFlags2::NONE)
+            .src_stage_mask(after_stages)
             .src_access_mask(vk::AccessFlags2::empty())
             .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
             .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
@@ -145,10 +250,25 @@ impl ConsumerVulkanDevice {
             .image(image)
             .subresource_range(default_color_subresource_range());
         if use_qfot {
-            barrier_builder = barrier_builder.push_next(&mut acquire_unmodified);
+            barrier_builder = barrier_builder.push_next(acquire_unmodified);
         }
-        let barrier = barrier_builder.build();
-        self.submit_one_shot_image_barriers(&[barrier])
+        barrier_builder.build()
+    }
+
+    fn refuse_a_command_buffer_of_another_queue_family(
+        &self,
+        operation: &str,
+        recorded_for_queue_family: u32,
+    ) -> Result<()> {
+        if recorded_for_queue_family == self.queue_family_index {
+            return Ok(());
+        }
+        Err(ConsumerRhiError::Configuration(format!(
+            "{operation}: the command buffer is recorded for queue family \
+             {recorded_for_queue_family}, and this device transfers ownership on its queue \
+             family {} only",
+            self.queue_family_index
+        )))
     }
 
     /// Internal: one-shot pipeline barrier on the device queue. Caller

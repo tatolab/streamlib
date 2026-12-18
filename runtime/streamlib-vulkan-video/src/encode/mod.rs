@@ -10,6 +10,7 @@
 
 pub mod config;
 mod encode_frame_reference_planning;
+mod encodes_in_flight;
 mod gop;
 mod session;
 mod session_parameters;
@@ -18,11 +19,19 @@ mod submit;
 mod vui_patch;
 
 #[cfg(test)]
+mod encode_slot_ring_tests;
+#[cfg(test)]
+mod encodes_in_flight_tests;
+#[cfg(test)]
 mod tests;
 
 pub use config::{
     Codec, EncodePacket, EncodedOutput, FrameType, Preset, RateControlMode, SimpleEncoderConfig,
     default_effort_level,
+};
+pub(crate) use encodes_in_flight::TimelineValueOnTheGpu;
+pub use encodes_in_flight::{
+    ENCODES_IN_FLIGHT, EncodeFinished, EncodeSubmission, LONGEST_AN_ENCODE_IS_WAITED_FOR,
 };
 pub use session_parameters::SPS_VUI_CHROMA_SAMPLE_LOC_TYPE;
 
@@ -89,25 +98,24 @@ pub struct SimpleEncoder {
     pub(crate) dpb_separate_textures: Vec<crate::VulkanVideoDpbImage>,
     pub(crate) dpb_slots: Vec<DpbSlot>,
 
-    // Bitstream output buffer (host-visible for CPU readback). The
-    // `VulkanVideoBitstreamBuffer` wraps the `VkBuffer`, VMA allocation, and
-    // persistently-mapped pointer; `bitstream_buffer_size` is the
-    // upfront allocation size kept on Self for query-pool sizing.
-    pub(crate) bitstream_buffer_owner: Option<crate::VulkanVideoBitstreamBuffer>,
-    pub(crate) bitstream_buffer_size: usize,
-
-    // Command recording
+    // Command recording: the pool every encode slot's command buffer is
+    // allocated from.
     pub(crate) command_pool: vk::CommandPool,
-    pub(crate) command_buffer: vk::CommandBuffer,
 
-    // Query pool for encode feedback (offset + size). Owned via the
-    // engine RHI primitive — `VulkanQueryPool::Drop` runs
-    // `vkDestroyQueryPool` so the encoder's teardown path doesn't
+    // Query pool for encode feedback (offset + size), one query per encode
+    // slot. Owned via the engine RHI primitive — `VulkanQueryPool::Drop`
+    // runs `vkDestroyQueryPool` so the encoder's teardown path doesn't
     // touch it directly. `None` before `configure()` populates it.
     pub(crate) query_pool: Option<crate::VulkanQueryPool>,
 
-    // Synchronization
-    pub(crate) fence: vk::Fence,
+    // The ring each frame encodes through and the frames on the GPU; `None`
+    // before `configure()` populates it.
+    pub(crate) encodes_in_flight: Option<encodes_in_flight::EncodesInFlight>,
+    // Frames read back before anyone asked for them — while a submit waited
+    // for a slot, or before what they read was let go of — handed out with
+    // the next frames taken.
+    pub(crate) finished_and_not_yet_taken: Vec<EncodeFinished>,
+    pub(crate) submissions_handed: u64,
 
     // Frame counters
     pub(crate) frame_count: u64,
@@ -310,7 +318,9 @@ impl SimpleEncoder {
         unsafe { self.submit_frame_reordered(nv12_data, timestamp_ns) }
     }
 
-    /// Encode a GPU-resident RGBA image directly, without CPU staging.
+    /// Encode a GPU-resident RGBA image directly, without CPU staging, and
+    /// return its packet together with any frame handed before it that was
+    /// still in flight.
     ///
     /// Runs the RGB→NV12 compute shader on the GPU, then feeds the NV12
     /// result to the video encoder. The input image must already be in
@@ -334,25 +344,54 @@ impl SimpleEncoder {
         source_height: u32,
         timestamp_ns: Option<i64>,
     ) -> Result<Vec<EncodePacket>, VideoError> {
+        self.submit_image(
+            rgba_image_view,
+            rgba_image_layout,
+            source_width,
+            source_height,
+            timestamp_ns,
+        )?;
+        self.every_packet_once_every_encode_in_flight_finished()
+    }
+
+    /// Hand a GPU-resident RGBA image to the encoder, as
+    /// [`encode_image`](Self::encode_image) encodes it, and return once its
+    /// conversion and encode are submitted. Its packet is read back by
+    /// [`take_the_finished_encodes`](Self::take_the_finished_encodes) or
+    /// [`wait_for_every_encode_in_flight`](Self::wait_for_every_encode_in_flight)
+    /// once the GPU has encoded it; the image is read until then.
+    pub fn submit_image(
+        &mut self,
+        rgba_image_view: vk::ImageView,
+        rgba_image_layout: SampledImageReadLayout,
+        source_width: u32,
+        source_height: u32,
+        timestamp_ns: Option<i64>,
+    ) -> Result<EncodeSubmission, VideoError> {
         self.refuse_a_source_short_of_the_configured_picture_area(
-            "encode_image",
+            "submit_image",
             source_width,
             source_height,
         )?;
-        let (nv12_image, nv12_view) = unsafe {
-            self.convert_rgba_source_to_nv12(
-                rgba_image_view,
-                rgba_image_layout,
-                None,
-                source_width,
-                source_height,
+        unsafe {
+            self.submit_rgba_source(
+                &crate::rgb_to_nv12::RgbaSourceOfAConversion {
+                    rgba_image_view,
+                    rgba_image_layout,
+                    rgba_source_barrier: None,
+                    source_width,
+                    source_height,
+                    producers_write: None,
+                    owned_by_another_process: None,
+                },
+                timestamp_ns,
             )
-        }?;
-        unsafe { self.encode_converted_nv12(nv12_image, nv12_view, timestamp_ns) }
+        }
     }
 
     /// Encode an RGBA image published in `published_layout`, returning the
-    /// packets and the layout the image is left in.
+    /// packets — its own and any frame handed before it still in flight —
+    /// and the layout the image is left in.
     ///
     /// The image is sampled in the layout it was published in when a sampled
     /// image may be read in it, and is otherwise barriered into
@@ -374,31 +413,77 @@ impl SimpleEncoder {
             source_width,
             source_height,
         )?;
-        let rgba_image_layout = SampledImageReadLayout::to_read_an_image_published_in(
+        let (rgba_image_layout, rgba_source_barrier) = the_sampled_layout_of_a_source_published_in(
+            "encode_rgba_image_published_in",
+            rgba_image,
             published_layout,
-        )
-        .map_err(|refusal| VideoError::Rhi(format!("encode_rgba_image_published_in: {refusal}")))?;
-        let rgba_source_barrier = if VulkanLayout::from(rgba_image_layout) == published_layout {
-            None
-        } else {
-            Some(
-                crate::rgb_to_nv12::RgbaSourceImageBarrierIntoItsSampledLayout {
-                    rgba_image,
-                    published_layout: published_layout.as_vk(),
+        )?;
+        unsafe {
+            self.submit_rgba_source(
+                &crate::rgb_to_nv12::RgbaSourceOfAConversion {
+                    rgba_image_view,
+                    rgba_image_layout,
+                    rgba_source_barrier,
+                    source_width,
+                    source_height,
+                    producers_write: None,
+                    owned_by_another_process: None,
                 },
-            )
-        };
-        let (nv12_image, nv12_view) = unsafe {
-            self.convert_rgba_source_to_nv12(
-                rgba_image_view,
-                rgba_image_layout,
-                rgba_source_barrier,
-                source_width,
-                source_height,
+                timestamp_ns,
             )
         }?;
-        let packets = unsafe { self.encode_converted_nv12(nv12_image, nv12_view, timestamp_ns) }?;
+        let packets = self.every_packet_once_every_encode_in_flight_finished()?;
         Ok((packets, rgba_image_layout.into()))
+    }
+
+    /// Hand the encoder a texture another process wrote, and return once its
+    /// conversion and encode are submitted, with the layout the texture is
+    /// left in: nothing waits on the CPU for the producer's write, which the
+    /// conversion waits for on the GPU, or for the encode, read back once it
+    /// completes as [`take_the_finished_encodes`](Self::take_the_finished_encodes)
+    /// reads it.
+    ///
+    /// The conversion acquires the texture from the producer's queue family
+    /// in the layout it was published in and releases it back once it has
+    /// read it, sampling it as
+    /// [`encode_rgba_image_published_in`](Self::encode_rgba_image_published_in)
+    /// samples an image. The texture stays the producer's to reuse only once
+    /// the frame is read back; the caller republishes the returned layout
+    /// then.
+    pub fn submit_rgba_texture_produced_in_another_process(
+        &mut self,
+        produced: crate::rgb_to_nv12::RgbaTextureProducedInAnotherProcess<'_>,
+        timestamp_ns: Option<i64>,
+    ) -> Result<(EncodeSubmission, VulkanLayout), VideoError> {
+        let texture = produced.texture;
+        self.refuse_a_source_short_of_the_configured_picture_area(
+            "submit_rgba_texture_produced_in_another_process",
+            texture.width(),
+            texture.height(),
+        )?;
+        let (rgba_image_layout, rgba_source_barrier) = the_sampled_layout_of_a_source_published_in(
+            "submit_rgba_texture_produced_in_another_process",
+            texture.image(),
+            produced.published_layout,
+        )?;
+        let rgba_image_view = texture.image_view()?;
+        let (producers_write, owned_by_another_process) =
+            produced.the_write_to_wait_for_and_the_ownership()?;
+        let submission = unsafe {
+            self.submit_rgba_source(
+                &crate::rgb_to_nv12::RgbaSourceOfAConversion {
+                    rgba_image_view,
+                    rgba_image_layout,
+                    rgba_source_barrier,
+                    source_width: texture.width(),
+                    source_height: texture.height(),
+                    producers_write,
+                    owned_by_another_process: Some(owned_by_another_process),
+                },
+                timestamp_ns,
+            )
+        }?;
+        Ok((submission, rgba_image_layout.into()))
     }
 
     /// A source smaller than the configured picture area is refused naming
@@ -452,12 +537,40 @@ impl SimpleEncoder {
                         self.compute_queue,
                         self.encode_queue_family,
                         codec_flag,
+                        ENCODES_IN_FLIGHT,
                     )?
                 }
             }
         };
         Ok(self.rgb_to_nv12.insert(converter))
     }
+}
+
+/// The layout a source published in `published_layout` is sampled in, and
+/// the barrier into it when that is not the layout it was published in;
+/// refused, naming `refusing_entry_point`, for a source published in a layout
+/// no sampled image is read in.
+fn the_sampled_layout_of_a_source_published_in(
+    refusing_entry_point: &str,
+    rgba_image: vk::Image,
+    published_layout: VulkanLayout,
+) -> Result<
+    (
+        SampledImageReadLayout,
+        Option<crate::rgb_to_nv12::RgbaSourceImageBarrierIntoItsSampledLayout>,
+    ),
+    VideoError,
+> {
+    let rgba_image_layout = SampledImageReadLayout::to_read_an_image_published_in(published_layout)
+        .map_err(|refusal| VideoError::Rhi(format!("{refusing_entry_point}: {refusal}")))?;
+    let rgba_source_barrier = (VulkanLayout::from(rgba_image_layout) != published_layout)
+        .then_some(
+            crate::rgb_to_nv12::RgbaSourceImageBarrierIntoItsSampledLayout {
+                rgba_image,
+                published_layout: published_layout.as_vk(),
+            },
+        );
+    Ok((rgba_image_layout, rgba_source_barrier))
 }
 
 impl Drop for SimpleEncoder {
@@ -500,10 +613,7 @@ impl Drop for SimpleEncoder {
 
             // --- Encoder resource cleanup (merged from former Encoder Drop) ---
             if self.configured {
-                // Destroy fence
-                if self.fence != vk::Fence::null() {
-                    self.device.destroy_fence(self.fence, None);
-                }
+                self.destroy_the_encodes_in_flight();
 
                 // Query pool teardown is owned by VulkanQueryPool::Drop
                 // (runs vkDestroyQueryPool under the device resource lock).
@@ -513,10 +623,6 @@ impl Drop for SimpleEncoder {
                 if self.command_pool != vk::CommandPool::null() {
                     self.device.destroy_command_pool(self.command_pool, None);
                 }
-
-                // Destroy bitstream buffer by dropping the VulkanVideoBitstreamBuffer
-                // wrapper — its Drop impl runs `vmaDestroyBuffer`.
-                self.bitstream_buffer_owner = None;
 
                 // Destroy DPB image views (per-slot) — the underlying
                 // `VkImage`s are owned by `dpb_texture` /

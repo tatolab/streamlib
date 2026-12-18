@@ -22,6 +22,7 @@ use crate::{VideoError, VideoResult};
 use super::SimpleEncoder;
 
 use super::config::{DpbSlot, EncodeConfig};
+use super::encodes_in_flight::{ENCODES_IN_FLIGHT, EncodeSlot, EncodesInFlight};
 
 impl SimpleEncoder {
     /// Configure the encoder: create video session, DPB images, bitstream
@@ -295,11 +296,7 @@ impl SimpleEncoder {
             let (dpb_texture, dpb_separate_textures, dpb_slots) =
                 self.create_dpb_images(max_dpb, aligned_w, aligned_h, &profile_info, use_separate)?;
 
-            // --- Create bitstream output buffer ---
-            let bs_size = config.effective_bitstream_buffer_size();
-            let bitstream_buffer_owner = self.create_bitstream_buffer(bs_size, &profile_info)?;
-
-            // --- Command pool and buffer ---
+            // --- Command pool, and one command buffer + bitstream buffer per encode slot ---
             let pool_info = vk::CommandPoolCreateInfo::builder()
                 .queue_family_index(self.encode_queue_family)
                 .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
@@ -309,11 +306,20 @@ impl SimpleEncoder {
             let alloc_info = vk::CommandBufferAllocateInfo::builder()
                 .command_pool(command_pool)
                 .level(vk::CommandBufferLevel::PRIMARY)
-                .command_buffer_count(1);
+                .command_buffer_count(ENCODES_IN_FLIGHT as u32);
 
             let command_buffers = device.allocate_command_buffers(&alloc_info)?;
 
-            // --- Query pool for encode feedback ---
+            let bs_size = config.effective_bitstream_buffer_size();
+            let mut encode_slots = Vec::with_capacity(ENCODES_IN_FLIGHT);
+            for command_buffer in command_buffers {
+                encode_slots.push(EncodeSlot {
+                    command_buffer,
+                    bitstream_buffer: self.create_bitstream_buffer(bs_size, &profile_info)?,
+                });
+            }
+
+            // --- Query pool for encode feedback, one query per encode slot ---
             // Through the engine RHI primitive: it chains
             // `VkQueryPoolVideoEncodeFeedbackCreateInfoKHR` + the profile
             // onto `pNext` and runs `vkCreateQueryPool` under the device
@@ -323,7 +329,7 @@ impl SimpleEncoder {
                 &crate::QueryPoolDescriptor {
                     label: "simple_encoder/feedback",
                     query_type: vk::QueryType::VIDEO_ENCODE_FEEDBACK_KHR,
-                    query_count: 1,
+                    query_count: ENCODES_IN_FLIGHT as u32,
                     pipeline_statistics: vk::QueryPipelineStatisticFlags::empty(),
                     video_encode_feedback_flags:
                         vk::VideoEncodeFeedbackFlagsKHR::BITSTREAM_BUFFER_OFFSET
@@ -333,9 +339,14 @@ impl SimpleEncoder {
             )
             .map_err(|e| VideoError::BitstreamError(format!("encoder query pool: {e}")))?;
 
-            // --- Fence ---
-            let fence_info = vk::FenceCreateInfo::default();
-            let fence = device.create_fence(&fence_info, None)?;
+            // --- The timeline the encode queue signals as each encode completes ---
+            let mut encoded_timeline_type = vk::SemaphoreTypeCreateInfo::builder()
+                .semaphore_type(vk::SemaphoreType::TIMELINE)
+                .initial_value(0);
+            let encoded_timeline = device.create_semaphore(
+                &vk::SemaphoreCreateInfo::builder().push_next(&mut encoded_timeline_type),
+                None,
+            )?;
 
             // --- Store state ---
             self.aligned_width = aligned_w;
@@ -347,12 +358,9 @@ impl SimpleEncoder {
             self.dpb_texture = dpb_texture;
             self.dpb_separate_textures = dpb_separate_textures;
             self.dpb_slots = dpb_slots;
-            self.bitstream_buffer_owner = Some(bitstream_buffer_owner);
-            self.bitstream_buffer_size = bs_size;
             self.command_pool = command_pool;
-            self.command_buffer = command_buffers[0];
             self.query_pool = Some(query_pool);
-            self.fence = fence;
+            self.encodes_in_flight = Some(EncodesInFlight::new(encode_slots, encoded_timeline));
             self.encode_config = Some(config.clone());
             self.configured = true;
             self.effective_quality_level = effective_quality_level;
@@ -375,6 +383,7 @@ impl SimpleEncoder {
             tracing::info!(
                 dpb_count = self.dpb_slots.len(),
                 bitstream_buffer_size = bs_size,
+                encode_slots = ENCODES_IN_FLIGHT,
                 "Encoder configured"
             );
 

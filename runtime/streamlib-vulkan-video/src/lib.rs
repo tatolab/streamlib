@@ -40,6 +40,8 @@ pub mod nv_video_parser;
 #[cfg(target_os = "linux")]
 pub mod rgb_to_nv12;
 #[cfg(target_os = "linux")]
+mod rgb_to_nv12_conversion_slot;
+#[cfg(target_os = "linux")]
 mod rgba_pixel_buffer_video_encoder;
 #[cfg(target_os = "linux")]
 mod video_error;
@@ -77,12 +79,13 @@ pub use decode::{
 };
 #[cfg(target_os = "linux")]
 pub use encode::{
-    Codec, EncodePacket, EncodedOutput, FrameType, Preset, SimpleEncoder, SimpleEncoderConfig,
+    Codec, ENCODES_IN_FLIGHT, EncodeFinished, EncodePacket, EncodeSubmission, EncodedOutput,
+    FrameType, LONGEST_AN_ENCODE_IS_WAITED_FOR, Preset, SimpleEncoder, SimpleEncoderConfig,
 };
 #[cfg(target_os = "linux")]
 pub use nv12_to_rgb::Nv12ToRgbConverter;
 #[cfg(target_os = "linux")]
-pub use rgb_to_nv12::RgbToNv12Converter;
+pub use rgb_to_nv12::{RgbToNv12Converter, RgbaTextureProducedInAnotherProcess};
 #[cfg(target_os = "linux")]
 pub use rgba_pixel_buffer_video_encoder::RgbaPixelBufferVideoEncoder;
 #[cfg(target_os = "linux")]

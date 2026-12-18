@@ -17,8 +17,13 @@ use crate::vk_video_encoder::vk_encoder_dpb_h265::{
 use crate::{VideoError, VideoResult};
 
 use super::SimpleEncoder;
-use super::config::{EncodedOutput, FrameType, RateControlMode};
+use super::config::{FrameType, RateControlMode};
 use super::encode_frame_reference_planning::{CodedFrame, EncodeFrameReferencePlan};
+use super::encodes_in_flight::{
+    EncodeInFlight, EncodeSubmission, FrameSubmittedForEncode, TimelineValueOnTheGpu,
+    record_the_bitstream_handed_to_the_host, record_the_wait_for_every_earlier_encode,
+    submit_the_encode,
+};
 
 /// The rate controller's virtual buffer: a second of the stream, entered half
 /// full. A layered rate control may not leave it at zero.
@@ -26,51 +31,63 @@ const RATE_CONTROL_VIRTUAL_BUFFER_MS: u32 = 1_000;
 const RATE_CONTROL_INITIAL_VIRTUAL_BUFFER_MS: u32 = 500;
 
 impl SimpleEncoder {
-    /// Encode a single frame.
-    ///
-    /// The caller provides their own `VkImage` + `VkImageView` which must be
-    /// in `VK_IMAGE_LAYOUT_VIDEO_ENCODE_SRC_KHR` layout. The image dimensions
-    /// must match the configured encode size.
-    ///
-    /// Returns the encoded bitstream data for this frame.
+    /// Hand one frame to the encode queue and return once it is submitted,
+    /// not once it is encoded: its packet is read back once the encoder's
+    /// timeline reaches the value its slot names.
     ///
     /// # Safety
     ///
-    /// The caller must ensure `source_image` and `source_view` are valid and
-    /// that the image is in `VIDEO_ENCODE_SRC_KHR` layout.
-    pub(crate) unsafe fn encode_frame(
+    /// `frame.source_view` is a valid view of an image the encode reads in
+    /// `VIDEO_ENCODE_SRC_KHR` once `frame.source_written_on_the_gpu` is
+    /// reached, and it stays valid until the frame is read back.
+    pub(crate) unsafe fn submit_frame_for_encode(
         &mut self,
-        source_image: vk::Image,
-        source_view: vk::ImageView,
-        frame_type: FrameType,
-    ) -> VideoResult<EncodedOutput> {
-        let encoded =
-            unsafe { self.record_and_submit_frame(source_image, source_view, frame_type) };
-        if encoded.is_err() {
+        frame: FrameSubmittedForEncode,
+    ) -> VideoResult<EncodeSubmission> {
+        let submitted = unsafe { self.record_and_submit_frame(frame) };
+        if submitted.is_err() {
             // A failed frame wrote no reference picture, so the next frame
             // starts a new group instead of predicting from it.
             self.force_idr_flag = true;
         }
-        encoded
+        submitted
     }
 
     unsafe fn record_and_submit_frame(
         &mut self,
-        _source_image: vk::Image,
-        source_view: vk::ImageView,
-        frame_type: FrameType,
-    ) -> VideoResult<EncodedOutput> {
+        frame: FrameSubmittedForEncode,
+    ) -> VideoResult<EncodeSubmission> {
+        let FrameSubmittedForEncode {
+            source_view,
+            frame_type,
+            display_pts,
+            timestamp_ns,
+            slot,
+            source_written_on_the_gpu,
+        } = frame;
         unsafe {
             if !self.configured {
                 return Err(VideoError::BitstreamError(
                     "Encoder not configured -- call configure() first".to_string(),
                 ));
             }
+            let encodes_in_flight = self
+                .encodes_in_flight
+                .as_ref()
+                .ok_or_else(|| VideoError::Rhi("the encoder has no ring of encode slots".into()))?;
+            let command_buffer = encodes_in_flight.slots[slot.slot_index].command_buffer;
+            let encoded_timeline = encodes_in_flight.encoded_timeline;
+            let bitstream_buffer = encodes_in_flight.slots[slot.slot_index]
+                .bitstream_buffer
+                .buffer();
+            let bitstream_buffer_size = encodes_in_flight.slots[slot.slot_index]
+                .bitstream_buffer
+                .size();
+            let query_index = slot.slot_index as u32;
 
             let aligned_w = self.aligned_width;
             let aligned_h = self.aligned_height;
             let pts = self.frame_count;
-            let encode_order = self.encode_order_count;
             let is_idr = frame_type == FrameType::Idr;
             // Reset POC counter on IDR frames. H.265 requires POC to restart
             // from 0 at each IDR; without this, P-frames after the second IDR
@@ -107,13 +124,12 @@ impl SimpleEncoder {
             let device = self.ctx.device();
 
             // --- Reset command buffer and begin recording ---
-            device
-                .reset_command_buffer(self.command_buffer, vk::CommandBufferResetFlags::empty())?;
+            device.reset_command_buffer(command_buffer, vk::CommandBufferResetFlags::empty())?;
 
             let begin_info = vk::CommandBufferBeginInfo::builder()
                 .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
 
-            device.begin_command_buffer(self.command_buffer, &begin_info)?;
+            device.begin_command_buffer(command_buffer, &begin_info)?;
 
             // --- Reset query ---
             let query_pool_handle = self
@@ -121,7 +137,9 @@ impl SimpleEncoder {
                 .as_ref()
                 .expect("query_pool must be configured")
                 .handle();
-            device.cmd_reset_query_pool(self.command_buffer, query_pool_handle, 0, 1);
+            device.cmd_reset_query_pool(command_buffer, query_pool_handle, query_index, 1);
+
+            record_the_wait_for_every_earlier_encode(device, command_buffer);
 
             // --- Build reference slot info structures ---
             let mut dpb_resource_infos: Vec<vk::VideoPictureResourceInfoKHR> = Vec::new();
@@ -428,7 +446,7 @@ impl SimpleEncoder {
                 begin_coding_info = begin_coding_info.push_next(&mut rate_control_info);
             }
 
-            device.cmd_begin_video_coding_khr(self.command_buffer, &begin_coding_info);
+            device.cmd_begin_video_coding_khr(command_buffer, &begin_coding_info);
 
             // --- vkCmdControlVideoCodingKHR (reset + rate control) ---
             if resets_the_session {
@@ -451,7 +469,7 @@ impl SimpleEncoder {
                     control_info = control_info.push_next(&mut quality_level_info);
                 }
 
-                device.cmd_control_video_coding_khr(self.command_buffer, &control_info);
+                device.cmd_control_video_coding_khr(command_buffer, &control_info);
             }
 
             // --- Source picture resource (caller's image) ---
@@ -480,15 +498,10 @@ impl SimpleEncoder {
             let mut h265_pic_info;
             let h265_short_term_ref_pic_set;
 
-            let bitstream_buffer = self
-                .bitstream_buffer_owner
-                .as_ref()
-                .map(|b| b.buffer())
-                .unwrap_or(vk::Buffer::null());
             let mut encode_info = vk::VideoEncodeInfoKHR::builder()
                 .dst_buffer(bitstream_buffer)
                 .dst_buffer_offset(0)
-                .dst_buffer_range(self.bitstream_buffer_size as u64)
+                .dst_buffer_range(bitstream_buffer_size)
                 .src_picture_resource(src_resource)
                 .setup_reference_slot(&setup_slot)
                 .reference_slots(&ref_slot_infos);
@@ -870,81 +883,51 @@ impl SimpleEncoder {
 
             // --- Begin query ---
             device.cmd_begin_query(
-                self.command_buffer,
+                command_buffer,
                 query_pool_handle,
-                0,
+                query_index,
                 vk::QueryControlFlags::empty(),
             );
 
             // --- vkCmdEncodeVideoKHR ---
-            device.cmd_encode_video_khr(self.command_buffer, &encode_info);
+            device.cmd_encode_video_khr(command_buffer, &encode_info);
 
             // --- End query ---
-            device.cmd_end_query(self.command_buffer, query_pool_handle, 0);
+            device.cmd_end_query(command_buffer, query_pool_handle, query_index);
 
             // --- vkCmdEndVideoCodingKHR ---
             let end_coding_info = vk::VideoEndCodingInfoKHR::default();
-            device.cmd_end_video_coding_khr(self.command_buffer, &end_coding_info);
+            device.cmd_end_video_coding_khr(command_buffer, &end_coding_info);
+
+            record_the_bitstream_handed_to_the_host(device, command_buffer, bitstream_buffer);
 
             // --- End command buffer ---
-            device.end_command_buffer(self.command_buffer)?;
+            device.end_command_buffer(command_buffer)?;
 
-            // --- Submit to queue ---
-            let cb_submit = vk::CommandBufferSubmitInfo::builder()
-                .command_buffer(self.command_buffer)
-                .build();
-            let cb_submits = [cb_submit];
-            let submit_info = vk::SubmitInfo2::builder()
-                .command_buffer_infos(&cb_submits)
-                .build();
-
-            device.reset_fences(&[self.fence])?;
-            self.codec_device
-                .submit_to_queue(self.encode_queue, &[submit_info], self.fence)?;
-            device.wait_for_fences(&[self.fence], true, u64::MAX)?;
+            // --- Submit to queue: wait for the source's write on the GPU, and
+            // signal the slot's value once the encode completes ---
+            submit_the_encode(
+                self.codec_device.as_ref(),
+                self.encode_queue,
+                command_buffer,
+                source_written_on_the_gpu,
+                TimelineValueOnTheGpu {
+                    timeline: encoded_timeline,
+                    value: slot.encoded_value,
+                },
+            )?;
             if resets_the_session {
                 self.session_initialized = true;
             }
-
-            // --- Query encode feedback ---
-            let feedback = self
-                .query_pool
-                .as_ref()
-                .expect("query_pool must be configured")
-                .fetch_video_encode_feedback(0)
-                .map_err(|e| VideoError::BitstreamError(format!("encoder feedback: {e}")))?;
-
-            let offset = feedback
-                .bitstream_buffer_offset
-                .expect("BITSTREAM_BUFFER_OFFSET flag was requested at construction")
-                as usize;
-            let size = feedback
-                .bitstream_bytes_written
-                .expect("BITSTREAM_BYTES_WRITTEN flag was requested at construction")
-                as usize;
-
-            tracing::debug!(offset = offset, size = size, "Encode feedback");
             if is_h265 {
                 tracing::debug!(
                     frame_count = self.frame_count,
                     frame_type = frame_type.name(),
                     poc = h265_poc,
-                    bitstream_size = size,
                     setup_slot = setup_slot_index,
                     ref_count = reference_slot_indices.len(),
-                    "H265 encode_frame COMPLETE"
+                    "H265 encode_frame SUBMITTED"
                 );
-            }
-
-            // --- Read back bitstream data ---
-            let mut data = vec![0u8; size];
-            let bitstream_mapped_ptr = self
-                .bitstream_buffer_owner
-                .as_ref()
-                .map(|b| b.mapped_ptr())
-                .unwrap_or(ptr::null_mut());
-            if size > 0 && !bitstream_mapped_ptr.is_null() {
-                ptr::copy_nonoverlapping(bitstream_mapped_ptr.add(offset), data.as_mut_ptr(), size);
             }
 
             self.record_the_coded_frame(CodedFrame {
@@ -958,14 +941,24 @@ impl SimpleEncoder {
                 h265_poc,
             });
 
-            Ok(EncodedOutput {
-                data,
-                frame_type,
-                pts,
-                encode_order,
-                bitstream_offset: offset as u32,
-                bitstream_size: size as u32,
-            })
+            let submission = EncodeSubmission {
+                number: self.submissions_handed,
+            };
+            self.submissions_handed += 1;
+            let prepends_the_header =
+                frame_type == FrameType::Idr && (display_pts == 0 || self.prepend_header);
+            if let Some(encodes_in_flight) = self.encodes_in_flight.as_mut() {
+                encodes_in_flight.submitted(EncodeInFlight {
+                    submission,
+                    slot_index: slot.slot_index,
+                    encoded_value: slot.encoded_value,
+                    frame_type,
+                    display_pts,
+                    timestamp_ns,
+                    prepends_the_header,
+                });
+            }
+            Ok(submission)
         }
     }
 }

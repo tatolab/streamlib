@@ -12,7 +12,9 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma::{self as vma, Alloc as _};
 
-use crate::{EncodePacket, SimpleEncoder, VideoError, VideoResult, VulkanVideoCodecDevice};
+use crate::{
+    EncodePacket, EncodeSubmission, SimpleEncoder, VideoError, VideoResult, VulkanVideoCodecDevice,
+};
 
 /// One RGBA canvas sized to the frames it receives, and the command buffer
 /// that fills it from a pixel buffer.
@@ -102,7 +104,9 @@ impl RgbaCanvasFilledFromPixelBuffers {
     }
 
     /// Copy `pixel_buffer` into the canvas and leave the canvas in
-    /// `SHADER_READ_ONLY_OPTIMAL`, waiting for the copy to land.
+    /// `SHADER_READ_ONLY_OPTIMAL`, waiting for the copy to land. The copy
+    /// runs on the queue the encoder's conversions do, after any conversion
+    /// still reading the canvas, which its first barrier waits for.
     fn fill_from(&self, pixel_buffer: vk::Buffer, bytes_per_row: u64) -> VideoResult<()> {
         let device = self.codec_device.device();
         let command_buffer = self.command_buffer;
@@ -249,7 +253,8 @@ impl RgbaPixelBufferVideoEncoder {
     }
 
     /// Encode one RGBA8 frame held in `pixel_buffer`, rows `bytes_per_row`
-    /// apart.
+    /// apart, and return its packet after any frame handed before it that
+    /// was still in flight.
     pub fn encode_rgba_pixel_buffer(
         &mut self,
         pixel_buffer: &ConsumerVulkanBuffer,
@@ -258,6 +263,27 @@ impl RgbaPixelBufferVideoEncoder {
         height: u32,
         timestamp_ns: i64,
     ) -> VideoResult<Vec<EncodePacket>> {
+        self.submit_rgba_pixel_buffer(pixel_buffer, bytes_per_row, width, height, timestamp_ns)?;
+        self.encoder
+            .wait_for_every_encode_in_flight()
+            .into_iter()
+            .map(|encode_finished| encode_finished.outcome)
+            .collect()
+    }
+
+    /// Copy one RGBA8 frame held in `pixel_buffer` into the canvas and hand
+    /// it to the encoder, returning once its encode is submitted: the copy
+    /// has landed, so the pixel buffer is free, and the packet is read back
+    /// once the GPU has encoded it, as
+    /// [`SimpleEncoder::take_the_finished_encodes`] reads it.
+    pub fn submit_rgba_pixel_buffer(
+        &mut self,
+        pixel_buffer: &ConsumerVulkanBuffer,
+        bytes_per_row: u64,
+        width: u32,
+        height: u32,
+        timestamp_ns: i64,
+    ) -> VideoResult<EncodeSubmission> {
         let tightest_row = u64::from(width) * RGBA8_BYTES_PER_PIXEL;
         if bytes_per_row < tightest_row || !bytes_per_row.is_multiple_of(RGBA8_BYTES_PER_PIXEL) {
             return Err(VideoError::Configuration(format!(
@@ -277,6 +303,9 @@ impl RgbaPixelBufferVideoEncoder {
             .as_ref()
             .is_some_and(|canvas| canvas.width == width && canvas.height == height);
         if !canvas_fits {
+            // A conversion still in flight may read the canvas let go of here.
+            self.encoder
+                .read_back_every_encode_in_flight_to_hand_out_later();
             self.rgba_canvas = None;
             self.rgba_canvas = Some(RgbaCanvasFilledFromPixelBuffers::new(
                 &self.encoder.codec_device,
@@ -289,7 +318,7 @@ impl RgbaPixelBufferVideoEncoder {
         };
         canvas.fill_from(pixel_buffer.buffer(), bytes_per_row)?;
         let canvas_view = canvas.image_view;
-        self.encoder.encode_image(
+        self.encoder.submit_image(
             canvas_view,
             SampledImageReadLayout::ShaderReadOnlyOptimal,
             width,

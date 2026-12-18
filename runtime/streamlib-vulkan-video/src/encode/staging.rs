@@ -14,6 +14,7 @@ use crate::{VideoError, VulkanVideoCodecDevice, VulkanVideoCodecQueue, VulkanVid
 
 use super::SimpleEncoder;
 use super::config::{Codec, EncodePacket, FrameType, SimpleEncoderConfig};
+use super::encodes_in_flight::{EncodeSubmission, FrameSubmittedForEncode, TimelineValueOnTheGpu};
 
 impl SimpleEncoder {
     /// Create the encoder on `codec_device`'s queues.
@@ -54,12 +55,11 @@ impl SimpleEncoder {
                 dpb_texture: None,
                 dpb_separate_textures: Vec::new(),
                 dpb_slots: Vec::new(),
-                bitstream_buffer_owner: None,
-                bitstream_buffer_size: 0,
                 command_pool: vk::CommandPool::null(),
-                command_buffer: vk::CommandBuffer::null(),
                 query_pool: None,
-                fence: vk::Fence::null(),
+                encodes_in_flight: None,
+                finished_and_not_yet_taken: Vec::new(),
+                submissions_handed: 0,
                 frame_count: 0,
                 encode_order_count: 0,
                 poc_counter: 0,
@@ -260,14 +260,17 @@ impl SimpleEncoder {
         }
     }
 
-    /// Upload NV12 data, encode one frame, return the packet.
+    /// Upload NV12 data, encode one frame, and return its packet after any
+    /// frame handed before it that was still in flight: the one source image
+    /// is read by every frame uploaded, so each is read back before the next
+    /// is uploaded.
     pub(crate) unsafe fn upload_and_encode(
         &mut self,
         nv12_data: &[u8],
         frame_type: FrameType,
         display_pts: u64,
         timestamp_ns: Option<i64>,
-    ) -> Result<EncodePacket, VideoError> {
+    ) -> Result<Vec<EncodePacket>, VideoError> {
         unsafe {
             let width = self.config.width;
             let height = self.config.height;
@@ -405,90 +408,62 @@ impl SimpleEncoder {
                 .wait_for_fences(&[self.transfer_fence], true, u64::MAX)?;
 
             // Encode
-            let output = self.encode_frame(self.source_image, self.source_view, frame_type)?;
-
-            // Build packet
-            let is_keyframe = frame_type == FrameType::Idr;
-            let mut data = Vec::new();
-
-            // Prepend header on first frame or on every IDR if configured
-            if is_keyframe && (display_pts == 0 || self.prepend_header) {
-                data.extend_from_slice(&self.cached_header);
-            }
-
-            data.extend_from_slice(&output.data);
-
-            Ok(EncodePacket {
-                data,
+            let slot = self.free_the_next_encode_slot()?;
+            self.submit_frame_for_encode(FrameSubmittedForEncode {
+                source_view: self.source_view,
                 frame_type,
-                pts: display_pts,
-                is_keyframe,
+                display_pts,
                 timestamp_ns,
-            })
+                slot,
+                source_written_on_the_gpu: None,
+            })?;
+            self.every_packet_once_every_encode_in_flight_finished()
         }
     }
 
-    /// Convert a GPU-resident RGBA source into the encode-src NV12 image,
-    /// barriering it into `rgba_image_layout` first when `rgba_source_barrier`
-    /// names the layout it was published in.
-    pub(crate) unsafe fn convert_rgba_source_to_nv12(
+    /// Convert `source` into the next encode slot's NV12 picture on the GPU
+    /// and hand the encode that reads it to the encode queue, waiting on the
+    /// CPU only when every slot holds a frame not yet read back.
+    ///
+    /// # Safety
+    /// `source.rgba_image_view` is a live view on the encoder's device over
+    /// an image of the source's extent, live until the frame is read back.
+    pub(crate) unsafe fn submit_rgba_source(
         &mut self,
-        rgba_image_view: vk::ImageView,
-        rgba_image_layout: streamlib_consumer_rhi::SampledImageReadLayout,
-        rgba_source_barrier: Option<crate::rgb_to_nv12::RgbaSourceImageBarrierIntoItsSampledLayout>,
-        source_width: u32,
-        source_height: u32,
-    ) -> Result<(vk::Image, vk::ImageView), VideoError> {
-        let converter = self.rgb_to_nv12_converter_prepared_on_first_use()?;
-        unsafe {
-            converter.convert(
-                rgba_image_view,
-                rgba_image_layout,
-                rgba_source_barrier,
-                source_width,
-                source_height,
-            )
-        }
-    }
-
-    /// Encode the NV12 picture [`Self::convert_rgba_source_to_nv12`] left in
-    /// `VIDEO_ENCODE_SRC_KHR`.
-    pub(crate) unsafe fn encode_converted_nv12(
-        &mut self,
-        nv12_image: vk::Image,
-        nv12_view: vk::ImageView,
+        source: &crate::rgb_to_nv12::RgbaSourceOfAConversion<'_>,
         timestamp_ns: Option<i64>,
-    ) -> Result<Vec<EncodePacket>, VideoError> {
-        unsafe {
-            // Determine frame type via GOP (B-frames not supported for GPU
-            // image path since we can't buffer GPU images; promote to P).
-            let mut frame_type = self.decide_frame_type();
-            if frame_type == FrameType::B {
-                frame_type = FrameType::P;
-            }
-
-            let display_pts = self.frame_counter;
-
-            // Encode from the NV12 image (already in VIDEO_ENCODE_SRC layout).
-            let output = self.encode_frame(nv12_image, nv12_view, frame_type)?;
-            self.frame_counter += 1;
-
-            let is_keyframe = frame_type == FrameType::Idr;
-            let mut data = Vec::new();
-
-            if is_keyframe && (display_pts == 0 || self.prepend_header) {
-                data.extend_from_slice(&self.cached_header);
-            }
-
-            data.extend_from_slice(&output.data);
-
-            Ok(vec![EncodePacket {
-                data,
-                frame_type,
-                pts: display_pts,
-                is_keyframe,
-                timestamp_ns,
-            }])
+    ) -> Result<EncodeSubmission, VideoError> {
+        let slot = self.free_the_next_encode_slot()?;
+        let slot_released = self
+            .encodes_in_flight
+            .as_ref()
+            .and_then(|encodes_in_flight| {
+                (slot.previous_encoded_value_of_the_slot > 0).then_some(TimelineValueOnTheGpu {
+                    timeline: encodes_in_flight.encoded_timeline,
+                    value: slot.previous_encoded_value_of_the_slot,
+                })
+            });
+        let converter = self.rgb_to_nv12_converter_prepared_on_first_use()?;
+        let converted =
+            unsafe { converter.convert_into_slot(slot.slot_index, source, slot_released) }?;
+        // B-frames are not supported for the GPU image path, since GPU images
+        // can't be buffered for reordering; one is promoted to P.
+        let mut frame_type = self.decide_frame_type();
+        if frame_type == FrameType::B {
+            frame_type = FrameType::P;
         }
+        let display_pts = self.frame_counter;
+        let submission = unsafe {
+            self.submit_frame_for_encode(FrameSubmittedForEncode {
+                source_view: converted.nv12_view,
+                frame_type,
+                display_pts,
+                timestamp_ns,
+                slot,
+                source_written_on_the_gpu: Some(converted.converted),
+            })
+        }?;
+        self.frame_counter += 1;
+        Ok(submission)
     }
 }
