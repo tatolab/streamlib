@@ -297,31 +297,22 @@ pub(super) fn assign_image_handle_id(
 /// that exports none it carries none, and a batch writing it is waited on
 /// before its reply instead.
 pub(super) fn give_a_tensor_its_completion_timeline_where_the_device_exports_one(
-    full: &crate::core::context::GpuContextFullAccess,
+    full: &GpuContextFullAccess,
     tensor: &crate::core::rhi::Buffer,
 ) -> crate::core::error::Result<()> {
-    let host_device = full.host_vulkan_device_arc()?;
-    let device_exports_a_timeline = host_device.supports_semaphore_export();
-    let carries_one = full
+    #[cfg(test)]
+    if full
         .host_inner()
-        .whether_tensors_acquired_carry_a_completion_timeline_a_test_set()
-        .unwrap_or(device_exports_a_timeline);
-    if !carries_one {
+        .tensors_acquired_carry_no_completion_timeline_under_test()
+    {
         return Ok(());
     }
-    let produce_done = if device_exports_a_timeline {
-        new_exportable_timeline_edge(&host_device, "acquire_storage_buffer", "produce_done")?
-    } else {
-        Arc::new(
-            crate::vulkan::rhi::HostVulkanTimelineSemaphore::new(host_device.device(), 0).map_err(
-                |e| {
-                    crate::core::error::Error::GpuError(format!(
-                        "acquire_storage_buffer: produce_done timeline: {e}"
-                    ))
-                },
-            )?,
-        )
-    };
+    let host_device = full.host_vulkan_device_arc()?;
+    if !host_device.supports_semaphore_export() {
+        return Ok(());
+    }
+    let produce_done =
+        new_exportable_timeline_edge(&host_device, "acquire_storage_buffer", "produce_done")?;
     tensor
         .host_inner()
         .carry_a_completion_timeline(Arc::new(SurfaceCompletionTimeline::over(produce_done)))

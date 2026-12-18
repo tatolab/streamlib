@@ -586,7 +586,7 @@ impl AHelperReadingATensor {
         let registry = EscalateHandleRegistry::new();
         sandbox
             .host_inner()
-            .have_tensors_acquired_carry_a_completion_timeline(Some(false));
+            .have_tensors_acquired_carry_no_completion_timeline();
         let storage = answered(
             sandbox,
             &registry,

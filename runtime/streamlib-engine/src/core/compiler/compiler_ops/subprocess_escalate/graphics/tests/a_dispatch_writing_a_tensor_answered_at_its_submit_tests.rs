@@ -5,16 +5,20 @@
 //! completion timeline is answered at its submit, naming the value its
 //! submission signals on the tensor's timeline: the tensor's readers wait for
 //! that value, the helper's rewrite of the tensor in the helper, a checkout of
-//! it in the engine. A tick of a retained program writing one, whose answer
+//! it in the engine. A batch only reading such a tensor signals its timeline
+//! too, so a rewrite waits for the read. A tick of a retained program writing
+//! one, whose answer
 //! names no value, is still answered once the GPU has run it. A tensor a
 //! helper acquires carries a completion timeline where the device exports
 //! one.
 
 use std::sync::Arc;
 
-use super::a_batch_writing_a_shared_storage_buffer_tests::AHelperDrawingAndFillingATensor;
+use super::a_batch_writing_a_shared_storage_buffer_tests::{
+    AHelperDrawingAndFillingATensor, the_completion_timeline_of_the_tensor,
+};
 use super::a_picture_handed_off_at_its_submit_tests::{
-    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, picture_whose_writes_signal,
+    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, AHelperReadingATensor, picture_whose_writes_signal,
 };
 use super::a_pixel_buffer_written_once_the_gpu_read_it_tests::answered_while_held_back_or_once_let_go;
 use super::a_retained_program_s_imported_storage_buffer_tests::a_dispatch;
@@ -61,15 +65,8 @@ fn a_list_writing_a_tensor_carrying_a_completion_timeline_is_answered_at_its_sub
         "picture-beside-a-signaled-tensor",
         true,
     );
-    let tensor = sandbox
-        .host_inner()
-        .buffer_of_the_slot_in_the_parent_wide_map(&helper.tensor_surface_id)
-        .expect("the helper's tensor is in the parent-wide map");
-    let completion_timeline = Arc::clone(
-        tensor
-            .completion_timeline()
-            .expect("the helper's tensor carries a completion timeline"),
-    );
+    let completion_timeline =
+        the_completion_timeline_of_the_tensor(&sandbox, &helper.tensor_surface_id);
 
     let gate = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
@@ -177,6 +174,92 @@ fn a_list_writing_a_tensor_carrying_a_completion_timeline_is_answered_at_its_sub
     );
 }
 
+/// A batch whose draw only reads a tensor carrying a completion timeline,
+/// held back on the GPU, is answered at its submit naming the value it
+/// signals on the tensor's timeline. The helper's order to rewrite the tensor
+/// is answered at once with a value at least that one, which the timeline has
+/// not reached while the GPU is held: the helper's writes wait for the read.
+///
+/// Fail-without-fix: signal a tensor's timeline only from a batch writing it,
+/// and the read names no value, nor does the rewrite wait for it.
+#[test]
+fn a_batch_only_reading_a_tensor_signals_its_completion_timeline() {
+    let sandbox = a_gpu_sandbox();
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-read-tensor");
+    let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-a-read-tensor");
+    let completion_timeline =
+        the_completion_timeline_of_the_tensor(&sandbox, &helper.tensor_surface_id);
+
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    sandbox
+        .host_inner()
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let mut gpu = GpuLetGoOnDrop {
+        host_device: &host_device,
+        timeline: &gate,
+        let_go: false,
+    };
+    let read_while_held_back = draw(&sandbox, &helper.registry, helper.drawing("read-1"));
+    let rewrite_while_held_back = a_rewrite_ordered(
+        &sandbox,
+        &helper.registry,
+        "rewrite-while-the-read-is-held-back",
+        &helper.tensor_surface_id,
+        EscalateStorageBufferRewrite::Begins,
+    );
+    let reached_while_held_back = completion_timeline
+        .timeline()
+        .current_value()
+        .expect("the tensor's timeline reads");
+    let rewrite_ended = a_rewrite_ordered(
+        &sandbox,
+        &helper.registry,
+        "rewrite-ends",
+        &helper.tensor_surface_id,
+        EscalateStorageBufferRewrite::Ends,
+    );
+    gpu.let_go();
+    gpu.drain();
+
+    let EscalateResponse::Ok(read) = read_while_held_back else {
+        panic!("the batch only reading the tensor was not answered: {read_while_held_back:?}");
+    };
+    let read_value: u64 = read
+        .tensor_completions_after_the_run
+        .iter()
+        .flatten()
+        .find(|completion| completion.surface_id == helper.tensor_surface_id)
+        .expect("the read names the value it signals on the tensor's timeline")
+        .timeline_value
+        .parse()
+        .expect("a decimal timeline value");
+    let EscalateResponse::Ok(rewrite) = rewrite_while_held_back else {
+        panic!("the order to rewrite the tensor was not answered: {rewrite_while_held_back:?}");
+    };
+    let rewrite_waits_for: u64 = rewrite
+        .timeline_value
+        .as_deref()
+        .expect("the order to rewrite the tensor names a value to wait for")
+        .parse()
+        .expect("a decimal timeline value");
+    assert!(
+        rewrite_waits_for >= read_value,
+        "the rewrite waits for {rewrite_waits_for}, short of the read's {read_value}"
+    );
+    assert!(
+        reached_while_held_back < rewrite_waits_for,
+        "the tensor's timeline reached {reached_while_held_back} while the GPU was held back \
+         from the read, past the {rewrite_waits_for} the rewrite waits for"
+    );
+    assert!(
+        matches!(rewrite_ended, EscalateResponse::Ok(_)),
+        "{rewrite_ended:?}"
+    );
+}
+
 /// A tick of a retained program dispatching a kernel that writes a tensor
 /// carrying a completion timeline is still answered only once the GPU has
 /// run it: the tick's answer names no value on the tensor's timeline, so the
@@ -187,10 +270,6 @@ fn a_list_writing_a_tensor_carrying_a_completion_timeline_is_answered_at_its_sub
 #[test]
 fn a_retained_programs_tick_writing_a_tensor_is_answered_only_once_written() {
     let helper = HelperDeclaringPrograms::of_the_node("tensor_filler");
-    helper
-        .sandbox
-        .host_inner()
-        .have_tensors_acquired_carry_a_completion_timeline(Some(true));
     let acquired = answered(
         &helper.sandbox,
         &helper.registry,
@@ -204,6 +283,7 @@ fn a_retained_programs_tick_writing_a_tensor_is_answered_only_once_written() {
     let EscalateResponse::Ok(acquired) = acquired else {
         panic!("acquiring a tensor storage buffer failed: {acquired:?}");
     };
+    the_completion_timeline_of_the_tensor(&helper.sandbox, &acquired.handle_id);
     let fill = a_compute_kernel(&helper, FILL_THE_SCORES_SLANG);
     let kept = helper.declare_ok(a_program(
         "tensor filler",

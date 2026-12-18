@@ -152,9 +152,7 @@ fn order_a_storage_buffer_rewrite(
             // the rewrite and is waited on before its reply.
             let mut helper_buffers = registry.hold_the_helper_buffers();
             helper_buffers.note_a_rewrite_outside_the_engine_begun(surface_id, &tensor);
-            let (value_every_batch_binding_it_signals, ()) =
-                completion_timeline.latest_submitted_write_and(|| ());
-            Ok(value_every_batch_binding_it_signals)
+            Ok(completion_timeline.latest_submitted_write())
         }
         (EscalateStorageBufferRewrite::Begins, None) => {
             hold_the_helper_buffers_once_no_submission_reading_them_runs(

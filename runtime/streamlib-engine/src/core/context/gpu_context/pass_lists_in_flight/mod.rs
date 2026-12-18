@@ -132,22 +132,15 @@ impl SurfacesAPassListWrites {
                             ),
                     );
                     for bound in &raster.bound_storage_buffers {
-                        match bound.buffer.completion_timeline() {
-                            Some(completion_timeline) => {
-                                timelines_of_the_storage_buffers_bound.push(completion_timeline);
-                                writes.writes_a_storage_buffer_carrying_a_completion_timeline |=
-                                    bound.written;
-                            }
-                            None if a_bound_storage_buffer_needs_the_batchs_wait(
+                        writes.note_a_bound_storage_buffer(
+                            &bound.buffer,
+                            bound.written,
+                            a_bound_storage_buffer_needs_the_batchs_wait(
                                 bound,
                                 A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT,
-                            ) =>
-                            {
-                                writes.touches_a_surface_ordered_against_others_only_by_its_wait =
-                                    true;
-                            }
-                            None => {}
-                        }
+                            ),
+                            &mut timelines_of_the_storage_buffers_bound,
+                        );
                     }
                 }
                 LoweredPass::Compute(compute) => {
@@ -161,26 +154,16 @@ impl SurfacesAPassListWrites {
                             }
                             SurfaceBoundKernelBindingResource::StorageImage(_)
                             | SurfaceBoundKernelBindingResource::SampledTexture(_) => {}
-                            SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
-                                match buffer.completion_timeline() {
-                                    Some(completion_timeline) => {
-                                        timelines_of_the_storage_buffers_bound
-                                            .push(completion_timeline);
-                                        writes
-                                            .writes_a_storage_buffer_carrying_a_completion_timeline |=
-                                            bound.written;
-                                    }
-                                    // A storage buffer carrying no completion timeline
-                                    // is read by the CPU or a tensor's `__dlpack__` as
-                                    // soon as the batch returns.
-                                    None if bound.written => {
-                                        writes
-                                            .touches_a_surface_ordered_against_others_only_by_its_wait =
-                                            true;
-                                    }
-                                    None => {}
-                                }
-                            }
+                            // A written storage buffer carrying no completion
+                            // timeline is read by the CPU or a tensor's
+                            // `__dlpack__` as soon as the batch returns.
+                            SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => writes
+                                .note_a_bound_storage_buffer(
+                                    buffer,
+                                    bound.written,
+                                    bound.written,
+                                    &mut timelines_of_the_storage_buffers_bound,
+                                ),
                         }
                     }
                 }
@@ -210,6 +193,30 @@ impl SurfacesAPassListWrites {
             }
         }
         Ok(writes)
+    }
+
+    /// Note a storage buffer `buffer` a pass binds, `written` where the pass
+    /// may write it: one carrying a completion timeline goes to
+    /// `timelines_of_the_storage_buffers_bound`, which the batch signals
+    /// whether it reads or writes it; one carrying none makes the batch wait
+    /// where `needs_the_batchs_wait_without_a_timeline`.
+    fn note_a_bound_storage_buffer<'pass>(
+        &mut self,
+        buffer: &'pass crate::core::rhi::Buffer,
+        written: bool,
+        needs_the_batchs_wait_without_a_timeline: bool,
+        timelines_of_the_storage_buffers_bound: &mut Vec<&'pass Arc<SurfaceCompletionTimeline>>,
+    ) {
+        match buffer.completion_timeline() {
+            Some(completion_timeline) => {
+                timelines_of_the_storage_buffers_bound.push(completion_timeline);
+                self.writes_a_storage_buffer_carrying_a_completion_timeline |= written;
+            }
+            None => {
+                self.touches_a_surface_ordered_against_others_only_by_its_wait |=
+                    needs_the_batchs_wait_without_a_timeline;
+            }
+        }
     }
 
     /// Signal `completion_timeline` at the value a write being submitted

@@ -22,6 +22,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestDispatchPassBinding, EscalateRequestFrameProgramResource, EscalateRequestPass,
     EscalateRequestRegisterComputeKernel,
 };
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 /// Writes each of the four scores of the tensor it binds its index.
@@ -44,6 +45,34 @@ pub(super) struct AHelperDrawingAndFillingATensor {
     fill_kernel_id: String,
 }
 
+/// The completion timeline the tensor the parent-wide map holds under
+/// `surface_id` carries: the one its acquisition gave it where the device
+/// exports one, and otherwise one given it now, which crosses to no helper.
+pub(super) fn the_completion_timeline_of_the_tensor(
+    sandbox: &GpuContextLimitedAccess,
+    surface_id: &str,
+) -> Arc<SurfaceCompletionTimeline> {
+    let tensor = sandbox
+        .host_inner()
+        .buffer_of_the_slot_in_the_parent_wide_map(surface_id)
+        .expect("the helper's tensor is in the parent-wide map");
+    if tensor.completion_timeline().is_none() {
+        let produce_done = sandbox
+            .host_inner()
+            .create_timeline_semaphore(0)
+            .expect("a timeline");
+        tensor
+            .host_inner()
+            .carry_a_completion_timeline(Arc::new(SurfaceCompletionTimeline::over(produce_done)))
+            .expect("a tensor carrying no timeline takes one");
+    }
+    Arc::clone(
+        tensor
+            .completion_timeline()
+            .expect("the tensor carries a completion timeline"),
+    )
+}
+
 impl AHelperDrawingAndFillingATensor {
     /// The helper, its tensor carrying a completion timeline where
     /// `carries_a_completion_timeline`, its picture `picture_surface_id`.
@@ -53,9 +82,11 @@ impl AHelperDrawingAndFillingATensor {
         carries_a_completion_timeline: bool,
     ) -> Self {
         let registry = EscalateHandleRegistry::new();
-        sandbox
-            .host_inner()
-            .have_tensors_acquired_carry_a_completion_timeline(Some(carries_a_completion_timeline));
+        if !carries_a_completion_timeline {
+            sandbox
+                .host_inner()
+                .have_tensors_acquired_carry_no_completion_timeline();
+        }
         let tensor = answered(
             sandbox,
             &registry,
@@ -88,6 +119,9 @@ impl AHelperDrawingAndFillingATensor {
             EscalateResponse::Ok(ok) => ok.handle_id,
             other => panic!("registering the fill kernel failed: {other:?}"),
         };
+        if carries_a_completion_timeline {
+            the_completion_timeline_of_the_tensor(sandbox, &tensor.handle_id);
+        }
         Self {
             registry,
             tensor_surface_id: tensor.handle_id,

@@ -346,12 +346,10 @@ pub(super) fn run_one_tick(
     } else {
         GpuTimesKeptFor::TheNextReply
     };
-    // A one-shot's reply names the pixel buffers it copies out of, which the
-    // helper's write of one waits for the reads of; the answer to a tick of a
-    // retained program names none, so such a tick is waited on instead.
-    // A one-shot's reply names the pixel buffers the GPU reads and the values
-    // it signals on the tensors it binds; a retained program's tick answers
-    // over a channel that names neither.
+    // A one-shot's reply names the pixel buffers it copies out of, whose
+    // helper's write waits for those reads, and the values it signals on the
+    // tensors it binds, which their readers wait for; the answer to a tick of
+    // a retained program names neither, so such a tick is waited on instead.
     let the_answer_names_what_the_gpu_reads_and_signals = resolved.program.is_none();
     let frame_reservation = match admission
         .inspect_err(|gpu_failure| registry.fail_the_node(gpu_failure.to_string()))?

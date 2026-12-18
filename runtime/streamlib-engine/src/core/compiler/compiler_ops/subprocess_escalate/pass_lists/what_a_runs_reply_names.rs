@@ -87,20 +87,21 @@ pub(super) fn tensor_completions_of_a_run(
     bound: &PassListBoundForOneSubmission,
     in_flight: &PassListInFlight,
 ) -> Vec<EscalateResponseTensorCompletionAfterTheRun> {
-    let mut tensor_completions: Vec<EscalateResponseTensorCompletionAfterTheRun> = Vec::new();
-    for (surface_id, tensor) in bound.storage_buffers_bound_with_their_surface_ids() {
-        let Some(value) = in_flight.completion_value_signaled_for_the_buffer(tensor) else {
-            continue;
-        };
-        if !tensor_completions
-            .iter()
-            .any(|named| named.surface_id == surface_id)
-        {
-            tensor_completions.push(EscalateResponseTensorCompletionAfterTheRun {
+    let mut surface_ids_named = std::collections::HashSet::new();
+    bound
+        .storage_buffers_bound_with_their_surface_ids()
+        .filter_map(|(surface_id, tensor)| {
+            Some((
+                surface_id,
+                in_flight.completion_value_signaled_for_the_buffer(tensor)?,
+            ))
+        })
+        .filter(|(surface_id, _)| surface_ids_named.insert(*surface_id))
+        .map(
+            |(surface_id, value)| EscalateResponseTensorCompletionAfterTheRun {
                 surface_id: surface_id.to_string(),
                 timeline_value: value.to_string(),
-            });
-        }
-    }
-    tensor_completions
+            },
+        )
+        .collect()
 }

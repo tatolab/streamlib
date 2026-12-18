@@ -55,32 +55,19 @@ impl GpuContext {
         self.device.inner.counted_host_waits_on_gpu_work_count()
     }
 
-    /// Have every tensor a helper acquires later carry a completion timeline
-    /// where `carry` is `Some(true)`, on a device that exports none too, carry
-    /// none where it is `Some(false)`, and carry one where the device exports
-    /// one again for `None`.
+    /// Have every tensor a helper acquires later carry no completion
+    /// timeline, as on a device that exports none.
     #[cfg(all(test, target_os = "linux"))]
-    pub(crate) fn have_tensors_acquired_carry_a_completion_timeline(&self, carry: Option<bool>) {
-        *self
-            .tensors_acquired_carry_a_completion_timeline_a_test_set
-            .lock() = carry;
+    pub(crate) fn have_tensors_acquired_carry_no_completion_timeline(&self) {
+        self.tensors_acquired_carry_no_completion_timeline
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
-    /// Whether a test set every tensor a helper acquires to carry a
-    /// completion timeline or not, `None` where it set neither.
-    #[cfg(target_os = "linux")]
-    pub(crate) fn whether_tensors_acquired_carry_a_completion_timeline_a_test_set(
-        &self,
-    ) -> Option<bool> {
-        #[cfg(test)]
-        {
-            *self
-                .tensors_acquired_carry_a_completion_timeline_a_test_set
-                .lock()
-        }
-        #[cfg(not(test))]
-        {
-            None
-        }
+    /// Whether a test had every tensor a helper acquires carry no completion
+    /// timeline.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn tensors_acquired_carry_no_completion_timeline_under_test(&self) -> bool {
+        self.tensors_acquired_carry_no_completion_timeline
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 }
