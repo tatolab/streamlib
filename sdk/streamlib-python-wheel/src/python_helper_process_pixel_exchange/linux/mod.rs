@@ -32,7 +32,7 @@ mod storage_buffer;
 mod texture;
 
 pub(crate) use export_staging::{
-    CpuReadbackCopyDirection, HelperCpuReadbackExport, HelperDeviceExport,
+    CpuReadbackCopyDirection, DeviceExportCopy, HelperCpuReadbackExport, HelperDeviceExport,
 };
 pub(crate) use foreign_dma_buf::{
     DRM_FORMAT_MOD_LINEAR, ForeignDmaBufTextureWithATiledModifier,

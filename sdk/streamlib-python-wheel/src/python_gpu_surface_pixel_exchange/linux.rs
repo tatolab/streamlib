@@ -11,8 +11,8 @@ use pyo3::prelude::*;
 use streamlib_adapter_cuda::dlpack::{self, Device};
 
 use crate::python_helper_process_pixel_exchange::{
-    CpuReadbackCopyDirection, HelperCheckedOutSurface, HelperCpuReadbackExport, HelperDeviceExport,
-    HelperProcessGpuExchangeClient,
+    CpuReadbackCopyDirection, DeviceExportCopy, HelperCheckedOutSurface, HelperCpuReadbackExport,
+    HelperDeviceExport, HelperProcessGpuExchangeClient,
 };
 
 use super::gpu_surface_owned_memory::GpuSurfaceOwnedMemory;
@@ -289,7 +289,7 @@ pub(crate) fn prepare_device_export(
     {
         export.exchange_client.run_device_export_copy(
             python,
-            "refill_device_export_staging",
+            DeviceExportCopy::RefillTheStagingFromTheSurface,
             &export.surface_id,
             &export.helper_device_export,
         )?;
@@ -409,7 +409,7 @@ pub(crate) fn publish_device_write_back_to_surface(
         .map_err(crate::python_node_context::gpu_operation_error)?;
     export.exchange_client.run_device_export_copy(
         python,
-        "copy_device_export_staging_back_to_surface",
+        DeviceExportCopy::CopyTheStagingBackIntoTheSurface,
         &export.surface_id,
         &export.helper_device_export,
     )
