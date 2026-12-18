@@ -14,7 +14,8 @@ use streamlib_consumer_rhi::ConsumerVulkanDevice;
 use streamlib_gpu_frame_import_client::SurfaceShareTransferredHandle;
 
 use super::{
-    HelperCheckedOutPixelSurface, HelperCheckedOutSurface, HelperProcessGpuExchangeClient,
+    HelperCheckedOutPixelSurface, HelperCheckedOutSurface,
+    HelperPixelBufferWritesWaitForTheGpuReads, HelperProcessGpuExchangeClient,
     HelperSurfaceCheckOutLeaseDebt, HelperSurfaceHeldAgainstProducerReuse,
     HelperSurfaceReleaseDebt, NodeOutputPoolRequest,
 };
@@ -246,6 +247,13 @@ impl HelperProcessGpuExchangeClient {
             )));
         };
         checked_out_pixel_surface.release_to_parent = Some(release_to_parent);
+        checked_out_pixel_surface.writes_wait_for_the_gpu_reads =
+            Some(HelperPixelBufferWritesWaitForTheGpuReads {
+                reads_of_this_helpers_lists: Arc::clone(
+                    &self.pixel_buffer_reads_of_this_helpers_lists,
+                ),
+                escalate_request_to_parent: self.escalate_request_to_parent.clone_ref(python),
+            });
         Ok(checked_out_pixel_surface)
     }
 

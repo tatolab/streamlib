@@ -29,6 +29,8 @@ mod mip_chain_fill;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod parent_and_surface_share_round_trips;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod pixel_buffer_reads_still_running;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pooled_gpu_frame_claims;
 #[cfg(target_os = "linux")]
 mod raw_handle_export;
@@ -59,6 +61,10 @@ use parent_and_surface_share_round_trips::{
     required_positive_u32_check_out_metadata_field, response_field,
     write_copied_into_by_a_frame_program_onto_escalate_op,
     write_stays_in_the_node_onto_escalate_op,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use pixel_buffer_reads_still_running::{
+    HelperPixelBufferWritesWaitForTheGpuReads, PixelBufferReadsOfThisHelpersLists,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pooled_gpu_frame_claims::pooled_frame_an_acquire_answered;
@@ -301,6 +307,10 @@ pub(crate) struct HelperProcessGpuExchangeClient {
     /// kept for the next `pass_list()` to hand on.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     gpu_times_no_list_handed_on_yet: Mutex<Vec<crate::python_node_context::PythonPassListGpuTimes>>,
+    /// The pixel buffers this helper's lists answered at their submit still
+    /// copy out of on the GPU, which a CPU write of one waits for.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pixel_buffer_reads_of_this_helpers_lists: Arc<PixelBufferReadsOfThisHelpersLists>,
     /// The iceoryx2 node this helper's data plane opened, which its frame
     /// program channel opens on.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -369,6 +379,8 @@ impl HelperProcessGpuExchangeClient {
             geometry_buffer_staging: Mutex::new(None),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             gpu_times_no_list_handed_on_yet: Mutex::new(Vec::new()),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            pixel_buffer_reads_of_this_helpers_lists: Arc::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             iceoryx2_node_of_this_helper: std::sync::OnceLock::new(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]

@@ -166,6 +166,9 @@ pub(crate) enum EscalateRequest {
     #[serde(rename = "set_output_port_stream_facts")]
     SetOutputPortStreamFacts(EscalateRequestSetOutputPortStreamFacts),
 
+    #[serde(rename = "wait_for_the_gpu_reads_of_a_pixel_buffer")]
+    WaitForTheGpuReadsOfAPixelBuffer(EscalateRequestWaitForTheGpuReadsOfAPixelBuffer),
+
     #[serde(rename = "wait_device_idle")]
     WaitDeviceIdle(EscalateRequestWaitDeviceIdle),
 

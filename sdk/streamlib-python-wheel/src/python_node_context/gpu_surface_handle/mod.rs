@@ -437,15 +437,25 @@ impl PythonGpuSurfaceHandle {
 
     /// Open CPU access to the pixels, declaring read or write intent.
     ///
-    /// This performs no wait: ordering against the producer comes from
+    /// A read waits on nothing: ordering against the producer comes from
     /// publication, since a source finishes its GPU work before it writes the
-    /// surface id downstream. `read_only=False` is what marks an exported
-    /// tensor writable.
+    /// surface id downstream. A write of a pixel buffer this helper acquired
+    /// first waits for the GPU's reads of it that this helper's lists, answered
+    /// at their submit, left running, since the CPU writes it through its own
+    /// mapping with no wait on the GPU; it asks the engine only while a list
+    /// that copied out of it is not yet known completed, so a ring of pixel
+    /// buffers written in turn waits on nothing. `read_only=False` is what
+    /// marks an exported tensor writable.
     #[pyo3(signature = (read_only = true))]
     fn lock(&self, python: Python<'_>, read_only: bool) -> PyResult<()> {
         self.refuse_a_cpu_door_this_surface_cannot_take(read_only)?;
         let owned_memory = self.owned_memory()?;
         self.close_the_previous_lock_scope_before_a_new_one(python)?;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if !read_only {
+            owned_memory
+                .wait_for_this_helpers_gpu_reads_before_a_write_outside_the_engine(python)?;
+        }
         python.detach(|| -> PyResult<()> {
             // The gate serves both sides, and neither is refused here for
             // want of a host mapping: a surface the CPU cannot address

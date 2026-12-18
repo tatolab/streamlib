@@ -670,6 +670,7 @@ impl HelperProcessGpuExchangeClient {
                     iosurface_pool_slot_import: pixel_buffer_pool_slot_import,
                     iosurface_cpu_lock: HelperIOSurfaceCpuLock::default(),
                     release_to_parent: None,
+                    writes_wait_for_the_gpu_reads: None,
                     held_against_producer_reuse,
                 }),
             ),

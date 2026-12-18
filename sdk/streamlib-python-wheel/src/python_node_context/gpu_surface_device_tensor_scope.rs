@@ -189,6 +189,18 @@ impl PythonGpuSurfaceDeviceTensorScope {
                      lock(), then as_numpy or __dlpack__"
                 )));
             }
+            // The scope's tensors write the pixel buffer's own pages, on a
+            // queue other than the engine's, so the GPU's reads of it this
+            // helper's lists left running complete first.
+            if let Err(not_waited) = python_self
+                .owned_memory
+                .wait_for_this_helpers_gpu_reads_before_a_write_outside_the_engine(python_self.py())
+            {
+                python_self
+                    .device_tensor_scope_is_entered
+                    .store(false, std::sync::atomic::Ordering::SeqCst);
+                return Err(not_waited);
+            }
             Ok(python_self)
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]

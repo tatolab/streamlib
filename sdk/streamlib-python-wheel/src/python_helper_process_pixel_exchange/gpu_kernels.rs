@@ -618,7 +618,10 @@ impl HelperProcessGpuExchangeClient {
     /// GPU times of this helper's earlier lists found complete since, and the
     /// round trip as this side timed it from when it sent the request. A list
     /// the parent dropped, its frame past the project's budget of frames in
-    /// flight, raises `FrameDroppedAtTheFramesInFlightBudget`.
+    /// flight, raises `FrameDroppedAtTheFramesInFlightBudget`. The pixel
+    /// buffers a reply names read after it, and the batches it names
+    /// completed, are noted for a write of a pixel buffer to wait on, as
+    /// [`super::PixelBufferReadsOfThisHelpersLists`] says.
     pub(crate) fn declare_frame_program<'py>(
         &self,
         python: Python<'py>,
@@ -651,6 +654,8 @@ impl HelperProcessGpuExchangeClient {
         let (run_response, exchanged) = Exchanged::around(|| {
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)
         })?;
+        self.pixel_buffer_reads_of_this_helpers_lists
+            .note_what_a_reply_names(&run_response);
         let field = |name: &str| run_response.get_item(name).ok();
         let batch_number = field("batch_number").and_then(|number| number.extract::<u64>().ok());
         if field("dropped_at_the_frames_in_flight_budget")

@@ -5,9 +5,12 @@
 //! the host copy of each index buffer a draw checks its indices against; for
 //! its geometry buffers and for the storage buffers another process may
 //! import, the latest submission that read any of them, which a rewrite of
-//! one lets complete before it writes; and the tensors the helper holds a
+//! one lets complete before it writes; for each pixel buffer a batch copied
+//! out of, the submissions that did, which a write of it through the helper's
+//! own mapping lets complete first; and the tensors the helper holds a
 //! writable view of outside the engine, which a batch binding one waits for.
 
+use std::collections::HashMap;
 use std::sync::Weak;
 
 use super::IndexBytesKeptOnTheHost;
@@ -59,6 +62,9 @@ pub(crate) struct HelperBuffersReadOrWritten {
     /// buffers of that kind and may still run; `None` once a rewrite saw
     /// them all complete.
     latest_submissions_reading: [Option<GpuQueueSubmissionsSnapshot>; HelperBufferKind::COUNT],
+    /// For each pixel buffer, by its surface id, what covers every
+    /// submission that copied out of it and was last seen running.
+    submissions_reading_each_pixel_buffer: HashMap<String, GpuQueueSubmissionsSnapshot>,
     /// The tensors the helper holds a writable view of that it writes in
     /// place, outside the engine's queue, from the rewrite's start until it
     /// ends or the helper lets go of the tensor.
@@ -117,6 +123,51 @@ impl HelperBuffersReadOrWritten {
     /// completed.
     pub(crate) fn note_every_submission_reading_completed(&mut self, kind: HelperBufferKind) {
         self.latest_submissions_reading[kind.index()] = None;
+    }
+
+    /// Note that `submission` copies out of each pixel buffer
+    /// `pixel_buffers` names, first forgetting every pixel buffer whose
+    /// readers `has_completed` finds complete, so only the pixel buffers whose
+    /// reads may still run are kept.
+    pub(crate) fn pixel_buffers_read_by(
+        &mut self,
+        pixel_buffers: &[String],
+        submission: GpuQueueSubmissionsSnapshot,
+        has_completed: impl Fn(&GpuQueueSubmissionsSnapshot) -> bool,
+    ) {
+        self.submissions_reading_each_pixel_buffer
+            .retain(|_, reading| !has_completed(reading));
+        for surface_id in pixel_buffers {
+            let latest = self
+                .submissions_reading_each_pixel_buffer
+                .entry(surface_id.clone())
+                .or_insert(submission);
+            *latest = latest.covering_both(&submission);
+        }
+    }
+
+    /// The submissions that copied out of the pixel buffer `surface_id` and
+    /// may still run.
+    pub(crate) fn submissions_reading_the_pixel_buffer(
+        &self,
+        surface_id: &str,
+    ) -> Option<GpuQueueSubmissionsSnapshot> {
+        self.submissions_reading_each_pixel_buffer
+            .get(surface_id)
+            .copied()
+    }
+
+    /// Note that `seen_complete`, the submissions reading the pixel buffer
+    /// `surface_id`, have completed; one noted since is kept.
+    pub(crate) fn note_the_reads_of_the_pixel_buffer_completed(
+        &mut self,
+        surface_id: &str,
+        seen_complete: &GpuQueueSubmissionsSnapshot,
+    ) {
+        if self.submissions_reading_each_pixel_buffer.get(surface_id) == Some(seen_complete) {
+            self.submissions_reading_each_pixel_buffer
+                .remove(surface_id);
+        }
     }
 
     /// Note that the helper holds a writable view of `tensor`, named by

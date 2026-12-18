@@ -128,6 +128,7 @@ fn reply_to_one_tick(
             binding_resolution,
             times,
             batch_number,
+            pixel_buffers_read_after_the_answer,
             ..
         })) => EscalateResponse::Ok(EscalateResponseOk {
             request_id,
@@ -139,6 +140,8 @@ fn reply_to_one_tick(
                     .collect()
             }),
             batch_number: Some(batch_number),
+            pixel_buffers_read_after_the_reply: (!pixel_buffers_read_after_the_answer.is_empty())
+                .then_some(pixel_buffers_read_after_the_answer),
             gpu_times_of_completed_batches: Some(
                 registry
                     .pass_lists_of_the_helper()
@@ -244,6 +247,10 @@ pub(super) struct PassListRun {
     /// Whether the run was answered once the queue had it rather than once
     /// its work was done.
     pub(super) answered_at_its_submit: bool,
+    /// The surface id of each pixel buffer the run copies out of where it was
+    /// answered at its submit, so the GPU reads it after the answer; empty
+    /// for a run waited on.
+    pub(super) pixel_buffers_read_after_the_answer: Vec<String>,
 }
 
 /// The frame one tick published for one texture its list exports.
@@ -362,6 +369,10 @@ pub(super) fn run_one_tick(
     } else {
         GpuTimesKeptFor::TheNextReply
     };
+    // A one-shot's reply names the pixel buffers it copies out of, which the
+    // helper's write of one waits for the reads of; the answer to a tick of a
+    // retained program names none, so such a tick is waited on instead.
+    let the_answer_names_the_pixel_buffers_read = resolved.program.is_none();
     let frame_reservation = match admission
         .inspect_err(|gpu_failure| registry.fail_the_node(gpu_failure.to_string()))?
     {
@@ -460,6 +471,7 @@ pub(super) fn run_one_tick(
     // Each never-written previous view that falls back to a clear is
     // cleared before any pass reads it.
     let mut histories_cleared: Vec<&str> = Vec::new();
+    let mut pixel_buffers_copied_out_of: Vec<String> = Vec::new();
     for fallback in fallbacks_this_tick {
         let WhenNeverWritten::Clear(value) = fallback.when_never_written else {
             continue;
@@ -522,6 +534,7 @@ pub(super) fn run_one_tick(
                     name,
                     &mut textures_resolved,
                     &mut bound,
+                    &mut pixel_buffers_copied_out_of,
                 )
             }),
             PassKindResolvedOnce::FillMipChain { resource } => {
@@ -559,7 +572,12 @@ pub(super) fn run_one_tick(
             && passes
                 .iter()
                 .any(|named| named.pass.binds_a_storage_buffer_that_may_cross_a_process());
-    if tracks_reads_of_a_storage_buffer_another_process_may_import {
+    // A list copying out of a pixel buffer holds them through its submit too,
+    // and its submission is noted as one reading each, which the helper's
+    // write of one waits for.
+    if tracks_reads_of_a_storage_buffer_another_process_may_import
+        || !pixel_buffers_copied_out_of.is_empty()
+    {
         helper_buffers.get_or_insert_with(|| registry.hold_the_helper_buffers());
     }
     // A tensor the helper holds a writable view of may be written while the
@@ -599,6 +617,18 @@ pub(super) fn run_one_tick(
                 helper_buffers.read_by(
                     HelperBufferKind::StorageBufferAnotherProcessMayImport,
                     submission,
+                );
+            }
+            if !pixel_buffers_copied_out_of.is_empty() {
+                helper_buffers.pixel_buffers_read_by(
+                    &pixel_buffers_copied_out_of,
+                    submission,
+                    |reading| {
+                        host_gpu_context
+                            .device()
+                            .every_queue_submission_in_snapshot_has_completed(reading)
+                            .unwrap_or(false)
+                    },
                 );
             }
         }
@@ -647,8 +677,13 @@ pub(super) fn run_one_tick(
     // A list is handed to its readers at its submit where everything it
     // writes carries its completion, whether it draws, dispatches, copies or
     // fills a mip chain; one reading a tensor the helper may write while it
-    // runs is answered once its work is done.
-    let handed_off = if !binds_a_tensor_written_outside_the_engine {
+    // runs, or a pixel buffer its answer cannot name, is answered once its
+    // work is done.
+    let reads_a_pixel_buffer_its_answer_cannot_name =
+        !the_answer_names_the_pixel_buffers_read && !pixel_buffers_copied_out_of.is_empty();
+    let handed_off = if !binds_a_tensor_written_outside_the_engine
+        && !reads_a_pixel_buffer_its_answer_cannot_name
+    {
         host_gpu_context.hand_off_the_pass_list(in_flight)?
     } else {
         let (times, gpu_times) = host_gpu_context.wait_for_the_pass_list(in_flight)?;
@@ -687,6 +722,11 @@ pub(super) fn run_one_tick(
         batch_number: numbered.batch_number,
         passes_run,
         answered_at_its_submit,
+        pixel_buffers_read_after_the_answer: if answered_at_its_submit {
+            pixel_buffers_copied_out_of
+        } else {
+            Vec::new()
+        },
     }))
 }
 
@@ -852,7 +892,8 @@ fn exported_frames_of(
 /// Resolve a copy of `source_surface_id` into `destination_surface_id`, each
 /// texture through `textures_resolved`, which the list's other passes resolve
 /// theirs through too, and declare it as the copy pass `name` of `bound`'s
-/// list, each side bound to the backing it resolved to.
+/// list, each side bound to the backing it resolved to. A source that is a
+/// pixel buffer is noted, once, in `pixel_buffers_copied_out_of`.
 fn declare_a_copy(
     host_gpu_context: &crate::core::context::GpuContext,
     source_surface_id: &str,
@@ -860,6 +901,7 @@ fn declare_a_copy(
     name: &str,
     textures_resolved: &mut TexturesResolvedOnce,
     bound: &mut PassListBoundForOneSubmission,
+    pixel_buffers_copied_out_of: &mut Vec<String>,
 ) -> Result<PassDeclaration> {
     let mut copy =
         host_gpu_context.resolve_a_surface_copy(source_surface_id, destination_surface_id)?;
@@ -867,6 +909,11 @@ fn declare_a_copy(
         textures_resolved.resolve(host_gpu_context, surface_id)
     })?;
     let [source, destination] = copy.into_surface_ids_and_backings();
+    if matches!(source.1, ResolvedSurfaceBacking::PixelBuffer(_))
+        && !pixel_buffers_copied_out_of.contains(&source.0)
+    {
+        pixel_buffers_copied_out_of.push(source.0.clone());
+    }
     let mut side = |(surface_id, backing): (String, ResolvedSurfaceBacking), usage| {
         let resource = bound.resource_of_the_surface(&surface_id, backing.into());
         ResourceAccess::of(resource, usage, PassStages::TRANSFER)

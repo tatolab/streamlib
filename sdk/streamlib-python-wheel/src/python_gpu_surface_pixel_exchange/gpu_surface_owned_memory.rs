@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 use pyo3::exceptions::PyNotImplementedError;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 use pyo3::prelude::*;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -81,6 +80,22 @@ impl GpuSurfaceOwnedMemory {
         &self,
     ) -> Option<&crate::python_helper_process_pixel_exchange::HelperCheckedOutStorageBuffer> {
         self.checked_out_surface.tensor_storage_buffer()
+    }
+
+    /// Return once no list of this helper still copies out of this surface on
+    /// the GPU, where it is a pixel buffer this helper acquired, before it is
+    /// written outside the engine's queue, as the CPU writes it through its own
+    /// mapping; any other surface returns at once.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn wait_for_this_helpers_gpu_reads_before_a_write_outside_the_engine(
+        &self,
+        python: Python<'_>,
+    ) -> PyResult<()> {
+        match &self.checked_out_surface {
+            HelperCheckedOutSurface::PixelBuffer(pixel_surface) => pixel_surface
+                .wait_for_this_helpers_gpu_reads_before_a_write_outside_the_engine(python),
+            _ => Ok(()),
+        }
     }
 
     /// Off Linux no export staging exists: a macOS surface is its IOSurface's

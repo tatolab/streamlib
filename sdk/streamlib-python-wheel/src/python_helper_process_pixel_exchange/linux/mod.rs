@@ -724,6 +724,7 @@ impl HelperProcessGpuExchangeClient {
                     bytes_per_row: pixel_buffer_pool_slot_import.bytes_per_row,
                     pixel_buffer_pool_slot_import,
                     release_to_parent: None,
+                    writes_wait_for_the_gpu_reads: None,
                     unregister_foreign_from_surface_share: None,
                     held_against_producer_reuse,
                     exchange_client: Arc::clone(self),

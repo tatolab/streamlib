@@ -413,6 +413,14 @@ pub(crate) struct EscalateResponseOk {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) exported_frames: Option<Vec<EscalateResponseExportedFrame>>,
 
+    /// The surface id of each pixel buffer a `declare_frame_program`
+    /// answered at its submit copies out of, which the GPU reads after the
+    /// reply: until a later reply names the batch among
+    /// `gpu_times_of_completed_batches`, the helper sends
+    /// `wait_for_the_gpu_reads_of_a_pixel_buffer` before it writes one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) pixel_buffers_read_after_the_reply: Option<Vec<String>>,
+
     /// Whether a `declare_frame_program` was dropped, its frame past the
     /// project's budget of frames in flight, or a texture it exports finding
     /// every slot of its node output pool held: nothing of it was submitted.

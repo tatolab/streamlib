@@ -46,6 +46,10 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         other nodes go on acquiring. Past the device's memory budget the call
         raises, naming the heap (on macOS, Metal's working set). Neither
         refusal waits on another holder; the node drops that frame.
+
+        A pass list copying out of it returns without waiting for the copy;
+        a write lock on it waits for the GPU to finish reading it, as
+        `GpuSurfaceHandle.lock` says.
         """
         ...
 
