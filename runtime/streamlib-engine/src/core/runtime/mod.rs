@@ -33,7 +33,7 @@ pub(crate) use projects_and_their_venv::project_venv_made_with_the_runtime_unit_
 pub(crate) use projects_loaded_in_this_runtime::loaded_project::what_a_panic_said;
 #[cfg(test)]
 pub(crate) use projects_loaded_in_this_runtime::project_step_coordinator::{
-    NextStepOpening, open_the_step_after_once_no_node_is_at_its_graphics_budget,
+    NextStepOpening, StepLedgerReading, open_the_step_after_once_no_node_is_at_its_graphics_budget,
     open_the_waiting_step_once_no_node_is_at_its_graphics_budget,
 };
 mod machine_state_and_process_end;

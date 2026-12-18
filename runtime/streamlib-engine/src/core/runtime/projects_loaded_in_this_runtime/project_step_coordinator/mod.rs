@@ -16,8 +16,9 @@ use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
 };
 use crate::core::graph::{
-    Graph, GraphEdgeWithComponents, GraphNodeWithComponents, GraphWeight, LinkState,
-    LinkStateComponent, NodeMetrics, StateComponent, StepProgressReadingOfOneNode,
+    Graph, GraphEdgeWithComponents, GraphNodeWithComponents, GraphWeight,
+    LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, LinkState, LinkStateComponent,
+    NodeMetrics, StateComponent, StepProgressReadingOfOneNode,
 };
 use crate::core::media_clock::MediaClock;
 use crate::core::nodes::NodeState;
@@ -100,6 +101,9 @@ impl StepLedgerReading {
     /// wrote it. So is a link into a windowed port, which takes its bags only
     /// once they fill a window, however many steps that spans, and a link to
     /// or from a node paced by real time, which stands outside the barrier.
+    /// A link into a function node evaluated in its readers' islands is
+    /// balanced once for each reader's read of its channel, under that read's
+    /// identity, since the function node takes nothing itself.
     /// A viewer's display view is the viewer's, never the project's, so no step
     /// waits on it or on its link.
     pub(crate) fn read_off(graph: &Graph) -> Self {
@@ -161,13 +165,7 @@ impl StepLedgerReading {
             }
         }
         for link in graph.traversal().e(()).iter() {
-            if is_a_link_of_a_display_view_of_a_viewer(graph, link)
-                || node_run_ids_that_take_bags_on_their_own_pace
-                    .contains(link.to_port().node_run_id().as_str())
-                || link_ids_into_a_windowed_port.contains(link.id.as_str())
-                || node_run_ids_paced_by_real_time.contains(link.source().node_run_id().as_str())
-                || node_run_ids_paced_by_real_time.contains(link.to_port().node_run_id().as_str())
-            {
+            if is_a_link_of_a_display_view_of_a_viewer(graph, link) {
                 reading.link_ids_off_the_balance.insert(link.id.to_string());
                 continue;
             }
@@ -175,28 +173,60 @@ impl StepLedgerReading {
                 .get::<LinkStateComponent>()
                 .map_or(link.state, |link_state| link_state.0)
                 == LinkState::Wired;
-            let (taken_bags, dropped_bags) = taken_and_dropped_bags_by_link_id
-                .get(link.id.as_str())
-                .copied()
-                .unwrap_or_default();
+            let source_node_run_id = link.source().node_run_id().as_str();
             let written_bags = written_bags_by_output_port
                 .get(&(
-                    link.source().node_run_id().to_string(),
+                    source_node_run_id.to_string(),
                     link.source().port_name().to_string(),
                 ))
                 .copied()
                 .unwrap_or_default();
-            reading.links_by_link_id.insert(
-                link.id.to_string(),
-                StepLedgerEntryOfOneLink {
-                    written_bags,
-                    taken_bags,
-                    dropped_bags,
-                    is_wired,
-                    destination_is_restarting_its_helper: node_run_ids_restarting_their_helper
-                        .contains(link.to_port().node_run_id().as_str()),
-                },
-            );
+            // Each read is counted under its wiring link id.
+            let wiring_link_ids_with_their_reader = link
+                .get::<LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent>()
+                .map(|read_through| {
+                    read_through
+                        .reads_by_island_link
+                        .iter()
+                        .map(|read| {
+                            (
+                                read.wiring_link_id.to_string(),
+                                read.reader_input_port.node_run_id().as_str(),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                });
+            if wiring_link_ids_with_their_reader.is_some() {
+                reading.link_ids_off_the_balance.insert(link.id.to_string());
+            }
+            let balanced_links = wiring_link_ids_with_their_reader.unwrap_or_else(|| {
+                vec![(link.id.to_string(), link.to_port().node_run_id().as_str())]
+            });
+            for (balanced_link_id, destination_node_run_id) in balanced_links {
+                if node_run_ids_that_take_bags_on_their_own_pace.contains(destination_node_run_id)
+                    || link_ids_into_a_windowed_port.contains(balanced_link_id.as_str())
+                    || node_run_ids_paced_by_real_time.contains(source_node_run_id)
+                    || node_run_ids_paced_by_real_time.contains(destination_node_run_id)
+                {
+                    reading.link_ids_off_the_balance.insert(balanced_link_id);
+                    continue;
+                }
+                let (taken_bags, dropped_bags) = taken_and_dropped_bags_by_link_id
+                    .get(balanced_link_id.as_str())
+                    .copied()
+                    .unwrap_or_default();
+                reading.links_by_link_id.insert(
+                    balanced_link_id,
+                    StepLedgerEntryOfOneLink {
+                        written_bags,
+                        taken_bags,
+                        dropped_bags,
+                        is_wired,
+                        destination_is_restarting_its_helper: node_run_ids_restarting_their_helper
+                            .contains(destination_node_run_id),
+                    },
+                );
+            }
         }
         reading
     }

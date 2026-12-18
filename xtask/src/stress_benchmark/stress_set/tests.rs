@@ -19,8 +19,8 @@ fn the_committed_stress_set_names_only_stress_projects_that_exist() {
         "the moving cubes are gated"
     );
     assert!(
-        !stress_set.runs_unpaced("virtual-set-50-materials-cubes-moving"),
-        "the moving cubes' unpaced run is left out until it draws on a stepped clock"
+        stress_set.runs_unpaced("virtual-set-50-materials-cubes-moving"),
+        "the moving cubes draw on a stepped clock, so their unpaced run is gated"
     );
     assert_eq!(
         stress_set.report_only_until("virtual-set-50-materials-camera-orbiting"),
