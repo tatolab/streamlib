@@ -740,9 +740,10 @@ class ComputeKernel(Protocol):
 
         On Linux it returns once the engine's GPU queue has it, and every
         reader of a texture it writes is ordered after the write, as `PassList`
-        says. A dispatch writing a storage buffer, or binding one whose tensor
-        the node is writing outside the engine, returns once its work is done,
-        so a tensor it wrote reads back through `torch.from_dlpack`.
+        says. A dispatch writing a storage buffer, or, on Linux, binding one
+        whose tensor the node is writing outside the engine, returns once its
+        work is done, so a tensor it wrote reads back through
+        `torch.from_dlpack`.
 
         A dispatch is a pass list of one, as `PassList` says: called inside the node's
         per-frame function it belongs to that call's frame, so a frame past the
