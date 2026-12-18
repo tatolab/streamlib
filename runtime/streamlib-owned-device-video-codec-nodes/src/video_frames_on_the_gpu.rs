@@ -18,7 +18,7 @@ use streamlib_consumer_rhi::VulkanLayout;
 use streamlib_surface_client::{
     publish_image_layout_on_surface_share, release_check_out_on_surface_share,
 };
-use streamlib_vulkan_video::{EncodeFinished, EncodePacket, EncodeSubmission};
+use streamlib_vulkan_video::{EncodeFinished, EncodePacket, EncodeSubmission, VideoError};
 
 use crate::encoded_video_publication::EncodedVideoAccessUnit;
 
@@ -103,16 +103,47 @@ impl VideoFramesOnTheGpu {
             + usize::from(self.pixel_buffer_a_stalled_copy_reads.is_some())
     }
 
-    /// Keep surface `surface_id` checked out: its pixel buffer's copy was
-    /// reported stalled, and the GPU reads it until the copy lands.
-    pub(crate) fn read_by_a_stalled_copy(&mut self, surface_id: &str) {
-        self.pixel_buffer_a_stalled_copy_reads = Some(surface_id.to_owned());
+    /// Why surface `surface_id`'s pixel buffer was not handed to the GPU,
+    /// for `encode_failure`: a copy reported stalled still reads it, so the
+    /// surface stays checked out until the copy lands.
+    pub(crate) fn a_pixel_buffer_not_handed(
+        &mut self,
+        node_type_name: &str,
+        surface_id: &str,
+        encode_failure: &VideoError,
+    ) -> String {
+        if matches!(encode_failure, VideoError::PixelBufferCopyStalled { .. }) {
+            self.pixel_buffer_a_stalled_copy_reads = Some(surface_id.to_owned());
+        }
+        format!("{node_type_name}: encode failed: {encode_failure}")
     }
 
     /// Whether a stalled copy still reads surface `surface_id`, so it stays
     /// checked out.
     pub(crate) fn a_stalled_copy_reads(&self, surface_id: &str) -> bool {
         self.pixel_buffer_a_stalled_copy_reads.as_deref() == Some(surface_id)
+    }
+
+    /// Let go of surface `surface_id`'s check-out after its frame was handed
+    /// over, unless the GPU still reads it: in place, as
+    /// `a_frame_on_the_gpu_reads_it` says, or through a stalled copy of its
+    /// pixel buffer. Whether it was let go of.
+    pub(crate) fn let_go_of_the_check_out_unless_the_gpu_reads_it(
+        &mut self,
+        node_type_name: &str,
+        surface_share_connection: &UnixStream,
+        surface_id: &str,
+        a_frame_on_the_gpu_reads_it: bool,
+    ) -> bool {
+        if a_frame_on_the_gpu_reads_it || self.a_stalled_copy_reads(surface_id) {
+            return false;
+        }
+        if let Err(release_refusal) =
+            release_check_out_on_surface_share(surface_share_connection, surface_id)
+        {
+            tracing::warn!("{node_type_name}: {release_refusal}");
+        }
+        true
     }
 
     /// Let go of the surface a stalled copy read once the encoder says the

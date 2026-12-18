@@ -302,9 +302,23 @@ fn a_frame_reported_and_still_held_counts_until_the_gpu_lets_it_go() {
 fn a_pixel_buffer_a_stalled_copy_reads_stays_checked_out_until_the_copy_lands() {
     let surface_share = surface_share_with_no_service();
     let mut frames = VideoFramesOnTheGpu::default();
-    frames.read_by_a_stalled_copy("surface-7");
-    assert!(frames.a_stalled_copy_reads("surface-7"));
-    assert!(!frames.a_stalled_copy_reads("surface-8"));
+    let why = frames.a_pixel_buffer_not_handed(
+        "Encoder",
+        "surface-7",
+        &VideoError::PixelBufferCopyStalled {
+            waited: std::time::Duration::from_secs(2),
+        },
+    );
+    assert!(why.starts_with("Encoder: encode failed: "), "{why}");
+    assert!(
+        !frames.let_go_of_the_check_out_unless_the_gpu_reads_it(
+            "Encoder",
+            &surface_share,
+            "surface-7",
+            false
+        ),
+        "the hand-off keeps the check-out a stalled copy reads"
+    );
     assert_eq!(
         frames.frames_the_gpu_holds(),
         1,
@@ -326,4 +340,31 @@ fn a_pixel_buffer_a_stalled_copy_reads_stays_checked_out_until_the_copy_lands() 
     assert!(!frames.a_stalled_copy_reads("surface-7"));
     assert_eq!(frames.frames_the_gpu_holds(), 0);
     assert_eq!(frames.still_held_after_they_were_reported(), 0);
+}
+
+#[test]
+fn a_pixel_buffer_refused_for_anything_but_a_stall_is_let_go_of_at_once() {
+    let surface_share = surface_share_with_no_service();
+    let mut frames = VideoFramesOnTheGpu::default();
+    frames.a_pixel_buffer_not_handed(
+        "Encoder",
+        "surface-7",
+        &VideoError::PixelBufferCopyStillOnTheGpu,
+    );
+    assert!(frames.let_go_of_the_check_out_unless_the_gpu_reads_it(
+        "Encoder",
+        &surface_share,
+        "surface-7",
+        false
+    ));
+    assert!(
+        !frames.let_go_of_the_check_out_unless_the_gpu_reads_it(
+            "Encoder",
+            &surface_share,
+            "surface-8",
+            true
+        ),
+        "a frame the GPU reads in place keeps its check-out"
+    );
+    assert_eq!(frames.frames_the_gpu_holds(), 0);
 }

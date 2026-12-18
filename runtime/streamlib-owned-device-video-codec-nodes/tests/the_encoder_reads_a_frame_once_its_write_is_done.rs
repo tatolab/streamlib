@@ -154,22 +154,22 @@ fn the_encoder_hands_a_frame_over_before_the_write_it_names_is_done_and_reads_it
         return;
     };
     let handing_over = Instant::now();
-    let (submission, layout_left_in) = // SAFETY: the texture and its timeline live until the test ends, after
+    // SAFETY: the texture and its timeline live until the test ends, after
     // the GPU lets the frame go.
-    unsafe {
+    let (submission, layout_left_in) = unsafe {
         on_the_device
-        .encoder
-        .submit_rgba_texture_produced_in_another_process(
-            RgbaTextureProducedInAnotherProcess {
-                texture: &on_the_device.texture,
-                published_layout: THE_LAYOUT_THE_ENGINE_PUBLISHED,
-                produce_done: Some(&on_the_device.imported_produce_done),
-                produce_done_value: 1,
-            },
-            Some(TIMESTAMP_NS),
-        )
+            .encoder
+            .submit_rgba_texture_produced_in_another_process(
+                RgbaTextureProducedInAnotherProcess {
+                    texture: &on_the_device.texture,
+                    published_layout: THE_LAYOUT_THE_ENGINE_PUBLISHED,
+                    produce_done: Some(&on_the_device.imported_produce_done),
+                    produce_done_value: 1,
+                },
+                Some(TIMESTAMP_NS),
+            )
     }
-        .expect("the frame is handed to the GPU");
+    .expect("the frame is handed to the GPU");
     let handed_over_in = handing_over.elapsed();
     std::thread::sleep(UNDONE_FOR.saturating_sub(handed_over_in));
     let read_back_while_undone = on_the_device.encoder.take_the_finished_encodes();
@@ -209,22 +209,22 @@ fn a_frame_naming_a_value_with_no_timeline_to_wait_on_is_refused() {
     let Some(mut on_the_device) = an_engine_texture_on_the_encode_device() else {
         return;
     };
-    let refusal = // SAFETY: the texture and its timeline live until the test ends, after
+    // SAFETY: the texture and its timeline live until the test ends, after
     // the GPU lets the frame go.
-    unsafe {
+    let refusal = unsafe {
         on_the_device
-        .encoder
-        .submit_rgba_texture_produced_in_another_process(
-            RgbaTextureProducedInAnotherProcess {
-                texture: &on_the_device.texture,
-                published_layout: THE_LAYOUT_THE_ENGINE_PUBLISHED,
-                produce_done: None,
-                produce_done_value: 3,
-            },
-            Some(TIMESTAMP_NS),
-        )
+            .encoder
+            .submit_rgba_texture_produced_in_another_process(
+                RgbaTextureProducedInAnotherProcess {
+                    texture: &on_the_device.texture,
+                    published_layout: THE_LAYOUT_THE_ENGINE_PUBLISHED,
+                    produce_done: None,
+                    produce_done_value: 3,
+                },
+                Some(TIMESTAMP_NS),
+            )
     }
-        .expect_err("a value with no timeline to wait on is refused");
+    .expect_err("a value with no timeline to wait on is refused");
     assert!(
         matches!(
             &refusal.why,

@@ -36,8 +36,15 @@ const ENCODE_PROGRESS_LOG_INTERVAL_FRAMES: u64 = 300;
 /// A video encoder node's native half: where its frames are encoded, and the
 /// publication of their access units on its `encoded_video` port.
 pub struct VulkanVideoEncoder {
-    node: VideoCodecNodeIdentity,
     session: VideoCodecHostSessionOfTheNode,
+    answers: EncodeAnswersOfTheHost,
+}
+
+/// What a video encoder node makes of the video codec host's answers: the
+/// publication of the frames encoded, and whether the next frame it sends
+/// must be a sync point.
+pub(crate) struct EncodeAnswersOfTheHost {
+    node: VideoCodecNodeIdentity,
     next_frame_must_be_a_sync_point: bool,
     publication: EncodedVideoPublication,
     frames_encoded: u64,
@@ -88,14 +95,8 @@ impl VulkanVideoEncoder {
         )
         .map_err(VideoCodecRefusal::into_message)?;
         Ok(Self {
-            node,
             session,
-            next_frame_must_be_a_sync_point: false,
-            publication: EncodedVideoPublication::new(node.elementary_stream),
-            frames_encoded: 0,
-            first_frame_reported: false,
-            publication_refusals: 0,
-            frames_in_flight: 0,
+            answers: EncodeAnswersOfTheHost::new(node),
         })
     }
 
@@ -114,18 +115,67 @@ impl VulkanVideoEncoder {
             self.session.connected()? == VideoCodecHostSessionConnection::OpenedAgain;
         let request = VideoCodecHostRequest::EncodeFrame {
             frame: VideoFrameToEncode::of_the_frame_read(frame),
-            as_a_sync_point: self.next_frame_must_be_a_sync_point || opened_again,
+            as_a_sync_point: self.answers.the_next_frame_must_be_a_sync_point() || opened_again,
         };
         let asked = Instant::now();
         let (reply, _) = self.session.ask(&request, 0)?;
-        let mut answer = reply.into_the_encode()?;
+        let answer = reply.into_the_encode()?;
         tracing::debug!(
             asked_ms = asked.elapsed().as_secs_f64() * 1000.0,
             frames_encoded = answer.frames_encoded.len(),
             frames_in_flight = answer.frames_in_flight,
             "{}: a frame was handed to the video codec host",
-            self.node.node_type_name
+            self.answers.node.node_type_name
         );
+        self.answers
+            .take_the_answer_to_the_frame_sent(answer, encoded_video)
+    }
+
+    /// Publish on `encoded_video` the frames `collected` names of those the
+    /// video codec host has on its GPU. Asks nothing while no frame is on the
+    /// GPU.
+    pub fn publish_the_frames_encoded(
+        &mut self,
+        encoded_video: &dyn EncodedVideoOutputPort,
+        collected: EncodedFramesCollected,
+    ) -> Result<(), VideoFrameNotEncoded> {
+        if self.answers.frames_in_flight == 0 {
+            return Ok(());
+        }
+        let request = VideoCodecHostRequest::CollectEncodedFrames { collected };
+        let (reply, _) = self.session.ask(&request, 0)?;
+        let answer = reply.into_the_encode()?;
+        self.answers
+            .publish_what_the_host_answered(answer, encoded_video);
+        Ok(())
+    }
+}
+
+impl EncodeAnswersOfTheHost {
+    pub(crate) fn new(node: VideoCodecNodeIdentity) -> Self {
+        Self {
+            node,
+            next_frame_must_be_a_sync_point: false,
+            publication: EncodedVideoPublication::new(node.elementary_stream),
+            frames_encoded: 0,
+            first_frame_reported: false,
+            publication_refusals: 0,
+            frames_in_flight: 0,
+        }
+    }
+
+    /// Whether the next frame sent must be a sync point.
+    pub(crate) fn the_next_frame_must_be_a_sync_point(&self) -> bool {
+        self.next_frame_must_be_a_sync_point
+    }
+
+    /// Take the host's `answer` to a frame sent: publish the frames it names
+    /// on `encoded_video`, and say why the frame sent was not encoded.
+    pub(crate) fn take_the_answer_to_the_frame_sent(
+        &mut self,
+        mut answer: VideoEncodeAnswer,
+        encoded_video: &dyn EncodedVideoOutputPort,
+    ) -> Result<(), VideoFrameNotEncoded> {
         let the_frame_sent = answer.the_frame_sent.take();
         // Consumed before the answer's frames are published, so a frame
         // published now that asks for a sync point asks for the next.
@@ -141,25 +191,7 @@ impl VulkanVideoEncoder {
         }
     }
 
-    /// Publish on `encoded_video` the frames `collected` names of those the
-    /// video codec host has on its GPU. Asks nothing while no frame is on the
-    /// GPU.
-    pub fn publish_the_frames_encoded(
-        &mut self,
-        encoded_video: &dyn EncodedVideoOutputPort,
-        collected: EncodedFramesCollected,
-    ) -> Result<(), VideoFrameNotEncoded> {
-        if self.frames_in_flight == 0 {
-            return Ok(());
-        }
-        let request = VideoCodecHostRequest::CollectEncodedFrames { collected };
-        let (reply, _) = self.session.ask(&request, 0)?;
-        let answer = reply.into_the_encode()?;
-        self.publish_what_the_host_answered(answer, encoded_video);
-        Ok(())
-    }
-
-    fn publish_what_the_host_answered(
+    pub(crate) fn publish_what_the_host_answered(
         &mut self,
         answer: VideoEncodeAnswer,
         encoded_video: &dyn EncodedVideoOutputPort,

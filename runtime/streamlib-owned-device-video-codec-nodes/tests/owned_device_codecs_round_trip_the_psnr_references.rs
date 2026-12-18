@@ -46,8 +46,9 @@ use streamlib_owned_device_video_codec_nodes::video_codec_host_protocol::{
 };
 use streamlib_owned_device_video_codec_nodes::video_decoder_settings::VideoDecoderSettings;
 use streamlib_vulkan_video::{
-    Codec, DecodedPictureDelivery, Preset, RgbaPixelBufferVideoEncoder, SimpleDecoder,
-    SimpleDecoderConfig, SimpleEncoder, SimpleEncoderConfig, VulkanVideoCodecDevice,
+    Codec, DecodedPictureDelivery, EncodePacket, Preset, RgbaPixelBufferVideoEncoder,
+    SimpleDecoder, SimpleDecoderConfig, SimpleEncoder, SimpleEncoderConfig, VideoError,
+    VulkanVideoCodecDevice,
 };
 
 /// The references' extent; 1080 lines is a multiple of neither codec's block,
@@ -166,12 +167,50 @@ fn owned_device_decoder(
     .expect("a decode session on the owned device")
 }
 
+/// A reference frame in a pixel buffer an encoder reads.
+struct ReferenceInAPixelBuffer {
+    /// `None` once a copy reported stalled left it to the GPU.
+    pixel_buffer: Option<ConsumerVulkanBuffer>,
+}
+
+impl ReferenceInAPixelBuffer {
+    /// Encode the reference on `encoder` as the frame stamped
+    /// `timestamp_ns`. A copy reported stalled still reads the buffer, so
+    /// the buffer is left as it is, never destroyed, before the refusal
+    /// fails the test.
+    fn encode_on(
+        &mut self,
+        encoder: &mut RgbaPixelBufferVideoEncoder,
+        timestamp_ns: i64,
+    ) -> Result<Vec<EncodePacket>, VideoError> {
+        let pixel_buffer = self
+            .pixel_buffer
+            .as_ref()
+            .expect("the reference's pixel buffer was left to a stalled copy");
+        // SAFETY: the buffer lives until the encode returns; refused with a
+        // stalled copy, it is leaked below rather than let go of.
+        let encoded = unsafe {
+            encoder.encode_rgba_pixel_buffer(
+                pixel_buffer,
+                u64::from(REFERENCE_WIDTH) * 4,
+                REFERENCE_WIDTH,
+                REFERENCE_HEIGHT,
+                timestamp_ns,
+            )
+        };
+        if matches!(encoded, Err(VideoError::PixelBufferCopyStalled { .. })) {
+            std::mem::forget(self.pixel_buffer.take());
+        }
+        encoded
+    }
+}
+
 /// One reference frame in memory the runtime's device exported, imported
 /// onto the owned device as a pixel buffer.
 fn reference_imported_onto_the_owned_device(
     reference: &Rgba8Picture,
     owned_device: &OwnedVulkanVideoCodecDevice,
-) -> ConsumerVulkanBuffer {
+) -> ReferenceInAPixelBuffer {
     let gpu = gpu_context();
     let exported_by_the_runtime = gpu
         .create_opaque_fd_export_buffer(reference.rgba.len() as u64, false)
@@ -184,12 +223,15 @@ fn reference_imported_onto_the_owned_device(
         .expect("an opaque fd of the runtime's buffer");
     // SAFETY: a fresh fd the export handed over, owned by nothing else.
     let opaque_fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
-    ConsumerVulkanBuffer::from_opaque_fd(
+    let pixel_buffer = ConsumerVulkanBuffer::from_opaque_fd(
         owned_device.consumer_vulkan_device(),
         opaque_fd,
         byte_size,
     )
-    .expect("the runtime's memory imports onto the owned device")
+    .expect("the runtime's memory imports onto the owned device");
+    ReferenceInAPixelBuffer {
+        pixel_buffer: Some(pixel_buffer),
+    }
 }
 
 #[test]
@@ -232,24 +274,15 @@ fn round_trip_every_psnr_reference_on_owned_devices(codec: Codec) {
             .to_string_lossy()
             .to_string();
         let reference = Rgba8Picture::read_png(&reference_path);
-        let pixel_buffer =
+        let mut pixel_buffer =
             reference_imported_onto_the_owned_device(&reference, &owned_encode_device);
         let mut last_picture = None;
         for frame_of_reference in 0..FRAMES_PER_REFERENCE {
             let timestamp_ns = 1_000_000_000 + frame_index * FRAME_INTERVAL_NS;
             frame_index += 1;
-            // SAFETY: `pixel_buffer` outlives the call, and a copy refused as
-            // stalled fails the test before it is let go of.
-            let packets = unsafe {
-                encoder.encode_rgba_pixel_buffer(
-                    &pixel_buffer,
-                    u64::from(REFERENCE_WIDTH) * 4,
-                    REFERENCE_WIDTH,
-                    REFERENCE_HEIGHT,
-                    timestamp_ns,
-                )
-            }
-            .expect("the frame encodes on the owned device");
+            let packets = pixel_buffer
+                .encode_on(&mut encoder, timestamp_ns)
+                .expect("the frame encodes on the owned device");
             assert_eq!(
                 packets.len(),
                 1,
@@ -344,23 +377,18 @@ fn bytes_of_two_seconds_at(
         })
         .expect("complex_pattern is among the references");
     let reference = Rgba8Picture::read_png(&reference_path);
-    let pixel_buffer = reference_imported_onto_the_owned_device(&reference, owned_encode_device);
+    let mut pixel_buffer =
+        reference_imported_onto_the_owned_device(&reference, owned_encode_device);
     let mut bytes = 0;
     for frame_index in 0..2 * FRAMES_PER_REFERENCE as i64 {
-        // SAFETY: `pixel_buffer` outlives the call, and a copy refused as
-        // stalled fails the test before it is let go of.
-        let packets = unsafe {
-            encoder.encode_rgba_pixel_buffer(
-                &pixel_buffer,
-                u64::from(REFERENCE_WIDTH) * 4,
-                REFERENCE_WIDTH,
-                REFERENCE_HEIGHT,
+        let packets = pixel_buffer
+            .encode_on(
+                &mut encoder,
                 1_000_000_000 + frame_index * FRAME_INTERVAL_NS,
             )
-        }
-        .unwrap_or_else(|failure| {
-            panic!("{codec:?} at {bitrate_bps} b/s: frame {frame_index} encodes: {failure}")
-        });
+            .unwrap_or_else(|failure| {
+                panic!("{codec:?} at {bitrate_bps} b/s: frame {frame_index} encodes: {failure}")
+            });
         assert_eq!(packets.len(), 1, "{codec:?}: one access unit per frame");
         if frame_index == 0 {
             assert!(
@@ -419,23 +447,18 @@ fn two_seconds_of_access_units(
 ) -> Vec<(Vec<u8>, bool)> {
     let mut encoder = owned_device_encoder(owned_encode_device, codec);
     let reference = Rgba8Picture::read_png(&psnr_reference_paths()[0]);
-    let pixel_buffer = reference_imported_onto_the_owned_device(&reference, owned_encode_device);
+    let mut pixel_buffer =
+        reference_imported_onto_the_owned_device(&reference, owned_encode_device);
     (0..2 * FRAMES_PER_REFERENCE as i64)
         .flat_map(|frame_index| {
-            // SAFETY: `pixel_buffer` outlives the call, and a copy refused as
-            // stalled fails the test before it is let go of.
-            unsafe {
-                encoder.encode_rgba_pixel_buffer(
-                    &pixel_buffer,
-                    u64::from(REFERENCE_WIDTH) * 4,
-                    REFERENCE_WIDTH,
-                    REFERENCE_HEIGHT,
+            pixel_buffer
+                .encode_on(
+                    &mut encoder,
                     1_000_000_000 + frame_index * FRAME_INTERVAL_NS,
                 )
-            }
-            .expect("the frame encodes on the owned device")
-            .into_iter()
-            .map(|packet| (packet.data, packet.is_keyframe))
+                .expect("the frame encodes on the owned device")
+                .into_iter()
+                .map(|packet| (packet.data, packet.is_keyframe))
         })
         .collect()
 }

@@ -377,24 +377,7 @@ impl RgbaPixelBufferVideoEncoder {
                 pixel_buffer.size()
             )));
         }
-        let canvas_fits = self
-            .rgba_canvas
-            .as_ref()
-            .is_some_and(|canvas| canvas.width == width && canvas.height == height);
-        if !canvas_fits {
-            // A conversion the GPU still holds reads the canvas let go of
-            // here, so the canvas is replaced only once the GPU is done.
-            self.encoder.hand_out_every_encode_in_flight_later()?;
-            self.rgba_canvas = None;
-            self.rgba_canvas = Some(RgbaCanvasFilledFromPixelBuffers::new(
-                &self.encoder.codec_device,
-                width,
-                height,
-            )?);
-        }
-        let Some(canvas) = self.rgba_canvas.as_mut() else {
-            return Err(VideoError::Rhi("the RGBA canvas did not mint".to_string()));
-        };
+        let canvas = self.the_canvas_sized_for(width, height)?;
         canvas.fill_from(pixel_buffer.buffer(), bytes_per_row)?;
         let canvas_view = canvas.image_view;
         // SAFETY: the canvas is this encoder's, replaced only once the GPU is
@@ -411,6 +394,41 @@ impl RgbaPixelBufferVideoEncoder {
             )
         }
         .map_err(VideoError::from)
+    }
+
+    /// The canvas of a `width` x `height` frame, the one there when it fits,
+    /// and otherwise a new one replacing it. Refused while the canvas there
+    /// is still read on the GPU: by the last copy into it, which reads the
+    /// caller's pixel buffer until it lands, or by a conversion.
+    pub(crate) fn the_canvas_sized_for(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) -> VideoResult<&mut RgbaCanvasFilledFromPixelBuffers> {
+        let canvas_fits = self
+            .rgba_canvas
+            .as_ref()
+            .is_some_and(|canvas| canvas.width == width && canvas.height == height);
+        if !canvas_fits {
+            // The copy into the canvas let go of here would be left on the
+            // GPU, reading the caller's buffer while the new canvas's fence
+            // says nothing of it.
+            if self.the_last_pixel_buffer_copy_is_still_on_the_gpu() {
+                return Err(VideoError::PixelBufferCopyStillOnTheGpu);
+            }
+            // A conversion the GPU still holds reads the canvas let go of
+            // here, so the canvas is replaced only once the GPU is done.
+            self.encoder.hand_out_every_encode_in_flight_later()?;
+            self.rgba_canvas = None;
+            self.rgba_canvas = Some(RgbaCanvasFilledFromPixelBuffers::new(
+                &self.encoder.codec_device,
+                width,
+                height,
+            )?);
+        }
+        self.rgba_canvas
+            .as_mut()
+            .ok_or_else(|| VideoError::Rhi("the RGBA canvas did not mint".to_string()))
     }
 
     /// Whether the last pixel buffer's copy, as one refused with

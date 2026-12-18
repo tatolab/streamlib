@@ -23,7 +23,7 @@ use streamlib_consumer_rhi::{
 use streamlib_surface_client::{
     CheckedOutPixelBuffer, CheckedOutPixelBufferMemory, CheckedOutSurface, CheckedOutTexture,
     CheckedOutTextureMemory, check_out_surface_on_surface_share, connect_to_surface_share_socket,
-    pool_slot_key_of_surface_id, release_check_out_on_surface_share,
+    pool_slot_key_of_surface_id,
 };
 use streamlib_vulkan_video::{
     EncodeSubmission, FrameNotHandedToTheEncoder, Preset, RgbaPixelBufferVideoEncoder,
@@ -370,18 +370,13 @@ impl VideoEncodeOnADevice {
                 }
             }
         };
-        let the_gpu_reads_the_surface = matches!(handed, Ok(Ok(GpuReadsTheSurface::UntilReadBack)))
-            || self
-                .frames_on_the_gpu
-                .a_stalled_copy_reads(frame.surface_id());
-        if !the_gpu_reads_the_surface
-            && let Err(release_refusal) = release_check_out_on_surface_share(
+        self.frames_on_the_gpu
+            .let_go_of_the_check_out_unless_the_gpu_reads_it(
+                node_type_name,
                 &self.surface_share_connection,
                 frame.surface_id(),
-            )
-        {
-            tracing::warn!("{node_type_name}: {release_refusal}");
-        }
+                matches!(handed, Ok(Ok(GpuReadsTheSurface::UntilReadBack))),
+            );
         match handed {
             Ok(handed) => handed.map(|_| VideoFrameEncodeOutcome::Submitted),
             Err(refusal) => Ok(VideoFrameEncodeOutcome::RefusedForItsFormat { refusal }),
@@ -470,11 +465,11 @@ impl VideoEncodeOnADevice {
         let submission = match submitted {
             Ok(submission) => submission,
             Err(encode_failure) => {
-                if matches!(encode_failure, VideoError::PixelBufferCopyStalled { .. }) {
-                    self.frames_on_the_gpu
-                        .read_by_a_stalled_copy(frame.surface_id());
-                }
-                return Err(format!("{node_type_name}: encode failed: {encode_failure}"));
+                return Err(self.frames_on_the_gpu.a_pixel_buffer_not_handed(
+                    node_type_name,
+                    frame.surface_id(),
+                    &encode_failure,
+                ));
             }
         };
         self.keep_the_frame_handed(frame, submission, None);
