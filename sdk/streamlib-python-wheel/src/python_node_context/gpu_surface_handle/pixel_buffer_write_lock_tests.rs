@@ -1,9 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A write lock on a pixel buffer this helper acquired waits for the GPU's
-//! reads of it a list of this helper left running: `lock(read_only=False)`
-//! asks the parent to wait for them, and a read-only lock asks nothing. The
+//! A write lock on a pixel buffer this helper acquired, or on another handle
+//! resolving its surface id, waits for the GPU's reads of it a list of this
+//! helper left running: `lock(read_only=False)` asks the parent to wait for
+//! them, and a read-only lock asks nothing. The
 //! pixel buffer is the engine's own, checked in with a surface-share service;
 //! a fake parent answers the acquire, the list and the wait.
 
@@ -124,9 +125,14 @@ impl APixelBufferThisHelperAcquires {
     }
 
     /// Acquire the pixel buffer, send a list copying out of it, and lock it
-    /// as `read_only` says; answers every op the parent was asked after the
-    /// list.
-    fn asked_by_a_lock_after_a_copy_out(&self, read_only: bool) -> Vec<String> {
+    /// as `read_only` says, through the handle the acquire answered or, where
+    /// `through_a_resolved_alias` says so, through another one resolving its
+    /// surface id; answers every op the parent was asked after the list.
+    fn asked_by_a_lock_after_a_copy_out(
+        &self,
+        read_only: bool,
+        through_a_resolved_alias: bool,
+    ) -> Vec<String> {
         let exchange_client = Python::attach(|python| {
             self.share.exchange_client_labeled_importing_on_answered_by(
                 "pixel-buffer-write-lock",
@@ -151,11 +157,18 @@ impl APixelBufferThisHelperAcquires {
                 .expect("the parent answers the list");
             let asked_before_the_lock = self.ops_asked(python).len();
 
+            let acquired = HelperCheckedOutSurface::PixelBuffer(acquired);
+            let (locked, _acquired_held) = if through_a_resolved_alias {
+                let resolved = exchange_client
+                    .resolve_surface(python, &pixel_buffer_surface_id)
+                    .expect("the pixel buffer resolves by its surface id");
+                (resolved, Some(acquired))
+            } else {
+                (acquired, None)
+            };
             let handle = Bound::new(
                 python,
-                PythonGpuSurfaceHandle::from_helper_checked_out_surface(
-                    HelperCheckedOutSurface::PixelBuffer(acquired),
-                ),
+                PythonGpuSurfaceHandle::from_helper_checked_out_surface(locked),
             )
             .expect("the handle binds");
             let lock_arguments = PyDict::new(python);
@@ -183,7 +196,24 @@ fn a_write_lock_on_a_pixel_buffer_a_list_still_reads_waits_for_the_reads() {
         return;
     };
     assert_eq!(
-        pixel_buffer.asked_by_a_lock_after_a_copy_out(false),
+        pixel_buffer.asked_by_a_lock_after_a_copy_out(false, false),
+        vec!["wait_for_the_gpu_reads_of_a_pixel_buffer".to_string()],
+    );
+}
+
+/// A write lock through another handle resolving the same pixel buffer's
+/// surface id waits for the same reads: it writes the same pages.
+///
+/// Mental-revert: resolve the pixel buffer with nothing to wait through, and
+/// the parent is asked nothing.
+#[test]
+fn a_write_lock_through_a_resolved_alias_of_a_pixel_buffer_a_list_still_reads_waits_for_the_reads()
+{
+    let Some(pixel_buffer) = APixelBufferThisHelperAcquires::checked_in() else {
+        return;
+    };
+    assert_eq!(
+        pixel_buffer.asked_by_a_lock_after_a_copy_out(false, true),
         vec!["wait_for_the_gpu_reads_of_a_pixel_buffer".to_string()],
     );
 }
@@ -196,7 +226,7 @@ fn a_read_only_lock_on_a_pixel_buffer_a_list_still_reads_asks_nothing() {
     };
     assert!(
         pixel_buffer
-            .asked_by_a_lock_after_a_copy_out(true)
+            .asked_by_a_lock_after_a_copy_out(true, false)
             .is_empty()
     );
 }

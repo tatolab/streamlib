@@ -249,6 +249,31 @@ fn a_write_after_a_later_batch_reads_the_pixel_buffer_again_still_waits() {
     });
 }
 
+/// A reply noted after a later batch's reply that reads the same pixel
+/// buffer, as replies to lists sent from two threads may be, leaves the write
+/// waiting for the later batch once the earlier one is named completed.
+#[test]
+fn a_write_still_waits_for_a_later_batch_whose_reply_was_noted_first() {
+    Python::initialize();
+    Python::attach(|python| {
+        let helper = AHelperCopyingOutOfAPixelBuffer::answered_with(
+            python,
+            vec![
+                a_reply(python, 5, &[PIXEL_BUFFER], &[]),
+                a_reply(python, 4, &[PIXEL_BUFFER], &[]),
+                a_reply(python, 6, &["another-pixel-buffer"], &[4]),
+            ],
+        );
+        helper.copy_out_of_the_pixel_buffer(python);
+        helper.copy_out_of_the_pixel_buffer(python);
+        helper.copy_out_of_the_pixel_buffer(python);
+        helper
+            .write_the_pixel_buffer(python)
+            .expect("the engine answers the wait");
+        assert_eq!(helper.waits_asked(python).len(), 1);
+    });
+}
+
 /// A wait the engine refuses raises, and the reads are still taken for
 /// running: the next write asks again.
 #[test]

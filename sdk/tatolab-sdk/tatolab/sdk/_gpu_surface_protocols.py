@@ -77,18 +77,21 @@ class GpuSurfaceHandle(Protocol):
     def lock(self, read_only: bool = True) -> None:
         """Open CPU access, declaring read or write intent.
 
-        A read lock performs no wait: ordering against the producer comes
-        from publication, since a source finishes its GPU work before it sends
-        the frame on. A write lock on a pixel buffer the node acquired first
-        waits for the GPU to finish reading it in every pass list of the node
-        that copies out of it, since the CPU writes it in place without
-        waiting on the GPU; it asks the engine only while such a list is not
-        yet known to have completed, so a node writing a ring of three pixel
-        buffers in turn waits on nothing. On macOS the same wait comes before
-        a device-tensor scope over such a pixel buffer is entered, since its
-        tensors write the pixel buffer in place; on Linux the scope's tensors
-        write a staging copy, which the engine copies back into the pixel
-        buffer only after the GPU's earlier reads of it.
+        A read lock performs no wait: ordering against the producer comes from
+        publication, since a source finishes its GPU work before it sends the
+        frame on. A write lock on a pixel buffer the node acquired, or
+        resolved by its surface id, first waits for the GPU to finish reading
+        it in every pass list of the node that copies out of it, since the CPU
+        writes it in place without waiting on the GPU; it asks the engine only
+        while such a list is not yet known to have completed, so a node
+        writing a ring of three pixel buffers in turn usually waits on
+        nothing: submitting a copy never waits, but the write lock on a pixel
+        buffer whose earlier copy the GPU is still running waits for it. On
+        macOS the same wait comes before a device-tensor scope over such a
+        pixel buffer is entered, since its tensors write the pixel buffer in
+        place; on Linux the scope's tensors write a staging copy, which the
+        engine copies back into the pixel buffer only after the GPU's earlier
+        reads of it.
         `read_only=False` marks an exported tensor writable.
 
         Never refused for want of a host mapping: a texture-backed surface

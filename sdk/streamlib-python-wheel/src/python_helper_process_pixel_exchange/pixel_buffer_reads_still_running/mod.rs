@@ -22,8 +22,9 @@ use pyo3::types::PyDict;
 
 use super::escalate_round_trip_waiting_on_the_gpu_to_parent;
 
-/// The batch of this helper that last copied out of each pixel buffer, by the
-/// pixel buffer's surface id, until a reply names the batch completed.
+/// The latest-numbered batch of this helper that copied out of each pixel
+/// buffer, by the pixel buffer's surface id, until a reply names the batch
+/// completed.
 #[derive(Default)]
 pub(crate) struct PixelBufferReadsOfThisHelpersLists {
     batch_reading_each_pixel_buffer: Mutex<HashMap<String, u64>>,
@@ -46,9 +47,15 @@ impl PixelBufferReadsOfThisHelpersLists {
             batch_reading_each_pixel_buffer
                 .retain(|_, reading| !completed_batches.contains(reading));
         }
+        // The latest batch reading a pixel buffer is kept, as batches complete
+        // in the order they are numbered: replies to lists sent from two
+        // threads may be noted in either order.
         if let Some(batch_number) = batch_number {
             for surface_id in pixel_buffers_read_after_the_reply {
-                batch_reading_each_pixel_buffer.insert(surface_id, batch_number);
+                batch_reading_each_pixel_buffer
+                    .entry(surface_id)
+                    .and_modify(|reading| *reading = (*reading).max(batch_number))
+                    .or_insert(batch_number);
             }
         }
     }

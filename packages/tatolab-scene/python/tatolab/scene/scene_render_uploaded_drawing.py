@@ -36,6 +36,9 @@ class UploadedDrawing:
         self._written: "dict[str, Any]" = {}
         # The pixel buffers each float texture is filled through, by its name.
         self._filled_through: "dict[str, TexelsCopiedInOnTheGpu]" = {}
+        # Whether what the draws were handed by the last upload that returned may since have
+        # been written over or let go, so the drawing must be uploaded again before it is drawn.
+        self.must_be_uploaded_again = False
 
     def _texture(self, gpu: Any, name: str, width: int, height: int, texture_format: str) -> Any:
         held = self._held.get(name)
@@ -92,6 +95,7 @@ class UploadedDrawing:
         """Write everything again at the next upload, as after one that failed part way
         through writing over what the drawing before reads."""
         self._written.clear()
+        self.must_be_uploaded_again = True
 
     def _float_texture(self, gpu: Any, name: str, texels: bytes, rows: int) -> Any:
         width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
@@ -156,12 +160,14 @@ class UploadedDrawing:
             self._buffer(gpu, name, corners * 4, [], lambda: corners_in_order(corners, []), "index")
         records = self._float_texture(gpu, "records", textures.records, textures.record_rows)
         images = self._images.array(gpu, textures)
+        deformations = self._deformations(gpu, textures)
+        self.must_be_uploaded_again = False
         return {
             "bindings": {
                 "records": records,
                 IMAGES_BINDING: images,
                 CLAMPED_IMAGES_BINDING: images,
-                "deformations": self._deformations(gpu, textures),
+                "deformations": deformations,
             },
             "vertex_buffers": [vertex_buffer],
             "index_type": "uint32",

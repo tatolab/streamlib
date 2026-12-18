@@ -441,13 +441,15 @@ impl PythonGpuSurfaceHandle {
     ///
     /// A read waits on nothing: ordering against the producer comes from
     /// publication, since a source finishes its GPU work before it writes the
-    /// surface id downstream. A write of a pixel buffer this helper acquired
-    /// first waits for the GPU's reads of it that this helper's lists, answered
-    /// at their submit, left running, since the CPU writes it through its own
-    /// mapping with no wait on the GPU; it asks the engine only while a list
-    /// that copied out of it is not yet known completed, so a ring of pixel
-    /// buffers written in turn waits on nothing. `read_only=False` is what
-    /// marks an exported tensor writable.
+    /// surface id downstream. A write of a pixel buffer this helper acquired,
+    /// or resolved by its surface id, first waits for the GPU's reads of it
+    /// that this helper's lists, answered at their submit, left running, since
+    /// the CPU writes it through its own mapping with no wait on the GPU; it
+    /// asks the engine only while a list that copied out of it is not yet known
+    /// completed, so a ring of pixel buffers written in turn usually waits on
+    /// nothing: submitting a copy never waits, but the write lock on a pixel
+    /// buffer whose earlier copy the GPU is still running waits for it.
+    /// `read_only=False` is what marks an exported tensor writable.
     #[pyo3(signature = (read_only = true))]
     fn lock(&self, python: Python<'_>, read_only: bool) -> PyResult<()> {
         self.refuse_a_cpu_door_this_surface_cannot_take(read_only)?;

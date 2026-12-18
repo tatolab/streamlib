@@ -33,7 +33,8 @@ class TexelsCopiedInOnTheGpu:
     def fill(self, gpu: Any, texture: Any, texels: bytes, dtype: Any) -> None:
         """Have the GPU copy `texels`, every texel of `texture` as four components of `dtype`
         row after row, into `texture` once every frame submitted before it is done reading it.
-        Returns without waiting on the GPU."""
+        The copy is submitted without waiting on the GPU; the write lock on the pixel buffer may
+        still wait for the GPU's copy out of it of the fill that last went through it."""
         pixel_buffer = self._next_pixel_buffer(gpu, texture)
         pixel_buffer.lock(read_only=False)
         try:
