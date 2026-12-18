@@ -81,8 +81,9 @@ class PassList(Protocol):
     own passes.
 
     A tensor a list writes is ordered after its writes as well where the device gives it a
-    completion timeline, on Linux: `__dlpack__` over it waits for the list's writes, and so does
-    a node in another process reading it.
+    completion timeline, on Linux: `__dlpack__` over it waits for the list's writes, where the
+    node acquired the tensor or read it off an input port, and so does a node in another process
+    reading it.
 
     A list still returns only once the GPU has run it when what it touches could be reached no
     other way in order: when a dispatch of it writes a storage buffer, as a tensor's, on macOS or

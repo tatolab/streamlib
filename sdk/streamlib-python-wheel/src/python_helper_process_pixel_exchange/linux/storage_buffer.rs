@@ -197,6 +197,21 @@ impl HelperCheckedOutStorageBuffer {
         .map_err(|unwaited| format!("tensor {:?}: {unwaited}", self.surface_id))
     }
 
+    /// Wait, detached from the interpreter, for the value the latest run of
+    /// this helper binding the tensor signals on its `produce_done`
+    /// timeline, as the descriptor of the pooled frame it reads records it;
+    /// at once for a tensor no run of this helper named, or one of no node
+    /// output pool. Refused by name past the wait.
+    pub(crate) fn wait_for_this_helpers_runs_binding_it(&self, python: Python<'_>) -> PyResult<()> {
+        let value_to_wait_for = self
+            .exchange_client
+            .descriptor_of_the_pooled_gpu_frame_named(&self.surface_id)
+            .map_or(0, |descriptor| descriptor.timeline_value);
+        python
+            .detach(|| self.wait_for_the_engines_batches_binding_it(value_to_wait_for))
+            .map_err(crate::python_node_context::gpu_operation_error)
+    }
+
     /// CUDA's import, if an export has already made it.
     pub(crate) fn cuda_import_already_made(&self) -> Option<Arc<CudaImportedSurface>> {
         self.storage_buffer_pool_slot_import

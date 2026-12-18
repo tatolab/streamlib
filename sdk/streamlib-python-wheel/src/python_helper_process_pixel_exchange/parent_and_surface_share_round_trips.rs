@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyKeyError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use streamlib_consumer_rhi::ConsumerVulkanDevice;
@@ -19,6 +19,28 @@ use super::{
     HelperSurfaceCheckOutLeaseDebt, HelperSurfaceHeldAgainstProducerReuse,
     HelperSurfaceReleaseDebt, NodeOutputPoolRequest,
 };
+
+/// A decimal-string u64 the parent may leave out of its response; `None`
+/// when it did.
+pub(super) fn optional_decimal_string_field(
+    response: &Bound<'_, PyAny>,
+    field: &str,
+) -> PyResult<Option<u64>> {
+    let as_written = match response.get_item(field) {
+        Ok(as_written) if as_written.is_none() => return Ok(None),
+        Ok(as_written) => as_written,
+        Err(lookup_failure) if lookup_failure.is_instance_of::<PyKeyError>(response.py()) => {
+            return Ok(None);
+        }
+        Err(lookup_failure) => return Err(lookup_failure),
+    };
+    let as_written: String = as_written.extract()?;
+    as_written.parse().map(Some).map_err(|_| {
+        crate::python_node_context::gpu_operation_error(format!(
+            "the parent's {field} was {as_written:?}, which is not a decimal u64"
+        ))
+    })
+}
 
 /// One field of an escalate response, named in the failure so a parent
 /// that answered a shape this child does not understand says which part.

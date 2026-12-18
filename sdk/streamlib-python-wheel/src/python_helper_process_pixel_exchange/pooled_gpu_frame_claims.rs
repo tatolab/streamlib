@@ -13,6 +13,7 @@ use streamlib::sdk::context::GpuPoolSlotFrameDescriptorBody;
 use streamlib_surface_client::{gpu_pool_uuid_of_its_wire_name, published_frame_id_of_pool_slot};
 
 use super::HelperProcessGpuExchangeClient;
+use super::parent_and_surface_share_round_trips::optional_decimal_string_field;
 use streamlib_gpu_frame_import_client::GpuPoolSlotFrameClaimOfThisImporter;
 
 /// The pool-slot descriptor a parent's answer to an acquire carries, `None`
@@ -113,35 +114,17 @@ impl HelperProcessGpuExchangeClient {
     /// Record the layout a kernel run left each texture it bound in, and the
     /// value it signals on the `produce_done` timeline of each it wrote.
     pub(crate) fn note_the_texture_layouts_a_run_left(&self, run_response: &Bound<'_, PyAny>) {
-        let Ok(layouts) = run_response.get_item("texture_layouts_after_the_run") else {
-            return;
-        };
-        let Ok(layouts) = layouts.try_iter() else {
-            return;
-        };
-        for layout in layouts.flatten() {
-            let surface_id = layout
-                .get_item("surface_id")
-                .and_then(|value| value.extract::<String>());
-            let image_layout = layout
+        for (surface_id, layout) in
+            surfaces_a_run_response_lists(run_response, "texture_layouts_after_the_run")
+        {
+            if let Ok(image_layout) = layout
                 .get_item("image_layout")
-                .and_then(|value| value.extract::<i32>());
-            let Ok(surface_id) = surface_id else {
-                continue;
-            };
-            if let Ok(image_layout) = image_layout {
+                .and_then(|value| value.extract::<i32>())
+            {
                 self.gpu_pool_claim_tables
                     .note_the_layout_a_run_left(&surface_id, image_layout);
             }
-            let timeline_value = layout
-                .get_item("timeline_value")
-                .and_then(|value| value.extract::<String>())
-                .ok()
-                .and_then(|digits| digits.parse::<u64>().ok());
-            if let Some(timeline_value) = timeline_value {
-                self.gpu_pool_claim_tables
-                    .note_the_timeline_value_a_run_signals(&surface_id, timeline_value);
-            }
+            self.note_the_timeline_value_a_run_listed(&surface_id, &layout);
         }
     }
 
@@ -152,26 +135,19 @@ impl HelperProcessGpuExchangeClient {
         &self,
         run_response: &Bound<'_, PyAny>,
     ) {
-        let Ok(tensor_completions) = run_response.get_item("tensor_completions_after_the_run")
-        else {
-            return;
-        };
-        let Ok(tensor_completions) = tensor_completions.try_iter() else {
-            return;
-        };
-        for tensor_completion in tensor_completions.flatten() {
-            let surface_id = tensor_completion
-                .get_item("surface_id")
-                .and_then(|value| value.extract::<String>());
-            let timeline_value = tensor_completion
-                .get_item("timeline_value")
-                .and_then(|value| value.extract::<String>())
-                .ok()
-                .and_then(|digits| digits.parse::<u64>().ok());
-            if let (Ok(surface_id), Some(timeline_value)) = (surface_id, timeline_value) {
-                self.gpu_pool_claim_tables
-                    .note_the_timeline_value_a_run_signals(&surface_id, timeline_value);
-            }
+        for (surface_id, tensor_completion) in
+            surfaces_a_run_response_lists(run_response, "tensor_completions_after_the_run")
+        {
+            self.note_the_timeline_value_a_run_listed(&surface_id, &tensor_completion);
+        }
+    }
+
+    /// Record the `timeline_value` an entry `listed` of a run's response
+    /// names for the frame `surface_id` names, where it names one.
+    fn note_the_timeline_value_a_run_listed(&self, surface_id: &str, listed: &Bound<'_, PyAny>) {
+        if let Ok(Some(timeline_value)) = optional_decimal_string_field(listed, "timeline_value") {
+            self.gpu_pool_claim_tables
+                .note_the_timeline_value_a_run_signals(surface_id, timeline_value);
         }
     }
 
@@ -197,4 +173,25 @@ impl HelperProcessGpuExchangeClient {
                 published_frame_id_of_pool_slot(&pool_slot_key, pooled_frame.generation)
             })
     }
+}
+
+/// Each entry of the list `field` of a run's response, with the surface id it
+/// names; an entry naming none, and a response listing nothing, yield nothing.
+fn surfaces_a_run_response_lists<'py>(
+    run_response: &Bound<'py, PyAny>,
+    field: &str,
+) -> impl Iterator<Item = (String, Bound<'py, PyAny>)> {
+    run_response
+        .get_item(field)
+        .and_then(|listed| listed.try_iter())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let surface_id = entry
+                .get_item("surface_id")
+                .and_then(|value| value.extract::<String>())
+                .ok()?;
+            Some((surface_id, entry))
+        })
 }

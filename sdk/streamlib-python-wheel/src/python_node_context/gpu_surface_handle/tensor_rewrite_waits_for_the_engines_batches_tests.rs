@@ -52,8 +52,11 @@ class RecordingParent:
 #[test]
 fn a_writable_capsule_waits_for_the_engines_batches_binding_the_tensor() {
     let host_device = HostVulkanDevice::new().expect("the rig must have a Vulkan device");
-    if !host_device.supports_semaphore_export() || host_device.device_is_software() {
-        println!("a device that exports no timeline gives a tensor none to wait on — skipping");
+    if !host_device.supports_semaphore_export() {
+        println!(
+            "hardware test skipped, needing timeline semaphore export: {} exports none",
+            host_device.name()
+        );
         return;
     }
     let share = SurfaceShareUnderTest::start("tensor-rewrite-waits");
