@@ -13,7 +13,6 @@ use std::time::Duration;
 
 use super::a_picture_handed_off_at_its_submit_tests::{
     A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, HELD_BACK_FOR, picture_whose_writes_signal,
-    red_of_every_pixel,
 };
 use super::retained_frame_program_under_test::{
     HelperDeclaringPrograms, a_copy, a_delta_of, a_program, a_surface,
@@ -329,10 +328,19 @@ fn a_write_back_into_a_pixel_buffer_lands_only_after_a_copy_out_of_it_held_back_
         matches!(written_back_once_let_go, Some(Ok(_))),
         "{written_back_once_let_go:?}"
     );
-    let pixels_not_copied_out = red_of_every_pixel(&sandbox, filled.picture.texture())
-        .iter()
-        .filter(|&&red| red != COPIED_OUT)
-        .count();
+    // The copy into the picture leaves it in the general layout, where its
+    // readback reads it from.
+    let pixels_not_copied_out = every_pixel_of_a_texture_in(
+        &sandbox,
+        filled.picture.texture(),
+        SIDE,
+        crate::core::rhi::TextureSourceLayout::General,
+    )
+    .as_chunks::<4>()
+    .0
+    .iter()
+    .filter(|pixel| pixel[0] != COPIED_OUT)
+    .count();
     assert_eq!(
         pixels_not_copied_out, 0,
         "the copy held back read the bytes written back after it"
