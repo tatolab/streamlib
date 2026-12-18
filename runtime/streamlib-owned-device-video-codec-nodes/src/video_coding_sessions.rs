@@ -116,7 +116,26 @@ impl<Session> VideoCodingSessionsOfTheThread<Session> {
         commands: &mpsc::Receiver<VideoCodingSessionCommand<Settings>>,
         wait_for_the_first: Duration,
         codes: impl Fn(&Session) -> bool,
+        open: impl FnMut(Settings, bool) -> Result<Session, VideoCodingSessionNotOpened>,
+    ) {
+        self.take_the_commands_finishing_each_session_closed(
+            commands,
+            wait_for_the_first,
+            codes,
+            open,
+            |_| {},
+        );
+    }
+
+    /// [`Self::take_the_commands`], handing each session a close drops to
+    /// `finish` first, so an encoder publishes what it still has on the GPU.
+    pub(crate) fn take_the_commands_finishing_each_session_closed<Settings>(
+        &mut self,
+        commands: &mpsc::Receiver<VideoCodingSessionCommand<Settings>>,
+        wait_for_the_first: Duration,
+        codes: impl Fn(&Session) -> bool,
         mut open: impl FnMut(Settings, bool) -> Result<Session, VideoCodingSessionNotOpened>,
+        mut finish: impl FnMut(&mut Session),
     ) {
         let first = if self.a_session_was_asked_for {
             None
@@ -156,6 +175,7 @@ impl<Session> VideoCodingSessionsOfTheThread<Session> {
                     if self.coding_with == Some(number) && a_newer_one_waits {
                         self.open[index].let_go = true;
                     } else {
+                        finish(&mut self.open[index].session);
                         self.open.remove(index);
                     }
                 }
@@ -182,6 +202,39 @@ impl<Session> VideoCodingSessionsOfTheThread<Session> {
     #[cfg(test)]
     pub(crate) fn newest_mut(&mut self) -> Option<&mut Session> {
         self.open.last_mut().map(|open| &mut open.session)
+    }
+
+    /// The session the last frame was coded with.
+    pub(crate) fn the_session_coding_mut(&mut self) -> Option<&mut Session> {
+        let coding_with = self.coding_with?;
+        self.open
+            .iter_mut()
+            .find(|open| open.number == coding_with)
+            .map(|open| &mut open.session)
+    }
+
+    /// The older session coding while a newer one waits to take over, when
+    /// [`Self::encode_a_frame`] at `now` would try the newer one, so what
+    /// the older one still has in flight can be finished before the newer
+    /// one's first frame.
+    pub(crate) fn the_older_session_coding_before_the_newest_is_tried(
+        &mut self,
+        now: Instant,
+    ) -> Option<&mut Session> {
+        let newest = self.open.len().checked_sub(1)?;
+        let coding_with = self.coding_with?;
+        let older = self
+            .open
+            .iter()
+            .position(|open| open.number == coding_with)
+            .filter(|&index| index != newest)?;
+        if self.open[newest]
+            .next_try
+            .is_some_and(|next_try| now < next_try)
+        {
+            return None;
+        }
+        Some(&mut self.open[older].session)
     }
 
     /// Encode one frame at `now` with `encode`.

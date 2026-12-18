@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! One encoder node's session on a Vulkan Video encode device: each frame
-//! checked out over surface-share, imported onto the device and encoded
-//! there. The device is the machine's video codec host's, shared by every
-//! session it runs on that GPU, or one the node's helper opened for itself.
+//! checked out over surface-share, imported onto the device and handed to the
+//! GPU there, its access units read back once its encode finishes. The device
+//! is the machine's video codec host's, shared by every session it runs on
+//! that GPU, or one the node's helper opened for itself.
 
 use std::collections::HashMap;
 use std::os::fd::{FromRawFd as _, IntoRawFd as _, OwnedFd};
@@ -22,16 +23,14 @@ use streamlib_consumer_rhi::{
 use streamlib_surface_client::{
     CheckedOutPixelBuffer, CheckedOutPixelBufferMemory, CheckedOutSurface, CheckedOutTexture,
     CheckedOutTextureMemory, check_out_surface_on_surface_share, connect_to_surface_share_socket,
-    pool_slot_key_of_surface_id, publish_image_layout_on_surface_share,
-    release_check_out_on_surface_share,
+    pool_slot_key_of_surface_id, release_check_out_on_surface_share,
 };
 use streamlib_vulkan_video::{
-    Preset, RgbaPixelBufferVideoEncoder, SimpleEncoder, SimpleEncoderConfig, VideoError,
-    VulkanVideoCodecDevice,
+    EncodeSubmission, Preset, RgbaPixelBufferVideoEncoder, RgbaTextureProducedInAnotherProcess,
+    SimpleEncoder, SimpleEncoderConfig, VideoError, VulkanVideoCodecDevice,
 };
 
 use crate::VideoCodecNodeIdentity;
-use crate::encoded_video_publication::EncodedVideoAccessUnit;
 use crate::image_frame_on_the_video_port::{
     ImageFrameReadByTheEncoder, ImageFrameStatedByItsMessage,
 };
@@ -43,6 +42,8 @@ use crate::video_codec_retry_gate::{
     VIDEO_CODEC_RETRY_INTERVAL, VideoCodecRefusal, VideoCodecRetryGate,
 };
 use crate::video_encoder_settings::{VideoEncodeSessionShape, VideoEncoderSettings};
+pub use crate::video_frames_on_the_gpu::VideoFrameEncoded;
+use crate::video_frames_on_the_gpu::{VideoFrameOnTheGpu, VideoFramesOnTheGpu};
 
 /// Imports kept, one per producer pool slot; a producer's pool is far smaller.
 const MOST_SURFACE_IMPORTS_KEPT: usize = 32;
@@ -89,10 +90,12 @@ impl VideoFrameToEncode {
     }
 }
 
-/// What encoding one frame came to.
+/// What came of the frame a request sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VideoFrameEncodeOutcome {
-    Encoded(VideoFrameEncoded),
+    /// It is on the GPU; its access units come back with this or a later
+    /// answer, once its encode has finished.
+    Submitted,
     /// Its producer recycled the surface before the check-out, so it was
     /// skipped.
     NotCheckedOut,
@@ -101,9 +104,33 @@ pub enum VideoFrameEncodeOutcome {
     DiscardedWithoutASession,
     /// The frame is a texture of a format the encoder does not read, so every
     /// frame its producer sends would be refused the same way.
-    RefusedForItsFormat {
-        refusal: String,
-    },
+    RefusedForItsFormat { refusal: String },
+}
+
+/// What the encode session answers a frame or a collection with: what came
+/// of the frame sent, if one was, and every frame read back since the last
+/// answer, in the order the frames were sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VideoEncodeAnswer {
+    /// `None` answering a collection, and the refusal of a frame that was
+    /// not handed to the GPU.
+    pub the_frame_sent: Option<Result<VideoFrameEncodeOutcome, String>>,
+    pub frames_encoded: Vec<VideoFrameEncoded>,
+    /// Why each frame read back without access units was not encoded.
+    pub frames_not_encoded: Vec<String>,
+    /// How many frames are still on the GPU.
+    pub frames_in_flight: u32,
+}
+
+impl VideoEncodeAnswer {
+    /// Every refusal the answer carries.
+    pub fn refusals(&self) -> impl Iterator<Item = &str> {
+        self.the_frame_sent
+            .iter()
+            .filter_map(|sent| sent.as_ref().err())
+            .chain(&self.frames_not_encoded)
+            .map(String::as_str)
+    }
 }
 
 /// The texture formats the encoder imports and reads a picture in.
@@ -145,17 +172,6 @@ pub fn the_texture_format_the_encoder_reads(
         })
 }
 
-/// One frame's access units and the session they were coded in.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VideoFrameEncoded {
-    pub access_units: Vec<EncodedVideoAccessUnit>,
-    /// The session's coded extent, aligned up from the frame's.
-    pub coded_extent: (u32, u32),
-    /// Whether this frame minted a new session, so its first access unit
-    /// opens a new coded sequence.
-    pub minted_a_session: bool,
-}
-
 /// The encoder session and the extent it was minted for.
 struct VideoEncodeSessionMintedFromAFrame {
     encoder: RgbaPixelBufferVideoEncoder,
@@ -180,6 +196,7 @@ pub struct VideoEncodeOnADevice {
     /// reports it, so a mint whose first frame failed is still reported.
     session_minted_and_not_yet_reported: bool,
     frames_not_checked_out: u64,
+    frames_on_the_gpu: VideoFramesOnTheGpu,
 }
 
 impl VideoEncodeOnADevice {
@@ -210,6 +227,7 @@ impl VideoEncodeOnADevice {
             next_frame_must_be_a_sync_point: false,
             session_minted_and_not_yet_reported: false,
             frames_not_checked_out: 0,
+            frames_on_the_gpu: VideoFramesOnTheGpu::default(),
         })
     }
 
@@ -218,8 +236,62 @@ impl VideoEncodeOnADevice {
         self.device.consumer_vulkan_device().name().to_string()
     }
 
-    /// Encode `frame`, as a sync point when `as_a_sync_point`.
+    /// Hand `frame` to the GPU, as a sync point when `as_a_sync_point`, and
+    /// answer with what came of it and every earlier frame whose encode has
+    /// finished. Nothing here waits for the frame's write or its encode on
+    /// the CPU; a texture's surface stays checked out until its encode is
+    /// read back.
     pub fn encode(
+        &mut self,
+        frame: &VideoFrameToEncode,
+        as_a_sync_point: bool,
+    ) -> VideoEncodeAnswer {
+        let the_frame_sent = self.hand_the_frame_to_the_gpu(frame, as_a_sync_point);
+        self.read_back_what_finished(false);
+        self.answer(Some(the_frame_sent))
+    }
+
+    /// Answer with every frame whose encode has finished; with
+    /// `wait_for_every_frame_in_flight`, with every frame on the GPU, each
+    /// waited for at most the encoder's bound.
+    pub fn collect(&mut self, wait_for_every_frame_in_flight: bool) -> VideoEncodeAnswer {
+        self.read_back_what_finished(wait_for_every_frame_in_flight);
+        self.answer(None)
+    }
+
+    fn answer(
+        &mut self,
+        the_frame_sent: Option<Result<VideoFrameEncodeOutcome, String>>,
+    ) -> VideoEncodeAnswer {
+        let (frames_encoded, frames_not_encoded) = self.frames_on_the_gpu.take_what_was_read_back();
+        VideoEncodeAnswer {
+            the_frame_sent,
+            frames_encoded,
+            frames_not_encoded,
+            frames_in_flight: self.frames_on_the_gpu.count() as u32,
+        }
+    }
+
+    /// Read back the frames whose encodes have finished, or, with
+    /// `wait_for_every_frame_in_flight`, every frame on the GPU.
+    fn read_back_what_finished(&mut self, wait_for_every_frame_in_flight: bool) {
+        let Some(session) = self.minted_session.as_mut() else {
+            return;
+        };
+        let encoder = session.encoder.encoder_mut();
+        let finished = if wait_for_every_frame_in_flight {
+            encoder.wait_for_every_encode_in_flight()
+        } else {
+            encoder.take_the_finished_encodes()
+        };
+        self.frames_on_the_gpu.finished(
+            self.node.node_type_name,
+            &self.surface_share_connection,
+            finished,
+        );
+    }
+
+    fn hand_the_frame_to_the_gpu(
         &mut self,
         frame: &VideoFrameToEncode,
         as_a_sync_point: bool,
@@ -247,10 +319,10 @@ impl VideoEncodeOnADevice {
                 return Ok(VideoFrameEncodeOutcome::NotCheckedOut);
             }
         };
-        let encoded = match checked_out {
+        let handed = match checked_out {
             CheckedOutSurface::PixelBuffer(pixel_buffer) => {
                 match the_pixel_buffer_format_the_encoder_reads(&pixel_buffer.format_wire_name) {
-                    Ok(()) => Ok(self.encode_checked_out_pixel_buffer(frame, pixel_buffer)),
+                    Ok(()) => Ok(self.hand_the_checked_out_pixel_buffer(frame, pixel_buffer)),
                     Err(refusal) => Err(format!(
                         "{node_type_name}: surface {:?} {refusal}",
                         frame.surface_id()
@@ -259,7 +331,7 @@ impl VideoEncodeOnADevice {
             }
             CheckedOutSurface::Texture(texture) => {
                 match the_texture_format_the_encoder_reads(&texture.format_wire_name) {
-                    Ok(format) => Ok(self.encode_checked_out_texture(frame, texture, format)),
+                    Ok(format) => Ok(self.hand_the_checked_out_texture(frame, texture, format)),
                     Err(refusal) => Err(format!(
                         "{node_type_name}: surface {:?} {refusal}",
                         frame.surface_id()
@@ -267,32 +339,61 @@ impl VideoEncodeOnADevice {
                 }
             }
         };
-        if let Err(release_refusal) =
-            release_check_out_on_surface_share(&self.surface_share_connection, frame.surface_id())
+        let the_gpu_reads_the_surface = matches!(handed, Ok(Ok(GpuReadsTheSurface::UntilReadBack)));
+        if !the_gpu_reads_the_surface
+            && let Err(release_refusal) = release_check_out_on_surface_share(
+                &self.surface_share_connection,
+                frame.surface_id(),
+            )
         {
             tracing::warn!("{node_type_name}: {release_refusal}");
         }
-        let access_units = match encoded {
-            Ok(encoded) => encoded?,
-            Err(refusal) => return Ok(VideoFrameEncodeOutcome::RefusedForItsFormat { refusal }),
-        };
+        match handed {
+            Ok(handed) => handed.map(|_| VideoFrameEncodeOutcome::Submitted),
+            Err(refusal) => Ok(VideoFrameEncodeOutcome::RefusedForItsFormat { refusal }),
+        }
+    }
+
+    /// The frame `submission` names is on the GPU: keep it, holding the check-out of
+    /// `surface_id_checked_out` until it is read back.
+    fn keep_the_frame_handed(
+        &mut self,
+        frame: &VideoFrameToEncode,
+        submission: EncodeSubmission,
+        surface_id_checked_out: Option<String>,
+        layout_to_publish: Option<VulkanLayout>,
+    ) {
         let coded_extent = self
             .minted_session
             .as_ref()
             .map(|minted| minted.encoder.encoder().aligned_extent())
             .unwrap_or((frame.width, frame.height));
-        Ok(VideoFrameEncodeOutcome::Encoded(VideoFrameEncoded {
-            access_units,
+        self.frames_on_the_gpu.handed(VideoFrameOnTheGpu {
+            submission,
+            surface_id_checked_out,
+            layout_to_publish,
+            timestamp_ns: frame.timestamp_ns,
             coded_extent,
             minted_a_session: std::mem::take(&mut self.session_minted_and_not_yet_reported),
-        }))
+        });
+        self.next_frame_must_be_a_sync_point = false;
     }
 
-    fn encode_checked_out_pixel_buffer(
+    /// Read back every frame on the GPU before what they read is let go of.
+    fn read_back_every_frame_on_the_gpu(&mut self) {
+        if self.frames_on_the_gpu.count() > 0 {
+            self.read_back_what_finished(true);
+        }
+    }
+
+    /// Copy a checked-out pixel buffer onto the GPU and hand its encode
+    /// over: the copy has landed when this returns, so the check-out is let
+    /// go of now.
+    fn hand_the_checked_out_pixel_buffer(
         &mut self,
         frame: &VideoFrameToEncode,
         checked_out: CheckedOutPixelBuffer,
-    ) -> Result<Vec<EncodedVideoAccessUnit>, String> {
+    ) -> Result<GpuReadsTheSurface, String> {
         let node_type_name = self.node.node_type_name;
         let (width, height, bytes_per_row) = (
             checked_out.width,
@@ -317,9 +418,9 @@ impl VideoEncodeOnADevice {
                     frame.surface_id()
                 )
             })?;
-        let packets = session
+        let submission = session
             .encoder
-            .encode_rgba_pixel_buffer(
+            .submit_rgba_pixel_buffer(
                 pixel_buffer,
                 bytes_per_row,
                 width,
@@ -329,25 +430,21 @@ impl VideoEncodeOnADevice {
             .map_err(|encode_failure| {
                 format!("{node_type_name}: encode failed: {encode_failure}")
             })?;
-        self.next_frame_must_be_a_sync_point = false;
-        Ok(packets
-            .into_iter()
-            .map(|packet| EncodedVideoAccessUnit {
-                annex_b_access_unit_bytes: packet.data,
-                is_sync_point: packet.is_keyframe,
-            })
-            .collect())
+        self.keep_the_frame_handed(frame, submission, None, None);
+        Ok(GpuReadsTheSurface::NoLonger)
     }
 
-    /// Encode a texture in the layout its last user published, then hand it
-    /// back to the producer's queue family and publish the layout it is left
-    /// in, so the next reader's acquire names it.
-    fn encode_checked_out_texture(
+    /// Hand the encode of a texture in the layout its last user published
+    /// to the GPU: the conversion waits there for the write the frame names,
+    /// acquires the texture from the producer's queue family and releases it
+    /// back once it has read it. The surface stays checked out, and the
+    /// layout it is left in unpublished, until the frame is read back.
+    fn hand_the_checked_out_texture(
         &mut self,
         frame: &VideoFrameToEncode,
         checked_out: CheckedOutTexture,
         format: TextureFormat,
-    ) -> Result<Vec<EncodedVideoAccessUnit>, String> {
+    ) -> Result<GpuReadsTheSurface, String> {
         let node_type_name = self.node.node_type_name;
         let surface_id = frame.surface_id();
         let (width, height) = (checked_out.width, checked_out.height);
@@ -361,57 +458,29 @@ impl VideoEncodeOnADevice {
         if self.next_frame_must_be_a_sync_point {
             session.encoder.encoder_mut().force_idr();
         }
-        let texture = self
-            .imported_textures
-            .texture_once_its_write_is_done(node_type_name, frame)?;
-        texture
-            .acquire_from_foreign_layout(published_layout)
-            .map_err(|refusal| {
-                format!(
-                    "{node_type_name}: texture {surface_id:?} could not be acquired from its \
-                     producer: {refusal}"
-                )
-            })?;
-        let rgba_image_view = texture.image_view().map_err(|refusal| {
-            format!("{node_type_name}: texture {surface_id:?} has no image view: {refusal}")
-        })?;
-        let (packets, layout_left_in) = session
+        let imported = self.imported_textures.imported_for(node_type_name, frame)?;
+        let (submission, layout_left_in) = session
             .encoder
             .encoder_mut()
-            .encode_rgba_image_published_in(
-                texture.image(),
-                rgba_image_view,
-                published_layout,
-                width,
-                height,
+            .submit_rgba_texture_produced_in_another_process(
+                RgbaTextureProducedInAnotherProcess {
+                    texture: &imported.texture,
+                    published_layout,
+                    produce_done: imported.produce_done.as_ref(),
+                    produce_done_value: frame.produce_done_value,
+                },
                 Some(frame.timestamp_ns),
             )
             .map_err(|encode_failure| {
                 format!("{node_type_name}: encode failed: {encode_failure}")
             })?;
-        texture
-            .release_to_foreign_layout(layout_left_in, layout_left_in)
-            .map_err(|refusal| {
-                format!(
-                    "{node_type_name}: texture {surface_id:?} could not be released to its \
-                     producer: {refusal}"
-                )
-            })?;
-        if layout_left_in != published_layout {
-            publish_image_layout_on_surface_share(
-                &self.surface_share_connection,
-                surface_id,
-                layout_left_in.0,
-            )?;
-        }
-        self.next_frame_must_be_a_sync_point = false;
-        Ok(packets
-            .into_iter()
-            .map(|packet| EncodedVideoAccessUnit {
-                annex_b_access_unit_bytes: packet.data,
-                is_sync_point: packet.is_keyframe,
-            })
-            .collect())
+        self.keep_the_frame_handed(
+            frame,
+            submission,
+            Some(surface_id.to_owned()),
+            (layout_left_in != published_layout).then_some(layout_left_in),
+        );
+        Ok(GpuReadsTheSurface::UntilReadBack)
     }
 
     fn import_texture_unless_already_imported(
@@ -489,6 +558,7 @@ impl VideoEncodeOnADevice {
             })
             .transpose()?;
         if self.imported_textures.count() >= MOST_SURFACE_IMPORTS_KEPT {
+            self.read_back_every_frame_on_the_gpu();
             self.imported_textures.let_go_of_every_one();
         }
         self.imported_textures.keep(
@@ -557,6 +627,7 @@ impl VideoEncodeOnADevice {
             })?,
         };
         if self.imported_pixel_buffers.len() >= MOST_SURFACE_IMPORTS_KEPT {
+            self.read_back_every_frame_on_the_gpu();
             self.imported_pixel_buffers.clear();
         }
         self.imported_pixel_buffers
@@ -571,6 +642,13 @@ impl VideoEncodeOnADevice {
         height: u32,
     ) -> Result<(), String> {
         let node_type_name = self.node.node_type_name;
+        if self
+            .minted_session
+            .as_ref()
+            .is_some_and(|minted| (minted.minted_width, minted.minted_height) != (width, height))
+        {
+            self.read_back_every_frame_on_the_gpu();
+        }
         if let Some(stale_session) = self
             .minted_session
             .take_if(|minted| (minted.minted_width, minted.minted_height) != (width, height))
@@ -659,6 +737,21 @@ impl VideoEncodeOnADevice {
             minted_height: shape.height,
         })
     }
+}
+
+impl Drop for VideoEncodeOnADevice {
+    /// The frames on the GPU are read back before the surface-share
+    /// connection closes, which lets go of every check-out they hold.
+    fn drop(&mut self) {
+        self.read_back_every_frame_on_the_gpu();
+    }
+}
+
+/// Whether the GPU reads a frame's surface in place, so its check-out is
+/// held until the frame is read back.
+enum GpuReadsTheSurface {
+    UntilReadBack,
+    NoLonger,
 }
 
 /// What `mint_failure` means for an encoder of `node_type_name`: the GPU's

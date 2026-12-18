@@ -186,6 +186,16 @@ impl VideoToolboxVideoEncoder {
         Ok(())
     }
 
+    /// Nothing to publish: each frame's access units are published as it is
+    /// encoded.
+    pub fn publish_the_frames_encoded(
+        &mut self,
+        _encoded_video: &dyn EncodedVideoOutputPort,
+        _wait_for_every_frame_in_flight: bool,
+    ) -> Result<(), VideoFrameNotEncoded> {
+        Ok(())
+    }
+
     fn mint_unless_a_session_matches(
         &mut self,
         frame: &ImageFrameReadByTheEncoder,

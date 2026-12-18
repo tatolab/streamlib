@@ -25,7 +25,7 @@ use crate::video_codec_host_protocol::{
 };
 use crate::video_codec_retry_gate::VideoCodecRefusal;
 use crate::video_decode_on_a_device::{VideoDecodeOnADevice, why_the_decode_device_was_refused};
-use crate::video_encode_on_a_device::VideoEncodeOnADevice;
+use crate::video_encode_on_a_device::{VideoEncodeAnswer, VideoEncodeOnADevice};
 
 /// Which device a session codes on: its GPU's `deviceUUID` and the
 /// direction it codes in.
@@ -132,7 +132,8 @@ pub fn serve_one_video_codec_session(connection: UnixStream, devices: &VideoCode
             open_a_decode_session(&session_request, devices)
                 .map(|decode| VideoCodecSessionInTheHost::Decode(Box::new(decode))),
         ),
-        VideoCodecHostRequest::EncodeFrame { .. } => {
+        VideoCodecHostRequest::EncodeFrame { .. }
+        | VideoCodecHostRequest::CollectEncodedFrames { .. } => {
             refuse_the_session(
                 &mut connection,
                 VideoCodecRefusal::ForGood("a frame was sent before a session was opened".into()),
@@ -185,16 +186,36 @@ pub fn serve_one_video_codec_session(connection: UnixStream, devices: &VideoCode
                 },
             ) => {
                 let request_started = Instant::now();
-                let encoded = encode.encode(&frame, as_a_sync_point);
-                tracing::debug!(
-                    request = "encode_frame",
-                    held_ms = request_started.elapsed().as_secs_f64() * 1000.0,
-                    "{node_type_name}: an encode request held the session's thread"
+                let answer = encode.encode(&frame, as_a_sync_point);
+                log_how_long_an_encode_request_held_the_thread(
+                    node_type_name,
+                    "encode_frame",
+                    request_started.elapsed(),
+                    &answer,
                 );
-                if let Err(refusal) = &encoded {
-                    end_the_host_if_the_device_was_lost(refusal);
-                }
-                connection.send(&VideoCodecHostReply::of_the_encode(encoded))
+                answer
+                    .refusals()
+                    .for_each(end_the_host_if_the_device_was_lost);
+                connection.send(&VideoCodecHostReply::Encode(answer))
+            }
+            (
+                VideoCodecSessionInTheHost::Encode(encode),
+                VideoCodecHostRequest::CollectEncodedFrames {
+                    wait_for_every_frame_in_flight,
+                },
+            ) => {
+                let request_started = Instant::now();
+                let answer = encode.collect(wait_for_every_frame_in_flight);
+                log_how_long_an_encode_request_held_the_thread(
+                    node_type_name,
+                    "collect_encoded_frames",
+                    request_started.elapsed(),
+                    &answer,
+                );
+                answer
+                    .refusals()
+                    .for_each(end_the_host_if_the_device_was_lost);
+                connection.send(&VideoCodecHostReply::Encode(answer))
             }
             (
                 VideoCodecSessionInTheHost::Decode(decode),
@@ -211,11 +232,13 @@ pub fn serve_one_video_codec_session(connection: UnixStream, devices: &VideoCode
                     refusal: "an encode session decodes no access unit".to_string(),
                 })
             }
-            (VideoCodecSessionInTheHost::Decode(_), VideoCodecHostRequest::EncodeFrame { .. }) => {
-                connection.send(&VideoCodecHostReply::Refused {
-                    refusal: "a decode session encodes no frame".to_string(),
-                })
-            }
+            (
+                VideoCodecSessionInTheHost::Decode(_),
+                VideoCodecHostRequest::EncodeFrame { .. }
+                | VideoCodecHostRequest::CollectEncodedFrames { .. },
+            ) => connection.send(&VideoCodecHostReply::Refused {
+                refusal: "a decode session encodes no frame".to_string(),
+            }),
         };
         if let Err(failure) = answered {
             tracing::warn!("{node_type_name}: a request could not be answered: {failure}");
@@ -246,6 +269,24 @@ fn answer_a_decode(
             connection.send(&VideoCodecHostReply::Refused { refusal })
         }
     }
+}
+
+/// Log how long answering one encode request held the session's thread —
+/// the time an encoder node's frame costs it here, which a run's log is
+/// searched for to measure it.
+fn log_how_long_an_encode_request_held_the_thread(
+    node_type_name: &str,
+    request: &str,
+    held: std::time::Duration,
+    answer: &VideoEncodeAnswer,
+) {
+    tracing::debug!(
+        request,
+        held_ms = held.as_secs_f64() * 1000.0,
+        frames_encoded = answer.frames_encoded.len(),
+        frames_in_flight = answer.frames_in_flight,
+        "{node_type_name}: an encode request held the session's thread"
+    );
 }
 
 /// How a refusal names a lost Vulkan device.

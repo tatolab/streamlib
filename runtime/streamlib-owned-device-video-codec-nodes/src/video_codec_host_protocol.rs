@@ -4,9 +4,11 @@
 //! What a video codec node and the machine's video codec host say over one
 //! Unix socket per node: the node opens one encode or decode session, then
 //! sends each frame or access unit it reads and waits for what coding it came
-//! to. Each message is a little-endian `u32` length and that many bytes of
-//! MessagePack; a decode's reply also carries, as `SCM_RIGHTS`, the DMA-BUF
-//! of each of the host's picture buffers the session has not been sent yet.
+//! to. An encode is answered once the frame is on the GPU, with every earlier
+//! frame whose encode has finished since. Each message is a little-endian
+//! `u32` length and that many bytes of MessagePack; a decode's reply also
+//! carries, as `SCM_RIGHTS`, the DMA-BUF of each of the host's picture
+//! buffers the session has not been sent yet.
 
 use std::io::{self, Read, Write};
 use std::os::fd::{BorrowedFd, OwnedFd};
@@ -22,11 +24,11 @@ use streamlib_vulkan_video::DecodedPictureSampleFormat;
 
 use crate::VideoCodecNodeIdentity;
 use crate::video_decoder_settings::VideoDecoderSettings;
-use crate::video_encode_on_a_device::{VideoFrameEncodeOutcome, VideoFrameToEncode};
+use crate::video_encode_on_a_device::{VideoEncodeAnswer, VideoFrameToEncode};
 use crate::video_encoder_settings::VideoEncoderSettings;
 
 /// The protocol both ends speak; a session asking for another is refused.
-pub const VIDEO_CODEC_HOST_PROTOCOL_VERSION: u32 = 5;
+pub const VIDEO_CODEC_HOST_PROTOCOL_VERSION: u32 = 6;
 
 /// The longest message either end reads; a frame's access units are far
 /// smaller.
@@ -42,10 +44,17 @@ pub const MOST_PICTURE_BUFFERS_A_DECODE_SENDS: usize = 32;
 pub enum VideoCodecHostRequest {
     /// The first message on an encoder node's connection.
     OpenEncodeSession(VideoEncodeSessionRequest),
-    /// One frame to encode, answered before the next is sent.
+    /// One frame to encode, answered before the next is sent: once the
+    /// frame is on the GPU, with every earlier frame whose encode finished.
     EncodeFrame {
         frame: VideoFrameToEncode,
         as_a_sync_point: bool,
+    },
+    /// Hand back every frame whose encode has finished; with
+    /// `wait_for_every_frame_in_flight`, every frame on the GPU, each waited
+    /// for at most the encoder's bound.
+    CollectEncodedFrames {
+        wait_for_every_frame_in_flight: bool,
     },
     /// The first message on a decoder node's connection.
     OpenDecodeSession(VideoDecodeSessionRequest),
@@ -131,8 +140,8 @@ pub enum VideoDecodeGroupStart {
 pub enum VideoCodecHostReply {
     /// The session is open on the named device.
     SessionOpened { device_name: String },
-    /// What encoding the frame came to.
-    Encode(VideoFrameEncodeOutcome),
+    /// What came of the frame sent, and the frames whose encodes finished.
+    Encode(VideoEncodeAnswer),
     /// The pictures decoding the access unit completed.
     Decode(VideoAccessUnitDecoded),
     /// The request was refused, and a later one would meet the same refusal.
@@ -143,18 +152,10 @@ pub enum VideoCodecHostReply {
 }
 
 impl VideoCodecHostReply {
-    /// The reply to an encode that came to `encoded`.
-    pub fn of_the_encode(encoded: Result<VideoFrameEncodeOutcome, String>) -> Self {
-        match encoded {
-            Ok(outcome) => Self::Encode(outcome),
-            Err(refusal) => Self::Refused { refusal },
-        }
-    }
-
-    /// What the encode this replies to came to.
-    pub fn into_the_encode(self) -> Result<VideoFrameEncodeOutcome, String> {
+    /// What the encode or collection this replies to came to.
+    pub fn into_the_encode(self) -> Result<VideoEncodeAnswer, String> {
         match self {
-            Self::Encode(outcome) => Ok(outcome),
+            Self::Encode(answer) => Ok(answer),
             Self::Refused { refusal } | Self::RefusedForNow { refusal } => Err(refusal),
             Self::SessionOpened { .. } => {
                 Err("the video codec host answered a frame as a session's opening".to_string())
