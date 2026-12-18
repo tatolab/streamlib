@@ -122,11 +122,11 @@ pub(super) struct PassListRecording {
 /// Leaving the scope normally runs the list; leaving it by a raise runs
 /// nothing, because half a frame is not what the author wrote.
 ///
-/// A list holding a draw returns once the engine's queue has it, not once the
-/// GPU has run it: every reader of what it writes, a later list, a readback,
-/// another process, is ordered after its writes complete. Any other list
-/// returns once its work is done, so a dispatch's or a copy's writes are
-/// visible when the scope is left. A list's GPU times arrive, pass by pass and
+/// A list returns once the engine's queue has it, not once the GPU has run it:
+/// every reader of a texture it writes, a later list, a readback, another
+/// process, is ordered after its writes complete. A list writing a storage
+/// buffer or a pixel buffer, which carry no completion its readers could wait
+/// on, returns once its work is done. A list's GPU times arrive, pass by pass and
 /// by name, with a later list's reply, in `gpu_times_of_completed_batches`,
 /// named by this list's `batch_number`. A frame past the project's budget of
 /// frames in flight raises `FrameDroppedAtTheFramesInFlightBudget` here.

@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::super::pass_lowering::LoweredBoundStorageBuffer;
 use super::{
+    LoweredBoundStorageBuffer,
     a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on,
     a_bound_storage_buffer_needs_the_batchs_wait,
 };
@@ -77,7 +77,7 @@ fn a_draw_binding_a_shared_storage_buffer_its_shaders_write_makes_its_batch_wait
         "a binding its shaders may write is lowered as unwritten"
     );
     assert!(
-        a_bound_storage_buffer_needs_the_batchs_wait(&lowered.buffer, lowered.written, true),
+        a_bound_storage_buffer_needs_the_batchs_wait(&lowered, true),
         "a batch whose draw may write a shared storage buffer is answered at its submit"
     );
 }
@@ -97,12 +97,12 @@ fn a_draw_binding_a_shared_storage_buffer_its_shaders_never_write_waits_only_off
     assert_eq!(access, StorageAccess::Read);
     assert!(!lowered.written);
     assert!(
-        !a_bound_storage_buffer_needs_the_batchs_wait(&lowered.buffer, lowered.written, true),
+        !a_bound_storage_buffer_needs_the_batchs_wait(&lowered, true),
         "a batch only reading a shared storage buffer waits where a reading batch is answered \
          at its submit"
     );
     assert!(
-        a_bound_storage_buffer_needs_the_batchs_wait(&lowered.buffer, lowered.written, false),
+        a_bound_storage_buffer_needs_the_batchs_wait(&lowered, false),
         "a batch only reading a shared storage buffer is answered at its submit where a reading \
          batch is not"
     );

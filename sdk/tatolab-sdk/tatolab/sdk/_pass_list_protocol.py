@@ -72,18 +72,19 @@ class PassList(Protocol):
     a raise runs nothing, because half a frame is not what the author wrote.
 
     A list returns once the engine's GPU queue has it, not once the GPU has run it, whether it
-    draws, dispatches, copies or fills a mip chain. Every reader of what it writes is ordered after its writes complete: a later list or
-    kernel on the engine's GPU, a CPU readback, a node in another process, which waits for the
-    completion value the frame it reads names or checks the surface out, and native code handed
-    a raw handle through `export_dma_buf` or `export_opaque_fd`, whose export waits for the
-    texture's writes. A node never waits for its own passes.
+    draws, dispatches, copies or fills a mip chain. Every reader of what it writes is ordered
+    after its writes complete: a later list or kernel on the engine's GPU, a CPU readback, a node
+    in another process, which waits for the completion value the frame it reads names or checks
+    the surface out, and native code handed a raw handle through `export_dma_buf` or
+    `export_opaque_fd`, whose export waits for the texture's writes. A node never waits for its
+    own passes.
 
     A list still returns only once the GPU has run it when its readers could learn of its writes
-    no other way: when it writes a storage buffer another process may import, as a tensor's is,
-    which `__dlpack__` reads as soon as the list returns, when it binds such a buffer where a
-    batch only reading one waits, when it copies into a pixel buffer, when it writes a texture another process may import on a
-    device that gives it no completion timeline, or when it writes a texture whose memory was
-    handed out as a raw handle.
+    no other way: when a dispatch of it writes a storage buffer, as a tensor's, which `__dlpack__`
+    reads as soon as the list returns; when a draw of it binds a storage buffer another process
+    may import that its shaders do not declare never written; when it copies into a pixel
+    buffer; when it writes a texture another process may import on a device that gives it no
+    completion timeline; or when it writes a texture whose memory was handed out as a raw handle.
 
     The list's own GPU times are not known when it returns: they arrive, pass by pass and by
     name, with a later list's reply, in `gpu_times_of_completed_batches`, named by this list's

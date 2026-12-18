@@ -382,10 +382,9 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         and one submission for the frame. A later pass reads what an earlier
         one wrote. A list returns once the engine's GPU queue has it, and every
         reader of what it writes is ordered after its writes complete, but
-        where `PassList` names a wait. Its GPU times
-        arrive with a later list, and a frame past the project's budget of
-        frames on the GPU raises `FrameDroppedAtTheFramesInFlightBudget`, as
-        `PassList` says.
+        where `PassList` names a wait. Its GPU times arrive with a later list,
+        and a frame past the project's budget of frames on the GPU raises
+        `FrameDroppedAtTheFramesInFlightBudget`, as `PassList` says.
         """
         ...
 

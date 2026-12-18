@@ -68,6 +68,48 @@ fn a_picture_with_a_completion_timeline(
         .expect("a picture whose writes signal a completion timeline")
 }
 
+/// The surfaces `the_list` names: the one it draws, the one it brightens
+/// that into, and the one it copies that into.
+const THE_LISTS_SURFACES: [&str; 3] = ["mixed-drawn", "mixed-brightened", "mixed-copied"];
+
+/// The draw kernel and the brighten kernel `the_list` runs, registered under
+/// request ids starting with `request_id_prefix`.
+fn the_draw_and_brighten_kernels(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    request_id_prefix: &str,
+) -> (String, String) {
+    let draw_kernel_id = register_graphics_kernel_or_panic(
+        sandbox,
+        registry,
+        register_from_slang(
+            &format!("reg-{request_id_prefix}-draw"),
+            &frame_number_fragment_slang(80),
+        ),
+    )
+    .handle_id;
+    let brighten_request_id = format!("reg-{request_id_prefix}-brighten");
+    let brighten_kernel_id = match handle_register_compute_kernel(
+        sandbox,
+        registry,
+        brighten_request_id.clone(),
+        EscalateRequestRegisterComputeKernel {
+            samplers: Vec::new(),
+            bindings: Vec::new(),
+            push_constant_size: 0,
+            request_id: brighten_request_id,
+            source: BRIGHTEN_SLANG.to_string(),
+            stage: "compute".to_string(),
+            entry_point: String::new(),
+            spv_hex: String::new(),
+        },
+    ) {
+        EscalateResponse::Ok(ok) => ok.handle_id,
+        other => panic!("registering the brighten kernel failed: {other:?}"),
+    };
+    (draw_kernel_id, brighten_kernel_id)
+}
+
 /// The list of passes `passes` names `drawn`, `brightened` and `copied` in:
 /// draw into `drawn` where it draws, brighten `drawn` into `brightened`, copy
 /// `brightened` into `copied` where it copies.
@@ -173,31 +215,9 @@ fn a_list_of_a_draw_a_dispatch_and_a_copy_signals_each_surface_in_queue_order() 
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let draw_kernel_id = register_graphics_kernel_or_panic(
-        &sandbox,
-        &registry,
-        register_from_slang("reg-mixed-draw", &frame_number_fragment_slang(80)),
-    )
-    .handle_id;
-    let brighten_kernel_id = match handle_register_compute_kernel(
-        &sandbox,
-        &registry,
-        "reg-mixed-brighten".to_string(),
-        EscalateRequestRegisterComputeKernel {
-            samplers: Vec::new(),
-            bindings: Vec::new(),
-            push_constant_size: 0,
-            request_id: "reg-mixed-brighten".to_string(),
-            source: BRIGHTEN_SLANG.to_string(),
-            stage: "compute".to_string(),
-            entry_point: String::new(),
-            spv_hex: String::new(),
-        },
-    ) {
-        EscalateResponse::Ok(ok) => ok.handle_id,
-        other => panic!("registering the brighten kernel failed: {other:?}"),
-    };
-    let surfaces = ["mixed-drawn", "mixed-brightened", "mixed-copied"]
+    let (draw_kernel_id, brighten_kernel_id) =
+        the_draw_and_brighten_kernels(&sandbox, &registry, "mixed");
+    let surfaces = THE_LISTS_SURFACES
         .map(|surface_id| a_picture_with_a_completion_timeline(&sandbox, surface_id));
 
     let mut values_of_each_list = Vec::new();
@@ -220,7 +240,7 @@ fn a_list_of_a_draw_a_dispatch_and_a_copy_signals_each_surface_in_queue_order() 
         .expect("must produce a response");
         assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
         values_of_each_list.push(
-            ["mixed-drawn", "mixed-brightened", "mixed-copied"]
+            THE_LISTS_SURFACES
                 .map(|surface_id| completion_value_the_reply_names(&response, surface_id)),
         );
     }
@@ -229,10 +249,7 @@ fn a_list_of_a_draw_a_dispatch_and_a_copy_signals_each_surface_in_queue_order() 
         values_of_each_list[1],
         values_of_each_list[2],
     ];
-    for (index, surface_id) in ["mixed-drawn", "mixed-brightened", "mixed-copied"]
-        .into_iter()
-        .enumerate()
-    {
+    for (index, surface_id) in THE_LISTS_SURFACES.into_iter().enumerate() {
         let (first, second) = (
             first[index].unwrap_or_else(|| panic!("the mixed list signals {surface_id}")),
             second[index].unwrap_or_else(|| panic!("the mixed list signals {surface_id}")),
@@ -277,31 +294,9 @@ fn a_list_of_a_dispatch_alone_is_answered_at_its_submit() {
         return;
     };
     let registry = EscalateHandleRegistry::new();
-    let draw_kernel_id = register_graphics_kernel_or_panic(
-        &sandbox,
-        &registry,
-        register_from_slang("reg-alone-draw", &frame_number_fragment_slang(80)),
-    )
-    .handle_id;
-    let brighten_kernel_id = match handle_register_compute_kernel(
-        &sandbox,
-        &registry,
-        "reg-alone-brighten".to_string(),
-        EscalateRequestRegisterComputeKernel {
-            samplers: Vec::new(),
-            bindings: Vec::new(),
-            push_constant_size: 0,
-            request_id: "reg-alone-brighten".to_string(),
-            source: BRIGHTEN_SLANG.to_string(),
-            stage: "compute".to_string(),
-            entry_point: String::new(),
-            spv_hex: String::new(),
-        },
-    ) {
-        EscalateResponse::Ok(ok) => ok.handle_id,
-        other => panic!("registering the brighten kernel failed: {other:?}"),
-    };
-    let surfaces = ["mixed-drawn", "mixed-brightened", "mixed-copied"]
+    let (draw_kernel_id, brighten_kernel_id) =
+        the_draw_and_brighten_kernels(&sandbox, &registry, "alone");
+    let surfaces = THE_LISTS_SURFACES
         .map(|surface_id| a_picture_with_a_completion_timeline(&sandbox, surface_id));
     // The picture the dispatch samples is drawn, and the GPU has run that,
     // before the GPU is held back.
@@ -312,10 +307,7 @@ fn a_list_of_a_dispatch_alone_is_answered_at_its_submit() {
         the_list("alone-drawn", &draw_kernel_id, &brighten_kernel_id, true),
     )
     .expect("must produce a response");
-    for (index, surface_id) in ["mixed-drawn", "mixed-brightened", "mixed-copied"]
-        .into_iter()
-        .enumerate()
-    {
+    for (index, surface_id) in THE_LISTS_SURFACES.into_iter().enumerate() {
         let value = completion_value_the_reply_names(&drawn, surface_id)
             .unwrap_or_else(|| panic!("the mixed list signals {surface_id}"));
         wait_until_it_reads(&surfaces[index].1, value);
@@ -355,12 +347,16 @@ fn a_list_of_a_dispatch_alone_is_answered_at_its_submit() {
     assert_eq!(waited, 0, "the dispatch alone waited on the GPU");
     let brightened = completion_value_the_reply_names(&dispatched_alone, "mixed-brightened")
         .expect("the dispatch alone signals the picture it writes");
+    let [_, (_, brightened_timeline), _] = &surfaces;
     assert!(
-        surfaces[1].1.current_value().expect("the timeline reads") < brightened,
+        brightened_timeline
+            .current_value()
+            .expect("the timeline reads")
+            < brightened,
         "the picture's timeline reached the dispatch's value while the GPU was held back"
     );
     gpu.let_go();
     gpu.drain();
-    wait_until_it_reads(&surfaces[1].1, brightened);
+    wait_until_it_reads(brightened_timeline, brightened);
     drop(surfaces);
 }

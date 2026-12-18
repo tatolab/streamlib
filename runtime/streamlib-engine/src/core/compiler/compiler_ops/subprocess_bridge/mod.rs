@@ -12,7 +12,7 @@ mod subprocess_bridge_reader_and_escalate_workers;
 use contents_edits_awaiting_their_answer::{
     ContentsEditsAwaitingTheirAnswer, the_contents_edit_answer_a_frame_carries,
 };
-use host_wait_on_the_gpu_logged::log_a_host_wait_on_the_gpu;
+use host_wait_on_the_gpu_logged::{log_a_host_wait_on_the_gpu, op_of};
 use lifecycle_commands_to_one_subprocess::LifecycleCommandsToOneSubprocess;
 pub(crate) use lifecycle_commands_to_one_subprocess::{
     LifecycleCommandAnsweredByAReply, LifecycleCommandFields, LifecycleCommandSent,
@@ -584,7 +584,7 @@ impl SubprocessBridge {
             );
             log_a_host_wait_on_the_gpu(
                 &dispatch_node_run_id,
-                frame,
+                op_of(frame),
                 this_threads_host_waits_on_gpu_work() - waited_before,
             );
             answered
