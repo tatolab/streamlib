@@ -250,6 +250,19 @@ impl SurfaceCheckOutLeaseRegistry {
             .remove(pool_slot_key_of_surface_id(surface_id)))
     }
 
+    /// Whether a layout a checkout holder released `surface_id`'s slot in is
+    /// still waiting for the slot's owner to take it.
+    #[cfg(test)]
+    pub(crate) fn whether_a_released_layout_waits_to_be_taken(
+        &self,
+        surface_id: &str,
+    ) -> Result<bool> {
+        Ok(self
+            .readable_table()?
+            .image_layout_released_by_a_check_out_holder_by_pool_slot
+            .contains_key(pool_slot_key_of_surface_id(surface_id)))
+    }
+
     /// Drop one of `holder`'s leases on `surface_id`.
     ///
     /// Returns whether there was one to drop, so the wire handler can answer
