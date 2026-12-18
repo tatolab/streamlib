@@ -5,6 +5,7 @@ use super::*;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::rhi::split_pool_slot_and_frame_generation;
+use crate::vulkan::rhi::OneShotSubmissionInFlight;
 
 impl GpuContext {
     /// Register a texture in the same-process texture cache.
@@ -249,9 +250,13 @@ impl GpuContext {
         ) else {
             return Ok(());
         };
-        let texture_cache = self.texture_cache.lock();
-        let Some(registration) = texture_cache.get(pool_slot_key_of_surface_id(surface_id)) else {
-            return Ok(());
+        let registration = {
+            let texture_cache = self.texture_cache.lock();
+            let Some(registration) = texture_cache.get(pool_slot_key_of_surface_id(surface_id))
+            else {
+                return Ok(());
+            };
+            registration.clone()
         };
         let Some(layout_the_helper_released_in) = check_out_leases
             .take_image_layout_a_check_out_holder_released_in(surface_id)?
@@ -260,13 +265,27 @@ impl GpuContext {
         else {
             return Ok(());
         };
-        if let Some(image) = registration.texture().vulkan_inner().image() {
-            self.device
-                .inner
-                .acquire_from_foreign(image, layout_the_helper_released_in.as_vk())?;
-        }
-        registration.update_layout(layout_the_helper_released_in);
-        Ok(())
+        // The acquire rewrites the image's layout, so it signals the texture's
+        // completion timeline in its own submission, as any write of it does,
+        // and publishes the layout before its value; answered once it has
+        // completed.
+        let Some(image) = registration.texture().vulkan_inner().image() else {
+            registration.update_layout(layout_the_helper_released_in);
+            return Ok(());
+        };
+        let (acquire_in_flight, _completions) = self.submit_a_write_of_registered_textures(
+            &[&registration],
+            |wait_and_signals| {
+                self.device.inner.submit_an_acquire_from_foreign(
+                    image,
+                    layout_the_helper_released_in.as_vk(),
+                    wait_and_signals.wait,
+                    wait_and_signals.signals,
+                )
+            },
+            |_| registration.update_layout(layout_the_helper_released_in),
+        )?;
+        acquire_in_flight.map_or(Ok(()), OneShotSubmissionInFlight::wait_for_completion)
     }
 
     /// The texture a producer registered of its own under `surface_id`

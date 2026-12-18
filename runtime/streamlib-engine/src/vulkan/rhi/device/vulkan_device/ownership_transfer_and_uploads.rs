@@ -5,10 +5,10 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::Result;
-use crate::vulkan::rhi::HostVulkanTexture;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::vulkan::rhi::VulkanTextureLike;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
+use crate::vulkan::rhi::{HostVulkanTexture, HostVulkanTimelineSemaphore};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::PixelBufferUploadFinalTextureLayout;
@@ -40,49 +40,54 @@ impl HostVulkanDevice {
         width: u32,
         height: u32,
     ) -> crate::core::Result<PixelBufferUploadFinalTextureLayout> {
-        use crate::core::Error;
-
-        let device = self.device();
-        let qf = self.queue_family_index;
-
-        let pool = unsafe {
-            device.create_command_pool(
-                &vk::CommandPoolCreateInfo::builder()
-                    .queue_family_index(qf)
-                    .flags(vk::CommandPoolCreateFlags::TRANSIENT),
-                None,
-            )
-        }
-        .map_err(|e| Error::GpuError(format!("upload cmd pool: {e}")))?;
-
-        let cb = unsafe {
-            device.allocate_command_buffers(
-                &vk::CommandBufferAllocateInfo::builder()
-                    .command_pool(pool)
-                    .level(vk::CommandBufferLevel::PRIMARY)
-                    .command_buffer_count(1),
-            )
-        }
-        .map_err(|e| Error::GpuError(format!("upload cmd buf: {e}")))?[0];
-
-        let fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None) }
-            .map_err(|e| Error::GpuError(format!("upload fence: {e}")))?;
-
-        let final_layout = unsafe {
-            self.record_and_submit_buffer_to_image(
-                cb,
-                fence,
+        let (final_texture_layout, upload_in_flight) = unsafe {
+            self.submit_an_upload_of_buffer_to_image(
                 src_buffer,
                 dst_texture,
                 width,
                 height,
+                None,
+                &[],
             )
-        };
+        }?;
+        upload_in_flight.wait_for_completion()?;
+        Ok(final_texture_layout)
+    }
 
-        unsafe { device.destroy_fence(fence, None) };
-        unsafe { device.destroy_command_pool(pool, None) };
-
-        final_layout
+    /// Submit [`Self::upload_buffer_to_image`]'s copy and transitions without
+    /// waiting for them, GPU-waiting `wait` (`(timeline, value)`) before they
+    /// run where there is one, and signaling each `(timeline, value)` of
+    /// `signals` once they have completed. Answers the layout the upload
+    /// leaves the texture in beside the submission in flight. Each signal
+    /// value MUST be strictly greater than its timeline's current counter and
+    /// every value already submitted to it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) unsafe fn submit_an_upload_of_buffer_to_image(
+        &self,
+        src_buffer: vk::Buffer,
+        dst_texture: &HostVulkanTexture,
+        width: u32,
+        height: u32,
+        wait: Option<(&HostVulkanTimelineSemaphore, u64)>,
+        signals: &[(&HostVulkanTimelineSemaphore, u64)],
+    ) -> crate::core::Result<(
+        PixelBufferUploadFinalTextureLayout,
+        OneShotSubmissionInFlight<'_>,
+    )> {
+        let (mut upload_in_flight, cb) = self.a_one_shot_submission_to_record("upload")?;
+        let final_texture_layout = unsafe {
+            self.record_and_submit_buffer_to_image(
+                cb,
+                upload_in_flight.fence,
+                src_buffer,
+                dst_texture,
+                vk::Extent2D { width, height },
+                wait,
+                signals,
+            )
+        }?;
+        upload_in_flight.submitted = true;
+        Ok((final_texture_layout, upload_in_flight))
     }
 
     /// Amortized hot-path variant of [`Self::upload_buffer_to_image`].
@@ -119,24 +124,28 @@ impl HostVulkanDevice {
         unsafe { device.reset_command_buffer(cb, vk::CommandBufferResetFlags::empty()) }
             .map_err(|e| Error::GpuError(format!("amortized upload reset cb: {e}")))?;
 
-        unsafe {
+        let final_texture_layout = unsafe {
             self.record_and_submit_buffer_to_image(
                 cb,
                 fence,
                 src_buffer,
                 dst_texture,
-                width,
-                height,
+                vk::Extent2D { width, height },
+                None,
+                &[],
             )
-        }
+        }?;
+        unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }
+            .map_err(|e| Error::GpuError(format!("wait: {e}")))?;
+        Ok(final_texture_layout)
     }
 
-    /// Shared by [`Self::upload_buffer_to_image`] and
+    /// Shared by [`Self::submit_an_upload_of_buffer_to_image`] and
     /// [`Self::upload_buffer_to_image_amortized`]: records the
     /// UNDEFINED → TRANSFER_DST → copy → usage-legal terminal layout
-    /// sequence into `cb`, submits to the shared queue
-    /// (mutex-protected), and waits on `fence`. Caller owns cb + fence
-    /// lifecycle.
+    /// sequence into `cb` and submits it to the shared queue
+    /// (mutex-protected), GPU-waiting `wait` and signaling `signals` and
+    /// `fence`, without waiting for it. Caller owns cb + fence lifecycle.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     unsafe fn record_and_submit_buffer_to_image(
         &self,
@@ -144,8 +153,9 @@ impl HostVulkanDevice {
         fence: vk::Fence,
         src_buffer: vk::Buffer,
         dst_texture: &HostVulkanTexture,
-        width: u32,
-        height: u32,
+        copied_extent: vk::Extent2D,
+        wait: Option<(&HostVulkanTimelineSemaphore, u64)>,
+        signals: &[(&HostVulkanTimelineSemaphore, u64)],
     ) -> crate::core::Result<PixelBufferUploadFinalTextureLayout> {
         use crate::core::Error;
 
@@ -203,8 +213,8 @@ impl HostVulkanDevice {
             },
             image_offset: vk::Offset3D::default(),
             image_extent: vk::Extent3D {
-                width,
-                height,
+                width: copied_extent.width,
+                height: copied_extent.height,
                 depth: 1,
             },
         };
@@ -247,16 +257,18 @@ impl HostVulkanDevice {
         unsafe { device.end_command_buffer(cb) }
             .map_err(|e| Error::GpuError(format!("end cb: {e}")))?;
 
+        let (wait_infos, signal_infos) =
+            crate::vulkan::rhi::timeline_wait_and_signal_submit_infos(wait, signals);
         let cb_submit = vk::CommandBufferSubmitInfo::builder()
             .command_buffer(cb)
             .build();
         let cb_submits = [cb_submit];
         let submit = vk::SubmitInfo2::builder()
+            .wait_semaphore_infos(&wait_infos)
             .command_buffer_infos(&cb_submits)
+            .signal_semaphore_infos(&signal_infos)
             .build();
         unsafe { self.submit_to_queue(queue, &[submit], fence) }?;
-        unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }
-            .map_err(|e| Error::GpuError(format!("wait: {e}")))?;
 
         Ok(PixelBufferUploadFinalTextureLayout {
             final_texture_layout,
@@ -319,7 +331,8 @@ impl HostVulkanDevice {
             .image(image)
             .subresource_range(host_default_color_subresource_range())
             .build();
-        self.submit_one_shot_image_barriers(&[barrier])
+        self.submit_one_shot_image_barriers(&[barrier], None, &[])?
+            .wait_for_completion()
     }
 
     /// Consumer-side QFOT acquire barrier — receives ownership from
@@ -343,8 +356,27 @@ impl HostVulkanDevice {
     /// calls this to align the consumer-side VkImage tracker with the
     /// surface-share IPC's `current_image_layout` (#633).
     pub fn acquire_from_foreign(&self, image: vk::Image, target: vk::ImageLayout) -> Result<()> {
+        match self.submit_an_acquire_from_foreign(image, target, None, &[])? {
+            Some(acquire_in_flight) => acquire_in_flight.wait_for_completion(),
+            None => Ok(()),
+        }
+    }
+
+    /// Submit [`Self::acquire_from_foreign`]'s barrier without waiting for
+    /// it, GPU-waiting `wait` (`(timeline, value)`) before it runs where there
+    /// is one, and signaling each `(timeline, value)` of `signals` once it has
+    /// completed; `None` when `target == UNDEFINED`, with nothing submitted.
+    /// Each signal value MUST be strictly greater than its timeline's current
+    /// counter and every value already submitted to it.
+    pub(crate) fn submit_an_acquire_from_foreign(
+        &self,
+        image: vk::Image,
+        target: vk::ImageLayout,
+        wait: Option<(&HostVulkanTimelineSemaphore, u64)>,
+        signals: &[(&HostVulkanTimelineSemaphore, u64)],
+    ) -> Result<Option<OneShotSubmissionInFlight<'_>>> {
         if target == vk::ImageLayout::UNDEFINED {
-            return Ok(());
+            return Ok(None);
         }
         // QFOT path requires only `VK_EXT_external_memory_acquire_unmodified`;
         // `VK_QUEUE_FAMILY_EXTERNAL` is core Vulkan 1.1 and always
@@ -379,49 +411,28 @@ impl HostVulkanDevice {
             barrier_builder = barrier_builder.push_next(&mut acquire_unmodified);
         }
         let barrier = barrier_builder.build();
-        self.submit_one_shot_image_barriers(&[barrier])
+        self.submit_one_shot_image_barriers(&[barrier], wait, signals)
+            .map(Some)
     }
 
-    /// Internal: one-shot pipeline barrier on the host graphics queue.
-    /// Caller passes already-built `vk::ImageMemoryBarrier2` values
-    /// (including any chained pNext structs they keep alive on their
-    /// own stack); this helper handles command-pool/buffer/fence
-    /// creation, submit, wait, and teardown.
-    fn submit_one_shot_image_barriers(&self, barriers: &[vk::ImageMemoryBarrier2]) -> Result<()> {
+    /// Internal: one-shot pipeline barrier on the host graphics queue,
+    /// GPU-waiting `wait` before it runs and signaling each of `signals` once
+    /// it has completed. Caller passes already-built `vk::ImageMemoryBarrier2`
+    /// values (including any chained pNext structs they keep alive on their
+    /// own stack); this helper creates the command pool, buffer and fence,
+    /// records and submits the barriers, and answers the submission in flight,
+    /// whose wait frees the pool and fence once it completes.
+    fn submit_one_shot_image_barriers(
+        &self,
+        barriers: &[vk::ImageMemoryBarrier2],
+        wait: Option<(&HostVulkanTimelineSemaphore, u64)>,
+        signals: &[(&HostVulkanTimelineSemaphore, u64)],
+    ) -> Result<OneShotSubmissionInFlight<'_>> {
         use crate::core::Error;
 
         let device = self.device();
         let queue = self.queue;
-        let qf = self.queue_family_index;
-
-        let pool = unsafe {
-            device.create_command_pool(
-                &vk::CommandPoolCreateInfo::builder()
-                    .queue_family_index(qf)
-                    .flags(vk::CommandPoolCreateFlags::TRANSIENT),
-                None,
-            )
-        }
-        .map_err(|e| Error::GpuError(format!("qfot cmd pool: {e}")))?;
-
-        let cb = unsafe {
-            device.allocate_command_buffers(
-                &vk::CommandBufferAllocateInfo::builder()
-                    .command_pool(pool)
-                    .level(vk::CommandBufferLevel::PRIMARY)
-                    .command_buffer_count(1),
-            )
-        }
-        .map_err(|e| {
-            unsafe { device.destroy_command_pool(pool, None) };
-            Error::GpuError(format!("qfot cmd buf: {e}"))
-        })?[0];
-
-        let fence =
-            unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None) }.map_err(|e| {
-                unsafe { device.destroy_command_pool(pool, None) };
-                Error::GpuError(format!("qfot fence: {e}"))
-            })?;
+        let (mut in_flight, cb) = self.a_one_shot_submission_to_record("qfot")?;
 
         unsafe {
             device.begin_command_buffer(
@@ -438,20 +449,115 @@ impl HostVulkanDevice {
         unsafe { device.end_command_buffer(cb) }
             .map_err(|e| Error::GpuError(format!("end qfot cb: {e}")))?;
 
+        let (wait_infos, signal_infos) =
+            crate::vulkan::rhi::timeline_wait_and_signal_submit_infos(wait, signals);
         let cb_submit = vk::CommandBufferSubmitInfo::builder()
             .command_buffer(cb)
             .build();
         let cb_submits = [cb_submit];
         let submit = vk::SubmitInfo2::builder()
+            .wait_semaphore_infos(&wait_infos)
             .command_buffer_infos(&cb_submits)
+            .signal_semaphore_infos(&signal_infos)
             .build();
-        unsafe { self.submit_to_queue(queue, &[submit], fence) }?;
-        unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }
-            .map_err(|e| Error::GpuError(format!("qfot wait: {e}")))?;
+        unsafe { self.submit_to_queue(queue, &[submit], in_flight.fence) }?;
+        in_flight.submitted = true;
+        Ok(in_flight)
+    }
 
-        unsafe { device.destroy_fence(fence, None) };
-        unsafe { device.destroy_command_pool(pool, None) };
+    /// A transient command pool on the host graphics queue's family, one
+    /// command buffer from it and an unsignaled fence, for one submission;
+    /// `purpose` names them in a refusal. Every refusal before the
+    /// submission is marked submitted frees the pool and the fence with the
+    /// answered guard.
+    fn a_one_shot_submission_to_record(
+        &self,
+        purpose: &str,
+    ) -> Result<(OneShotSubmissionInFlight<'_>, vk::CommandBuffer)> {
+        use crate::core::Error;
 
+        let device = self.device();
+        let pool = unsafe {
+            device.create_command_pool(
+                &vk::CommandPoolCreateInfo::builder()
+                    .queue_family_index(self.queue_family_index)
+                    .flags(vk::CommandPoolCreateFlags::TRANSIENT),
+                None,
+            )
+        }
+        .map_err(|e| Error::GpuError(format!("{purpose} cmd pool: {e}")))?;
+
+        let cb = unsafe {
+            device.allocate_command_buffers(
+                &vk::CommandBufferAllocateInfo::builder()
+                    .command_pool(pool)
+                    .level(vk::CommandBufferLevel::PRIMARY)
+                    .command_buffer_count(1),
+            )
+        }
+        .map_err(|e| {
+            unsafe { device.destroy_command_pool(pool, None) };
+            Error::GpuError(format!("{purpose} cmd buf: {e}"))
+        })?[0];
+
+        let fence =
+            unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None) }.map_err(|e| {
+                unsafe { device.destroy_command_pool(pool, None) };
+                Error::GpuError(format!("{purpose} fence: {e}"))
+            })?;
+        Ok((
+            OneShotSubmissionInFlight {
+                device: self,
+                pool,
+                fence,
+                submitted: false,
+            },
+            cb,
+        ))
+    }
+}
+
+/// A one-shot submission's command pool and fence, freed once the
+/// submission has completed: by [`Self::wait_for_completion`], or, let go of
+/// without it, after waiting for the submission on drop.
+pub(crate) struct OneShotSubmissionInFlight<'device> {
+    device: &'device HostVulkanDevice,
+    pool: vk::CommandPool,
+    fence: vk::Fence,
+    submitted: bool,
+}
+
+impl OneShotSubmissionInFlight<'_> {
+    /// Block until the submission has completed, then free its pool and fence.
+    pub(crate) fn wait_for_completion(mut self) -> Result<()> {
+        self.wait_once()?;
+        self.submitted = false;
         Ok(())
+    }
+
+    fn wait_once(&self) -> Result<()> {
+        if !self.submitted {
+            return Ok(());
+        }
+        unsafe {
+            self.device
+                .device()
+                .wait_for_every_fence_timed(&[self.fence], u64::MAX)
+        }
+        .map(|_| ())
+        .map_err(|e| crate::core::Error::GpuError(format!("one-shot submission wait: {e}")))
+    }
+}
+
+impl Drop for OneShotSubmissionInFlight<'_> {
+    fn drop(&mut self) {
+        // A submission whose wait was refused may still be running: its pool
+        // and fence are leaked rather than freed under the GPU.
+        if self.wait_once().is_err() {
+            return;
+        }
+        let device = self.device.device();
+        unsafe { device.destroy_fence(self.fence, None) };
+        unsafe { device.destroy_command_pool(self.pool, None) };
     }
 }

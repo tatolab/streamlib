@@ -26,6 +26,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::core::context::{
     GpuContextLimitedAccess, RayTracingKernelHeldForOneTrace, SurfaceBoundKernelBindingResource,
+    TextureRegistration,
 };
 use crate::core::rhi::SurfaceBoundKernelBindingKind;
 
@@ -534,10 +535,11 @@ pub(in super::super) fn handle_register_ray_tracing_kernel(
 /// Trace one grid with a registered ray-tracing kernel, its bindings resolved
 /// by name.
 ///
-/// The trace is synchronous on the host — `trace_rays` submits and waits on its
-/// own fence — so by the time this emits an `Ok`, the GPU work has retired and
-/// the writes to the output storage image are visible to any later submission
-/// on the same device.
+/// The trace signals, in its own submission, the completion timeline of each
+/// storage image it writes, and is synchronous on the host — it waits on the
+/// kernel's own fence — so by the time this emits an `Ok`, the GPU work has
+/// retired and the writes to the output storage image are visible to any later
+/// submission on the same device. The reply names each value it signaled.
 ///
 /// An `acceleration_structure` binding names an `as_id` a prior
 /// `register_acceleration_structure_tlas` returned; every other kind names a
@@ -750,11 +752,39 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
         kernel.set_push_constants(push_constants)?;
     }
 
-    kernel.trace_rays(req.width, req.height, req.depth)?;
+    // The trace signals the completion timeline of each storage image it
+    // writes in its own submission, as a batch of passes does, and is answered
+    // once it has completed.
+    let storage_images_written: Vec<&TextureRegistration> = bound_inputs
+        .iter()
+        .filter_map(|binding| match &binding.surface_bound_resource {
+            SurfaceBoundKernelBindingResource::StorageImage(registration) => Some(registration),
+            SurfaceBoundKernelBindingResource::SampledTexture(_)
+            | SurfaceBoundKernelBindingResource::StorageBuffer(_) => None,
+        })
+        .collect();
+    // The kernel's previous trace is waited for before the lock every write
+    // submits under is taken, so only the recording and the submit run under
+    // it.
+    kernel.host_inner().wait_for_the_trace_submitted()?;
+    let ((), completions) = host_gpu_context.submit_a_write_of_registered_textures(
+        &storage_images_written,
+        |wait_and_signals| {
+            kernel.host_inner().submit_trace_rays(
+                req.width,
+                req.height,
+                req.depth,
+                wait_and_signals.wait,
+                wait_and_signals.signals,
+            )
+        },
+        |()| {},
+    )?;
+    kernel.host_inner().wait_for_the_trace_submitted()?;
     let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(
         host_gpu_context.surface_store(),
         &bound_surface_layout_publish_pairs(&bound_inputs),
-        |_| None,
+        |registration| completions.completion_value_signaled_for(registration),
     );
     drop(bound_inputs);
     Ok(texture_layouts_after_the_run)

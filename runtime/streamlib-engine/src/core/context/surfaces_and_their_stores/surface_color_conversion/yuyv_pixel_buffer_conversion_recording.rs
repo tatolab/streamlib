@@ -5,12 +5,15 @@
 //! frames, on Linux for PipeWire and on macOS for Tato Studio Camera.
 
 use crate::core::color::{ColorSpaceKind, H273ColorVui};
-use crate::core::context::{GpuContext, TextureRegistration};
+use crate::core::context::GpuContext;
 use crate::core::rhi::{PixelFormat, VulkanLayout};
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::{COLOR_CONVERTER_WORKGROUP_SIZE, VulkanAccess, VulkanStage};
 
-use super::{SurfaceColorConversionSession, a_pooled_ycbcr_frame_held_in_this_process};
+use super::{
+    SurfaceColorConversionSession, TextureSettledByAConversion,
+    a_pooled_ycbcr_frame_held_in_this_process, record_and_submit_a_conversion,
+};
 
 impl SurfaceColorConversionSession {
     /// Whether `destination_surface_id` is a `yuyv` pixel buffer, resolved and
@@ -62,7 +65,7 @@ impl SurfaceColorConversionSession {
         source_surface_id: &str,
         destination_surface_id: &str,
         ycbcr_side_color: &H273ColorVui,
-    ) -> Result<(String, TextureRegistration)> {
+    ) -> Result<TextureSettledByAConversion> {
         const LAYOUT_THE_CONVERSION_SAMPLES_IN: VulkanLayout =
             VulkanLayout::SHADER_READ_ONLY_OPTIMAL;
         let destination = self
@@ -108,47 +111,39 @@ impl SurfaceColorConversionSession {
             destination.width * 2,
             &resolved_color,
         )?;
-        let recorder = match self.conversion_recorder.as_mut() {
-            Some(recorder) => recorder,
-            None => self
-                .conversion_recorder
-                .insert(gpu.create_command_recorder("surface_color_conversion")?),
-        };
-        recorder.begin()?;
-        let recorded = (|| -> Result<()> {
-            recorder.record_image_barrier(
-                source_texture,
-                source.current_layout(),
-                LAYOUT_THE_CONVERSION_SAMPLES_IN,
-                VulkanStage::ALL_COMMANDS,
-                VulkanStage::COMPUTE_SHADER,
-                VulkanAccess::MEMORY_WRITE,
-                VulkanAccess::SHADER_SAMPLED_READ,
-            )?;
-            recorder.record_dispatch(
-                &kernel,
-                destination
-                    .width
-                    .div_ceil(2)
-                    .div_ceil(COLOR_CONVERTER_WORKGROUP_SIZE),
-                destination.height.div_ceil(COLOR_CONVERTER_WORKGROUP_SIZE),
-                1,
-            )?;
-            recorder.record_buffer_barrier(
-                destination,
-                VulkanStage::COMPUTE_SHADER,
-                VulkanStage::HOST,
-                VulkanAccess::SHADER_WRITE,
-                VulkanAccess::HOST_READ,
-            )
-        })();
-        if let Err(record_failure) = recorded {
-            recorder.abort_recording();
-            return Err(record_failure);
-        }
-        recorder.submit()?;
-        source.update_layout(LAYOUT_THE_CONVERSION_SAMPLES_IN);
-        recorder.wait_for_completion()?;
-        Ok((source_surface_id.to_string(), source))
+        record_and_submit_a_conversion(
+            &mut self.conversion_recorder,
+            gpu,
+            &[],
+            |recorder| {
+                recorder.record_image_barrier(
+                    source_texture,
+                    source.current_layout(),
+                    LAYOUT_THE_CONVERSION_SAMPLES_IN,
+                    VulkanStage::ALL_COMMANDS,
+                    VulkanStage::COMPUTE_SHADER,
+                    VulkanAccess::MEMORY_WRITE,
+                    VulkanAccess::SHADER_SAMPLED_READ,
+                )?;
+                recorder.record_dispatch(
+                    &kernel,
+                    destination
+                        .width
+                        .div_ceil(2)
+                        .div_ceil(COLOR_CONVERTER_WORKGROUP_SIZE),
+                    destination.height.div_ceil(COLOR_CONVERTER_WORKGROUP_SIZE),
+                    1,
+                )?;
+                recorder.record_buffer_barrier(
+                    destination,
+                    VulkanStage::COMPUTE_SHADER,
+                    VulkanStage::HOST,
+                    VulkanAccess::SHADER_WRITE,
+                    VulkanAccess::HOST_READ,
+                )
+            },
+            || source.update_layout(LAYOUT_THE_CONVERSION_SAMPLES_IN),
+        )?;
+        Ok(TextureSettledByAConversion::read(source_surface_id, source))
     }
 }

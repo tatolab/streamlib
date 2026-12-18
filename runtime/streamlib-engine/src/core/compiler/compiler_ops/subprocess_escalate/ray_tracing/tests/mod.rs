@@ -30,6 +30,8 @@ use crate::core::rhi::{
     PixelFormat, RayTracingShaderStage, RayTracingShaderStageFlags, TextureFormat, TextureUsages,
 };
 
+#[cfg(target_os = "linux")]
+mod a_trace_signals_the_completion_of_what_it_writes_tests;
 mod acceleration_structure_tests;
 mod ray_tracing_kernel_registration_tests;
 mod tracing_tests;

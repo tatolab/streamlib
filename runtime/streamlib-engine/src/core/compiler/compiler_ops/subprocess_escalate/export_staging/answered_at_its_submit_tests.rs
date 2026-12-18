@@ -166,7 +166,7 @@ fn hold_the_next_staging_copy_back(
     );
     sandbox
         .host_inner()
-        .hold_the_next_staging_copy_back_until(Arc::clone(&held_back), 1);
+        .hold_the_next_write_outside_a_pass_list_back_until(Arc::clone(&held_back), 1);
     held_back
 }
 

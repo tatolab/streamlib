@@ -186,17 +186,8 @@ impl RhiCommandRecorderInner {
         wait: Option<(&HostVulkanTimelineSemaphore, u64)>,
         signals: &[(&HostVulkanTimelineSemaphore, u64)],
     ) -> Result<()> {
-        let semaphore_submit_info = |(timeline, value): (&HostVulkanTimelineSemaphore, u64)| {
-            vk::SemaphoreSubmitInfo::builder()
-                .semaphore(timeline.semaphore())
-                .value(value)
-                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                .build()
-        };
-        let waits: Vec<vk::SemaphoreSubmitInfo> =
-            wait.into_iter().map(semaphore_submit_info).collect();
-        let signals: Vec<vk::SemaphoreSubmitInfo> =
-            signals.iter().copied().map(semaphore_submit_info).collect();
+        let (waits, signals) =
+            crate::vulkan::rhi::timeline_wait_and_signal_submit_infos(wait, signals);
         self.submit_with_semaphores(&waits, &signals)
     }
 

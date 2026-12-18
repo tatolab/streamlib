@@ -28,6 +28,7 @@ pub(crate) use command_recording_and_sync::vulkan_queue_submission_completion::H
 pub use device::host_marker::HostMarker;
 pub(crate) use device::host_waits_on_gpu_work::this_threads_host_waits_on_gpu_work;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use device::vulkan_device::OneShotSubmissionInFlight;
 pub use device::vulkan_device::PixelBufferUploadFinalTextureLayout;
 pub use device::vulkan_device::{HostVulkanDevice, RayTracingPipelineProperties};
 
@@ -36,6 +37,7 @@ pub use device::vulkan_device::{HostVulkanDevice, RayTracingPipelineProperties};
     unused_imports,
     reason = "the re-exports are the module's surface; not every one is used inside the crate"
 )]
+pub(crate) use command_recording_and_sync::timeline_submit_infos::timeline_wait_and_signal_submit_infos;
 pub use command_recording_and_sync::vulkan_sync::HostVulkanTimelineSemaphore;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use memory_and_buffers::vulkan_upload_resources::HostVulkanUploadResources;
