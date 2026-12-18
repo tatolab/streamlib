@@ -78,6 +78,8 @@ mod a_picture_handed_off_while_other_writers_use_it_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_read_before_the_gpu_draws_it_tests;
 #[cfg(target_os = "linux")]
+mod a_pixel_buffer_written_once_the_gpu_read_it_tests;
+#[cfg(target_os = "linux")]
 mod a_raster_pass_reads_what_a_compute_pass_wrote_tests;
 #[cfg(target_os = "linux")]
 mod a_raw_handle_export_tests;

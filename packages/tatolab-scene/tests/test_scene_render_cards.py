@@ -130,7 +130,8 @@ def test_a_cards_frames_are_copied_in_ahead_of_the_passes_in_the_frames_one_batc
     each_frame(ctx)
 
     assert len(ctx.gpu_limited_access.batches) == 1, "the copies ride in the frame's one batch"
-    copied = [source for source, _ in ctx.gpu_limited_access.copies]
+    gpu = ctx.gpu_limited_access
+    copied = [source for source, _ in gpu.copies if source not in gpu.pixel_buffers]
     assert copied[:2] == ["guest-video", "guest-mask"], "the cards' frames are copied in first"
     assert copied[-1] != "guest-video", "and the depth picture is copied out last"
 

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import numpy
-from scene_render_frame_program_stand_in import FrameProgramStandIn
+from scene_render_frame_program_stand_in import FrameDroppedStandIn, FrameProgramStandIn
 from tatolab.scene import SceneRender
 from tatolab.sdk import Transform
 
@@ -130,6 +130,8 @@ class TextureStandIn:
         self.pixels = numpy.zeros(shape, self.DTYPES.get(texture_format, numpy.float32))
         self.locked_for_writing = False
         self.locked = False
+        # How many times its CPU door was opened, which waits on the frames the GPU still runs.
+        self.locks = 0
         self.writes = 0
         self.closed = False
         self.surface_id = f"{texture_format}-{width}x{height}"
@@ -141,6 +143,7 @@ class TextureStandIn:
 
     def lock(self, read_only: bool = True) -> None:
         assert self.mip_level_count == 1 and not self.cube, "a chained texture or cube has no CPU doors"
+        self.locks += 1
         self.locked, self.locked_for_writing = True, not read_only
         self.writes += 0 if read_only else 1
 
@@ -235,6 +238,22 @@ class PassListStandIn:
     def __exit__(self, exception_type: Any, *rest: Any) -> None:
         if exception_type is not None:
             return
+        # A list of copies out of pixel buffers alone fills textures from the CPU: it is counted
+        # apart from the batches of draws, and refused only by a refused fill.
+        if self.passes and all(
+            kind == "copy" and getattr(first, "surface_id", first) in self.gpu.pixel_buffers
+            for kind, first, *_ in self.passes
+        ):
+            if self.gpu.refusing == "fill":
+                self.gpu.refusing = None
+                raise RuntimeError("the GPU refused the fill")
+            if self.gpu.refusing == "fill past the budget":
+                self.gpu.refusing = None
+                raise FrameDroppedStandIn("the fill's frame has two frames on the GPU already")
+            for _, first, second, _ in self.passes:
+                self.gpu.copy_surface_to_surface(first.surface_id, second)
+            self.gpu.fills.append([second for _, _, second, _ in self.passes])
+            return
         # As the engine, every copy is checked before anything is recorded: a refused one, or a
         # refused batch, runs no draw and no copy.
         copies = any(kind == "copy" for kind, *_ in self.passes)
@@ -290,6 +309,10 @@ class GpuStandIn:
         self.requested: "list[RequestedKernelStandIn]" = []
         # Each frame program, by its name, as a node keeps one per name.
         self.frame_programs: "dict[str, FrameProgramStandIn]" = {}
+        # Each pixel buffer acquired, by its surface id.
+        self.pixel_buffers: "dict[str, TextureStandIn]" = {}
+        # Each list filling textures from pixel buffers, as the textures it copied into.
+        self.fills: "list[list[TextureStandIn]]" = []
 
     def pass_list(self) -> "PassListStandIn":
         return PassListStandIn(self)
@@ -322,6 +345,26 @@ class GpuStandIn:
             raise RuntimeError("the GPU refused a copy")
         self.copies.append((source_surface_id, destination))
         destination.copied_from = source_surface_id
+        if source_surface_id in self.pixel_buffers:
+            source = self.pixel_buffers[source_surface_id]
+            assert (source.width, source.height, source.format) == (
+                destination.width,
+                destination.height,
+                destination.format,
+            ), "a copy converts and scales nothing"
+            assert "copy_dst" in destination.usage, "a texture copied into is acquired to be"
+            destination.pixels[...] = source.pixels
+            destination.writes += 1
+
+    def acquire_pixel_buffer(self, width: int, height: int, pixel_format: str = "bgra") -> TextureStandIn:
+        """A host-visible pixel buffer, whose pixels a pass list's copy carries into a texture."""
+        if self.refusing == f"pixel buffer {pixel_format}":
+            self.refusing = None
+            raise RuntimeError(f"the GPU refused a {pixel_format} pixel buffer")
+        pixel_buffer = TextureStandIn(width, height, pixel_format, [])
+        pixel_buffer.surface_id = f"pixel-buffer-{len(self.pixel_buffers)}"
+        self.pixel_buffers[pixel_buffer.surface_id] = pixel_buffer
+        return pixel_buffer
 
     def acquire_storage_buffer(self, shape: "list[int]", dtype: str) -> StorageBufferStandIn:
         buffer = StorageBufferStandIn(shape, dtype)

@@ -176,18 +176,31 @@ impl PythonGpuSurfaceDeviceTensorScope {
             {
                 return Err(device_tensor_scope_already_entered_error());
             }
-            if let Err(no_metal_buffer) = python_self
-                .owned_memory
-                .metal_buffer_over_the_iosurface_pages()
-            {
+            let opened = (|| -> PyResult<()> {
+                python_self
+                    .owned_memory
+                    .metal_buffer_over_the_iosurface_pages()
+                    .map_err(|no_metal_buffer| {
+                        PyRuntimeError::new_err(format!(
+                            "this surface has no Metal view, so no device tensor can write it \
+                             in place: {no_metal_buffer}. Its pixels stay reachable on the \
+                             host — lock(), then as_numpy or __dlpack__"
+                        ))
+                    })?;
+                // The scope's tensors write the pixel buffer's own pages, on a
+                // queue other than the engine's, so the GPU's reads of it this
+                // helper's lists left running complete first.
+                python_self
+                    .owned_memory
+                    .wait_for_this_helpers_gpu_reads_before_a_write_outside_the_engine(
+                        python_self.py(),
+                    )
+            })();
+            if let Err(not_opened) = opened {
                 python_self
                     .device_tensor_scope_is_entered
                     .store(false, std::sync::atomic::Ordering::SeqCst);
-                return Err(PyRuntimeError::new_err(format!(
-                    "this surface has no Metal view, so no device tensor can write it in \
-                     place: {no_metal_buffer}. Its pixels stay reachable on the host — \
-                     lock(), then as_numpy or __dlpack__"
-                )));
+                return Err(not_opened);
             }
             Ok(python_self)
         }

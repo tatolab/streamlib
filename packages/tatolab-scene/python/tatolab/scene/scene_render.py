@@ -594,7 +594,13 @@ def SceneRender(
                     except RuntimeError:
                         drawing_textures = None
                 raise
-        except Exception:
+            except BaseException:
+                # A frame dropped at the frames-in-flight budget submits nothing from the fill
+                # dropped on, so every texture is filled again by the next frame's upload.
+                uploaded.forget_what_was_written()
+                raise
+        except BaseException:
+            # The state followed is given back, so the next frame takes the new one up again.
             if kept is not None:
                 following.follow(kept)
             raise

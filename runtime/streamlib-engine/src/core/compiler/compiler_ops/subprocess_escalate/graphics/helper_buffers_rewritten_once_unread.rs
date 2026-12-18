@@ -7,6 +7,9 @@
 //! tensor storage buffer another process may import, which a batch only
 //! reading it does not wait on before its reply. While the helper holds a
 //! writable view of such a tensor, a batch binding it is waited on instead.
+//! And the helper's write of a pixel buffer through its own mapping, let
+//! through once every submission that copied out of that pixel buffer has
+//! completed, so a batch copying out of one is answered at its submit.
 
 use std::sync::MutexGuard;
 use std::time::Instant;
@@ -16,7 +19,8 @@ use super::super::handle_lifecycle::{
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestOrderAStorageBufferRewrite, EscalateStorageBufferRewrite,
+    EscalateRequestOrderAStorageBufferRewrite, EscalateRequestWaitForTheGpuReadsOfAPixelBuffer,
+    EscalateStorageBufferRewrite,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
@@ -145,4 +149,66 @@ fn order_a_storage_buffer_rewrite(
             .note_a_rewrite_outside_the_engine_ended(&tensor),
     }
     Ok(())
+}
+
+/// What a write of a pixel buffer waits for, as a refusal of a wait that runs
+/// out names it.
+const WHAT_A_WRITE_OF_A_PIXEL_BUFFER_WAITS_FOR: &str =
+    "a write of a pixel buffer, for the batches of the helper copying out of it";
+
+/// Answer once every submission of the helper's batches that copied out of
+/// the pixel buffer the request names has completed: at once where none of
+/// them runs, as for a surface no batch of the helper copied out of. The
+/// helper's buffers are let go through the wait, so its batches go on
+/// meanwhile. Refused by name for a wait that runs out.
+#[tracing::instrument(level = "trace", skip_all, fields(surface_id = %request.surface_id))]
+pub(in super::super) fn handle_wait_for_the_gpu_reads_of_a_pixel_buffer(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    rid: String,
+    request: EscalateRequestWaitForTheGpuReadsOfAPixelBuffer,
+) -> EscalateResponse {
+    match wait_for_the_gpu_reads_of_a_pixel_buffer(sandbox, registry, &request.surface_id) {
+        Ok(()) => EscalateResponse::Ok(EscalateResponseOk {
+            request_id: rid,
+            handle_id: request.surface_id,
+            ..Default::default()
+        }),
+        Err(refusal) => EscalateResponse::Err(EscalateResponseErr {
+            request_id: rid,
+            message: format!("wait_for_the_gpu_reads_of_a_pixel_buffer refused: {refusal}"),
+        }),
+    }
+}
+
+fn wait_for_the_gpu_reads_of_a_pixel_buffer(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    surface_id: &str,
+) -> Result<()> {
+    let host_gpu_context = sandbox.host_inner();
+    let waiting_since = Instant::now();
+    loop {
+        let reading_it = {
+            let mut helper_buffers = registry.hold_the_helper_buffers();
+            let Some(reading_it) = helper_buffers.submissions_reading_the_pixel_buffer(surface_id)
+            else {
+                return Ok(());
+            };
+            if host_gpu_context
+                .device()
+                .every_queue_submission_in_snapshot_has_completed(&reading_it)?
+            {
+                helper_buffers
+                    .note_the_reads_of_the_pixel_buffer_completed(surface_id, &reading_it);
+                return Ok(());
+            }
+            reading_it
+        };
+        host_gpu_context.wait_for_a_batchs_submission_before(
+            &reading_it,
+            WHAT_A_WRITE_OF_A_PIXEL_BUFFER_WAITS_FOR,
+            waiting_since,
+        )?;
+    }
 }

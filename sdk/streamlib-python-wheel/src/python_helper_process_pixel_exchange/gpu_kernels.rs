@@ -618,7 +618,10 @@ impl HelperProcessGpuExchangeClient {
     /// GPU times of this helper's earlier lists found complete since, and the
     /// round trip as this side timed it from when it sent the request. A list
     /// the parent dropped, its frame past the project's budget of frames in
-    /// flight, raises `FrameDroppedAtTheFramesInFlightBudget`.
+    /// flight, raises `FrameDroppedAtTheFramesInFlightBudget`. The pixel
+    /// buffers a reply names read after it, and the batches it names
+    /// completed, are noted for a write of a pixel buffer to wait on, as
+    /// [`super::PixelBufferReadsOfThisHelpersLists`] says.
     pub(crate) fn declare_frame_program<'py>(
         &self,
         python: Python<'py>,
@@ -653,6 +656,16 @@ impl HelperProcessGpuExchangeClient {
         })?;
         let field = |name: &str| run_response.get_item(name).ok();
         let batch_number = field("batch_number").and_then(|number| number.extract::<u64>().ok());
+        let gpu_times_of_completed_batches = gpu_times_of_completed_batches_in(&run_response);
+        self.pixel_buffer_reads_of_this_helpers_lists.note_a_reply(
+            batch_number,
+            gpu_times_of_completed_batches
+                .iter()
+                .map(|completed| completed.batch_number),
+            field("pixel_buffers_read_after_the_reply")
+                .and_then(|pixel_buffers| pixel_buffers.extract::<Vec<String>>().ok())
+                .unwrap_or_default(),
+        );
         if field("dropped_at_the_frames_in_flight_budget")
             .and_then(|dropped| dropped.extract::<bool>().ok())
             == Some(true)
@@ -674,7 +687,7 @@ impl HelperProcessGpuExchangeClient {
         let milliseconds = |name: &str| field(name).and_then(|ms| ms.extract::<f64>().ok());
         let times = PassListTimesTheParentReplied {
             batch_number,
-            gpu_times_of_completed_batches: gpu_times_of_completed_batches_in(&run_response),
+            gpu_times_of_completed_batches,
             split: SubmissionSplit {
                 cpu_ms_through_the_submit: milliseconds("cpu_ms_through_the_submit"),
                 gpu_wait_ms: milliseconds("gpu_wait_ms"),

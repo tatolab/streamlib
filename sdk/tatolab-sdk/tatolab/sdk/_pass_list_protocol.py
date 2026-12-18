@@ -85,10 +85,12 @@ class PassList(Protocol):
     `__dlpack__` reads as soon as the list returns; on Linux, when a dispatch of it binds, to read
     or write, a storage buffer whose tensor the node is writing outside the engine; when a draw of it binds a
     storage buffer another process may import that its shaders do not declare never written, or,
-    on macOS, reads one at all; when it copies into or out of a pixel buffer, whose memory the CPU
-    reads and writes without waiting on the GPU; when it writes a texture another process may import on a device that
-    gives it no completion timeline; or when it writes a texture whose memory was handed out as a
-    raw handle.
+    on macOS, reads one at all; when it copies into a pixel buffer, whose memory the CPU reads
+    without waiting on the GPU; when it writes a texture another process may import on a device
+    that gives it no completion timeline; or when it writes a texture whose memory was handed out
+    as a raw handle. A list copying out of a pixel buffer returns at its submit: a write lock on
+    the pixel buffer waits for the GPU's read instead, as `GpuSurfaceHandle.lock` says, but a
+    write through a raw handle the pixel buffer was exported as waits for nothing.
 
     The list's own GPU times are not known when it returns: they arrive, pass by pass and by
     name, with a later list's reply, in `gpu_times_of_completed_batches`, named by this list's

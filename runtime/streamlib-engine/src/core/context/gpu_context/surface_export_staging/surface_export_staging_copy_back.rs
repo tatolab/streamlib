@@ -200,6 +200,11 @@ impl GpuContext {
         let staging_buffer = staging.staging_buffer()?;
         match destination {
             ResolvedWriteBackDestination::PixelBuffer(pixel_buffer) => {
+                // A list copying out of the pixel buffer may be answered at
+                // its submit and still run: the write lands after it.
+                recorder.record_buffer_barrier_before_a_transfer_write_over_earlier_commands(
+                    pixel_buffer,
+                )?;
                 recorder.record_copy_buffer_to_buffer(
                     staging_buffer.as_ref(),
                     pixel_buffer,

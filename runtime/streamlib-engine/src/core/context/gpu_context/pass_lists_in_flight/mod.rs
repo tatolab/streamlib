@@ -69,9 +69,10 @@ pub(super) struct SurfacesAPassListWrites {
     /// batch's own wait: a texture that may cross a process on a device that
     /// exports none, a storage buffer a draw binds that may cross a process
     /// and whose shaders do not declare it never written, any storage buffer
-    /// a dispatch writes, or any pixel buffer a copy fills or reads, which the CPU
-    /// writes with no wait for the copy's read. A storage buffer a draw only
-    /// reads needs no wait: what rewrites it waits for the batch's read. A
+    /// a dispatch writes, or any pixel buffer a copy fills. A storage buffer a
+    /// draw only reads needs no wait: what rewrites it waits for the batch's
+    /// read; nor does a pixel buffer a copy reads, whose write through the
+    /// helper's own mapping waits for the batch's read. A
     /// texture whose memory was handed out as a raw handle is waited on too, as
     /// [`PassListInFlight`] reads once its values are recorded. Any other
     /// texture with a completion timeline needs no wait: a reader whose frame names the value waits for
@@ -147,21 +148,13 @@ impl SurfacesAPassListWrites {
                 LoweredPass::Clear(clear) => written_textures.push(&clear.registration),
                 // A copy's destination that is no texture is a pixel buffer:
                 // a copy refuses a storage buffer on either side when it is
-                // resolved.
-                LoweredPass::Copy(copy) => {
-                    // A source that is no texture is a pixel buffer, which the
-                    // CPU writes through its own mapping without waiting for a
-                    // read of it the GPU has yet to run.
-                    if copy.source_texture().is_none() {
+                // resolved. A source pixel buffer is only read.
+                LoweredPass::Copy(copy) => match copy.destination_texture() {
+                    Some((_, registration)) => written_textures.push(registration),
+                    None => {
                         writes.touches_a_surface_ordered_against_others_only_by_its_wait = true;
                     }
-                    match copy.destination_texture() {
-                        Some((_, registration)) => written_textures.push(registration),
-                        None => {
-                            writes.touches_a_surface_ordered_against_others_only_by_its_wait = true;
-                        }
-                    }
-                }
+                },
             }
         }
         for registration in written_textures {

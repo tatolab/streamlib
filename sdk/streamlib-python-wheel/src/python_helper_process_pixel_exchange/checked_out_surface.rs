@@ -13,7 +13,8 @@ use streamlib::sdk::rhi::PixelFormat;
 use super::tensor_steps_taken::{THE_RELEASE_HANDED_TO_THE_PARENT, note_a_step_taken};
 use super::{
     GpuPoolSlotFrameClaimOfThisImporter, GpuSurfaceGeometry, HelperCheckedOutStorageBuffer,
-    HelperCheckedOutTextureSurface, HelperProcessGpuExchangeClient, PixelSurfaceGeometry,
+    HelperCheckedOutTextureSurface, HelperPixelBufferWritesWaitForTheGpuReads,
+    HelperProcessGpuExchangeClient, PixelSurfaceGeometry,
     hand_a_release_handle_to_the_release_worker,
 };
 #[cfg(target_os = "linux")]
@@ -66,6 +67,9 @@ pub(crate) struct HelperCheckedOutPixelSurface {
     /// Present only on an acquired surface — a resolved one belongs to its
     /// acquirer, and releasing it here would evict somebody else's frame.
     pub(crate) release_to_parent: Option<HelperSurfaceReleaseDebt>,
+    /// Present only on an acquired surface: what a CPU write of it waits
+    /// for first, the GPU's reads of it this helper's lists left running.
+    pub(crate) writes_wait_for_the_gpu_reads: Option<HelperPixelBufferWritesWaitForTheGpuReads>,
     /// Present only on an adopted foreign DMA-BUF — the registration this
     /// import created is this surface's to remove; settled by its own Drop.
     #[cfg(target_os = "linux")]
@@ -84,6 +88,25 @@ pub(crate) struct HelperCheckedOutPixelSurface {
 }
 
 impl HelperCheckedOutPixelSurface {
+    /// Return once no list of this helper still copies out of this pixel
+    /// buffer on the GPU, before it is written outside the engine's queue,
+    /// neither way waiting on a GPU read: by the CPU through its own mapping
+    /// under a write lock, on either platform, or on macOS by a device-tensor
+    /// scope's Metal framework writing its pages in place. A Linux
+    /// device-tensor scope writes the export staging instead, which the
+    /// engine copies back behind a barrier on every earlier read, so it does
+    /// not wait here. Returns at once for a surface this helper did not
+    /// acquire, whose acquirer orders its own writes.
+    pub(crate) fn wait_for_this_helpers_gpu_reads_before_a_write_outside_the_engine(
+        &self,
+        python: Python<'_>,
+    ) -> PyResult<()> {
+        match &self.writes_wait_for_the_gpu_reads {
+            Some(writes_wait) => writes_wait.wait_for_the_reads_of(python, &self.surface_id),
+            None => Ok(()),
+        }
+    }
+
     /// The host view of this surface's own mapping; null where the import
     /// has no host mapping.
     pub(crate) fn host_visible_pixel_plane_view(

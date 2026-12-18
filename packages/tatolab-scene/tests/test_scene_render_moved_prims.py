@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 import tatolab.scene.scene_render_opened_stage
+from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import THE_FLOOR_RAISED, a_scene_render, the_room, uploaded
 from tatolab.scene import SceneState, _native
 from tatolab.scene.scene_render_opened_stage import OpenedStage
@@ -119,6 +120,24 @@ def test_a_prim_a_wire_moves_each_frame_is_placed_again_without_laying_out_or_de
     records = uploaded(ctx, "rgba32_float", _native.DrawingTextures.DATA_TEXTURE_WIDTH)[0]
     # The records texture's fourth texel is the floor's translation row.
     assert records.pixels[0, 3].tolist() == [3.0, 3.0, 3.0, 1.0]
+
+
+def test_a_move_whose_fill_is_dropped_at_the_frames_in_flight_budget_is_drawn_by_the_next_frame(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(the_floor_at(room, 0.5))
+    each_frame(ctx)
+    states.waiting.append(the_floor_at(room, 1.0))
+    ctx.gpu_limited_access.refusing = "fill past the budget"
+    with pytest.raises(FrameDroppedStandIn):
+        each_frame(ctx)
+
+    each_frame(ctx)
+
+    records = uploaded(ctx, "rgba32_float", _native.DrawingTextures.DATA_TEXTURE_WIDTH)[0]
+    # The records texture's fourth texel is the floor's translation row.
+    assert records.pixels[0, 3].tolist() == [1.0, 1.0, 1.0, 1.0], "the move dropped is taken up again"
+    assert len(render.writes) == 2
 
 
 def test_a_move_of_a_prim_holding_a_light_lays_the_stage_out_again(tmp_path: Path, counted: "list[CountedStage]"):

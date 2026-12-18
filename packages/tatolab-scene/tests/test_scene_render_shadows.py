@@ -238,6 +238,7 @@ def test_a_gpu_refusing_the_atlas_lights_the_scene_without_shadows_warning_once(
     assert warned == ["Scene Render lights its scene without shadows: the GPU refused a r32_float texture"]
     views = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][SHADOW_VIEWS_BINDING]
     assert views.pixels.reshape(-1, 4)[0, 0] == -1.0, "the bulb casts no shadow"
+    assert views.locks == 0, "the views are filled through pixel buffers the GPU copies in"
 
 
 def test_a_perspective_tile_keeps_bounds_off_its_axis_past_its_near_depth():

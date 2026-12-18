@@ -27,13 +27,16 @@ mod viewport_and_scissor_checked;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use geometry_buffers::{handle_create_geometry_buffer, handle_refill_geometry_buffer};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) use helper_buffers_rewritten_once_unread::handle_order_a_storage_buffer_rewrite;
+pub(super) use helper_buffers_rewritten_once_unread::{
+    handle_order_a_storage_buffer_rewrite, handle_wait_for_the_gpu_reads_of_a_pixel_buffer,
+};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use linux_and_macos::handle_register_graphics_kernel;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) use neither_linux_nor_macos::{
     handle_create_geometry_buffer, handle_order_a_storage_buffer_rewrite,
     handle_refill_geometry_buffer, handle_register_graphics_kernel,
+    handle_wait_for_the_gpu_reads_of_a_pixel_buffer,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) use one_graphics_draw::{

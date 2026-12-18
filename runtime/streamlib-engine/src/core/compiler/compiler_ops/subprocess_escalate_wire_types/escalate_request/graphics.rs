@@ -699,6 +699,21 @@ pub(crate) struct EscalateRequestOrderAStorageBufferRewrite {
     pub(crate) surface_id: String,
 }
 
+/// Wait for every submission of the helper's batches that copied out of a
+/// pixel buffer, answered once the GPU has run them: the helper writes the
+/// pixel buffer through its own mapping, with no wait on the GPU, as soon as
+/// this is answered. Answered at once where none of them runs; a wait that
+/// runs out is refused by name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestWaitForTheGpuReadsOfAPixelBuffer {
+    /// Correlates request with response. UUID string.
+    pub(crate) request_id: String,
+
+    /// The surface id of the pixel buffer the helper is about to write.
+    pub(crate) surface_id: String,
+}
+
 /// Copy the first `byte_count` bytes of a pixel buffer the helper acquired and
 /// wrote into a geometry buffer it created, from byte `byte_offset` of the
 /// geometry buffer on. Both must be held by the helper asking.
