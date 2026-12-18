@@ -14,13 +14,14 @@ use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 const SIGNALED_OUTPUT_SURFACE_ID: &str = "traced-output-carrying-a-completion-timeline";
 
 /// A trace into a storage image whose writes signal a completion timeline,
-/// held back on the GPU: the trace records the value it signals on the
-/// image's timeline, which the timeline has not reached while the GPU is held
-/// back, and reaches once it is let go; the reply names that value beside the
-/// layout the image rests in.
+/// held back on the GPU behind the barrier ahead of it: the trace records the
+/// value it signals on the image's timeline after the barrier's, which the
+/// timeline reaches once the GPU is let go; the reply names that value beside
+/// the layout the image rests in.
 ///
-/// Fail-without-fix: submit the trace signaling nothing, and the image
-/// records no latest write, so a reader checking it out waits for nothing.
+/// Fail-without-fix: submit the trace signaling nothing, and the image's
+/// latest write is the barrier's, so the reply names no value for it and a
+/// reader checking it out waits for the barrier alone.
 #[test]
 fn a_trace_signals_the_completion_timeline_of_the_storage_image_it_writes() {
     let Some(scene) = make_ray_traced_scene_if_available() else {

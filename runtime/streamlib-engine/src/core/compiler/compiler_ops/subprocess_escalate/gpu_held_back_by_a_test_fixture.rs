@@ -50,13 +50,15 @@ const A_HELD_BACK_WRITE_IS_SUBMITTED_WITHIN: std::time::Duration =
 /// The bound on a wait for a value the GPU reaches once it is let go.
 const A_LET_GO_WRITE_LANDS_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Run `write` — a submission writing the texture registered under
-/// `surface_id` outside a pass list, answered once it has completed — on
-/// another thread while the GPU is held back from running it, and check that
-/// it signals the texture's completion timeline in its own submission: the
-/// value it records as the texture's latest write is not reached while the GPU
-/// is held back and the write has not answered, and is reached once the GPU is
-/// let go. Answers what `write` answered, and that value.
+/// Run `write` — submissions writing the texture registered under
+/// `surface_id` outside a pass list, answered once they have completed — on
+/// another thread while the GPU is held back from running the first, and
+/// check that it signals the texture's completion timeline in its own
+/// submission: the value it records as the texture's latest write, past any
+/// recorded before, is not reached while the GPU is held back and the write
+/// has not answered, and is reached once the GPU is let go. Answers what
+/// `write` answered, and the latest write it recorded, which the timeline has
+/// reached: the held-back one's value, or a later write's after it.
 pub(super) fn a_write_outside_a_pass_list_held_back_on_the_gpu<Answer: Send>(
     gpu: &crate::core::context::GpuContext,
     surface_id: &str,
@@ -72,6 +74,7 @@ pub(super) fn a_write_outside_a_pass_list_held_back_on_the_gpu<Answer: Send>(
     let gate = std::sync::Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
     );
+    let latest_write_before = completion_timeline.latest_submitted_write();
     gpu.hold_the_next_write_outside_a_pass_list_back_until(std::sync::Arc::clone(&gate), 1);
     std::thread::scope(|scope| {
         // Let go however this ends, before the scope joins the write's thread.
@@ -83,7 +86,9 @@ pub(super) fn a_write_outside_a_pass_list_held_back_on_the_gpu<Answer: Send>(
         let writing = scope.spawn(write);
         let deadline = std::time::Instant::now() + A_HELD_BACK_WRITE_IS_SUBMITTED_WITHIN;
         let value_signaled = loop {
-            if let Some(value) = completion_timeline.latest_submitted_write() {
+            if let Some(value) = completion_timeline.latest_submitted_write()
+                && Some(value) != latest_write_before
+            {
                 break value;
             }
             assert!(
@@ -108,13 +113,13 @@ pub(super) fn a_write_outside_a_pass_list_held_back_on_the_gpu<Answer: Send>(
         );
         gpu_held_back.let_go();
         let answer = writing.join().expect("the write's thread");
+        let latest_write = completion_timeline
+            .latest_submitted_write()
+            .expect("the held-back write stays recorded");
         completion_timeline
             .timeline()
-            .wait(
-                value_signaled,
-                A_LET_GO_WRITE_LANDS_WITHIN.as_nanos() as u64,
-            )
+            .wait(latest_write, A_LET_GO_WRITE_LANDS_WITHIN.as_nanos() as u64)
             .expect("let go, the write signals the texture's completion timeline");
-        (answer, value_signaled)
+        (answer, latest_write)
     })
 }

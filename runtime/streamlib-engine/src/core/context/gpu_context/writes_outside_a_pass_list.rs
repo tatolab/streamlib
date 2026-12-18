@@ -158,8 +158,9 @@ impl GpuContext {
     }
 
     /// Hold the next submission writing registered surfaces outside a pass
-    /// list — a staging copy, a color conversion, a ray-tracing trace, a
-    /// texture acquired back — back on the GPU until `timeline` reaches
+    /// list — a staging copy, a color conversion, a pixel buffer copied in,
+    /// the barrier ahead of a trace, a ray-tracing trace, a texture acquired
+    /// back — back on the GPU until `timeline` reaches
     /// `value`: it is submitted as any is, and runs once the test signals the
     /// timeline.
     #[cfg(all(test, target_os = "linux"))]
