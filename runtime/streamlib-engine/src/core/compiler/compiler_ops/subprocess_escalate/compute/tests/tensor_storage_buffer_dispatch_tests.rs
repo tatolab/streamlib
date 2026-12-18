@@ -471,7 +471,7 @@ fn a_dispatch_writing_a_tensor_is_answered_only_once_the_gpu_has_run_it() {
     );
     sandbox
         .host_inner()
-        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+        .hold_every_compute_batch_back_until(Arc::clone(&gate), 1);
     let mut gpu = GpuLetGoOnDrop {
         host_device: &host_device,
         timeline: &gate,

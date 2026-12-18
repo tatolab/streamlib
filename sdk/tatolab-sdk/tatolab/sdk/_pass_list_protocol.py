@@ -79,12 +79,13 @@ class PassList(Protocol):
     `export_opaque_fd`, whose export waits for the texture's writes. A node never waits for its
     own passes.
 
-    A list still returns only once the GPU has run it when its readers could learn of its writes
-    no other way: when a dispatch of it writes a storage buffer, as a tensor's, which `__dlpack__`
-    reads as soon as the list returns; when a draw of it binds a storage buffer another process
-    may import that its shaders do not declare never written; when it copies into a pixel
-    buffer; when it writes a texture another process may import on a device that gives it no
-    completion timeline; or when it writes a texture whose memory was handed out as a raw handle.
+    A list still returns only once the GPU has run it when its readers could learn of its writes no
+    other way: when a dispatch of it writes a storage buffer, as a tensor's, which `__dlpack__`
+    reads as soon as the list returns; when a draw of it binds a storage buffer another process may
+    import that its shaders do not declare never written, or, on macOS, reads one at all; when it
+    copies into a pixel buffer; when it writes a texture another process may import on a device that
+    gives it no completion timeline; or when it writes a texture whose memory was handed out as a
+    raw handle.
 
     The list's own GPU times are not known when it returns: they arrive, pass by pass and by
     name, with a later list's reply, in `gpu_times_of_completed_batches`, named by this list's

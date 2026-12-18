@@ -319,7 +319,7 @@ fn a_list_of_a_dispatch_alone_is_answered_at_its_submit() {
     );
     sandbox
         .host_inner()
-        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+        .hold_every_compute_batch_back_until(Arc::clone(&gate), 1);
     let mut gpu = GpuLetGoOnDrop {
         host_device: &host_device,
         timeline: &gate,

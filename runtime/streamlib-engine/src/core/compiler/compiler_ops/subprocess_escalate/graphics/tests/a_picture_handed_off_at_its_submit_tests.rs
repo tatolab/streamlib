@@ -797,6 +797,6 @@ fn a_list_of_a_copy_alone_into_a_pixel_buffer_is_answered_only_once_copied() {
 
     assert_the_batch_waited_on_the_gpu_while_held_back(
         while_held_back,
-        "the copy alone handed off a pixel buffer another process reads before the GPU copied into it",
+        "the copy alone handed off a pixel buffer before the GPU copied into it",
     );
 }

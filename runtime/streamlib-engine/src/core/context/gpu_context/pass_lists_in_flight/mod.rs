@@ -537,19 +537,19 @@ impl GpuContext {
 
     /// Hand off what `in_flight` writes to its readers.
     ///
-    /// Where every surface another process may import that it writes carries
-    /// a completion timeline the batch signals, this returns at the batch's submit without
-    /// waiting on the GPU, and the batch's GPU times are read once its
-    /// submission completes, through
-    /// [`Self::read_the_completion_of_a_pass_list`]; on macOS it still
-    /// waits on the host, at most [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`], for
-    /// every write submitted to each picture. A batch is waited on, as
-    /// [`Self::wait_for_the_pass_list`] does, where nothing else tells its
-    /// readers when it ran: a draw of it binds a storage buffer another process
-    /// may import that its shaders do not declare never written, a dispatch of
-    /// it writes a storage buffer, it copies into a pixel buffer, writes a texture another process may import that carries
-    /// no completion timeline, as on a device that exports none, or writes a
-    /// texture whose memory was handed out as a raw handle.
+    /// Where every surface another process may import that it writes carries a
+    /// completion timeline the batch signals, this returns at the batch's submit
+    /// without waiting on the GPU, and the batch's GPU times are read once its
+    /// submission completes, through [`Self::read_the_completion_of_a_pass_list`];
+    /// on macOS it still waits on the host, at most
+    /// [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`], for every write submitted to each
+    /// picture. A batch is waited on, as [`Self::wait_for_the_pass_list`] does,
+    /// where nothing else tells its readers when it ran: a draw of it binds a
+    /// storage buffer another process may import that its shaders do not declare
+    /// never written, a dispatch of it writes a storage buffer, it copies into a
+    /// pixel buffer, writes a texture another process may import that carries no
+    /// completion timeline, as on a device that exports none, or writes a texture
+    /// whose memory was handed out as a raw handle.
     #[tracing::instrument(level = "trace", skip_all, fields(timed_passes = in_flight.names_of_the_timed_passes.len()))]
     pub(crate) fn hand_off_the_pass_list(
         &self,
