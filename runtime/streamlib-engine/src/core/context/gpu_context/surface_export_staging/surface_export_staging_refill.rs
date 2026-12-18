@@ -15,14 +15,34 @@ impl GpuContext {
     /// process waits for, `None` where the device exports no timeline.
     pub fn refill_surface_export_staging(
         &self,
-        staging: &SurfaceExportStaging,
+        staging: &Arc<SurfaceExportStaging>,
         surface_id: &str,
     ) -> Result<Option<u64>> {
+        self.refill_surface_export_staging_answered(
+            staging,
+            surface_id,
+            StagingCopyAnswered::OnceItCompletes,
+        )
+        .map(|answer| answer.value_another_process_waits_for)
+    }
+
+    /// [`Self::refill_surface_export_staging`], answered as `answered` asks:
+    /// at its submit, where the staging's reader waits on its exported
+    /// timeline and nothing the copy reads is rewritten without learning when
+    /// it is done.
+    pub(crate) fn refill_surface_export_staging_answered(
+        &self,
+        staging: &Arc<SurfaceExportStaging>,
+        surface_id: &str,
+        answered: StagingCopyAnswered,
+    ) -> Result<StagingCopyAnswer> {
         let source = self.resolve_refill_source(staging, surface_id)?;
-        self.submit_staging_copy_and_wait(
+        self.submit_staging_copy(
             staging,
             surface_id,
             FrameThisStagingHoldsAfterTheCopy::TheFrameJustReadIn(surface_id),
+            SurfaceAStagingCopyTouches::Read(source.clone()),
+            answered,
             |recorder| Self::record_refill(staging, &source, None, recorder),
         )
     }
@@ -33,15 +53,17 @@ impl GpuContext {
     #[cfg(target_os = "linux")]
     pub(super) fn refill_a_staging_a_viewer_reads(
         &self,
-        staging: &SurfaceExportStaging,
+        staging: &Arc<SurfaceExportStaging>,
         frame_id: &str,
         layout_the_producer_left_the_frame_in: Option<VulkanLayout>,
     ) -> Result<()> {
         let source = self.resolve_refill_source(staging, frame_id)?;
-        self.submit_staging_copy_and_wait(
+        self.submit_staging_copy(
             staging,
             frame_id,
             FrameThisStagingHoldsAfterTheCopy::TheFrameJustReadIn(frame_id),
+            SurfaceAStagingCopyTouches::Read(source.clone()),
+            StagingCopyAnswered::OnceItCompletes,
             |recorder| {
                 Self::record_refill(
                     staging,

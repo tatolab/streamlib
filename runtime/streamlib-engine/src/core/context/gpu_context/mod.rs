@@ -115,6 +115,8 @@ pub(super) use pixel_buffer_pool_slot::{
     published_pixel_buffer_frame_id,
 };
 #[cfg(target_os = "linux")]
+pub(crate) use surface_export_staging::StagingCopyAnswered;
+#[cfg(target_os = "linux")]
 pub use surface_export_staging::{
     StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency,
 };
@@ -335,6 +337,10 @@ pub struct GpuContext {
     /// them.
     #[cfg(all(test, target_os = "linux"))]
     pass_list_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
+    /// The timeline value the next surface-export staging copy waits on before the GPU runs it,
+    /// set by a test that holds the GPU back to see who reads a copy before it has run.
+    #[cfg(all(test, target_os = "linux"))]
+    staging_copy_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
     /// The pass lists running no compute pass this context has submitted, for a test that
     /// watches its own lists reach the queue of a device other tests in its process share.
     #[cfg(all(test, target_os = "linux"))]
@@ -452,6 +458,8 @@ impl GpuContext {
             pass_list_holds,
             #[cfg(all(test, target_os = "linux"))]
             pass_list_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
+            #[cfg(all(test, target_os = "linux"))]
+            staging_copy_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             graphics_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]

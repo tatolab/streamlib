@@ -87,10 +87,11 @@ pub(crate) use gpu_kernels::{
 
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{
-    CpuReadbackCopyDirection, DRM_FORMAT_MOD_LINEAR, ForeignDmaBufTextureWithATiledModifier,
-    HelperAcquiredTexture, HelperCheckedOutStorageBuffer, HelperCheckedOutTextureSurface,
-    HelperCpuReadbackExport, HelperDeviceExport, HelperForeignSurfaceUnregisterDebt,
-    OpaqueFdAllocationExportDescription, foreign_dma_buf_plane_layout,
+    CpuReadbackCopyDirection, DRM_FORMAT_MOD_LINEAR, DeviceExportCopy,
+    ForeignDmaBufTextureWithATiledModifier, HelperAcquiredTexture, HelperCheckedOutStorageBuffer,
+    HelperCheckedOutTextureSurface, HelperCpuReadbackExport, HelperDeviceExport,
+    HelperForeignSurfaceUnregisterDebt, OpaqueFdAllocationExportDescription,
+    foreign_dma_buf_plane_layout,
 };
 #[cfg(target_os = "linux")]
 use linux::{

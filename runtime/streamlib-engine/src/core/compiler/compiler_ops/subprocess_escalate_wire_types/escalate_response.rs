@@ -394,11 +394,12 @@ pub(crate) struct EscalateResponseOk {
     /// Set on `run_cpu_readback_copy` responses, and on
     /// `refill_device_export_staging` / `copy_device_export_staging_back_to_surface`
     /// responses, where the timeline is the staging's own `refill_done`. The
-    /// subprocess waits on its
-    /// imported `ConsumerVulkanTimelineSemaphore` for this value before reading
-    /// or writing the staging buffer mapped at registration time. JSON has no
-    /// 64-bit integer — wire form is decimal-string, parsed back to u64 on
-    /// the subprocess side. Absent on those copy responses where the device
+    /// subprocess waits on its imported `ConsumerVulkanTimelineSemaphore` for
+    /// this value before reading or writing the staging buffer mapped at
+    /// registration time; a device export's copy back it does not wait for,
+    /// as it next writes the staging only after a refill it waits for. JSON
+    /// has no 64-bit integer — wire form is decimal-string, parsed back to u64
+    /// on the subprocess side. Absent on those copy responses where the device
     /// exports no timeline semaphore: the copy was retired on the host before
     /// the reply, and the subprocess waits on nothing. Set too on an
     /// `order_a_storage_buffer_rewrite` beginning a rewrite of a tensor that
@@ -417,7 +418,10 @@ pub(crate) struct EscalateResponseOk {
     pub(crate) tenant_project_id: Option<String>,
 
     /// The layout each bound texture was left in. Set on
-    /// `declare_frame_program` and `run_ray_tracing_kernel` responses.
+    /// `declare_frame_program` and `run_ray_tracing_kernel` responses, and on
+    /// the responses of the surface-export staging copies of a registered
+    /// texture, naming the value a copy back signals on its completion
+    /// timeline.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) texture_layouts_after_the_run: Option<Vec<EscalateResponseTextureLayoutAfterTheRun>>,
 

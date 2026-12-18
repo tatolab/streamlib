@@ -29,7 +29,7 @@ impl crate::core::context::GpuContextLimitedAccess {
     /// See [`GpuContext::refill_surface_export_staging`].
     pub fn refill_surface_export_staging(
         &self,
-        staging: &SurfaceExportStaging,
+        staging: &Arc<SurfaceExportStaging>,
         surface_id: &str,
     ) -> Result<Option<u64>> {
         self.host_inner()
@@ -39,7 +39,7 @@ impl crate::core::context::GpuContextLimitedAccess {
     /// See [`GpuContext::copy_surface_export_staging_back_to_surface`].
     pub fn copy_surface_export_staging_back_to_surface(
         &self,
-        staging: &SurfaceExportStaging,
+        staging: &Arc<SurfaceExportStaging>,
         surface_id: &str,
     ) -> Result<Option<u64>> {
         self.host_inner()
@@ -49,7 +49,7 @@ impl crate::core::context::GpuContextLimitedAccess {
     /// See [`GpuContext::copy_surface_export_staging_over_every_pixel_of_surface`].
     pub fn copy_surface_export_staging_over_every_pixel_of_surface(
         &self,
-        staging: &SurfaceExportStaging,
+        staging: &Arc<SurfaceExportStaging>,
         surface_id: &str,
     ) -> Result<Option<u64>> {
         self.host_inner()
