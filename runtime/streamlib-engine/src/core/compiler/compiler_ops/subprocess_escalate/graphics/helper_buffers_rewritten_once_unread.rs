@@ -5,8 +5,10 @@
 //! every submission that read buffers of its kind has completed: the engine's
 //! refill of a geometry buffer, and the helper's own write in place of a
 //! tensor storage buffer another process may import, which a batch only
-//! reading it does not wait on before its reply. While the helper holds a
-//! writable view of such a tensor, a batch binding it is waited on instead.
+//! reading it does not wait on before its reply; a tensor carrying a
+//! completion timeline is let through at once, the helper waiting on that
+//! timeline instead. While the helper holds a writable view of such a tensor,
+//! a batch binding it is waited on instead.
 //! And the helper's write of a pixel buffer through its own mapping, let
 //! through once every submission that copied out of that pixel buffer has
 //! completed, so a batch copying out of one is answered at its submit.
@@ -80,11 +82,14 @@ pub(super) fn hold_the_helper_buffers_once_no_submission_reading_them_runs<'regi
 
 /// Order a rewrite of the tensor storage buffer the request names, a one-off
 /// the helper holds or a frame of a node output pool, as a binding names one:
-/// as it begins, answer once every submission of the helper's batches that
-/// read a storage buffer another process may import has completed, and note
-/// the tensor written outside the engine; as it ends, note it no longer is.
-/// Refused by name for a surface that is no such tensor, and for a wait that
-/// runs out.
+/// as it begins, note the tensor written outside the engine and answer what
+/// the helper waits for before it writes. A tensor carrying a completion
+/// timeline is answered at once with the value every batch binding it so far
+/// signals on that timeline, which the helper waits for on its import of it;
+/// any other once every submission of the helper's batches that read a
+/// storage buffer another process may import has completed. As it ends, note
+/// it no longer is. Refused by name for a surface that is no such tensor, and
+/// for a wait that runs out.
 #[tracing::instrument(level = "trace", skip_all, fields(surface_id = %request.surface_id, rewrite = ?request.rewrite))]
 pub(in super::super) fn handle_order_a_storage_buffer_rewrite(
     sandbox: &GpuContextLimitedAccess,
@@ -93,9 +98,10 @@ pub(in super::super) fn handle_order_a_storage_buffer_rewrite(
     request: EscalateRequestOrderAStorageBufferRewrite,
 ) -> EscalateResponse {
     match order_a_storage_buffer_rewrite(sandbox, registry, &request) {
-        Ok(()) => EscalateResponse::Ok(EscalateResponseOk {
+        Ok(value_the_helper_waits_for) => EscalateResponse::Ok(EscalateResponseOk {
             request_id: rid,
             handle_id: request.surface_id,
+            timeline_value: value_the_helper_waits_for.map(|value| value.to_string()),
             ..Default::default()
         }),
         Err(refusal) => EscalateResponse::Err(EscalateResponseErr {
@@ -105,11 +111,14 @@ pub(in super::super) fn handle_order_a_storage_buffer_rewrite(
     }
 }
 
+/// Order the rewrite `request` names, answering the value on the tensor's
+/// completion timeline the helper waits for before it writes, where it waits
+/// for one.
 fn order_a_storage_buffer_rewrite(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     request: &EscalateRequestOrderAStorageBufferRewrite,
-) -> Result<()> {
+) -> Result<Option<u64>> {
     let surface_id = &request.surface_id;
     let one_off: Option<Buffer> = registry.read_the_one_off_held_under(surface_id, |held| {
         held.and_then(RegisteredHandle::storage_buffer_another_process_may_import)
@@ -135,20 +144,32 @@ fn order_a_storage_buffer_rewrite(
             resolved
         }
     };
-    match request.rewrite {
-        EscalateStorageBufferRewrite::Begins => {
+    match (request.rewrite, tensor.completion_timeline()) {
+        (EscalateStorageBufferRewrite::Begins, Some(completion_timeline)) => {
+            // Read under the helper's buffers, which its batches binding the
+            // tensor hold through their submit and the recording of the value
+            // they signal: each such batch is counted in the value, or sees
+            // the rewrite and is waited on before its reply.
+            let mut helper_buffers = registry.hold_the_helper_buffers();
+            helper_buffers.note_a_rewrite_outside_the_engine_begun(surface_id, &tensor);
+            Ok(completion_timeline.latest_submitted_write())
+        }
+        (EscalateStorageBufferRewrite::Begins, None) => {
             hold_the_helper_buffers_once_no_submission_reading_them_runs(
                 sandbox,
                 registry,
                 HelperBufferKind::StorageBufferAnotherProcessMayImport,
             )?
             .note_a_rewrite_outside_the_engine_begun(surface_id, &tensor);
+            Ok(None)
         }
-        EscalateStorageBufferRewrite::Ends => registry
-            .hold_the_helper_buffers()
-            .note_a_rewrite_outside_the_engine_ended(&tensor),
+        (EscalateStorageBufferRewrite::Ends, _) => {
+            registry
+                .hold_the_helper_buffers()
+                .note_a_rewrite_outside_the_engine_ended(&tensor);
+            Ok(None)
+        }
     }
-    Ok(())
 }
 
 /// What a write of a pixel buffer waits for, as a refusal of a wait that runs

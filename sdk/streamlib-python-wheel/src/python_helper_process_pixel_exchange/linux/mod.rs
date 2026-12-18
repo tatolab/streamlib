@@ -4,7 +4,7 @@
 use std::os::fd::{IntoRawFd as _, OwnedFd, RawFd};
 use std::sync::Arc;
 
-use pyo3::exceptions::{PyKeyError, PyRuntimeError};
+use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use streamlib::sdk::rhi::PixelFormat;
 use streamlib_consumer_rhi::{ConsumerVulkanBuffer, VulkanLayout};
@@ -14,6 +14,7 @@ use streamlib_surface_client::{
     refusal_the_surface_share_service_answered, resource_type_of_a_check_out,
 };
 
+use super::parent_and_surface_share_round_trips::optional_decimal_string_field;
 use super::{
     GpuPoolSlotFrameClaimOfThisImporter, HelperCheckedOutPixelSurface, HelperCheckedOutSurface,
     HelperProcessGpuExchangeClient, HelperSurfaceCheckOutLeaseDebt,
@@ -48,28 +49,6 @@ fn decimal_string_field(response: &Bound<'_, PyAny>, field: &str) -> PyResult<u6
     optional_decimal_string_field(response, field)?.ok_or_else(|| {
         crate::python_node_context::gpu_operation_error(format!(
             "the parent's response carried no {field}"
-        ))
-    })
-}
-
-/// A decimal-string u64 the parent may leave out of its response; `None`
-/// when it did.
-fn optional_decimal_string_field(
-    response: &Bound<'_, PyAny>,
-    field: &str,
-) -> PyResult<Option<u64>> {
-    let as_written = match response.get_item(field) {
-        Ok(as_written) if as_written.is_none() => return Ok(None),
-        Ok(as_written) => as_written,
-        Err(lookup_failure) if lookup_failure.is_instance_of::<PyKeyError>(response.py()) => {
-            return Ok(None);
-        }
-        Err(lookup_failure) => return Err(lookup_failure),
-    };
-    let as_written: String = as_written.extract()?;
-    as_written.parse().map(Some).map_err(|_| {
-        crate::python_node_context::gpu_operation_error(format!(
-            "the parent's {field} was {as_written:?}, which is not a decimal u64"
         ))
     })
 }
@@ -596,7 +575,12 @@ impl HelperProcessGpuExchangeClient {
             }
             "storage_buffer" => {
                 return self
-                    .import_checked_out_storage_buffer(surface_id, response, plane_fds)
+                    .import_checked_out_storage_buffer(
+                        surface_id,
+                        response,
+                        plane_fds,
+                        produce_done_fd,
+                    )
                     .map(|imported| HelperPoolSlotImport::StorageBuffer(Arc::new(imported)));
             }
             "pixel_buffer" => {}
@@ -731,34 +715,31 @@ impl HelperProcessGpuExchangeClient {
                 }),
             ),
             HelperPoolSlotImport::Texture(texture_pool_slot_import) => {
-                let (current_image_layout, produce_done_value) = match producer_image_layout {
-                    ProducerImageLayoutOfAFrame::StatedByTheCheckOut(response) => (
-                        texture::current_image_layout_of_a_texture_check_out(surface_id, response)?,
-                        0,
-                    ),
-                    ProducerImageLayoutOfAFrame::StatedByItsDescriptor {
-                        image_layout,
-                        produce_done_value,
-                    } => (image_layout, produce_done_value),
+                let current_image_layout = match producer_image_layout {
+                    ProducerImageLayoutOfAFrame::StatedByTheCheckOut(response) => {
+                        texture::current_image_layout_of_a_texture_check_out(surface_id, response)?
+                    }
+                    ProducerImageLayoutOfAFrame::StatedByItsDescriptor { image_layout, .. } => {
+                        image_layout
+                    }
                 };
                 self.texture_checked_out_over_a_pool_slot_import(
                     surface_id,
                     current_image_layout,
-                    produce_done_value,
+                    producer_image_layout.produce_done_value(),
                     texture_pool_slot_import,
                     held_against_producer_reuse,
                 )
                 .map(HelperCheckedOutSurface::Texture)
             }
-            HelperPoolSlotImport::StorageBuffer(storage_buffer_pool_slot_import) => {
-                Ok(HelperCheckedOutSurface::StorageBuffer(
-                    self.storage_buffer_checked_out_over_a_pool_slot_import(
-                        surface_id,
-                        storage_buffer_pool_slot_import,
-                        held_against_producer_reuse,
-                    ),
-                ))
-            }
+            HelperPoolSlotImport::StorageBuffer(storage_buffer_pool_slot_import) => self
+                .storage_buffer_checked_out_over_a_pool_slot_import(
+                    surface_id,
+                    producer_image_layout.produce_done_value(),
+                    storage_buffer_pool_slot_import,
+                    held_against_producer_reuse,
+                )
+                .map(HelperCheckedOutSurface::StorageBuffer),
         }
     }
 }
@@ -766,12 +747,28 @@ impl HelperProcessGpuExchangeClient {
 /// Where a frame's producer states the layout it left a texture in, and, on
 /// its descriptor, the value its `produce_done` timeline reaches once the
 /// write is done; 0 where no write signals one.
+#[derive(Clone, Copy)]
 enum ProducerImageLayoutOfAFrame<'reply> {
     StatedByTheCheckOut(&'reply serde_json::Value),
     StatedByItsDescriptor {
         image_layout: VulkanLayout,
         produce_done_value: u64,
     },
+}
+
+impl ProducerImageLayoutOfAFrame<'_> {
+    /// The value the frame's `produce_done` timeline reaches once its write
+    /// is done, as its descriptor names it; 0 for a frame reached through a
+    /// checkout, whose answer the engine gave once the writes submitted to the
+    /// surface had completed.
+    fn produce_done_value(&self) -> u64 {
+        match self {
+            Self::StatedByTheCheckOut(_) => 0,
+            Self::StatedByItsDescriptor {
+                produce_done_value, ..
+            } => *produce_done_value,
+        }
+    }
 }
 
 /// The connection to the surface-share service over the socket path the

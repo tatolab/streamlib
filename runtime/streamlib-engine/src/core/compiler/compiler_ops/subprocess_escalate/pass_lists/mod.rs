@@ -36,6 +36,8 @@ mod resources_of_a_list_tests;
 mod tick_in_flight;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(super) mod tick_test_hooks;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod what_a_runs_reply_names;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use frame_program_channel_of_one_helper::FrameProgramChannelOfOneHelper;

@@ -3,6 +3,7 @@
 
 use super::*;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::rhi::split_pool_slot_and_frame_generation;
 
 impl GpuContext {
@@ -46,7 +47,6 @@ impl GpuContext {
         texture: Texture,
         produce_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
     ) {
-        use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
         let registration = TextureRegistration::with_completion_timeline(
             texture,
             VulkanLayout::UNDEFINED,
@@ -320,17 +320,20 @@ impl GpuContext {
     /// layout the texture was left in by the latest write waited for, read in
     /// the same moment as its value, or `None` where no write was waited for:
     /// a surface with no completion timeline, none registered here, or none
-    /// written yet.
+    /// written yet. A tensor storage buffer registered in the parent-wide map
+    /// with a completion timeline is waited for the same way, for every batch
+    /// binding it submitted so far, and answers no layout.
     ///
-    /// Refused when the texture registered under `surface_id` is removed or
-    /// replaced while the wait runs: what was waited for is not what a reader
-    /// would be handed.
+    /// Refused when the texture or tensor registered under `surface_id` is
+    /// removed or replaced while the wait runs: what was waited for is not
+    /// what a reader would be handed.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn wait_for_every_write_submitted_to_the_surface(
         &self,
         surface_id: &str,
     ) -> Result<Option<VulkanLayout>> {
         let Some(registration) = self.producer_registered_texture_for_surface_id(surface_id) else {
+            self.wait_for_every_batch_submitted_binding_the_tensor(surface_id)?;
             return Ok(None);
         };
         let Some(completion_timeline) = registration.completion_timeline() else {
@@ -345,20 +348,50 @@ impl GpuContext {
             value,
             self.longest_a_wait_on_a_batchs_submission(),
         )?;
-        let still_registered = self
-            .producer_registered_texture_for_surface_id(surface_id)
-            .is_some_and(|registered_now| {
-                registered_now
-                    .completion_timeline()
-                    .is_some_and(|registered_now| Arc::ptr_eq(registered_now, completion_timeline))
-            });
-        if !still_registered {
-            return Err(Error::NotFound(format!(
-                "the texture registered under surface id {surface_id:?} was removed or replaced \
-                 while a reader waited for its writes"
-            )));
-        }
+        let registered_now = self.producer_registered_texture_for_surface_id(surface_id);
+        refuse_unless_the_surface_still_carries(
+            completion_timeline,
+            registered_now
+                .as_ref()
+                .and_then(|registered_now| registered_now.completion_timeline()),
+            || {
+                format!(
+                    "the texture registered under surface id {surface_id:?} was removed or \
+                     replaced while a reader waited for its writes"
+                )
+            },
+        )?;
         Ok(Some(layout_the_write_left))
+    }
+
+    /// Block, as [`Self::wait_for_every_write_submitted_to_the_surface`]
+    /// blocks, until every batch binding the tensor storage buffer the
+    /// parent-wide map holds under `surface_id` submitted so far has
+    /// completed; at once for a buffer carrying no completion timeline, none
+    /// registered, or one no batch bound yet.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn wait_for_every_batch_submitted_binding_the_tensor(&self, surface_id: &str) -> Result<()> {
+        let Some(tensor) = self.buffer_of_the_slot_in_the_parent_wide_map(surface_id) else {
+            return Ok(());
+        };
+        let Some(completion_timeline) = tensor.completion_timeline() else {
+            return Ok(());
+        };
+        completion_timeline
+            .wait_for_every_submitted_write_at_most(self.longest_a_wait_on_a_batchs_submission())?;
+        let registered_now = self.buffer_of_the_slot_in_the_parent_wide_map(surface_id);
+        refuse_unless_the_surface_still_carries(
+            completion_timeline,
+            registered_now
+                .as_ref()
+                .and_then(|registered_now| registered_now.completion_timeline()),
+            || {
+                format!(
+                    "the tensor registered under surface id {surface_id:?} was removed or \
+                     replaced while a reader waited for the batches binding it"
+                )
+            },
+        )
     }
 
     /// The pooled allocation this process holds for `surface_id`, if any
@@ -540,5 +573,22 @@ impl GpuContext {
             .resolve_texture_registration_by_surface_id(surface_id, texture_layout, width, height)?
             .texture()
             .clone())
+    }
+}
+
+/// Refuse, naming what `what_changed` says, unless `registered_now`, the
+/// completion timeline the surface carries once a wait on `waited_on` ended,
+/// is the one waited on: what was waited for is otherwise not what a reader
+/// would be handed.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn refuse_unless_the_surface_still_carries(
+    waited_on: &Arc<SurfaceCompletionTimeline>,
+    registered_now: Option<&Arc<SurfaceCompletionTimeline>>,
+    what_changed: impl FnOnce() -> String,
+) -> Result<()> {
+    if registered_now.is_some_and(|registered_now| Arc::ptr_eq(registered_now, waited_on)) {
+        Ok(())
+    } else {
+        Err(Error::NotFound(what_changed()))
     }
 }

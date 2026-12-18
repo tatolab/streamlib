@@ -90,6 +90,11 @@ impl SurfaceCompletionTimeline {
         (*latest, read_beside_it())
     }
 
+    /// The value the latest submitted write signals, `None` before any.
+    pub(crate) fn latest_submitted_write(&self) -> Option<u64> {
+        *self.value_the_latest_submitted_write_signals.lock()
+    }
+
     /// Whether the timeline has reached `value`, read without blocking.
     pub(crate) fn has_reached(&self, value: u64) -> Result<bool> {
         Ok(self.timeline.current_value()? >= value)
@@ -114,14 +119,14 @@ impl SurfaceCompletionTimeline {
 
     /// Block at most `longest_wait` until every write submitted so far has
     /// completed; refused by name past it.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn wait_for_every_submitted_write_at_most(
         &self,
         longest_wait: Duration,
     ) -> Result<()> {
-        match self.latest_submitted_write_and(|| ()) {
-            (Some(value), ()) => self.wait_for_the_write_signaling_at_most(value, longest_wait),
-            (None, ()) => Ok(()),
+        match self.latest_submitted_write() {
+            Some(value) => self.wait_for_the_write_signaling_at_most(value, longest_wait),
+            None => Ok(()),
         }
     }
 }

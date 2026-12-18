@@ -4,7 +4,8 @@
 //! A tensor storage buffer as a helper process holds it: engine-owned
 //! DEVICE_LOCAL memory of a declared shape and dtype, imported into CUDA as
 //! linear memory the first time it is exported — no staging, no refill, no
-//! copy-back.
+//! copy-back — with the completion timeline the engine's batches binding it
+//! signal, where it carries one.
 
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +15,7 @@ use parking_lot::Mutex;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use streamlib::sdk::rhi::TensorStorageBufferLayout;
+use streamlib_consumer_rhi::ConsumerVulkanTimelineSemaphore;
 
 use super::super::storage_buffer::tensor_layout_of_a_check_out;
 use super::super::tensor_steps_taken::{THE_TENSORS_WRITES_ORDERED, note_a_step_taken};
@@ -23,6 +25,7 @@ use super::super::{
 };
 use super::export_staging::device_tensor_refused_on_a_software_device;
 use super::parse_device_uuid;
+use super::texture::import_timeline_edge_of_a_check_out;
 use crate::python_attached_from_any_thread::detached_from_any_thread;
 use crate::python_cuda_pixel_exchange::{
     CudaImportedSurface, import_opaque_fd_into_cuda, synchronize_every_stream_on_the_import_device,
@@ -33,6 +36,11 @@ use crate::python_cuda_pixel_exchange::{
 /// of it — shared by every frame over the slot.
 pub(crate) struct HelperStorageBufferPoolSlotImport {
     tensor_layout: TensorStorageBufferLayout,
+    /// The tensor's `produce_done` timeline, which every batch of the engine
+    /// binding it signals once done; `None` where the engine's device exports
+    /// no timeline, and each batch writing the tensor completes before its
+    /// reply instead.
+    produce_done_timeline: Option<ConsumerVulkanTimelineSemaphore>,
     exporting_device_uuid: [u8; 16],
     cuda_import: OnceLock<Arc<CudaImportedSurface>>,
     /// The OPAQUE_FD the checkout delivered, kept until CUDA adopts a dup of
@@ -172,6 +180,38 @@ impl HelperCheckedOutStorageBuffer {
         Ok(())
     }
 
+    /// Wait, at most as long as a read waits for its producer's write, until
+    /// the tensor's `produce_done` timeline reaches `value`, which the engine
+    /// named as the value its batches binding the tensor signal; at once for
+    /// 0. Refused by name past the wait, and for a value named on a tensor
+    /// imported with no timeline.
+    pub(crate) fn wait_for_the_engines_batches_binding_it(&self, value: u64) -> Result<(), String> {
+        streamlib_consumer_rhi::wait_for_the_producers_write_at_most(
+            self.storage_buffer_pool_slot_import
+                .produce_done_timeline
+                .as_ref(),
+            value,
+            self.exchange_client
+                .longest_a_read_waits_for_its_producers_write(),
+        )
+        .map_err(|unwaited| format!("tensor {:?}: {unwaited}", self.surface_id))
+    }
+
+    /// Wait, detached from the interpreter, for the value the latest run of
+    /// this helper binding the tensor signals on its `produce_done`
+    /// timeline, as the descriptor of the pooled frame it reads records it;
+    /// at once for a tensor no run of this helper named, or one of no node
+    /// output pool. Refused by name past the wait.
+    pub(crate) fn wait_for_this_helpers_runs_binding_it(&self, python: Python<'_>) -> PyResult<()> {
+        let value_to_wait_for = self
+            .exchange_client
+            .descriptor_of_the_pooled_gpu_frame_named(&self.surface_id)
+            .map_or(0, |descriptor| descriptor.timeline_value);
+        python
+            .detach(|| self.wait_for_the_engines_batches_binding_it(value_to_wait_for))
+            .map_err(crate::python_node_context::gpu_operation_error)
+    }
+
     /// CUDA's import, if an export has already made it.
     pub(crate) fn cuda_import_already_made(&self) -> Option<Arc<CudaImportedSurface>> {
         self.storage_buffer_pool_slot_import
@@ -181,15 +221,40 @@ impl HelperCheckedOutStorageBuffer {
     }
 
     /// Order `rewrite` of this tensor with the engine, as
-    /// [`HelperProcessGpuExchangeClient::order_a_tensor_rewrite`] orders it.
+    /// [`HelperProcessGpuExchangeClient::order_a_tensor_rewrite`] orders it,
+    /// and, as it begins, wait detached from the interpreter for the value
+    /// the engine names on the tensor's `produce_done` timeline, so the
+    /// writes it lets through land after every batch of the engine binding
+    /// the tensor. A wait that fails ends the rewrite again before it raises.
     /// Only a handle handing out a writable view of the tensor orders one.
     pub(crate) fn order_a_rewrite(
         &self,
         python: Python<'_>,
         rewrite: TensorRewrite,
     ) -> PyResult<()> {
-        self.exchange_client
-            .order_a_tensor_rewrite(python, &self.surface_id, rewrite)
+        let Some(value_to_wait_for) =
+            self.exchange_client
+                .order_a_tensor_rewrite(python, &self.surface_id, rewrite)?
+        else {
+            return Ok(());
+        };
+        let waited =
+            python.detach(|| self.wait_for_the_engines_batches_binding_it(value_to_wait_for));
+        if let Err(unwaited) = waited {
+            if let Err(not_ended) = self.exchange_client.order_a_tensor_rewrite(
+                python,
+                &self.surface_id,
+                TensorRewrite::Ends,
+            ) {
+                tracing::warn!(
+                    surface_id = %self.surface_id,
+                    %not_ended,
+                    "a rewrite whose wait failed was not ended"
+                );
+            }
+            return Err(crate::python_node_context::gpu_operation_error(unwaited));
+        }
+        Ok(())
     }
 }
 
@@ -204,13 +269,15 @@ impl Drop for HelperCheckedOutStorageBuffer {
 }
 
 impl HelperProcessGpuExchangeClient {
-    /// The storage-buffer arm of a checkout: parse the declared tensor layout
-    /// and keep the one OPAQUE_FD for CUDA's import.
+    /// The storage-buffer arm of a checkout: parse the declared tensor layout,
+    /// keep the one OPAQUE_FD for CUDA's import, and import the tensor's
+    /// `produce_done` timeline where the checkout carries one.
     pub(super) fn import_checked_out_storage_buffer(
         &self,
         surface_id: &str,
         response: &serde_json::Value,
         plane_fds: Vec<OwnedFd>,
+        produce_done_fd: Option<OwnedFd>,
     ) -> PyResult<HelperStorageBufferPoolSlotImport> {
         let tensor_layout = tensor_layout_of_a_check_out(surface_id, response)?;
         let handle_type = response
@@ -252,8 +319,18 @@ impl HelperProcessGpuExchangeClient {
                     ))
                 })?,
         )?;
+        let produce_done_timeline = match produce_done_fd {
+            Some(produce_done_fd) => import_timeline_edge_of_a_check_out(
+                &self.consumer_vulkan_device()?,
+                surface_id,
+                "produce_done",
+                Some(produce_done_fd),
+            )?,
+            None => None,
+        };
         Ok(HelperStorageBufferPoolSlotImport {
             tensor_layout,
+            produce_done_timeline,
             exporting_device_uuid,
             cuda_import: OnceLock::new(),
             opaque_memory_fd_until_cuda_imports_it: Mutex::new(Some(opaque_memory_fd)),
@@ -261,14 +338,21 @@ impl HelperProcessGpuExchangeClient {
     }
 
     /// One frame over a tensor storage buffer pool slot's import, read-only
-    /// until the acquire path claims it.
+    /// until the acquire path claims it, once the slot's `produce_done`
+    /// timeline has reached `produce_done_value`, as
+    /// [`HelperCheckedOutStorageBuffer::wait_for_the_engines_batches_binding_it`]
+    /// waits: the GPU has finished the batches the frame's descriptor names.
+    /// A frame reached through a checkout rather than its descriptor passes
+    /// 0: the engine's answer to the checkout waited for every batch binding
+    /// the tensor submitted before it.
     pub(super) fn storage_buffer_checked_out_over_a_pool_slot_import(
         self: &Arc<Self>,
         surface_id: &str,
+        produce_done_value: u64,
         storage_buffer_pool_slot_import: Arc<HelperStorageBufferPoolSlotImport>,
         held_against_producer_reuse: HelperSurfaceHeldAgainstProducerReuse,
-    ) -> HelperCheckedOutStorageBuffer {
-        HelperCheckedOutStorageBuffer {
+    ) -> PyResult<HelperCheckedOutStorageBuffer> {
+        let checked_out = HelperCheckedOutStorageBuffer {
             surface_id: surface_id.to_string(),
             tensor_layout: storage_buffer_pool_slot_import.tensor_layout.clone(),
             writable: false,
@@ -277,6 +361,10 @@ impl HelperProcessGpuExchangeClient {
             release_to_parent: None,
             held_against_producer_reuse,
             exchange_client: Arc::clone(self),
-        }
+        };
+        checked_out
+            .wait_for_the_engines_batches_binding_it(produce_done_value)
+            .map_err(PyRuntimeError::new_err)?;
+        Ok(checked_out)
     }
 }

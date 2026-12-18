@@ -63,10 +63,12 @@ impl HelperProcessGpuExchangeClient {
 
     /// Order `rewrite` of the tensor storage buffer `surface_id`, a one-off
     /// or a frame of a node output pool this helper acquired, with the
-    /// engine: as it begins, return once every submission of this helper's
-    /// batches reading a storage buffer another process may import has
-    /// completed, after which every batch binding the tensor is answered once
-    /// it is done, until the rewrite ends.
+    /// engine: as it begins, answer the value on the tensor's `produce_done`
+    /// timeline the helper waits for before it writes, where the tensor
+    /// carries one, and otherwise return once every submission of this
+    /// helper's batches reading a storage buffer another process may import
+    /// has completed; after which every batch binding the tensor is answered
+    /// once it is done, until the rewrite ends.
     //
     // Linux alone: the engine answers a batch only reading such a tensor at
     // its submit only where its
@@ -78,17 +80,23 @@ impl HelperProcessGpuExchangeClient {
         python: Python<'_>,
         surface_id: &str,
         rewrite: TensorRewrite,
-    ) -> PyResult<()> {
+    ) -> PyResult<Option<u64>> {
         let op = PyDict::new(python);
         op.set_item("op", "order_a_storage_buffer_rewrite")?;
         op.set_item("rewrite", rewrite.wire_name())?;
         op.set_item("surface_id", surface_id)?;
-        escalate_round_trip_waiting_on_the_gpu_to_parent(
+        let answered = escalate_round_trip_waiting_on_the_gpu_to_parent(
             python,
             &self.escalate_request_to_parent,
             &op,
+        )?;
+        if answered.is_none() {
+            return Ok(None);
+        }
+        super::parent_and_surface_share_round_trips::optional_decimal_string_field(
+            &answered,
+            "timeline_value",
         )
-        .map(drop)
     }
 }
 

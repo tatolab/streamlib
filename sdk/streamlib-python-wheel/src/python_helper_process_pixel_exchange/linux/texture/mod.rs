@@ -40,10 +40,10 @@ pub(super) fn an_acquired_device_texture_carries_no_exportable_fd_error() -> PyE
     )
 }
 
-/// Import one timeline edge of a texture checkout, or refuse the checkout
-/// naming the edge — a consumer outside the pair is an unsynchronized
-/// reader.
-fn import_timeline_edge_for_texture_check_out(
+/// Import one timeline edge of a texture's or a tensor's checkout, or refuse
+/// the checkout naming the edge — a consumer outside the pair is an
+/// unsynchronized reader.
+pub(super) fn import_timeline_edge_of_a_check_out(
     vulkan_device: &Arc<ConsumerVulkanDevice>,
     surface_id: &str,
     edge_name: &str,
@@ -56,7 +56,7 @@ fn import_timeline_edge_for_texture_check_out(
         .map(Some)
         .map_err(|import_failure| {
             PyRuntimeError::new_err(format!(
-                "texture {surface_id:?}'s {edge_name} timeline would not import \
+                "surface {surface_id:?}'s {edge_name} timeline would not import \
                  ({import_failure}); a consumer outside the timeline pair is an \
                  unsynchronized reader"
             ))
@@ -540,13 +540,13 @@ impl HelperProcessGpuExchangeClient {
             ))
         })?;
 
-        let produce_done_timeline = import_timeline_edge_for_texture_check_out(
+        let produce_done_timeline = import_timeline_edge_of_a_check_out(
             &vulkan_device,
             surface_id,
             "produce_done",
             produce_done_fd,
         )?;
-        let consume_done_timeline = import_timeline_edge_for_texture_check_out(
+        let consume_done_timeline = import_timeline_edge_of_a_check_out(
             &vulkan_device,
             surface_id,
             "consume_done",

@@ -151,6 +151,7 @@ impl HostVulkanBuffer {
             backing_iosurface: None,
             size: buffer_byte_len,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
+            completion_timeline: std::sync::OnceLock::new(),
         })
     }
 }

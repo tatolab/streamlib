@@ -361,6 +361,11 @@ pub struct GpuContext {
     /// it, set by a test that holds the GPU back to see what reaches the queue meanwhile.
     #[cfg(all(test, target_os = "linux"))]
     compute_batches_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
+    /// Whether a tensor a helper acquires later carries no completion
+    /// timeline, as on a device that exports none, set by a test of a tensor
+    /// ordered by its batches' waits on a device that exports one.
+    #[cfg(all(test, target_os = "linux"))]
+    tensors_acquired_carry_no_completion_timeline: Arc<std::sync::atomic::AtomicBool>,
     /// The batches of compute dispatches this context has submitted, for a test that watches
     /// its own dispatches reach the queue of a device other tests in its process share.
     #[cfg(all(test, target_os = "linux"))]
@@ -463,6 +468,10 @@ impl GpuContext {
             )),
             #[cfg(all(test, target_os = "linux"))]
             compute_batches_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
+            #[cfg(all(test, target_os = "linux"))]
+            tensors_acquired_carry_no_completion_timeline: Arc::new(
+                std::sync::atomic::AtomicBool::new(false),
+            ),
             #[cfg(all(test, target_os = "linux"))]
             compute_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(any(target_os = "linux", target_os = "macos"))]

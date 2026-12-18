@@ -170,6 +170,7 @@ impl HostVulkanBuffer {
             extra_imported_planes: Vec::new(),
             size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
+            completion_timeline: std::sync::OnceLock::new(),
         })
     }
 
@@ -251,6 +252,7 @@ impl HostVulkanBuffer {
             extra_imported_planes: Vec::new(),
             size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
+            completion_timeline: std::sync::OnceLock::new(),
         })
     }
 
@@ -501,6 +503,7 @@ impl HostVulkanBuffer {
             extra_imported_planes: imported,
             size: plane0.size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
+            completion_timeline: std::sync::OnceLock::new(),
         })
     }
 
@@ -595,6 +598,7 @@ impl HostVulkanBuffer {
             extra_imported_planes: Vec::new(),
             size: plane.size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
+            completion_timeline: std::sync::OnceLock::new(),
         })
     }
 
@@ -641,6 +645,7 @@ impl HostVulkanBuffer {
             extra_imported_planes: Vec::new(),
             size: plane.size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
+            completion_timeline: std::sync::OnceLock::new(),
         })
     }
 

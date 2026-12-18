@@ -12,7 +12,11 @@ mod pixel_buffer_write_lock_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod tensor_cpu_door_tests;
 #[cfg(all(test, target_os = "linux"))]
+mod tensor_frame_read_waits_for_the_run_writing_it_tests;
+#[cfg(all(test, target_os = "linux"))]
 mod tensor_rewrite_order_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod tensor_rewrite_waits_for_the_engines_batches_tests;
 
 use std::sync::Arc;
 
@@ -222,6 +226,11 @@ impl PythonGpuSurfaceHandle {
             #[cfg(target_os = "linux")]
             storage_buffer.order_a_rewrite(python, TensorRewrite::Begins)?;
             storage_buffer.note_a_writable_capsule_goes_out();
+        } else {
+            // A list of this helper may write a tensor it only resolved; its
+            // reads go through CUDA, so they wait for that write first.
+            #[cfg(target_os = "linux")]
+            storage_buffer.wait_for_this_helpers_runs_binding_it(python)?;
         }
         tensor_storage_buffer_dlpack_capsule(
             python,

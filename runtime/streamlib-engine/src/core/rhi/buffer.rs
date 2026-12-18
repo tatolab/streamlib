@@ -12,6 +12,8 @@
 //! vertices and indices. Exposes byte size, usages and a mapped pointer
 //! only; no pixel-shaped getters.
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::{Error, Result};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::ffi::c_void;
@@ -181,6 +183,14 @@ impl Buffer {
     /// called from cdylib code.
     pub(crate) fn may_cross_a_process(&self) -> bool {
         self.host_inner().may_cross_a_process()
+    }
+
+    /// The timeline every batch binding this buffer signals as it completes,
+    /// where it carries one, as a tensor another process imports does on a
+    /// device that exports timelines. Read from the host-owned buffer, so,
+    /// like [`Self::host_inner`], it panics if called from cdylib code.
+    pub(crate) fn completion_timeline(&self) -> Option<&Arc<SurfaceCompletionTimeline>> {
+        self.host_inner().completion_timeline()
     }
 
     /// Whether this is a tensor storage buffer another process may import: one
