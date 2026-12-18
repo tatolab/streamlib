@@ -129,3 +129,155 @@ fn changed_corners_are_laid_out_again_with_a_new_number() {
     assert_ne!(stretched.vertices.floats, first.vertices.floats);
     assert_eq!(stretched.bounds.unwrap().max().x, 2.0);
 }
+
+const A_TILE_ON_A_STAND_BESIDE_A_LAMP_USDA: &str = r#"#usda 1.0
+def Xform "World"
+{
+    def Xform "Stand"
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Mesh "Tile"
+        {
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+        }
+    }
+
+    def Xform "Lamp"
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def SphereLight "Bulb"
+        {
+        }
+    }
+}
+"#;
+
+fn a_tile_on_a_stand_beside_a_lamp(folder: &Path) -> SceneStage {
+    let path = folder.join("stand.usda");
+    std::fs::write(&path, A_TILE_ON_A_STAND_BESIDE_A_LAMP_USDA).unwrap();
+    SceneStage::open(&path, "", &folder.join("scratch")).unwrap()
+}
+
+#[test]
+fn a_moved_prims_meshes_are_placed_from_the_last_drawing_as_a_drawing_of_the_stage_places_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_tile_on_a_stand_beside_a_lamp(folder.path());
+
+    let first = laid_out(&stage, None);
+    stage
+        .drive("/World/Stand", "xformOp:translate", 2.0)
+        .unwrap();
+    let worlds = stage
+        .worlds_of_the_moved_meshes(&[("/World/Stand".to_owned(), "xformOp:translate".to_owned())])
+        .unwrap()
+        .expect("the stand holds a mesh alone");
+
+    assert_eq!(
+        worlds.keys().collect::<Vec<_>>(),
+        ["/World/Stand/Tile"],
+        "each mesh under the moved prim"
+    );
+    assert_eq!(
+        worlds["/World/Stand/Tile"],
+        stage.world_transform_of("/World/Stand/Tile").unwrap()
+    );
+    assert_eq!(
+        first.with_meshes_moved(&worlds),
+        Some(laid_out(&stage, Some(&first)))
+    );
+}
+
+#[test]
+fn a_moved_prim_holding_a_light_is_placed_only_by_a_drawing_of_the_stage() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_tile_on_a_stand_beside_a_lamp(folder.path());
+
+    stage
+        .drive("/World/Lamp", "xformOp:translate", 2.0)
+        .unwrap();
+
+    assert_eq!(
+        stage
+            .worlds_of_the_moved_meshes(&[(
+                "/World/Lamp".to_owned(),
+                "xformOp:translate".to_owned()
+            )])
+            .unwrap(),
+        None
+    );
+    assert!(
+        stage
+            .worlds_of_the_moved_meshes(&[(
+                "/World/Missing".to_owned(),
+                "xformOp:translate".to_owned()
+            )])
+            .is_err(),
+        "a prim the stage does not define is refused"
+    );
+}
+
+const A_CHARACTER_A_CARD_AND_AN_OCCLUDER_USDA: &str = r#"#usda 1.0
+def Xform "World"
+{
+    def SkelRoot "Character"
+    {
+        def Skeleton "Skeleton"
+        {
+            double3 xformOp:translate = (0, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def Xform "Easel"
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def CameraCard "Card"
+        {
+        }
+    }
+
+    def Xform "Head"
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def HeadOccluder "Occluder"
+        {
+        }
+    }
+}
+"#;
+
+/// Mental-revert: without the refusal of each prim type, its move would be placed as a move of
+/// no mesh at all, and what it places, such as the meshes a skeleton skins, would stay put.
+#[test]
+fn a_moved_skeleton_card_or_occluder_and_a_driven_value_other_than_a_transform_are_placed_only_by_a_drawing()
+ {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("character.usda");
+    std::fs::write(&path, A_CHARACTER_A_CARD_AND_AN_OCCLUDER_USDA).unwrap();
+    let stage = SceneStage::open(&path, "", &folder.path().join("scratch")).unwrap();
+    let moved = |prim: &str, attribute: &str| {
+        stage
+            .worlds_of_the_moved_meshes(&[(prim.to_owned(), attribute.to_owned())])
+            .unwrap()
+    };
+
+    for prim in [
+        "/World/Character",
+        "/World/Character/Skeleton",
+        "/World/Easel",
+        "/World/Head",
+    ] {
+        assert_eq!(moved(prim, "xformOp:translate"), None, "{prim}");
+    }
+    assert_eq!(moved("/World/Easel", "primvars:displayOpacity"), None);
+}

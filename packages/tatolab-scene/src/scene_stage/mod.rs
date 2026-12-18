@@ -18,9 +18,10 @@ use crate::gltf_scene_layer::{BLEND_SHAPE_WEIGHT_NAMESPACE, usda_of_the_gltf_sce
 use crate::scene_drawing::prim_pose::{self, COMMON_OPS, OpOrder, TRANSLATE_OP};
 use crate::scene_drawing::{
     BoundGeometry, DecodedTextures, EDITABLE_INPUTS, EditableInput, HEAD_TRANSFORM,
-    JOINT_POSE_NAMESPACE, PivotAndAxes, RESET_XFORM_STACK, SceneDrawing, XFORM_OP_ORDER,
-    blend_shape_weights_of, bound_preview_surface, drawing_of_the_stage, joint_poses_of,
-    texture_feeding, transform_time_span, world_transform, world_transform_at,
+    JOINT_POSE_NAMESPACE, PivotAndAxes, RESET_XFORM_STACK, SceneDrawing,
+    TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, blend_shape_weights_of, bound_preview_surface,
+    drawing_of_the_stage, joint_poses_of, texture_feeding, transform_time_span, world_transform,
+    world_transform_at,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
@@ -109,7 +110,7 @@ fn leaves_the_geometry_as_it_is(attribute: &str) -> bool {
     [
         BLEND_SHAPE_WEIGHT_NAMESPACE,
         JOINT_POSE_NAMESPACE,
-        "xformOp",
+        TRANSFORM_OPERATION_NAMESPACE,
         "inputs",
     ]
     .iter()
@@ -995,3 +996,4 @@ where
 {
     attribute.get::<T>().map_err(SceneRefusal::stage)
 }
+mod moved_meshes;

@@ -28,10 +28,12 @@ mod face_grid;
 mod laid_out_vertices;
 mod light_records;
 mod materialx_corners;
+mod moved_meshes;
 mod preview_surface_corners;
 
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
+pub use moved_meshes::PlacedRecord;
 pub use preview_surface_corners::PreviewSurfaceCorners;
 use preview_surface_corners::note_the_preview_surface_corners;
 
@@ -282,6 +284,10 @@ pub struct DrawingTextures {
     pub images: Vec<DrawnTexture>,
     /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
     pub bounds: Option<Range3d>,
+    /// Where each mesh record's grid stands, by its index, as `with_meshes_moved` places it.
+    pub placed_records: Vec<PlacedRecord>,
+    /// The box the camera cards reach in the stage's space, which `bounds` takes in.
+    pub reached_by_the_cards: Range3d,
     /// The camera the stage holds, which the view looks through, if it holds one.
     pub camera: Option<DrawnCamera>,
     pub up_axis: UpAxis,
@@ -362,6 +368,22 @@ fn flag(on: bool) -> f32 {
 
 /// The transform a mesh's normals take under `world`: the inverse transpose of its rotation
 /// and scale, as rows, so a normal `n` lands at `n * N` as a point does.
+/// The texels a mesh record opens with: the rows of `world`, then the rows of its normal
+/// transform, each with what `after_the_normal_rows` sets after its three numbers.
+fn transform_texels(world: &Mat4d, after_the_normal_rows: [f32; 3]) -> [Texel; TRANSFORM_TEXELS] {
+    let normal_rows = normal_transform(world);
+    std::array::from_fn(|texel| match texel {
+        0..4 => std::array::from_fn(|column| world[(texel, column)] as f32),
+        _ => {
+            let [a, b, c] = normal_rows[texel - 4].map(|value| value as f32);
+            [a, b, c, after_the_normal_rows[texel - 4]]
+        }
+    })
+}
+
+/// How many texels of a mesh record `transform_texels` writes.
+const TRANSFORM_TEXELS: usize = 7;
+
 fn normal_transform(world: &Mat4d) -> [[f64; 3]; 3] {
     let inverse = world.inverse().unwrap_or(Mat4d::IDENTITY);
     // Row `r` of the transpose of the inverse is column `r` of the inverse.
@@ -768,6 +790,7 @@ impl DrawingTextures {
         let grids: Vec<_> = drawn.iter().map(|(grid, _)| *grid).collect();
         let vertices = Vertices::of_or_kept(drawing, &grids, first_see_through, earlier_vertices);
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
+        let mut placed_records = Vec::with_capacity(mesh_record_count(drawing));
         let mut see_through_corners = Vec::new();
         let mut materialx_corners = std::collections::BTreeMap::new();
         let mut preview_surface_corners = std::collections::BTreeMap::new();
@@ -781,12 +804,15 @@ impl DrawingTextures {
                 corners,
                 local_bounds,
             } = grid_corners;
-            let placed = (!local_bounds.is_empty()).then(|| local_bounds.transformed(mesh.world));
-            if grid_kind.is_framed()
-                && let Some(placed) = placed
-            {
-                bounds = bounds.union(placed);
-            }
+            let mut placed = PlacedRecord {
+                world: mesh.world,
+                local_bounds: *local_bounds,
+                framed: grid_kind.is_framed(),
+                moves_with_its_prim: matches!(grid_kind, DrawnGridKind::Mesh)
+                    && mesh.skin.is_none(),
+                see_through: None,
+            };
+            bounds = bounds.union(placed.framed_bounds());
             if matches!(grid_kind, DrawnGridKind::Shadow { .. }) {
                 join(&mut card_shadow_casters, corners);
             }
@@ -796,7 +822,7 @@ impl DrawingTextures {
             let see_through_mesh = see_through.then(|| SeeThroughCorners {
                 first_corner: corners.start,
                 corner_count: corners.len(),
-                middle: placed.map_or([0.0; 3], |placed| placed.midpoint().into()),
+                middle: placed.middle(),
             });
             if matches!(grid_kind, DrawnGridKind::Mesh) {
                 if see_through_mesh.is_none() {
@@ -810,19 +836,13 @@ impl DrawingTextures {
                     see_through_mesh.as_ref(),
                 );
             }
+            placed.see_through = see_through_mesh.as_ref().map(|_| see_through_corners.len());
+            placed_records.push(placed);
             see_through_corners.extend(see_through_mesh);
-            for row in 0..4 {
-                records.push(std::array::from_fn(|column| {
-                    mesh.world[(row, column)] as f32
-                }));
-            }
-            for (row, after) in normal_transform(&mesh.world)
-                .into_iter()
-                .zip(grid_kind.after_the_normal_rows())
-            {
-                let [a, b, c] = row.map(|value| value as f32);
-                records.push([a, b, c, after]);
-            }
+            records.extend(transform_texels(
+                &mesh.world,
+                grid_kind.after_the_normal_rows(),
+            ));
             let material = mesh.material.map_or(-1.0, |index| index as f32);
             let [card, relief] = grid_kind.card_and_relief();
             records.push([material, flag(mesh.double_sided), card, relief]);
@@ -850,11 +870,13 @@ impl DrawingTextures {
             mesh_paths.push(mesh.path.clone());
         }
 
+        let mut reached_by_the_cards = Range3d::EMPTY;
         for card in &drawing.cards {
             for corner in card_reach(card, drawing.up_axis) {
-                bounds.extend_by(card.world.transform(corner.map(f64::from).into()));
+                reached_by_the_cards.extend_by(card.world.transform(corner.map(f64::from).into()));
             }
         }
+        bounds = bounds.union(reached_by_the_cards);
 
         let first_material_texel = records.len();
         for material in &drawing.materials {
@@ -917,6 +939,8 @@ impl DrawingTextures {
             light_count: drawing.lights.len(),
             images: drawing.textures.clone(),
             bounds: (!bounds.is_empty()).then_some(bounds),
+            placed_records,
+            reached_by_the_cards,
             camera: drawing.camera.clone(),
             up_axis: drawing.up_axis,
             mesh_paths,
@@ -954,6 +978,8 @@ impl DrawingTextures {
 mod face_grid_tests;
 #[cfg(test)]
 mod instanced_tests;
+#[cfg(test)]
+mod moved_meshes_tests;
 #[cfg(test)]
 mod see_through_tests;
 #[cfg(test)]

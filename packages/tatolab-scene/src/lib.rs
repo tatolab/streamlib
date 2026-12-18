@@ -321,6 +321,33 @@ impl PySceneStage {
             stage_number: self.number,
         })
     }
+
+    /// `earlier`, this stage's last drawing, with each mesh at or under a prim whose transform
+    /// operation `driven` names, as `(prim, attribute)`, placed where it stands now, without
+    /// laying the stage out again. `None` where one of those attributes is not a transform
+    /// operation, or one of those prims holds something else a drawing reads, a skeleton, or a
+    /// mesh a move does not place alone, which only `drawing_textures` draws.
+    fn drawing_textures_with_moved_prims(
+        &self,
+        earlier: &PyDrawingTextures,
+        driven: Vec<(String, String)>,
+    ) -> PyResult<Option<PyDrawingTextures>> {
+        if earlier.stage_number != self.number {
+            return Ok(None);
+        }
+        let Some(worlds) = self.stage.worlds_of_the_moved_meshes(&driven)? else {
+            return Ok(None);
+        };
+        let Some(textures) = earlier.textures.with_meshes_moved(&worlds) else {
+            return Ok(None);
+        };
+        self.last_layout.replace(textures.earlier_layout());
+        Ok(Some(PyDrawingTextures {
+            textures,
+            unreadable_textures: earlier.unreadable_textures.clone(),
+            stage_number: self.number,
+        }))
+    }
 }
 
 /// An object a node down the scene wire adds, as `SceneState` packs it: its name, its file, its
