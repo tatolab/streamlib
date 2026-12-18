@@ -283,7 +283,7 @@ impl GpuContext {
             registration.update_layout(layout_the_helper_released_in);
             return Ok(());
         };
-        let (acquire_in_flight, _completions) = self.submit_a_write_of_registered_textures(
+        let submitted = self.submit_a_write_of_registered_textures(
             &[&registration],
             |wait_and_signals| {
                 self.device.inner.submit_an_acquire_from_foreign(
@@ -294,7 +294,30 @@ impl GpuContext {
                 )
             },
             |_| registration.update_layout(layout_the_helper_released_in),
-        )?;
+        );
+        // An acquire back refused before it was submitted published no layout,
+        // so the release goes back before the slot stops being marked as
+        // acquired back: a resolver waiting on it, or any after it, takes the
+        // release again rather than reading the layout from before it.
+        let (acquire_in_flight, _completions) = match submitted {
+            Ok(submitted) => submitted,
+            Err(refused) => {
+                if let Err(put_back_refused) = check_out_leases
+                    .put_back_an_image_layout_a_check_out_holder_released_in(
+                        surface_id,
+                        layout_the_helper_released_in.0,
+                    )
+                {
+                    tracing::warn!(
+                        surface_id,
+                        %put_back_refused,
+                        "the release of a texture whose acquire back was refused could not be \
+                         put back, so the texture keeps the layout from before the release"
+                    );
+                }
+                return Err(refused);
+            }
+        };
         acquire_in_flight.map_or(Ok(()), OneShotSubmissionInFlight::wait_for_completion)
     }
 

@@ -250,6 +250,23 @@ impl SurfaceCheckOutLeaseRegistry {
             .remove(pool_slot_key_of_surface_id(surface_id)))
     }
 
+    /// Put back a layout taken through
+    /// [`Self::take_image_layout_a_check_out_holder_released_in`] whose acquire
+    /// back was refused before it was submitted, so the slot's next resolver
+    /// takes it again. A layout a holder released the slot in since stays: it
+    /// is the later release.
+    pub fn put_back_an_image_layout_a_check_out_holder_released_in(
+        &self,
+        surface_id: &str,
+        released_image_layout: i32,
+    ) -> Result<()> {
+        self.readable_table()?
+            .image_layout_released_by_a_check_out_holder_by_pool_slot
+            .entry(pool_slot_key_of_surface_id(surface_id).to_string())
+            .or_insert(released_image_layout);
+        Ok(())
+    }
+
     /// Whether a layout a checkout holder released `surface_id`'s slot in is
     /// still waiting for the slot's owner to take it.
     #[cfg(test)]
