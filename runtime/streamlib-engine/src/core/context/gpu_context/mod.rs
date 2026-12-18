@@ -80,7 +80,11 @@ mod surface_check_in_and_out_refused_off_macos;
 #[cfg(target_os = "linux")]
 mod surface_export_staging;
 mod surface_store_check_in_and_out;
+#[cfg(all(test, target_os = "linux"))]
+mod texture_acquired_back_by_two_resolvers_tests;
 mod texture_registration;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod textures_acquired_back_in_flight;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod whether_a_batch_completed;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -332,6 +336,11 @@ pub struct GpuContext {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     latest_submission_per_kernel_descriptor_set:
         Arc<parking_lot::Mutex<batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet>>,
+    /// The pool slots whose registered texture a resolver is acquiring back
+    /// after a checkout holder released it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    textures_acquired_back_in_flight:
+        Arc<textures_acquired_back_in_flight::TexturesAcquiredBackInFlight>,
     /// What each batch of passes reads, held until its submission has
     /// completed.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -462,6 +471,8 @@ impl GpuContext {
             latest_submission_per_kernel_descriptor_set: Arc::new(parking_lot::Mutex::new(
                 HashMap::new(),
             )),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            textures_acquired_back_in_flight: Arc::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             pass_list_holds,
             #[cfg(all(test, target_os = "linux"))]

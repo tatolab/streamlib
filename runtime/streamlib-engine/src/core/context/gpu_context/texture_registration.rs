@@ -5,6 +5,7 @@ use super::*;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::rhi::split_pool_slot_and_frame_generation;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::vulkan::rhi::OneShotSubmissionInFlight;
 
 impl GpuContext {
@@ -258,13 +259,22 @@ impl GpuContext {
             };
             registration.clone()
         };
-        let Some(layout_the_helper_released_in) = check_out_leases
-            .take_image_layout_a_check_out_holder_released_in(surface_id)?
-            .map(VulkanLayout)
-            .filter(|layout| *layout != VulkanLayout::UNDEFINED)
+        // A resolver finding no release waits for any acquire back of the slot
+        // that took it, so it never reads the layout from before the release
+        // while that acquire has yet to publish the one the helper left.
+        let Some((layout_the_helper_released_in, _acquire_back_running)) = self
+            .textures_acquired_back_in_flight
+            .take_a_release_once_no_acquire_back_of_the_slot_runs(
+                pool_slot_key_of_surface_id(surface_id),
+                || check_out_leases.take_image_layout_a_check_out_holder_released_in(surface_id),
+            )?
         else {
             return Ok(());
         };
+        let layout_the_helper_released_in = VulkanLayout(layout_the_helper_released_in);
+        if layout_the_helper_released_in == VulkanLayout::UNDEFINED {
+            return Ok(());
+        }
         // The acquire rewrites the image's layout, so it signals the texture's
         // completion timeline in its own submission, as any write of it does,
         // and publishes the layout before its value; answered once it has
