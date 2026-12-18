@@ -17,6 +17,7 @@ import numpy
 import pytest
 import tatolab.scene.scene_render
 import tatolab.scene.scene_render_opened_stage
+from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import (
     A_ROOM_WITH_A_FLOOR_USDA,
     EditorViewInputs,
@@ -496,6 +497,40 @@ def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_i
     bound = draws[-1]["bindings"].values()
     assert all(not texture.closed for each in bound for texture in (each if isinstance(each, list) else [each]))
     assert draws[-1]["bindings"]["records"] is not held_records, "the closed texture is not handed out again"
+    assert draws[-1]["push_constants"] == draws[0]["push_constants"]
+
+
+def test_a_drawing_whose_fill_is_dropped_is_written_again_when_the_state_drawn_before_comes_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    # The raised floor's records are a row taller: its records texture replaces the one held.
+    original = tatolab.scene.scene_render_opened_stage.OpenedStage.follow
+
+    def following_with_taller_records_while_raised(self: Any, state: SceneState) -> None:
+        original(self, state)
+        stage = getattr(self.stage, "stage", self.stage)
+        self.stage = StageWithTallerRecords(stage) if state.overrides == THE_FLOOR_RAISED else stage
+
+    monkeypatch.setattr(
+        tatolab.scene.scene_render_opened_stage.OpenedStage, "follow", following_with_taller_records_while_raised
+    )
+    ctx.gpu_limited_access.refusing = "fill past the budget"
+    states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
+    with pytest.raises(FrameDroppedStandIn):
+        each_frame(ctx)
+
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+
+    assert len(render.writes) == 2, "the node keeps drawing"
+    draws = ctx.gpu_full_access.kernels[0].draws
+    bound = draws[-1]["bindings"].values()
+    assert all(not texture.closed for each in bound for texture in (each if isinstance(each, list) else [each]))
+    assert draws[-1]["bindings"]["records"].height == draws[0]["bindings"]["records"].height
     assert draws[-1]["push_constants"] == draws[0]["push_constants"]
 
 

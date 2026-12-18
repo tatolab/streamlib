@@ -596,7 +596,7 @@ def SceneRender(
                 raise
             except BaseException:
                 # A frame dropped at the frames-in-flight budget submits nothing from the fill
-                # dropped on, so every texture is filled again by the next frame's upload.
+                # dropped on, so the next frame uploads the newest state again, even the one drawn.
                 uploaded.forget_what_was_written()
                 raise
         except BaseException:
@@ -864,7 +864,7 @@ def SceneRender(
                 "`scene`"
             )
             return False
-        if newest != refused and (opened is None or newest != opened.state):
+        if newest != refused and (opened is None or newest != opened.state or uploaded.must_be_uploaded_again):
             try:
                 with timed(ctx, "take_up"):
                     take_up(ctx, newest)
