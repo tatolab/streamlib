@@ -6,17 +6,22 @@
 //! resolves a buffer-backed surface into.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use streamlib_consumer_rhi::{ConsumerVulkanBuffer, SampledImageReadLayout};
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma::{self as vma, Alloc as _};
 
-use crate::{EncodePacket, SimpleEncoder, VideoError, VideoResult, VulkanVideoCodecDevice};
+use crate::rgb_to_nv12::SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE;
+use crate::{
+    EncodePacket, EncodeSubmission, LONGEST_A_TEARDOWN_WAITS, LONGEST_AN_ENCODE_IS_WAITED_FOR,
+    SimpleEncoder, VideoError, VideoResult, VulkanVideoCodecDevice,
+};
 
 /// One RGBA canvas sized to the frames it receives, and the command buffer
 /// that fills it from a pixel buffer.
-struct RgbaCanvasFilledFromPixelBuffers {
+pub(crate) struct RgbaCanvasFilledFromPixelBuffers {
     codec_device: Arc<dyn VulkanVideoCodecDevice>,
     width: u32,
     height: u32,
@@ -26,10 +31,16 @@ struct RgbaCanvasFilledFromPixelBuffers {
     command_pool: vk::CommandPool,
     command_buffer: vk::CommandBuffer,
     fence: vk::Fence,
+    /// Whether the fence waits for a copy the queue accepted: a copy the
+    /// queue refused leaves the canvas as if none was submitted.
+    a_copy_was_submitted: bool,
+    /// How many of the next copies a test has the queue refuse.
+    #[cfg(test)]
+    pub(crate) copy_submits_refused_for_a_test: u32,
 }
 
 impl RgbaCanvasFilledFromPixelBuffers {
-    fn new(
+    pub(crate) fn new(
         codec_device: &Arc<dyn VulkanVideoCodecDevice>,
         width: u32,
         height: u32,
@@ -74,6 +85,9 @@ impl RgbaCanvasFilledFromPixelBuffers {
             command_pool: vk::CommandPool::null(),
             command_buffer: vk::CommandBuffer::null(),
             fence: vk::Fence::null(),
+            a_copy_was_submitted: false,
+            #[cfg(test)]
+            copy_submits_refused_for_a_test: 0,
         };
         unsafe {
             canvas.image_view = device.create_image_view(
@@ -81,7 +95,7 @@ impl RgbaCanvasFilledFromPixelBuffers {
                     .image(image)
                     .view_type(vk::ImageViewType::_2D)
                     .format(vk::Format::R8G8B8A8_UNORM)
-                    .subresource_range(SINGLE_COLOR_SUBRESOURCE_RANGE),
+                    .subresource_range(SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE),
                 None,
             )?;
             canvas.command_pool = device.create_command_pool(
@@ -96,14 +110,44 @@ impl RgbaCanvasFilledFromPixelBuffers {
                     .level(vk::CommandBufferLevel::PRIMARY)
                     .command_buffer_count(1),
             )?[0];
-            canvas.fence = device.create_fence(&vk::FenceCreateInfo::default(), None)?;
+            canvas.fence = device.create_fence(&vk::FenceCreateInfo::builder(), None)?;
         }
         Ok(canvas)
     }
 
+    /// Whether the last copy the queue accepted landed, waiting at most
+    /// `longest_wait`; with none accepted, it has.
+    pub(crate) fn the_last_copy_landed_within(&self, longest_wait: Duration) -> VideoResult<bool> {
+        if !self.a_copy_was_submitted {
+            return Ok(true);
+        }
+        let waited = unsafe {
+            self.codec_device.device().wait_for_fences(
+                &[self.fence],
+                true,
+                longest_wait.as_nanos().min(u128::from(u64::MAX)) as u64,
+            )
+        }?;
+        Ok(waited != vk::SuccessCode::TIMEOUT)
+    }
+
     /// Copy `pixel_buffer` into the canvas and leave the canvas in
-    /// `SHADER_READ_ONLY_OPTIMAL`, waiting for the copy to land.
-    fn fill_from(&self, pixel_buffer: vk::Buffer, bytes_per_row: u64) -> VideoResult<()> {
+    /// `SHADER_READ_ONLY_OPTIMAL`, waiting at most
+    /// [`LONGEST_AN_ENCODE_IS_WAITED_FOR`] for the copy to land. The copy
+    /// runs on the queue the encoder's conversions do, after any conversion
+    /// still reading the canvas, which its first barrier waits for; refused
+    /// while the last copy is still on the GPU. Refused after the queue took
+    /// the copy — with [`VideoError::PixelBufferCopyStalled`], or for a wait
+    /// the device refused — the copy may still read `pixel_buffer` until
+    /// [`Self::the_last_copy_landed_within`] says it landed.
+    pub(crate) fn fill_from(
+        &mut self,
+        pixel_buffer: vk::Buffer,
+        bytes_per_row: u64,
+    ) -> VideoResult<()> {
+        if !self.the_last_copy_landed_within(Duration::ZERO)? {
+            return Err(VideoError::PixelBufferCopyStillOnTheGpu);
+        }
         let device = self.codec_device.device();
         let command_buffer = self.command_buffer;
         let into_transfer_destination = vk::ImageMemoryBarrier2::builder()
@@ -116,7 +160,7 @@ impl RgbaCanvasFilledFromPixelBuffers {
             .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .image(self.image)
-            .subresource_range(SINGLE_COLOR_SUBRESOURCE_RANGE)
+            .subresource_range(SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE)
             .build();
         let into_sampled_read = vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(vk::PipelineStageFlags2::COPY)
@@ -128,7 +172,7 @@ impl RgbaCanvasFilledFromPixelBuffers {
             .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .image(self.image)
-            .subresource_range(SINGLE_COLOR_SUBRESOURCE_RANGE)
+            .subresource_range(SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE)
             .build();
         let copy_region = vk::BufferImageCopy::builder()
             .buffer_offset(0)
@@ -177,13 +221,38 @@ impl RgbaCanvasFilledFromPixelBuffers {
                 .command_buffer_infos(&command_buffer_infos)
                 .build();
             device.reset_fences(&[self.fence])?;
+            self.a_copy_was_submitted = false;
+            self.unless_a_test_refuses_this_copy()?;
             self.codec_device.submit_to_queue(
                 self.codec_device.compute_queue().queue,
                 &[submit],
                 self.fence,
             )?;
-            device.wait_for_fences(&[self.fence], true, u64::MAX)?;
+            self.a_copy_was_submitted = true;
         }
+        if !self.the_last_copy_landed_within(LONGEST_AN_ENCODE_IS_WAITED_FOR)? {
+            return Err(VideoError::PixelBufferCopyStalled {
+                waited: LONGEST_AN_ENCODE_IS_WAITED_FOR,
+            });
+        }
+        Ok(())
+    }
+}
+
+impl RgbaCanvasFilledFromPixelBuffers {
+    #[cfg(test)]
+    fn unless_a_test_refuses_this_copy(&mut self) -> VideoResult<()> {
+        if self.copy_submits_refused_for_a_test == 0 {
+            return Ok(());
+        }
+        self.copy_submits_refused_for_a_test -= 1;
+        Err(VideoError::Rhi(
+            "a test refused the pixel buffer's copy".to_string(),
+        ))
+    }
+
+    #[cfg(not(test))]
+    fn unless_a_test_refuses_this_copy(&mut self) -> VideoResult<()> {
         Ok(())
     }
 }
@@ -191,9 +260,20 @@ impl RgbaCanvasFilledFromPixelBuffers {
 impl Drop for RgbaCanvasFilledFromPixelBuffers {
     fn drop(&mut self) {
         let device = self.codec_device.device();
+        if self.fence != vk::Fence::null()
+            && !matches!(
+                self.the_last_copy_landed_within(LONGEST_A_TEARDOWN_WAITS),
+                Ok(true)
+            )
+        {
+            tracing::error!(
+                "the last pixel buffer's copy into the encoder's canvas is still on the GPU after \
+                 {LONGEST_A_TEARDOWN_WAITS:?}; the canvas is left as it is"
+            );
+            return;
+        }
         unsafe {
             if self.fence != vk::Fence::null() {
-                let _ = device.wait_for_fences(&[self.fence], true, u64::MAX);
                 device.destroy_fence(self.fence, None);
             }
             if self.command_pool != vk::CommandPool::null() {
@@ -214,14 +294,6 @@ impl Drop for RgbaCanvasFilledFromPixelBuffers {
 unsafe impl Send for RgbaCanvasFilledFromPixelBuffers {}
 
 const RGBA8_BYTES_PER_PIXEL: u64 = 4;
-
-const SINGLE_COLOR_SUBRESOURCE_RANGE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
-    aspect_mask: vk::ImageAspectFlags::COLOR,
-    base_mip_level: 0,
-    level_count: 1,
-    base_array_layer: 0,
-    layer_count: 1,
-};
 
 /// A [`SimpleEncoder`] fed imported RGBA pixel buffers.
 pub struct RgbaPixelBufferVideoEncoder {
@@ -249,8 +321,12 @@ impl RgbaPixelBufferVideoEncoder {
     }
 
     /// Encode one RGBA8 frame held in `pixel_buffer`, rows `bytes_per_row`
-    /// apart.
-    pub fn encode_rgba_pixel_buffer(
+    /// apart, and return its packet after any frame handed before it that
+    /// was still in flight.
+    ///
+    /// # Safety
+    /// As for [`Self::submit_rgba_pixel_buffer`].
+    pub unsafe fn encode_rgba_pixel_buffer(
         &mut self,
         pixel_buffer: &ConsumerVulkanBuffer,
         bytes_per_row: u64,
@@ -258,6 +334,36 @@ impl RgbaPixelBufferVideoEncoder {
         height: u32,
         timestamp_ns: i64,
     ) -> VideoResult<Vec<EncodePacket>> {
+        // SAFETY: the caller keeps `pixel_buffer` as this method's contract
+        // says, which is the one `submit_rgba_pixel_buffer` states.
+        unsafe {
+            self.submit_rgba_pixel_buffer(pixel_buffer, bytes_per_row, width, height, timestamp_ns)
+        }?;
+        self.encoder
+            .every_packet_once_every_encode_in_flight_finished()
+    }
+
+    /// Copy one RGBA8 frame held in `pixel_buffer` into the canvas and hand
+    /// it to the encoder, returning once its encode is submitted: the copy
+    /// has landed, so the pixel buffer is free, and the packet is read back
+    /// once the GPU has encoded it, as
+    /// [`SimpleEncoder::take_the_finished_encodes`] reads it.
+    ///
+    /// # Safety
+    /// Refused after the queue took the copy — as
+    /// [`VideoError::PixelBufferCopyStalled`], or a wait for the copy the
+    /// device refused — the copy may still read `pixel_buffer`: refused for
+    /// any reason while [`Self::the_last_pixel_buffer_copy_is_still_on_the_gpu`]
+    /// says a copy is on the GPU, the caller keeps `pixel_buffer`, and the
+    /// memory behind it unwritten, until it says none is.
+    pub unsafe fn submit_rgba_pixel_buffer(
+        &mut self,
+        pixel_buffer: &ConsumerVulkanBuffer,
+        bytes_per_row: u64,
+        width: u32,
+        height: u32,
+        timestamp_ns: i64,
+    ) -> VideoResult<EncodeSubmission> {
         let tightest_row = u64::from(width) * RGBA8_BYTES_PER_PIXEL;
         if bytes_per_row < tightest_row || !bytes_per_row.is_multiple_of(RGBA8_BYTES_PER_PIXEL) {
             return Err(VideoError::Configuration(format!(
@@ -272,11 +378,48 @@ impl RgbaPixelBufferVideoEncoder {
                 pixel_buffer.size()
             )));
         }
+        let canvas = self.the_canvas_sized_for(width, height)?;
+        canvas.fill_from(pixel_buffer.buffer(), bytes_per_row)?;
+        let canvas_view = canvas.image_view;
+        // SAFETY: the canvas is this encoder's, replaced only once the GPU is
+        // done with every frame and destroyed only then, a frame refused
+        // after its conversion reached the GPU included, as the encoder
+        // holds that frame's slot until the GPU lets it go.
+        unsafe {
+            self.encoder.submit_image(
+                canvas_view,
+                SampledImageReadLayout::ShaderReadOnlyOptimal,
+                width,
+                height,
+                Some(timestamp_ns),
+            )
+        }
+        .map_err(VideoError::from)
+    }
+
+    /// The canvas of a `width` x `height` frame, the one there when it fits,
+    /// and otherwise a new one replacing it. Refused while the canvas there
+    /// is still read on the GPU: by the last copy into it, which reads the
+    /// caller's pixel buffer until it lands, or by a conversion.
+    pub(crate) fn the_canvas_sized_for(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) -> VideoResult<&mut RgbaCanvasFilledFromPixelBuffers> {
         let canvas_fits = self
             .rgba_canvas
             .as_ref()
             .is_some_and(|canvas| canvas.width == width && canvas.height == height);
         if !canvas_fits {
+            // The copy into the canvas let go of here would be left on the
+            // GPU, reading the caller's buffer while the new canvas's fence
+            // says nothing of it.
+            if self.the_last_pixel_buffer_copy_is_still_on_the_gpu() {
+                return Err(VideoError::PixelBufferCopyStillOnTheGpu);
+            }
+            // A conversion the GPU still holds reads the canvas let go of
+            // here, so the canvas is replaced only once the GPU is done.
+            self.encoder.hand_out_every_encode_in_flight_later()?;
             self.rgba_canvas = None;
             self.rgba_canvas = Some(RgbaCanvasFilledFromPixelBuffers::new(
                 &self.encoder.codec_device,
@@ -284,24 +427,29 @@ impl RgbaPixelBufferVideoEncoder {
                 height,
             )?);
         }
-        let Some(canvas) = self.rgba_canvas.as_ref() else {
-            return Err(VideoError::Rhi("the RGBA canvas did not mint".to_string()));
-        };
-        canvas.fill_from(pixel_buffer.buffer(), bytes_per_row)?;
-        let canvas_view = canvas.image_view;
-        self.encoder.encode_image(
-            canvas_view,
-            SampledImageReadLayout::ShaderReadOnlyOptimal,
-            width,
-            height,
-            Some(timestamp_ns),
-        )
+        self.rgba_canvas
+            .as_mut()
+            .ok_or_else(|| VideoError::Rhi("the RGBA canvas did not mint".to_string()))
+    }
+
+    /// Whether the last pixel buffer's copy, as one refused with
+    /// [`VideoError::PixelBufferCopyStalled`], is still on the GPU, read
+    /// without waiting; a fence that cannot be read counts as still on it.
+    pub fn the_last_pixel_buffer_copy_is_still_on_the_gpu(&self) -> bool {
+        self.rgba_canvas.as_ref().is_some_and(|canvas| {
+            !matches!(canvas.the_last_copy_landed_within(Duration::ZERO), Ok(true))
+        })
     }
 }
 
 impl Drop for RgbaPixelBufferVideoEncoder {
+    /// The canvas is destroyed only once the GPU is done with every frame
+    /// that read it, and is left as it is otherwise.
     fn drop(&mut self) {
-        let _ = self.encoder.codec_device.wait_idle();
-        self.rgba_canvas = None;
+        if self.encoder.the_gpu_is_done_with_every_submission() {
+            self.rgba_canvas = None;
+        } else {
+            std::mem::forget(self.rgba_canvas.take());
+        }
     }
 }

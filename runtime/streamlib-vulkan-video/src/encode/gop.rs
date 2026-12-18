@@ -31,6 +31,12 @@ impl SimpleEncoder {
         nv12_data: &[u8],
         timestamp_ns: Option<i64>,
     ) -> Result<Vec<EncodePacket>, VideoError> {
+        // A frame the GPU still holds reads the one source image, so the
+        // upload is refused before the group decides this frame's type: a
+        // refusal leaves an IDR the group owes to the next frame taken.
+        if self.frames_in_flight() > 0 {
+            self.hand_out_every_encode_in_flight_later()?;
+        }
         unsafe {
             let display_pts = self.frame_counter;
             let frame_type = self.decide_frame_type();
@@ -52,20 +58,23 @@ impl SimpleEncoder {
             let mut packets = Vec::new();
 
             // Encode the reference frame
-            let pkt = self.upload_and_encode(nv12_data, frame_type, display_pts, timestamp_ns)?;
-            packets.push(pkt);
+            packets.extend(self.upload_and_encode(
+                nv12_data,
+                frame_type,
+                display_pts,
+                timestamp_ns,
+            )?);
             self.frame_counter += 1;
 
             // Now encode buffered B-frames in display order
             let buffered: Vec<ReorderEntry> = std::mem::take(&mut self.reorder_buffer);
             for entry in buffered {
-                let b_pkt = self.upload_and_encode(
+                packets.extend(self.upload_and_encode(
                     &entry.nv12_data,
                     FrameType::B,
                     entry.display_pts,
                     entry.timestamp_ns,
-                )?;
-                packets.push(b_pkt);
+                )?);
             }
 
             Ok(packets)
@@ -84,15 +93,14 @@ impl SimpleEncoder {
         let mut packets = Vec::new();
         let buffered: Vec<ReorderEntry> = std::mem::take(&mut self.reorder_buffer);
         for entry in buffered {
-            let pkt = unsafe {
+            packets.extend(unsafe {
                 self.upload_and_encode(
                     &entry.nv12_data,
                     FrameType::P,
                     entry.display_pts,
                     entry.timestamp_ns,
                 )?
-            };
-            packets.push(pkt);
+            });
         }
         Ok(packets)
     }

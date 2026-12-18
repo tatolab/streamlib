@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The encoder reaches a frame's texture only once the GPU has done the write
-//! the frame names, and the value an Image frame names reaches the frame it is
-//! sent.
+//! The encoder hands a frame to the GPU before the write the frame names is
+//! done, the GPU waits for that write, and the frame's encode is read back
+//! once it has; the value an Image frame names reaches the frame it is sent.
 
 #![cfg(target_os = "linux")]
 
@@ -19,8 +19,12 @@ use streamlib::sdk::engine::host_rhi::{
 };
 use streamlib::sdk::rhi::{TextureDescriptor, TextureUsages};
 use streamlib_consumer_rhi::{
-    ConsumerVulkanDevice, ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore, TextureFormat,
-    VulkanTextureLike as _,
+    ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore, OwnedVulkanVideoCodecDevice,
+    TextureFormat, VulkanLayout, VulkanTextureLike as _, VulkanVideoCodecDirection,
+};
+use streamlib_vulkan_video::{
+    Codec, Preset, RgbaTextureProducedInAnotherProcess, SimpleEncoder, SimpleEncoderConfig,
+    VideoError, VulkanVideoCodecDevice,
 };
 use tatolab_module_sdk::module_host_payload_descriptor::IMAGE_FRAME_GPU_POOL_SLOT_TIMELINE_VALUE_OFFSET;
 use tatolab_module_sdk::module_host_table_abi::{
@@ -33,43 +37,35 @@ use tatolab_module_sdk::{
 
 use rig_only_capability_skip::{RigOnlyCapability, skip_unless_this_machine_has};
 use streamlib_owned_device_video_codec_nodes::image_frame_on_the_video_port::ImageFrameStatedByItsMessage;
-use streamlib_owned_device_video_codec_nodes::texture_imported_onto_the_encode_device::{
-    TextureImportedOntoTheEncodeDevice, TexturesImportedOntoTheEncodeDevice,
-    wait_for_the_write_a_frame_names,
-};
 use streamlib_owned_device_video_codec_nodes::video_encode_on_a_device::VideoFrameToEncode;
 
-const SIDE: u32 = 64;
+const SIDE: u32 = 256;
 const SURFACE_ID: &str = "pool:0#1";
-/// How long the test watches the encoder's read while the write it waits for
-/// is still undone.
-const UNDONE_FOR: Duration = Duration::from_millis(100);
+/// How long the engine's write is held undone after the frame is handed over.
+const UNDONE_FOR: Duration = Duration::from_millis(1500);
+/// Longer than handing a frame over takes, far shorter than [`UNDONE_FOR`].
+const HANDED_OVER_WITHIN: Duration = Duration::from_millis(500);
+const TIMESTAMP_NS: i64 = 1_000_000_007;
+/// The layout the engine publishes a texture it wrote for sampling in.
+const THE_LAYOUT_THE_ENGINE_PUBLISHED: VulkanLayout = VulkanLayout::SHADER_READ_ONLY_OPTIMAL;
 
-fn a_frame_naming(produce_done_value: u64) -> VideoFrameToEncode {
-    VideoFrameToEncode {
-        surface_id: SURFACE_ID.to_string(),
-        width: SIDE,
-        height: SIDE,
-        timestamp_ns: 0,
-        color_vui: Default::default(),
-        produce_done_value,
-    }
-}
-
-/// An engine texture and its `produce_done` timeline, both imported onto a
-/// device of the encoder's own as the encoder imports them from a checkout.
-/// Its fields drop in order, every import before what the engine made it of.
-struct AnEngineTextureImportedOntoTheEncodeDevice {
-    textures: TexturesImportedOntoTheEncodeDevice,
+/// An engine texture and its `produce_done` timeline, both imported onto
+/// the owned encode device as the encoder imports them from a check-out, and
+/// an encoder on that device. Its fields drop in order: the encoder and every
+/// import before what the engine made them of.
+struct AnEngineTextureOnTheEncodeDevice {
+    encoder: SimpleEncoder,
+    texture: ConsumerVulkanTexture,
+    imported_produce_done: ConsumerVulkanTimelineSemaphore,
+    _encode_device: Arc<OwnedVulkanVideoCodecDevice>,
     produce_done: HostVulkanTimelineSemaphore,
     _exported: HostVulkanTexture,
     _host_device: Arc<HostVulkanDevice>,
 }
 
-/// `None`, with the skip line printed, where the engine's device says it
-/// exports no timeline semaphore.
-fn an_engine_texture_imported_onto_the_encode_device()
--> Option<AnEngineTextureImportedOntoTheEncodeDevice> {
+/// `None`, with the skip line printed, where the engine's device exports no
+/// timeline semaphore or its GPU has no Vulkan Video encode.
+fn an_engine_texture_on_the_encode_device() -> Option<AnEngineTextureOnTheEncodeDevice> {
     let host_device = HostVulkanDevice::new().expect("a host Vulkan device");
     if skip_unless_this_machine_has(
         RigOnlyCapability::TimelineSemaphoreExport,
@@ -77,12 +73,15 @@ fn an_engine_texture_imported_onto_the_encode_device()
     ) {
         return None;
     }
-    let consumer_device = Arc::new(
-        ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
-            host_device.physical_device_uuid(),
-        )
-        .expect("a consumer device on the host's GPU"),
+    let encode_device = OwnedVulkanVideoCodecDevice::new_on_the_device_the_runtime_named(
+        host_device.physical_device_uuid(),
+        VulkanVideoCodecDirection::Encode,
     );
+    if skip_unless_this_machine_has(RigOnlyCapability::VulkanVideo, encode_device.is_ok()) {
+        return None;
+    }
+    let encode_device = Arc::new(encode_device.expect("checked above"));
+    let consumer_device = encode_device.consumer_vulkan_device();
     let exported = HostVulkanTexture::new_opaque_fd_export(
         &host_device,
         &TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
@@ -90,7 +89,7 @@ fn an_engine_texture_imported_onto_the_encode_device()
     )
     .expect("an OPAQUE_FD texture");
     let texture = ConsumerVulkanTexture::from_opaque_fd(
-        &consumer_device,
+        consumer_device,
         exported
             .export_opaque_fd_memory()
             .expect("the texture's OPAQUE_FD"),
@@ -103,7 +102,7 @@ fn an_engine_texture_imported_onto_the_encode_device()
             .vma_allocation_memory_type_index()
             .expect("the texture states its memory type index"),
     )
-    .expect("the texture imports onto the encoder's device");
+    .expect("the texture imports onto the encode device");
     let produce_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)
         .expect("an exportable produce_done timeline");
     // SAFETY: the export hands this test a fresh fd it alone owns.
@@ -115,72 +114,162 @@ fn an_engine_texture_imported_onto_the_encode_device()
         )
     };
     let imported_produce_done =
-        ConsumerVulkanTimelineSemaphore::from_imported_owned_fd(&consumer_device, produce_done_fd)
-            .expect("the timeline imports onto the encoder's device");
-    let mut textures = TexturesImportedOntoTheEncodeDevice::default();
-    textures.keep(
-        SURFACE_ID,
-        TextureImportedOntoTheEncodeDevice {
-            texture,
-            produce_done: Some(imported_produce_done),
+        ConsumerVulkanTimelineSemaphore::from_imported_owned_fd(consumer_device, produce_done_fd)
+            .expect("the timeline imports onto the encode device");
+    let codec_device: Arc<dyn VulkanVideoCodecDevice> = encode_device.clone();
+    let encoder = SimpleEncoder::new(
+        codec_device,
+        SimpleEncoderConfig {
+            width: SIDE,
+            height: SIDE,
+            fps: 30,
+            codec: Codec::H264,
+            preset: Preset::Medium,
+            streaming: true,
+            idr_interval_secs: 1,
+            prepend_header_to_idr: Some(true),
+            ..SimpleEncoderConfig::default()
         },
-    );
-    Some(AnEngineTextureImportedOntoTheEncodeDevice {
-        textures,
+    )
+    .expect("an encode session on the owned device");
+    Some(AnEngineTextureOnTheEncodeDevice {
+        encoder,
+        texture,
+        imported_produce_done,
+        _encode_device: encode_device,
         produce_done,
         _exported: exported,
         _host_device: host_device,
     })
 }
 
-/// A frame naming a produce_done value the engine has not reached yet is
-/// handed to the encoder's read, the acquire and the encode after it, only
-/// once it has: the read is still waiting while the write is undone, and
-/// answers the frame's texture once the engine signals the value.
-#[test]
-fn the_encoder_reaches_a_frames_texture_only_once_the_write_it_names_is_done() {
-    let Some(imported) = an_engine_texture_imported_onto_the_encode_device() else {
-        return;
-    };
-    let frame = a_frame_naming(1);
-    let (reached_while_undone, reached) = std::thread::scope(|scope| {
-        let reading = scope.spawn(|| {
-            imported
-                .textures
-                .texture_once_its_write_is_done("Encoder", &frame)
-                .map(|texture| texture.image())
-        });
-        let undone_since = Instant::now();
-        while !reading.is_finished() && undone_since.elapsed() < UNDONE_FOR {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let reached_while_undone = reading.is_finished();
-        imported
-            .produce_done
-            .signal_host(1)
-            .expect("the write is done");
-        (
-            reached_while_undone,
-            reading.join().expect("the read's thread"),
-        )
-    });
-
-    assert!(
-        !reached_while_undone,
-        "the encoder reached a frame's texture before the write the frame names was done"
-    );
-    reached.expect("the read answers the texture once the write is done");
+/// Fails the test once nothing the GPU may still read is destroyed: the
+/// engine's write is signaled, the encoder drains, and a fixture the GPU still
+/// holds after the encoder's bounded wait is left alive rather than dropped.
+fn fail_once_the_gpu_lets_the_fixture_go(
+    mut on_the_device: AnEngineTextureOnTheEncodeDevice,
+    why: String,
+) -> ! {
+    let signaled = on_the_device.produce_done.signal_host(1);
+    let _ = on_the_device.encoder.wait_for_every_encode_in_flight();
+    if signaled.is_err()
+        || !on_the_device
+            .encoder
+            .the_gpu_is_done_with_every_submission()
+    {
+        std::mem::forget(on_the_device);
+        panic!(
+            "{why} (the GPU still held the fixture, so it was left alive; signaling the write: {signaled:?})"
+        );
+    }
+    panic!("{why}");
 }
 
-/// A frame naming no value waits on nothing, and one naming a value for a
-/// surface checked out with no produce_done timeline is refused by name.
+/// A frame naming a produce_done value the engine has not reached yet is
+/// handed to the GPU without the encoder's thread waiting for it: the hand-over
+/// returns while the write is undone, nothing is read back while it stays
+/// undone, and the frame's keyframe, with its timestamp, is read back once
+/// the engine signals the value.
+#[test]
+fn the_encoder_hands_a_frame_over_before_the_write_it_names_is_done_and_reads_it_back_after() {
+    let Some(mut on_the_device) = an_engine_texture_on_the_encode_device() else {
+        return;
+    };
+    let handing_over = Instant::now();
+    // SAFETY: the texture and its timeline live until the test ends, after
+    // the GPU lets the frame go; on a refusal they are dropped only once the
+    // GPU let go of every submission, and are otherwise never dropped.
+    let handed = unsafe {
+        on_the_device
+            .encoder
+            .submit_rgba_texture_produced_in_another_process(
+                RgbaTextureProducedInAnotherProcess {
+                    texture: &on_the_device.texture,
+                    published_layout: THE_LAYOUT_THE_ENGINE_PUBLISHED,
+                    produce_done: Some(&on_the_device.imported_produce_done),
+                    produce_done_value: 1,
+                },
+                Some(TIMESTAMP_NS),
+            )
+    };
+    let (submission, layout_left_in) = match handed {
+        Ok(handed) => handed,
+        Err(refused) => fail_once_the_gpu_lets_the_fixture_go(
+            on_the_device,
+            format!("the frame is handed to the GPU: {refused:?}"),
+        ),
+    };
+    let handed_over_in = handing_over.elapsed();
+    std::thread::sleep(UNDONE_FOR.saturating_sub(handed_over_in));
+    let read_back_while_undone = on_the_device.encoder.take_the_finished_encodes();
+    if let Err(not_signaled) = on_the_device.produce_done.signal_host(1) {
+        fail_once_the_gpu_lets_the_fixture_go(
+            on_the_device,
+            format!("the write is done: {not_signaled:?}"),
+        );
+    }
+    let finished = on_the_device.encoder.wait_for_every_encode_in_flight();
+    if on_the_device.encoder.frames_in_flight() != 0 {
+        fail_once_the_gpu_lets_the_fixture_go(
+            on_the_device,
+            format!("the GPU let the frame go once its write was done: {finished:?}"),
+        );
+    }
+
+    assert!(
+        handed_over_in < HANDED_OVER_WITHIN,
+        "handing the frame over took {handed_over_in:?} — the encoder's thread waited for a \
+         write the GPU should wait for"
+    );
+    assert!(
+        read_back_while_undone.is_empty(),
+        "a frame was read back before the write it reads was done"
+    );
+    assert_eq!(
+        layout_left_in, THE_LAYOUT_THE_ENGINE_PUBLISHED,
+        "the encode leaves a texture published in the layout it samples in as it was"
+    );
+    assert_eq!(finished.len(), 1);
+    assert_eq!(finished[0].submission, submission);
+    let packet = finished[0]
+        .outcome
+        .as_ref()
+        .expect("the frame encodes once its write is done");
+    assert!(packet.is_keyframe, "a session's first frame is a keyframe");
+    assert_eq!(packet.timestamp_ns, Some(TIMESTAMP_NS));
+}
+
+/// A frame naming a value for a texture imported with no produce_done
+/// timeline is refused by name, before anything reaches the GPU.
 #[test]
 fn a_frame_naming_a_value_with_no_timeline_to_wait_on_is_refused() {
-    wait_for_the_write_a_frame_names(None, "Encoder", &a_frame_naming(0))
-        .expect("a frame naming no value waits on nothing");
-    let refusal = wait_for_the_write_a_frame_names(None, "Encoder", &a_frame_naming(3))
-        .expect_err("a value with no timeline to wait on is refused");
-    assert!(refusal.contains("no produce_done timeline"), "{refusal}");
+    let Some(mut on_the_device) = an_engine_texture_on_the_encode_device() else {
+        return;
+    };
+    // SAFETY: the texture and its timeline live until the test ends, after
+    // the GPU lets the frame go.
+    let refusal = unsafe {
+        on_the_device
+            .encoder
+            .submit_rgba_texture_produced_in_another_process(
+                RgbaTextureProducedInAnotherProcess {
+                    texture: &on_the_device.texture,
+                    published_layout: THE_LAYOUT_THE_ENGINE_PUBLISHED,
+                    produce_done: None,
+                    produce_done_value: 3,
+                },
+                Some(TIMESTAMP_NS),
+            )
+    }
+    .expect_err("a value with no timeline to wait on is refused");
+    assert!(
+        matches!(
+            &refusal.why,
+            VideoError::Configuration(why) if why.contains("no produce_done timeline")
+        ) && refusal.still_read_by_the_gpu.is_none(),
+        "{refusal}"
+    );
+    assert_eq!(on_the_device.encoder.frames_in_flight(), 0);
 }
 
 /// The value an Image frame's descriptor names for its write reaches the frame

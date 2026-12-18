@@ -25,6 +25,16 @@ pub trait EncodedVideoOutputPort {
     ) -> Result<(), String>;
 }
 
+/// Which of the frames an encoder has on its GPU a collection hands back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum EncodedFramesCollected {
+    /// Those whose encodes have finished, waiting for none.
+    ThoseFinished,
+    /// Every frame on the GPU, each waited for at most the encoder's bound:
+    /// the node stops, or its session closes or hands over to a newer one.
+    EveryFrameInFlight,
+}
+
 /// One access unit the encoder completed.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EncodedVideoAccessUnit {

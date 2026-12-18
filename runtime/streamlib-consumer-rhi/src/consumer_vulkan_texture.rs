@@ -607,6 +607,55 @@ impl ConsumerVulkanTexture {
             .release_to_foreign(self.image, src.as_vk(), dst.as_vk())
     }
 
+    /// [`Self::acquire_from_foreign_layout`], recorded into `command_buffer`
+    /// after `after_stages` of the semaphore wait its submission opens with,
+    /// as [`ConsumerVulkanDevice::record_acquire_from_foreign`] records it.
+    ///
+    /// # Safety
+    /// `command_buffer` is recording, on a pool of `recorded_for_queue_family`
+    /// on the texture's device.
+    pub unsafe fn record_acquire_from_foreign_layout(
+        &self,
+        command_buffer: vk::CommandBuffer,
+        recorded_for_queue_family: u32,
+        target: crate::VulkanLayout,
+        after_stages: vk::PipelineStageFlags2,
+    ) -> Result<()> {
+        unsafe {
+            self.vulkan_device.record_acquire_from_foreign(
+                command_buffer,
+                recorded_for_queue_family,
+                self.image,
+                target.as_vk(),
+                after_stages,
+            )
+        }
+    }
+
+    /// [`Self::release_to_foreign_layout`], recorded into `command_buffer`
+    /// as [`ConsumerVulkanDevice::record_release_to_foreign`] records it.
+    ///
+    /// # Safety
+    /// `command_buffer` is recording, on a pool of `recorded_for_queue_family`
+    /// on the texture's device.
+    pub unsafe fn record_release_to_foreign_layout(
+        &self,
+        command_buffer: vk::CommandBuffer,
+        recorded_for_queue_family: u32,
+        src: crate::VulkanLayout,
+        dst: crate::VulkanLayout,
+    ) -> Result<()> {
+        unsafe {
+            self.vulkan_device.record_release_to_foreign(
+                command_buffer,
+                recorded_for_queue_family,
+                self.image,
+                src.as_vk(),
+                dst.as_vk(),
+            )
+        }
+    }
+
     /// Lazy-cached `VkImageView` covering the texture's full subresource
     /// range. Created on first call; subsequent calls return the cached
     /// handle.
