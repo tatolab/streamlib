@@ -22,7 +22,7 @@ use crate::core::context::held_until_queue_submissions_complete::{
     HeldUntilItsQueueSubmissionsComplete, HeldUntilQueueSubmissionsComplete,
 };
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
-    SurfaceCompletionSignaled, a_value_signaled_is_reached,
+    SurfaceCompletionSignaled, SurfaceCompletionTimeline, a_value_signaled_is_reached,
 };
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 use crate::vulkan::rhi::RhiCommandRecorder;
@@ -59,26 +59,35 @@ pub(super) fn pass_list_holds(device: Arc<GpuDevice>) -> PassListHolds {
 }
 
 /// The surfaces a batch of passes writes: its color and depth targets, the
-/// storage images and storage buffers it binds and its copies' destinations.
+/// storage images and storage buffers it binds and its copies' destinations;
+/// and each storage buffer it binds that carries a completion timeline, read
+/// or written, whose timeline the batch signals too, so a rewrite of it
+/// outside the engine waits on that timeline for the batch's reads as well
+/// as its writes.
 pub(super) struct SurfacesAPassListWrites {
-    /// Each written texture's completion timeline, once, and the value the
-    /// batch's submission signals on it.
+    /// Each written texture's completion timeline, and each bound storage
+    /// buffer's, once, and the value the batch's submission signals on it.
     pub(super) completions_signaled: Vec<SurfaceCompletionSignaled>,
     /// Whether the batch writes a surface that carries no completion
     /// timeline, whose readers the engine orders after the write only by the
     /// batch's own wait: a texture that may cross a process on a device that
-    /// exports none, a storage buffer a draw binds that may cross a process
-    /// and whose shaders do not declare it never written, any storage buffer
-    /// a dispatch writes, or any pixel buffer a copy fills. A storage buffer a
-    /// draw only reads needs no wait: what rewrites it waits for the batch's
-    /// read; nor does a pixel buffer a copy reads, whose write through the
-    /// helper's own mapping waits for the batch's read. A
+    /// exports none, a storage buffer carrying no completion timeline that a
+    /// dispatch writes or that a draw binds where the buffer may cross a
+    /// process and the draw's shaders do not declare it never written, or any
+    /// pixel buffer a copy fills. A storage buffer a draw only reads needs no
+    /// wait: what rewrites it waits for the batch's read; nor does a pixel
+    /// buffer a copy reads, whose write through the helper's own mapping
+    /// waits for the batch's read, nor a storage buffer carrying a completion
+    /// timeline, whose readers wait on it. A
     /// texture whose memory was handed out as a raw handle is waited on too, as
     /// [`PassListInFlight`] reads once its values are recorded. Any other
     /// texture with a completion timeline needs no wait: a reader whose frame names the value waits for
     /// it, and every other reader checks the texture out, which the engine
     /// answers once the writes submitted to it have completed.
     pub(super) touches_a_surface_ordered_against_others_only_by_its_wait: bool,
+    /// Whether a pass of the batch may write a storage buffer carrying a
+    /// completion timeline.
+    pub(super) writes_a_storage_buffer_carrying_a_completion_timeline: bool,
 }
 
 impl SurfacesAPassListWrites {
@@ -93,9 +102,12 @@ impl SurfacesAPassListWrites {
     /// submits under, right before its submit.
     pub(super) fn of_the_passes(passes: &[LoweredPassNamed]) -> Result<Self> {
         let mut written_textures: Vec<&TextureRegistration> = Vec::new();
+        let mut timelines_of_the_storage_buffers_bound: Vec<&Arc<SurfaceCompletionTimeline>> =
+            Vec::new();
         let mut writes = Self {
             completions_signaled: Vec::new(),
             touches_a_surface_ordered_against_others_only_by_its_wait: false,
+            writes_a_storage_buffer_carrying_a_completion_timeline: false,
         };
         for named in passes {
             match &named.pass {
@@ -119,27 +131,55 @@ impl SurfacesAPassListWrites {
                                     .map(|bound| &bound.registration),
                             ),
                     );
-                    if raster.bound_storage_buffers.iter().any(|bound| {
-                        a_bound_storage_buffer_needs_the_batchs_wait(
-                            bound,
-                            A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT,
-                        )
-                    }) {
-                        writes.touches_a_surface_ordered_against_others_only_by_its_wait = true;
+                    for bound in &raster.bound_storage_buffers {
+                        match bound.buffer.completion_timeline() {
+                            Some(completion_timeline) => {
+                                timelines_of_the_storage_buffers_bound.push(completion_timeline);
+                                writes.writes_a_storage_buffer_carrying_a_completion_timeline |=
+                                    bound.written;
+                            }
+                            None if a_bound_storage_buffer_needs_the_batchs_wait(
+                                bound,
+                                A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT,
+                            ) =>
+                            {
+                                writes.touches_a_surface_ordered_against_others_only_by_its_wait =
+                                    true;
+                            }
+                            None => {}
+                        }
                     }
                 }
                 LoweredPass::Compute(compute) => {
-                    for bound in compute.bindings.iter().filter(|bound| bound.written) {
+                    for bound in &compute.bindings {
                         match &bound.dispatch_binding.surface_bound_resource {
                             SurfaceBoundKernelBindingResource::StorageImage(registration)
-                            | SurfaceBoundKernelBindingResource::SampledTexture(registration) => {
+                            | SurfaceBoundKernelBindingResource::SampledTexture(registration)
+                                if bound.written =>
+                            {
                                 written_textures.push(registration);
                             }
-                            // A storage buffer carries no completion timeline, and the CPU or
-                            // a tensor's `__dlpack__` reads it as soon as the batch returns.
-                            SurfaceBoundKernelBindingResource::StorageBuffer(_) => {
-                                writes.touches_a_surface_ordered_against_others_only_by_its_wait =
-                                    true;
+                            SurfaceBoundKernelBindingResource::StorageImage(_)
+                            | SurfaceBoundKernelBindingResource::SampledTexture(_) => {}
+                            SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
+                                match buffer.completion_timeline() {
+                                    Some(completion_timeline) => {
+                                        timelines_of_the_storage_buffers_bound
+                                            .push(completion_timeline);
+                                        writes
+                                            .writes_a_storage_buffer_carrying_a_completion_timeline |=
+                                            bound.written;
+                                    }
+                                    // A storage buffer carrying no completion timeline
+                                    // is read by the CPU or a tensor's `__dlpack__` as
+                                    // soon as the batch returns.
+                                    None if bound.written => {
+                                        writes
+                                            .touches_a_surface_ordered_against_others_only_by_its_wait =
+                                            true;
+                                    }
+                                    None => {}
+                                }
                             }
                         }
                     }
@@ -157,19 +197,12 @@ impl SurfacesAPassListWrites {
                 },
             }
         }
+        for completion_timeline in timelines_of_the_storage_buffers_bound {
+            writes.signal_once(completion_timeline)?;
+        }
         for registration in written_textures {
             match registration.completion_timeline() {
-                Some(completion_timeline) => {
-                    let already_signaled = writes.completions_signaled.iter().any(|signaled| {
-                        Arc::ptr_eq(&signaled.completion_timeline, completion_timeline)
-                    });
-                    if !already_signaled {
-                        writes.completions_signaled.push(SurfaceCompletionSignaled {
-                            completion_timeline: Arc::clone(completion_timeline),
-                            value: completion_timeline.value_for_a_write_being_submitted()?,
-                        });
-                    }
-                }
+                Some(completion_timeline) => writes.signal_once(completion_timeline)?,
                 None if registration.may_cross_a_process() => {
                     writes.touches_a_surface_ordered_against_others_only_by_its_wait = true;
                 }
@@ -177,6 +210,22 @@ impl SurfacesAPassListWrites {
             }
         }
         Ok(writes)
+    }
+
+    /// Signal `completion_timeline` at the value a write being submitted
+    /// takes, unless the batch already signals it.
+    fn signal_once(&mut self, completion_timeline: &Arc<SurfaceCompletionTimeline>) -> Result<()> {
+        let already_signaled = self
+            .completions_signaled
+            .iter()
+            .any(|signaled| Arc::ptr_eq(&signaled.completion_timeline, completion_timeline));
+        if !already_signaled {
+            self.completions_signaled.push(SurfaceCompletionSignaled {
+                completion_timeline: Arc::clone(completion_timeline),
+                value: completion_timeline.value_for_a_write_being_submitted()?,
+            });
+        }
+        Ok(())
     }
 }
 
@@ -208,14 +257,12 @@ fn a_bound_storage_buffer_needs_the_batchs_wait(
         && (bound.written || !a_batch_only_reading_one_returns_at_its_submit)
 }
 
-/// The value `completions_signaled` signals on `registration`'s completion
-/// timeline; `None` for a texture with no completion timeline, or one whose
-/// timeline none of them names.
+/// The value `completions_signaled` signals on `completion_timeline`; `None`
+/// where none of them names it.
 fn completion_value_among(
     completions_signaled: &[SurfaceCompletionSignaled],
-    registration: &TextureRegistration,
+    completion_timeline: &Arc<SurfaceCompletionTimeline>,
 ) -> Option<u64> {
-    let completion_timeline = registration.completion_timeline()?;
     completions_signaled
         .iter()
         .find(|signaled| Arc::ptr_eq(&signaled.completion_timeline, completion_timeline))
@@ -274,14 +321,32 @@ impl PassListInFlight {
         registration: &TextureRegistration,
     ) -> Option<u64> {
         completion_value_among(
-            &self
-                .submitted_through
-                .as_ref()?
-                .submitted
-                .writes
-                .completions_signaled,
-            registration,
+            self.completions_signaled(),
+            registration.completion_timeline()?,
         )
+    }
+
+    /// Whether a pass of the batch may write a storage buffer carrying a
+    /// completion timeline; `false` for a batch of nothing.
+    pub(crate) fn writes_a_storage_buffer_carrying_a_completion_timeline(&self) -> bool {
+        self.submitted_through
+            .as_ref()
+            .is_some_and(|submitted_through| {
+                submitted_through
+                    .submitted
+                    .writes
+                    .writes_a_storage_buffer_carrying_a_completion_timeline
+            })
+    }
+
+    /// The value the batch's submission signals on `buffer`'s completion
+    /// timeline once its reads and writes of it are done; `None` for a buffer
+    /// the batch does not bind, or one with no completion timeline.
+    pub(crate) fn completion_value_signaled_for_the_buffer(
+        &self,
+        buffer: &crate::core::rhi::Buffer,
+    ) -> Option<u64> {
+        completion_value_among(self.completions_signaled(), buffer.completion_timeline()?)
     }
 
     /// The batch's submission, when a reader of every picture it writes can
@@ -547,11 +612,12 @@ impl GpuContext {
     /// [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`], for every write submitted to each
     /// picture. A batch is waited on, as [`Self::wait_for_the_pass_list`] does,
     /// where nothing else tells its readers when it ran: a draw of it binds a
-    /// storage buffer another process may import that its shaders do not declare
-    /// never written, a dispatch of it writes a storage buffer, it copies into a
-    /// pixel buffer, writes a texture another process may import that carries no
-    /// completion timeline, as on a device that exports none, or writes a texture
-    /// whose memory was handed out as a raw handle.
+    /// storage buffer another process may import that carries no completion
+    /// timeline and that its shaders do not declare never written, a dispatch
+    /// of it writes a storage buffer carrying no completion timeline, it copies
+    /// into a pixel buffer, writes a texture another process may import that
+    /// carries no completion timeline, as on a device that exports none, or
+    /// writes a texture whose memory was handed out as a raw handle.
     #[tracing::instrument(level = "trace", skip_all, fields(timed_passes = in_flight.names_of_the_timed_passes.len()))]
     pub(crate) fn hand_off_the_pass_list(
         &self,

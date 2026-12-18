@@ -183,6 +183,17 @@ impl Buffer {
         self.host_inner().may_cross_a_process()
     }
 
+    /// The timeline every batch binding this buffer signals as it completes,
+    /// where it carries one, as a tensor another process imports does on a
+    /// device that exports timelines. Read from the host-owned buffer, so,
+    /// like [`Self::host_inner`], it panics if called from cdylib code.
+    pub(crate) fn completion_timeline(
+        &self,
+    ) -> Option<&Arc<crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline>>
+{
+        self.host_inner().completion_timeline()
+    }
+
     /// Whether this is a tensor storage buffer another process may import: one
     /// made to be bound as neither vertices nor indices, whose memory may
     /// cross a process.

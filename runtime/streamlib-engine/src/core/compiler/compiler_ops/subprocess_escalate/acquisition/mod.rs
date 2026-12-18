@@ -328,7 +328,8 @@ pub(super) fn handle_acquire_storage_buffer(
 /// Allocate one tensor storage buffer that crosses to a helper and register it
 /// — with the surface-share service as a `storage_buffer` surface and in the
 /// parent-wide buffer map with its tensor layout — answering the id it is
-/// registered under and what holds it alive.
+/// registered under and what holds it alive. On Linux it carries a completion
+/// timeline where the device exports one, which crosses with it.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn allocate_registered_storage_buffer_for_helper(
     full: &crate::core::context::GpuContextFullAccess,
@@ -341,6 +342,8 @@ fn allocate_registered_storage_buffer_for_helper(
         tensor_layout,
         crate::core::context::StorageBufferAllocationFlavor::CrossesToAHelperProcess,
     )?;
+    #[cfg(target_os = "linux")]
+    linux::give_a_tensor_its_completion_timeline_where_the_device_exports_one(full, &buffer)?;
     let handle_id = uuid::Uuid::new_v4().to_string();
     if let Some(store) = full.surface_store() {
         store.register_storage_buffer(&handle_id, &buffer, tensor_layout)?;
@@ -437,7 +440,8 @@ fn free_the_slots_a_descriptor_change_retired(
 /// The next frame of the node output pool `pool_key` names, for a slot of
 /// `descriptor`: one a consumer still holds is never rehanded, a descriptor
 /// change replaces the pool's slots, and a fresh slot is allocated, inside the
-/// escalate, only when no slot is free to reuse. Refused with
+/// escalate, only when no slot is free to reuse. A slot only a batch answered
+/// at its submit held, whose submission has completed, is free. Refused with
 /// [`crate::core::Error::EverySlotInTheNodeOutputPoolIsInUse`] when every slot
 /// the pool may grow to is held.
 pub(super) fn hand_off_node_output_frame(
@@ -450,6 +454,8 @@ pub(super) fn hand_off_node_output_frame(
     descriptor: &NodeOutputSlotDescriptor,
 ) -> crate::core::error::Result<NodeOutputFramePublished> {
     let host = sandbox.host_inner();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    host.let_go_of_pass_list_holds_whose_submission_completed();
     host.slots_outliving_their_producers()
         .release_each_slot_nobody_holds(sandbox);
     let (handed_off, slots_a_descriptor_change_released) = registry

@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A batch that draws and dispatches a kernel writing a tensor storage buffer
-//! another process may import is answered only once the GPU has run it,
-//! though the picture it draws carries a completion timeline: a storage
-//! buffer carries none, so the batch's own wait is all that orders a reader
-//! of the tensor in another process after the write.
+//! another process may import, where the tensor carries no completion
+//! timeline, as on a device that exports none, is answered only once the GPU
+//! has run it, though the picture it draws carries one: the batch's own wait
+//! is all that orders a reader of the tensor in another process after the
+//! write.
 
 use std::sync::Arc;
 
@@ -17,8 +18,9 @@ use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::compute::handle_register_compute_kernel;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateComputeBindingKind, EscalateRequestDispatchPass, EscalateRequestDispatchPassBinding,
-    EscalateRequestFrameProgramResource, EscalateRequestPass, EscalateRequestRegisterComputeKernel,
+    EscalateComputeBindingKind, EscalateRequestDeclareFrameProgram, EscalateRequestDispatchPass,
+    EscalateRequestDispatchPassBinding, EscalateRequestFrameProgramResource, EscalateRequestPass,
+    EscalateRequestRegisterComputeKernel,
 };
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
@@ -31,56 +33,82 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 }
 ";
 
-/// A batch drawing frame 1 into a picture whose writes signal a completion
-/// timeline, then dispatching a kernel that fills a tensor the helper
-/// acquired, is held back on the GPU: it is refused once its wait runs out,
-/// so it waited for the GPU before its reply. Let go, the same batch is
-/// answered.
-#[test]
-fn a_batch_writing_a_storage_buffer_another_process_may_import_waits_for_the_gpu() {
-    let sandbox = a_gpu_sandbox();
-    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-filled-tensor");
-    let registry = EscalateHandleRegistry::new();
-    let tensor = answered(
-        &sandbox,
-        &registry,
-        EscalateRequest::AcquireStorageBuffer(EscalateRequestAcquireStorageBuffer {
-            request_id: "acquire-tensor".to_string(),
-            dtype: "int32".to_string(),
-            shape: vec![4],
-            node_output_pool: None,
-        }),
-    );
-    let EscalateResponse::Ok(tensor) = tensor else {
-        panic!("acquiring a tensor storage buffer failed: {tensor:?}");
-    };
-    let frames = kernels_drawing_frames(&sandbox, &registry, &[1]);
-    let fill_kernel_id = match handle_register_compute_kernel(
-        &sandbox,
-        &registry,
-        "register-the-fill".to_string(),
-        EscalateRequestRegisterComputeKernel {
-            samplers: Vec::new(),
-            bindings: Vec::new(),
-            push_constant_size: 0,
-            request_id: "register-the-fill".to_string(),
-            source: FILL_THE_SCORES_SLANG.to_string(),
-            stage: "compute".to_string(),
-            entry_point: String::new(),
-            spv_hex: String::new(),
-        },
-    ) {
-        EscalateResponse::Ok(ok) => ok.handle_id,
-        other => panic!("registering the fill kernel failed: {other:?}"),
-    };
-    let drawing_and_filling = |request_id: &str| {
+/// A helper that acquired a tensor and registered a kernel drawing frame 1
+/// into a picture whose writes signal a completion timeline, and one filling
+/// the tensor.
+pub(super) struct AHelperDrawingAndFillingATensor {
+    pub(super) registry: Arc<EscalateHandleRegistry>,
+    pub(super) tensor_surface_id: String,
+    picture_surface_id: String,
+    frame_kernel_id: String,
+    fill_kernel_id: String,
+}
+
+impl AHelperDrawingAndFillingATensor {
+    /// The helper, its tensor carrying a completion timeline where
+    /// `carries_a_completion_timeline`, its picture `picture_surface_id`.
+    pub(super) fn acquiring(
+        sandbox: &GpuContextLimitedAccess,
+        picture_surface_id: &str,
+        carries_a_completion_timeline: bool,
+    ) -> Self {
+        let registry = EscalateHandleRegistry::new();
+        sandbox
+            .host_inner()
+            .have_tensors_acquired_carry_a_completion_timeline(Some(carries_a_completion_timeline));
+        let tensor = answered(
+            sandbox,
+            &registry,
+            EscalateRequest::AcquireStorageBuffer(EscalateRequestAcquireStorageBuffer {
+                request_id: "acquire-tensor".to_string(),
+                dtype: "int32".to_string(),
+                shape: vec![4],
+                node_output_pool: None,
+            }),
+        );
+        let EscalateResponse::Ok(tensor) = tensor else {
+            panic!("acquiring a tensor storage buffer failed: {tensor:?}");
+        };
+        let frames = kernels_drawing_frames(sandbox, &registry, &[1]);
+        let fill_kernel_id = match handle_register_compute_kernel(
+            sandbox,
+            &registry,
+            "register-the-fill".to_string(),
+            EscalateRequestRegisterComputeKernel {
+                samplers: Vec::new(),
+                bindings: Vec::new(),
+                push_constant_size: 0,
+                request_id: "register-the-fill".to_string(),
+                source: FILL_THE_SCORES_SLANG.to_string(),
+                stage: "compute".to_string(),
+                entry_point: String::new(),
+                spv_hex: String::new(),
+            },
+        ) {
+            EscalateResponse::Ok(ok) => ok.handle_id,
+            other => panic!("registering the fill kernel failed: {other:?}"),
+        };
+        Self {
+            registry,
+            tensor_surface_id: tensor.handle_id,
+            picture_surface_id: picture_surface_id.to_string(),
+            frame_kernel_id: frames[0].clone(),
+            fill_kernel_id,
+        }
+    }
+
+    /// The helper's one-shot list drawing frame 1 and filling the tensor, as
+    /// the op it sends.
+    pub(super) fn drawing_and_filling(
+        &self,
+        request_id: &str,
+    ) -> EscalateRequestDeclareFrameProgram {
         let batch = batch_under_test_of(
             request_id,
             vec![drawing_into(
                 request_id,
-                &frames[0],
-                "picture-beside-a-filled-tensor",
+                &self.frame_kernel_id,
+                &self.picture_surface_id,
             )],
         );
         let EscalateRequest::DeclareFrameProgram(mut list) = frame_program_of(batch) else {
@@ -88,14 +116,14 @@ fn a_batch_writing_a_storage_buffer_another_process_may_import_waits_for_the_gpu
         };
         list.resources
             .push(EscalateRequestFrameProgramResource::SurfaceId(
-                tensor.handle_id.clone(),
+                self.tensor_surface_id.clone(),
             ));
         let tensor_resource =
             u32::try_from(list.resources.len() - 1).expect("a handful of resources");
         list.passes
             .push(EscalateRequestPass::Dispatch(EscalateRequestDispatchPass {
                 name: Some("fill the scores".to_string()),
-                kernel_id: fill_kernel_id.clone(),
+                kernel_id: self.fill_kernel_id.clone(),
                 bindings: vec![EscalateRequestDispatchPassBinding {
                     kind: EscalateComputeBindingKind::StorageBuffer,
                     name: "scores".to_string(),
@@ -108,12 +136,38 @@ fn a_batch_writing_a_storage_buffer_another_process_may_import_waits_for_the_gpu
                 enable_bit: None,
                 slots: Default::default(),
             }));
+        list
+    }
+
+    /// The helper's list drawing frame 1 and filling the tensor, answered.
+    pub(super) fn draw_and_fill(
+        &self,
+        sandbox: &GpuContextLimitedAccess,
+        request_id: &str,
+    ) -> EscalateResponse {
         answered(
-            &sandbox,
-            &registry,
-            EscalateRequest::DeclareFrameProgram(list),
+            sandbox,
+            &self.registry,
+            EscalateRequest::DeclareFrameProgram(self.drawing_and_filling(request_id)),
         )
-    };
+    }
+}
+
+/// A batch drawing frame 1 into a picture whose writes signal a completion
+/// timeline, then dispatching a kernel that fills a tensor the helper
+/// acquired carrying no completion timeline, is held back on the GPU: it is
+/// refused once its wait runs out, so it waited for the GPU before its reply.
+/// Let go, the same batch is answered.
+#[test]
+fn a_batch_writing_a_storage_buffer_another_process_may_import_waits_for_the_gpu() {
+    let sandbox = a_gpu_sandbox();
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-filled-tensor");
+    let helper = AHelperDrawingAndFillingATensor::acquiring(
+        &sandbox,
+        "picture-beside-a-filled-tensor",
+        false,
+    );
 
     let gate = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
@@ -129,13 +183,13 @@ fn a_batch_writing_a_storage_buffer_another_process_may_import_waits_for_the_gpu
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
-    let while_held_back = drawing_and_filling("fill-1");
+    let while_held_back = helper.draw_and_fill(&sandbox, "fill-1");
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(None);
     gpu.let_go();
     gpu.drain();
-    let once_let_go = drawing_and_filling("fill-2");
+    let once_let_go = helper.draw_and_fill(&sandbox, "fill-2");
 
     assert_the_batch_waited_on_the_gpu_while_held_back(
         while_held_back,

@@ -19,15 +19,16 @@ use super::frame_program_resolved::{
 use super::frame_programs_of_one_helper::{
     declare_a_retained_frame_program, refuse_a_name_a_retained_program_holds,
 };
-use super::resources_of_a_list::{
-    FramePickedForAnExport, ResourcesOfAListResolved, resolve_the_resources_of_a_list,
-};
+use super::resources_of_a_list::{ResourcesOfAListResolved, resolve_the_resources_of_a_list};
 use super::tick_in_flight::TickInFlight;
+use super::what_a_runs_reply_names::{
+    ExportedFrameOfATick, exported_frames_of, tensor_completions_of_a_run,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestDeclareFrameProgram;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
-    EscalateResponseErr, EscalateResponseExportedFrame, EscalateResponseGpuPoolSlotFrame,
-    EscalateResponseOk, EscalateResponseTextureLayoutAfterTheRun,
+    EscalateResponseErr, EscalateResponseOk, EscalateResponseTensorCompletionAfterTheRun,
+    EscalateResponseTextureLayoutAfterTheRun,
 };
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, PassDeclaration, PassKind, PassStages, ResourceAccess,
@@ -40,7 +41,6 @@ use crate::core::context::{
     SurfaceClaimedAgainstProducerReuse,
 };
 use crate::core::error::{Error, Result};
-use crate::iceoryx2::GpuPoolSlotFrameDescriptorBody;
 
 /// Record a frame program, a list of passes, each a draw, a dispatch, a copy
 /// or a mip-chain fill, in the order it names them. A declaration naming a
@@ -129,6 +129,7 @@ fn reply_to_one_tick(
             times,
             batch_number,
             pixel_buffers_read_after_the_reply,
+            tensor_completions_after_the_run,
             ..
         })) => EscalateResponse::Ok(EscalateResponseOk {
             request_id,
@@ -142,6 +143,8 @@ fn reply_to_one_tick(
             batch_number: Some(batch_number),
             pixel_buffers_read_after_the_reply: (!pixel_buffers_read_after_the_reply.is_empty())
                 .then_some(pixel_buffers_read_after_the_reply),
+            tensor_completions_after_the_run: (!tensor_completions_after_the_run.is_empty())
+                .then_some(tensor_completions_after_the_run),
             gpu_times_of_completed_batches: Some(
                 registry
                     .pass_lists_of_the_helper()
@@ -251,35 +254,9 @@ pub(super) struct PassListRun {
     /// answered at its submit, so the GPU reads it after the answer; empty
     /// for a run waited on.
     pub(super) pixel_buffers_read_after_the_reply: Vec<String>,
-}
-
-/// The frame one tick published for one texture its list exports.
-pub(super) struct ExportedFrameOfATick {
-    /// The export's place in the list's resources.
-    pub(super) resource: u32,
-    handle_id: String,
-    /// The frame's descriptor, its timeline value and image layout as the
-    /// tick leaves it; `None` for a frame no claim table covers.
-    pub(super) gpu_pool_slot_frame: Option<GpuPoolSlotFrameDescriptorBody>,
-    /// The value the tick's submission signals on the frame's
-    /// `produce_done` timeline.
-    timeline_value: Option<u64>,
-}
-
-impl ExportedFrameOfATick {
-    /// This frame as a reply names it.
-    fn on_the_wire(self) -> EscalateResponseExportedFrame {
-        EscalateResponseExportedFrame {
-            resource: self.resource,
-            handle_id: self.handle_id,
-            gpu_pool_slot_frame: self
-                .gpu_pool_slot_frame
-                .map(EscalateResponseGpuPoolSlotFrame::of_the_body),
-            timeline_value: self
-                .timeline_value
-                .map(|timeline_value| timeline_value.to_string()),
-        }
-    }
+    /// The value the run signals on the completion timeline of each tensor it
+    /// binds that carries one, where its answer names them.
+    pub(super) tensor_completions_after_the_run: Vec<EscalateResponseTensorCompletionAfterTheRun>,
 }
 
 /// Everything a pass list reads on the GPU, held until its submission
@@ -372,7 +349,10 @@ pub(super) fn run_one_tick(
     // A one-shot's reply names the pixel buffers it copies out of, which the
     // helper's write of one waits for the reads of; the answer to a tick of a
     // retained program names none, so such a tick is waited on instead.
-    let the_answer_names_the_pixel_buffers_read = resolved.program.is_none();
+    // A one-shot's reply names the pixel buffers the GPU reads and the values
+    // it signals on the tensors it binds; a retained program's tick answers
+    // over a channel that names neither.
+    let the_answer_names_what_the_gpu_reads_and_signals = resolved.program.is_none();
     let frame_reservation = match admission
         .inspect_err(|gpu_failure| registry.fail_the_node(gpu_failure.to_string()))?
     {
@@ -668,6 +648,11 @@ pub(super) fn run_one_tick(
                 .and_then(|(_, registration)| in_flight.completion_value_signaled_for(registration))
         },
     );
+    let tensor_completions_after_the_run = if the_answer_names_what_the_gpu_reads_and_signals {
+        tensor_completions_of_a_run(&bound, &in_flight)
+    } else {
+        Vec::new()
+    };
     in_flight.hold_until_its_submission_completes(Box::new(WhatAPassListReads {
         passes,
         bound,
@@ -680,9 +665,12 @@ pub(super) fn run_one_tick(
     // runs, or a pixel buffer its answer cannot name, is answered once its
     // work is done.
     let reads_a_pixel_buffer_its_answer_cannot_name =
-        !the_answer_names_the_pixel_buffers_read && !pixel_buffers_copied_out_of.is_empty();
+        !the_answer_names_what_the_gpu_reads_and_signals && !pixel_buffers_copied_out_of.is_empty();
+    let writes_a_tensor_its_answer_cannot_name = !the_answer_names_what_the_gpu_reads_and_signals
+        && in_flight.writes_a_storage_buffer_carrying_a_completion_timeline();
     let handed_off = if !binds_a_tensor_written_outside_the_engine
         && !reads_a_pixel_buffer_its_answer_cannot_name
+        && !writes_a_tensor_its_answer_cannot_name
     {
         host_gpu_context.hand_off_the_pass_list(in_flight)?
     } else {
@@ -727,6 +715,7 @@ pub(super) fn run_one_tick(
         } else {
             Vec::new()
         },
+        tensor_completions_after_the_run,
     }))
 }
 
@@ -850,43 +839,6 @@ fn refuse_values_the_passes_do_not_take(
         }
     }
     Ok(())
-}
-
-/// The frame published for each texture a list exports, each with the value
-/// its submission signals on the frame's `produce_done` timeline, as
-/// `timeline_value_of` reads it by the frame's surface id, and the layout it
-/// left the frame in, as the layouts it left say.
-fn exported_frames_of(
-    frames_picked: Vec<FramePickedForAnExport>,
-    texture_layouts_after_the_run: &[EscalateResponseTextureLayoutAfterTheRun],
-    timeline_value_of: impl Fn(&str) -> Option<u64>,
-) -> Vec<ExportedFrameOfATick> {
-    frames_picked
-        .into_iter()
-        .map(
-            |FramePickedForAnExport {
-                 resource,
-                 published,
-             }| {
-                let layout = texture_layouts_after_the_run
-                    .iter()
-                    .find(|layout| layout.surface_id == published.published_frame_id);
-                let timeline_value = timeline_value_of(&published.published_frame_id);
-                ExportedFrameOfATick {
-                    resource,
-                    gpu_pool_slot_frame: published.gpu_pool_slot_frame.map(|body| {
-                        GpuPoolSlotFrameDescriptorBody {
-                            timeline_value: timeline_value.unwrap_or(0),
-                            image_layout: layout.map_or(0, |layout| layout.image_layout),
-                            ..body
-                        }
-                    }),
-                    handle_id: published.published_frame_id,
-                    timeline_value,
-                }
-            },
-        )
-        .collect()
 }
 
 /// Resolve a copy of `source_surface_id` into `destination_surface_id`, each

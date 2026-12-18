@@ -80,9 +80,15 @@ class PassList(Protocol):
     `export_opaque_fd`, whose export waits for the texture's writes. A node never waits for its
     own passes.
 
+    A tensor a list writes is ordered after its writes as well where the device gives it a
+    completion timeline, on Linux: `__dlpack__` over it waits for the list's writes, and so does
+    a node in another process reading it.
+
     A list still returns only once the GPU has run it when what it touches could be reached no
-    other way in order: when a dispatch of it writes a storage buffer, as a tensor's, which
-    `__dlpack__` reads as soon as the list returns; on Linux, when a dispatch of it binds, to read
+    other way in order: when a dispatch of it writes a storage buffer, as a tensor's, on macOS or
+    on a device that gives the tensor no completion timeline, since `__dlpack__` reads it as soon
+    as the list returns; when a dispatch of it in a retained program's tick writes one, the
+    tick's answer naming no value to wait for; on Linux, when a dispatch of it binds, to read
     or write, a storage buffer whose tensor the node is writing outside the engine; when a draw of it binds a
     storage buffer another process may import that its shaders do not declare never written, or,
     on macOS, reads one at all; when it copies into a pixel buffer, whose memory the CPU reads

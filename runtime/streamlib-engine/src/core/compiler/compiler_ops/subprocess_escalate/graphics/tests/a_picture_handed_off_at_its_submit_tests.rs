@@ -575,12 +575,18 @@ impl AHelperReadingATensor {
         Self::acquiring(sandbox, picture_surface_id, Some(node_output_pool))
     }
 
+    /// The helper acquires a tensor carrying no completion timeline, as on a
+    /// device that exports none, so the engine orders a rewrite of it by
+    /// waiting for the batches reading it.
     fn acquiring(
         sandbox: &GpuContextLimitedAccess,
         picture_surface_id: &str,
         node_output_pool: Option<EscalateRequestNodeOutputPool>,
     ) -> Self {
         let registry = EscalateHandleRegistry::new();
+        sandbox
+            .host_inner()
+            .have_tensors_acquired_carry_a_completion_timeline(Some(false));
         let storage = answered(
             sandbox,
             &registry,

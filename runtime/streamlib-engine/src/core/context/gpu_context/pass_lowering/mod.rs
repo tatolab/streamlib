@@ -322,6 +322,19 @@ impl PassListBoundForOneSubmission {
         })
     }
 
+    /// Every storage buffer the list binds, with the surface id it was
+    /// resolved under.
+    pub(crate) fn storage_buffers_bound_with_their_surface_ids(
+        &self,
+    ) -> impl Iterator<Item = (&str, &crate::core::rhi::Buffer)> {
+        self.bound
+            .iter()
+            .filter_map(|(surface_id, resource)| match resource {
+                BoundResource::StorageBuffer(buffer) => Some((surface_id.as_str(), buffer)),
+                _ => None,
+            })
+    }
+
     /// Every texture some pass draws, binds or copies into, with the surface
     /// id it was resolved under, for the layouts the submission leaves to be
     /// published. A texture only copied from comes back to the layout it was

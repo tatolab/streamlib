@@ -54,4 +54,33 @@ impl GpuContext {
     pub fn counted_host_waits_on_gpu_work_count(&self) -> usize {
         self.device.inner.counted_host_waits_on_gpu_work_count()
     }
+
+    /// Have every tensor a helper acquires later carry a completion timeline
+    /// where `carry` is `Some(true)`, on a device that exports none too, carry
+    /// none where it is `Some(false)`, and carry one where the device exports
+    /// one again for `None`.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn have_tensors_acquired_carry_a_completion_timeline(&self, carry: Option<bool>) {
+        *self
+            .tensors_acquired_carry_a_completion_timeline_a_test_set
+            .lock() = carry;
+    }
+
+    /// Whether a test set every tensor a helper acquires to carry a
+    /// completion timeline or not, `None` where it set neither.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn whether_tensors_acquired_carry_a_completion_timeline_a_test_set(
+        &self,
+    ) -> Option<bool> {
+        #[cfg(test)]
+        {
+            *self
+                .tensors_acquired_carry_a_completion_timeline_a_test_set
+                .lock()
+        }
+        #[cfg(not(test))]
+        {
+            None
+        }
+    }
 }

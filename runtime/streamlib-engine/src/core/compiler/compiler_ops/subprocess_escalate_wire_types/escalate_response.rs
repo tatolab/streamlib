@@ -89,6 +89,18 @@ pub(crate) struct EscalateResponseTextureLayoutAfterTheRun {
     pub(crate) timeline_value: Option<String>,
 }
 
+/// The value a run signals on the `produce_done` timeline of one tensor it
+/// binds once its reads and writes of it are done: what a producer stamps on
+/// the frame descriptor of a pooled tensor it publishes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateResponseTensorCompletionAfterTheRun {
+    pub(crate) surface_id: String,
+    /// Decimal-string-encoded u64, the convention `timeline_value` on the
+    /// response follows.
+    pub(crate) timeline_value: String,
+}
+
 /// The frame a `declare_frame_program` published for one texture it exports:
 /// the `<slot>#<generation>` id it is published under, the descriptor its
 /// writes carry, and the value the list signals on its `produce_done` timeline
@@ -388,7 +400,13 @@ pub(crate) struct EscalateResponseOk {
     /// 64-bit integer — wire form is decimal-string, parsed back to u64 on
     /// the subprocess side. Absent on those copy responses where the device
     /// exports no timeline semaphore: the copy was retired on the host before
-    /// the reply, and the subprocess waits on nothing.
+    /// the reply, and the subprocess waits on nothing. Set too on an
+    /// `order_a_storage_buffer_rewrite` beginning a rewrite of a tensor that
+    /// carries a completion timeline, as the value every batch binding the
+    /// tensor so far signals on it, which the helper waits for on the
+    /// tensor's imported `produce_done` before it writes; absent where no
+    /// batch bound it, or where the tensor carries none and the engine waited
+    /// for those batches before its reply.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) timeline_value: Option<String>,
 
@@ -402,6 +420,13 @@ pub(crate) struct EscalateResponseOk {
     /// `declare_frame_program` and `run_ray_tracing_kernel` responses.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) texture_layouts_after_the_run: Option<Vec<EscalateResponseTextureLayoutAfterTheRun>>,
+
+    /// The value a `declare_frame_program` naming no program signals on the
+    /// completion timeline of each tensor it binds that carries one. Set where
+    /// it binds any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) tensor_completions_after_the_run:
+        Option<Vec<EscalateResponseTensorCompletionAfterTheRun>>,
 
     /// The number a `declare_frame_program` is counted under among its
     /// helper's batches, which the GPU times of a later reply name it by.

@@ -405,13 +405,15 @@ pub(super) fn surface_export_staging_registration_payload(
     })
 }
 
-/// The surface-share registration payload for a tensor storage buffer.
+/// The surface-share registration payload for a tensor storage buffer,
+/// announcing a trailing `produce_done` fd where `completion_timeline_crosses`.
 pub(super) fn storage_buffer_registration_payload(
     surface_id: &str,
     runtime_id: &str,
     tensor_layout: &crate::core::rhi::TensorStorageBufferLayout,
     memory_type_index: u32,
     exporting_device_uuid: &str,
+    completion_timeline_crosses: bool,
 ) -> serde_json::Value {
     let mut payload = serde_json::json!({
         "op": "register",
@@ -422,6 +424,8 @@ pub(super) fn storage_buffer_registration_payload(
         "plane_sizes": [tensor_layout.byte_size()],
         "plane_offsets": [0u64],
         "plane_strides": [0u64],
+        SURFACE_REPLY_HAS_PRODUCE_DONE_FD: completion_timeline_crosses,
+        SURFACE_REPLY_HAS_CONSUME_DONE_FD: false,
         SURFACE_WIRE_FIELD_VK_MEMORY_TYPE_INDEX: memory_type_index,
         SURFACE_WIRE_FIELD_EXPORTING_DEVICE_UUID: exporting_device_uuid,
     });

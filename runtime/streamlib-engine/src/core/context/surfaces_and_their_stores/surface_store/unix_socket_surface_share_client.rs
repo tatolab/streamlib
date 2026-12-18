@@ -247,7 +247,10 @@ impl SurfaceStoreInner {
     }
 
     /// Register a DEVICE_LOCAL OPAQUE_FD tensor storage buffer under
-    /// `surface_id` as a `storage_buffer` surface carrying `shape` and `dtype`.
+    /// `surface_id` as a `storage_buffer` surface carrying `shape` and `dtype`,
+    /// with the buffer's completion timeline as its `produce_done` where it
+    /// carries one that exports, which a checkout hands the importer to wait
+    /// on.
     ///
     /// Its one plane is the tensor's exact byte size — what a CUDA import
     /// maps — not the allocation's rounded size.
@@ -270,17 +273,31 @@ impl SurfaceStoreInner {
         // to no one else; adopting it closes it exactly once on every path.
         let owned_memory_fd =
             unsafe { OwnedFd::from_raw_fd(host_buffer.export_opaque_fd_memory()?) };
+        let produce_done_fd = buffer
+            .completion_timeline()
+            .filter(|completion_timeline| completion_timeline.timeline().is_exportable())
+            .map(|completion_timeline| {
+                exported_timeline_edge_opaque_fd(
+                    "register_storage_buffer",
+                    "produce_done",
+                    completion_timeline.timeline(),
+                )
+            })
+            .transpose()?;
         let request = storage_buffer_registration_payload(
             surface_id,
             &self.runtime_id,
             tensor_layout,
             memory_type_index,
             &exporting_device_uuid,
+            produce_done_fd.is_some(),
         );
+        let mut wire_fds_in_published_order = vec![owned_memory_fd];
+        wire_fds_in_published_order.extend(produce_done_fd);
         self.send_surface_share_registration(
             "register_storage_buffer",
             &request,
-            vec![owned_memory_fd],
+            wire_fds_in_published_order,
         )
     }
 

@@ -85,7 +85,7 @@ const ANSWERED_ONCE_LET_GO_WITHIN: Duration = Duration::from_secs(10);
 /// back behind `gate` and `before_it` has run: the answer that arrived while
 /// the GPU was held back for [`HELD_BACK_FOR`], or else the one that arrived
 /// once it was let go.
-fn answered_while_held_back_or_once_let_go<Answer: Send>(
+pub(super) fn answered_while_held_back_or_once_let_go<Answer: Send>(
     host_device: &crate::vulkan::rhi::HostVulkanDevice,
     gate: &HostVulkanTimelineSemaphore,
     before_it: impl FnOnce(),

@@ -18,6 +18,7 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma as vma;
 
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::vulkan::rhi::HostVulkanDevice;
 #[cfg(target_os = "linux")]
 use linux_opaque_fd_and_dma_buf_export_and_import::teardown_imported_plane;
@@ -89,6 +90,10 @@ pub struct HostVulkanBuffer {
     /// What the buffer was created to be used as; a binding site refuses a
     /// role these flags do not grant.
     usage: vk::BufferUsageFlags,
+    /// The timeline every batch binding the buffer signals as it completes,
+    /// which another process imports with it; unset on a buffer no reader in
+    /// another process waits on.
+    completion_timeline: std::sync::OnceLock<Arc<SurfaceCompletionTimeline>>,
 }
 
 /// Where a [`HostVulkanBuffer`]'s memory came from.
@@ -251,7 +256,31 @@ impl HostVulkanBuffer {
             backing_iosurface: None,
             size,
             usage,
+            completion_timeline: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Give the buffer `completion_timeline`, which every batch binding it
+    /// signals from then on; refused by name for a buffer that already
+    /// carries one, whose readers wait on that one.
+    pub(crate) fn carry_a_completion_timeline(
+        &self,
+        completion_timeline: Arc<SurfaceCompletionTimeline>,
+    ) -> crate::core::Result<()> {
+        self.completion_timeline
+            .set(completion_timeline)
+            .map_err(|_| {
+                crate::core::Error::GpuError(
+                    "the buffer already carries a completion timeline its readers wait on"
+                        .to_string(),
+                )
+            })
+    }
+
+    /// The timeline every batch binding the buffer signals, where it carries
+    /// one.
+    pub(crate) fn completion_timeline(&self) -> Option<&Arc<SurfaceCompletionTimeline>> {
+        self.completion_timeline.get()
     }
 
     /// Whether another process may import this buffer's memory: an OPAQUE_FD

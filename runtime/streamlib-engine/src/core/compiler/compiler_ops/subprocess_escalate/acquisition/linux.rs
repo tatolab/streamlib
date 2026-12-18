@@ -12,6 +12,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
 };
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::context::{
     GpuContextFullAccess, GpuContextLimitedAccess, OneOffAcquisitionShape, PooledTextureHandle,
     TextureCrossProcessImportability, TexturePoolDescriptor,
@@ -288,6 +289,42 @@ pub(super) fn assign_image_handle_id(
         )?;
     }
     Ok((handle_id, produce_done, consume_done))
+}
+
+/// Give `tensor`, a storage buffer another process imports, a completion
+/// timeline every batch binding it signals, which crosses with it as its
+/// `produce_done`, where the device exports a timeline semaphore. On a device
+/// that exports none it carries none, and a batch writing it is waited on
+/// before its reply instead.
+pub(super) fn give_a_tensor_its_completion_timeline_where_the_device_exports_one(
+    full: &crate::core::context::GpuContextFullAccess,
+    tensor: &crate::core::rhi::Buffer,
+) -> crate::core::error::Result<()> {
+    let host_device = full.host_vulkan_device_arc()?;
+    let device_exports_a_timeline = host_device.supports_semaphore_export();
+    let carries_one = full
+        .host_inner()
+        .whether_tensors_acquired_carry_a_completion_timeline_a_test_set()
+        .unwrap_or(device_exports_a_timeline);
+    if !carries_one {
+        return Ok(());
+    }
+    let produce_done = if device_exports_a_timeline {
+        new_exportable_timeline_edge(&host_device, "acquire_storage_buffer", "produce_done")?
+    } else {
+        Arc::new(
+            crate::vulkan::rhi::HostVulkanTimelineSemaphore::new(host_device.device(), 0).map_err(
+                |e| {
+                    crate::core::error::Error::GpuError(format!(
+                        "acquire_storage_buffer: produce_done timeline: {e}"
+                    ))
+                },
+            )?,
+        )
+    };
+    tensor
+        .host_inner()
+        .carry_a_completion_timeline(Arc::new(SurfaceCompletionTimeline::over(produce_done)))
 }
 
 /// The `produce_done` / `consume_done` pair for one cross-process
