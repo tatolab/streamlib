@@ -248,21 +248,38 @@ impl HelperProcessGpuExchangeClient {
         };
         checked_out_pixel_surface.release_to_parent = Some(release_to_parent);
         checked_out_pixel_surface.writes_wait_for_the_gpu_reads =
-            Some(HelperPixelBufferWritesWaitForTheGpuReads {
-                reads_of_this_helpers_lists: Arc::clone(
-                    &self.pixel_buffer_reads_of_this_helpers_lists,
-                ),
-                escalate_request_to_parent: self.escalate_request_to_parent.clone_ref(python),
-            });
+            Some(self.writes_wait_for_the_gpu_reads(python));
         Ok(checked_out_pixel_surface)
     }
 
+    /// Check `surface_id` out and import it. A pixel buffer's writes wait for
+    /// the GPU's reads of it this helper's lists left running, as an acquired
+    /// one's do: resolving a pixel buffer this helper acquired gives another
+    /// handle over the same pages.
     pub(crate) fn resolve_surface(
         self: &Arc<Self>,
         python: Python<'_>,
         surface_id: &str,
     ) -> PyResult<HelperCheckedOutSurface> {
-        python.detach(|| self.check_out_and_import(surface_id))
+        let mut checked_out = python.detach(|| self.check_out_and_import(surface_id))?;
+        if let HelperCheckedOutSurface::PixelBuffer(checked_out_pixel_surface) = &mut checked_out {
+            checked_out_pixel_surface.writes_wait_for_the_gpu_reads =
+                Some(self.writes_wait_for_the_gpu_reads(python));
+        }
+        Ok(checked_out)
+    }
+
+    /// What a pixel buffer checked out through this helper reaches to wait,
+    /// before a CPU write, for the GPU's reads of it this helper's lists left
+    /// running.
+    fn writes_wait_for_the_gpu_reads(
+        &self,
+        python: Python<'_>,
+    ) -> HelperPixelBufferWritesWaitForTheGpuReads {
+        HelperPixelBufferWritesWaitForTheGpuReads {
+            reads_of_this_helpers_lists: Arc::clone(&self.pixel_buffer_reads_of_this_helpers_lists),
+            escalate_request_to_parent: self.escalate_request_to_parent.clone_ref(python),
+        }
     }
 
     /// Claim a published surface against producer reuse, without importing

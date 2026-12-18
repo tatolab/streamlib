@@ -67,8 +67,9 @@ pub(crate) struct HelperCheckedOutPixelSurface {
     /// Present only on an acquired surface — a resolved one belongs to its
     /// acquirer, and releasing it here would evict somebody else's frame.
     pub(crate) release_to_parent: Option<HelperSurfaceReleaseDebt>,
-    /// Present only on an acquired surface: what a CPU write of it waits
-    /// for first, the GPU's reads of it this helper's lists left running.
+    /// Present on a surface this helper acquired or resolved: what a CPU
+    /// write of it waits for first, the GPU's reads of it this helper's lists
+    /// left running.
     pub(crate) writes_wait_for_the_gpu_reads: Option<HelperPixelBufferWritesWaitForTheGpuReads>,
     /// Present only on an adopted foreign DMA-BUF — the registration this
     /// import created is this surface's to remove; settled by its own Drop.
@@ -95,8 +96,9 @@ impl HelperCheckedOutPixelSurface {
     /// scope's Metal framework writing its pages in place. A Linux
     /// device-tensor scope writes the export staging instead, which the
     /// engine copies back behind a barrier on every earlier read, so it does
-    /// not wait here. Returns at once for a surface this helper did not
-    /// acquire, whose acquirer orders its own writes.
+    /// not wait here. Returns at once where no list of this helper copied
+    /// out of it, and for a surface checked out other than by an acquire or
+    /// a resolve.
     pub(crate) fn wait_for_this_helpers_gpu_reads_before_a_write_outside_the_engine(
         &self,
         python: Python<'_>,
