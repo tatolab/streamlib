@@ -155,8 +155,9 @@ fn the_encoder_hands_a_frame_over_before_the_write_it_names_is_done_and_reads_it
     };
     let handing_over = Instant::now();
     // SAFETY: the texture and its timeline live until the test ends, after
-    // the GPU lets the frame go.
-    let (submission, layout_left_in) = unsafe {
+    // the GPU lets the frame go, a frame refused included: its write is
+    // signaled and the GPU waited for before the test fails.
+    let handed = unsafe {
         on_the_device
             .encoder
             .submit_rgba_texture_produced_in_another_process(
@@ -168,8 +169,18 @@ fn the_encoder_hands_a_frame_over_before_the_write_it_names_is_done_and_reads_it
                 },
                 Some(TIMESTAMP_NS),
             )
-    }
-    .expect("the frame is handed to the GPU");
+    };
+    let (submission, layout_left_in) = match handed {
+        Ok(handed) => handed,
+        Err(refused) => {
+            on_the_device
+                .produce_done
+                .signal_host(1)
+                .expect("the write is done");
+            let _ = on_the_device.encoder.wait_for_every_encode_in_flight();
+            panic!("the frame is handed to the GPU: {refused:?}");
+        }
+    };
     let handed_over_in = handing_over.elapsed();
     std::thread::sleep(UNDONE_FOR.saturating_sub(handed_over_in));
     let read_back_while_undone = on_the_device.encoder.take_the_finished_encodes();
