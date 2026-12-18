@@ -106,7 +106,7 @@ fn every_frame_read_back_keeps_its_own_timestamp_and_order() {
         vec![encoded(0), encoded(1)],
         Some(EncodeSubmission { number: 2 }),
     );
-    assert_eq!(on_the_gpu.count(), 1);
+    assert_eq!(on_the_gpu.frames_the_gpu_holds(), 1);
     let (frames_encoded, not_encoded) = on_the_gpu.take_what_was_read_back();
     assert!(not_encoded.is_empty(), "{not_encoded:?}");
     assert_eq!(
@@ -122,7 +122,7 @@ fn every_frame_read_back_keeps_its_own_timestamp_and_order() {
     );
     on_the_gpu.finished("H264Encoder", &surface_share, vec![encoded(2)], None);
     assert_eq!(on_the_gpu.take_what_was_read_back().0[0].timestamp_ns, 166);
-    assert_eq!(on_the_gpu.count(), 0);
+    assert_eq!(on_the_gpu.frames_the_gpu_holds(), 0);
 }
 
 /// A stalled frame and every frame behind it are reported, none of them
@@ -194,7 +194,11 @@ fn a_frame_refused_while_the_gpu_reads_it_is_held_until_the_gpu_lets_it_go() {
         handed_holding_its_surface(0, 100),
         "the encode queue refused it",
     );
-    assert_eq!(on_the_gpu.count(), 0, "it waits for no read back");
+    assert_eq!(
+        on_the_gpu.frames_the_gpu_holds(),
+        on_the_gpu.still_held_after_they_were_reported(),
+        "it waits for no read back"
+    );
     on_the_gpu.let_go_of_the_frames_the_gpu_is_done_with(
         "H264Encoder",
         &surface_share,
@@ -232,7 +236,11 @@ fn a_frame_read_back_out_of_order_is_reported() {
             .all(|why| why.contains("which no frame on the GPU names")),
         "{not_encoded:?}"
     );
-    assert_eq!(on_the_gpu.count(), 1, "the frame still on the GPU is kept");
+    assert_eq!(
+        on_the_gpu.frames_the_gpu_holds(),
+        1,
+        "the frame still on the GPU is kept"
+    );
 }
 
 /// A frame the encoder skipped is reported as never read back, and the
@@ -256,5 +264,36 @@ fn a_frame_read_back_past_one_skipped_keeps_its_own_timestamp() {
             .map(|frame| frame.timestamp_ns)
             .collect::<Vec<_>>(),
         [133]
+    );
+}
+
+/// A frame reported not encoded still counts as on the GPU while the GPU
+/// holds it, so a node that idles keeps collecting until it is let go of.
+#[test]
+fn a_frame_reported_and_still_held_counts_until_the_gpu_lets_it_go() {
+    let surface_share = surface_share_with_no_service();
+    let mut on_the_gpu = VideoFramesOnTheGpu::default();
+    on_the_gpu.handed(handed_holding_its_surface(0, 100));
+    on_the_gpu.finished(
+        "H264Encoder",
+        &surface_share,
+        vec![stalled(0)],
+        Some(EncodeSubmission { number: 0 }),
+    );
+    assert_eq!(
+        on_the_gpu.frames_the_gpu_holds(),
+        on_the_gpu.still_held_after_they_were_reported(),
+        "nothing is left to read back"
+    );
+    assert_eq!(
+        on_the_gpu.frames_the_gpu_holds(),
+        1,
+        "the stalled frame is still held"
+    );
+    on_the_gpu.finished("H264Encoder", &surface_share, Vec::new(), None);
+    assert_eq!(on_the_gpu.frames_the_gpu_holds(), 0);
+    assert_eq!(
+        layouts_published_for(&on_the_gpu.take_what_was_read_back().1),
+        ["surface-0"]
     );
 }

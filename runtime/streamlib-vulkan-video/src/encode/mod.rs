@@ -19,6 +19,8 @@ mod submit;
 mod vui_patch;
 
 #[cfg(test)]
+mod encode_refusals_tests;
+#[cfg(test)]
 mod encode_slot_ring_tests;
 #[cfg(test)]
 mod encode_stalls_tests;
@@ -194,6 +196,10 @@ pub struct SimpleEncoder {
 
     // The device every submit and allocation rides through.
     pub(crate) codec_device: Arc<dyn VulkanVideoCodecDevice>,
+
+    // How many of the next submits to the encode queue a test refuses.
+    #[cfg(test)]
+    pub(crate) encode_queue_submits_refused_for_a_test: u32,
 }
 
 // SAFETY: Vulkan handles are only accessed through &mut self methods.

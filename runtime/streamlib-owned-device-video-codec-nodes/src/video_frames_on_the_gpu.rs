@@ -86,9 +86,11 @@ impl VideoFramesOnTheGpu {
         self.not_encoded_and_held(node_type_name, frame, why);
     }
 
-    /// How many frames are on the GPU and not yet read back.
-    pub(crate) fn count(&self) -> usize {
-        self.in_flight.len()
+    /// How many frames the GPU still holds, read back or not: a frame
+    /// reported not encoded keeps its surface checked out until a later
+    /// collection sees the GPU let it go, so it counts until then.
+    pub(crate) fn frames_the_gpu_holds(&self) -> usize {
+        self.in_flight.len() + self.reported_and_still_held.len()
     }
 
     /// How many frames reported not encoded the GPU may still read.

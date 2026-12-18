@@ -479,9 +479,10 @@ impl RgbToNv12Converter {
     /// return once it is submitted: the returned timeline value says the
     /// encode-src NV12 picture is written and in `VIDEO_ENCODE_SRC_KHR`.
     ///
-    /// The submission first waits on the GPU for `slot_released` — the
-    /// encode that last read the slot — and for the write a texture from
-    /// another process names. The input is sampled in its sampled layout,
+    /// The caller hands out slot `slot_index` only once the GPU is done with
+    /// the frame that held it before. The submission first waits on the GPU
+    /// for the write a texture from another process names, when it is not
+    /// done yet. The input is sampled in its sampled layout,
     /// barriered into it ahead of the dispatch when `rgba_source_barrier` is
     /// given.
     ///
@@ -500,7 +501,6 @@ impl RgbToNv12Converter {
         &mut self,
         slot_index: usize,
         source: &RgbaSourceOfAConversion<'_>,
-        slot_released: Option<TimelineValueOnTheGpu>,
     ) -> Result<Nv12ConvertedOnTheGpu, VideoError> {
         let slot = self.conversion_slots.get(slot_index).ok_or_else(|| {
             VideoError::Rhi(format!(
@@ -543,9 +543,8 @@ impl RgbToNv12Converter {
             value: self.last_converted_value + 1,
         };
         let producers_write = self.the_producers_write_not_yet_done(source.producers_write)?;
-        let waits: Vec<vk::SemaphoreSubmitInfo> = [slot_released, producers_write]
+        let waits: Vec<vk::SemaphoreSubmitInfo> = producers_write
             .into_iter()
-            .flatten()
             .map(|wait| wait.submit_info(vk::PipelineStageFlags2::ALL_COMMANDS))
             .collect();
         let signals = [converted.submit_info(vk::PipelineStageFlags2::ALL_COMMANDS)];

@@ -122,7 +122,9 @@ pub struct VideoEncodeAnswer {
     pub frames_encoded: Vec<VideoFrameEncoded>,
     /// Why each frame read back without access units was not encoded.
     pub frames_not_encoded: Vec<String>,
-    /// How many frames are still on the GPU.
+    /// How many frames the GPU still holds, those reported not encoded
+    /// included: while any is, the node collects when it idles, which lets
+    /// go of each the GPU is done with.
     pub frames_in_flight: u32,
 }
 
@@ -272,7 +274,7 @@ impl VideoEncodeOnADevice {
             the_frame_sent,
             frames_encoded,
             frames_not_encoded,
-            frames_in_flight: self.frames_on_the_gpu.count() as u32,
+            frames_in_flight: self.frames_on_the_gpu.frames_the_gpu_holds() as u32,
         }
     }
 

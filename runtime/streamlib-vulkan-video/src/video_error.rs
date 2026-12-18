@@ -64,6 +64,12 @@ pub enum VideoError {
     /// which the GPU still holds after it was let go of unread, so no frame
     /// is taken until the GPU is done with it.
     EncodeSlotStillOnTheGpu { frame_holding_it: u64 },
+    /// A pixel buffer's copy into the encoder's canvas did not land within
+    /// `waited`; the canvas is not written again until it has.
+    PixelBufferCopyStalled { waited: std::time::Duration },
+    /// The last pixel buffer's copy into the encoder's canvas is still on
+    /// the GPU, so the next is not copied over it.
+    PixelBufferCopyStillOnTheGpu,
 }
 
 impl std::fmt::Display for VideoError {
@@ -119,6 +125,16 @@ impl std::fmt::Display for VideoError {
                 f,
                 "frame {submission_number} predicts from frame {frame_not_encoded}, which was not \
                  encoded, so it was let go of too; the next frame starts a new group"
+            ),
+            Self::PixelBufferCopyStalled { waited } => write!(
+                f,
+                "a pixel buffer's copy into the encoder's canvas did not land within {waited:?}; \
+                 the canvas is not written again until it has"
+            ),
+            Self::PixelBufferCopyStillOnTheGpu => write!(
+                f,
+                "the last pixel buffer's copy into the encoder's canvas is still on the GPU, so \
+                 the next is not copied over it"
             ),
             Self::EncodeSlotStillOnTheGpu { frame_holding_it } => write!(
                 f,

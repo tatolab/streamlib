@@ -104,6 +104,8 @@ impl SimpleEncoder {
                 config,
                 prepend_header,
                 codec_device: Arc::clone(&codec_device),
+                #[cfg(test)]
+                encode_queue_submits_refused_for_a_test: 0,
             };
 
             // Configure encoder (creates video session, DPB, etc.).
@@ -447,13 +449,8 @@ impl SimpleEncoder {
         timestamp_ns: Option<i64>,
     ) -> Result<EncodeSubmission, FrameNotHandedToTheEncoder> {
         let slot = self.free_the_next_encode_slot()?;
-        let slot_released = (slot.previous_encoded_value_of_the_slot > 0)
-            .then(|| self.the_encodes_in_flight())
-            .transpose()?
-            .map(|ring| ring.encoded_at(slot.previous_encoded_value_of_the_slot));
         let converter = self.rgb_to_nv12_converter_prepared_on_first_use()?;
-        let converted =
-            unsafe { converter.convert_into_slot(slot.slot_index, source, slot_released) }?;
+        let converted = unsafe { converter.convert_into_slot(slot.slot_index, source) }?;
         // B-frames are not supported for the GPU image path, since GPU images
         // can't be buffered for reordering; one is promoted to P.
         let mut frame_type = self.decide_frame_type();
@@ -474,6 +471,9 @@ impl SimpleEncoder {
         let submission = match submitted {
             Ok(submission) => submission,
             Err(why) => {
+                // The frame's picture never reached the reference pictures
+                // the next frame predicts from, so the next opens a group.
+                self.force_idr_flag = true;
                 let held = self.hold_the_slot_of_a_frame_converted_and_not_encoded(
                     slot,
                     converted.converted,
@@ -505,15 +505,17 @@ impl SimpleEncoder {
         display_pts: u64,
     ) -> VideoResult<EncodeSubmission> {
         let encoded = self.the_encodes_in_flight()?.encoded_at(slot.encoded_value);
-        let signaled_in_the_queues_order = unsafe {
-            submit_the_encode(
-                self.codec_device.as_ref(),
-                self.encode_queue,
-                None,
-                Some(converted),
-                encoded,
-            )
-        };
+        let signaled_in_the_queues_order = self
+            .unless_a_test_refuses_this_encode_queue_submit()
+            .and_then(|()| unsafe {
+                submit_the_encode(
+                    self.codec_device.as_ref(),
+                    self.encode_queue,
+                    None,
+                    Some(converted),
+                    encoded,
+                )
+            });
         let done_on_the_gpu = match signaled_in_the_queues_order {
             Ok(()) => encoded,
             Err(refused) => {
@@ -540,5 +542,28 @@ impl SimpleEncoder {
             slot.encoded_value,
         );
         Ok(submission)
+    }
+
+    /// Refuse the next `how_many` submits to the encode queue, each before
+    /// it is submitted, as the queue refuses one it cannot take.
+    #[cfg(test)]
+    pub(crate) fn refuse_the_next_encode_queue_submits(&mut self, how_many: u32) {
+        self.encode_queue_submits_refused_for_a_test = how_many;
+    }
+
+    #[cfg(test)]
+    pub(super) fn unless_a_test_refuses_this_encode_queue_submit(&mut self) -> VideoResult<()> {
+        if self.encode_queue_submits_refused_for_a_test == 0 {
+            return Ok(());
+        }
+        self.encode_queue_submits_refused_for_a_test -= 1;
+        Err(VideoError::Rhi(
+            "the encode queue submit was refused for a test".into(),
+        ))
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn unless_a_test_refuses_this_encode_queue_submit(&mut self) -> VideoResult<()> {
+        Ok(())
     }
 }

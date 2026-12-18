@@ -25,7 +25,6 @@ pub trait EncodedVideoOutputPort {
     ) -> Result<(), String>;
 }
 
-/// One access unit the encoder completed.
 /// Which of the frames an encoder has on its GPU a collection hands back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EncodedFramesCollected {
@@ -36,6 +35,7 @@ pub enum EncodedFramesCollected {
     EveryFrameInFlight,
 }
 
+/// One access unit the encoder completed.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EncodedVideoAccessUnit {
     #[serde(with = "serde_bytes")]

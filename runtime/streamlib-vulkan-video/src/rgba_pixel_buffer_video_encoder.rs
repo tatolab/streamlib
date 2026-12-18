@@ -6,6 +6,7 @@
 //! resolves a buffer-backed surface into.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use streamlib_consumer_rhi::{ConsumerVulkanBuffer, SampledImageReadLayout};
 use vulkanalia::prelude::v1_4::*;
@@ -14,7 +15,8 @@ use vulkanalia_vma::{self as vma, Alloc as _};
 
 use crate::rgb_to_nv12::SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE;
 use crate::{
-    EncodePacket, EncodeSubmission, SimpleEncoder, VideoError, VideoResult, VulkanVideoCodecDevice,
+    EncodePacket, EncodeSubmission, LONGEST_A_TEARDOWN_WAITS, LONGEST_AN_ENCODE_IS_WAITED_FOR,
+    SimpleEncoder, VideoError, VideoResult, VulkanVideoCodecDevice,
 };
 
 /// One RGBA canvas sized to the frames it receives, and the command buffer
@@ -99,16 +101,38 @@ impl RgbaCanvasFilledFromPixelBuffers {
                     .level(vk::CommandBufferLevel::PRIMARY)
                     .command_buffer_count(1),
             )?[0];
-            canvas.fence = device.create_fence(&vk::FenceCreateInfo::default(), None)?;
+            // Signaled until a copy is submitted, so a canvas never filled
+            // waits for nothing.
+            canvas.fence = device.create_fence(
+                &vk::FenceCreateInfo::builder().flags(vk::FenceCreateFlags::SIGNALED),
+                None,
+            )?;
         }
         Ok(canvas)
     }
 
+    /// Whether the last copy landed, waiting at most `longest_wait`.
+    fn the_last_copy_landed_within(&self, longest_wait: Duration) -> VideoResult<bool> {
+        let waited = unsafe {
+            self.codec_device.device().wait_for_fences(
+                &[self.fence],
+                true,
+                longest_wait.as_nanos().min(u128::from(u64::MAX)) as u64,
+            )
+        }?;
+        Ok(waited != vk::SuccessCode::TIMEOUT)
+    }
+
     /// Copy `pixel_buffer` into the canvas and leave the canvas in
-    /// `SHADER_READ_ONLY_OPTIMAL`, waiting for the copy to land. The copy
+    /// `SHADER_READ_ONLY_OPTIMAL`, waiting at most
+    /// [`LONGEST_AN_ENCODE_IS_WAITED_FOR`] for the copy to land. The copy
     /// runs on the queue the encoder's conversions do, after any conversion
-    /// still reading the canvas, which its first barrier waits for.
+    /// still reading the canvas, which its first barrier waits for; refused
+    /// while the last copy is still on the GPU.
     fn fill_from(&self, pixel_buffer: vk::Buffer, bytes_per_row: u64) -> VideoResult<()> {
+        if !self.the_last_copy_landed_within(Duration::ZERO)? {
+            return Err(VideoError::PixelBufferCopyStillOnTheGpu);
+        }
         let device = self.codec_device.device();
         let command_buffer = self.command_buffer;
         let into_transfer_destination = vk::ImageMemoryBarrier2::builder()
@@ -187,7 +211,11 @@ impl RgbaCanvasFilledFromPixelBuffers {
                 &[submit],
                 self.fence,
             )?;
-            device.wait_for_fences(&[self.fence], true, u64::MAX)?;
+        }
+        if !self.the_last_copy_landed_within(LONGEST_AN_ENCODE_IS_WAITED_FOR)? {
+            return Err(VideoError::PixelBufferCopyStalled {
+                waited: LONGEST_AN_ENCODE_IS_WAITED_FOR,
+            });
         }
         Ok(())
     }
@@ -196,9 +224,20 @@ impl RgbaCanvasFilledFromPixelBuffers {
 impl Drop for RgbaCanvasFilledFromPixelBuffers {
     fn drop(&mut self) {
         let device = self.codec_device.device();
+        if self.fence != vk::Fence::null()
+            && !matches!(
+                self.the_last_copy_landed_within(LONGEST_A_TEARDOWN_WAITS),
+                Ok(true)
+            )
+        {
+            tracing::error!(
+                "the last pixel buffer's copy into the encoder's canvas is still on the GPU after \
+                 {LONGEST_A_TEARDOWN_WAITS:?}; the canvas is left as it is"
+            );
+            return;
+        }
         unsafe {
             if self.fence != vk::Fence::null() {
-                let _ = device.wait_for_fences(&[self.fence], true, u64::MAX);
                 device.destroy_fence(self.fence, None);
             }
             if self.command_pool != vk::CommandPool::null() {

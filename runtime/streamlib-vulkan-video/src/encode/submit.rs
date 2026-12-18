@@ -900,6 +900,7 @@ impl SimpleEncoder {
 
             // --- Submit to queue: wait for the source's write on the GPU, and
             // signal the slot's value once the encode completes ---
+            self.unless_a_test_refuses_this_encode_queue_submit()?;
             submit_the_encode(
                 self.codec_device.as_ref(),
                 self.encode_queue,

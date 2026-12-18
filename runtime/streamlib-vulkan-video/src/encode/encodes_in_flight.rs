@@ -114,14 +114,16 @@ pub(crate) struct EncodeInFlight {
     pub(crate) predicts_from_a_frame_not_encoded: Option<EncodeSubmission>,
 }
 
-/// Where the next frame encodes: its slot, the value its encode signals,
-/// and the value the slot's previous encode signaled, 0 for a slot never
-/// used, which whatever the frame writes into the slot waits for first.
+/// Where the next frame encodes: its slot and the value its encode
+/// signals. A slot is handed out only once the ring has read, on the CPU,
+/// that the GPU is done with the frame that held it before, whatever that
+/// frame's encode came to, so nothing written into it waits on the GPU for
+/// that frame: a frame whose encode never reached the queue signals no
+/// value on the encoder's timeline to wait for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NextEncodeSlot {
     pub(crate) slot_index: usize,
     pub(crate) encoded_value: u64,
-    pub(crate) previous_encoded_value_of_the_slot: u64,
 }
 
 /// The ring, the encoder's timeline, and the frames on the GPU, oldest first.
@@ -422,12 +424,9 @@ pub(super) fn next_encode_slot_after(
     last_encoded_value_submitted: u64,
     slot_count: usize,
 ) -> NextEncodeSlot {
-    let encoded_value = last_encoded_value_submitted + 1;
-    let slot_count = slot_count as u64;
     NextEncodeSlot {
-        slot_index: (last_encoded_value_submitted % slot_count) as usize,
-        encoded_value,
-        previous_encoded_value_of_the_slot: encoded_value.saturating_sub(slot_count),
+        slot_index: (last_encoded_value_submitted % slot_count as u64) as usize,
+        encoded_value: last_encoded_value_submitted + 1,
     }
 }
 
