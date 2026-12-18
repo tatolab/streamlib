@@ -43,11 +43,9 @@ impl GpuContext {
             .submit_a_write_outside_a_pass_list(
                 &mut *submission,
                 |submission, writes| {
-                    record_copy(&mut submission.recorder)
-                        .and_then(|settled| {
-                            touched.note_as_a_batch_notes_it(writes).map(|()| settled)
-                        })
-                        .inspect_err(|_| submission.recorder.abort_recording())
+                    record_copy(&mut submission.recorder).and_then(|settled| {
+                        touched.note_as_a_batch_notes_it(writes).map(|()| settled)
+                    })
                 },
                 Some((staging.refill_done_timeline.as_ref(), signal_value)),
                 |submission, _settled, wait_and_signals| {
@@ -57,8 +55,7 @@ impl GpuContext {
                         .submit_waiting_and_signaling_timelines(
                             wait_and_signals.wait,
                             wait_and_signals.signals,
-                        )
-                        .inspect_err(|_| submission.recorder.abort_recording())?;
+                        )?;
                     submission.next_signal_value += 1;
                     // Under the recorder guard, with the submit that made it true:
                     // the guard serializes submission order, and these copies
@@ -81,7 +78,11 @@ impl GpuContext {
                         settled.registration.update_layout(settled.settled_layout);
                     }
                 },
-            )?;
+            )
+            // A copy refused anywhere after the recorder began, before its
+            // noting ran included, abandons the recording, so the next copy
+            // through this staging begins clean.
+            .inspect_err(|_| submission.recorder.abort_recording())?;
         let completion_value_of_the_texture = touched
             .registered_texture()
             .and_then(|registration| noted.completion_value_signaled_for(registration));
