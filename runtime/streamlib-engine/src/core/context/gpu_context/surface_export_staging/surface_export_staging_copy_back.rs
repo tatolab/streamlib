@@ -121,7 +121,7 @@ impl GpuContext {
             staging,
             surface_id,
             holds_after_this_copy,
-            &SurfaceAStagingCopyTouches::Written(destination.clone()),
+            SurfaceAStagingCopyTouches::Written(destination.clone()),
             answered,
             |recorder| Self::record_write_back(staging, &destination, recorder),
         )

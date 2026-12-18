@@ -220,14 +220,14 @@ impl SurfacesAPassListWrites {
     /// for the read; any other is ordered against its rewrite only by the
     /// submission's wait, as nothing tracks the copy's read of it. Called under
     /// the lock every batch submits under.
+    #[cfg(target_os = "linux")]
     pub(super) fn note_a_storage_buffer_a_copy_reads(
         &mut self,
         buffer: &crate::core::rhi::Buffer,
     ) -> Result<()> {
-        let mut timelines_of_the_buffer = Vec::new();
-        self.note_a_bound_storage_buffer(buffer, false, true, &mut timelines_of_the_buffer);
-        for completion_timeline in timelines_of_the_buffer {
-            self.signal_once(completion_timeline)?;
+        match buffer.completion_timeline() {
+            Some(completion_timeline) => self.signal_once(completion_timeline)?,
+            None => self.touches_a_surface_ordered_against_others_only_by_its_wait = true,
         }
         Ok(())
     }
@@ -235,6 +235,7 @@ impl SurfacesAPassListWrites {
     /// Note a pixel buffer a copy reads or writes: its write through a
     /// helper's own mapping, and its readers, are ordered against the copy
     /// only by the submission's wait.
+    #[cfg(target_os = "linux")]
     pub(super) fn note_a_pixel_buffer_a_copy_touches(&mut self) {
         self.touches_a_surface_ordered_against_others_only_by_its_wait = true;
     }
@@ -796,16 +797,18 @@ impl GpuContext {
         *self.pass_list_submitted_hook.lock() = Some(Box::new(run_once_submitted));
     }
 
-    /// Hold `what_it_reads` until `submission` has completed, among the holds
-    /// of batches of passes, so it is let go of as theirs are.
+    /// Hold `held_until_it_completes`, what a submission reads or writes,
+    /// until `submission` has completed, among the holds of batches of passes,
+    /// so it is let go of as theirs are.
+    #[cfg(target_os = "linux")]
     pub(super) fn hold_until_the_submission_completes(
         &self,
         submission: GpuQueueSubmissionsSnapshot,
-        what_it_reads: Box<dyn Send>,
+        held_until_it_completes: Box<dyn Send>,
     ) {
         self.pass_list_holds.hold([PassListHold {
             submission,
-            held: what_it_reads,
+            held: held_until_it_completes,
         }]);
     }
 

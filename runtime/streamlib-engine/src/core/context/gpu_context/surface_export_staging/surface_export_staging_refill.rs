@@ -41,7 +41,7 @@ impl GpuContext {
             staging,
             surface_id,
             FrameThisStagingHoldsAfterTheCopy::TheFrameJustReadIn(surface_id),
-            &SurfaceAStagingCopyTouches::Read(source.clone()),
+            SurfaceAStagingCopyTouches::Read(source.clone()),
             answered,
             |recorder| Self::record_refill(staging, &source, None, recorder),
         )
@@ -62,7 +62,7 @@ impl GpuContext {
             staging,
             frame_id,
             FrameThisStagingHoldsAfterTheCopy::TheFrameJustReadIn(frame_id),
-            &SurfaceAStagingCopyTouches::Read(source.clone()),
+            SurfaceAStagingCopyTouches::Read(source.clone()),
             StagingCopyAnswered::OnceItCompletes,
             |recorder| {
                 Self::record_refill(

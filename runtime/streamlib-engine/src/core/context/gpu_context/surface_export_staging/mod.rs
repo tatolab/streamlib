@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
+use super::pass_lists_in_flight::SurfacesAPassListWrites;
 use crate::core::context::GpuContext;
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::{
     ResolvedSurfaceBacking, export_bytes_per_pixel_for_pixel_format, export_pixel_shape_for_texture,
@@ -138,10 +139,8 @@ impl SurfaceAStagingCopyTouches {
     /// sampling one; a tensor it reads as a batch reading one; a texture it
     /// writes as a batch writing one; a pixel buffer either way by its wait.
     /// Called under the lock every batch submits under.
-    fn noted_as_a_batch_notes_it(
-        &self,
-    ) -> Result<super::pass_lists_in_flight::SurfacesAPassListWrites> {
-        let mut touched = super::pass_lists_in_flight::SurfacesAPassListWrites::of_nothing_yet();
+    fn noted_as_a_batch_notes_it(&self) -> Result<SurfacesAPassListWrites> {
+        let mut touched = SurfacesAPassListWrites::of_nothing_yet();
         match self {
             Self::Read(ResolvedSurfaceBacking::RegisteredTexture(_)) => {}
             Self::Read(ResolvedSurfaceBacking::StorageBuffer(buffer)) => {

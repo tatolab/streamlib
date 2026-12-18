@@ -30,7 +30,7 @@ impl GpuContext {
         staging: &Arc<SurfaceExportStaging>,
         surface_id: &str,
         holds_after_this_copy: FrameThisStagingHoldsAfterTheCopy<'_>,
-        touched: &SurfaceAStagingCopyTouches,
+        touched: SurfaceAStagingCopyTouches,
         answered: StagingCopyAnswered,
         record_copy: impl FnOnce(
             &mut RhiCommandRecorder,
@@ -40,8 +40,11 @@ impl GpuContext {
         let mut submission = staging.refill_submission.lock();
         submission.recorder.begin()?;
         let every_batch_submits_under = self.latest_submission_per_kernel_descriptor_set.lock();
-        let recorded = record_copy(&mut submission.recorder)
-            .and_then(|settled| Ok((settled, touched.noted_as_a_batch_notes_it()?)));
+        let recorded = record_copy(&mut submission.recorder).and_then(|settled| {
+            touched
+                .noted_as_a_batch_notes_it()
+                .map(|noted| (settled, noted))
+        });
         let (texture_layout_settled_by_this_copy, noted) = match recorded {
             Ok(recorded) => recorded,
             Err(record_failure) => {
@@ -96,11 +99,14 @@ impl GpuContext {
             }
         });
         drop(every_batch_submits_under);
+        let completion_value_of_the_texture = touched
+            .registered_texture()
+            .and_then(|registration| noted.completion_value_signaled_for(registration));
         self.hold_until_the_submission_completes(
             GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
                 submission.recorder.latest_submission(),
             ),
-            Box::new((Arc::clone(staging), touched.clone())),
+            Box::new((Arc::clone(staging), touched)),
         );
         drop(submission);
         let answered_at_its_submit = answered
@@ -123,9 +129,7 @@ impl GpuContext {
             texture_after_the_copy: texture_layout_settled_by_this_copy.as_ref().map(|settled| {
                 TextureAfterAStagingCopy {
                     layout: settled.settled_layout,
-                    completion_value: touched
-                        .registered_texture()
-                        .and_then(|registration| noted.completion_value_signaled_for(registration)),
+                    completion_value: completion_value_of_the_texture,
                 }
             }),
         })
