@@ -168,12 +168,27 @@ impl DeviceExportCopy {
         }
     }
 
-    fn this_helper_waits_for_it(self) -> bool {
+    fn whether_this_helper_waits_for_it(self) -> WhetherTheHelperWaitsForTheCopy {
         match self {
-            Self::RefillTheStagingFromTheSurface => true,
-            Self::CopyTheStagingBackIntoTheSurface => false,
+            Self::RefillTheStagingFromTheSurface => {
+                WhetherTheHelperWaitsForTheCopy::WaitsBeforeTouchingTheStaging
+            }
+            Self::CopyTheStagingBackIntoTheSurface => {
+                WhetherTheHelperWaitsForTheCopy::LeavesItToTheSurfacesReaders
+            }
         }
     }
+}
+
+/// Whether a helper waits, on its import of the staging's timeline, for a
+/// staging copy it asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WhetherTheHelperWaitsForTheCopy {
+    /// It reads or writes the staging next, so it waits for the copy first.
+    WaitsBeforeTouchingTheStaging,
+    /// What reads after the copy reads the surface, and learns when the copy
+    /// is done from the surface's completion timeline.
+    LeavesItToTheSurfacesReaders,
 }
 
 /// Which of the engine's two export-staging residencies a helper is
@@ -402,13 +417,13 @@ impl HelperProcessGpuExchangeClient {
     }
 
     /// [`Self::run_device_export_copy`] over the staging's imported
-    /// `copy_done` timeline.
+    /// `refill_done` timeline, which every copy of the staging signals.
     fn send_a_device_export_copy(
         &self,
         python: Python<'_>,
         copy: DeviceExportCopy,
         surface_id: &str,
-        copy_done: Option<&ConsumerVulkanTimelineSemaphore>,
+        refill_done: Option<&ConsumerVulkanTimelineSemaphore>,
     ) -> PyResult<()> {
         let op = PyDict::new(python);
         op.set_item("op", copy.escalate_op_name())?;
@@ -418,8 +433,8 @@ impl HelperProcessGpuExchangeClient {
             &op,
             copy.escalate_op_name(),
             surface_id,
-            copy_done,
-            copy.this_helper_waits_for_it(),
+            refill_done,
+            copy.whether_this_helper_waits_for_it(),
         )
     }
 
@@ -447,14 +462,14 @@ impl HelperProcessGpuExchangeClient {
             "run_cpu_readback_copy",
             surface_id,
             export.copy_done.as_ref(),
-            true,
+            WhetherTheHelperWaitsForTheCopy::WaitsBeforeTouchingTheStaging,
         )
     }
 
     /// The round trip every staging copy shares: send the op, record the
     /// layout it left a texture in and the value it signals on the texture's
     /// completion timeline, which a frame of the texture this helper writes
-    /// carries, then, where `waits_for_the_copy`, wait on this child's
+    /// carries, then, where `waits` says this helper waits, wait on this child's
     /// imported timeline for the value the parent signaled on the staging.
     ///
     /// The parent answers a device-export copy at its submit where every
@@ -471,7 +486,7 @@ impl HelperProcessGpuExchangeClient {
         escalate_op: &str,
         surface_id: &str,
         copy_done: Option<&ConsumerVulkanTimelineSemaphore>,
-        waits_for_the_copy: bool,
+        waits: WhetherTheHelperWaitsForTheCopy,
     ) -> PyResult<()> {
         let response = escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, op)?;
         self.note_the_texture_layouts_a_run_left(&response);
@@ -494,7 +509,7 @@ impl HelperProcessGpuExchangeClient {
                 )));
             }
         };
-        if !waits_for_the_copy {
+        if waits == WhetherTheHelperWaitsForTheCopy::LeavesItToTheSurfacesReaders {
             return Ok(());
         }
         python.detach(|| {
