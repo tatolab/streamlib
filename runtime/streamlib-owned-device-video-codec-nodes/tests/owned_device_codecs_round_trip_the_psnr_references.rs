@@ -238,15 +238,18 @@ fn round_trip_every_psnr_reference_on_owned_devices(codec: Codec) {
         for frame_of_reference in 0..FRAMES_PER_REFERENCE {
             let timestamp_ns = 1_000_000_000 + frame_index * FRAME_INTERVAL_NS;
             frame_index += 1;
-            let packets = encoder
-                .encode_rgba_pixel_buffer(
+            // SAFETY: `pixel_buffer` outlives the call, and a copy refused as
+            // stalled fails the test before it is let go of.
+            let packets = unsafe {
+                encoder.encode_rgba_pixel_buffer(
                     &pixel_buffer,
                     u64::from(REFERENCE_WIDTH) * 4,
                     REFERENCE_WIDTH,
                     REFERENCE_HEIGHT,
                     timestamp_ns,
                 )
-                .expect("the frame encodes on the owned device");
+            }
+            .expect("the frame encodes on the owned device");
             assert_eq!(
                 packets.len(),
                 1,
@@ -344,17 +347,20 @@ fn bytes_of_two_seconds_at(
     let pixel_buffer = reference_imported_onto_the_owned_device(&reference, owned_encode_device);
     let mut bytes = 0;
     for frame_index in 0..2 * FRAMES_PER_REFERENCE as i64 {
-        let packets = encoder
-            .encode_rgba_pixel_buffer(
+        // SAFETY: `pixel_buffer` outlives the call, and a copy refused as
+        // stalled fails the test before it is let go of.
+        let packets = unsafe {
+            encoder.encode_rgba_pixel_buffer(
                 &pixel_buffer,
                 u64::from(REFERENCE_WIDTH) * 4,
                 REFERENCE_WIDTH,
                 REFERENCE_HEIGHT,
                 1_000_000_000 + frame_index * FRAME_INTERVAL_NS,
             )
-            .unwrap_or_else(|failure| {
-                panic!("{codec:?} at {bitrate_bps} b/s: frame {frame_index} encodes: {failure}")
-            });
+        }
+        .unwrap_or_else(|failure| {
+            panic!("{codec:?} at {bitrate_bps} b/s: frame {frame_index} encodes: {failure}")
+        });
         assert_eq!(packets.len(), 1, "{codec:?}: one access unit per frame");
         if frame_index == 0 {
             assert!(
@@ -416,17 +422,20 @@ fn two_seconds_of_access_units(
     let pixel_buffer = reference_imported_onto_the_owned_device(&reference, owned_encode_device);
     (0..2 * FRAMES_PER_REFERENCE as i64)
         .flat_map(|frame_index| {
-            encoder
-                .encode_rgba_pixel_buffer(
+            // SAFETY: `pixel_buffer` outlives the call, and a copy refused as
+            // stalled fails the test before it is let go of.
+            unsafe {
+                encoder.encode_rgba_pixel_buffer(
                     &pixel_buffer,
                     u64::from(REFERENCE_WIDTH) * 4,
                     REFERENCE_WIDTH,
                     REFERENCE_HEIGHT,
                     1_000_000_000 + frame_index * FRAME_INTERVAL_NS,
                 )
-                .expect("the frame encodes on the owned device")
-                .into_iter()
-                .map(|packet| (packet.data, packet.is_keyframe))
+            }
+            .expect("the frame encodes on the owned device")
+            .into_iter()
+            .map(|packet| (packet.data, packet.is_keyframe))
         })
         .collect()
 }

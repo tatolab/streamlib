@@ -296,6 +296,14 @@ impl VideoEncodeOnADevice {
             finished,
             first_frame_the_gpu_still_holds,
         );
+        self.frames_on_the_gpu
+            .let_go_of_the_pixel_buffer_once_its_copy_landed(
+                self.node.node_type_name,
+                &self.surface_share_connection,
+                session
+                    .encoder
+                    .the_last_pixel_buffer_copy_is_still_on_the_gpu(),
+            );
     }
 
     /// Read back every frame on the GPU and refuse, naming `what_waits`,
@@ -362,7 +370,10 @@ impl VideoEncodeOnADevice {
                 }
             }
         };
-        let the_gpu_reads_the_surface = matches!(handed, Ok(Ok(GpuReadsTheSurface::UntilReadBack)));
+        let the_gpu_reads_the_surface = matches!(handed, Ok(Ok(GpuReadsTheSurface::UntilReadBack)))
+            || self
+                .frames_on_the_gpu
+                .a_stalled_copy_reads(frame.surface_id());
         if !the_gpu_reads_the_surface
             && let Err(release_refusal) = release_check_out_on_surface_share(
                 &self.surface_share_connection,
@@ -412,7 +423,8 @@ impl VideoEncodeOnADevice {
 
     /// Copy a checked-out pixel buffer onto the GPU and hand its encode
     /// over: the copy has landed when this returns, so the check-out is let
-    /// go of now.
+    /// go of now, unless the copy stalled: the surface then stays checked
+    /// out, and its import kept, until the copy lands.
     fn hand_the_checked_out_pixel_buffer(
         &mut self,
         frame: &VideoFrameToEncode,
@@ -442,18 +454,29 @@ impl VideoEncodeOnADevice {
                     frame.surface_id()
                 )
             })?;
-        let submission = session
-            .encoder
-            .submit_rgba_pixel_buffer(
+        // SAFETY: the import stays in `imported_pixel_buffers`, and its
+        // surface checked out, until the copy lands: a stalled copy is held
+        // in `frames_on_the_gpu`, which every path letting go of imports or
+        // the session waits out, and a teardown the GPU outlasts leaks both.
+        let submitted = unsafe {
+            session.encoder.submit_rgba_pixel_buffer(
                 pixel_buffer,
                 bytes_per_row,
                 width,
                 height,
                 frame.timestamp_ns,
             )
-            .map_err(|encode_failure| {
-                format!("{node_type_name}: encode failed: {encode_failure}")
-            })?;
+        };
+        let submission = match submitted {
+            Ok(submission) => submission,
+            Err(encode_failure) => {
+                if matches!(encode_failure, VideoError::PixelBufferCopyStalled { .. }) {
+                    self.frames_on_the_gpu
+                        .read_by_a_stalled_copy(frame.surface_id());
+                }
+                return Err(format!("{node_type_name}: encode failed: {encode_failure}"));
+            }
+        };
         self.keep_the_frame_handed(frame, submission, None);
         Ok(GpuReadsTheSurface::NoLonger)
     }
@@ -484,18 +507,24 @@ impl VideoEncodeOnADevice {
             session.encoder.encoder_mut().force_idr();
         }
         let imported = self.imported_textures.imported_for(node_type_name, frame)?;
-        let submitted = session
-            .encoder
-            .encoder_mut()
-            .submit_rgba_texture_produced_in_another_process(
-                RgbaTextureProducedInAnotherProcess {
-                    texture: &imported.texture,
-                    published_layout,
-                    produce_done: imported.produce_done.as_ref(),
-                    produce_done_value: frame.produce_done_value,
-                },
-                Some(frame.timestamp_ns),
-            );
+        // SAFETY: the import, its texture and its timeline, stays in
+        // `imported_textures`, and its surface checked out, until the GPU
+        // lets the frame go: every path letting go of imports or the session
+        // waits for that, and a teardown the GPU outlasts leaks them.
+        let submitted = unsafe {
+            session
+                .encoder
+                .encoder_mut()
+                .submit_rgba_texture_produced_in_another_process(
+                    RgbaTextureProducedInAnotherProcess {
+                        texture: &imported.texture,
+                        published_layout,
+                        produce_done: imported.produce_done.as_ref(),
+                        produce_done_value: frame.produce_done_value,
+                    },
+                    Some(frame.timestamp_ns),
+                )
+        };
         let surface_held = |layout_left_in: VulkanLayout| SurfaceHeldUntilTheGpuLetsGo {
             surface_id: surface_id.to_owned(),
             layout_to_publish: (layout_left_in != published_layout).then_some(layout_left_in),
@@ -791,17 +820,21 @@ impl Drop for VideoEncodeOnADevice {
     /// The frames on the GPU are read back, and the GPU waited for at most
     /// the encoder's teardown bound, before the imports they read go and the
     /// surface-share connection closes, which lets go of every check-out
-    /// they hold. Imports the GPU may still read are left as they are.
+    /// they hold. Imports the GPU may still read, and the connection holding
+    /// their check-outs, are left as they are.
     fn drop(&mut self) {
         let node_type_name = self.node.node_type_name;
         if self.the_gpu_lets_every_frame_go("tearing down").is_ok() {
             return;
         }
         let the_gpu_let_go = self.minted_session.as_mut().is_some_and(|session| {
+            let copy_landed = !session
+                .encoder
+                .the_last_pixel_buffer_copy_is_still_on_the_gpu();
             let encoder = session.encoder.encoder_mut();
             let done = encoder.the_gpu_is_done_with_every_submission();
             let _ = encoder.take_the_finished_encodes();
-            done
+            done && copy_landed
         });
         if the_gpu_let_go {
             self.frames_on_the_gpu
@@ -810,14 +843,30 @@ impl Drop for VideoEncodeOnADevice {
                     &self.surface_share_connection,
                     None,
                 );
+            self.frames_on_the_gpu
+                .let_go_of_the_pixel_buffer_once_its_copy_landed(
+                    node_type_name,
+                    &self.surface_share_connection,
+                    false,
+                );
             return;
         }
         tracing::error!(
             "{node_type_name}: the GPU still holds frames as the session tears down; the \
-             textures and pixel buffers they read are left as they are"
+             textures and pixel buffers they read, and their check-outs, are left as they are"
         );
         std::mem::forget(std::mem::take(&mut self.imported_textures));
         std::mem::forget(std::mem::take(&mut self.imported_pixel_buffers));
+        // Surface-share lets go of a connection's check-outs as it closes, so
+        // a second handle to it, never closed, keeps every surface the GPU
+        // may still read checked out.
+        match self.surface_share_connection.try_clone() {
+            Ok(kept_open) => std::mem::forget(kept_open),
+            Err(clone_failure) => tracing::error!(
+                "{node_type_name}: the surface-share connection could not be kept open, so the \
+                 surfaces the GPU still reads are let go of as it closes: {clone_failure}"
+            ),
+        }
     }
 }
 

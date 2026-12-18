@@ -27,6 +27,8 @@ mod encode_stalls_tests;
 #[cfg(test)]
 mod encodes_in_flight_tests;
 #[cfg(test)]
+mod pixel_buffer_copy_tests;
+#[cfg(test)]
 mod tests;
 
 pub use config::{
@@ -346,15 +348,25 @@ impl SimpleEncoder {
     /// edge-replicates into the alignment padding the SPS conformance crop
     /// hides. A source smaller than the configured picture area is refused
     /// naming both extents — encoding it would smear its edge pixels across
-    /// the missing picture region.
-    pub fn submit_image(
+    /// the missing picture region. Refused after its conversion reached the
+    /// GPU, the frame names what the GPU still reads in
+    /// [`FrameNotHandedToTheEncoder::still_read_by_the_gpu`].
+    ///
+    /// # Safety
+    /// `rgba_image_view` is a view of this encoder's device, in
+    /// `rgba_image_layout`, and the caller keeps it and the image behind it,
+    /// unwritten, until the GPU lets the frame go, as
+    /// [`first_frame_the_gpu_still_holds`](Self::first_frame_the_gpu_still_holds)
+    /// says: for a frame submitted, and for one refused that names what the
+    /// GPU still reads.
+    pub unsafe fn submit_image(
         &mut self,
         rgba_image_view: vk::ImageView,
         rgba_image_layout: SampledImageReadLayout,
         source_width: u32,
         source_height: u32,
         timestamp_ns: Option<i64>,
-    ) -> Result<EncodeSubmission, VideoError> {
+    ) -> Result<EncodeSubmission, FrameNotHandedToTheEncoder> {
         self.refuse_a_source_short_of_the_configured_picture_area(
             "submit_image",
             source_width,
@@ -374,7 +386,6 @@ impl SimpleEncoder {
                 timestamp_ns,
             )
         }
-        .map_err(VideoError::from)
     }
 
     /// Hand the encoder a texture another process wrote, and return once its
@@ -395,7 +406,14 @@ impl SimpleEncoder {
     /// says; the caller republishes the returned layout then. Refused after
     /// its conversion reached the GPU, the frame names what the GPU still
     /// reads in [`FrameNotHandedToTheEncoder::still_read_by_the_gpu`].
-    pub fn submit_rgba_texture_produced_in_another_process(
+    ///
+    /// # Safety
+    /// The caller keeps `produced`'s texture and its `produce_done` timeline,
+    /// and leaves the texture unwritten, until the GPU lets the frame go, as
+    /// [`first_frame_the_gpu_still_holds`](Self::first_frame_the_gpu_still_holds)
+    /// says: for a frame submitted, and for one refused that names what the
+    /// GPU still reads.
+    pub unsafe fn submit_rgba_texture_produced_in_another_process(
         &mut self,
         produced: crate::rgb_to_nv12::RgbaTextureProducedInAnotherProcess<'_>,
         timestamp_ns: Option<i64>,

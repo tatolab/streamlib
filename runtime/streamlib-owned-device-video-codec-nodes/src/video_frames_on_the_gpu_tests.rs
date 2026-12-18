@@ -297,3 +297,33 @@ fn a_frame_reported_and_still_held_counts_until_the_gpu_lets_it_go() {
         ["surface-0"]
     );
 }
+
+#[test]
+fn a_pixel_buffer_a_stalled_copy_reads_stays_checked_out_until_the_copy_lands() {
+    let surface_share = surface_share_with_no_service();
+    let mut frames = VideoFramesOnTheGpu::default();
+    frames.read_by_a_stalled_copy("surface-7");
+    assert!(frames.a_stalled_copy_reads("surface-7"));
+    assert!(!frames.a_stalled_copy_reads("surface-8"));
+    assert_eq!(
+        frames.frames_the_gpu_holds(),
+        1,
+        "an idle node keeps collecting"
+    );
+    assert_eq!(
+        frames.still_held_after_they_were_reported(),
+        1,
+        "imports and the session wait for the copy"
+    );
+
+    frames.let_go_of_the_pixel_buffer_once_its_copy_landed("Encoder", &surface_share, true);
+    assert!(
+        frames.a_stalled_copy_reads("surface-7"),
+        "held while the copy is on the GPU"
+    );
+
+    frames.let_go_of_the_pixel_buffer_once_its_copy_landed("Encoder", &surface_share, false);
+    assert!(!frames.a_stalled_copy_reads("surface-7"));
+    assert_eq!(frames.frames_the_gpu_holds(), 0);
+    assert_eq!(frames.still_held_after_they_were_reported(), 0);
+}

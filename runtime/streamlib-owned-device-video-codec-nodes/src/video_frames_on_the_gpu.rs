@@ -67,6 +67,9 @@ pub(crate) struct VideoFramesOnTheGpu {
     /// A frame that opened a minted session was not encoded, so the next
     /// frame encoded opens it.
     minted_session_not_yet_answered: bool,
+    /// The pixel buffer a copy reported stalled still reads: its surface
+    /// stays checked out until the copy lands.
+    pixel_buffer_a_stalled_copy_reads: Option<String>,
 }
 
 impl VideoFramesOnTheGpu {
@@ -90,12 +93,45 @@ impl VideoFramesOnTheGpu {
     /// reported not encoded keeps its surface checked out until a later
     /// collection sees the GPU let it go, so it counts until then.
     pub(crate) fn frames_the_gpu_holds(&self) -> usize {
-        self.in_flight.len() + self.reported_and_still_held.len()
+        self.in_flight.len() + self.still_held_after_they_were_reported()
     }
 
-    /// How many frames reported not encoded the GPU may still read.
+    /// How many frames reported not encoded the GPU may still read, a pixel
+    /// buffer a stalled copy reads included.
     pub(crate) fn still_held_after_they_were_reported(&self) -> usize {
         self.reported_and_still_held.len()
+            + usize::from(self.pixel_buffer_a_stalled_copy_reads.is_some())
+    }
+
+    /// Keep surface `surface_id` checked out: its pixel buffer's copy was
+    /// reported stalled, and the GPU reads it until the copy lands.
+    pub(crate) fn read_by_a_stalled_copy(&mut self, surface_id: &str) {
+        self.pixel_buffer_a_stalled_copy_reads = Some(surface_id.to_owned());
+    }
+
+    /// Whether a stalled copy still reads surface `surface_id`, so it stays
+    /// checked out.
+    pub(crate) fn a_stalled_copy_reads(&self, surface_id: &str) -> bool {
+        self.pixel_buffer_a_stalled_copy_reads.as_deref() == Some(surface_id)
+    }
+
+    /// Let go of the surface a stalled copy read once the encoder says the
+    /// copy is no longer on the GPU.
+    pub(crate) fn let_go_of_the_pixel_buffer_once_its_copy_landed(
+        &mut self,
+        node_type_name: &str,
+        surface_share_connection: &UnixStream,
+        the_copy_is_still_on_the_gpu: bool,
+    ) {
+        if the_copy_is_still_on_the_gpu {
+            return;
+        }
+        if let Some(surface_id) = self.pixel_buffer_a_stalled_copy_reads.take()
+            && let Err(release_refusal) =
+                release_check_out_on_surface_share(surface_share_connection, &surface_id)
+        {
+            tracing::warn!("{node_type_name}: {release_refusal}");
+        }
     }
 
     /// Match each of `finished` — read back oldest first — to its frame by
