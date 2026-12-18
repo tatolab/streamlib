@@ -4,6 +4,7 @@
 //! Class nodes an island reads: the hidden input each reader reads them at, and the stream facts it reaches.
 
 use super::*;
+use crate::core::compiler::compiler_ops::open_iceoryx2_service_op::the_wiring_link_id_of_a_read_by_the_reader_of_an_island;
 
 #[test]
 fn a_reader_reaches_the_stream_facts_of_the_class_node_an_island_hands_on_unread() {
@@ -291,6 +292,66 @@ fn an_island_reading_a_class_node_that_feeds_two_readers_is_read_at_each_of_them
         vec![reads[1].clone()]
     );
     assert_eq!(link_state_of(&graph, &into_the_island), LinkState::Wired);
+}
+
+/// The step ledger balances a class node's link into an island at each read of it, under that
+/// read's wiring identity and with the reader as the read's destination, since the function node
+/// it ends at takes nothing itself.
+///
+/// Mental-revert: balanced at the link itself, every bag the class node writes stays in flight
+/// for good, and a stepped clock never closes a step; or with the function node as each read's
+/// destination, a reader rebuilding its helper is not seen behind its read.
+#[test]
+fn a_stepped_clock_balances_a_class_node_link_into_an_island_at_each_of_its_reads() {
+    let mut graph = a_graph_resolving_three_function_node_types();
+    let (remap, reader, into_the_island, into_the_reader) =
+        a_class_node_feeding_remap_into_a_helper_reader(&mut graph);
+    let second_reader = a_helper_reader_before_its_setup(&mut graph);
+    let into_the_second_reader = link(&mut graph, (&remap, "result"), (&second_reader, "in1"));
+    let iceoryx2_node = Iceoryx2Node::for_this_test_process();
+    for island_link in [&into_the_reader, &into_the_second_reader] {
+        wire_a_link_from_a_function_node_island_into_its_reader(
+            &mut graph,
+            island_link,
+            &iceoryx2_node,
+        )
+        .unwrap();
+    }
+    graph
+        .traversal_mut()
+        .v(reader.clone())
+        .first_mut()
+        .expect("the reader is held")
+        .insert(crate::core::graph::StateComponent::new(
+            crate::core::nodes::NodeState::Restarting,
+        ));
+
+    let reading = crate::core::runtime::StepLedgerReading::read_off(&graph);
+
+    assert!(
+        reading
+            .link_ids_off_the_balance
+            .contains(into_the_island.as_str())
+    );
+    assert!(
+        !reading
+            .links_by_link_id
+            .contains_key(into_the_island.as_str())
+    );
+    for (island_link, reader_is_restarting) in
+        [(&into_the_reader, true), (&into_the_second_reader, false)]
+    {
+        let wiring_link_id =
+            the_wiring_link_id_of_a_read_by_the_reader_of_an_island(&into_the_island, island_link);
+        let balanced_read = reading
+            .links_by_link_id
+            .get(wiring_link_id.as_str())
+            .unwrap_or_else(|| panic!("the read for {island_link} is on the balance"));
+        assert_eq!(
+            balanced_read.destination_is_restarting_its_helper, reader_is_restarting,
+            "the read for {island_link} ends at its reader"
+        );
+    }
 }
 
 #[test]
