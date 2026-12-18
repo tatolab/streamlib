@@ -40,6 +40,8 @@ pub use clocks::audio_clock::{
 pub use gpu_context::GpuCapabilitiesSnapshot;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use gpu_context::NextBatchCompletionReadUnderTest;
+#[cfg(target_os = "linux")]
+pub(crate) use gpu_context::StagingCopyAnswered;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_context::StorageBufferAllocationFlavor;
 pub(crate) use gpu_context::pass_declaration;

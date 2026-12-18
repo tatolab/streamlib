@@ -84,6 +84,92 @@ impl std::fmt::Display for SurfaceExportStagingResidency {
     }
 }
 
+/// When a staging copy is answered, which what reads after it decides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StagingCopyAnswered {
+    /// Once the copy has completed: its caller reads the staging, or the
+    /// surface, as soon as it is answered.
+    OnceItCompletes,
+    /// At its submit, where everything reading after it learns when it is
+    /// done without its wait: the staging's reader waits on the staging's
+    /// exported timeline for the value answered before it touches the
+    /// staging, and the surface's readers on its completion timeline. A copy
+    /// one of whose readers learns of it no other way, or whose staging
+    /// exports no timeline, is answered once it has completed.
+    AtItsSubmitWhereItsReadersWaitOnTimelines,
+}
+
+/// What a staging copy answers its caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StagingCopyAnswer {
+    /// The value on the staging's timeline a reader in another process waits
+    /// for before it touches the staging; `None` where the device exports no
+    /// timeline.
+    pub(crate) value_another_process_waits_for: Option<u64>,
+    /// What the copy left a registered texture it read or wrote in; `None`
+    /// for any other surface.
+    pub(crate) texture_after_the_copy: Option<TextureAfterAStagingCopy>,
+}
+
+/// The layout a staging copy left a registered texture in, and the value it
+/// signals on the texture's completion timeline once its write is done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TextureAfterAStagingCopy {
+    pub(crate) layout: VulkanLayout,
+    /// `None` for a texture the copy only reads, or one carrying no
+    /// completion timeline.
+    pub(crate) completion_value: Option<u64>,
+}
+
+/// The surface a staging copy reads or writes, held until the copy completes,
+/// and noted as a batch of passes notes what it touches, so its readers and
+/// its rewriters learn when it is done the same way.
+#[derive(Clone)]
+enum SurfaceAStagingCopyTouches {
+    /// A refill reads it.
+    Read(ResolvedSurfaceBacking),
+    /// A write-back writes it.
+    Written(ResolvedWriteBackDestination),
+}
+
+impl SurfaceAStagingCopyTouches {
+    /// What the copy signals, and whether it is ordered against anything only
+    /// by its wait: a texture it reads by neither, as a batch of passes
+    /// sampling one; a tensor it reads as a batch reading one; a texture it
+    /// writes as a batch writing one; a pixel buffer either way by its wait.
+    /// Called under the lock every batch submits under.
+    fn noted_as_a_batch_notes_it(
+        &self,
+    ) -> Result<super::pass_lists_in_flight::SurfacesAPassListWrites> {
+        let mut touched = super::pass_lists_in_flight::SurfacesAPassListWrites::of_nothing_yet();
+        match self {
+            Self::Read(ResolvedSurfaceBacking::RegisteredTexture(_)) => {}
+            Self::Read(ResolvedSurfaceBacking::StorageBuffer(buffer)) => {
+                touched.note_a_storage_buffer_a_copy_reads(buffer)?;
+            }
+            Self::Written(ResolvedWriteBackDestination::RegisteredTexture(registration)) => {
+                touched.note_a_written_texture(registration)?;
+            }
+            Self::Read(ResolvedSurfaceBacking::PixelBuffer(_))
+            | Self::Written(ResolvedWriteBackDestination::PixelBuffer(_)) => {
+                touched.note_a_pixel_buffer_a_copy_touches();
+            }
+        }
+        Ok(touched)
+    }
+
+    /// The registered texture the copy reads or writes, if it is one.
+    fn registered_texture(&self) -> Option<&crate::core::context::TextureRegistration> {
+        match self {
+            Self::Read(ResolvedSurfaceBacking::RegisteredTexture(registration))
+            | Self::Written(ResolvedWriteBackDestination::RegisteredTexture(registration)) => {
+                Some(registration)
+            }
+            _ => None,
+        }
+    }
+}
+
 /// What a staging holds once the copy being submitted lands.
 ///
 /// Passed into the submit rather than written after it, because the write-back
@@ -346,6 +432,7 @@ impl SurfaceExportStagingTextureCopyDirection {
 
 /// Where a write-back publishes the staged edit — the same backing kind
 /// the staging was minted over, re-resolved and re-guarded at publish.
+#[derive(Clone)]
 enum ResolvedWriteBackDestination {
     RegisteredTexture(crate::core::context::TextureRegistration),
     PixelBuffer(crate::core::rhi::PixelBuffer),

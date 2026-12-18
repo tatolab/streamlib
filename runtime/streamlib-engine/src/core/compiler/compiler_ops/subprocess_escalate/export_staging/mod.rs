@@ -4,6 +4,8 @@
 //! The surface-export stagings a helper process opens, refills and copies
 //! back: device-local for an external device API, host-visible for the CPU.
 
+#[cfg(all(test, target_os = "linux"))]
+mod answered_at_its_submit_tests;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]

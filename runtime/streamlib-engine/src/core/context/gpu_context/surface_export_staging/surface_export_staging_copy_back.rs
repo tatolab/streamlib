@@ -32,19 +32,32 @@ impl GpuContext {
     /// cannot be.
     pub fn copy_surface_export_staging_back_to_surface(
         &self,
-        staging: &SurfaceExportStaging,
+        staging: &Arc<SurfaceExportStaging>,
         surface_id: &str,
     ) -> Result<Option<u64>> {
-        let destination = self.resolve_write_back_destination(
+        self.copy_surface_export_staging_back_to_surface_answered(
+            staging,
+            surface_id,
+            StagingCopyAnswered::OnceItCompletes,
+        )
+        .map(|answer| answer.value_another_process_waits_for)
+    }
+
+    /// [`Self::copy_surface_export_staging_back_to_surface`], answered as
+    /// `answered` asks: at its submit, where the staging is next written only
+    /// after a refill its writer waits on, and every reader of the surface
+    /// learns when the copy is done from the surface's completion timeline.
+    pub(crate) fn copy_surface_export_staging_back_to_surface_answered(
+        &self,
+        staging: &Arc<SurfaceExportStaging>,
+        surface_id: &str,
+        answered: StagingCopyAnswered,
+    ) -> Result<StagingCopyAnswer> {
+        self.write_the_staging_back(
             staging,
             surface_id,
             StagedWriteBackCoverage::AnEditOfTheFrameReadIn,
-        )?;
-        self.submit_staging_copy_and_wait(
-            staging,
-            surface_id,
-            FrameThisStagingHoldsAfterTheCopy::WhateverItAlreadyHeld,
-            |recorder| Self::record_write_back(staging, &destination, recorder),
+            answered,
         )
     }
 
@@ -57,18 +70,59 @@ impl GpuContext {
     /// frame survives. Afterwards the staging holds this frame.
     pub fn copy_surface_export_staging_over_every_pixel_of_surface(
         &self,
-        staging: &SurfaceExportStaging,
+        staging: &Arc<SurfaceExportStaging>,
         surface_id: &str,
     ) -> Result<Option<u64>> {
-        let destination = self.resolve_write_back_destination(
+        self.copy_surface_export_staging_over_every_pixel_of_surface_answered(
+            staging,
+            surface_id,
+            StagingCopyAnswered::OnceItCompletes,
+        )
+        .map(|answer| answer.value_another_process_waits_for)
+    }
+
+    /// [`Self::copy_surface_export_staging_over_every_pixel_of_surface`],
+    /// answered as `answered` asks, as
+    /// [`Self::copy_surface_export_staging_back_to_surface_answered`] is.
+    pub(crate) fn copy_surface_export_staging_over_every_pixel_of_surface_answered(
+        &self,
+        staging: &Arc<SurfaceExportStaging>,
+        surface_id: &str,
+        answered: StagingCopyAnswered,
+    ) -> Result<StagingCopyAnswer> {
+        self.write_the_staging_back(
             staging,
             surface_id,
             StagedWriteBackCoverage::EveryPixelOfTheFrame,
-        )?;
-        self.submit_staging_copy_and_wait(
+            answered,
+        )
+    }
+
+    /// One write-back of `coverage`, answered as `answered` asks. After an
+    /// upload of every pixel the staging holds the frame it wrote; after an
+    /// edit, whatever the refill before it put there.
+    fn write_the_staging_back(
+        &self,
+        staging: &Arc<SurfaceExportStaging>,
+        surface_id: &str,
+        coverage: StagedWriteBackCoverage,
+        answered: StagingCopyAnswered,
+    ) -> Result<StagingCopyAnswer> {
+        let destination = self.resolve_write_back_destination(staging, surface_id, coverage)?;
+        let holds_after_this_copy = match coverage {
+            StagedWriteBackCoverage::AnEditOfTheFrameReadIn => {
+                FrameThisStagingHoldsAfterTheCopy::WhateverItAlreadyHeld
+            }
+            StagedWriteBackCoverage::EveryPixelOfTheFrame => {
+                FrameThisStagingHoldsAfterTheCopy::TheFrameJustReadIn(surface_id)
+            }
+        };
+        self.submit_staging_copy(
             staging,
             surface_id,
-            FrameThisStagingHoldsAfterTheCopy::TheFrameJustReadIn(surface_id),
+            holds_after_this_copy,
+            &SurfaceAStagingCopyTouches::Written(destination.clone()),
+            answered,
             |recorder| Self::record_write_back(staging, &destination, recorder),
         )
     }

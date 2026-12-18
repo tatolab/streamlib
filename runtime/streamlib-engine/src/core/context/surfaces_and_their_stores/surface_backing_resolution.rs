@@ -34,6 +34,7 @@ pub(crate) fn export_bytes_per_pixel_for_pixel_format(format: PixelFormat) -> Re
 /// The backing a published surface id resolved to for one read — looked up
 /// fresh on every read so a rotating producer's re-registration is honored,
 /// never a snapshot.
+#[derive(Clone)]
 pub(crate) enum ResolvedSurfaceBacking {
     RegisteredTexture(crate::core::context::TextureRegistration),
     PixelBuffer(crate::core::rhi::PixelBuffer),
