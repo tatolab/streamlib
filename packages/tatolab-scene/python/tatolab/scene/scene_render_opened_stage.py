@@ -32,6 +32,18 @@ class OpenedStage:
         # the stage is open so a moved prim shows moved instead of the camera following it.
         self.framed: Any = None
 
+    def values_alone_changed_by(self, state: SceneState) -> "list[tuple[str, str]] | None":
+        """Each driven `(prim, attribute)` `state` sets to another value, where that is all it
+        changes of the state the stage follows; `None` where it changes anything else, which
+        only a drawing of the whole stage takes up."""
+        if (state.source, state.overrides, state.added) != (self.state.source, self.state.overrides, self.state.added):
+            return None
+        held = {(prim, attribute): value for prim, attribute, value in self.state.driven}
+        wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
+        if held.keys() != wanted.keys():
+            return None
+        return sorted(driven for driven, value in wanted.items() if held[driven] != value)
+
     def follow(self, state: SceneState) -> None:
         """Make the open stage what `state` says: its override layer replaced and each attribute
         driven, or let go of, as `state` drives it. Raises `ValueError` for an override layer

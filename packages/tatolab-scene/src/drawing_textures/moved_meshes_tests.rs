@@ -1,0 +1,99 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A drawing whose meshes moved, placed from the one before, is the drawing a layout of the moved
+//! meshes makes: a see-through mesh's middle moves with it, and the bounds take in where each
+//! mesh stands now. An instanced object's mesh is placed only by laying the drawing out again.
+
+use std::collections::HashMap;
+
+use super::tests::{a_material, a_triangle};
+use super::*;
+use crate::scene_drawing::{DrawnMesh, DrawnSkin, INFLUENCES_PER_POINT};
+
+/// A floor, a glass pane drawn see-through, and a dot added as an object drawn as copies, each
+/// placed where `worlds` names it, else at the origin.
+fn a_floor_a_pane_and_a_dot(worlds: &HashMap<String, Mat4d>) -> SceneDrawing {
+    let placed = |mut mesh: DrawnMesh| {
+        mesh.world = worlds.get(&mesh.path).copied().unwrap_or(Mat4d::IDENTITY);
+        mesh
+    };
+    SceneDrawing {
+        meshes: vec![
+            placed(a_triangle("/World/Floor", None)),
+            placed(a_triangle("/World/Pane", Some(0))),
+            placed(a_triangle("/Added/Dot/Mesh", None)),
+        ],
+        materials: vec![a_material(MaterialInput::Value(0.5), 0.0)],
+        instanced: vec!["/Added/Dot".to_owned()],
+        ..SceneDrawing::default()
+    }
+}
+
+#[test]
+fn moved_meshes_are_placed_as_a_layout_of_them_where_they_stand_now() {
+    let first = DrawingTextures::of(
+        &a_floor_a_pane_and_a_dot(&HashMap::new()),
+        EarlierLayout::default(),
+    );
+    let worlds = HashMap::from([
+        (
+            "/World/Floor".to_owned(),
+            Mat4d::translation([0.0, -1.0, 0.0]),
+        ),
+        (
+            "/World/Pane".to_owned(),
+            Mat4d::scale([2.0; 3]) * Mat4d::translation([3.0, 0.0, 4.0]),
+        ),
+    ]);
+
+    let moved = first
+        .with_meshes_moved(&worlds)
+        .expect("neither is instanced");
+
+    assert_eq!(
+        moved,
+        DrawingTextures::of(&a_floor_a_pane_and_a_dot(&worlds), first.earlier_layout())
+    );
+    assert_ne!(moved.see_through[0].middle, first.see_through[0].middle);
+}
+
+#[test]
+fn an_instanced_objects_mesh_is_placed_only_by_a_layout() {
+    let first = DrawingTextures::of(
+        &a_floor_a_pane_and_a_dot(&HashMap::new()),
+        EarlierLayout::default(),
+    );
+    let worlds = HashMap::from([(
+        "/Added/Dot/Mesh".to_owned(),
+        Mat4d::translation([1.0, 0.0, 0.0]),
+    )]);
+
+    assert_eq!(first.with_meshes_moved(&worlds), None);
+}
+
+/// Mental-revert: without the skin's refusal, a skinned mesh would take its prim's world
+/// where a drawing of the stage places it at its skeleton's.
+#[test]
+fn a_skinned_mesh_is_placed_only_by_a_layout() {
+    let mut skinned = a_triangle("/World/Body", None);
+    skinned.skin = Some(DrawnSkin {
+        skeleton: "/World/Skeleton".to_owned(),
+        joint_indices: vec![[0; INFLUENCES_PER_POINT]; 3].into(),
+        joint_weights: vec![[1.0, 0.0, 0.0, 0.0]; 3].into(),
+        joint_transforms: vec![Mat4d::IDENTITY],
+    });
+    let first = DrawingTextures::of(
+        &SceneDrawing {
+            meshes: vec![skinned],
+            ..SceneDrawing::default()
+        },
+        EarlierLayout::default(),
+    );
+    let worlds = HashMap::from([(
+        "/World/Body".to_owned(),
+        Mat4d::translation([1.0, 0.0, 0.0]),
+    )]);
+
+    assert_eq!(first.with_meshes_moved(&worlds), None);
+}

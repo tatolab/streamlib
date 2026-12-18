@@ -1,0 +1,89 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A drawing whose meshes only moved, placed again from the one before without laying the stage
+//! out again: each moved mesh's records take its new transforms, and the bounds and the
+//! see-through meshes' middles follow it.
+
+use std::collections::HashMap;
+
+use openusd::gf::{Mat4d, Range3d};
+
+use super::{DrawingTextures, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels};
+
+/// Where one mesh record's grid stands, as a drawing places it again when its mesh moves.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedRecord {
+    /// The world transform its records hold.
+    pub world: Mat4d,
+    /// The box its corners fill in its own space; empty for a grid with none.
+    pub local_bounds: Range3d,
+    /// Whether the drawing's bounds take it in.
+    pub framed: bool,
+    /// Whether its world transform is its mesh prim's own, which a move of that prim sets alone:
+    /// false for a camera card, a background, a face, an instanced object's mesh or a skinned
+    /// mesh, which a drawing of the stage places.
+    pub moves_with_its_prim: bool,
+    /// Its index among the see-through meshes, for one drawn see-through.
+    pub see_through: Option<usize>,
+}
+
+impl PlacedRecord {
+    /// The box its corners fill in the stage's space, or `None` for a grid with none.
+    fn placed_bounds(&self) -> Option<Range3d> {
+        (!self.local_bounds.is_empty()).then(|| self.local_bounds.transformed(self.world))
+    }
+
+    /// What it adds to the drawing's bounds: its placed box where the bounds take it in, else
+    /// nothing.
+    pub(super) fn framed_bounds(&self) -> Range3d {
+        self.placed_bounds()
+            .filter(|_| self.framed)
+            .unwrap_or(Range3d::EMPTY)
+    }
+
+    /// The middle of its placed box, which orders the see-through meshes.
+    pub(super) fn middle(&self) -> [f64; 3] {
+        self.placed_bounds()
+            .map_or([0.0; 3], |placed| placed.midpoint().into())
+    }
+}
+
+impl DrawingTextures {
+    /// This drawing with each mesh `worlds` names, by its prim path, at its world transform
+    /// there: its records' transforms, the bounds and the see-through middles as a drawing of
+    /// the stage lays them out. `None` where a record of one of those meshes does not move
+    /// with its prim alone.
+    pub fn with_meshes_moved(&self, worlds: &HashMap<String, Mat4d>) -> Option<Self> {
+        if self.mesh_paths.len() != self.placed_records.len() {
+            return None;
+        }
+        let mut moved = self.clone();
+        let mut bounds = Range3d::EMPTY;
+        let (records, _) = moved.records.texels.as_chunks_mut::<4>();
+        for (record, (path, placed)) in self
+            .mesh_paths
+            .iter()
+            .zip(moved.placed_records.iter_mut())
+            .enumerate()
+        {
+            if let Some(world) = worlds.get(path) {
+                if !placed.moves_with_its_prim {
+                    return None;
+                }
+                placed.world = *world;
+                let first = record * TEXELS_PER_MESH;
+                let written = records.get_mut(first..first + TRANSFORM_TEXELS)?;
+                let after_the_normal_rows = std::array::from_fn(|row| written[4 + row][3]);
+                written.copy_from_slice(&transform_texels(world, after_the_normal_rows));
+            }
+            bounds = bounds.union(placed.framed_bounds());
+            if let Some(index) = placed.see_through {
+                moved.see_through.get_mut(index)?.middle = placed.middle();
+            }
+        }
+        bounds = bounds.union(self.reached_by_the_cards);
+        moved.bounds = (!bounds.is_empty()).then_some(bounds);
+        Some(moved)
+    }
+}

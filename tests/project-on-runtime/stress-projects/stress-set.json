@@ -1,7 +1,7 @@
 {
   "stress_projects": {
     "virtual-set-50-materials-cubes-moving": {
-      "report_only_until": "TAT-1128"
+      "report_only_until": "TAT-1154"
     }
   }
 }

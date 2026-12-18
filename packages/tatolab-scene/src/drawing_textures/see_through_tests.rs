@@ -4,55 +4,18 @@
 //! A mesh whose blended material is partly transparent, and a camera card, see-through along its
 //! soft edge, are drawn after the rest, so the color pass lays each over what shows through it.
 
-use super::tests::{a_drawing_with_blend_shapes, a_read_of, texel};
+use super::tests::{a_drawing_with_blend_shapes, a_material, a_read_of, a_triangle, texel};
 use super::*;
-use crate::scene_drawing::{
-    DrawnCard, DrawnMaterial, DrawnMesh, MaterialShading, OpacityMode, SpecularInputs,
-};
-
-fn a_mesh(path: &str, material: usize) -> DrawnMesh {
-    DrawnMesh {
-        path: path.to_owned(),
-        world: Mat4d::translation([0.0, 0.0, 0.0]),
-        positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into(),
-        normals: vec![[0.0, 0.0, 1.0]; 3].into(),
-        texture_coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].into(),
-        tangents: vec![FLAT_GRID_TANGENT; 3].into(),
-        material: Some(material),
-        display_color: [0.5, 0.5, 0.5],
-        double_sided: true,
-        corner_points: Vec::new().into(),
-        blend_shapes: None,
-        skin: None,
-    }
-}
-
-fn a_material(opacity: MaterialInput<f32>, opacity_threshold: f32) -> DrawnMaterial {
-    DrawnMaterial {
-        path: "/World/Looks/Surface".to_owned(),
-        base_color: MaterialInput::Value([0.5, 0.5, 0.5]),
-        opacity,
-        opacity_threshold,
-        opacity_mode: OpacityMode::Transparent,
-        metallic: MaterialInput::Value(0.0),
-        roughness: MaterialInput::Value(0.5),
-        emissive: MaterialInput::Value([0.0; 3]),
-        normal: None,
-        occlusion: None,
-        texture_coordinates_primvar: "st".to_owned(),
-        specular: SpecularInputs::default(),
-        shading: MaterialShading::ColorPass,
-    }
-}
+use crate::scene_drawing::{DrawnCard, OpacityMode};
 
 /// The lenses, a cut-out leaf, a textured veil and the frame, in that order on the stage.
 fn glasses() -> SceneDrawing {
     SceneDrawing {
         meshes: vec![
-            a_mesh("/World/Lenses", 0),
-            a_mesh("/World/Leaf", 1),
-            a_mesh("/World/Veil", 2),
-            a_mesh("/World/Frame", 3),
+            a_triangle("/World/Lenses", Some(0)),
+            a_triangle("/World/Leaf", Some(1)),
+            a_triangle("/World/Veil", Some(2)),
+            a_triangle("/World/Frame", Some(3)),
         ],
         materials: vec![
             a_material(MaterialInput::Value(0.3), 0.0),

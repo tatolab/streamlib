@@ -37,8 +37,8 @@ pub use materialx_source::{DrawnMaterialX, MaterialXImage};
 pub(crate) use mesh_tangents::{generated_tangents, tangent_perpendicular_to};
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
-    RESET_XFORM_STACK, XFORM_OP_ORDER, prim_pose, transform_time_span, world_transform,
-    world_transform_at,
+    RESET_XFORM_STACK, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, is_a_transform_operation,
+    prim_pose, transform_time_span, world_transform, world_transform_at,
 };
 pub(crate) use skinning::joint_poses_of;
 pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
@@ -555,7 +555,7 @@ fn up_axis_of(stage: &usd::Stage) -> UpAxis {
 }
 
 /// The prim types a drawing holds something of.
-const DRAWN_TYPES: &[&str] = &[
+pub(crate) const DRAWN_TYPES: &[&str] = &[
     "Mesh",
     "CameraCard",
     "CameraBackground",

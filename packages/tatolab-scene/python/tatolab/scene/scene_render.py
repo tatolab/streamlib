@@ -566,9 +566,17 @@ def SceneRender(
         # The state the open stage held, followed again should the new one not be drawn, so the
         # prims it places for the editor view are where the picture shows them.
         kept = following.state if following is opened else None
+        # A state that only moves prims places the meshes of the drawing drawn last again.
+        changed_values = (
+            following.values_alone_changed_by(state) if following is opened and drawing_textures is not None else None
+        )
         following.follow(state)
         try:
-            textures = following.stage.drawing_textures()
+            textures = None
+            if changed_values is not None:
+                textures = following.stage.drawing_textures_with_moved_prims(drawing_textures, changed_values)
+            if textures is None:
+                textures = following.stage.drawing_textures()
             framed = following.framed if following.framed is not None else textures.bounds
             try:
                 uploaded_drawing = uploaded.upload(ctx.gpu_limited_access, textures)

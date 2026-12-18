@@ -21,6 +21,17 @@ pub use pivot_and_axes::PivotAndAxes;
 /// The attribute that lists a prim's transform operations, in the order they apply.
 pub(crate) const XFORM_OP_ORDER: &str = "xformOpOrder";
 
+/// The namespace of a prim's transform operations, such as `xformOp:translate`.
+pub(crate) const TRANSFORM_OPERATION_NAMESPACE: &str = "xformOp";
+
+/// Whether `attribute` is one of a prim's transform operations, whose value places the prim
+/// and everything under it and changes nothing else.
+pub(crate) fn is_a_transform_operation(attribute: &str) -> bool {
+    attribute
+        .strip_prefix(TRANSFORM_OPERATION_NAMESPACE)
+        .is_some_and(|rest| rest.starts_with(':'))
+}
+
 /// The entry of an `xformOpOrder` that drops every parent's transform.
 pub(crate) const RESET_XFORM_STACK: &str = "!resetXformStack!";
 

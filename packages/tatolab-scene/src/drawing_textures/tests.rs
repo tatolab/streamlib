@@ -89,6 +89,44 @@ fn corner(textures: &DrawingTextures, index: usize) -> &[f32] {
     &textures.vertices.floats[index * FLOATS_PER_CORNER..(index + 1) * FLOATS_PER_CORNER]
 }
 
+/// A triangle at the origin in the stage's space, bound to `material` where it names one.
+pub(super) fn a_triangle(path: &str, material: Option<usize>) -> DrawnMesh {
+    DrawnMesh {
+        path: path.to_owned(),
+        world: Mat4d::IDENTITY,
+        positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into(),
+        normals: vec![[0.0, 0.0, 1.0]; 3].into(),
+        texture_coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].into(),
+        tangents: vec![FLAT_GRID_TANGENT; 3].into(),
+        material,
+        display_color: [0.5, 0.5, 0.5],
+        double_sided: true,
+        corner_points: Vec::new().into(),
+        blend_shapes: None,
+        skin: None,
+    }
+}
+
+/// A blended material whose surface lets `opacity` of the light through, cut away below
+/// `opacity_threshold`.
+pub(super) fn a_material(opacity: MaterialInput<f32>, opacity_threshold: f32) -> DrawnMaterial {
+    DrawnMaterial {
+        path: "/World/Looks/Surface".to_owned(),
+        base_color: MaterialInput::Value([0.5, 0.5, 0.5]),
+        opacity,
+        opacity_threshold,
+        opacity_mode: OpacityMode::Transparent,
+        metallic: MaterialInput::Value(0.0),
+        roughness: MaterialInput::Value(0.5),
+        emissive: MaterialInput::Value([0.0; 3]),
+        normal: None,
+        occlusion: None,
+        texture_coordinates_primvar: "st".to_owned(),
+        specular: SpecularInputs::default(),
+        shading: MaterialShading::ColorPass,
+    }
+}
+
 #[test]
 fn each_corner_holds_its_position_mesh_normal_coordinates_its_triangles_front_its_point_and_its_tangent()
  {

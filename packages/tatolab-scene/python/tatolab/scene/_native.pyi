@@ -165,6 +165,14 @@ class SceneStage:
         """What a renderer draws of the stage, laid out as the vertices and textures the Scene
         Render node's shaders read. Raises `ValueError` for a scene with more to draw than a
         Scene Render draws."""
+    def drawing_textures_with_moved_prims(
+        self, earlier: DrawingTextures, driven: list[tuple[str, str]]
+    ) -> DrawingTextures | None:
+        """`earlier`, this stage's last drawing, with each mesh at or under a prim whose
+        transform operation `driven` names, as `(prim, attribute)`, placed where it stands now,
+        without laying the stage out again. `None` where one of those attributes is not a
+        transform operation, or one of those prims holds something else a drawing reads, a
+        skeleton, or a mesh a move does not place alone, which only `drawing_textures` draws."""
 
 @final
 class DrawingTextures:

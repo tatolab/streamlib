@@ -5,28 +5,9 @@
 //! together after the meshes drawn once, each record naming the object, so a draw of their
 //! corners draws them alone and every other draw leaves them out.
 
-use super::tests::texel;
+use super::tests::{a_triangle, texel};
 use super::*;
-use crate::scene_drawing::{
-    DrawnMaterial, DrawnMesh, MaterialShading, OpacityMode, SpecularInputs,
-};
-
-fn a_triangle(path: &str, material: Option<usize>) -> DrawnMesh {
-    DrawnMesh {
-        path: path.to_owned(),
-        world: Mat4d::translation([0.0, 0.0, 0.0]),
-        positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into(),
-        normals: vec![[0.0, 0.0, 1.0]; 3].into(),
-        texture_coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].into(),
-        tangents: vec![FLAT_GRID_TANGENT; 3].into(),
-        material,
-        display_color: [0.5, 0.5, 0.5],
-        double_sided: true,
-        corner_points: Vec::new().into(),
-        blend_shapes: None,
-        skin: None,
-    }
-}
+use crate::scene_drawing::{DrawnMaterial, MaterialShading, OpacityMode, SpecularInputs};
 
 /// A floor, two dots' meshes, a lamp and a spark, in that order on the stage, with the dots and
 /// the spark each added as an object drawn as copies.
