@@ -189,8 +189,16 @@ impl ConsumerVulkanDevice {
     /// owner's write, so the acquire never runs ahead of that write. Records
     /// nothing when `target` is UNDEFINED.
     ///
+    /// Where the device transfers ownership from the foreign queue family,
+    /// Vulkan ignores an acquire's source stages, so only a submission whose
+    /// wait is at `ALL_COMMANDS` orders the acquire after it: `after_stages`
+    /// must be `ALL_COMMANDS` there, and the submission's wait with it.
+    /// Narrower stages order the same-family transition the other devices
+    /// record.
+    ///
     /// Refused unless `recorded_for_queue_family` is this device's queue
-    /// family, the only family an acquire onto it names.
+    /// family, the only family an acquire onto it names, and, where it
+    /// transfers ownership, unless `after_stages` is `ALL_COMMANDS`.
     ///
     /// # Safety
     /// `command_buffer` is recording, on a pool of `recorded_for_queue_family`
@@ -210,6 +218,7 @@ impl ConsumerVulkanDevice {
         if target == vk::ImageLayout::UNDEFINED {
             return Ok(());
         }
+        the_stages_an_acquire_orders_after(self.has_acquire_unmodified, after_stages)?;
         let mut acquire_unmodified = vk::ExternalMemoryAcquireUnmodifiedEXT::builder()
             .acquire_unmodified_memory(true)
             .build();
@@ -340,4 +349,21 @@ impl ConsumerVulkanDevice {
 
         Ok(())
     }
+}
+
+/// Refuse `after_stages` for an acquire recorded into a submission when the
+/// acquire transfers ownership from the foreign queue family: Vulkan ignores
+/// its source stages, so only a wait at `ALL_COMMANDS` orders it.
+pub(crate) fn the_stages_an_acquire_orders_after(
+    transfers_ownership: bool,
+    after_stages: vk::PipelineStageFlags2,
+) -> Result<()> {
+    if !transfers_ownership || after_stages == vk::PipelineStageFlags2::ALL_COMMANDS {
+        return Ok(());
+    }
+    Err(ConsumerRhiError::Configuration(format!(
+        "record_acquire_from_foreign: an acquire from the foreign queue family is ordered after \
+         a submission's wait only at ALL_COMMANDS, as Vulkan ignores its source stages; \
+         {after_stages:?} does not order it"
+    )))
 }
