@@ -84,8 +84,11 @@ class GpuSurfaceHandle(Protocol):
         that copies out of it, since the CPU writes it in place without
         waiting on the GPU; it asks the engine only while such a list is not
         yet known to have completed, so a node writing a ring of three pixel
-        buffers in turn waits on nothing. The same wait comes before a
-        device-tensor scope over such a pixel buffer is entered.
+        buffers in turn waits on nothing. On macOS the same wait comes before
+        a device-tensor scope over such a pixel buffer is entered, since its
+        tensors write the pixel buffer in place; on Linux the scope's tensors
+        write a staging copy, which the engine copies back into the pixel
+        buffer only after the GPU's earlier reads of it.
         `read_only=False` marks an exported tensor writable.
 
         Never refused for want of a host mapping: a texture-backed surface

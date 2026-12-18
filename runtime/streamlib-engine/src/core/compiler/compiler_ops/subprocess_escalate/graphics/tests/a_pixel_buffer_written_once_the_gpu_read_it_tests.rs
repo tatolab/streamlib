@@ -265,7 +265,9 @@ const WRITTEN_BACK: u8 = 0x77;
 /// A driver that starts no later submission on a queue while an earlier one
 /// waits on a semaphore keeps this order with no barrier before the
 /// write-back's copy, as this machine's GPU may; the barrier on every
-/// earlier command keeps it on every driver.
+/// earlier command keeps it on every driver. Synchronization validation,
+/// whose errors the test also counts, reports no hazard here without the
+/// barrier either.
 #[test]
 fn a_write_back_into_a_pixel_buffer_lands_only_after_a_copy_out_of_it_held_back_on_the_gpu() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -273,6 +275,7 @@ fn a_write_back_into_a_pixel_buffer_lands_only_after_a_copy_out_of_it_held_back_
         return;
     };
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let validation_counts_before = host_device.validation_layer_message_counts();
     let filled =
         APictureFilledFromAPixelBuffer::registered(&sandbox, "picture-filled-before-a-write-back");
     let surface_id = filled.pixel_buffer_surface_id.clone();
@@ -334,6 +337,16 @@ fn a_write_back_into_a_pixel_buffer_lands_only_after_a_copy_out_of_it_held_back_
         pixels_not_copied_out, 0,
         "the copy held back read the bytes written back after it"
     );
+    if let Some(validation_counts_before) = validation_counts_before {
+        let validation_counts_after = host_device
+            .validation_layer_message_counts()
+            .expect("the messenger stays installed for the whole test");
+        assert_eq!(
+            validation_counts_after.error_count, validation_counts_before.error_count,
+            "the write-back raised a validation error — under synchronization validation, its \
+             copy into the pixel buffer with no barrier after the copy out of it"
+        );
+    }
 }
 
 /// A tick of a retained program copying out of a pixel buffer is still

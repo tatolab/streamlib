@@ -317,10 +317,10 @@ jobs:
 
       # The projects and their venvs go under the runner's own temporary directory, on disk,
       # never the rig's size-capped `/tmp`. Each stress project runs paced, and each gated one
-      # once unpaced unless the stress set leaves its unpaced run out. A gated one past a metric's limit, or that ran while another process
-      # computed on the GPU, runs twice more and is read as the median of its runs; one with a
-      # failed run fails and is not run again. A push to main is measured and compared, and
-      # never fails on its timings.
+      # once unpaced unless the stress set leaves its unpaced run out. A gated one past a
+      # metric's limit, or that ran while another process computed on the GPU, runs twice more
+      # and is read as the median of its runs; one with a failed run fails and is not run
+      # again. A push to main is measured and compared, and never fails on its timings.
       - name: Run every stress project and gate it against the baselines
         id: stress
         timeout-minutes: 80

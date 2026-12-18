@@ -90,9 +90,13 @@ pub(crate) struct HelperCheckedOutPixelSurface {
 impl HelperCheckedOutPixelSurface {
     /// Return once no list of this helper still copies out of this pixel
     /// buffer on the GPU, before it is written outside the engine's queue,
-    /// by the CPU through its own mapping or, on macOS, by a Metal framework
-    /// in place, neither of which waits on a GPU read: at once for a surface
-    /// this helper did not acquire, whose acquirer orders its own writes.
+    /// neither way waiting on a GPU read: by the CPU through its own mapping
+    /// under a write lock, on either platform, or on macOS by a device-tensor
+    /// scope's Metal framework writing its pages in place. A Linux
+    /// device-tensor scope writes the export staging instead, which the
+    /// engine copies back behind a barrier on every earlier read, so it does
+    /// not wait here. Returns at once for a surface this helper did not
+    /// acquire, whose acquirer orders its own writes.
     pub(crate) fn wait_for_this_helpers_gpu_reads_before_a_write_outside_the_engine(
         &self,
         python: Python<'_>,

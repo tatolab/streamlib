@@ -131,15 +131,6 @@ impl PythonGpuSurfaceDeviceTensorScope {
             if python_self.prepared_device_export.lock().is_some() {
                 return Err(device_tensor_scope_already_entered_error());
             }
-            // The scope writes a pixel buffer, as a write lock does, so the
-            // GPU's reads of it this helper's lists left running complete
-            // first; the engine's copy of the edit back into it is ordered
-            // after every earlier read on its own as well.
-            python_self
-                .owned_memory
-                .wait_for_this_helpers_gpu_reads_before_a_write_outside_the_engine(
-                    python_self.py(),
-                )?;
             python_self.owned_memory.enter_a_device_tensor_scope()?;
             let prepared = match prepare_device_export(python_self.py(), &python_self.owned_memory)
             {

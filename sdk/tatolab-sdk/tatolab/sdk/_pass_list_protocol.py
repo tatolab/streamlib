@@ -89,7 +89,8 @@ class PassList(Protocol):
     without waiting on the GPU; when it writes a texture another process may import on a device
     that gives it no completion timeline; or when it writes a texture whose memory was handed out
     as a raw handle. A list copying out of a pixel buffer returns at its submit: a write lock on
-    the pixel buffer waits for the GPU's read instead, as `GpuSurfaceHandle.lock` says.
+    the pixel buffer waits for the GPU's read instead, as `GpuSurfaceHandle.lock` says, but a
+    write through a raw handle the pixel buffer was exported as waits for nothing.
 
     The list's own GPU times are not known when it returns: they arrive, pass by pass and by
     name, with a later list's reply, in `gpu_times_of_completed_batches`, named by this list's

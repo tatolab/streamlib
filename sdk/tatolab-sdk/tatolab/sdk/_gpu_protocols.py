@@ -628,7 +628,9 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         lifetime guarantees end at export, and per-frame reach stays with
         surface ids and `as_device_tensor()`. The fd arrived over SCM_RIGHTS
         when the surface was checked out. A texture's export is ordered after
-        its draws as `export_dma_buf`'s is.
+        its draws as `export_dma_buf`'s is. A pixel buffer's export is not
+        ordered after a pass list copying out of it, which returns at its
+        submit, so a write through the raw handle waits for nothing.
 
         Refuses by name for a DMA-BUF-flavored texture or pixel buffer (use
         `export_dma_buf`), and for a pooled-texture handle whose memory was
