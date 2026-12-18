@@ -22,7 +22,9 @@ use crate::{VideoError, VideoResult};
 use super::SimpleEncoder;
 
 use super::config::{DpbSlot, EncodeConfig};
-use super::encodes_in_flight::{ENCODES_IN_FLIGHT, EncodeSlot, EncodesInFlight};
+use super::encodes_in_flight::{
+    ENCODES_IN_FLIGHT, EncodeSlot, EncodesInFlight, create_timeline_at_zero,
+};
 
 impl SimpleEncoder {
     /// Configure the encoder: create video session, DPB images, bitstream
@@ -340,13 +342,7 @@ impl SimpleEncoder {
             .map_err(|e| VideoError::BitstreamError(format!("encoder query pool: {e}")))?;
 
             // --- The timeline the encode queue signals as each encode completes ---
-            let mut encoded_timeline_type = vk::SemaphoreTypeCreateInfo::builder()
-                .semaphore_type(vk::SemaphoreType::TIMELINE)
-                .initial_value(0);
-            let encoded_timeline = device.create_semaphore(
-                &vk::SemaphoreCreateInfo::builder().push_next(&mut encoded_timeline_type),
-                None,
-            )?;
+            let encoded_timeline = create_timeline_at_zero(device)?;
 
             // --- Store state ---
             self.aligned_width = aligned_w;

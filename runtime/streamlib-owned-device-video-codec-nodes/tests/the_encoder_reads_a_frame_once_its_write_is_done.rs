@@ -219,9 +219,9 @@ fn a_frame_naming_a_value_with_no_timeline_to_wait_on_is_refused() {
         .expect_err("a value with no timeline to wait on is refused");
     assert!(
         matches!(
-            &refusal,
+            &refusal.why,
             VideoError::Configuration(why) if why.contains("no produce_done timeline")
-        ),
+        ) && refusal.still_read_by_the_gpu.is_none(),
         "{refusal}"
     );
     assert_eq!(on_the_device.encoder.frames_in_flight(), 0);

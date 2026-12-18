@@ -23,6 +23,7 @@ use streamlib_video_bitstream::VideoCodecElementaryStream;
 use streamlib_vulkan_video::DecodedPictureSampleFormat;
 
 use crate::VideoCodecNodeIdentity;
+use crate::encoded_video_publication::EncodedFramesCollected;
 use crate::video_decoder_settings::VideoDecoderSettings;
 use crate::video_encode_on_a_device::{VideoEncodeAnswer, VideoFrameToEncode};
 use crate::video_encoder_settings::VideoEncoderSettings;
@@ -50,12 +51,8 @@ pub enum VideoCodecHostRequest {
         frame: VideoFrameToEncode,
         as_a_sync_point: bool,
     },
-    /// Hand back every frame whose encode has finished; with
-    /// `wait_for_every_frame_in_flight`, every frame on the GPU, each waited
-    /// for at most the encoder's bound.
-    CollectEncodedFrames {
-        wait_for_every_frame_in_flight: bool,
-    },
+    /// Hand back the frames `collected` names.
+    CollectEncodedFrames { collected: EncodedFramesCollected },
     /// The first message on a decoder node's connection.
     OpenDecodeSession(VideoDecodeSessionRequest),
     /// One access unit to decode, answered before the next is sent. Sending

@@ -65,7 +65,7 @@ pub mod vulkan_video_decoder;
 #[cfg(target_os = "linux")]
 pub mod vulkan_video_encoder;
 
-use crate::encoded_video_publication::EncodedVideoOutputPort;
+use crate::encoded_video_publication::{EncodedFramesCollected, EncodedVideoOutputPort};
 use crate::image_frame_on_the_video_port::ImageFrameReadByTheEncoder;
 use crate::video_codec_retry_gate::VideoCodecRefusal;
 use crate::video_coding_sessions::{
@@ -428,7 +428,7 @@ impl VideoEncoderOnThisPlatform {
     fn publish_the_frames_encoded(
         &mut self,
         _encoded_video: &dyn EncodedVideoOutputPort,
-        _wait_for_every_frame_in_flight: bool,
+        _collected: EncodedFramesCollected,
     ) -> Result<(), VideoFrameNotEncoded> {
         match *self {}
     }
@@ -502,7 +502,10 @@ fn encode_until_stopped(
             // rather than with the next frame's answer.
             Ok(false) => {
                 if let Some(coding) = sessions.the_session_coding_mut()
-                    && let Err(refusal) = coding.publish_the_frames_encoded(&encoded_video, false)
+                    && let Err(refusal) = coding.publish_the_frames_encoded(
+                        &encoded_video,
+                        EncodedFramesCollected::ThoseFinished,
+                    )
                 {
                     tracing::error!("{}", refusal.message());
                 }
@@ -597,7 +600,9 @@ fn publish_every_frame_the_session_has_in_flight(
     encoder: &mut VideoEncoderOnThisPlatform,
     encoded_video: &dyn EncodedVideoOutputPort,
 ) {
-    if let Err(refusal) = encoder.publish_the_frames_encoded(encoded_video, true) {
+    if let Err(refusal) = encoder
+        .publish_the_frames_encoded(encoded_video, EncodedFramesCollected::EveryFrameInFlight)
+    {
         tracing::error!(
             "{}: the frames still on the GPU were not published: {}",
             node.node_type_name,

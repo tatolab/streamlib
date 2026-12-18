@@ -12,6 +12,7 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma::{self as vma, Alloc as _};
 
+use crate::rgb_to_nv12::SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE;
 use crate::{
     EncodePacket, EncodeSubmission, SimpleEncoder, VideoError, VideoResult, VulkanVideoCodecDevice,
 };
@@ -83,7 +84,7 @@ impl RgbaCanvasFilledFromPixelBuffers {
                     .image(image)
                     .view_type(vk::ImageViewType::_2D)
                     .format(vk::Format::R8G8B8A8_UNORM)
-                    .subresource_range(SINGLE_COLOR_SUBRESOURCE_RANGE),
+                    .subresource_range(SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE),
                 None,
             )?;
             canvas.command_pool = device.create_command_pool(
@@ -120,7 +121,7 @@ impl RgbaCanvasFilledFromPixelBuffers {
             .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .image(self.image)
-            .subresource_range(SINGLE_COLOR_SUBRESOURCE_RANGE)
+            .subresource_range(SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE)
             .build();
         let into_sampled_read = vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(vk::PipelineStageFlags2::COPY)
@@ -132,7 +133,7 @@ impl RgbaCanvasFilledFromPixelBuffers {
             .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .image(self.image)
-            .subresource_range(SINGLE_COLOR_SUBRESOURCE_RANGE)
+            .subresource_range(SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE)
             .build();
         let copy_region = vk::BufferImageCopy::builder()
             .buffer_offset(0)
@@ -219,14 +220,6 @@ unsafe impl Send for RgbaCanvasFilledFromPixelBuffers {}
 
 const RGBA8_BYTES_PER_PIXEL: u64 = 4;
 
-const SINGLE_COLOR_SUBRESOURCE_RANGE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
-    aspect_mask: vk::ImageAspectFlags::COLOR,
-    base_mip_level: 0,
-    level_count: 1,
-    base_array_layer: 0,
-    layer_count: 1,
-};
-
 /// A [`SimpleEncoder`] fed imported RGBA pixel buffers.
 pub struct RgbaPixelBufferVideoEncoder {
     encoder: SimpleEncoder,
@@ -265,10 +258,7 @@ impl RgbaPixelBufferVideoEncoder {
     ) -> VideoResult<Vec<EncodePacket>> {
         self.submit_rgba_pixel_buffer(pixel_buffer, bytes_per_row, width, height, timestamp_ns)?;
         self.encoder
-            .wait_for_every_encode_in_flight()
-            .into_iter()
-            .map(|encode_finished| encode_finished.outcome)
-            .collect()
+            .every_packet_once_every_encode_in_flight_finished()
     }
 
     /// Copy one RGBA8 frame held in `pixel_buffer` into the canvas and hand
@@ -303,9 +293,9 @@ impl RgbaPixelBufferVideoEncoder {
             .as_ref()
             .is_some_and(|canvas| canvas.width == width && canvas.height == height);
         if !canvas_fits {
-            // A conversion still in flight may read the canvas let go of here.
-            self.encoder
-                .read_back_every_encode_in_flight_to_hand_out_later();
+            // A conversion the GPU still holds reads the canvas let go of
+            // here, so the canvas is replaced only once the GPU is done.
+            self.encoder.hand_out_every_encode_in_flight_later()?;
             self.rgba_canvas = None;
             self.rgba_canvas = Some(RgbaCanvasFilledFromPixelBuffers::new(
                 &self.encoder.codec_device,
@@ -329,8 +319,13 @@ impl RgbaPixelBufferVideoEncoder {
 }
 
 impl Drop for RgbaPixelBufferVideoEncoder {
+    /// The canvas is destroyed only once the GPU is done with every frame
+    /// that read it, and is left as it is otherwise.
     fn drop(&mut self) {
-        let _ = self.encoder.codec_device.wait_idle();
-        self.rgba_canvas = None;
+        if self.encoder.the_gpu_is_done_with_every_submission() {
+            self.rgba_canvas = None;
+        } else {
+            std::mem::forget(self.rgba_canvas.take());
+        }
     }
 }

@@ -10,11 +10,17 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma::{self as vma, Alloc};
 
-use crate::{VideoError, VulkanVideoCodecDevice, VulkanVideoCodecQueue, VulkanVideoEncodeContext};
+use crate::{
+    VideoError, VideoResult, VulkanVideoCodecDevice, VulkanVideoCodecQueue,
+    VulkanVideoEncodeContext,
+};
 
 use super::SimpleEncoder;
 use super::config::{Codec, EncodePacket, FrameType, SimpleEncoderConfig};
-use super::encodes_in_flight::{EncodeSubmission, FrameSubmittedForEncode, TimelineValueOnTheGpu};
+use super::encodes_in_flight::{
+    EncodeInFlight, EncodeSubmission, FrameNotHandedToTheEncoder, FrameSubmittedForEncode,
+    NextEncodeSlot, SourceStillReadByTheGpu, TimelineValueOnTheGpu, submit_the_encode,
+};
 
 impl SimpleEncoder {
     /// Create the encoder on `codec_device`'s queues.
@@ -271,6 +277,11 @@ impl SimpleEncoder {
         display_pts: u64,
         timestamp_ns: Option<i64>,
     ) -> Result<Vec<EncodePacket>, VideoError> {
+        // A frame the GPU still holds, as one reported stalled is held, still
+        // reads the source image, so nothing is uploaded over it.
+        if self.frames_in_flight() > 0 {
+            self.hand_out_every_encode_in_flight_later()?;
+        }
         unsafe {
             let width = self.config.width;
             let height = self.config.height;
@@ -423,26 +434,23 @@ impl SimpleEncoder {
 
     /// Convert `source` into the next encode slot's NV12 picture on the GPU
     /// and hand the encode that reads it to the encode queue, waiting on the
-    /// CPU only when every slot holds a frame not yet read back.
+    /// CPU only when every slot holds a frame not yet handed out. A frame
+    /// whose encode did not reach the queue after its conversion did keeps
+    /// its slot, and its source stays read, until the conversion is done.
     ///
     /// # Safety
     /// `source.rgba_image_view` is a live view on the encoder's device over
-    /// an image of the source's extent, live until the frame is read back.
+    /// an image of the source's extent, live until the GPU lets the frame go.
     pub(crate) unsafe fn submit_rgba_source(
         &mut self,
         source: &crate::rgb_to_nv12::RgbaSourceOfAConversion<'_>,
         timestamp_ns: Option<i64>,
-    ) -> Result<EncodeSubmission, VideoError> {
+    ) -> Result<EncodeSubmission, FrameNotHandedToTheEncoder> {
         let slot = self.free_the_next_encode_slot()?;
-        let slot_released = self
-            .encodes_in_flight
-            .as_ref()
-            .and_then(|encodes_in_flight| {
-                (slot.previous_encoded_value_of_the_slot > 0).then_some(TimelineValueOnTheGpu {
-                    timeline: encodes_in_flight.encoded_timeline,
-                    value: slot.previous_encoded_value_of_the_slot,
-                })
-            });
+        let slot_released = (slot.previous_encoded_value_of_the_slot > 0)
+            .then(|| self.the_encodes_in_flight())
+            .transpose()?
+            .map(|ring| ring.encoded_at(slot.previous_encoded_value_of_the_slot));
         let converter = self.rgb_to_nv12_converter_prepared_on_first_use()?;
         let converted =
             unsafe { converter.convert_into_slot(slot.slot_index, source, slot_released) }?;
@@ -453,7 +461,7 @@ impl SimpleEncoder {
             frame_type = FrameType::P;
         }
         let display_pts = self.frame_counter;
-        let submission = unsafe {
+        let submitted = unsafe {
             self.submit_frame_for_encode(FrameSubmittedForEncode {
                 source_view: converted.nv12_view,
                 frame_type,
@@ -462,8 +470,75 @@ impl SimpleEncoder {
                 slot,
                 source_written_on_the_gpu: Some(converted.converted),
             })
-        }?;
+        };
+        let submission = match submitted {
+            Ok(submission) => submission,
+            Err(why) => {
+                let held = self.hold_the_slot_of_a_frame_converted_and_not_encoded(
+                    slot,
+                    converted.converted,
+                    frame_type,
+                    display_pts,
+                );
+                return Err(FrameNotHandedToTheEncoder {
+                    why,
+                    still_read_by_the_gpu: held.ok().map(|submission| SourceStillReadByTheGpu {
+                        submission,
+                        source_left_in: source.rgba_image_layout.into(),
+                    }),
+                });
+            }
+        };
         self.frame_counter += 1;
+        Ok(submission)
+    }
+
+    /// Keep `slot`, whose conversion signals `converted` and whose encode
+    /// did not reach the queue, until the GPU is done with it: the encode
+    /// queue signals the slot's value once the conversion is done, or, where
+    /// even that submit is refused, the slot waits on the conversion itself.
+    fn hold_the_slot_of_a_frame_converted_and_not_encoded(
+        &mut self,
+        slot: NextEncodeSlot,
+        converted: TimelineValueOnTheGpu,
+        frame_type: FrameType,
+        display_pts: u64,
+    ) -> VideoResult<EncodeSubmission> {
+        let encoded = self.the_encodes_in_flight()?.encoded_at(slot.encoded_value);
+        let signaled_in_the_queues_order = unsafe {
+            submit_the_encode(
+                self.codec_device.as_ref(),
+                self.encode_queue,
+                None,
+                Some(converted),
+                encoded,
+            )
+        };
+        let done_on_the_gpu = match signaled_in_the_queues_order {
+            Ok(()) => encoded,
+            Err(refused) => {
+                tracing::error!(
+                    "the encode queue refused to signal a slot whose encode was refused: \
+                     {refused}; the slot waits on its conversion"
+                );
+                converted
+            }
+        };
+        let submission = self.the_next_submission();
+        self.the_encodes_in_flight_mut()?.submitted(
+            EncodeInFlight {
+                submission,
+                slot_index: slot.slot_index,
+                done_on_the_gpu,
+                frame_type,
+                display_pts,
+                timestamp_ns: None,
+                prepends_the_header: false,
+                handed_out: true,
+                predicts_from_a_frame_not_encoded: None,
+            },
+            slot.encoded_value,
+        );
         Ok(submission)
     }
 }

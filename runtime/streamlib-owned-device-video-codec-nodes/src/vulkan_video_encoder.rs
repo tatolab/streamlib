@@ -12,7 +12,9 @@ use std::time::Instant;
 use streamlib_consumer_rhi::runtime_vulkan_device_uuid_named_at_spawn;
 use tatolab_module_sdk::ModuleHost;
 
-use crate::encoded_video_publication::{EncodedVideoOutputPort, EncodedVideoPublication};
+use crate::encoded_video_publication::{
+    EncodedFramesCollected, EncodedVideoOutputPort, EncodedVideoPublication,
+};
 use crate::image_frame_on_the_video_port::ImageFrameReadByTheEncoder;
 use crate::video_codec_host_protocol::{
     VIDEO_CODEC_HOST_PROTOCOL_VERSION, VideoCodecHostRequest, VideoEncodeSessionRequest,
@@ -116,7 +118,7 @@ impl VulkanVideoEncoder {
         };
         let asked = Instant::now();
         let (reply, _) = self.session.ask(&request, 0)?;
-        let answer = reply.into_the_encode()?;
+        let mut answer = reply.into_the_encode()?;
         tracing::debug!(
             asked_ms = asked.elapsed().as_secs_f64() * 1000.0,
             frames_encoded = answer.frames_encoded.len(),
@@ -124,7 +126,7 @@ impl VulkanVideoEncoder {
             "{}: a frame was handed to the video codec host",
             self.node.node_type_name
         );
-        let the_frame_sent = answer.the_frame_sent.clone();
+        let the_frame_sent = answer.the_frame_sent.take();
         self.publish_what_the_host_answered(answer, encoded_video);
         match the_frame_sent {
             Some(Ok(outcome)) => why_the_frame_sent_was_not_encoded(outcome),
@@ -133,21 +135,18 @@ impl VulkanVideoEncoder {
         }
     }
 
-    /// Publish on `encoded_video` every frame the video codec host has
-    /// finished encoding; with `wait_for_every_frame_in_flight`, every frame
-    /// still on its GPU, as when the node stops or another session takes
-    /// over. Asks nothing while no frame is on the GPU.
+    /// Publish on `encoded_video` the frames `collected` names of those the
+    /// video codec host has on its GPU. Asks nothing while no frame is on the
+    /// GPU.
     pub fn publish_the_frames_encoded(
         &mut self,
         encoded_video: &dyn EncodedVideoOutputPort,
-        wait_for_every_frame_in_flight: bool,
+        collected: EncodedFramesCollected,
     ) -> Result<(), VideoFrameNotEncoded> {
         if self.frames_in_flight == 0 {
             return Ok(());
         }
-        let request = VideoCodecHostRequest::CollectEncodedFrames {
-            wait_for_every_frame_in_flight,
-        };
+        let request = VideoCodecHostRequest::CollectEncodedFrames { collected };
         let (reply, _) = self.session.ask(&request, 0)?;
         let answer = reply.into_the_encode()?;
         self.publish_what_the_host_answered(answer, encoded_video);

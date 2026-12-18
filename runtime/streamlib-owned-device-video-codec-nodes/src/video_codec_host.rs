@@ -184,39 +184,18 @@ pub fn serve_one_video_codec_session(connection: UnixStream, devices: &VideoCode
                     frame,
                     as_a_sync_point,
                 },
-            ) => {
-                let request_started = Instant::now();
-                let answer = encode.encode(&frame, as_a_sync_point);
-                log_how_long_an_encode_request_held_the_thread(
-                    node_type_name,
-                    "encode_frame",
-                    request_started.elapsed(),
-                    &answer,
-                );
-                answer
-                    .refusals()
-                    .for_each(end_the_host_if_the_device_was_lost);
-                connection.send(&VideoCodecHostReply::Encode(answer))
-            }
+            ) => answer_an_encode_request(&mut connection, node_type_name, "encode_frame", || {
+                encode.encode(&frame, as_a_sync_point)
+            }),
             (
                 VideoCodecSessionInTheHost::Encode(encode),
-                VideoCodecHostRequest::CollectEncodedFrames {
-                    wait_for_every_frame_in_flight,
-                },
-            ) => {
-                let request_started = Instant::now();
-                let answer = encode.collect(wait_for_every_frame_in_flight);
-                log_how_long_an_encode_request_held_the_thread(
-                    node_type_name,
-                    "collect_encoded_frames",
-                    request_started.elapsed(),
-                    &answer,
-                );
-                answer
-                    .refusals()
-                    .for_each(end_the_host_if_the_device_was_lost);
-                connection.send(&VideoCodecHostReply::Encode(answer))
-            }
+                VideoCodecHostRequest::CollectEncodedFrames { collected },
+            ) => answer_an_encode_request(
+                &mut connection,
+                node_type_name,
+                "collect_encoded_frames",
+                || encode.collect(collected),
+            ),
             (
                 VideoCodecSessionInTheHost::Decode(decode),
                 VideoCodecHostRequest::DecodeAccessUnit(access_unit),
@@ -246,6 +225,28 @@ pub fn serve_one_video_codec_session(connection: UnixStream, devices: &VideoCode
         }
     }
     tracing::info!("{node_type_name}: a session closed on the video codec host");
+}
+
+/// Answer one encode request with what `answered` comes to, logging how
+/// long it held the session's thread and ending the host on a lost device.
+fn answer_an_encode_request(
+    connection: &mut VideoCodecHostConnection<UnixStream>,
+    node_type_name: &str,
+    request: &str,
+    answered: impl FnOnce() -> VideoEncodeAnswer,
+) -> std::io::Result<()> {
+    let request_started = Instant::now();
+    let answer = answered();
+    log_how_long_an_encode_request_held_the_thread(
+        node_type_name,
+        request,
+        request_started.elapsed(),
+        &answer,
+    );
+    answer
+        .refusals()
+        .for_each(end_the_host_if_the_device_was_lost);
+    connection.send(&VideoCodecHostReply::Encode(answer))
 }
 
 /// Decode `access_unit` and send what it came to, with the DMA-BUF of each

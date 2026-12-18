@@ -12,20 +12,21 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma::{self as vma, Alloc};
 
+use crate::rgb_to_nv12::SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE;
 use crate::{VideoError, VulkanVideoEncodeContext};
 
 /// The images and recording state of one conversion slot.
 pub(crate) struct Nv12ConversionSlot {
     // Compute-output NV12 image — STORAGE + TRANSFER_SRC, no video profile.
     pub(crate) compute_nv12_image: vk::Image,
-    compute_nv12_allocation: vma::Allocation,
+    compute_nv12_allocation: Option<vma::Allocation>,
     pub(crate) luma_view: vk::ImageView,
     pub(crate) chroma_view: vk::ImageView,
 
     // Encode-src NV12 image — VIDEO_ENCODE_SRC_KHR + TRANSFER_DST + SAMPLED,
     // with the encode video profile list chained at create time.
     pub(crate) encode_nv12_image: vk::Image,
-    encode_nv12_allocation: vma::Allocation,
+    encode_nv12_allocation: Option<vma::Allocation>,
     pub(crate) encode_nv12_color_view: vk::ImageView,
 
     pub(crate) command_buffer: vk::CommandBuffer,
@@ -60,11 +61,11 @@ impl Nv12ConversionSlot {
         let allocator = ctx.allocator();
         let mut slot = Self {
             compute_nv12_image: vk::Image::null(),
-            compute_nv12_allocation: unsafe { std::mem::zeroed() },
+            compute_nv12_allocation: None,
             luma_view: vk::ImageView::null(),
             chroma_view: vk::ImageView::null(),
             encode_nv12_image: vk::Image::null(),
-            encode_nv12_allocation: unsafe { std::mem::zeroed() },
+            encode_nv12_allocation: None,
             encode_nv12_color_view: vk::ImageView::null(),
             command_buffer,
             descriptor_set,
@@ -114,7 +115,7 @@ impl Nv12ConversionSlot {
         let (compute_nv12_image, compute_nv12_allocation) =
             unsafe { allocator.create_image(compute_nv12_image_info, &alloc_options) }?;
         self.compute_nv12_image = compute_nv12_image;
-        self.compute_nv12_allocation = compute_nv12_allocation;
+        self.compute_nv12_allocation = Some(compute_nv12_allocation);
 
         // The profile list MUST match the video session profile exactly,
         // including the encode_usage pNext chain; without it the validation
@@ -148,7 +149,7 @@ impl Nv12ConversionSlot {
         let (encode_nv12_image, encode_nv12_allocation) =
             unsafe { allocator.create_image(encode_nv12_image_info, &alloc_options) }?;
         self.encode_nv12_image = encode_nv12_image;
-        self.encode_nv12_allocation = encode_nv12_allocation;
+        self.encode_nv12_allocation = Some(encode_nv12_allocation);
 
         // COLOR view of the encode-src image for vkCmdEncodeVideoKHR.
         let mut color_view_ycbcr_info =
@@ -159,7 +160,7 @@ impl Nv12ConversionSlot {
                     .image(encode_nv12_image)
                     .view_type(vk::ImageViewType::_2D)
                     .format(vk::Format::G8_B8R8_2PLANE_420_UNORM)
-                    .subresource_range(subresource_range_of(vk::ImageAspectFlags::COLOR))
+                    .subresource_range(SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE)
                     .push_next(&mut color_view_ycbcr_info),
                 None,
             )
@@ -205,11 +206,11 @@ impl Nv12ConversionSlot {
                     device.destroy_image_view(view, None);
                 }
             }
-            if self.encode_nv12_image != vk::Image::null() {
-                allocator.destroy_image(self.encode_nv12_image, self.encode_nv12_allocation);
+            if let Some(allocation) = self.encode_nv12_allocation.take() {
+                allocator.destroy_image(self.encode_nv12_image, allocation);
             }
-            if self.compute_nv12_image != vk::Image::null() {
-                allocator.destroy_image(self.compute_nv12_image, self.compute_nv12_allocation);
+            if let Some(allocation) = self.compute_nv12_allocation.take() {
+                allocator.destroy_image(self.compute_nv12_image, allocation);
             }
         }
         self.chroma_view = vk::ImageView::null();
@@ -220,13 +221,11 @@ impl Nv12ConversionSlot {
     }
 }
 
-fn subresource_range_of(aspect_mask: vk::ImageAspectFlags) -> vk::ImageSubresourceRange {
+/// One plane of a single-mip, single-layer image.
+fn plane_subresource_range(plane: vk::ImageAspectFlags) -> vk::ImageSubresourceRange {
     vk::ImageSubresourceRange {
-        aspect_mask,
-        base_mip_level: 0,
-        level_count: 1,
-        base_array_layer: 0,
-        layer_count: 1,
+        aspect_mask: plane,
+        ..SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE
     }
 }
 
@@ -244,7 +243,7 @@ unsafe fn plane_storage_view(
                 .image(image)
                 .view_type(vk::ImageViewType::_2D)
                 .format(format)
-                .subresource_range(subresource_range_of(plane))
+                .subresource_range(plane_subresource_range(plane))
                 .push_next(&mut storage_usage),
             None,
         )

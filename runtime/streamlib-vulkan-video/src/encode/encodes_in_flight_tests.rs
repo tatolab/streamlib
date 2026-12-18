@@ -5,11 +5,9 @@
 //! are held back on a timeline the test signals: a submit returns before the
 //! write it reads is done, nothing waits for it on the CPU, each packet is
 //! read back once its encode completes and in the order its frame was
-//! handed, and an encode held past the bound is reported stalled rather than
-//! waited on for ever.
+//! handed, and every access unit decodes.
 
 use std::sync::Arc;
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use vulkanalia::prelude::v1_4::*;
@@ -23,14 +21,14 @@ use crate::hardware_test_codec_device::{
 };
 use crate::rgb_to_nv12::RgbaSourceOfAConversion;
 use crate::{
-    Codec, EncodeFinished, Preset, SimpleDecoder, SimpleDecoderConfig, SimpleEncoder,
-    SimpleEncoderConfig, VideoError, VulkanVideoCodecDevice,
+    Codec, EncodeFinished, EncodePacket, Preset, SimpleDecoder, SimpleDecoderConfig, SimpleEncoder,
+    SimpleEncoderConfig, VulkanVideoCodecDevice,
 };
 
 use super::{ENCODES_IN_FLIGHT, EncodeSubmission, TimelineValueOnTheGpu};
 
-const PICTURE_WIDTH: u32 = 256;
-const PICTURE_HEIGHT: u32 = 256;
+pub(super) const PICTURE_WIDTH: u32 = 256;
+pub(super) const PICTURE_HEIGHT: u32 = 256;
 const FRAME_INTERVAL_NS: i64 = 33_333_333;
 
 /// How long the test holds a write back before it signals it: far longer
@@ -42,15 +40,18 @@ const LONGEST_A_SUBMIT_TAKES: Duration = Duration::from_millis(500);
 
 /// An RGBA picture on the encode device, cleared to one color and left in
 /// `SHADER_READ_ONLY_OPTIMAL`.
-struct RgbaPictureOnTheDevice {
+pub(super) struct RgbaPictureOnTheDevice {
     codec_device: Arc<dyn VulkanVideoCodecDevice>,
     image: vk::Image,
     allocation: vma::Allocation,
-    view: vk::ImageView,
+    pub(super) view: vk::ImageView,
 }
 
 impl RgbaPictureOnTheDevice {
-    fn cleared_to(codec_device: &Arc<dyn VulkanVideoCodecDevice>, color: [f32; 4]) -> Self {
+    pub(super) fn cleared_to(
+        codec_device: &Arc<dyn VulkanVideoCodecDevice>,
+        color: [f32; 4],
+    ) -> Self {
         let device = codec_device.device();
         let image_info = vk::ImageCreateInfo::builder()
             .image_type(vk::ImageType::_2D)
@@ -202,13 +203,13 @@ impl Drop for RgbaPictureOnTheDevice {
 
 /// A timeline standing in for a producer's `produce_done`, which the test
 /// signals from the CPU when it lets a held-back write land.
-struct ProducersWriteTimeline {
+pub(super) struct ProducersWriteTimeline {
     codec_device: Arc<dyn VulkanVideoCodecDevice>,
     timeline: vk::Semaphore,
 }
 
 impl ProducersWriteTimeline {
-    fn at_zero(codec_device: &Arc<dyn VulkanVideoCodecDevice>) -> Self {
+    pub(super) fn at_zero(codec_device: &Arc<dyn VulkanVideoCodecDevice>) -> Self {
         let mut timeline_type = vk::SemaphoreTypeCreateInfo::builder()
             .semaphore_type(vk::SemaphoreType::TIMELINE)
             .initial_value(0);
@@ -225,14 +226,14 @@ impl ProducersWriteTimeline {
         }
     }
 
-    fn the_write_at(&self, value: u64) -> TimelineValueOnTheGpu {
+    pub(super) fn the_write_at(&self, value: u64) -> TimelineValueOnTheGpu {
         TimelineValueOnTheGpu {
             timeline: self.timeline,
             value,
         }
     }
 
-    fn signal_the_write_at(&self, value: u64) {
+    pub(super) fn signal_the_write_at(&self, value: u64) {
         let signal = vk::SemaphoreSignalInfo::builder()
             .semaphore(self.timeline)
             .value(value);
@@ -241,8 +242,22 @@ impl ProducersWriteTimeline {
     }
 }
 
+/// A value past every write a test holds back, which the timeline reaches
+/// as it is dropped.
+const PAST_EVERY_WRITE_HELD_BACK: u64 = 1 << 32;
+
 impl Drop for ProducersWriteTimeline {
+    /// Every write still held back lands first, so a test that fails while
+    /// it holds one ends instead of waiting on the device for ever.
     fn drop(&mut self) {
+        let reached = unsafe {
+            self.codec_device
+                .device()
+                .get_semaphore_counter_value(self.timeline)
+        };
+        if reached.is_ok_and(|reached| reached < PAST_EVERY_WRITE_HELD_BACK) {
+            self.signal_the_write_at(PAST_EVERY_WRITE_HELD_BACK);
+        }
         let _ = self.codec_device.wait_idle();
         unsafe {
             self.codec_device
@@ -252,7 +267,10 @@ impl Drop for ProducersWriteTimeline {
     }
 }
 
-fn encoder_on(codec_device: &Arc<dyn VulkanVideoCodecDevice>, codec: Codec) -> SimpleEncoder {
+pub(super) fn encoder_on(
+    codec_device: &Arc<dyn VulkanVideoCodecDevice>,
+    codec: Codec,
+) -> SimpleEncoder {
     SimpleEncoder::new(
         Arc::clone(codec_device),
         SimpleEncoderConfig {
@@ -270,13 +288,13 @@ fn encoder_on(codec_device: &Arc<dyn VulkanVideoCodecDevice>, codec: Codec) -> S
     .expect("an encode session on the owned device")
 }
 
-fn timestamp_of_frame(frame_index: u64) -> i64 {
+pub(super) fn timestamp_of_frame(frame_index: u64) -> i64 {
     1_000_000_000 + frame_index as i64 * FRAME_INTERVAL_NS
 }
 
 /// Hand `picture` to `encoder`, its write landing once `producers_write`
 /// is reached.
-fn submit_the_picture(
+pub(super) fn submit_the_picture(
     encoder: &mut SimpleEncoder,
     picture: &RgbaPictureOnTheDevice,
     producers_write: Option<TimelineValueOnTheGpu>,
@@ -423,9 +441,18 @@ fn every_frame_reads_back_in_the_order_it_was_handed_and_decodes(codec: Codec) {
         "{codec:?}: the stream opens a group"
     );
 
-    let Some(decode_device) = owned_video_decode_device_on_the_first_gpu() else {
-        return;
-    };
+    if let Some(pictures) = decodes_to_pictures(codec, &packets) {
+        assert_eq!(
+            pictures,
+            packets.len(),
+            "{codec:?}: every access unit decodes to a picture"
+        );
+    }
+}
+
+/// How many pictures `packets` decode to, `None` on a GPU with no decoder.
+pub(super) fn decodes_to_pictures(codec: Codec, packets: &[EncodePacket]) -> Option<usize> {
+    let decode_device = owned_video_decode_device_on_the_first_gpu()?;
     let mut decoder = SimpleDecoder::new(
         decode_device,
         SimpleDecoderConfig {
@@ -435,17 +462,13 @@ fn every_frame_reads_back_in_the_order_it_was_handed_and_decodes(codec: Codec) {
     )
     .expect("a decoder on the owned device");
     let mut pictures_decoded = 0;
-    for packet in &packets {
+    for packet in packets {
         pictures_decoded += decoder
             .feed(&packet.data)
             .expect("each access unit decodes")
             .len();
     }
-    assert_eq!(
-        pictures_decoded,
-        packets.len(),
-        "{codec:?}: every access unit decodes to a picture"
-    );
+    Some(pictures_decoded)
 }
 
 #[test]
@@ -456,53 +479,4 @@ fn h264_every_frame_reads_back_in_the_order_it_was_handed_and_decodes() {
 #[test]
 fn h265_every_frame_reads_back_in_the_order_it_was_handed_and_decodes() {
     every_frame_reads_back_in_the_order_it_was_handed_and_decodes(Codec::H265);
-}
-
-#[test]
-fn an_encode_held_past_the_bound_is_reported_stalled_instead_of_waited_on() {
-    let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
-        return;
-    };
-    let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
-    let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
-    let mut encoder = encoder_on(&codec_device, Codec::H264);
-    let submission = submit_the_picture(
-        &mut encoder,
-        &picture,
-        Some(producers_write.the_write_at(1)),
-        0,
-    );
-
-    let bound = Duration::from_millis(300);
-    let (answered, answer) = mpsc::channel();
-    let waiting = std::thread::spawn(move || {
-        let finished = encoder.wait_for_every_encode_in_flight_at_most(bound);
-        let _ = answered.send(finished);
-        encoder
-    });
-    let finished = answer.recv_timeout(bound * 20);
-    // Let the held-back write land, so a wait that never gave up ends and
-    // the encoder tears down.
-    producers_write.signal_the_write_at(1);
-    let encoder = waiting.join().expect("the waiting thread ends");
-    let finished = finished.expect("the wait for a held-back encode gave up at its bound");
-
-    assert_eq!(finished.len(), 1, "the stalled frame is reported once");
-    assert_eq!(finished[0].submission, submission);
-    assert!(
-        matches!(
-            finished[0].outcome,
-            Err(VideoError::EncodeStalled {
-                submission_number: 0,
-                waited,
-            }) if waited >= bound
-        ),
-        "the frame is reported stalled after the bound: {:?}",
-        finished[0].outcome
-    );
-    assert_eq!(
-        encoder.frames_in_flight(),
-        0,
-        "the stalled frame is let go of"
-    );
 }

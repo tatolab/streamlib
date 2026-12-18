@@ -54,6 +54,16 @@ pub enum VideoError {
         submission_number: u64,
         waited: std::time::Duration,
     },
+    /// The frame handed as `submission_number` predicts from frame
+    /// `frame_not_encoded`, which was not encoded, so it is let go of too.
+    EncodedFromAFrameNotEncoded {
+        submission_number: u64,
+        frame_not_encoded: u64,
+    },
+    /// Every encode slot is held, the next one by frame `frame_holding_it`,
+    /// which the GPU still holds after it was let go of unread, so no frame
+    /// is taken until the GPU is done with it.
+    EncodeSlotStillOnTheGpu { frame_holding_it: u64 },
 }
 
 impl std::fmt::Display for VideoError {
@@ -101,6 +111,20 @@ impl std::fmt::Display for VideoError {
                 f,
                 "frame {submission_number} did not finish encoding within {waited:?}, so it was \
                  let go of unread; the next frame starts a new group"
+            ),
+            Self::EncodedFromAFrameNotEncoded {
+                submission_number,
+                frame_not_encoded,
+            } => write!(
+                f,
+                "frame {submission_number} predicts from frame {frame_not_encoded}, which was not \
+                 encoded, so it was let go of too; the next frame starts a new group"
+            ),
+            Self::EncodeSlotStillOnTheGpu { frame_holding_it } => write!(
+                f,
+                "every encode slot is held, the next by frame {frame_holding_it}, which the GPU \
+                 still holds after it was let go of unread; no frame is taken until the GPU is \
+                 done with it"
             ),
         }
     }

@@ -20,7 +20,7 @@ use super::SimpleEncoder;
 use super::config::{FrameType, RateControlMode};
 use super::encode_frame_reference_planning::{CodedFrame, EncodeFrameReferencePlan};
 use super::encodes_in_flight::{
-    EncodeInFlight, EncodeSubmission, FrameSubmittedForEncode, TimelineValueOnTheGpu,
+    EncodeInFlight, EncodeSubmission, FrameSubmittedForEncode,
     record_the_bitstream_handed_to_the_host, record_the_wait_for_every_earlier_encode,
     submit_the_encode,
 };
@@ -71,18 +71,12 @@ impl SimpleEncoder {
                     "Encoder not configured -- call configure() first".to_string(),
                 ));
             }
-            let encodes_in_flight = self
-                .encodes_in_flight
-                .as_ref()
-                .ok_or_else(|| VideoError::Rhi("the encoder has no ring of encode slots".into()))?;
-            let command_buffer = encodes_in_flight.slots[slot.slot_index].command_buffer;
-            let encoded_timeline = encodes_in_flight.encoded_timeline;
-            let bitstream_buffer = encodes_in_flight.slots[slot.slot_index]
-                .bitstream_buffer
-                .buffer();
-            let bitstream_buffer_size = encodes_in_flight.slots[slot.slot_index]
-                .bitstream_buffer
-                .size();
+            let encodes_in_flight = self.the_encodes_in_flight()?;
+            let encode_slot = encodes_in_flight.slot(slot.slot_index)?;
+            let command_buffer = encode_slot.command_buffer;
+            let bitstream_buffer = encode_slot.bitstream_buffer.buffer();
+            let bitstream_buffer_size = encode_slot.bitstream_buffer.size();
+            let encoded = encodes_in_flight.encoded_at(slot.encoded_value);
             let query_index = slot.slot_index as u32;
 
             let aligned_w = self.aligned_width;
@@ -909,12 +903,9 @@ impl SimpleEncoder {
             submit_the_encode(
                 self.codec_device.as_ref(),
                 self.encode_queue,
-                command_buffer,
+                Some(command_buffer),
                 source_written_on_the_gpu,
-                TimelineValueOnTheGpu {
-                    timeline: encoded_timeline,
-                    value: slot.encoded_value,
-                },
+                encoded,
             )?;
             if resets_the_session {
                 self.session_initialized = true;
@@ -941,24 +932,33 @@ impl SimpleEncoder {
                 h265_poc,
             });
 
-            let submission = EncodeSubmission {
-                number: self.submissions_handed,
-            };
-            self.submissions_handed += 1;
             let prepends_the_header =
                 frame_type == FrameType::Idr && (display_pts == 0 || self.prepend_header);
-            if let Some(encodes_in_flight) = self.encodes_in_flight.as_mut() {
-                encodes_in_flight.submitted(EncodeInFlight {
+            let submission = self.the_next_submission();
+            self.the_encodes_in_flight_mut()?.submitted(
+                EncodeInFlight {
                     submission,
                     slot_index: slot.slot_index,
-                    encoded_value: slot.encoded_value,
+                    done_on_the_gpu: encoded,
                     frame_type,
                     display_pts,
                     timestamp_ns,
                     prepends_the_header,
-                });
-            }
+                    handed_out: false,
+                    predicts_from_a_frame_not_encoded: None,
+                },
+                slot.encoded_value,
+            );
             Ok(submission)
         }
+    }
+
+    /// Name the next frame handed to the encoder.
+    pub(crate) fn the_next_submission(&mut self) -> EncodeSubmission {
+        let submission = EncodeSubmission {
+            number: self.submissions_handed,
+        };
+        self.submissions_handed += 1;
+        submission
     }
 }

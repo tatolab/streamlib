@@ -3,20 +3,37 @@
 
 use std::os::unix::net::UnixStream;
 
+use streamlib_consumer_rhi::VulkanLayout;
 use streamlib_vulkan_video::{
     EncodeFinished, EncodePacket, EncodeSubmission, FrameType, VideoError,
 };
 
-use crate::video_frames_on_the_gpu::{VideoFrameOnTheGpu, VideoFramesOnTheGpu};
+use crate::video_frames_on_the_gpu::{
+    SurfaceHeldUntilTheGpuLetsGo, VideoFrameOnTheGpu, VideoFramesOnTheGpu,
+};
+
+/// A layout the encode leaves a texture in that differs from the one it was
+/// published in, so letting the frame go publishes it.
+const LAYOUT_LEFT_IN: VulkanLayout = VulkanLayout(5);
 
 fn handed(number: u64, timestamp_ns: i64, minted_a_session: bool) -> VideoFrameOnTheGpu {
     VideoFrameOnTheGpu {
         submission: EncodeSubmission { number },
-        surface_id_checked_out: None,
-        layout_to_publish: None,
+        surface_held: None,
         timestamp_ns,
         coded_extent: (1920, 1088),
         minted_a_session,
+    }
+}
+
+/// A frame holding surface `surface-<number>` until the GPU lets it go.
+fn handed_holding_its_surface(number: u64, timestamp_ns: i64) -> VideoFrameOnTheGpu {
+    VideoFrameOnTheGpu {
+        surface_held: Some(SurfaceHeldUntilTheGpuLetsGo {
+            surface_id: format!("surface-{number}"),
+            layout_to_publish: Some(LAYOUT_LEFT_IN),
+        }),
+        ..handed(number, timestamp_ns, false)
     }
 }
 
@@ -43,6 +60,37 @@ fn stalled(number: u64) -> EncodeFinished {
     }
 }
 
+fn encoded_from(number: u64, frame_not_encoded: u64) -> EncodeFinished {
+    EncodeFinished {
+        submission: EncodeSubmission { number },
+        outcome: Err(VideoError::EncodedFromAFrameNotEncoded {
+            submission_number: number,
+            frame_not_encoded,
+        }),
+    }
+}
+
+/// A surface-share connection whose service is gone: each layout a frame
+/// let go of publishes is refused, which reports which surface it was.
+fn surface_share_with_no_service() -> UnixStream {
+    let (surface_share, service) = UnixStream::pair().unwrap();
+    drop(service);
+    surface_share
+}
+
+fn layouts_published_for(not_encoded: &[String]) -> Vec<String> {
+    not_encoded
+        .iter()
+        .filter(|why| why.contains("could not be published"))
+        .map(|why| {
+            why.split('"')
+                .nth(1)
+                .expect("the surface named in quotes")
+                .to_string()
+        })
+        .collect()
+}
+
 /// Each frame read back carries its own frame's timestamp, in the order the
 /// frames were handed, however many are read back in one answer.
 #[test]
@@ -52,7 +100,12 @@ fn every_frame_read_back_keeps_its_own_timestamp_and_order() {
     for (number, timestamp_ns) in [(0, 100), (1, 133), (2, 166)] {
         on_the_gpu.handed(handed(number, timestamp_ns, number == 0));
     }
-    on_the_gpu.finished("H264Encoder", &surface_share, vec![encoded(0), encoded(1)]);
+    on_the_gpu.finished(
+        "H264Encoder",
+        &surface_share,
+        vec![encoded(0), encoded(1)],
+        Some(EncodeSubmission { number: 2 }),
+    );
     assert_eq!(on_the_gpu.count(), 1);
     let (frames_encoded, not_encoded) = on_the_gpu.take_what_was_read_back();
     assert!(not_encoded.is_empty(), "{not_encoded:?}");
@@ -67,52 +120,141 @@ fn every_frame_read_back_keeps_its_own_timestamp_and_order() {
             .collect::<Vec<_>>(),
         [(100, true, 0), (133, false, 1)]
     );
-    on_the_gpu.finished("H264Encoder", &surface_share, vec![encoded(2)]);
+    on_the_gpu.finished("H264Encoder", &surface_share, vec![encoded(2)], None);
     assert_eq!(on_the_gpu.take_what_was_read_back().0[0].timestamp_ns, 166);
     assert_eq!(on_the_gpu.count(), 0);
 }
 
-/// A minted session's first frame that stalled is reported by its
-/// timestamp, and the next frame encoded is the one that opens the session.
+/// A stalled frame and every frame behind it are reported, none of them
+/// published; each keeps its surface checked out and its layout unpublished
+/// until the GPU lets it go; and the session the stalled frame opened is
+/// opened by the next frame encoded.
 #[test]
-fn a_stalled_frame_is_reported_and_the_session_it_opened_is_opened_by_the_next() {
-    let (surface_share, _peer) = UnixStream::pair().unwrap();
+fn a_stalled_frame_and_those_behind_it_are_held_until_the_gpu_lets_them_go() {
+    let surface_share = surface_share_with_no_service();
     let mut on_the_gpu = VideoFramesOnTheGpu::default();
-    on_the_gpu.handed(handed(0, 100, true));
-    on_the_gpu.handed(handed(1, 133, false));
-    on_the_gpu.finished("H264Encoder", &surface_share, vec![stalled(0), encoded(1)]);
+    on_the_gpu.handed(VideoFrameOnTheGpu {
+        minted_a_session: true,
+        ..handed_holding_its_surface(0, 100)
+    });
+    on_the_gpu.handed(handed_holding_its_surface(1, 133));
+    on_the_gpu.finished(
+        "H264Encoder",
+        &surface_share,
+        vec![stalled(0), encoded_from(1, 0)],
+        Some(EncodeSubmission { number: 0 }),
+    );
     let (frames_encoded, not_encoded) = on_the_gpu.take_what_was_read_back();
-    assert_eq!(not_encoded.len(), 1);
+    assert!(
+        frames_encoded.is_empty(),
+        "no frame is published between a stall and the next group: {frames_encoded:?}"
+    );
+    assert_eq!(not_encoded.len(), 2, "{not_encoded:?}");
     assert!(
         not_encoded[0].contains("stamped 100") && not_encoded[0].contains("did not finish"),
         "{not_encoded:?}"
     );
-    assert_eq!(frames_encoded.len(), 1);
+    assert!(not_encoded[1].contains("stamped 133"), "{not_encoded:?}");
+    assert_eq!(on_the_gpu.still_held_after_they_were_reported(), 2);
+
+    on_the_gpu.finished(
+        "H264Encoder",
+        &surface_share,
+        Vec::new(),
+        Some(EncodeSubmission { number: 1 }),
+    );
     assert_eq!(
-        (
-            frames_encoded[0].timestamp_ns,
-            frames_encoded[0].minted_a_session
-        ),
-        (133, true)
+        layouts_published_for(&on_the_gpu.take_what_was_read_back().1),
+        ["surface-0"],
+        "only the frame the GPU let go of is let go of"
+    );
+
+    on_the_gpu.handed(handed(2, 166, false));
+    on_the_gpu.finished("H264Encoder", &surface_share, vec![encoded(2)], None);
+    let (frames_encoded, not_encoded) = on_the_gpu.take_what_was_read_back();
+    assert_eq!(layouts_published_for(&not_encoded), ["surface-1"]);
+    assert_eq!(on_the_gpu.still_held_after_they_were_reported(), 0);
+    assert_eq!(
+        frames_encoded
+            .iter()
+            .map(|frame| (frame.timestamp_ns, frame.minted_a_session))
+            .collect::<Vec<_>>(),
+        [(166, true)]
     );
 }
 
-/// A frame read back out of the order handed is reported, not taken for the
-/// frame it is not.
+/// A frame refused after the GPU began to read it is reported and held
+/// until the GPU lets it go.
+#[test]
+fn a_frame_refused_while_the_gpu_reads_it_is_held_until_the_gpu_lets_it_go() {
+    let surface_share = surface_share_with_no_service();
+    let mut on_the_gpu = VideoFramesOnTheGpu::default();
+    on_the_gpu.refused_while_the_gpu_reads_it(
+        "H264Encoder",
+        handed_holding_its_surface(0, 100),
+        "the encode queue refused it",
+    );
+    assert_eq!(on_the_gpu.count(), 0, "it waits for no read back");
+    on_the_gpu.let_go_of_the_frames_the_gpu_is_done_with(
+        "H264Encoder",
+        &surface_share,
+        Some(EncodeSubmission { number: 0 }),
+    );
+    let (_, not_encoded) = on_the_gpu.take_what_was_read_back();
+    assert!(not_encoded[0].contains("stamped 100"), "{not_encoded:?}");
+    assert!(layouts_published_for(&not_encoded).is_empty());
+    on_the_gpu.let_go_of_the_frames_the_gpu_is_done_with("H264Encoder", &surface_share, None);
+    assert_eq!(
+        layouts_published_for(&on_the_gpu.take_what_was_read_back().1),
+        ["surface-0"]
+    );
+}
+
+/// A packet read back for a frame no frame on the GPU names is reported and
+/// dropped, never published under another frame's timestamp or extent.
 #[test]
 fn a_frame_read_back_out_of_order_is_reported() {
     let (surface_share, _peer) = UnixStream::pair().unwrap();
     let mut on_the_gpu = VideoFramesOnTheGpu::default();
-    on_the_gpu.handed(handed(0, 100, false));
-    on_the_gpu.finished("H264Encoder", &surface_share, vec![encoded(1), encoded(2)]);
-    let (_, not_encoded) = on_the_gpu.take_what_was_read_back();
+    on_the_gpu.handed(handed(3, 100, false));
+    on_the_gpu.finished(
+        "H264Encoder",
+        &surface_share,
+        vec![encoded(1), encoded(2)],
+        Some(EncodeSubmission { number: 3 }),
+    );
+    let (frames_encoded, not_encoded) = on_the_gpu.take_what_was_read_back();
+    assert!(frames_encoded.is_empty(), "{frames_encoded:?}");
     assert_eq!(not_encoded.len(), 2, "{not_encoded:?}");
     assert!(
-        not_encoded[0].contains("where frame 0 was the oldest"),
+        not_encoded
+            .iter()
+            .all(|why| why.contains("which no frame on the GPU names")),
         "{not_encoded:?}"
     );
+    assert_eq!(on_the_gpu.count(), 1, "the frame still on the GPU is kept");
+}
+
+/// A frame the encoder skipped is reported as never read back, and the
+/// frame read back after it keeps its own timestamp.
+#[test]
+fn a_frame_read_back_past_one_skipped_keeps_its_own_timestamp() {
+    let (surface_share, _peer) = UnixStream::pair().unwrap();
+    let mut on_the_gpu = VideoFramesOnTheGpu::default();
+    on_the_gpu.handed(handed(0, 100, false));
+    on_the_gpu.handed(handed(1, 133, false));
+    on_the_gpu.finished("H264Encoder", &surface_share, vec![encoded(1)], None);
+    let (frames_encoded, not_encoded) = on_the_gpu.take_what_was_read_back();
+    assert_eq!(not_encoded.len(), 1, "{not_encoded:?}");
     assert!(
-        not_encoded[1].contains("no frame on the GPU names"),
+        not_encoded[0].contains("stamped 100") && not_encoded[0].contains("never read it back"),
         "{not_encoded:?}"
+    );
+    assert_eq!(
+        frames_encoded
+            .iter()
+            .map(|frame| frame.timestamp_ns)
+            .collect::<Vec<_>>(),
+        [133]
     );
 }

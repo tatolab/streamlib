@@ -26,11 +26,13 @@ use streamlib_surface_client::{
     pool_slot_key_of_surface_id, release_check_out_on_surface_share,
 };
 use streamlib_vulkan_video::{
-    EncodeSubmission, Preset, RgbaPixelBufferVideoEncoder, RgbaTextureProducedInAnotherProcess,
-    SimpleEncoder, SimpleEncoderConfig, VideoError, VulkanVideoCodecDevice,
+    EncodeSubmission, FrameNotHandedToTheEncoder, Preset, RgbaPixelBufferVideoEncoder,
+    RgbaTextureProducedInAnotherProcess, SimpleEncoder, SimpleEncoderConfig, VideoError,
+    VulkanVideoCodecDevice,
 };
 
 use crate::VideoCodecNodeIdentity;
+use crate::encoded_video_publication::EncodedFramesCollected;
 use crate::image_frame_on_the_video_port::{
     ImageFrameReadByTheEncoder, ImageFrameStatedByItsMessage,
 };
@@ -43,7 +45,9 @@ use crate::video_codec_retry_gate::{
 };
 use crate::video_encoder_settings::{VideoEncodeSessionShape, VideoEncoderSettings};
 pub use crate::video_frames_on_the_gpu::VideoFrameEncoded;
-use crate::video_frames_on_the_gpu::{VideoFrameOnTheGpu, VideoFramesOnTheGpu};
+use crate::video_frames_on_the_gpu::{
+    SurfaceHeldUntilTheGpuLetsGo, VideoFrameOnTheGpu, VideoFramesOnTheGpu,
+};
 
 /// Imports kept, one per producer pool slot; a producer's pool is far smaller.
 const MOST_SURFACE_IMPORTS_KEPT: usize = 32;
@@ -247,15 +251,15 @@ impl VideoEncodeOnADevice {
         as_a_sync_point: bool,
     ) -> VideoEncodeAnswer {
         let the_frame_sent = self.hand_the_frame_to_the_gpu(frame, as_a_sync_point);
-        self.read_back_what_finished(false);
+        self.read_back_what_finished(EncodedFramesCollected::ThoseFinished);
         self.answer(Some(the_frame_sent))
     }
 
-    /// Answer with every frame whose encode has finished; with
-    /// `wait_for_every_frame_in_flight`, with every frame on the GPU, each
-    /// waited for at most the encoder's bound.
-    pub fn collect(&mut self, wait_for_every_frame_in_flight: bool) -> VideoEncodeAnswer {
-        self.read_back_what_finished(wait_for_every_frame_in_flight);
+    /// Answer with the frames `collected` names: those whose encodes have
+    /// finished, or every frame on the GPU, each waited for at most the
+    /// encoder's bound.
+    pub fn collect(&mut self, collected: EncodedFramesCollected) -> VideoEncodeAnswer {
+        self.read_back_what_finished(collected);
         self.answer(None)
     }
 
@@ -272,23 +276,40 @@ impl VideoEncodeOnADevice {
         }
     }
 
-    /// Read back the frames whose encodes have finished, or, with
-    /// `wait_for_every_frame_in_flight`, every frame on the GPU.
-    fn read_back_what_finished(&mut self, wait_for_every_frame_in_flight: bool) {
+    /// Read back the frames `collected` names, and let go of every frame the
+    /// GPU is done with.
+    fn read_back_what_finished(&mut self, collected: EncodedFramesCollected) {
         let Some(session) = self.minted_session.as_mut() else {
             return;
         };
         let encoder = session.encoder.encoder_mut();
-        let finished = if wait_for_every_frame_in_flight {
-            encoder.wait_for_every_encode_in_flight()
-        } else {
-            encoder.take_the_finished_encodes()
+        let finished = match collected {
+            EncodedFramesCollected::EveryFrameInFlight => encoder.wait_for_every_encode_in_flight(),
+            EncodedFramesCollected::ThoseFinished => encoder.take_the_finished_encodes(),
         };
+        let first_frame_the_gpu_still_holds = encoder.first_frame_the_gpu_still_holds();
         self.frames_on_the_gpu.finished(
             self.node.node_type_name,
             &self.surface_share_connection,
             finished,
+            first_frame_the_gpu_still_holds,
         );
+    }
+
+    /// Read back every frame on the GPU and refuse, naming `what_waits`,
+    /// while the GPU still holds one, as it holds one reported stalled:
+    /// what it reads is let go of only once the GPU is done with it.
+    fn the_gpu_lets_every_frame_go(&mut self, what_waits: &str) -> Result<(), String> {
+        self.read_back_what_finished(EncodedFramesCollected::EveryFrameInFlight);
+        let still_held = self.frames_on_the_gpu.still_held_after_they_were_reported();
+        if still_held == 0 {
+            return Ok(());
+        }
+        Err(format!(
+            "{}: the GPU still holds {still_held} frame(s) reported not encoded, so {what_waits} \
+             waits until it lets them go; this frame is not encoded",
+            self.node.node_type_name
+        ))
     }
 
     fn hand_the_frame_to_the_gpu(
@@ -354,35 +375,36 @@ impl VideoEncodeOnADevice {
         }
     }
 
-    /// The frame `submission` names is on the GPU: keep it, holding the check-out of
-    /// `surface_id_checked_out` until it is read back.
+    /// The frame `submission` names is on the GPU: keep it, holding
+    /// `surface_held` until the GPU lets it go.
     fn keep_the_frame_handed(
         &mut self,
         frame: &VideoFrameToEncode,
         submission: EncodeSubmission,
-        surface_id_checked_out: Option<String>,
-        layout_to_publish: Option<VulkanLayout>,
+        surface_held: Option<SurfaceHeldUntilTheGpuLetsGo>,
     ) {
+        let frame_on_the_gpu = self.frame_on_the_gpu(frame, submission, surface_held);
+        self.frames_on_the_gpu.handed(frame_on_the_gpu);
+        self.next_frame_must_be_a_sync_point = false;
+    }
+
+    fn frame_on_the_gpu(
+        &mut self,
+        frame: &VideoFrameToEncode,
+        submission: EncodeSubmission,
+        surface_held: Option<SurfaceHeldUntilTheGpuLetsGo>,
+    ) -> VideoFrameOnTheGpu {
         let coded_extent = self
             .minted_session
             .as_ref()
             .map(|minted| minted.encoder.encoder().aligned_extent())
             .unwrap_or((frame.width, frame.height));
-        self.frames_on_the_gpu.handed(VideoFrameOnTheGpu {
+        VideoFrameOnTheGpu {
             submission,
-            surface_id_checked_out,
-            layout_to_publish,
+            surface_held,
             timestamp_ns: frame.timestamp_ns,
             coded_extent,
             minted_a_session: std::mem::take(&mut self.session_minted_and_not_yet_reported),
-        });
-        self.next_frame_must_be_a_sync_point = false;
-    }
-
-    /// Read back every frame on the GPU before what they read is let go of.
-    fn read_back_every_frame_on_the_gpu(&mut self) {
-        if self.frames_on_the_gpu.count() > 0 {
-            self.read_back_what_finished(true);
         }
     }
 
@@ -430,7 +452,7 @@ impl VideoEncodeOnADevice {
             .map_err(|encode_failure| {
                 format!("{node_type_name}: encode failed: {encode_failure}")
             })?;
-        self.keep_the_frame_handed(frame, submission, None, None);
+        self.keep_the_frame_handed(frame, submission, None);
         Ok(GpuReadsTheSurface::NoLonger)
     }
 
@@ -438,7 +460,8 @@ impl VideoEncodeOnADevice {
     /// to the GPU: the conversion waits there for the write the frame names,
     /// acquires the texture from the producer's queue family and releases it
     /// back once it has read it. The surface stays checked out, and the
-    /// layout it is left in unpublished, until the frame is read back.
+    /// layout it is left in unpublished, until the GPU lets the frame go —
+    /// a frame refused after its conversion reached the GPU included.
     fn hand_the_checked_out_texture(
         &mut self,
         frame: &VideoFrameToEncode,
@@ -459,7 +482,7 @@ impl VideoEncodeOnADevice {
             session.encoder.encoder_mut().force_idr();
         }
         let imported = self.imported_textures.imported_for(node_type_name, frame)?;
-        let (submission, layout_left_in) = session
+        let submitted = session
             .encoder
             .encoder_mut()
             .submit_rgba_texture_produced_in_another_process(
@@ -470,17 +493,37 @@ impl VideoEncodeOnADevice {
                     produce_done_value: frame.produce_done_value,
                 },
                 Some(frame.timestamp_ns),
-            )
-            .map_err(|encode_failure| {
-                format!("{node_type_name}: encode failed: {encode_failure}")
-            })?;
-        self.keep_the_frame_handed(
-            frame,
-            submission,
-            Some(surface_id.to_owned()),
-            (layout_left_in != published_layout).then_some(layout_left_in),
-        );
-        Ok(GpuReadsTheSurface::UntilReadBack)
+            );
+        let surface_held = |layout_left_in: VulkanLayout| SurfaceHeldUntilTheGpuLetsGo {
+            surface_id: surface_id.to_owned(),
+            layout_to_publish: (layout_left_in != published_layout).then_some(layout_left_in),
+        };
+        match submitted {
+            Ok((submission, layout_left_in)) => {
+                self.keep_the_frame_handed(frame, submission, Some(surface_held(layout_left_in)));
+                Ok(GpuReadsTheSurface::UntilReadBack)
+            }
+            Err(FrameNotHandedToTheEncoder {
+                why,
+                still_read_by_the_gpu: Some(still_read),
+            }) => {
+                let refused = self.frame_on_the_gpu(
+                    frame,
+                    still_read.submission,
+                    Some(surface_held(still_read.source_left_in)),
+                );
+                self.frames_on_the_gpu.refused_while_the_gpu_reads_it(
+                    node_type_name,
+                    refused,
+                    &format!("encode failed after its conversion reached the GPU: {why}"),
+                );
+                Ok(GpuReadsTheSurface::UntilReadBack)
+            }
+            Err(FrameNotHandedToTheEncoder {
+                why,
+                still_read_by_the_gpu: None,
+            }) => Err(format!("{node_type_name}: encode failed: {why}")),
+        }
     }
 
     fn import_texture_unless_already_imported(
@@ -492,6 +535,10 @@ impl VideoEncodeOnADevice {
         let node_type_name = self.node.node_type_name;
         if self.imported_textures.holds(surface_id) {
             return Ok(());
+        }
+        if self.imported_textures.count() >= MOST_SURFACE_IMPORTS_KEPT {
+            self.the_gpu_lets_every_frame_go("letting go of the textures imported")?;
+            self.imported_textures.let_go_of_every_one();
         }
         let consumer_vulkan_device = self.device.consumer_vulkan_device();
         let produce_done_timeline_fd = checked_out.produce_done_timeline_fd;
@@ -557,10 +604,6 @@ impl VideoEncodeOnADevice {
                 })
             })
             .transpose()?;
-        if self.imported_textures.count() >= MOST_SURFACE_IMPORTS_KEPT {
-            self.read_back_every_frame_on_the_gpu();
-            self.imported_textures.let_go_of_every_one();
-        }
         self.imported_textures.keep(
             surface_id,
             TextureImportedOntoTheEncodeDevice {
@@ -582,6 +625,10 @@ impl VideoEncodeOnADevice {
             .contains_key(pool_slot_key_of_surface_id(surface_id))
         {
             return Ok(());
+        }
+        if self.imported_pixel_buffers.len() >= MOST_SURFACE_IMPORTS_KEPT {
+            self.the_gpu_lets_every_frame_go("letting go of the pixel buffers imported")?;
+            self.imported_pixel_buffers.clear();
         }
         let consumer_vulkan_device = self.device.consumer_vulkan_device();
         let plane0_size = checked_out.plane_sizes.first().copied().unwrap_or(0);
@@ -626,10 +673,6 @@ impl VideoEncodeOnADevice {
                 )
             })?,
         };
-        if self.imported_pixel_buffers.len() >= MOST_SURFACE_IMPORTS_KEPT {
-            self.read_back_every_frame_on_the_gpu();
-            self.imported_pixel_buffers.clear();
-        }
         self.imported_pixel_buffers
             .insert(pool_slot_key_of_surface_id(surface_id).to_owned(), imported);
         Ok(())
@@ -642,16 +685,19 @@ impl VideoEncodeOnADevice {
         height: u32,
     ) -> Result<(), String> {
         let node_type_name = self.node.node_type_name;
+        let minted_for_another_extent = |minted: &VideoEncodeSessionMintedFromAFrame| {
+            (minted.minted_width, minted.minted_height) != (width, height)
+        };
         if self
             .minted_session
             .as_ref()
-            .is_some_and(|minted| (minted.minted_width, minted.minted_height) != (width, height))
+            .is_some_and(minted_for_another_extent)
         {
-            self.read_back_every_frame_on_the_gpu();
+            self.the_gpu_lets_every_frame_go("re-minting the encoder session")?;
         }
         if let Some(stale_session) = self
             .minted_session
-            .take_if(|minted| (minted.minted_width, minted.minted_height) != (width, height))
+            .take_if(|minted| minted_for_another_extent(minted))
         {
             tracing::info!(
                 minted_width = stale_session.minted_width,
@@ -740,15 +786,41 @@ impl VideoEncodeOnADevice {
 }
 
 impl Drop for VideoEncodeOnADevice {
-    /// The frames on the GPU are read back before the surface-share
-    /// connection closes, which lets go of every check-out they hold.
+    /// The frames on the GPU are read back, and the GPU waited for at most
+    /// the encoder's teardown bound, before the imports they read go and the
+    /// surface-share connection closes, which lets go of every check-out
+    /// they hold. Imports the GPU may still read are left as they are.
     fn drop(&mut self) {
-        self.read_back_every_frame_on_the_gpu();
+        let node_type_name = self.node.node_type_name;
+        if self.the_gpu_lets_every_frame_go("tearing down").is_ok() {
+            return;
+        }
+        let the_gpu_let_go = self.minted_session.as_mut().is_some_and(|session| {
+            let encoder = session.encoder.encoder_mut();
+            let done = encoder.the_gpu_is_done_with_every_submission();
+            let _ = encoder.take_the_finished_encodes();
+            done
+        });
+        if the_gpu_let_go {
+            self.frames_on_the_gpu
+                .let_go_of_the_frames_the_gpu_is_done_with(
+                    node_type_name,
+                    &self.surface_share_connection,
+                    None,
+                );
+            return;
+        }
+        tracing::error!(
+            "{node_type_name}: the GPU still holds frames as the session tears down; the \
+             textures and pixel buffers they read are left as they are"
+        );
+        std::mem::forget(std::mem::take(&mut self.imported_textures));
+        std::mem::forget(std::mem::take(&mut self.imported_pixel_buffers));
     }
 }
 
 /// Whether the GPU reads a frame's surface in place, so its check-out is
-/// held until the frame is read back.
+/// held until the GPU lets the frame go.
 enum GpuReadsTheSurface {
     UntilReadBack,
     NoLonger,

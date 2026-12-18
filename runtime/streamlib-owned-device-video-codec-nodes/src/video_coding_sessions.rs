@@ -221,20 +221,29 @@ impl<Session> VideoCodingSessionsOfTheThread<Session> {
         &mut self,
         now: Instant,
     ) -> Option<&mut Session> {
-        let newest = self.open.len().checked_sub(1)?;
-        let coding_with = self.coding_with?;
-        let older = self
-            .open
-            .iter()
-            .position(|open| open.number == coding_with)
-            .filter(|&index| index != newest)?;
-        if self.open[newest]
-            .next_try
-            .is_some_and(|next_try| now < next_try)
-        {
+        let older = self.older_session_coding()?;
+        if !self.the_newest_is_due(now) {
             return None;
         }
         Some(&mut self.open[older].session)
+    }
+
+    /// Where in `open` the session coding sits, when it is older than the
+    /// newest.
+    fn older_session_coding(&self) -> Option<usize> {
+        let newest = self.open.len().checked_sub(1)?;
+        let coding_with = self.coding_with?;
+        self.open
+            .iter()
+            .position(|open| open.number == coding_with)
+            .filter(|&index| index != newest)
+    }
+
+    /// Whether the newest session may be tried at `now`.
+    fn the_newest_is_due(&self, now: Instant) -> bool {
+        self.open
+            .last()
+            .is_some_and(|newest| newest.next_try.is_none_or(|next_try| now >= next_try))
     }
 
     /// Encode one frame at `now` with `encode`.
@@ -256,11 +265,7 @@ impl<Session> VideoCodingSessionsOfTheThread<Session> {
                 newest_refused: None,
             };
         };
-        let older_encoding = self
-            .coding_with
-            .and_then(|number| self.open.iter().position(|open| open.number == number))
-            .filter(|&index| index != newest);
-        let Some(older_encoding) = older_encoding else {
+        let Some(older_encoding) = self.older_session_coding() else {
             let taken = encode(&mut self.open[newest].session);
             if taken.is_ok() {
                 self.take_over_with_the_newest();
@@ -271,10 +276,7 @@ impl<Session> VideoCodingSessionsOfTheThread<Session> {
             };
         };
         let mut newest_refused = None;
-        if self.open[newest]
-            .next_try
-            .is_none_or(|next_try| now >= next_try)
-        {
+        if self.the_newest_is_due(now) {
             match encode(&mut self.open[newest].session) {
                 Ok(()) => {
                     self.take_over_with_the_newest();

@@ -7,6 +7,7 @@ use streamlib_consumer_rhi::{H273ColorVui, PixelFormat};
 use streamlib_vulkan_video::DecodedPictureSampleFormat;
 
 use crate::VideoCodecNodeIdentity;
+use crate::encoded_video_publication::EncodedFramesCollected;
 use crate::encoded_video_publication::EncodedVideoAccessUnit;
 use crate::video_codec_host_protocol::{
     DecodedPictureBufferInTheHost, DecodedPictureSamplesInTheHost,
@@ -155,11 +156,11 @@ fn an_answer_names_every_refusal_it_carries() {
 
 #[test]
 fn a_collection_crosses_as_it_was_sent() {
-    let requests = [true, false].map(|wait_for_every_frame_in_flight| {
-        VideoCodecHostRequest::CollectEncodedFrames {
-            wait_for_every_frame_in_flight,
-        }
-    });
+    let requests = [
+        EncodedFramesCollected::EveryFrameInFlight,
+        EncodedFramesCollected::ThoseFinished,
+    ]
+    .map(|collected| VideoCodecHostRequest::CollectEncodedFrames { collected });
     let received = read_back(&requests);
     assert_eq!(
         &received[..2],

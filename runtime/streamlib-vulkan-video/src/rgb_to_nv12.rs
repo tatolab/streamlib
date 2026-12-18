@@ -29,7 +29,7 @@ use streamlib_consumer_rhi::{
     ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore, SampledImageReadLayout, VulkanLayout,
 };
 
-use crate::encode::TimelineValueOnTheGpu;
+use crate::encode::{LONGEST_A_TEARDOWN_WAITS, TimelineValueOnTheGpu, create_timeline_at_zero};
 use crate::rgb_to_nv12_conversion_slot::{Nv12ConversionSlot, Nv12ConversionSlotShape};
 use crate::{VideoError, VulkanVideoCodecDevice, VulkanVideoEncodeContext};
 
@@ -43,7 +43,7 @@ pub struct RgbaSourceImageBarrierIntoItsSampledLayout {
     pub published_layout: vk::ImageLayout,
 }
 
-const SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE: vk::ImageSubresourceRange =
+pub(crate) const SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE: vk::ImageSubresourceRange =
     vk::ImageSubresourceRange {
         aspect_mask: vk::ImageAspectFlags::COLOR,
         base_mip_level: 0,
@@ -303,19 +303,11 @@ impl<'source> RgbaTextureProducedInAnotherProcess<'source> {
         ),
         VideoError,
     > {
-        let producers_write = match (self.produce_done_value, self.produce_done) {
-            (0, _) => None,
-            (value, Some(produce_done)) => Some(TimelineValueOnTheGpu {
-                timeline: produce_done.semaphore(),
-                value,
-            }),
-            (value, None) => {
-                return Err(VideoError::Configuration(format!(
-                    "the frame names produce_done value {value}, but its texture was imported \
-                     with no produce_done timeline to wait on"
-                )));
-            }
-        };
+        let producers_write = the_producers_write_to_wait_for(
+            self.produce_done_value,
+            self.produce_done
+                .map(ConsumerVulkanTimelineSemaphore::semaphore),
+        )?;
         Ok((
             producers_write,
             RgbaTextureOwnedByAnotherProcess {
@@ -323,6 +315,23 @@ impl<'source> RgbaTextureProducedInAnotherProcess<'source> {
                 published_layout: self.published_layout,
             },
         ))
+    }
+}
+
+/// The write a frame naming `produce_done_value` on the timeline
+/// `produce_done` waits for: none for a value of 0, a write done before the
+/// frame was sent; refused for a value with no timeline to reach it.
+pub(crate) fn the_producers_write_to_wait_for(
+    produce_done_value: u64,
+    produce_done: Option<vk::Semaphore>,
+) -> Result<Option<TimelineValueOnTheGpu>, VideoError> {
+    match (produce_done_value, produce_done) {
+        (0, _) => Ok(None),
+        (value, Some(timeline)) => Ok(Some(TimelineValueOnTheGpu { timeline, value })),
+        (value, None) => Err(VideoError::Configuration(format!(
+            "the frame names produce_done value {value}, but its texture was imported with no \
+             produce_done timeline to wait on"
+        ))),
     }
 }
 
@@ -405,13 +414,7 @@ impl RgbToNv12Converter {
                     .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
                 None,
             )?;
-            let mut converted_timeline_type = vk::SemaphoreTypeCreateInfo::builder()
-                .semaphore_type(vk::SemaphoreType::TIMELINE)
-                .initial_value(0);
-            let converted_timeline = device.create_semaphore(
-                &vk::SemaphoreCreateInfo::builder().push_next(&mut converted_timeline_type),
-                None,
-            )?;
+            let converted_timeline = create_timeline_at_zero(&device)?;
             let mut converter = Self {
                 device: device.clone(),
                 allocator,
@@ -539,22 +542,13 @@ impl RgbToNv12Converter {
             timeline: self.converted_timeline,
             value: self.last_converted_value + 1,
         };
-        let waits: Vec<vk::SemaphoreSubmitInfo> = [slot_released, source.producers_write]
+        let producers_write = self.the_producers_write_not_yet_done(source.producers_write)?;
+        let waits: Vec<vk::SemaphoreSubmitInfo> = [slot_released, producers_write]
             .into_iter()
             .flatten()
-            .map(|wait| {
-                vk::SemaphoreSubmitInfo::builder()
-                    .semaphore(wait.timeline)
-                    .value(wait.value)
-                    .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                    .build()
-            })
+            .map(|wait| wait.submit_info(vk::PipelineStageFlags2::ALL_COMMANDS))
             .collect();
-        let signals = [vk::SemaphoreSubmitInfo::builder()
-            .semaphore(converted.timeline)
-            .value(converted.value)
-            .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-            .build()];
+        let signals = [converted.submit_info(vk::PipelineStageFlags2::ALL_COMMANDS)];
         let cb_submits = [vk::CommandBufferSubmitInfo::builder()
             .command_buffer(cb)
             .build()];
@@ -571,6 +565,35 @@ impl RgbToNv12Converter {
         Ok(Nv12ConvertedOnTheGpu {
             nv12_view: slot.encode_nv12_color_view,
             converted,
+        })
+    }
+
+    /// The producer's write the conversion waits for on the GPU, `None` once
+    /// its timeline has reached it, read without waiting.
+    ///
+    /// The wait sits on the compute queue every session on the device
+    /// shares, so it waits only for a write whose signal was submitted
+    /// before the frame naming it was sent: every value a frame names comes
+    /// from the engine's surface completion timeline, which records a
+    /// write's value only once the write is submitted
+    /// (`SurfaceCompletionTimeline::value_for_a_write_being_submitted`), and
+    /// a run's reply names it only after the run's submission. Such a wait
+    /// ends with the producer's GPU work, never with the producer's process.
+    fn the_producers_write_not_yet_done(
+        &self,
+        producers_write: Option<TimelineValueOnTheGpu>,
+    ) -> Result<Option<TimelineValueOnTheGpu>, VideoError> {
+        match producers_write {
+            Some(write) if write.is_reached(&self.device)? => Ok(None),
+            other => Ok(other),
+        }
+    }
+
+    /// The value every conversion submitted signals, `None` before any.
+    pub(crate) fn every_conversion_submitted(&self) -> Option<TimelineValueOnTheGpu> {
+        (self.last_converted_value > 0).then_some(TimelineValueOnTheGpu {
+            timeline: self.converted_timeline,
+            value: self.last_converted_value,
         })
     }
 
@@ -738,9 +761,18 @@ fn plane_copy_region(plane: vk::ImageAspectFlags, width: u32, height: u32) -> vk
 
 impl Drop for RgbToNv12Converter {
     fn drop(&mut self) {
+        let every_conversion_done = match self.every_conversion_submitted() {
+            None => Ok(Some(std::time::Duration::ZERO)),
+            Some(submitted) => submitted.wait_at_most(&self.device, LONGEST_A_TEARDOWN_WAITS),
+        };
+        if !matches!(every_conversion_done, Ok(Some(_))) {
+            tracing::error!(
+                "the GPU still holds the RGB→NV12 converter's conversions after \
+                 {LONGEST_A_TEARDOWN_WAITS:?}; its resources are left as they are"
+            );
+            return;
+        }
         unsafe {
-            let _ = self.codec_device.wait_idle();
-
             self.compute_pipeline.destroy(&self.device);
             for slot in &mut self.conversion_slots {
                 slot.destroy(&self.device, &self.allocator);
