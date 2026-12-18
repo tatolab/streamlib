@@ -11,7 +11,8 @@ use crate::vulkan::rhi::{VulkanAccess, VulkanStage};
 
 use super::{
     AdoptedNv12IOSurfaceConversionDestination, SurfaceColorConversionSession,
-    a_pooled_ycbcr_frame_held_in_this_process,
+    TextureSettledByAConversion, a_pooled_ycbcr_frame_held_in_this_process,
+    record_and_submit_a_conversion,
 };
 
 impl SurfaceColorConversionSession {
@@ -76,7 +77,7 @@ impl SurfaceColorConversionSession {
         source_surface_id: &str,
         destination_surface_id: &str,
         ycbcr_side_color: &H273ColorVui,
-    ) -> Result<(String, TextureRegistration)> {
+    ) -> Result<TextureSettledByAConversion> {
         const LAYOUT_THE_CONVERSION_SAMPLES_IN: VulkanLayout =
             VulkanLayout::SHADER_READ_ONLY_OPTIMAL;
         let destination = self
@@ -148,39 +149,31 @@ impl SurfaceColorConversionSession {
                 source_texture.width(),
                 source_texture.height(),
             );
-        let recorder = match self.conversion_recorder.as_mut() {
-            Some(recorder) => recorder,
-            None => self
-                .conversion_recorder
-                .insert(gpu.create_command_recorder("surface_color_conversion")?),
-        };
-        recorder.begin()?;
-        let recorded = (|| -> Result<()> {
-            recorder.record_image_barrier(
-                source_texture,
-                source.current_layout(),
-                LAYOUT_THE_CONVERSION_SAMPLES_IN,
-                VulkanStage::ALL_COMMANDS,
-                VulkanStage::COMPUTE_SHADER,
-                VulkanAccess::MEMORY_WRITE,
-                VulkanAccess::SHADER_SAMPLED_READ,
-            )?;
-            recorder.record_dispatch(&kernel, dispatch_group_x, dispatch_group_y, 1)?;
-            recorder.record_buffer_barrier(
-                destination_storage_buffer,
-                VulkanStage::COMPUTE_SHADER,
-                VulkanStage::HOST,
-                VulkanAccess::MEMORY_WRITE,
-                VulkanAccess::HOST_READ,
-            )
-        })();
-        if let Err(record_failure) = recorded {
-            recorder.abort_recording();
-            return Err(record_failure);
-        }
-        recorder.submit()?;
-        source.update_layout(LAYOUT_THE_CONVERSION_SAMPLES_IN);
-        recorder.wait_for_completion()?;
-        Ok((source_surface_id.to_string(), source))
+        record_and_submit_a_conversion(
+            &mut self.conversion_recorder,
+            gpu,
+            &[],
+            |recorder| {
+                recorder.record_image_barrier(
+                    source_texture,
+                    source.current_layout(),
+                    LAYOUT_THE_CONVERSION_SAMPLES_IN,
+                    VulkanStage::ALL_COMMANDS,
+                    VulkanStage::COMPUTE_SHADER,
+                    VulkanAccess::MEMORY_WRITE,
+                    VulkanAccess::SHADER_SAMPLED_READ,
+                )?;
+                recorder.record_dispatch(&kernel, dispatch_group_x, dispatch_group_y, 1)?;
+                recorder.record_buffer_barrier(
+                    destination_storage_buffer,
+                    VulkanStage::COMPUTE_SHADER,
+                    VulkanStage::HOST,
+                    VulkanAccess::MEMORY_WRITE,
+                    VulkanAccess::HOST_READ,
+                )
+            },
+            || source.update_layout(LAYOUT_THE_CONVERSION_SAMPLES_IN),
+        )?;
+        Ok(TextureSettledByAConversion::read(source_surface_id, source))
     }
 }

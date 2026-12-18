@@ -30,8 +30,8 @@ use crate::core::test_support::rig_only_capability_skip::{
 use crate::host_rhi::{VulkanAccess, VulkanStage};
 use crate::vulkan::rhi::ImageCopyRegion;
 
-const PIXEL_WIDTH: u32 = 32;
-const PIXEL_HEIGHT: u32 = 16;
+pub(super) const PIXEL_WIDTH: u32 = 32;
+pub(super) const PIXEL_HEIGHT: u32 = 16;
 
 /// Limited-range luma at the top and bottom of the BT.709 scale.
 const LIMITED_RANGE_WHITE_LUMA: u8 = 235;
@@ -55,7 +55,7 @@ pub(super) fn gpu_or_skip(test_name: &str) -> Option<GpuContext> {
     }
 }
 
-fn bt709_limited() -> EscalateRequestColorInfoAxisNames {
+pub(super) fn bt709_limited() -> EscalateRequestColorInfoAxisNames {
     EscalateRequestColorInfoAxisNames {
         primaries: Some("bt709".into()),
         transfer: Some("bt709".into()),
@@ -103,16 +103,16 @@ fn a_storage_texture(gpu: &GpuContext, width: u32, usage: TextureUsages) -> Stri
     surface_id
 }
 
-fn storage_and_copy_usage() -> TextureUsages {
+pub(super) fn storage_and_copy_usage() -> TextureUsages {
     TextureUsages::STORAGE_BINDING | TextureUsages::COPY_SRC | TextureUsages::TEXTURE_BINDING
 }
 
 /// The texture's RGBA8 pixels, read with a copy of this test's own.
-fn read_registered_texture(gpu: &GpuContext, surface_id: &str) -> Vec<u8> {
+pub(super) fn read_registered_texture(gpu: &GpuContext, surface_id: &str) -> Vec<u8> {
     bytes_of_a_registered_texture(gpu, surface_id, 4)
 }
 
-fn assert_white_left_and_black_right(rgba: &[u8]) {
+pub(super) fn assert_white_left_and_black_right(rgba: &[u8]) {
     for row in 0..PIXEL_HEIGHT {
         for column in 0..PIXEL_WIDTH {
             let at = ((row * PIXEL_WIDTH + column) * 4) as usize;
@@ -180,7 +180,7 @@ fn yuyv_bytes() -> Vec<u8> {
     bytes
 }
 
-fn a_pooled_yuyv_frame(gpu: &GpuContext) -> (String, crate::core::rhi::PixelBuffer) {
+pub(super) fn a_pooled_yuyv_frame(gpu: &GpuContext) -> (String, crate::core::rhi::PixelBuffer) {
     let (frame_id, pooled) = gpu
         .acquire_pixel_buffer(PIXEL_WIDTH, PIXEL_HEIGHT, PixelFormat::Yuyv422)
         .expect("acquire a pooled YUYV frame");

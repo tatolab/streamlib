@@ -15,7 +15,8 @@ use crate::core::context::GpuContextLimitedAccess;
 
 /// Convert one surface into another on a helper's behalf through the helper's
 /// own conversion session, answering once the conversion has retired, and
-/// publish the layout the destination settled in.
+/// publish the layout the destination settled in, naming the value the
+/// conversion signaled on its completion timeline.
 pub(in super::super) fn handle_convert_surface_into(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -51,11 +52,11 @@ pub(in super::super) fn handle_convert_surface_into(
             )
     });
     match converted {
-        Ok(settled_destination) => {
+        Ok(settled) => {
             let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(
                 sandbox.surface_store(),
-                std::slice::from_ref(&settled_destination),
-                |_| None,
+                &[(settled.surface_id, settled.registration)],
+                |_| settled.completion_value,
             );
             EscalateResponse::Ok(EscalateResponseOk {
                 request_id,

@@ -134,13 +134,12 @@ enum SurfaceAStagingCopyTouches {
 }
 
 impl SurfaceAStagingCopyTouches {
-    /// What the copy signals, and whether it is ordered against anything only
-    /// by its wait: a texture it reads by neither, as a batch of passes
+    /// Note in `touched` what the copy signals, and whether it is ordered
+    /// against anything only by its wait: a texture it reads by neither, as a batch of passes
     /// sampling one; a tensor it reads as a batch reading one; a texture it
     /// writes as a batch writing one; a pixel buffer either way by its wait.
     /// Called under the lock every batch submits under.
-    fn noted_as_a_batch_notes_it(&self) -> Result<SurfacesAPassListWrites> {
-        let mut touched = SurfacesAPassListWrites::of_nothing_yet();
+    fn note_as_a_batch_notes_it(&self, touched: &mut SurfacesAPassListWrites) -> Result<()> {
         match self {
             Self::Read(ResolvedSurfaceBacking::RegisteredTexture(_)) => {}
             Self::Read(ResolvedSurfaceBacking::StorageBuffer(buffer)) => {
@@ -154,7 +153,7 @@ impl SurfaceAStagingCopyTouches {
                 touched.note_a_pixel_buffer_a_copy_touches();
             }
         }
-        Ok(touched)
+        Ok(())
     }
 
     /// The registered texture the copy reads or writes, if it is one.

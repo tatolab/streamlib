@@ -83,6 +83,8 @@ mod surface_store_check_in_and_out;
 mod texture_registration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod whether_a_batch_completed;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod writes_outside_a_pass_list;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use compute_dispatch_batches::{
@@ -122,6 +124,8 @@ pub use surface_export_staging::{
 };
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use whether_a_batch_completed::NextBatchCompletionReadUnderTest;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use writes_outside_a_pass_list::CompletionsOfAWrite;
 
 /// Read-once GPU capability snapshot returned by
 /// [`GpuContext::gpu_capabilities`] /
@@ -337,10 +341,11 @@ pub struct GpuContext {
     /// them.
     #[cfg(all(test, target_os = "linux"))]
     pass_list_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
-    /// The timeline value the next surface-export staging copy waits on before the GPU runs it,
-    /// set by a test that holds the GPU back to see who reads a copy before it has run.
+    /// The timeline value the next submission writing registered surfaces outside a pass list
+    /// waits on before the GPU runs it, set by a test that holds the GPU back to see who reads
+    /// the write before it has run.
     #[cfg(all(test, target_os = "linux"))]
-    staging_copy_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
+    write_outside_a_pass_list_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
     /// The pass lists running no compute pass this context has submitted, for a test that
     /// watches its own lists reach the queue of a device other tests in its process share.
     #[cfg(all(test, target_os = "linux"))]
@@ -459,7 +464,7 @@ impl GpuContext {
             #[cfg(all(test, target_os = "linux"))]
             pass_list_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
-            staging_copy_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
+            write_outside_a_pass_list_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             graphics_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]

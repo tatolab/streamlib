@@ -7,7 +7,6 @@
 
 use super::*;
 
-use crate::core::context::texture_pools_and_rings::surface_completion_timeline::hold_readers_back_while_submitting;
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 
 impl GpuContext {
@@ -39,66 +38,50 @@ impl GpuContext {
         self.let_go_of_pass_list_holds_whose_submission_completed();
         let mut submission = staging.refill_submission.lock();
         submission.recorder.begin()?;
-        let every_batch_submits_under = self.latest_submission_per_kernel_descriptor_set.lock();
-        let recorded = record_copy(&mut submission.recorder).and_then(|settled| {
-            touched
-                .noted_as_a_batch_notes_it()
-                .map(|noted| (settled, noted))
-        });
-        let (texture_layout_settled_by_this_copy, noted) = match recorded {
-            Ok(recorded) => recorded,
-            Err(record_failure) => {
-                submission.recorder.abort_recording();
-                return Err(record_failure);
-            }
-        };
         let signal_value = submission.next_signal_value;
-        // A reader of the latest write of a surface the copy writes is held
-        // back from here until the copy's value and layout are recorded.
-        let completions_being_submitted =
-            hold_readers_back_while_submitting(&noted.completions_signaled);
-        let mut signals = vec![(staging.refill_done_timeline.as_ref(), signal_value)];
-        signals.extend(noted.completions_signaled.iter().map(|signaled| {
-            (
-                signaled.completion_timeline.timeline().as_ref(),
-                signaled.value,
-            )
-        }));
-        #[cfg(test)]
-        let held_back = self.staging_copy_held_back_until.lock().take();
-        #[cfg(test)]
-        let wait = held_back
-            .as_ref()
-            .map(|held_back| (held_back.timeline.as_ref(), held_back.value));
-        #[cfg(not(test))]
-        let wait: Option<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)> = None;
-        if let Err(submit_failure) = submission
-            .recorder
-            .host_inner_mut()
-            .submit_waiting_and_signaling_timelines(wait, &signals)
-        {
-            submission.recorder.abort_recording();
-            return Err(submit_failure);
-        }
-        submission.next_signal_value += 1;
-        // Under the recorder guard, with the submit that made it true: the
-        // guard serializes submission order, and these copies retire in that
-        // order on the one queue. Recorded outside it, two refills of the same
-        // slot at different generations could land their copies in one order
-        // and their bookkeeping in the other — leaving the staging holding one
-        // frame while the field named another, which is the write the frame
-        // check exists to refuse.
-        if let FrameThisStagingHoldsAfterTheCopy::TheFrameJustReadIn(surface_id) =
-            holds_after_this_copy
-        {
-            *staging.frame_last_read_into_this_staging.lock() = Some(surface_id.to_string());
-        }
-        completions_being_submitted.note_they_were_submitted_once(|| {
-            if let Some(settled) = &texture_layout_settled_by_this_copy {
-                settled.registration.update_layout(settled.settled_layout);
-            }
-        });
-        drop(every_batch_submits_under);
+        let (texture_layout_settled_by_this_copy, noted) = self
+            .submit_a_write_outside_a_pass_list(
+                &mut *submission,
+                |submission, writes| {
+                    record_copy(&mut submission.recorder)
+                        .and_then(|settled| {
+                            touched.note_as_a_batch_notes_it(writes).map(|()| settled)
+                        })
+                        .inspect_err(|_| submission.recorder.abort_recording())
+                },
+                Some((staging.refill_done_timeline.as_ref(), signal_value)),
+                |submission, _settled, wait_and_signals| {
+                    submission
+                        .recorder
+                        .host_inner_mut()
+                        .submit_waiting_and_signaling_timelines(
+                            wait_and_signals.wait,
+                            wait_and_signals.signals,
+                        )
+                        .inspect_err(|_| submission.recorder.abort_recording())?;
+                    submission.next_signal_value += 1;
+                    // Under the recorder guard, with the submit that made it true:
+                    // the guard serializes submission order, and these copies
+                    // retire in that order on the one queue. Recorded outside it,
+                    // two refills of the same slot at different generations could
+                    // land their copies in one order and their bookkeeping in the
+                    // other — leaving the staging holding one frame while the field
+                    // named another, which is the write the frame check exists to
+                    // refuse.
+                    if let FrameThisStagingHoldsAfterTheCopy::TheFrameJustReadIn(surface_id) =
+                        holds_after_this_copy
+                    {
+                        *staging.frame_last_read_into_this_staging.lock() =
+                            Some(surface_id.to_string());
+                    }
+                    Ok(())
+                },
+                |settled| {
+                    if let Some(settled) = settled {
+                        settled.registration.update_layout(settled.settled_layout);
+                    }
+                },
+            )?;
         let completion_value_of_the_texture = touched
             .registered_texture()
             .and_then(|registration| noted.completion_value_signaled_for(registration));
@@ -133,19 +116,6 @@ impl GpuContext {
                 }
             }),
         })
-    }
-
-    /// Hold the next surface-export staging copy back on the GPU until
-    /// `timeline` reaches `value`: it is submitted as any is, and runs once the
-    /// test signals the timeline.
-    #[cfg(test)]
-    pub(crate) fn hold_the_next_staging_copy_back_until(
-        &self,
-        timeline: Arc<HostVulkanTimelineSemaphore>,
-        value: u64,
-    ) {
-        *self.staging_copy_held_back_until.lock() =
-            Some(super::super::BatchHeldBackUntil { timeline, value });
     }
 
     /// Publish the layout a copy left a registered texture in to the

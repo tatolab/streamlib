@@ -13,8 +13,8 @@ use crate::vulkan::rhi::{
 };
 
 use super::{
-    RgbaOrBgraTextureSourceLookup, SurfaceColorConversionSession,
-    resolve_color_conversion_destination,
+    RgbaOrBgraTextureSourceLookup, SurfaceColorConversionSession, TextureSettledByAConversion,
+    record_and_submit_a_conversion, resolve_color_conversion_destination,
 };
 
 impl SurfaceColorConversionSession {
@@ -77,7 +77,7 @@ impl SurfaceColorConversionSession {
         gpu: &GpuContext,
         source_surface_id: &str,
         destination_surface_id: &str,
-    ) -> Result<(String, TextureRegistration)> {
+    ) -> Result<TextureSettledByAConversion> {
         let source = self
             .rgba_or_bgra_texture_sources_by_surface_id
             .get(source_surface_id)
@@ -97,44 +97,42 @@ impl SurfaceColorConversionSession {
         };
         let kernel = image_to_image_color_converters
             .prepare_dispatch(source_texture, destination_texture)?;
-        let recorder = match self.conversion_recorder.as_mut() {
-            Some(recorder) => recorder,
-            None => self
-                .conversion_recorder
-                .insert(gpu.create_command_recorder("surface_color_conversion")?),
-        };
-        recorder.begin()?;
-        let recorded = (|| -> Result<()> {
-            record_the_image_to_image_dispatch(
-                recorder,
-                &kernel,
-                &TextureTheImageToImageKernelSamples {
-                    texture: source_texture,
-                    layout: source.current_layout(),
-                    last_written_in_stage: VulkanStage::NONE,
-                    last_written_with_access: VulkanAccess::NONE,
-                },
-                destination_texture,
-                destination.current_layout(),
-            )?;
-            recorder.record_image_barrier(
-                destination_texture,
-                VulkanLayout::GENERAL,
-                VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
-                VulkanStage::COMPUTE_SHADER,
-                VulkanStage::ALL_COMMANDS,
-                VulkanAccess::SHADER_WRITE,
-                VulkanAccess::MEMORY_READ,
-            )
-        })();
-        if let Err(record_failure) = recorded {
-            recorder.abort_recording();
-            return Err(record_failure);
-        }
-        recorder.submit()?;
-        source.update_layout(LAYOUT_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_IN);
-        destination.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
-        recorder.wait_for_completion()?;
-        Ok((destination_surface_id.to_string(), destination))
+        let completions = record_and_submit_a_conversion(
+            &mut self.conversion_recorder,
+            gpu,
+            &[&destination],
+            |recorder| {
+                record_the_image_to_image_dispatch(
+                    recorder,
+                    &kernel,
+                    &TextureTheImageToImageKernelSamples {
+                        texture: source_texture,
+                        layout: source.current_layout(),
+                        last_written_in_stage: VulkanStage::NONE,
+                        last_written_with_access: VulkanAccess::NONE,
+                    },
+                    destination_texture,
+                    destination.current_layout(),
+                )?;
+                recorder.record_image_barrier(
+                    destination_texture,
+                    VulkanLayout::GENERAL,
+                    VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+                    VulkanStage::COMPUTE_SHADER,
+                    VulkanStage::ALL_COMMANDS,
+                    VulkanAccess::SHADER_WRITE,
+                    VulkanAccess::MEMORY_READ,
+                )
+            },
+            || {
+                source.update_layout(LAYOUT_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_IN);
+                destination.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
+            },
+        )?;
+        Ok(TextureSettledByAConversion::written(
+            destination_surface_id,
+            destination,
+            &completions,
+        ))
     }
 }

@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use crate::core::color::{ColorSpaceKind, H273ColorVui};
-use crate::core::context::{GpuContext, TextureRegistration};
+use crate::core::context::{CompletionsOfAWrite, GpuContext, TextureRegistration};
 use crate::core::rhi::{
     PixelBuffer, PixelFormat, PixelPlanesWithinOneAllocation, RhiColorConverter, VulkanLayout,
 };
@@ -107,7 +107,8 @@ impl SurfaceColorConversionSession {
     /// keeping the transfer curve, and return once the destination's next
     /// reader sees the result — with the texture registration whose layout
     /// the conversion settled, under the id it resolved under, for the caller
-    /// to publish. `ycbcr_side_color` describes whichever side is YCbCr: a
+    /// to publish, and the value the conversion signaled on that texture's
+    /// completion timeline where it wrote it. `ycbcr_side_color` describes whichever side is YCbCr: a
     /// YCbCr source converting into an RGBA texture, an RGBA texture
     /// converting into a YUYV pixel buffer, or on macOS an RGBA texture
     /// converting into an adopted NV12 IOSurface.
@@ -117,7 +118,7 @@ impl SurfaceColorConversionSession {
         source_surface_id: &str,
         destination_surface_id: &str,
         ycbcr_side_color: &H273ColorVui,
-    ) -> Result<(String, TextureRegistration)> {
+    ) -> Result<TextureSettledByAConversion> {
         gpu.refuse_a_retired_frame_id(source_surface_id)?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if self.converts_into_a_yuyv_pixel_buffer(gpu, source_surface_id, destination_surface_id)? {
@@ -274,96 +275,171 @@ impl SurfaceColorConversionSession {
             SurfaceColorConversionSourcePixels::ImportedPixelBuffer(_) => None,
         };
 
-        let recorder = match self.conversion_recorder.as_mut() {
-            Some(recorder) => recorder,
-            None => self
-                .conversion_recorder
-                .insert(gpu.create_command_recorder("surface_color_conversion")?),
-        };
-        recorder.begin()?;
-        let recorded = (|| -> Result<()> {
-            recorder.record_image_barrier(
-                destination_texture,
-                destination.current_layout(),
-                VulkanLayout::GENERAL,
-                VulkanStage::ALL_COMMANDS,
-                VulkanStage::COMPUTE_SHADER,
-                VulkanAccess::MEMORY_WRITE | VulkanAccess::MEMORY_READ,
-                VulkanAccess::SHADER_WRITE,
-            )?;
-            // A foreign writer's stores reach the GPU through no earlier
-            // submission, so the read is made available from nothing; a buffer
-            // the GPU or the CPU filled is ordered by the wide barrier every
-            // read of an unknown producer takes.
-            match &source.pixels {
-                SurfaceColorConversionSourcePixels::ImportedPixelBuffer(pixel_buffer) => {
-                    if source.planes.written_by_a_foreign_device() {
+        let completions = record_and_submit_a_conversion(
+            &mut self.conversion_recorder,
+            gpu,
+            &[&destination],
+            |recorder| {
+                recorder.record_image_barrier(
+                    destination_texture,
+                    destination.current_layout(),
+                    VulkanLayout::GENERAL,
+                    VulkanStage::ALL_COMMANDS,
+                    VulkanStage::COMPUTE_SHADER,
+                    VulkanAccess::MEMORY_WRITE | VulkanAccess::MEMORY_READ,
+                    VulkanAccess::SHADER_WRITE,
+                )?;
+                // A foreign writer's stores reach the GPU through no earlier
+                // submission, so the read is made available from nothing; a buffer
+                // the GPU or the CPU filled is ordered by the wide barrier every
+                // read of an unknown producer takes.
+                match &source.pixels {
+                    SurfaceColorConversionSourcePixels::ImportedPixelBuffer(pixel_buffer) => {
+                        if source.planes.written_by_a_foreign_device() {
+                            recorder.record_buffer_barrier(
+                                pixel_buffer,
+                                VulkanStage::NONE,
+                                VulkanStage::COMPUTE_SHADER,
+                                VulkanAccess::NONE,
+                                VulkanAccess::SHADER_READ,
+                            )?;
+                        } else {
+                            recorder.record_buffer_barrier(
+                                pixel_buffer,
+                                VulkanStage::ALL_COMMANDS,
+                                VulkanStage::COMPUTE_SHADER,
+                                VulkanAccess::MEMORY_WRITE,
+                                VulkanAccess::SHADER_READ,
+                            )?;
+                        }
+                    }
+                    #[cfg(target_os = "linux")]
+                    SurfaceColorConversionSourcePixels::ForeignDmaBufReadThroughAHostMapping {
+                        host_mapping_read_by_gpu,
+                        ..
+                    } => {
                         recorder.record_buffer_barrier(
-                            pixel_buffer,
+                            host_mapping_read_by_gpu.storage_buffer(),
+                            VulkanStage::HOST,
+                            VulkanStage::COMPUTE_SHADER,
+                            VulkanAccess::HOST_WRITE,
+                            VulkanAccess::SHADER_READ,
+                        )?;
+                    }
+                    #[cfg(target_os = "macos")]
+                    SurfaceColorConversionSourcePixels::ImportedIOSurface(imported_iosurface) => {
+                        recorder.record_buffer_barrier(
+                            imported_iosurface.storage_buffer(),
                             VulkanStage::NONE,
                             VulkanStage::COMPUTE_SHADER,
                             VulkanAccess::NONE,
                             VulkanAccess::SHADER_READ,
                         )?;
-                    } else {
-                        recorder.record_buffer_barrier(
-                            pixel_buffer,
-                            VulkanStage::ALL_COMMANDS,
-                            VulkanStage::COMPUTE_SHADER,
-                            VulkanAccess::MEMORY_WRITE,
-                            VulkanAccess::SHADER_READ,
-                        )?;
                     }
                 }
-                #[cfg(target_os = "linux")]
-                SurfaceColorConversionSourcePixels::ForeignDmaBufReadThroughAHostMapping {
-                    host_mapping_read_by_gpu,
-                    ..
-                } => {
-                    recorder.record_buffer_barrier(
-                        host_mapping_read_by_gpu.storage_buffer(),
-                        VulkanStage::HOST,
-                        VulkanStage::COMPUTE_SHADER,
-                        VulkanAccess::HOST_WRITE,
-                        VulkanAccess::SHADER_READ,
-                    )?;
-                }
-                #[cfg(target_os = "macos")]
-                SurfaceColorConversionSourcePixels::ImportedIOSurface(imported_iosurface) => {
-                    recorder.record_buffer_barrier(
-                        imported_iosurface.storage_buffer(),
-                        VulkanStage::NONE,
-                        VulkanStage::COMPUTE_SHADER,
-                        VulkanAccess::NONE,
-                        VulkanAccess::SHADER_READ,
-                    )?;
-                }
-            }
-            recorder.record_dispatch(
-                &kernel,
-                source.width.div_ceil(COLOR_CONVERTER_WORKGROUP_SIZE),
-                source.height.div_ceil(COLOR_CONVERTER_WORKGROUP_SIZE),
-                1,
-            )?;
-            recorder.record_image_barrier(
-                destination_texture,
-                VulkanLayout::GENERAL,
-                VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
-                VulkanStage::COMPUTE_SHADER,
-                VulkanStage::ALL_COMMANDS,
-                VulkanAccess::SHADER_WRITE,
-                VulkanAccess::MEMORY_READ,
-            )
-        })();
-        if let Err(record_failure) = recorded {
-            recorder.abort_recording();
-            return Err(record_failure);
-        }
-        recorder.submit()?;
-        destination.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
-        recorder.wait_for_completion()?;
-        Ok((destination_surface_id.to_string(), destination))
+                recorder.record_dispatch(
+                    &kernel,
+                    source.width.div_ceil(COLOR_CONVERTER_WORKGROUP_SIZE),
+                    source.height.div_ceil(COLOR_CONVERTER_WORKGROUP_SIZE),
+                    1,
+                )?;
+                recorder.record_image_barrier(
+                    destination_texture,
+                    VulkanLayout::GENERAL,
+                    VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+                    VulkanStage::COMPUTE_SHADER,
+                    VulkanStage::ALL_COMMANDS,
+                    VulkanAccess::SHADER_WRITE,
+                    VulkanAccess::MEMORY_READ,
+                )
+            },
+            || destination.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL),
+        )?;
+        Ok(TextureSettledByAConversion::written(
+            destination_surface_id,
+            destination,
+            &completions,
+        ))
     }
+}
+
+/// The texture whose layout a conversion settled, under the id it resolved
+/// under, and the value the conversion signaled on its completion timeline
+/// where it wrote the texture and the texture carries one.
+pub(crate) struct TextureSettledByAConversion {
+    pub(crate) surface_id: String,
+    pub(crate) registration: TextureRegistration,
+    pub(crate) completion_value: Option<u64>,
+}
+
+impl TextureSettledByAConversion {
+    /// The texture a conversion wrote, and the value `completions` names for it.
+    fn written(
+        surface_id: &str,
+        registration: TextureRegistration,
+        completions: &CompletionsOfAWrite,
+    ) -> Self {
+        let completion_value = completions.completion_value_signaled_for(&registration);
+        Self {
+            surface_id: surface_id.to_string(),
+            registration,
+            completion_value,
+        }
+    }
+
+    /// The texture a conversion only read, whose layout it settled.
+    fn read(surface_id: &str, registration: TextureRegistration) -> Self {
+        Self {
+            surface_id: surface_id.to_string(),
+            registration,
+            completion_value: None,
+        }
+    }
+}
+
+/// Begin the session's conversion recorder, built on first use, and record
+/// into it with `record`, then submit it as a write of each texture of
+/// `written`, under the lock every batch of passes submits under, signaling the
+/// completion timeline each carries; `publish_the_layouts_it_leaves` updates the
+/// layout of each texture the conversion transitions before its values are
+/// recorded. Answers once the conversion has completed, so a reader of what it
+/// wrote or read after it sees it done.
+fn record_and_submit_a_conversion(
+    conversion_recorder: &mut Option<RhiCommandRecorder>,
+    gpu: &GpuContext,
+    written: &[&TextureRegistration],
+    record: impl FnOnce(&mut RhiCommandRecorder) -> Result<()>,
+    publish_the_layouts_it_leaves: impl FnOnce(),
+) -> Result<CompletionsOfAWrite> {
+    let recorder = match conversion_recorder.as_mut() {
+        Some(recorder) => recorder,
+        None => {
+            conversion_recorder.insert(gpu.create_command_recorder("surface_color_conversion")?)
+        }
+    };
+    recorder.begin()?;
+    let completions = gpu.submit_a_write_of_registered_textures(
+        written,
+        |wait_and_signals| {
+            record(recorder)
+                .and_then(|()| {
+                    if wait_and_signals.wait.is_none() && wait_and_signals.signals.is_empty() {
+                        recorder.submit()
+                    } else {
+                        recorder
+                            .host_inner_mut()
+                            .submit_waiting_and_signaling_timelines(
+                                wait_and_signals.wait,
+                                wait_and_signals.signals,
+                            )
+                    }
+                })
+                .inspect_err(|_| recorder.abort_recording())
+        },
+        publish_the_layouts_it_leaves,
+    )?;
+    recorder.wait_for_completion()?;
+    Ok(completions)
 }
 
 /// Whether `surface_id` names a pooled YCbCr frame in this process, which
