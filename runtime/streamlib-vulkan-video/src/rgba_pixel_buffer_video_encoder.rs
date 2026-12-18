@@ -136,9 +136,9 @@ impl RgbaCanvasFilledFromPixelBuffers {
     /// [`LONGEST_AN_ENCODE_IS_WAITED_FOR`] for the copy to land. The copy
     /// runs on the queue the encoder's conversions do, after any conversion
     /// still reading the canvas, which its first barrier waits for; refused
-    /// while the last copy is still on the GPU. Refused with
-    /// [`VideoError::PixelBufferCopyStalled`], the copy is still on the GPU
-    /// and reads `pixel_buffer` until
+    /// while the last copy is still on the GPU. Refused after the queue took
+    /// the copy — with [`VideoError::PixelBufferCopyStalled`], or for a wait
+    /// the device refused — the copy may still read `pixel_buffer` until
     /// [`Self::the_last_copy_landed_within`] says it landed.
     pub(crate) fn fill_from(
         &mut self,
@@ -350,11 +350,12 @@ impl RgbaPixelBufferVideoEncoder {
     /// [`SimpleEncoder::take_the_finished_encodes`] reads it.
     ///
     /// # Safety
-    /// Refused with [`VideoError::PixelBufferCopyStalled`], the copy is
-    /// still on the GPU: the caller keeps `pixel_buffer`, and the memory
-    /// behind it unwritten, until
-    /// [`Self::the_last_pixel_buffer_copy_is_still_on_the_gpu`] says it is
-    /// not.
+    /// Refused after the queue took the copy — as
+    /// [`VideoError::PixelBufferCopyStalled`], or a wait for the copy the
+    /// device refused — the copy may still read `pixel_buffer`: refused for
+    /// any reason while [`Self::the_last_pixel_buffer_copy_is_still_on_the_gpu`]
+    /// says a copy is on the GPU, the caller keeps `pixel_buffer`, and the
+    /// memory behind it unwritten, until it says none is.
     pub unsafe fn submit_rgba_pixel_buffer(
         &mut self,
         pixel_buffer: &ConsumerVulkanBuffer,

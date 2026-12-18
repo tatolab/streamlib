@@ -67,9 +67,11 @@ pub(crate) struct VideoFramesOnTheGpu {
     /// A frame that opened a minted session was not encoded, so the next
     /// frame encoded opens it.
     minted_session_not_yet_answered: bool,
-    /// The pixel buffer a copy reported stalled still reads: its surface
-    /// stays checked out until the copy lands.
-    pixel_buffer_a_stalled_copy_reads: Option<String>,
+    /// The surfaces whose pixel buffers a copy still on the GPU may read,
+    /// each kept checked out until the canvas's last copy lands: the canvas
+    /// takes a copy only once the one before landed, so every earlier copy
+    /// has landed by then.
+    pixel_buffers_a_copy_still_reads: Vec<String>,
 }
 
 impl VideoFramesOnTheGpu {
@@ -96,38 +98,43 @@ impl VideoFramesOnTheGpu {
         self.in_flight.len() + self.still_held_after_they_were_reported()
     }
 
-    /// How many frames reported not encoded the GPU may still read, a pixel
-    /// buffer a stalled copy reads included.
+    /// How many frames reported not encoded the GPU may still read, each
+    /// pixel buffer a copy still on the GPU may read included.
     pub(crate) fn still_held_after_they_were_reported(&self) -> usize {
-        self.reported_and_still_held.len()
-            + usize::from(self.pixel_buffer_a_stalled_copy_reads.is_some())
+        self.reported_and_still_held.len() + self.pixel_buffers_a_copy_still_reads.len()
     }
 
     /// Why surface `surface_id`'s pixel buffer was not handed to the GPU,
-    /// for `encode_failure`: a copy reported stalled still reads it, so the
-    /// surface stays checked out until the copy lands.
+    /// for `encode_failure`. Refused while the canvas's last copy is still
+    /// on the GPU, as `a_copy_is_still_on_the_gpu` says — a copy that
+    /// stalled, or any refusal after the queue took the copy — the copy may
+    /// read it, so the surface stays checked out until that copy lands.
     pub(crate) fn a_pixel_buffer_not_handed(
         &mut self,
         node_type_name: &str,
         surface_id: &str,
         encode_failure: &VideoError,
+        a_copy_is_still_on_the_gpu: bool,
     ) -> String {
-        if matches!(encode_failure, VideoError::PixelBufferCopyStalled { .. }) {
-            self.pixel_buffer_a_stalled_copy_reads = Some(surface_id.to_owned());
+        if a_copy_is_still_on_the_gpu && !self.a_copy_still_reads(surface_id) {
+            self.pixel_buffers_a_copy_still_reads
+                .push(surface_id.to_owned());
         }
         format!("{node_type_name}: encode failed: {encode_failure}")
     }
 
-    /// Whether a stalled copy still reads surface `surface_id`, so it stays
-    /// checked out.
-    pub(crate) fn a_stalled_copy_reads(&self, surface_id: &str) -> bool {
-        self.pixel_buffer_a_stalled_copy_reads.as_deref() == Some(surface_id)
+    /// Whether a copy still on the GPU may read surface `surface_id`'s pixel
+    /// buffer, so it stays checked out.
+    pub(crate) fn a_copy_still_reads(&self, surface_id: &str) -> bool {
+        self.pixel_buffers_a_copy_still_reads
+            .iter()
+            .any(|held| held == surface_id)
     }
 
     /// Let go of surface `surface_id`'s check-out after its frame was handed
     /// over, unless the GPU still reads it: in place, as
-    /// `a_frame_on_the_gpu_reads_it` says, or through a stalled copy of its
-    /// pixel buffer. Whether it was let go of.
+    /// `a_frame_on_the_gpu_reads_it` says, or through a copy of its pixel
+    /// buffer still on the GPU. Whether it was let go of.
     pub(crate) fn let_go_of_the_check_out_unless_the_gpu_reads_it(
         &mut self,
         node_type_name: &str,
@@ -135,7 +142,7 @@ impl VideoFramesOnTheGpu {
         surface_id: &str,
         a_frame_on_the_gpu_reads_it: bool,
     ) -> bool {
-        if a_frame_on_the_gpu_reads_it || self.a_stalled_copy_reads(surface_id) {
+        if a_frame_on_the_gpu_reads_it || self.a_copy_still_reads(surface_id) {
             return false;
         }
         if let Err(release_refusal) =
@@ -146,23 +153,27 @@ impl VideoFramesOnTheGpu {
         true
     }
 
-    /// Let go of the surface a stalled copy read once the encoder says the
-    /// copy is no longer on the GPU.
-    pub(crate) fn let_go_of_the_pixel_buffer_once_its_copy_landed(
+    /// Let go of every surface a copy still on the GPU may have read once
+    /// the encoder says the canvas's last copy is no longer on it. The
+    /// surfaces let go of.
+    pub(crate) fn let_go_of_the_pixel_buffers_once_their_copies_landed(
         &mut self,
         node_type_name: &str,
         surface_share_connection: &UnixStream,
-        the_copy_is_still_on_the_gpu: bool,
-    ) {
-        if the_copy_is_still_on_the_gpu {
-            return;
+        the_last_copy_is_still_on_the_gpu: bool,
+    ) -> Vec<String> {
+        if the_last_copy_is_still_on_the_gpu {
+            return Vec::new();
         }
-        if let Some(surface_id) = self.pixel_buffer_a_stalled_copy_reads.take()
-            && let Err(release_refusal) =
-                release_check_out_on_surface_share(surface_share_connection, &surface_id)
-        {
-            tracing::warn!("{node_type_name}: {release_refusal}");
+        let let_go_of = std::mem::take(&mut self.pixel_buffers_a_copy_still_reads);
+        for surface_id in &let_go_of {
+            if let Err(release_refusal) =
+                release_check_out_on_surface_share(surface_share_connection, surface_id)
+            {
+                tracing::warn!("{node_type_name}: {release_refusal}");
+            }
         }
+        let_go_of
     }
 
     /// Match each of `finished` — read back oldest first — to its frame by

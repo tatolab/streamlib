@@ -298,17 +298,17 @@ fn a_frame_reported_and_still_held_counts_until_the_gpu_lets_it_go() {
     );
 }
 
+fn copy_stalled() -> VideoError {
+    VideoError::PixelBufferCopyStalled {
+        waited: std::time::Duration::from_secs(2),
+    }
+}
+
 #[test]
 fn a_pixel_buffer_a_stalled_copy_reads_stays_checked_out_until_the_copy_lands() {
     let surface_share = surface_share_with_no_service();
     let mut frames = VideoFramesOnTheGpu::default();
-    let why = frames.a_pixel_buffer_not_handed(
-        "Encoder",
-        "surface-7",
-        &VideoError::PixelBufferCopyStalled {
-            waited: std::time::Duration::from_secs(2),
-        },
-    );
+    let why = frames.a_pixel_buffer_not_handed("Encoder", "surface-7", &copy_stalled(), true);
     assert!(why.starts_with("Encoder: encode failed: "), "{why}");
     assert!(
         !frames.let_go_of_the_check_out_unless_the_gpu_reads_it(
@@ -330,26 +330,77 @@ fn a_pixel_buffer_a_stalled_copy_reads_stays_checked_out_until_the_copy_lands() 
         "imports and the session wait for the copy"
     );
 
-    frames.let_go_of_the_pixel_buffer_once_its_copy_landed("Encoder", &surface_share, true);
-    assert!(
-        frames.a_stalled_copy_reads("surface-7"),
-        "held while the copy is on the GPU"
+    let let_go_of = frames.let_go_of_the_pixel_buffers_once_their_copies_landed(
+        "Encoder",
+        &surface_share,
+        true,
     );
+    assert!(let_go_of.is_empty(), "held while the copy is on the GPU");
+    assert!(frames.a_copy_still_reads("surface-7"));
 
-    frames.let_go_of_the_pixel_buffer_once_its_copy_landed("Encoder", &surface_share, false);
-    assert!(!frames.a_stalled_copy_reads("surface-7"));
+    let let_go_of = frames.let_go_of_the_pixel_buffers_once_their_copies_landed(
+        "Encoder",
+        &surface_share,
+        false,
+    );
+    assert_eq!(let_go_of, ["surface-7"]);
+    assert!(!frames.a_copy_still_reads("surface-7"));
     assert_eq!(frames.frames_the_gpu_holds(), 0);
     assert_eq!(frames.still_held_after_they_were_reported(), 0);
 }
 
+/// A copy stalls and lands, and the next frame's copy stalls before any
+/// collection: both surfaces are let go of once the last copy lands.
 #[test]
-fn a_pixel_buffer_refused_for_anything_but_a_stall_is_let_go_of_at_once() {
+fn two_copies_stalling_in_turn_each_keep_their_surface_until_the_last_lands() {
+    let surface_share = surface_share_with_no_service();
+    let mut frames = VideoFramesOnTheGpu::default();
+    frames.a_pixel_buffer_not_handed("Encoder", "surface-a", &copy_stalled(), true);
+    frames.a_pixel_buffer_not_handed("Encoder", "surface-b", &copy_stalled(), true);
+    assert_eq!(frames.still_held_after_they_were_reported(), 2);
+    let let_go_of = frames.let_go_of_the_pixel_buffers_once_their_copies_landed(
+        "Encoder",
+        &surface_share,
+        false,
+    );
+    assert_eq!(
+        let_go_of,
+        ["surface-a", "surface-b"],
+        "neither check-out is lost"
+    );
+    assert_eq!(frames.frames_the_gpu_holds(), 0);
+}
+
+/// A refusal of any kind while a copy is on the GPU, as a wait for the copy
+/// the device refused, keeps the surface it may read.
+#[test]
+fn a_pixel_buffer_refused_while_a_copy_is_on_the_gpu_stays_checked_out_whatever_the_refusal() {
     let surface_share = surface_share_with_no_service();
     let mut frames = VideoFramesOnTheGpu::default();
     frames.a_pixel_buffer_not_handed(
         "Encoder",
         "surface-7",
-        &VideoError::PixelBufferCopyStillOnTheGpu,
+        &VideoError::Rhi("the wait for the copy was refused: device lost".to_owned()),
+        true,
+    );
+    assert!(!frames.let_go_of_the_check_out_unless_the_gpu_reads_it(
+        "Encoder",
+        &surface_share,
+        "surface-7",
+        false
+    ));
+    assert_eq!(frames.still_held_after_they_were_reported(), 1);
+}
+
+#[test]
+fn a_pixel_buffer_refused_with_no_copy_on_the_gpu_is_let_go_of_at_once() {
+    let surface_share = surface_share_with_no_service();
+    let mut frames = VideoFramesOnTheGpu::default();
+    frames.a_pixel_buffer_not_handed(
+        "Encoder",
+        "surface-7",
+        &VideoError::Configuration("rows too short".to_owned()),
+        false,
     );
     assert!(frames.let_go_of_the_check_out_unless_the_gpu_reads_it(
         "Encoder",

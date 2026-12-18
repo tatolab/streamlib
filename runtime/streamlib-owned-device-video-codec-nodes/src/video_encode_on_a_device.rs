@@ -8,6 +8,7 @@
 //! that GPU, or one the node's helper opened for itself.
 
 use std::collections::HashMap;
+use std::mem::ManuallyDrop;
 use std::os::fd::{FromRawFd as _, IntoRawFd as _, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -192,7 +193,10 @@ pub struct VideoEncodeOnADevice {
     node: VideoCodecNodeIdentity,
     settings: VideoEncoderSettings,
     device: Arc<OwnedVulkanVideoCodecDevice>,
-    surface_share_connection: UnixStream,
+    /// Closed when the session drops, unless the GPU may still read what
+    /// it holds checked out: surface-share lets go of a connection's
+    /// check-outs as it closes.
+    surface_share_connection: ManuallyDrop<UnixStream>,
     imported_pixel_buffers: HashMap<String, ConsumerVulkanBuffer>,
     imported_textures: TexturesImportedOntoTheEncodeDevice,
     minted_session: Option<VideoEncodeSessionMintedFromAFrame>,
@@ -225,7 +229,7 @@ impl VideoEncodeOnADevice {
             node,
             settings,
             device,
-            surface_share_connection,
+            surface_share_connection: ManuallyDrop::new(surface_share_connection),
             imported_pixel_buffers: HashMap::new(),
             imported_textures: TexturesImportedOntoTheEncodeDevice::default(),
             minted_session: None,
@@ -297,7 +301,7 @@ impl VideoEncodeOnADevice {
             first_frame_the_gpu_still_holds,
         );
         self.frames_on_the_gpu
-            .let_go_of_the_pixel_buffer_once_its_copy_landed(
+            .let_go_of_the_pixel_buffers_once_their_copies_landed(
                 self.node.node_type_name,
                 &self.surface_share_connection,
                 session
@@ -450,9 +454,10 @@ impl VideoEncodeOnADevice {
                 )
             })?;
         // SAFETY: the import stays in `imported_pixel_buffers`, and its
-        // surface checked out, until the copy lands: a stalled copy is held
-        // in `frames_on_the_gpu`, which every path letting go of imports or
-        // the session waits out, and a teardown the GPU outlasts leaks both.
+        // surface checked out, until the copy lands: a frame refused while a
+        // copy is still on the GPU is held in `frames_on_the_gpu`, which
+        // every path letting go of imports or the session waits out, and a
+        // teardown the GPU outlasts leaks both.
         let submitted = unsafe {
             session.encoder.submit_rgba_pixel_buffer(
                 pixel_buffer,
@@ -465,10 +470,14 @@ impl VideoEncodeOnADevice {
         let submission = match submitted {
             Ok(submission) => submission,
             Err(encode_failure) => {
+                let a_copy_is_still_on_the_gpu = session
+                    .encoder
+                    .the_last_pixel_buffer_copy_is_still_on_the_gpu();
                 return Err(self.frames_on_the_gpu.a_pixel_buffer_not_handed(
                     node_type_name,
                     frame.surface_id(),
                     &encode_failure,
+                    a_copy_is_still_on_the_gpu,
                 ));
             }
         };
@@ -819,8 +828,29 @@ impl Drop for VideoEncodeOnADevice {
     /// their check-outs, are left as they are.
     fn drop(&mut self) {
         let node_type_name = self.node.node_type_name;
-        if self.the_gpu_lets_every_frame_go("tearing down").is_ok() {
+        if self.the_gpu_let_go_of_everything_at_teardown() {
+            // SAFETY: the connection is dropped here only, and nothing uses
+            // it after.
+            unsafe { ManuallyDrop::drop(&mut self.surface_share_connection) };
             return;
+        }
+        tracing::error!(
+            "{node_type_name}: the GPU still holds frames as the session tears down; the \
+             textures and pixel buffers they read, and the surface-share connection holding \
+             their check-outs, are left as they are"
+        );
+        std::mem::forget(std::mem::take(&mut self.imported_textures));
+        std::mem::forget(std::mem::take(&mut self.imported_pixel_buffers));
+    }
+}
+
+impl VideoEncodeOnADevice {
+    /// Whether the GPU let go of every frame and copy, waiting at most the
+    /// encoder's teardown bound, each check-out it held let go of.
+    fn the_gpu_let_go_of_everything_at_teardown(&mut self) -> bool {
+        let node_type_name = self.node.node_type_name;
+        if self.the_gpu_lets_every_frame_go("tearing down").is_ok() {
+            return true;
         }
         let the_gpu_let_go = self.minted_session.as_mut().is_some_and(|session| {
             let copy_landed = !session
@@ -839,29 +869,13 @@ impl Drop for VideoEncodeOnADevice {
                     None,
                 );
             self.frames_on_the_gpu
-                .let_go_of_the_pixel_buffer_once_its_copy_landed(
+                .let_go_of_the_pixel_buffers_once_their_copies_landed(
                     node_type_name,
                     &self.surface_share_connection,
                     false,
                 );
-            return;
         }
-        tracing::error!(
-            "{node_type_name}: the GPU still holds frames as the session tears down; the \
-             textures and pixel buffers they read, and their check-outs, are left as they are"
-        );
-        std::mem::forget(std::mem::take(&mut self.imported_textures));
-        std::mem::forget(std::mem::take(&mut self.imported_pixel_buffers));
-        // Surface-share lets go of a connection's check-outs as it closes, so
-        // a second handle to it, never closed, keeps every surface the GPU
-        // may still read checked out.
-        match self.surface_share_connection.try_clone() {
-            Ok(kept_open) => std::mem::forget(kept_open),
-            Err(clone_failure) => tracing::error!(
-                "{node_type_name}: the surface-share connection could not be kept open, so the \
-                 surfaces the GPU still reads are let go of as it closes: {clone_failure}"
-            ),
-        }
+        the_gpu_let_go
     }
 }
 
