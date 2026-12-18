@@ -508,10 +508,15 @@ fn encode_until_stopped(
                     continue;
                 }
             };
+            let frame_started = Instant::now();
             let encoded =
                 sessions.encode_a_frame(Instant::now(), NEWER_SESSION_RETRY_INTERVAL, |encoder| {
                     encoder.encode_and_publish(&frame, &encoded_video)
                 });
+            tracing::debug!(
+                held_ms = frame_started.elapsed().as_secs_f64() * 1000.0,
+                "{node_type_name}: a frame held the encode thread"
+            );
             if let Some(refusal) = encoded.newest_refused {
                 frames_the_newest_session_refused += 1;
                 if frames_the_newest_session_refused.is_power_of_two() {

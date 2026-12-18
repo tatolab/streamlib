@@ -12,6 +12,7 @@ use std::os::fd::AsFd as _;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Instant;
 
 use streamlib_consumer_rhi::{
     ConsumerRhiError, OwnedVulkanVideoCodecDevice, VulkanVideoCodecDirection,
@@ -183,7 +184,13 @@ pub fn serve_one_video_codec_session(connection: UnixStream, devices: &VideoCode
                     as_a_sync_point,
                 },
             ) => {
+                let request_started = Instant::now();
                 let encoded = encode.encode(&frame, as_a_sync_point);
+                tracing::debug!(
+                    request = "encode_frame",
+                    held_ms = request_started.elapsed().as_secs_f64() * 1000.0,
+                    "{node_type_name}: an encode request held the session's thread"
+                );
                 if let Err(refusal) = &encoded {
                     end_the_host_if_the_device_was_lost(refusal);
                 }
