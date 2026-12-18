@@ -36,7 +36,7 @@ def test_a_fill_lands_in_the_texture_through_a_pixel_buffer_the_gpu_copies_in():
     assert gpu.batches == [], "no batch of draws is submitted for it"
 
 
-def test_each_fill_takes_the_next_pixel_buffer_so_none_is_written_while_a_frame_on_the_gpu_reads_it():
+def test_each_fill_takes_the_next_pixel_buffer_in_turn():
     gpu = GpuStandIn()
     texture = a_float_texture(gpu)
     filled = TexelsCopiedInOnTheGpu()

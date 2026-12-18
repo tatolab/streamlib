@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import numpy
-from scene_render_frame_program_stand_in import FrameProgramStandIn
+from scene_render_frame_program_stand_in import FrameDroppedStandIn, FrameProgramStandIn
 from tatolab.scene import SceneRender
 from tatolab.sdk import Transform
 
@@ -247,6 +247,9 @@ class PassListStandIn:
             if self.gpu.refusing == "fill":
                 self.gpu.refusing = None
                 raise RuntimeError("the GPU refused the fill")
+            if self.gpu.refusing == "fill past the budget":
+                self.gpu.refusing = None
+                raise FrameDroppedStandIn("the fill's frame has two frames on the GPU already")
             for _, first, second, _ in self.passes:
                 self.gpu.copy_surface_to_surface(first.surface_id, second)
             self.gpu.fills.append([second for _, _, second, _ in self.passes])
