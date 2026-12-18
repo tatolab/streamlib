@@ -96,6 +96,24 @@ pub(super) fn escalate_round_trip_waiting_on_the_gpu_to_parent<'py>(
     )
 }
 
+/// One escalate round trip to the parent waited on until the parent answers
+/// it or the channel to it closes, never given up on at a deadline: for a
+/// request asked off the frame, whose answer may queue behind the helper's
+/// other requests to the same worker for as long as they take.
+pub(super) fn escalate_round_trip_answered_whenever_the_parent_gets_to_it<'py>(
+    python: Python<'py>,
+    escalate_request_to_parent: &Py<PyAny>,
+    op: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let waited_on_with_no_deadline = PyDict::new(python);
+    waited_on_with_no_deadline.set_item("timeout_seconds", python.None())?;
+    answered_or_refused_by_name(
+        escalate_request_to_parent
+            .bind(python)
+            .call((op,), Some(&waited_on_with_no_deadline)),
+    )
+}
+
 fn answered_or_refused_by_name(answered: PyResult<Bound<'_, PyAny>>) -> PyResult<Bound<'_, PyAny>> {
     answered.map_err(|request_failure| {
         crate::python_node_context::gpu_operation_error(format!(

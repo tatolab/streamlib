@@ -181,9 +181,13 @@ class ParentProcessBridge:
         self,
         op: "dict[str, Any]",
         *,
-        timeout_seconds: float = ESCALATE_REQUEST_TIMEOUT_SECONDS,
+        timeout_seconds: "Optional[float]" = ESCALATE_REQUEST_TIMEOUT_SECONDS,
     ) -> "dict[str, Any]":
         """Send one escalate request and block until its correlated response.
+
+        `timeout_seconds` of `None` waits until the parent answers or the
+        channel closes, for a request asked off the frame whose answer queues
+        behind others to the same worker in the parent.
 
         Raises [`EscalateRequestError`] on a timeout, a channel that closed
         mid-flight, or a refusal the parent reported — one exception type,
