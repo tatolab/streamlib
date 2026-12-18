@@ -304,13 +304,16 @@ fn a_copy_back_into_a_texture_carrying_a_completion_timeline_is_answered_at_its_
 }
 
 /// Let the GPU go from another thread once `HELD_BACK_FOR` has passed, so a
-/// copy answered only once it completes is answered after that.
-fn let_the_gpu_go_after_a_while(held_back: &Arc<HostVulkanTimelineSemaphore>) {
+/// copy answered only once it completes is answered after that. The thread
+/// lets it go however the test ends, so the GPU is never left waiting.
+fn let_the_gpu_go_after_a_while(
+    held_back: &Arc<HostVulkanTimelineSemaphore>,
+) -> std::thread::JoinHandle<()> {
     let held_back = Arc::clone(held_back);
     std::thread::spawn(move || {
         std::thread::sleep(HELD_BACK_FOR);
         held_back.signal_host(1).expect("the GPU is let go");
-    });
+    })
 }
 
 /// A copy back into a pixel buffer, which the helper writes through its own
@@ -325,7 +328,6 @@ fn a_copy_back_into_a_pixel_buffer_is_answered_once_it_completes() {
     let Some(sandbox) = sandbox_whose_staging_timelines_cross() else {
         return;
     };
-    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let registry = EscalateHandleRegistry::new();
     let (pool_id, _pooled_backing) = sandbox
         .host_inner()
@@ -344,14 +346,10 @@ fn a_copy_back_into_a_pixel_buffer_is_answered_once_it_completes() {
     );
 
     let held_back = hold_the_next_staging_copy_back(&sandbox);
-    let _gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &held_back,
-        let_go: false,
-    };
     let asked_at = Instant::now();
-    let_the_gpu_go_after_a_while(&held_back);
+    let gpu_let_go = let_the_gpu_go_after_a_while(&held_back);
     let written_back = answered(&sandbox, &registry, copy_back(&surface_id));
+    gpu_let_go.join().expect("the GPU is let go");
     assert!(
         staging_timeline.current_value().expect("a timeline read")
             >= staging_value_named(&written_back),
@@ -373,18 +371,12 @@ fn a_cpu_readback_copy_out_of_a_texture_is_answered_once_it_completes() {
     let Some(sandbox) = sandbox_whose_staging_timelines_cross() else {
         return;
     };
-    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let registry = EscalateHandleRegistry::new();
     let (_texture, _completion_timeline) =
         texture_carrying_a_completion_timeline(&sandbox, "a-texture-read-on-the-cpu");
 
     let held_back = hold_the_next_staging_copy_back(&sandbox);
-    let _gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &held_back,
-        let_go: false,
-    };
-    let_the_gpu_go_after_a_while(&held_back);
+    let gpu_let_go = let_the_gpu_go_after_a_while(&held_back);
     let read_back = answered(
         &sandbox,
         &registry,
@@ -394,6 +386,7 @@ fn a_cpu_readback_copy_out_of_a_texture_is_answered_once_it_completes() {
             direction: EscalateRequestRunCpuReadbackCopyDirection::ImageToBuffer,
         }),
     );
+    gpu_let_go.join().expect("the GPU is let go");
     let staging_timeline = staging_timeline_of(
         &sandbox,
         "a-texture-read-on-the-cpu",
