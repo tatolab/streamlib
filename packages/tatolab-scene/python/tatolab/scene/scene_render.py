@@ -570,8 +570,8 @@ def SceneRender(
         changed_values = (
             following.values_alone_changed_by(state) if following is opened and drawing_textures is not None else None
         )
-        following.follow(state)
         try:
+            following.follow(state)
             textures = None
             if changed_values is not None:
                 textures = following.stage.drawing_textures_with_moved_prims(drawing_textures, changed_values)

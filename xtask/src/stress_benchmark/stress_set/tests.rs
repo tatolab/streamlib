@@ -15,7 +15,7 @@ fn the_committed_stress_set_names_only_stress_projects_that_exist() {
     }
     assert_eq!(
         stress_set.report_only_until("virtual-set-50-materials-cubes-moving"),
-        Some("TAT-1128")
+        Some("TAT-1154")
     );
     assert_eq!(
         stress_set.report_only_until("virtual-set-50-materials-camera-orbiting"),

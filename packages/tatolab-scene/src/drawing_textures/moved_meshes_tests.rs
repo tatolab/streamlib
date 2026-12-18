@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use super::tests::{a_material, a_triangle};
 use super::*;
-use crate::scene_drawing::{DrawnMesh, DrawnSkin, INFLUENCES_PER_POINT};
+use crate::scene_drawing::{DrawnMesh, DrawnSkin, INFLUENCES_PER_POINT, MaterialShading};
 
 /// A floor, a glass pane drawn see-through, and a dot added as an object drawn as copies, each
 /// placed where `worlds` names it, else at the origin.
@@ -56,6 +56,41 @@ fn moved_meshes_are_placed_as_a_layout_of_them_where_they_stand_now() {
         DrawingTextures::of(&a_floor_a_pane_and_a_dot(&worlds), first.earlier_layout())
     );
     assert_ne!(moved.see_through[0].middle, first.see_through[0].middle);
+}
+
+/// Mental-revert: a see-through mesh bound to a Preview Surface translated to MaterialX keeps the
+/// middle it had before the move in its Preview Surface copy, so see-through meshes crossing in
+/// depth draw in the order of where they stood.
+#[test]
+fn a_moved_preview_surface_mesh_drawn_see_through_stands_where_a_layout_puts_it() {
+    let with_a_preview_surface = |worlds: &HashMap<String, Mat4d>| {
+        let mut drawing = a_floor_a_pane_and_a_dot(worlds);
+        drawing.materials[0].shading = MaterialShading::PreviewSurfaceInMaterialX;
+        drawing
+    };
+    let first = DrawingTextures::of(
+        &with_a_preview_surface(&HashMap::new()),
+        EarlierLayout::default(),
+    );
+    assert_eq!(first.preview_surface_corners[0].see_through.len(), 1);
+    let worlds = HashMap::from([(
+        "/World/Pane".to_owned(),
+        Mat4d::translation([3.0, 0.0, 4.0]),
+    )]);
+
+    let moved = first
+        .with_meshes_moved(&worlds)
+        .expect("the pane moves with its prim");
+
+    assert_eq!(
+        moved.preview_surface_corners,
+        DrawingTextures::of(&with_a_preview_surface(&worlds), first.earlier_layout())
+            .preview_surface_corners
+    );
+    assert_ne!(
+        moved.preview_surface_corners[0].see_through[0].middle,
+        first.preview_surface_corners[0].see_through[0].middle
+    );
 }
 
 #[test]
