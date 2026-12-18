@@ -587,7 +587,7 @@ fn a_yuyv_pixel_buffer_of_another_extent_is_refused() {
 /// The test frame's RGBA bytes: every channel varies across the frame, so a
 /// swapped channel or a misread tile shows.
 #[cfg(target_os = "linux")]
-fn rgba_test_pattern() -> Vec<u8> {
+pub(super) fn rgba_test_pattern() -> Vec<u8> {
     let mut rgba = Vec::with_capacity((PIXEL_WIDTH * PIXEL_HEIGHT * 4) as usize);
     for row in 0..PIXEL_HEIGHT {
         for column in 0..PIXEL_WIDTH {
@@ -604,7 +604,11 @@ fn rgba_test_pattern() -> Vec<u8> {
 
 /// Copy `rgba` over every pixel of `texture`, leaving it in `GENERAL`.
 #[cfg(target_os = "linux")]
-fn fill_texture_with(gpu: &GpuContext, texture: &crate::core::rhi::Texture, rgba: &[u8]) {
+pub(super) fn fill_texture_with(
+    gpu: &GpuContext,
+    texture: &crate::core::rhi::Texture,
+    rgba: &[u8],
+) {
     let staging = gpu
         .acquire_storage_buffer(
             &crate::core::rhi::TensorStorageBufferLayout::of_bytes(rgba.len() as u64)

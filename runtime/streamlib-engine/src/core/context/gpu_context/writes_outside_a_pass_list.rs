@@ -51,23 +51,32 @@ impl GpuContext {
     /// under the lock every batch of passes submits under, so each completion
     /// value the submission signals rises in the queue's order with the
     /// batches'; then, still under it, `publish_the_layouts_the_writes_leave`,
-    /// and only after that record each value as the latest write of its
+    /// handed what was noted and what was submitted, and only after that record each value as the latest write of its
     /// surface. A reader of the latest write of a surface the submission
     /// writes is held back from its submit until both are recorded, so it
     /// never pairs the write with the value or layout before it. `submit` is
     /// handed `extra_signal` first among the timeline values it signals, and
-    /// submits them once whenever it answers `Ok`. A refused submit records no
-    /// value.
+    /// submits them once whenever it answers `Ok`, with what it submitted. A
+    /// refused noting or submit records no value.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) fn submit_a_write_outside_a_pass_list<Submitter, Noted>(
+    pub(super) fn submit_a_write_outside_a_pass_list<Submitter, Noted, Submitted>(
         &self,
         submitter: &mut Submitter,
         note_what_it_writes: impl FnOnce(&mut Submitter, &mut SurfacesAPassListWrites) -> Result<Noted>,
         extra_signal: Option<(&HostVulkanTimelineSemaphore, u64)>,
-        submit: impl FnOnce(&mut Submitter, &Noted, WaitAndSignalsOfAWrite<'_>) -> Result<()>,
-        publish_the_layouts_the_writes_leave: impl FnOnce(&Noted),
-    ) -> Result<(Noted, SurfacesAPassListWrites)> {
+        submit: impl FnOnce(&mut Submitter, &Noted, WaitAndSignalsOfAWrite<'_>) -> Result<Submitted>,
+        publish_the_layouts_the_writes_leave: impl FnOnce(&Noted, &Submitted),
+    ) -> Result<(Noted, Submitted, SurfacesAPassListWrites)> {
         let every_batch_submits_under = self.latest_submission_per_kernel_descriptor_set.lock();
+        #[cfg(all(test, target_os = "linux"))]
+        if self
+            .the_next_write_outside_a_pass_list_is_refused_its_noting
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err(Error::GpuError(
+                "a test refused noting what the next write outside a pass list writes".into(),
+            ));
+        }
         let mut writes = SurfacesAPassListWrites::of_nothing_yet();
         let noted = note_what_it_writes(submitter, &mut writes)?;
         let completions_being_submitted =
@@ -89,7 +98,7 @@ impl GpuContext {
             .map(|held_back| (held_back.timeline.as_ref(), held_back.value));
         #[cfg(not(all(test, target_os = "linux")))]
         let wait: Option<(&HostVulkanTimelineSemaphore, u64)> = None;
-        submit(
+        let submitted = submit(
             submitter,
             &noted,
             WaitAndSignalsOfAWrite {
@@ -97,29 +106,30 @@ impl GpuContext {
                 signals: &signals,
             },
         )?;
-        completions_being_submitted
-            .note_they_were_submitted_once(|| publish_the_layouts_the_writes_leave(&noted));
+        completions_being_submitted.note_they_were_submitted_once(|| {
+            publish_the_layouts_the_writes_leave(&noted, &submitted)
+        });
         drop(signals);
         drop(every_batch_submits_under);
-        Ok((noted, writes))
+        Ok((noted, submitted, writes))
     }
 
     /// [`Self::submit_a_write_outside_a_pass_list`] of a submission writing
     /// each texture of `written`: `record_and_submit` records and submits it,
     /// signaling what it is handed — once, whenever it answers `Ok`, or a
-    /// reader would wait for a value nothing signals — and
-    /// `publish_the_layouts_the_write_leaves`
-    /// updates the layout of each texture it transitions. A texture carrying
-    /// no completion timeline is signaled nothing; the caller waits for the
-    /// submission before anything reads after it.
+    /// reader would wait for a value nothing signals — and answers what it
+    /// submitted; `publish_the_layouts_the_write_leaves`, handed that, updates
+    /// the layout of each texture it transitions. A texture carrying no completion timeline
+    /// is signaled nothing; the caller waits for the submission before
+    /// anything reads after it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn submit_a_write_of_registered_textures(
+    pub(crate) fn submit_a_write_of_registered_textures<Submitted>(
         &self,
         written: &[&TextureRegistration],
-        record_and_submit: impl FnOnce(WaitAndSignalsOfAWrite<'_>) -> Result<()>,
-        publish_the_layouts_the_write_leaves: impl FnOnce(),
-    ) -> Result<CompletionsOfAWrite> {
-        let ((), writes) = self.submit_a_write_outside_a_pass_list(
+        record_and_submit: impl FnOnce(WaitAndSignalsOfAWrite<'_>) -> Result<Submitted>,
+        publish_the_layouts_the_write_leaves: impl FnOnce(&Submitted),
+    ) -> Result<(Submitted, CompletionsOfAWrite)> {
+        let ((), submitted, writes) = self.submit_a_write_outside_a_pass_list(
             &mut (),
             |(), writes| {
                 for registration in written {
@@ -129,11 +139,22 @@ impl GpuContext {
             },
             None,
             |(), (), wait_and_signals| record_and_submit(wait_and_signals),
-            |()| publish_the_layouts_the_write_leaves(),
+            |(), submitted| publish_the_layouts_the_write_leaves(submitted),
         )?;
-        Ok(CompletionsOfAWrite {
-            completions_signaled: writes.completions_signaled,
-        })
+        Ok((
+            submitted,
+            CompletionsOfAWrite {
+                completions_signaled: writes.completions_signaled,
+            },
+        ))
+    }
+
+    /// Refuse noting what the next write outside a pass list writes, under
+    /// the lock it submits under, before anything is submitted.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn refuse_noting_the_next_write_outside_a_pass_list(&self) {
+        self.the_next_write_outside_a_pass_list_is_refused_its_noting
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Hold the next submission writing registered surfaces outside a pass

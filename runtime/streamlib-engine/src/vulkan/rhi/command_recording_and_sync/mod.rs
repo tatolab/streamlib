@@ -4,6 +4,7 @@
 //! Command buffers, queues, recorders and their barrier flags, submission completion and
 //! timeline semaphores.
 
+pub(super) mod timeline_submit_infos;
 pub(super) mod vulkan_command_buffer;
 pub(super) mod vulkan_command_queue;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

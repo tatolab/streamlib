@@ -5,6 +5,7 @@ use super::*;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::rhi::split_pool_slot_and_frame_generation;
+use crate::vulkan::rhi::OneShotSubmissionInFlight;
 
 impl GpuContext {
     /// Register a texture in the same-process texture cache.
@@ -272,24 +273,19 @@ impl GpuContext {
             registration.update_layout(layout_the_helper_released_in);
             return Ok(());
         };
-        let mut acquire_in_flight = None;
-        self.submit_a_write_of_registered_textures(
+        let (acquire_in_flight, _completions) = self.submit_a_write_of_registered_textures(
             &[&registration],
             |wait_and_signals| {
-                acquire_in_flight = self.device.inner.submit_an_acquire_from_foreign(
+                self.device.inner.submit_an_acquire_from_foreign(
                     image,
                     layout_the_helper_released_in.as_vk(),
                     wait_and_signals.wait,
                     wait_and_signals.signals,
-                )?;
-                Ok(())
+                )
             },
-            || registration.update_layout(layout_the_helper_released_in),
+            |_| registration.update_layout(layout_the_helper_released_in),
         )?;
-        match acquire_in_flight {
-            Some(acquire_in_flight) => acquire_in_flight.wait_for_completion(),
-            None => Ok(()),
-        }
+        acquire_in_flight.map_or(Ok(()), OneShotSubmissionInFlight::wait_for_completion)
     }
 
     /// The texture a producer registered of its own under `surface_id`

@@ -341,6 +341,9 @@ pub struct GpuContext {
     /// them.
     #[cfg(all(test, target_os = "linux"))]
     pass_list_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
+    /// Whether a test refuses noting what the next write outside a pass list writes.
+    #[cfg(all(test, target_os = "linux"))]
+    the_next_write_outside_a_pass_list_is_refused_its_noting: Arc<std::sync::atomic::AtomicBool>,
     /// The timeline value the next submission writing registered surfaces outside a pass list
     /// waits on before the GPU runs it, set by a test that holds the GPU back to see who reads
     /// the write before it has run.
@@ -463,6 +466,10 @@ impl GpuContext {
             pass_list_holds,
             #[cfg(all(test, target_os = "linux"))]
             pass_list_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
+            #[cfg(all(test, target_os = "linux"))]
+            the_next_write_outside_a_pass_list_is_refused_its_noting: Arc::new(
+                std::sync::atomic::AtomicBool::new(false),
+            ),
             #[cfg(all(test, target_os = "linux"))]
             write_outside_a_pass_list_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]

@@ -39,7 +39,7 @@ impl GpuContext {
         let mut submission = staging.refill_submission.lock();
         submission.recorder.begin()?;
         let signal_value = submission.next_signal_value;
-        let (texture_layout_settled_by_this_copy, noted) = self
+        let (texture_layout_settled_by_this_copy, (), noted) = self
             .submit_a_write_outside_a_pass_list(
                 &mut *submission,
                 |submission, writes| {
@@ -76,7 +76,7 @@ impl GpuContext {
                     }
                     Ok(())
                 },
-                |settled| {
+                |settled, ()| {
                     if let Some(settled) = settled {
                         settled.registration.update_layout(settled.settled_layout);
                     }

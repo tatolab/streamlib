@@ -763,7 +763,11 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
             | SurfaceBoundKernelBindingResource::StorageBuffer(_) => None,
         })
         .collect();
-    let completions = host_gpu_context.submit_a_write_of_registered_textures(
+    // The kernel's previous trace is waited for before the lock every write
+    // submits under is taken, so only the recording and the submit run under
+    // it.
+    kernel.host_inner().wait_for_the_trace_submitted()?;
+    let ((), completions) = host_gpu_context.submit_a_write_of_registered_textures(
         &storage_images_written,
         |wait_and_signals| {
             kernel.host_inner().submit_trace_rays(
@@ -774,7 +778,7 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
                 wait_and_signals.signals,
             )
         },
-        || {},
+        |()| {},
     )?;
     kernel.host_inner().wait_for_the_trace_submitted()?;
     let texture_layouts_after_the_run = publish_bound_surface_layouts_to_surface_share(

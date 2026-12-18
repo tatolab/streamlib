@@ -3,7 +3,8 @@
 
 //! A conversion into a texture whose writes signal a completion timeline
 //! signals it in its own submission, as a batch of passes writing the texture
-//! does, and its reply names the value.
+//! does, and its reply names the value; a conversion refused before it is
+//! submitted leaves the next one free to run.
 
 use std::sync::Arc;
 
@@ -12,18 +13,44 @@ use super::super::handle_escalate_op;
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::tests::{
     PIXEL_HEIGHT, PIXEL_WIDTH, a_pooled_yuyv_frame, assert_white_left_and_black_right,
-    bt709_limited, gpu_or_skip, read_registered_texture, storage_and_copy_usage,
+    bt709_limited, convert_through_the_escalate_op, fill_texture_with, gpu_or_skip,
+    read_registered_texture, rgba_test_pattern, storage_and_copy_usage,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedNodeReaches;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestConvertSurfaceInto;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::{
     EscalateRequest, EscalateResponse,
 };
-use crate::core::context::GpuContextLimitedAccess;
+use crate::core::context::{GpuContext, GpuContextLimitedAccess};
 use crate::core::rhi::{TextureDescriptor, TextureFormat, VulkanLayout};
+use crate::core::test_support::LiveSurfaceShareServiceForATest;
+use crate::core::test_support::rig_only_capability_skip::{
+    RigOnlyCapability, skip_because_this_machine_lacks_naming_the_refusal,
+};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const DESTINATION_SURFACE_ID: &str = "converted-into-a-texture-carrying-a-completion-timeline";
+
+/// Register an RGBA storage texture under `surface_id` whose writes signal a
+/// completion timeline of its own.
+fn a_destination_carrying_a_completion_timeline(gpu: &GpuContext, surface_id: &str) {
+    let destination = gpu
+        .device()
+        .create_texture(
+            &TextureDescriptor::new(PIXEL_WIDTH, PIXEL_HEIGHT, TextureFormat::Rgba8Unorm)
+                .with_usage(storage_and_copy_usage()),
+        )
+        .expect("create a texture");
+    let completion_timeline = Arc::new(
+        HostVulkanTimelineSemaphore::new(gpu.device().inner.device(), 0)
+            .expect("a completion timeline"),
+    );
+    gpu.register_texture_with_completion_timeline(
+        surface_id,
+        destination,
+        Some(completion_timeline),
+    );
+}
 
 /// A pooled YUYV frame converted into an RGBA texture whose writes signal a
 /// completion timeline, held back on the GPU: the conversion records the
@@ -40,22 +67,7 @@ fn a_conversion_signals_the_completion_timeline_of_the_texture_it_writes() {
         return;
     };
     let (source_id, _pooled) = a_pooled_yuyv_frame(&gpu);
-    let destination = gpu
-        .device()
-        .create_texture(
-            &TextureDescriptor::new(PIXEL_WIDTH, PIXEL_HEIGHT, TextureFormat::Rgba8Unorm)
-                .with_usage(storage_and_copy_usage()),
-        )
-        .expect("create a texture");
-    let completion_timeline = Arc::new(
-        HostVulkanTimelineSemaphore::new(gpu.device().inner.device(), 0)
-            .expect("a completion timeline"),
-    );
-    gpu.register_texture_with_completion_timeline(
-        DESTINATION_SURFACE_ID,
-        destination,
-        Some(completion_timeline),
-    );
+    a_destination_carrying_a_completion_timeline(&gpu, DESTINATION_SURFACE_ID);
     let registry = EscalateHandleRegistry::new();
     let sandbox = GpuContextLimitedAccess::new(gpu.clone());
 
@@ -92,4 +104,130 @@ fn a_conversion_signals_the_completion_timeline_of_the_texture_it_writes() {
         "the reply names the value the conversion signaled"
     );
     assert_white_left_and_black_right(&read_registered_texture(&gpu, DESTINATION_SURFACE_ID));
+}
+
+/// An RGBA texture another process registered, converted into an RGBA texture
+/// whose writes signal a completion timeline, held back on the GPU: the
+/// conversion records the value it signals on the destination's timeline,
+/// which the timeline has not reached while the GPU is held back, and reaches
+/// once it is let go; the reply names that value, and the destination holds
+/// every texel of the source.
+///
+/// Fail-without-fix: submit the RGBA conversion as a write of no texture, and
+/// the destination records no latest write, so a reader checking it out
+/// waits for nothing.
+#[test]
+fn an_rgba_conversion_signals_the_completion_timeline_of_the_texture_it_writes() {
+    let Some(gpu) = gpu_or_skip("an_rgba_conversion_signals_the_completion_timeline") else {
+        return;
+    };
+    let service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let source = match gpu.acquire_render_target_dma_buf_image(
+        PIXEL_WIDTH,
+        PIXEL_HEIGHT,
+        TextureFormat::Rgba8Unorm,
+    ) {
+        Ok(source) => source,
+        Err(refusal) if refusal.to_string().contains("no RT-capable DRM modifier") => {
+            skip_because_this_machine_lacks_naming_the_refusal(
+                RigOnlyCapability::DmaBufModifiers,
+                format!("the driver offers no render-target DRM modifier: {refusal}"),
+            );
+            service.stop();
+            return;
+        }
+        Err(refusal) => panic!("a render-target DMA-BUF image: {refusal}"),
+    };
+    let rgba = rgba_test_pattern();
+    fill_texture_with(&gpu, &source, &rgba);
+    let source_id = uuid::Uuid::new_v4().to_string();
+    gpu.surface_store()
+        .expect("the service's store is installed")
+        .host_register_texture(&source_id, &source, None, None, VulkanLayout::GENERAL)
+        .expect("the service registers the source texture");
+    const RGBA_DESTINATION_SURFACE_ID: &str =
+        "an-rgba-texture-converted-into-a-texture-carrying-a-completion-timeline";
+    a_destination_carrying_a_completion_timeline(&gpu, RGBA_DESTINATION_SURFACE_ID);
+    let registry = EscalateHandleRegistry::new();
+    let sandbox = GpuContextLimitedAccess::new(gpu.clone());
+
+    let (response, value_signaled) =
+        a_write_outside_a_pass_list_held_back_on_the_gpu(&gpu, RGBA_DESTINATION_SURFACE_ID, || {
+            handle_escalate_op(
+                &sandbox,
+                &registry,
+                &WhatAHelperPlacedNodeReaches::default(),
+                EscalateRequest::ConvertSurfaceInto(EscalateRequestConvertSurfaceInto {
+                    request_id: "convert-an-rgba-texture-held-back".into(),
+                    source_surface_id: source_id.clone(),
+                    destination_surface_id: RGBA_DESTINATION_SURFACE_ID.into(),
+                    ycbcr_side_color: bt709_limited(),
+                }),
+            )
+            .expect("convert_surface_into is request/response")
+        });
+    let EscalateResponse::Ok(ok) = response else {
+        panic!("the conversion was refused: {response:?}");
+    };
+    let texture_after = ok
+        .texture_layouts_after_the_run
+        .expect("a conversion names the layout it left its texture in");
+    assert_eq!(texture_after.len(), 1);
+    assert_eq!(texture_after[0].surface_id, RGBA_DESTINATION_SURFACE_ID);
+    assert_eq!(
+        texture_after[0].timeline_value,
+        Some(value_signaled.to_string()),
+        "the reply names the value the conversion signaled"
+    );
+    assert_eq!(
+        read_registered_texture(&gpu, RGBA_DESTINATION_SURFACE_ID),
+        rgba,
+        "the conversion copies every texel"
+    );
+    service.stop();
+}
+
+/// A conversion refused after the session's recorder began, while noting what
+/// it writes, abandons its recording: the next conversion through the same
+/// session begins, runs and converts.
+///
+/// Fail-without-fix: abandon the recording only when recording or submitting
+/// it is refused, and the refused noting leaves the recorder recording, so
+/// the next conversion is refused at its begin.
+#[test]
+fn a_conversion_refused_while_noting_what_it_writes_leaves_the_next_one_free_to_run() {
+    let Some(gpu) = gpu_or_skip("a_conversion_refused_while_noting_what_it_writes") else {
+        return;
+    };
+    let (source_id, _pooled) = a_pooled_yuyv_frame(&gpu);
+    const REFUSED_DESTINATION_SURFACE_ID: &str = "converted-into-after-a-refused-noting";
+    a_destination_carrying_a_completion_timeline(&gpu, REFUSED_DESTINATION_SURFACE_ID);
+    let registry = EscalateHandleRegistry::new();
+
+    gpu.refuse_noting_the_next_write_outside_a_pass_list();
+    let refusal = convert_through_the_escalate_op(
+        &gpu,
+        &registry,
+        &source_id,
+        REFUSED_DESTINATION_SURFACE_ID,
+        bt709_limited(),
+    )
+    .expect_err("the conversion whose noting is refused is refused");
+    assert!(
+        refusal.contains("refused noting"),
+        "the refusal names the noting: {refusal}"
+    );
+
+    convert_through_the_escalate_op(
+        &gpu,
+        &registry,
+        &source_id,
+        REFUSED_DESTINATION_SURFACE_ID,
+        bt709_limited(),
+    )
+    .unwrap_or_else(|refusal| panic!("the conversion after the refused one is refused: {refusal}"));
+    assert_white_left_and_black_right(&read_registered_texture(
+        &gpu,
+        REFUSED_DESTINATION_SURFACE_ID,
+    ));
 }

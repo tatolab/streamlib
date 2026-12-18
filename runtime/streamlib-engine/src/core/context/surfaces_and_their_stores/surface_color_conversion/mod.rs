@@ -403,7 +403,8 @@ impl TextureSettledByAConversion {
 /// completion timeline each carries; `publish_the_layouts_it_leaves` updates the
 /// layout of each texture the conversion transitions before its values are
 /// recorded. Answers once the conversion has completed, so a reader of what it
-/// wrote or read after it sees it done.
+/// wrote or read after it sees it done. A conversion refused anywhere after
+/// the recorder began abandons its recording, so the next one begins clean.
 fn record_and_submit_a_conversion(
     conversion_recorder: &mut Option<RhiCommandRecorder>,
     gpu: &GpuContext,
@@ -417,27 +418,24 @@ fn record_and_submit_a_conversion(
             conversion_recorder.insert(gpu.create_command_recorder("surface_color_conversion")?)
         }
     };
+    // Begun before the lock every batch submits under is taken: beginning
+    // waits for the recorder's previous submission.
     recorder.begin()?;
-    let completions = gpu.submit_a_write_of_registered_textures(
-        written,
-        |wait_and_signals| {
-            record(recorder)
-                .and_then(|()| {
-                    if wait_and_signals.wait.is_none() && wait_and_signals.signals.is_empty() {
-                        recorder.submit()
-                    } else {
-                        recorder
-                            .host_inner_mut()
-                            .submit_waiting_and_signaling_timelines(
-                                wait_and_signals.wait,
-                                wait_and_signals.signals,
-                            )
-                    }
-                })
-                .inspect_err(|_| recorder.abort_recording())
-        },
-        publish_the_layouts_it_leaves,
-    )?;
+    let ((), completions) = gpu
+        .submit_a_write_of_registered_textures(
+            written,
+            |wait_and_signals| {
+                record(recorder)?;
+                recorder
+                    .host_inner_mut()
+                    .submit_waiting_and_signaling_timelines(
+                        wait_and_signals.wait,
+                        wait_and_signals.signals,
+                    )
+            },
+            |()| publish_the_layouts_it_leaves(),
+        )
+        .inspect_err(|_| recorder.abort_recording())?;
     recorder.wait_for_completion()?;
     Ok(completions)
 }

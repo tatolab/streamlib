@@ -49,6 +49,7 @@ mod metal_working_set_readings;
 #[cfg(target_os = "linux")]
 mod opaque_fd_memory_import_and_dma_buf_fd_refusal;
 mod ownership_transfer_and_uploads;
+pub(crate) use ownership_transfer_and_uploads::OneShotSubmissionInFlight;
 #[cfg(target_os = "linux")]
 mod pipeline_prewarm;
 mod queue_submission;
