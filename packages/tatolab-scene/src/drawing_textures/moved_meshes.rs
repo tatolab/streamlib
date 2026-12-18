@@ -3,7 +3,7 @@
 
 //! A drawing whose meshes only moved, placed again from the one before without laying the stage
 //! out again: each moved mesh's records take its new transforms, and the bounds and the
-//! see-through meshes' middles follow it.
+//! see-through meshes' middles, the Preview Surface copies included, follow it.
 
 use std::collections::HashMap;
 
@@ -80,6 +80,18 @@ impl DrawingTextures {
             bounds = bounds.union(placed.framed_bounds());
             if let Some(index) = placed.see_through {
                 moved.see_through.get_mut(index)?.middle = placed.middle();
+            }
+        }
+        // A Preview Surface's see-through meshes are copies of the drawing's, each found by its
+        // first corner, so they stand where the drawing's do.
+        let middles: HashMap<usize, [f64; 3]> = moved
+            .see_through
+            .iter()
+            .map(|mesh| (mesh.first_corner, mesh.middle))
+            .collect();
+        for gathered in &mut moved.preview_surface_corners {
+            for mesh in &mut gathered.see_through {
+                mesh.middle = *middles.get(&mesh.first_corner)?;
             }
         }
         bounds = bounds.union(self.reached_by_the_cards);
