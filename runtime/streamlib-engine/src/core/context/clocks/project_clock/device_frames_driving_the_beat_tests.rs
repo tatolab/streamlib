@@ -315,3 +315,39 @@ fn a_helpers_frame_told_its_tick_before_the_beat_falls_back_to_its_timer_is_not_
     assert!(reports.is_empty());
     assert_eq!(newest_published(&project_clock), None);
 }
+
+/// A helper-placed camera is told the tick of a frame it never writes, then writes the next: the
+/// tick between is never published, so it is counted as skipped.
+///
+/// Fail-without-fix: count each published frame's skips against the newest frame decided, and
+/// the tick decided but never reported is skipped by every follower yet counted by none.
+#[test]
+fn a_tick_decided_for_a_frame_never_reported_is_counted_as_skipped() {
+    let project_clock = a_clock_naming_a_camera();
+    let decide_and_report = |sequence: u64, reported: bool| {
+        let told = project_clock
+            .decide_the_tick_of_a_device_frame_its_helper_writes(
+                THE_CAMERAS_NODE_RUN_ID,
+                sequence,
+                machine_monotonic_now_ns(),
+            )
+            .expect("the camera drives the beat");
+        if reported {
+            assert!(project_clock.report_the_device_frame_its_helper_wrote(told.index));
+        }
+        publish_the_ticks_reported(&project_clock);
+        told
+    };
+    let first = decide_and_report(7, true);
+    let never_written = decide_and_report(8, false);
+    let next = decide_and_report(9, true);
+
+    assert_eq!(never_written.index, first.index + 1);
+    assert_eq!(next.index, first.index + 2);
+    assert_eq!(newest_published(&project_clock), Some(next.index));
+    assert_eq!(
+        project_clock.published().beat_ticks_the_source_skipped,
+        1,
+        "the tick of the frame never written is skipped"
+    );
+}
