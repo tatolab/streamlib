@@ -7,6 +7,7 @@ use std::time::Duration;
 use super::continuous_runs_on_device_frame_ticks::{
     WhyTheRunsOnDeviceFrameTicksEnded, run_continuous_scheduling_on_device_frame_ticks,
 };
+use super::continuous_schedule::WhatTheTickCounts;
 pub use super::continuous_schedule::{
     ContinuousPace, ContinuousSchedule, next_continuous_deadline_ns,
 };
@@ -20,7 +21,8 @@ pub(crate) use super::reactive_loop_waiter::{
 };
 use super::reactive_runs_on_the_beat::{ReactiveRunsOnTheBeat, WhatThisLookFound};
 use crate::core::context::{
-    BeatTickPublishedAfter, ProjectBeat, ProjectBeatAsItIsDriven, ProjectClock, ProjectClockSpec,
+    BeatTickPublishedAfter, ProjectBeat, ProjectBeatAsItIsDriven, ProjectBeatTick, ProjectClock,
+    ProjectClockSpec, ticks_passed_over_between,
 };
 use crate::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 
@@ -350,9 +352,9 @@ pub fn run_continuous_scheduling_loop_on_its_project_clock(
 ) {
     let mut last_step_handled: Option<u64> = None;
     // The last tick of the project's beat it ran on, on its timer or on a
-    // device frame's, carried from one to the other so no tick runs twice and
-    // none runs after a later one.
-    let mut last_beat_tick_run: Option<i64> = None;
+    // device frame's, carried from one to the other so no tick runs twice, none
+    // runs after a later one, and the next run's `dt` and skips count from it.
+    let mut last_beat_tick_run: Option<ProjectBeatTick> = None;
     loop {
         let driven = project_clock.beat_as_it_is_driven();
         let why_the_loop_left_its_mode = if project_clock.runs_behind_the_step_barrier() {
@@ -375,11 +377,24 @@ pub fn run_continuous_scheduling_loop_on_its_project_clock(
                 }
             }
         } else {
+            // A run on the timer of a beat whose clock names a source reads no message of a
+            // later tick, as a run on the source's ticks does, so it never takes the frame
+            // that anchors the beat on the source.
+            let reads_capped_at_its_tick = interval_ms == 0 && driven.names_a_beat_source();
             run_continuous_scheduling_on_the_interval_grid(
                 host,
                 project_clock,
                 ContinuousPace::of(interval_ms, driven.anchored_beat()),
-                |pace| pace.ticks_of_its_runs(),
+                |pace| {
+                    if reads_capped_at_its_tick {
+                        TicksOfANodesRuns::counting(
+                            WhatTheTickCounts::TheProjectsBeatOnItsTimerWhileItNamesASource,
+                            pace.period_ns(),
+                        )
+                    } else {
+                        pace.ticks_of_its_runs()
+                    }
+                },
                 &mut last_beat_tick_run,
                 || {
                     project_clock.runs_behind_the_step_barrier()
@@ -396,19 +411,23 @@ pub fn run_continuous_scheduling_loop_on_its_project_clock(
 
 /// Run a continuous node on `pace`'s grid on `clock_it_paces_on`, each run's
 /// tick counted by `ticks_of_its_runs`, until `leaves_when` holds. On the
-/// project's beat it runs no tick at or before `last_beat_tick_run`, and
-/// notes each tick it runs there.
+/// project's beat it runs no tick at or before `last_beat_tick_run`, counts
+/// each run's `dt` and skips on from it, and notes each tick it runs there.
 fn run_continuous_scheduling_on_the_interval_grid(
     host: &mut impl NodeSchedulingLoopHost,
     clock_it_paces_on: &impl ClockANodeSchedulingLoopPacesOn,
     pace: ContinuousPace,
     ticks_of_its_runs: impl FnOnce(ContinuousPace) -> TicksOfANodesRuns,
-    last_beat_tick_run: &mut Option<i64>,
+    last_beat_tick_run: &mut Option<ProjectBeatTick>,
     leaves_when: impl Fn() -> bool,
 ) -> ContinuousLoopLeftItsMode {
     let on_the_beat = matches!(pace, ContinuousPace::TheProjectsBeat(_));
     let mut schedule = ContinuousSchedule::starting_at(pace, clock_it_paces_on.pace_now_ns());
-    let mut ticks = ticks_of_its_runs(pace);
+    let mut ticks = if on_the_beat {
+        ticks_of_its_runs(pace).after_a_run_on(*last_beat_tick_run)
+    } else {
+        ticks_of_its_runs(pace)
+    };
     let mut ticks_skipped_before_this_run = 0;
 
     loop {
@@ -429,15 +448,18 @@ fn run_continuous_scheduling_on_the_interval_grid(
         }
 
         let index_due = schedule.index_due();
-        if !on_the_beat || last_beat_tick_run.is_none_or(|last| index_due > last) {
-            let tick = ticks.of_a_run_due(
-                index_due,
-                schedule.deadline_ns(),
-                ticks_skipped_before_this_run,
-            );
+        if !on_the_beat || last_beat_tick_run.is_none_or(|last| index_due > last.index) {
+            let ticks_skipped = match *last_beat_tick_run {
+                Some(last) if on_the_beat => ticks_passed_over_between(last.index, index_due),
+                _ => ticks_skipped_before_this_run,
+            };
+            let tick = ticks.of_a_run_due(index_due, schedule.deadline_ns(), ticks_skipped);
             run_on_a_tick(tick, || host.process(false));
             if on_the_beat {
-                *last_beat_tick_run = Some(index_due);
+                *last_beat_tick_run = Some(ProjectBeatTick {
+                    index: index_due,
+                    pace_ns: tick.pace_ns,
+                });
             }
         }
 

@@ -30,7 +30,7 @@
 //! queued once a newer tick is due is taken by that tick's run, or a run again
 //! on it, never lost.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::continuous_schedule::{
     HowDtIsCounted, TicksOfANodesRuns, WhatTheTickCounts, run_on_a_tick,
@@ -39,7 +39,10 @@ use super::node_scheduling_loop::{
     CONTINUOUS_LOOP_CLOCK_RECHECK, ClockANodeSchedulingLoopPacesOn, NodeSchedulingLoopControl,
     NodeSchedulingLoopHost, drain_input_listener, send_each_kept_message_to_a_reader_it_missed,
 };
-use crate::core::context::{ProjectBeat, ticks_passed_over_between};
+use crate::core::context::{
+    BeatTickPublishedAfter, DrivenBy, ProjectBeat, ProjectBeatAsItIsDriven,
+    ticks_passed_over_between,
+};
 
 #[cfg(test)]
 mod tests;
@@ -136,11 +139,12 @@ pub(crate) fn what_a_follower_runs_on_next(
 pub(crate) enum WhatThisLookFound {
     /// Its clock runs behind the step barrier and it follows the steps.
     FollowTheSteps,
-    /// Run on this tick of the beat, the next its inputs all brought.
-    RunOnTheTick(i64),
+    /// Run on this tick of the beat, the next its inputs all brought, timed
+    /// by the beat as it was driven when the tick was chosen.
+    RunOnTheTick(i64, ProjectBeatAsItIsDriven),
     /// Run again on this tick, the one it last ran on, to take what an
-    /// in-order port still holds.
-    DrainOnTheTick(i64),
+    /// in-order port still holds, timed by the beat as it was driven then.
+    DrainOnTheTick(i64, ProjectBeatAsItIsDriven),
     /// Run on what arrived, on no tick.
     RunOnWhatArrived,
     /// Wait, for no longer than a tick: a live beat inbound link is behind
@@ -159,7 +163,7 @@ impl WhatThisLookFound {
     pub(crate) fn is_a_run(self) -> bool {
         matches!(
             self,
-            Self::RunOnTheTick(_) | Self::DrainOnTheTick(_) | Self::RunOnWhatArrived
+            Self::RunOnTheTick(..) | Self::DrainOnTheTick(..) | Self::RunOnWhatArrived
         )
     }
 }
@@ -217,21 +221,22 @@ impl ReactiveRunsOnTheBeat {
         let Some(beat_inbound_link_ids) = beat_inbound_link_ids else {
             return Some(run_on_what_arrived_or_wait());
         };
-        let current_beat_tick = clock
-            .beat_as_it_is_driven()
-            .current_tick_index(clock.pace_now_ns());
+        let driven = clock.beat_as_it_is_driven();
+        let current_beat_tick = driven.current_tick_index(clock.pace_now_ns());
         let live = mailboxes.newest_beat_ticks_of_the_live_links_among(
             &beat_inbound_link_ids,
             the_oldest_live_beat_tick(current_beat_tick),
         );
         Some(
             match what_a_follower_runs_on_next(live, self.last_tick_run) {
-                WhatAFollowerRunsOnNext::TheTick(tick) => WhatThisLookFound::RunOnTheTick(tick),
+                WhatAFollowerRunsOnNext::TheTick(tick) => {
+                    WhatThisLookFound::RunOnTheTick(tick, driven)
+                }
                 WhatAFollowerRunsOnNext::NothingYet {
                     a_link_brought_a_newer_tick,
                 } => match self.last_tick_run {
                     Some(last_tick_run) if mailboxes.an_in_order_port_holds_a_message() => {
-                        WhatThisLookFound::DrainOnTheTick(last_tick_run)
+                        WhatThisLookFound::DrainOnTheTick(last_tick_run, driven)
                     }
                     _ if a_link_brought_a_newer_tick => WhatThisLookFound::WaitOnALinkBehind,
                     _ if mailboxes.any_port_has_data() => WhatThisLookFound::WaitWithAnInputQueued,
@@ -264,21 +269,23 @@ impl ReactiveRunsOnTheBeat {
     /// Run the run `found` names: on its tick, the ticks between it and the
     /// node's run before counted skipped, or on what arrived. `found` that is
     /// no run, or `None` for a node with no input mailboxes, runs on what
-    /// arrived.
+    /// arrived. A run on a tick is timed by the beat as it was driven when the
+    /// tick was chosen, once the engine published the tick while device
+    /// frames drove it then.
     pub(crate) fn run(
         &mut self,
         found: Option<WhatThisLookFound>,
         host: &mut impl NodeSchedulingLoopHost,
         clock: &impl ClockANodeSchedulingLoopPacesOn,
     ) {
-        let (tick_index, ticks_skipped) = match found {
-            Some(WhatThisLookFound::RunOnTheTick(tick_index)) => {
+        let (tick_index, ticks_skipped, driven_as_it_was_chosen) = match found {
+            Some(WhatThisLookFound::RunOnTheTick(tick_index, driven)) => {
                 let ticks_skipped = self.last_tick_run.map_or(0, |last_tick_run| {
                     ticks_passed_over_between(last_tick_run, tick_index)
                 });
-                (tick_index, ticks_skipped)
+                (tick_index, ticks_skipped, driven)
             }
-            Some(WhatThisLookFound::DrainOnTheTick(tick_index)) => (tick_index, 0),
+            Some(WhatThisLookFound::DrainOnTheTick(tick_index, driven)) => (tick_index, 0, driven),
             _ => {
                 host.process(true);
                 return;
@@ -292,7 +299,8 @@ impl ReactiveRunsOnTheBeat {
                 self.ticks_skipped
             );
         }
-        let driven = clock.beat_as_it_is_driven();
+        let driven =
+            the_beat_a_run_on_a_tick_is_timed_by(tick_index, driven_as_it_was_chosen, host, clock);
         let counted_on = (
             driven.beat,
             HowDtIsCounted::on_the_beat_as_it_is_driven(&driven),
@@ -374,5 +382,51 @@ impl ReactiveRunsOnTheBeat {
         };
         host.note_whether_it_follows_the_steps(false);
         left_with
+    }
+}
+
+/// The beat a run on tick `tick_index`, chosen while the beat was driven as
+/// `driven_as_it_was_chosen`, is timed by. While device frames drove it then
+/// and no tick as new was published yet, the frame of the tick is written
+/// before the engine publishes the tick, so the run waits for the publish, for
+/// no longer than [`TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR`] ticks, and
+/// is timed by the beat that carries the tick's time. Otherwise, and once the
+/// timer drives the beat in its place, the beat as it was chosen, so a tick
+/// already chosen keeps its frame's time.
+fn the_beat_a_run_on_a_tick_is_timed_by(
+    tick_index: i64,
+    driven_as_it_was_chosen: ProjectBeatAsItIsDriven,
+    host: &mut impl NodeSchedulingLoopHost,
+    clock: &impl ClockANodeSchedulingLoopPacesOn,
+) -> ProjectBeatAsItIsDriven {
+    let published_up_to_the_tick = |driven: &ProjectBeatAsItIsDriven| match driven.driven_by {
+        DrivenBy::DeviceFrames { newest, .. } => Some(newest.index >= tick_index),
+        DrivenBy::ItsTimer { .. } => None,
+    };
+    if published_up_to_the_tick(&driven_as_it_was_chosen) != Some(false) {
+        return driven_as_it_was_chosen;
+    }
+    let period_ns = u64::try_from(driven_as_it_was_chosen.beat.period_ns_rounded()).unwrap_or(0);
+    let longest_wait = Duration::from_nanos(period_ns)
+        .saturating_mul(TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR as u32);
+    let waiting_since = Instant::now();
+    loop {
+        let driven_now = clock.beat_as_it_is_driven();
+        match published_up_to_the_tick(&driven_now) {
+            Some(true) => return driven_now,
+            None => return driven_as_it_was_chosen,
+            Some(false) => {}
+        }
+        let wait_left = longest_wait.saturating_sub(waiting_since.elapsed());
+        if wait_left.is_zero() {
+            return driven_as_it_was_chosen;
+        }
+        if host.wait_for_a_beat_tick_published_after(
+            Some(tick_index.saturating_sub(1)),
+            wait_left.min(CONTINUOUS_LOOP_CLOCK_RECHECK),
+        ) == BeatTickPublishedAfter::DeviceFramesNoLongerDriveTheBeat
+        {
+            return driven_as_it_was_chosen;
+        }
     }
 }

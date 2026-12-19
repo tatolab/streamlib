@@ -313,6 +313,32 @@ impl PortMailbox {
         latest
     }
 
+    /// Whether [`Self::pop_latest_written_on_a_beat_tick_at_most`] would take a frame off it: one
+    /// queued that was written on `newest_beat_tick`, on an earlier tick, or on none. Every frame
+    /// stays queued, in its order; called under the port map lock, as every push and pop is.
+    pub(crate) fn holds_a_frame_written_on_a_beat_tick_at_most(
+        &self,
+        newest_beat_tick: i64,
+    ) -> bool {
+        let mut queued = Vec::with_capacity(self.queue.len());
+        while let Some(frame) = self.queue.pop() {
+            queued.push(frame);
+        }
+        let holds_one = queued.iter().any(|frame| {
+            frame
+                .channel_user_header
+                .beat_tick()
+                .is_none_or(|beat_tick| beat_tick <= newest_beat_tick)
+        });
+        for frame in queued {
+            if let Err(frame) = self.queue.push(frame) {
+                self.take_out_of_the_total(&frame);
+                self.push_frame(frame);
+            }
+        }
+        holds_one
+    }
+
     /// The read mode of the port this mailbox serves.
     pub fn read_mode(&self) -> ReadMode {
         self.read_mode

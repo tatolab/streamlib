@@ -17,7 +17,7 @@ use super::node_scheduling_loop::{
     NodeSchedulingLoopHost, send_each_kept_message_to_a_reader_it_missed,
 };
 use crate::core::context::{
-    BeatTickPublishedAfter, ProjectBeatAsItIsDriven, ticks_passed_over_between,
+    BeatTickPublishedAfter, ProjectBeatAsItIsDriven, ProjectBeatTick, ticks_passed_over_between,
 };
 
 /// Why a continuous loop on the ticks of device frames left them.
@@ -30,17 +30,19 @@ pub(crate) enum WhyTheRunsOnDeviceFrameTicksEnded {
 
 /// Run the continuous node `host` hosts on each tick of a device frame its clock publishes, for
 /// as long as device frames drive the beat as `driven_as_it_began` found them, never on a tick at
-/// or before `last_beat_tick_run`, which it notes each tick it runs on.
+/// or before `last_beat_tick_run`, from which it counts each run's `dt` and skips on, and which
+/// it notes each tick it runs on.
 pub(crate) fn run_continuous_scheduling_on_device_frame_ticks(
     host: &mut impl NodeSchedulingLoopHost,
     clock: &impl ClockANodeSchedulingLoopPacesOn,
     driven_as_it_began: ProjectBeatAsItIsDriven,
-    last_beat_tick_run: &mut Option<i64>,
+    last_beat_tick_run: &mut Option<ProjectBeatTick>,
 ) -> WhyTheRunsOnDeviceFrameTicksEnded {
     let mut ticks = TicksOfANodesRuns::on_the_beat_as_it_is_driven(
         WhatTheTickCounts::TheProjectsBeatDrivenByDeviceFrames,
         &driven_as_it_began,
-    );
+    )
+    .after_a_run_on(*last_beat_tick_run);
     let mut ticks_skipped_in_total: u64 = 0;
     loop {
         if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
@@ -55,7 +57,7 @@ pub(crate) fn run_continuous_scheduling_on_device_frame_ticks(
             return WhyTheRunsOnDeviceFrameTicksEnded::WhatDrivesTheBeatChanged;
         }
         let tick = match host.wait_for_a_beat_tick_published_after(
-            *last_beat_tick_run,
+            last_beat_tick_run.map(|last| last.index),
             CONTINUOUS_LOOP_CLOCK_RECHECK,
         ) {
             BeatTickPublishedAfter::Published(tick) => tick,
@@ -64,8 +66,12 @@ pub(crate) fn run_continuous_scheduling_on_device_frame_ticks(
                 return WhyTheRunsOnDeviceFrameTicksEnded::WhatDrivesTheBeatChanged;
             }
         };
+        // A stop that arrived while it waited is taken before the tick that woke it is run.
+        if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
+            return WhyTheRunsOnDeviceFrameTicksEnded::Stopped;
+        }
         let ticks_skipped = last_beat_tick_run.map_or(0, |last_beat_tick_run| {
-            ticks_passed_over_between(last_beat_tick_run, tick.index)
+            ticks_passed_over_between(last_beat_tick_run.index, tick.index)
         });
         if ticks_skipped > 0 {
             ticks_skipped_in_total = ticks_skipped_in_total.saturating_add(ticks_skipped);
@@ -77,6 +83,6 @@ pub(crate) fn run_continuous_scheduling_on_device_frame_ticks(
         }
         let tick_of_the_run = ticks.of_a_run_due(tick.index, tick.pace_ns, ticks_skipped);
         run_on_a_tick(tick_of_the_run, || host.process(false));
-        *last_beat_tick_run = Some(tick.index);
+        *last_beat_tick_run = Some(tick);
     }
 }

@@ -85,9 +85,9 @@ impl InputMailboxesInner {
 
     /// The newest tick of the project's beat a message `island_port` hands on
     /// may have been written on for the read in progress: the tick a follower's
-    /// run, or a continuous run on the ticks of device frames, is on, when the
-    /// island reads a reader input port `newest`, as such a port's own read is
-    /// capped there. `None` outside such a run, and for
+    /// run, a continuous run on the ticks of device frames, or one on the timer
+    /// of a beat its clock names a source of, is on, when the island reads a
+    /// reader input port `newest`, as such a port's own read is capped there. `None` outside such a run, and for
     /// an island whose every reader input port is read in order, since a read in
     /// order takes each message whatever tick wrote it.
     pub(super) fn newest_beat_tick_a_message_handed_on_by_the_island_may_carry(
