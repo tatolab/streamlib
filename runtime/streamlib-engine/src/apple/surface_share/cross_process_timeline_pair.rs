@@ -46,9 +46,9 @@ pub struct CrossProcessTimelinePair {
     consume_done: Arc<HostVulkanTimelineSemaphore>,
     orders_host_side: AtomicBool,
     /// Serializes the engine's host signals of `consume_done`: the service
-    /// thread (a helper's report) and the producer (forcing past a stall)
-    /// each read the counter and then signal, and a host signal at or below
-    /// the counter is invalid.
+    /// thread (a helper's report) and the helper-signaled value watch's
+    /// thread (forcing past a stall) each read the counter and then signal,
+    /// and a host signal at or below the counter is invalid.
     consume_done_host_signal: Mutex<()>,
 }
 
@@ -148,7 +148,7 @@ impl CrossProcessTimelinePair {
             return;
         }
         watch.settle_once_reached_or_past_the_bound(
-            Arc::clone(&self.produce_done) as _,
+            Arc::clone(&self.produce_done),
             value,
             CROSS_PROCESS_TIMELINE_WAIT_BOUND,
             move |settled| {
@@ -180,7 +180,7 @@ impl CrossProcessTimelinePair {
     ) {
         let pair = Arc::clone(self);
         watch.settle_once_reached_or_past_the_bound(
-            Arc::clone(&self.consume_done) as _,
+            Arc::clone(&self.consume_done),
             value,
             CROSS_PROCESS_TIMELINE_WAIT_BOUND,
             move |settled| {

@@ -285,6 +285,7 @@ impl RefusalCodeAndPlace {
             | Error::BufferError(_)
             | Error::SurfaceFrameRecycled { .. }
             | Error::EverySlotInTheNodeOutputPoolIsInUse { .. }
+            | Error::SharedBufferNotYetReleasedByItsConsumer { .. }
             | Error::GpuPoolClaimantColumnsExhausted { .. }
             | Error::EveryOneOffAcquisitionOfThisShapeTheNodeMayHoldIsHeld { .. }
             | Error::FrameAllocationRefusedPastTheDeviceMemoryHeapBudget { .. }

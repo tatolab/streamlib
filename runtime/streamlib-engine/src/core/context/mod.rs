@@ -76,10 +76,11 @@ pub use gpu_context::{
 };
 #[cfg(target_os = "linux")]
 pub use gpu_context::{StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency};
+#[cfg(target_os = "macos")]
+pub(crate) use helper_signaled_value_watch::HelperSignaledValueSettled;
 #[cfg(any(target_os = "macos", test))]
 pub use helper_signaled_value_watch::{
-    CROSS_PROCESS_TIMELINE_WAIT_BOUND, HelperSignaledValueSettled, HelperSignaledValueWatch,
-    TimelineTheWatchReads,
+    CROSS_PROCESS_TIMELINE_WAIT_BOUND, HelperSignaledValueWatch,
 };
 pub(crate) use isolation::FullAccessGrant;
 pub use isolation::IsolationTier;

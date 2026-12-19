@@ -1,18 +1,15 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The one thread on which the engine waits for a timeline value another
-//! process signals, so no node's thread ever does.
+//! The one thread on which the engine waits for a timeline value that turns
+//! on a helper process, so no node's thread ever does.
 //!
-//! A frame handed to a helper process, or taken back from one, turns on a
-//! value the helper's own work signals: the engine's production of the frame
-//! completing, or the helper releasing it. A thread that blocks on such a
-//! value is at the helper's mercy, and a frame path that blocks on it stalls
-//! every node on the beat behind one slow consumer. So the caller registers
-//! the value here and returns at once; this watch settles it — reached, or
-//! past its bound — on its own thread, and runs what the caller left to run
-//! then: releasing the frame's message to the helper once its production is
-//! done, or forcing past a consumer that never released it.
+//! A frame handed to a helper waits on the engine's production of it when the
+//! helper cannot wait on the GPU itself, and a frame taken back waits on the
+//! helper releasing it. Blocking a node's thread on either puts every node on
+//! the beat behind one slow consumer. So the caller registers the value here
+//! and returns at once; the watch settles it — reached, or past its bound —
+//! on its own thread, and runs what the caller left to run then.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -40,7 +37,7 @@ pub const CROSS_PROCESS_TIMELINE_WAIT_BOUND: Duration = Duration::from_secs(2);
 const READ_EVERY_HELD_VALUE_EVERY: Duration = Duration::from_micros(500);
 
 /// A timeline whose counter the watch reads. Reading must not block.
-pub trait TimelineTheWatchReads: Send + Sync {
+pub(crate) trait TimelineTheWatchReads: Send + Sync {
     /// The value the timeline has reached.
     fn value_reached(&self) -> Result<u64>;
 }
@@ -53,7 +50,7 @@ impl TimelineTheWatchReads for crate::vulkan::rhi::HostVulkanTimelineSemaphore {
 
 /// How a value the watch held was settled.
 #[derive(Debug)]
-pub enum HelperSignaledValueSettled {
+pub(crate) enum HelperSignaledValueSettled {
     /// The timeline reached the value within its bound.
     Reached,
     /// The bound passed with the timeline short of the value.
@@ -121,15 +118,15 @@ impl HelperSignaledValueWatch {
     /// Hold `value` on `timeline` until it is reached or `bound` has passed,
     /// then run `run_once_settled` with how it was settled, on the watch's
     /// thread. Returns at once, whatever the timeline does.
-    pub fn settle_once_reached_or_past_the_bound(
+    pub(crate) fn settle_once_reached_or_past_the_bound(
         &self,
-        timeline: Arc<dyn TimelineTheWatchReads>,
+        timeline: Arc<impl TimelineTheWatchReads + 'static>,
         value: u64,
         bound: Duration,
         run_once_settled: impl FnOnce(HelperSignaledValueSettled) + Send + 'static,
     ) {
         let held = HeldValue {
-            timeline,
+            timeline: timeline as Arc<dyn TimelineTheWatchReads>,
             value,
             bound_passes_at: Instant::now() + bound,
             run_once_settled: Box::new(run_once_settled),
@@ -138,12 +135,6 @@ impl HelperSignaledValueWatch {
         self.shared
             .a_value_was_added_or_the_watch_stops
             .notify_one();
-    }
-
-    /// How many values the watch holds.
-    #[cfg(test)]
-    pub(crate) fn held_value_count(&self) -> usize {
-        self.shared.values.lock().held.len()
     }
 }
 
@@ -173,23 +164,27 @@ fn settle_held_values_until_stopped(shared: &SharedWithTheWatchThread) {
                 .wait(&mut values);
             continue;
         }
+        // The counters are read, and what a settlement runs is run, with the
+        // lock released: a caller registering a value never waits on either,
+        // and a settlement may register further values.
+        let mut still_held = std::mem::take(&mut values.held);
+        drop(values);
         let now = Instant::now();
         let mut settled = Vec::new();
         let mut index = 0;
-        while index < values.held.len() {
-            match settlement_of(&values.held[index], now) {
-                Some(settlement) => settled.push((values.held.swap_remove(index), settlement)),
+        while index < still_held.len() {
+            match settlement_of(&still_held[index], now) {
+                Some(settlement) => settled.push((still_held.swap_remove(index), settlement)),
                 None => index += 1,
             }
         }
-        if !settled.is_empty() {
-            // What a settlement runs may register further values, so it runs
-            // with the lock released.
-            drop(values);
-            for (held, settlement) in settled {
-                run_the_settled_hand_off(held.run_once_settled, settlement);
-            }
-            values = shared.values.lock();
+        let a_value_was_settled = !settled.is_empty();
+        for (held, settlement) in settled {
+            run_the_settled_hand_off(held.run_once_settled, settlement);
+        }
+        values = shared.values.lock();
+        values.held.append(&mut still_held);
+        if a_value_was_settled {
             continue;
         }
         let until_the_earliest_bound = values

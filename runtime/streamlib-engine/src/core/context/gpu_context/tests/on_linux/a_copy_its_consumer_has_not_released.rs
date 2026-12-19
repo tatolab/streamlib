@@ -74,7 +74,13 @@ fn a_copy_into_a_buffer_its_consumer_has_not_released_is_refused_and_parks_no_qu
 
     let refusal = copied.expect_err("a buffer its consumer still holds is not copied into");
     assert!(
-        refusal.to_string().contains("released up to 0"),
+        matches!(
+            refusal,
+            Error::SharedBufferNotYetReleasedByItsConsumer {
+                released: 0,
+                value_this_write_overwrites: 1
+            }
+        ),
         "{refusal}"
     );
     assert!(

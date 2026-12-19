@@ -170,7 +170,7 @@ impl GpuContext {
     /// (`new_opaque_fd_export_device_local`); `false` picks the
     /// HOST_VISIBLE pool (`new_opaque_fd_export`). Backs
     /// [`GpuContextFullAccess::create_opaque_fd_export_buffer`], the
-    /// OPAQUE_FD/CUDA producer allocation (#1262).
+    /// OPAQUE_FD/CUDA producer allocation.
     pub fn create_opaque_fd_export_buffer(
         &self,
         byte_size: u64,
@@ -197,7 +197,7 @@ impl GpuContext {
     /// CUDA adapter matches the CUDA device whose `cudaDeviceProp::uuid`
     /// equals this value, never a silent fall-through to CUDA device 0).
     /// Backs [`GpuContextFullAccess::export_storage_buffer_opaque_fd`]
-    /// (#1262).
+    ///.
     pub fn export_storage_buffer_opaque_fd(
         &self,
         buffer: &crate::core::rhi::Buffer,
@@ -221,7 +221,7 @@ impl GpuContext {
     /// CUDA buffer can register through the existing
     /// `SurfaceStore::register_pixel_buffer_with_timeline` path. Backs
     /// [`GpuContextFullAccess::wrap_storage_buffer_as_pixel_buffer`]
-    /// (#1262).
+    ///.
     pub fn wrap_storage_buffer_as_pixel_buffer(
         &self,
         storage_buffer: &crate::core::rhi::Buffer,
@@ -270,11 +270,10 @@ impl GpuContext {
         if let Some((consume_done, value)) = consume_done {
             let released = consume_done.current_value()?;
             if released < value {
-                return Err(Error::GpuError(format!(
-                    "the buffer's consumer has released up to {released}, short of the {value} \
-                     this copy overwrites; the producer drops this frame rather than wait on \
-                     another process"
-                )));
+                return Err(Error::SharedBufferNotYetReleasedByItsConsumer {
+                    released,
+                    value_this_write_overwrites: value,
+                });
             }
         }
         let vulkan_device = &self.device.inner;

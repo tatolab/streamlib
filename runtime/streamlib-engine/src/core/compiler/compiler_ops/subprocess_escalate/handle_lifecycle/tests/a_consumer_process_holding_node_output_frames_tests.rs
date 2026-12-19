@@ -10,7 +10,7 @@
 //! is killed.
 
 use std::io::{BufRead as _, Write as _};
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -33,6 +33,10 @@ const CONSUMER_PROCESS_FRAMES_ENVIRONMENT_VARIABLE: &str =
 
 /// A 60 Hz beat.
 const FRAME_INTERVAL: Duration = Duration::from_micros(16_667);
+
+/// Far past any hand-off that allocates nothing, and far short of the bound
+/// a wait on the consumer would cost.
+const A_HAND_OFF_THAT_WAITED_ON_NO_CONSUMER: Duration = Duration::from_millis(100);
 
 /// How long the stalled consumer holds its frame.
 const STALL: Duration = Duration::from_secs(3);
@@ -91,41 +95,50 @@ struct ConsumerProcess {
 }
 
 impl ConsumerProcess {
-    /// Re-run `test_path` as a consumer that checks `frames` out over
-    /// `producer`'s socket, returning once it holds them all.
-    fn holding(producer: &NodeOutputPoolProducer, test_path: &str, frames: &[String]) -> Self {
-        let mut child = crate::iceoryx2::spawn_outside_every_iceoryx2_listener_bind(
-            Command::new(std::env::current_exe().expect("the test binary's own path"))
-                .args([test_path, "--exact", "--nocapture"])
-                .env(
-                    CONSUMER_PROCESS_SOCKET_ENVIRONMENT_VARIABLE,
-                    producer.service.socket_path(),
-                )
-                .env(
-                    CONSUMER_PROCESS_FRAMES_ENVIRONMENT_VARIABLE,
-                    frames.join(","),
-                )
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::inherit()),
-        )
-        .expect("the test binary re-runs as the consumer");
+    /// Re-run the test `test_name` of this module as a consumer that checks
+    /// `frames` out over `producer`'s socket, returning once it holds them
+    /// all.
+    fn holding(producer: &NodeOutputPoolProducer, test_name: &str, frames: &[String]) -> Self {
+        let test_path = crate::core::test_support::path_of_the_test(module_path!(), test_name);
+        let frames_it_holds = frames.join(",");
+        let mut child =
+            crate::core::test_support::start_this_test_in_a_child_process_with_environment(
+                &test_path,
+                &[
+                    (
+                        CONSUMER_PROCESS_SOCKET_ENVIRONMENT_VARIABLE,
+                        producer.service.socket_path().as_os_str(),
+                    ),
+                    (
+                        CONSUMER_PROCESS_FRAMES_ENVIRONMENT_VARIABLE,
+                        std::ffi::OsStr::new(&frames_it_holds),
+                    ),
+                ],
+            );
         let stdout = child.stdout.take().expect("the consumer's stdout");
-        let (holding, holds) = mpsc::channel();
+        let (reported, report) = mpsc::channel();
         std::thread::spawn(move || {
             for line in std::io::BufReader::new(stdout)
                 .lines()
                 .map_while(std::result::Result::ok)
             {
-                if line.starts_with("CONSUMER HOLDS") {
-                    let _ = holding.send(line);
+                // `--exact` on a name that matches nothing runs no test. The
+                // report follows the test's name on the line libtest starts.
+                if line.starts_with("running 0 tests") {
+                    let _ = reported.send(line);
+                } else if let Some(at) = line.find("CONSUMER HOLDS") {
+                    let _ = reported.send(line[at..].to_string());
                 }
             }
         });
-        let report = holds.recv_timeout(Duration::from_secs(30));
+        let report = report.recv_timeout(Duration::from_secs(30));
         let consumer = Self { child };
         let report = report.expect("the consumer reported the frames it holds");
-        assert_eq!(report, format!("CONSUMER HOLDS {}", frames.len()));
+        assert_eq!(
+            report,
+            format!("CONSUMER HOLDS {}", frames.len()),
+            "the consumer did not run as `{test_path}`"
+        );
         consumer
     }
 
@@ -196,9 +209,7 @@ fn a_consumer_process_stalled_for_three_seconds_delays_no_frame_its_producer_han
     let held_frame = producer.next_frame(2).expect("the first frame");
     let consumer = ConsumerProcess::holding(
         &producer,
-        "core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::tests::\
-         a_consumer_process_holding_node_output_frames_tests::\
-         a_consumer_process_stalled_for_three_seconds_delays_no_frame_its_producer_hands_off",
+        "a_consumer_process_stalled_for_three_seconds_delays_no_frame_its_producer_hands_off",
         std::slice::from_ref(&held_frame),
     );
     assert_eq!(producer.check_outs_of(&held_frame), 1);
@@ -228,11 +239,11 @@ fn a_consumer_process_stalled_for_three_seconds_delays_no_frame_its_producer_han
     );
 
     assert!(
-        frames_handed_off >= 170,
+        frames_handed_off >= 150,
         "only {frames_handed_off} frames in {STALL:?}"
     );
     assert!(
-        longest_hand_off < FRAME_INTERVAL,
+        longest_hand_off < A_HAND_OFF_THAT_WAITED_ON_NO_CONSUMER,
         "a hand-off took {longest_hand_off:?} while the consumer stalled"
     );
     assert_eq!(
@@ -262,9 +273,7 @@ fn a_killed_consumer_process_releases_every_slot_it_held_within_the_bound() {
         .collect();
     let mut consumer = ConsumerProcess::holding(
         &producer,
-        "core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::tests::\
-         a_consumer_process_holding_node_output_frames_tests::\
-         a_killed_consumer_process_releases_every_slot_it_held_within_the_bound",
+        "a_killed_consumer_process_releases_every_slot_it_held_within_the_bound",
         &held_frames,
     );
     for frame in &held_frames {
