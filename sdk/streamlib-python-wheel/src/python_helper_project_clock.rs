@@ -320,11 +320,9 @@ impl PythonRenderSubmissionsReading {
     pub(crate) fn now() -> Option<Self> {
         PROJECT_CLOCK_BOARD_THIS_HELPER_READS
             .get()
-            .map(|board| Self::of(board.read_the_render_submissions()))
-    }
-
-    fn of(published: ProjectRenderSubmissionsBoardEntry) -> Self {
-        Self { published }
+            .map(|board| Self {
+                published: board.read_the_render_submissions(),
+            })
     }
 }
 

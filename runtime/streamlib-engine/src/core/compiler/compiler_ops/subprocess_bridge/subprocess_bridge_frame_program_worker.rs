@@ -19,9 +19,10 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::
 use crate::core::compiler::compiler_ops::subprocess_escalate::{
     nanoseconds_of, refused_naming_no_program, run_a_frame_program_tick,
 };
-use crate::core::context::{GpuContextLimitedAccess, RenderSubmissionsOfOneNode};
+use crate::core::context::{
+    GpuContextLimitedAccess, RenderSubmissionsOfOneNode, machine_monotonic_now_ns,
+};
 use crate::core::error::{Error, Result};
-use crate::core::media_clock::MediaClock;
 use crate::iceoryx2::{
     FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, FrameProgramTickAnswered,
     Iceoryx2Node,
@@ -79,8 +80,7 @@ pub(crate) fn the_engines_frame_program_tick(
         Some(registry) => {
             let answered = run_a_frame_program_tick(&sandbox, &registry, delta);
             if let Some(render_submissions) = &render_submissions {
-                render_submissions
-                    .publish_the_tick_answered(&answered, MediaClock::now().as_nanos() as i64);
+                render_submissions.publish_the_tick_answered(&answered, machine_monotonic_now_ns());
             }
             answered
         }

@@ -15,7 +15,7 @@ use super::{ProjectClock, RenderSubmission};
 /// A node's render submissions on its project's clock board. Clone it onto the thread that
 /// answers its ticks.
 #[derive(Clone)]
-pub struct RenderSubmissionsOfOneNode {
+pub(crate) struct RenderSubmissionsOfOneNode {
     project_clock: Arc<ProjectClock>,
     its_submissions_so_far: Arc<Mutex<ItsSubmissionsSoFar>>,
 }
@@ -50,7 +50,7 @@ impl RenderSubmissionsOfOneNode {
     /// machine monotonic `answered_at_machine_ns`, when it ran; a tick dropped or refused submits
     /// nothing. The GPU's time on the node's latest tick whose times the answer carries is what
     /// this one is expected to take.
-    pub fn publish_the_tick_answered(
+    pub(crate) fn publish_the_tick_answered(
         &self,
         answered: &FrameProgramTickAnswered,
         answered_at_machine_ns: i64,

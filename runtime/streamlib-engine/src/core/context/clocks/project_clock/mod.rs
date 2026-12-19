@@ -23,7 +23,7 @@ pub use device_frames_driving_the_beat::{DeviceFrameReport, DeviceFrameWritesHel
 mod render_submissions;
 #[cfg(test)]
 mod render_submissions_tests;
-pub use render_submissions::{RenderSubmission, render_submissions_after_one_more};
+pub(crate) use render_submissions::RenderSubmission;
 
 use super::notes_counted_for_waiters::NotesCountedForWaiters;
 
