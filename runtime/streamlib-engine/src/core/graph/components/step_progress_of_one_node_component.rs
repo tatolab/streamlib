@@ -42,8 +42,9 @@ pub struct StepProgressReadingOfOneNode {
     /// Whether a callback of the node's panicked, so it will never finish one
     /// again.
     pub panicked_mid_callback: bool,
-    /// The depth among the project's continuous nodes the node waits at in
-    /// each step, as the node itself last noted it.
+    /// The depth the node waits at in each step among the project's nodes
+    /// that run in each step, the continuous nodes and the reactive nodes
+    /// following them, as the node itself last noted it.
     pub waits_at_depth: u32,
     /// How the node runs with respect to the project's beat.
     pub how_it_runs_on_the_beat: HowItRunsOnTheBeat,
@@ -152,17 +153,10 @@ impl StepProgressOfOneNode {
     }
 
     /// Set the inbound links of this reactive node that come from nodes on
-    /// the project's beat, which it waits on for each tick; empty when none
-    /// does, so it runs whenever an input arrives.
-    ///
-    /// Whether they differ from the ones set before.
-    pub fn set_beat_inbound_link_ids(&self, beat_inbound_link_ids: Arc<[String]>) -> bool {
-        let mut set_before = self.beat_inbound_link_ids.lock();
-        if set_before.as_deref() == Some(&*beat_inbound_link_ids) {
-            return false;
-        }
-        *set_before = Some(beat_inbound_link_ids);
-        true
+    /// the project's beat, which it follows; empty when none does, so it runs
+    /// whenever an input arrives.
+    pub fn set_beat_inbound_link_ids(&self, beat_inbound_link_ids: Arc<[String]>) {
+        *self.beat_inbound_link_ids.lock() = Some(beat_inbound_link_ids);
     }
 
     /// The inbound links of this reactive node from nodes on the project's
@@ -215,8 +209,9 @@ impl StepProgressOfOneNode {
         );
     }
 
-    /// Set the depth among the project's continuous nodes this node waits at in
-    /// each step: it runs in a step once the step's open wave reaches it.
+    /// Set the depth this node waits at in each step among the project's nodes
+    /// that run in each step, the continuous nodes and the reactive nodes
+    /// following them: it runs in a step once the step's open wave reaches it.
     pub fn set_depth_in_each_step(&self, depth: u32) {
         self.depth_in_each_step.store(depth, Ordering::Release);
     }
@@ -342,16 +337,32 @@ mod tests {
         assert_eq!(progress.reading().steps_finished, 2);
     }
 
+    /// A reactive node run in a helper process finishes no step on its host;
+    /// while its helper writes that it follows the steps, each step waits for
+    /// the helper to finish it.
+    ///
+    /// Fail-without-fix: a reading that takes only the host's word lets every
+    /// step close while the helper's follower has not run in it.
     #[test]
-    fn setting_the_beat_inbound_links_it_holds_changes_nothing() {
+    fn a_helper_whose_node_follows_the_steps_holds_each_step_until_it_finished_it() {
         let progress = StepProgressOfOneNode::default();
-        let links =
-            |ids: &[&str]| -> Arc<[String]> { ids.iter().map(|id| id.to_string()).collect() };
+        progress.note_how_it_runs(&ProcessExecution::Reactive);
+        let written_by_its_helper = |follows_the_steps: u32| {
+            progress.reading().with_what_its_helper_process_wrote(
+                HelperProcessStepProgressBoardEntry {
+                    steps_finished: 3,
+                    callbacks_in_flight: 0,
+                    waits_at_depth: 1,
+                    follows_the_steps,
+                },
+            )
+        };
 
-        assert!(progress.set_beat_inbound_link_ids(links(&["a", "b"])));
-        assert!(!progress.set_beat_inbound_link_ids(links(&["a", "b"])));
-        assert!(progress.set_beat_inbound_link_ids(links(&["a"])));
-        assert_eq!(progress.beat_inbound_link_ids(), Some(links(&["a"])));
+        let following = written_by_its_helper(1);
+        assert!(following.finishes_every_step);
+        assert!(following.lets_the_step_close(2));
+        assert!(!following.lets_the_step_close(3));
+        assert!(written_by_its_helper(0).lets_the_step_close(3));
     }
 
     /// On any clock, a continuous node on an interval of its own keeps its own
