@@ -7,6 +7,7 @@ use super::*;
 use crate::stress_benchmark::baseline::BASELINE_SCHEMA_VERSION;
 use crate::stress_benchmark::baseline::BaselineStressProject;
 use crate::stress_benchmark::baseline::tests::{measured, render};
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeat;
 
 const RELEASE: MeasuredOnForTheGate<'static> = MeasuredOnForTheGate {
     build_profile: Some(RuntimeUnitBuildProfile::Release),
@@ -91,7 +92,7 @@ fn verdict(run: &GatedRuns, baselines: &[Baseline]) -> StressProjectVerdict {
 
 #[test]
 fn each_tolerance_fails_only_past_its_limit_and_its_floor_keeps_small_metrics_from_noise() {
-    let cpu_wait = SpeedGateMetric::CpuWaitMedian.tolerance();
+    let cpu_wait = SpeedGateMetric::CpuWaitMedian.tolerance(ProjectBeat::DEFAULT);
     assert_eq!(cpu_wait.metric, SpeedGateMetric::CpuWaitMedian);
     assert!((cpu_wait.limit(6.0) - 7.1).abs() < 1e-9);
     assert!(cpu_wait.within(7.1, 6.0));
@@ -100,10 +101,10 @@ fn each_tolerance_fails_only_past_its_limit_and_its_floor_keeps_small_metrics_fr
         cpu_wait.within(0.6, 0.1),
         "six times a tenth of a millisecond is noise"
     );
-    let frames = SpeedGateMetric::Frames.tolerance();
+    let frames = SpeedGateMetric::Frames.tolerance(ProjectBeat::DEFAULT);
     assert_eq!(frames.limit(600.0), 540.0);
     assert!(frames.within(540.0, 600.0) && !frames.within(539.0, 600.0));
-    let ratio = SpeedGateMetric::CpuWaitOverGpuTime.tolerance();
+    let ratio = SpeedGateMetric::CpuWaitOverGpuTime.tolerance(ProjectBeat::DEFAULT);
     assert!(ratio.within(1.07, 1.02) && !ratio.within(1.0701, 1.02));
 }
 

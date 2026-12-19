@@ -40,7 +40,7 @@ fn the_summary_shows_every_still_and_the_frame_time_spread() {
             lpips: Some(0.4),
         }],
         moving_clip: None,
-        frame_times: Some(FrameTimeSpread::of(&[16.0, 17.0, 40.0]).unwrap()),
+        frame_times: Some(FrameTimeSpread::of(&[16.0, 17.0, 40.0], ProjectBeat::DEFAULT).unwrap()),
         node_timings: vec![NodeTiming {
             name: "whole frame".to_owned(),
             average_ms: 19.0,

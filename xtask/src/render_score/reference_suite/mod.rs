@@ -14,7 +14,8 @@
 //! `--captures` holds one directory per scene, named as the suite names it:
 //!
 //! - `<shot>.png` for each of its shots, as one scene's grading takes them;
-//! - `frame_times.json` and `node_timings.json`, the run's, when it ran;
+//! - `frame_times.json` and `node_timings.json`, the run's, when it ran, and `beat.txt`, the beat
+//!   its project was on, written `<frames>/<per_seconds>`, when it is not the one `--beat` names;
 //! - `refused.txt` instead, holding the reason, when Scene Render could not open the scene.
 //!
 //! A scene with neither is reported as not captured. No scene is left out of the report: the
@@ -27,7 +28,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use super::moving_clip::FrameTimeSpread;
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeat;
+
+use super::moving_clip::{FrameTimeSpread, parse_a_beat};
 use super::reference_set::CYCLES_KIND;
 use super::{RenderScoreReport, SceneToGrade, grade_a_scene};
 
@@ -162,6 +165,7 @@ pub fn grade_the_suite(
     out: &Path,
     reference_cache: &Path,
     without_learned_metrics: bool,
+    beat_unless_a_capture_names_its_own: ProjectBeat,
 ) -> Result<Vec<SuiteRow>> {
     let suite = ReferenceSuite::read(suite_path)?;
     std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
@@ -187,6 +191,14 @@ pub fn grade_the_suite(
                 present("frame_times.json"),
                 present("node_timings.json"),
             );
+            let beat = match present("beat.txt") {
+                Some(path) => parse_a_beat(
+                    &std::fs::read_to_string(&path)
+                        .with_context(|| format!("reading {}", path.display()))?,
+                )
+                .with_context(|| format!("reading the beat in {}", path.display()))?,
+                None => beat_unless_a_capture_names_its_own,
+            };
             let graded = grade_a_scene(
                 repository_root,
                 &SceneToGrade {
@@ -195,6 +207,7 @@ pub fn grade_the_suite(
                     out: &out.join(&scene.name),
                     clip: clip.as_deref(),
                     frame_times: frame_times.as_deref(),
+                    beat,
                     node_timings: node_timings.as_deref(),
                     reference_cache: &reference_cache.join(&scene.name),
                     without_learned_metrics,

@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use super::baseline::Baseline;
 use super::measurement::{FrameProgramEpochs, StressProjectMeasurement};
+use super::pacing::StressPacing;
 use super::results::StressProjectOutcome;
 use super::speed_gate_metric::{
     GatedMetrics, SpeedGateMetric, SpeedGateMetricTolerance, median, ranked,
@@ -28,6 +29,11 @@ const MOST_IDLE_RUNS_TO_JUDGE_BESIDE_SHARED_ONES: usize = 2;
 
 /// How far a run's window may be from its baseline's and still count the same frames.
 const WINDOW_DIFFERENCE_AT_MOST: f64 = 0.01;
+
+/// The beat of the runs the gate compares: the paced runs, on their staged project's beat.
+const THE_BEAT_OF_THE_RUNS_GATED:
+    streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeat =
+    StressPacing::Paced.beat();
 
 /// What the gate reads of a stress project's runs.
 #[derive(Debug, Clone, PartialEq)]
@@ -392,7 +398,7 @@ fn compared_with(
         scene_renders.iter().zip(&of_the_baseline).enumerate()
     {
         for tolerance in SpeedGateMetric::ALL
-            .map(SpeedGateMetric::tolerance)
+            .map(|metric| metric.tolerance(THE_BEAT_OF_THE_RUNS_GATED))
             .iter()
             .filter(|tolerance| tolerance.metric.is_gated_at(index + 1))
         {
@@ -613,7 +619,7 @@ impl Verdict {
                  limit is run twice more and read as the median of its runs; one with a failed \
                  run fails, and is not run again.",
                 SpeedGateMetric::ALL
-                    .map(SpeedGateMetric::tolerance)
+                    .map(|metric| metric.tolerance(THE_BEAT_OF_THE_RUNS_GATED))
                     .iter()
                     .map(SpeedGateMetricTolerance::describe)
                     .collect::<Vec<_>>()

@@ -110,7 +110,8 @@ fn graded_report(frame_times_ms: Option<&[f64]>) -> RenderScoreReport {
             still("kings", "eevee", 0.9),
         ],
         moving_clip: None,
-        frame_times: frame_times_ms.map(|times| FrameTimeSpread::of(times).unwrap()),
+        frame_times: frame_times_ms
+            .map(|times| FrameTimeSpread::of(times, ProjectBeat::DEFAULT).unwrap()),
         node_timings: Vec::new(),
     }
 }

@@ -4,7 +4,7 @@
 //! What a still frame cannot show: how much a capture flickers where the picture should hold
 //! still under a moving camera, and how evenly its frames arrive.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::Serialize;
 use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeat;
 
@@ -175,11 +175,20 @@ pub fn luma_thumbnail(frame: &Rgba8Image, shrink_factor: u32) -> Vec<f64> {
         .collect()
 }
 
-/// The period of the beat a project runs at when its clock names none, which Scene Render draws
-/// once on each tick of: no frame reaches the screen sooner than this after the one before it.
-pub fn project_beat_period_ms() -> f64 {
-    let beat = ProjectBeat::DEFAULT;
+/// The period of `beat`, which Scene Render draws once on each tick of: no frame reaches the
+/// screen sooner than this after the one before it.
+pub fn period_ms_of(beat: ProjectBeat) -> f64 {
     1_000.0 * f64::from(beat.per_seconds()) / f64::from(beat.frames())
+}
+
+/// Read a beat written `<frames>/<per_seconds>`, such as `60/1` or `60000/1001`.
+pub fn parse_a_beat(written: &str) -> Result<ProjectBeat> {
+    let (frames, per_seconds) = written
+        .split_once('/')
+        .with_context(|| format!("a beat is written <frames>/<per_seconds>, not `{written}`"))?;
+    ProjectBeat::new(frames.trim().parse()?, per_seconds.trim().parse()?).with_context(|| {
+        format!("a beat ticks at least once in at least a second, not `{written}`")
+    })
 }
 
 /// How a run's frame times spread, in milliseconds.
@@ -189,10 +198,13 @@ pub struct FrameTimeSpread {
     pub median_ms: f64,
     pub ninety_ninth_percentile_ms: f64,
     pub worst_ms: f64,
-    /// The mean time between frames on screen, with the frames run in their order on the beat's
-    /// schedule: each starts on its tick, or at once when the frame before it ran past that tick,
-    /// so a short frame after an overrun can be on screen for less than a tick.
+    /// The mean time between frames on screen, with the frames run in their order on the
+    /// schedule of the beat their run was on: each starts on its tick, or at once when the frame
+    /// before it ran past that tick, so a short frame after an overrun can be on screen for less
+    /// than a tick.
     pub mean_on_screen_frame_ms: f64,
+    /// The period of the beat the run was on.
+    pub beat_period_ms: f64,
 }
 
 impl FrameTimeSpread {
@@ -201,39 +213,57 @@ impl FrameTimeSpread {
         1000.0 / self.mean_on_screen_frame_ms
     }
 
-    /// The spread of `frame_times_ms`, its percentiles by nearest rank.
-    pub fn of(frame_times_ms: &[f64]) -> Result<Self> {
+    /// The spread of `frame_times_ms`, a run's on `beat`, its percentiles by nearest rank.
+    pub fn of(frame_times_ms: &[f64], beat: ProjectBeat) -> Result<Self> {
+        let percentiles = TimePercentiles::of(frame_times_ms)?;
+        Ok(Self {
+            frame_count: percentiles.count,
+            median_ms: percentiles.median_ms,
+            ninety_ninth_percentile_ms: percentiles.ninety_ninth_percentile_ms,
+            worst_ms: percentiles.worst_ms,
+            mean_on_screen_frame_ms: mean_on_screen_frame_ms_on_the_beat(frame_times_ms, beat),
+            beat_period_ms: period_ms_of(beat),
+        })
+    }
+}
+
+/// The median, 99th percentile and worst of a series of times, in milliseconds, by nearest rank.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TimePercentiles {
+    pub count: usize,
+    pub median_ms: f64,
+    pub ninety_ninth_percentile_ms: f64,
+    pub worst_ms: f64,
+}
+
+impl TimePercentiles {
+    /// The percentiles of `times_ms`; refused for none, or for a time that is not a finite,
+    /// non-negative number of milliseconds.
+    pub fn of(times_ms: &[f64]) -> Result<Self> {
+        anyhow::ensure!(!times_ms.is_empty(), "there are no frame times to spread");
         anyhow::ensure!(
-            !frame_times_ms.is_empty(),
-            "there are no frame times to spread"
-        );
-        anyhow::ensure!(
-            frame_times_ms
-                .iter()
-                .all(|time| time.is_finite() && *time >= 0.0),
+            times_ms.iter().all(|time| time.is_finite() && *time >= 0.0),
             "every frame time must be a finite, non-negative number of milliseconds"
         );
-        let mut sorted = frame_times_ms.to_vec();
+        let mut sorted = times_ms.to_vec();
         sorted.sort_by(f64::total_cmp);
         let nearest_rank = |percentile: f64| {
             let rank = (percentile / 100.0 * sorted.len() as f64).ceil() as usize;
             sorted[rank.clamp(1, sorted.len()) - 1]
         };
         Ok(Self {
-            frame_count: sorted.len(),
+            count: sorted.len(),
             median_ms: nearest_rank(50.0),
             ninety_ninth_percentile_ms: nearest_rank(99.0),
             worst_ms: sorted[sorted.len() - 1],
-            mean_on_screen_frame_ms: mean_on_screen_frame_ms_on_the_beat(frame_times_ms),
         })
     }
 }
 
-/// The mean time between the starts of `frame_times_ms`, run in order on the default beat as
-/// the engine schedules a node that follows it (`ProjectBeat::tick_after`).
-fn mean_on_screen_frame_ms_on_the_beat(frame_times_ms: &[f64]) -> f64 {
+/// The mean time between the starts of `frame_times_ms`, run in order on `beat` as the engine
+/// schedules a node that follows it (`ProjectBeat::tick_after`).
+fn mean_on_screen_frame_ms_on_the_beat(frame_times_ms: &[f64], beat: ProjectBeat) -> f64 {
     const NANOSECONDS_PER_MILLISECOND: f64 = 1_000_000.0;
-    let beat = ProjectBeat::DEFAULT;
     let mut tick = beat.tick_at(0);
     let mut start_ns = 0_i64;
     for time_ms in frame_times_ms {

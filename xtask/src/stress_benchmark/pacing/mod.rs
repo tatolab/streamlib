@@ -6,9 +6,9 @@
 //! many frames a second the engine can draw.
 
 use serde::Serialize;
-use streamlib_runtime_client_contract::local_api_wire_contract::ProjectClockSpec;
+use streamlib_runtime_client_contract::local_api_wire_contract::{ProjectBeat, ProjectClockSpec};
 
-use crate::render_score::moving_clip::project_beat_period_ms;
+use crate::render_score::moving_clip::period_ms_of;
 
 /// A frame period past this many frame intervals is a gap: a frame that came late enough to be
 /// seen.
@@ -26,9 +26,15 @@ pub enum StressPacing {
 }
 
 impl StressPacing {
+    /// The beat the staged project's clock runs on: the beat a project's clock is on when it
+    /// names none, which a paced run's real clock leaves out and an unpaced run's steps by.
+    pub const fn beat(self) -> ProjectBeat {
+        ProjectBeat::DEFAULT
+    }
+
     /// The project time between two frames: the period of the project's beat.
     pub fn frame_interval_ms(self) -> f64 {
-        project_beat_period_ms()
+        period_ms_of(self.beat())
     }
 
     /// The frame period past which a frame is a gap; none for an unpaced run, which nothing
@@ -45,7 +51,7 @@ impl StressPacing {
         match self {
             Self::Paced => None,
             Self::Unpaced => Some(ProjectClockSpec::Stepped {
-                step_ns: (self.frame_interval_ms() * 1e6).round() as u64,
+                step_ns: self.beat().period_ns_rounded().unsigned_abs(),
                 pace: None,
                 stop_after_steps: None,
             }),

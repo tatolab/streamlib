@@ -80,7 +80,7 @@ fn frame_times_spread_by_nearest_rank() {
     let mut frame_times: Vec<f64> = (1..=100).map(f64::from).collect();
     frame_times.reverse();
 
-    let spread = FrameTimeSpread::of(&frame_times).unwrap();
+    let spread = FrameTimeSpread::of(&frame_times, ProjectBeat::DEFAULT).unwrap();
 
     assert_eq!(spread.frame_count, 100);
     assert_eq!(spread.median_ms, 50.0);
@@ -93,7 +93,7 @@ fn frame_times_spread_by_nearest_rank() {
 #[test]
 fn frames_inside_a_tick_of_the_beat_take_the_tick_on_screen() {
     let period_ms = 1_000.0 / 60.0;
-    let spread = FrameTimeSpread::of(&[10.0, 16.0, 12.0, 3.0]).unwrap();
+    let spread = FrameTimeSpread::of(&[10.0, 16.0, 12.0, 3.0], ProjectBeat::DEFAULT).unwrap();
 
     assert!(
         (spread.mean_on_screen_frame_ms - period_ms).abs() < 1e-6,
@@ -107,7 +107,8 @@ fn frames_inside_a_tick_of_the_beat_take_the_tick_on_screen() {
 /// overrun and ends before the next tick, so the two together take two ticks: 60 fps.
 #[test]
 fn a_short_frame_after_an_overrun_is_on_screen_for_less_than_a_tick() {
-    let spread = FrameTimeSpread::of(&[21.0, 10.0, 21.0, 10.0, 21.0, 10.0]).unwrap();
+    let spread =
+        FrameTimeSpread::of(&[21.0, 10.0, 21.0, 10.0, 21.0, 10.0], ProjectBeat::DEFAULT).unwrap();
 
     assert!(
         (spread.on_screen_fps() - 60.0).abs() < 1e-3,
@@ -119,7 +120,7 @@ fn a_short_frame_after_an_overrun_is_on_screen_for_less_than_a_tick() {
 /// A frame that runs past two ticks is followed by the next at once, with no tick caught up.
 #[test]
 fn frames_longer_than_a_tick_take_their_own_time_on_screen() {
-    let spread = FrameTimeSpread::of(&[40.0, 40.0, 40.0]).unwrap();
+    let spread = FrameTimeSpread::of(&[40.0, 40.0, 40.0], ProjectBeat::DEFAULT).unwrap();
 
     assert!(
         (spread.mean_on_screen_frame_ms - 40.0).abs() < 1e-6,
@@ -128,11 +129,42 @@ fn frames_longer_than_a_tick_take_their_own_time_on_screen() {
     );
 }
 
+/// A run on a 30/1 beat is scored on that beat: a 10 ms frame waits for the next tick, 33.3 ms
+/// on.
+///
+/// Mental-revert: score every run on the default beat, and a 30/1 run's 10 ms frames read
+/// 16.7 ms apart, 60 fps it never drew at.
+#[test]
+fn frames_are_scored_on_the_beat_their_run_was_on() {
+    let thirty = parse_a_beat("30/1").unwrap();
+    let spread = FrameTimeSpread::of(&[10.0, 10.0, 10.0], thirty).unwrap();
+
+    assert!((spread.beat_period_ms - 1_000.0 / 30.0).abs() < 1e-9);
+    assert!(
+        (spread.mean_on_screen_frame_ms - 1_000.0 / 30.0).abs() < 1e-6,
+        "{}",
+        spread.mean_on_screen_frame_ms
+    );
+    let on_the_default = FrameTimeSpread::of(&[10.0, 10.0, 10.0], ProjectBeat::DEFAULT).unwrap();
+    assert!((on_the_default.mean_on_screen_frame_ms - 1_000.0 / 60.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_beat_is_read_as_frames_over_seconds() {
+    assert_eq!(
+        parse_a_beat("60000/1001").unwrap(),
+        ProjectBeat::new(60_000, 1001).unwrap()
+    );
+    assert_eq!(parse_a_beat("60/1").unwrap(), ProjectBeat::DEFAULT);
+    assert!(parse_a_beat("60").is_err());
+    assert!(parse_a_beat("0/1").is_err());
+}
+
 #[test]
 fn no_frame_times_or_a_negative_one_is_refused() {
-    assert!(FrameTimeSpread::of(&[]).is_err());
-    assert!(FrameTimeSpread::of(&[16.0, -1.0]).is_err());
-    assert!(FrameTimeSpread::of(&[16.0, f64::NAN]).is_err());
+    assert!(FrameTimeSpread::of(&[], ProjectBeat::DEFAULT).is_err());
+    assert!(FrameTimeSpread::of(&[16.0, -1.0], ProjectBeat::DEFAULT).is_err());
+    assert!(FrameTimeSpread::of(&[16.0, f64::NAN], ProjectBeat::DEFAULT).is_err());
 }
 
 #[test]

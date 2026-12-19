@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use clap::Args;
 use serde::{Deserialize, Serialize};
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeat;
 
 use self::contact_sheet::contact_sheet;
 use self::learned_metrics::{
@@ -76,6 +77,11 @@ pub struct RenderScoreArguments {
     /// which the suite's 60 fps grade checks.
     #[arg(long)]
     frame_times: Option<PathBuf>,
+    /// The beat the captured run's project was on, written `<frames>/<per_seconds>` as its
+    /// clock names it; its frame times are scored on its ticks. 60/1, a project's beat when its
+    /// clock names none, when absent.
+    #[arg(long, value_parser = moving_clip::parse_a_beat, default_value = "60/1")]
+    beat: ProjectBeat,
     /// JSON array of the run's node timings, as `tatolab graph` shows a node's `metrics.timings`:
     /// `[{"name": "whole frame", "average_ms": 19.0}, ...]`.
     #[arg(long)]
@@ -155,6 +161,7 @@ pub fn run(arguments: RenderScoreArguments) -> Result<()> {
             &arguments.out,
             &reference_cache,
             arguments.without_learned_metrics,
+            arguments.beat,
         )
         .map(|_| ());
     }
@@ -170,6 +177,7 @@ pub fn run(arguments: RenderScoreArguments) -> Result<()> {
             out: &arguments.out,
             clip: arguments.clip.as_deref(),
             frame_times: arguments.frame_times.as_deref(),
+            beat: arguments.beat,
             node_timings: arguments.node_timings.as_deref(),
             reference_cache: &reference_cache,
             without_learned_metrics: arguments.without_learned_metrics,
@@ -185,6 +193,8 @@ pub(crate) struct SceneToGrade<'a> {
     pub(crate) out: &'a Path,
     pub(crate) clip: Option<&'a Path>,
     pub(crate) frame_times: Option<&'a Path>,
+    /// The beat the run whose frame times these are was on.
+    pub(crate) beat: ProjectBeat,
     pub(crate) node_timings: Option<&'a Path>,
     pub(crate) reference_cache: &'a Path,
     pub(crate) without_learned_metrics: bool,
@@ -244,7 +254,7 @@ pub(crate) fn grade_a_scene(
         }),
         frame_times: scene
             .frame_times
-            .map(|path| FrameTimeSpread::of(&read_json::<Vec<f64>>(path)?))
+            .map(|path| FrameTimeSpread::of(&read_json::<Vec<f64>>(path)?, scene.beat))
             .transpose()?,
         node_timings: scene
             .node_timings

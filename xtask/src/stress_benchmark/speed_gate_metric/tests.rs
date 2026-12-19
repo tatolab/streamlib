@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeat;
 
 fn metrics(frames: f64, cpu_wait_median_ms: f64, cpu_off: Option<f64>) -> GatedMetrics {
     GatedMetrics {
@@ -77,9 +78,9 @@ fn ranking_sorts_each_metric_on_its_own() {
 #[test]
 fn each_metric_s_tolerance_is_its_own() {
     for metric in SpeedGateMetric::ALL {
-        assert_eq!(metric.tolerance().metric, metric);
+        assert_eq!(metric.tolerance(ProjectBeat::DEFAULT).metric, metric);
     }
-    let cpu_off = SpeedGateMetric::CpuOffTheWaitMedian.tolerance();
+    let cpu_off = SpeedGateMetric::CpuOffTheWaitMedian.tolerance(ProjectBeat::DEFAULT);
     assert_eq!((cpu_off.relative, cpu_off.absolute), (0.30, 0.5));
 }
 
@@ -90,7 +91,7 @@ fn each_metric_s_tolerance_is_its_own() {
 /// drew as many frames.
 #[test]
 fn a_median_frame_period_may_land_one_beat_later_only_past_a_baseline_of_one_and_a_half_beats() {
-    let period = SpeedGateMetric::FramePeriodMedian.tolerance();
+    let period = SpeedGateMetric::FramePeriodMedian.tolerance(ProjectBeat::DEFAULT);
     assert!(period.within(82.96, 67.34));
     assert!(!period.within(99.6, 67.34), "two beats later is slower");
     assert!(
@@ -106,7 +107,30 @@ fn a_median_frame_period_may_land_one_beat_later_only_past_a_baseline_of_one_and
         "{}",
         period.describe()
     );
-    let frames = SpeedGateMetric::Frames.tolerance();
+    let frames = SpeedGateMetric::Frames.tolerance(ProjectBeat::DEFAULT);
     assert!(frames.within(132.0, 135.0));
     assert!(!frames.within(120.0, 135.0));
+}
+
+/// On a 30/1 beat a median frame period may land one 33.3 ms beat later, past a baseline of
+/// one and a half of those beats.
+///
+/// Mental-revert: judge every run on the default beat, and a 30/1 run whose 100 ms median
+/// landed a beat after its baseline's 66.7 ms fails as slower.
+#[test]
+fn a_median_frame_period_is_judged_on_the_beat_of_the_runs_compared() {
+    let thirty = ProjectBeat::new(30, 1).unwrap();
+    let period = SpeedGateMetric::FramePeriodMedian.tolerance(thirty);
+
+    assert!((period.beat_period_ms - 1_000.0 / 30.0).abs() < 1e-9);
+    assert!(period.within(100.0, 66.7));
+    assert!(
+        !period.within(40.0, 33.4),
+        "past the baseline within one and a half beats"
+    );
+    assert!(
+        !SpeedGateMetric::FramePeriodMedian
+            .tolerance(ProjectBeat::DEFAULT)
+            .within(100.0, 66.7)
+    );
 }

@@ -33,3 +33,16 @@ fn an_unpaced_run_steps_its_clock_by_the_frame_interval_with_no_pace() {
         serde_json::json!({"mode": "stepped", "step_ns": 16_666_667, "pace": null, "stop_after_steps": null})
     );
 }
+
+/// The frame interval, the gap threshold and the unpaced clock's step all come from the beat the
+/// staged project runs on.
+#[test]
+fn the_frame_interval_and_the_unpaced_step_are_one_period_of_the_staged_projects_beat() {
+    let beat = StressPacing::Paced.beat();
+    assert_eq!(StressPacing::Paced.frame_interval_ms(), period_ms_of(beat));
+    assert_eq!(StressPacing::Unpaced.beat(), beat);
+    assert!(matches!(
+        StressPacing::Unpaced.clock(),
+        Some(ProjectClockSpec::Stepped { step_ns, .. }) if step_ns as i64 == beat.period_ns_rounded()
+    ));
+}
