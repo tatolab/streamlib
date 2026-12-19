@@ -337,6 +337,68 @@ fn a_write_back_naming_a_different_frame_than_was_read_in_is_refused() {
     );
 }
 
+/// A refill answered once its copy completes lets go of what the copy read
+/// before it answers, so the source frame's slot is free to hand out again
+/// the moment its last holder drops it.
+///
+/// The queue's completion timeline, which the hold is let go of by, is
+/// signaled after the staging's own in the same submit. Lavapipe signals them
+/// one at a time, so a host waiting on the staging's can wake between the
+/// two; threads spinning on every core make its queue thread lose the CPU
+/// there. A refill that answered on the staging's timeline alone left the
+/// hold behind a few times in a few thousand refills like these.
+/// GPU-gated: skips when no device is present.
+#[test]
+fn a_refill_answered_once_its_copy_completes_leaves_no_hold_on_its_source_frame() {
+    let Some(gpu) = gpu_context_or_skip() else {
+        return;
+    };
+    let (pool_id, pooled_backing) = gpu
+        .acquire_pixel_buffer(SURFACE_WIDTH, SURFACE_HEIGHT, PixelFormat::Rgba32)
+        .expect("acquire the frame the refills read");
+    let surface_id = pool_id.to_string();
+    stamp_every_byte_of_pooled_backing(&pooled_backing, PUBLISHED_FRAME_STAMP);
+    let staging = gpu
+        .surface_export_staging(&surface_id, SurfaceExportStagingResidency::HostVisible)
+        .expect("the cpu-readback staging");
+
+    let spinners_keep_spinning = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let spinner_count = std::thread::available_parallelism().map_or(4, |count| count.get());
+    let spinners: Vec<_> = (0..spinner_count)
+        .map(|_| {
+            let spinners_keep_spinning = Arc::clone(&spinners_keep_spinning);
+            std::thread::spawn(move || {
+                while spinners_keep_spinning.load(std::sync::atomic::Ordering::Relaxed) {
+                    std::hint::spin_loop();
+                }
+            })
+        })
+        .collect();
+    let mut refills_answered_with_a_hold_left = 0;
+    for _ in 0..REFILLS_RACING_THE_QUEUES_COMPLETION_SIGNAL {
+        gpu.refill_surface_export_staging(&staging, &surface_id)
+            .expect("refill the staging");
+        if gpu.pass_list_holds_awaiting_their_submissions() > 0 {
+            refills_answered_with_a_hold_left += 1;
+            gpu.let_go_of_pass_list_holds_whose_submission_completed();
+        }
+    }
+    spinners_keep_spinning.store(false, std::sync::atomic::Ordering::Relaxed);
+    for spinner in spinners {
+        spinner.join().expect("a spinner stops");
+    }
+
+    assert_eq!(
+        refills_answered_with_a_hold_left, 0,
+        "of {REFILLS_RACING_THE_QUEUES_COMPLETION_SIGNAL} refills, these answered still \
+         holding the frame their copy read"
+    );
+}
+
+/// How many refills race the queue's completion signal against the
+/// staging's.
+const REFILLS_RACING_THE_QUEUES_COMPLETION_SIGNAL: usize = 3000;
+
 /// What the staging holds and what it says it holds are written under
 /// one lock, so they cannot be ordered against each other.
 ///

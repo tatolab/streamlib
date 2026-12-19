@@ -86,10 +86,12 @@ impl GpuContext {
         let completion_value_of_the_texture = touched
             .registered_texture()
             .and_then(|registration| noted.completion_value_signaled_for(registration));
-        self.hold_until_the_submission_completes(
+        let this_staging_copy_on_its_queue =
             GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
                 submission.recorder.latest_submission(),
-            ),
+            );
+        self.hold_until_the_submission_completes(
+            this_staging_copy_on_its_queue,
             Box::new((Arc::clone(staging), touched)),
         );
         drop(submission);
@@ -101,6 +103,7 @@ impl GpuContext {
             staging
                 .refill_done_timeline
                 .wait(signal_value, STAGING_REFILL_WAIT_TIMEOUT_NS)?;
+            self.wait_for_a_staging_copy_on_its_queue(&this_staging_copy_on_its_queue)?;
             self.let_go_of_pass_list_holds_whose_submission_completed();
         }
         if let Some(settled) = &texture_layout_settled_by_this_copy {
@@ -117,6 +120,29 @@ impl GpuContext {
                 }
             }),
         })
+    }
+
+    /// Block until the staging copy `this_staging_copy_on_its_queue` names has
+    /// completed on its queue's completion timeline, the one its hold is let
+    /// go of by. That timeline is signaled after the staging's own in the same
+    /// submit, and a driver may wake a host waiting on the staging's between
+    /// the two, which would leave the hold, and the frame the copy read, held
+    /// past the answer. Refused by name past the refill's bound, as the
+    /// staging's own wait is, with the hold kept until the copy completes.
+    fn wait_for_a_staging_copy_on_its_queue(
+        &self,
+        this_staging_copy_on_its_queue: &GpuQueueSubmissionsSnapshot,
+    ) -> Result<()> {
+        let longest_wait = std::time::Duration::from_nanos(STAGING_REFILL_WAIT_TIMEOUT_NS);
+        if self.device.wait_for_every_queue_submission_in_snapshot(
+            this_staging_copy_on_its_queue,
+            longest_wait,
+        )? {
+            return Ok(());
+        }
+        Err(Error::GpuError(format!(
+            "a staging copy did not complete on its queue within {longest_wait:?}"
+        )))
     }
 
     /// Publish the layout a copy left a registered texture in to the
