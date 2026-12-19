@@ -18,8 +18,10 @@ mod tests;
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", try_from = "ProjectBeatSourceOnTheWire")]
 pub enum ProjectBeatSource {
-    /// The frames the device of the node of this name delivers, the node named as the graph's
-    /// links name it.
+    /// The frames the device of the node of this name delivers: the node that runs under the name,
+    /// `<comp>/<name>` in a project, else the one node whose own name it is. When no node has it,
+    /// or nodes of several comps share it, it names none, a warning says so, and the beat's timer
+    /// drives the beat.
     Node(String),
 }
 
