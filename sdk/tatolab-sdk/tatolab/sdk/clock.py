@@ -45,6 +45,10 @@ the tick's exact project time and `dt`, the time since the node's previous run
 was due. `ctx.time` is when the node reads the clock, which wobbles from run to
 run; move by `ctx.tick.dt` so motion stays even and lands in the same place
 whether or not a frame was dropped.
+
+A node that runs work on the GPU outside the engine, a model in torch, reads where the
+project's renders stand on the GPU as `ctx.render_submissions`, a
+[`RenderSubmissionsReading`], to run that work while the GPU is free of them.
 """
 
 from __future__ import annotations
@@ -56,6 +60,7 @@ from ._runtime_lend import runtime_backed_function, runtime_backed_protocol
 
 __all__ = [
     "ProjectClockReading",
+    "RenderSubmissionsReading",
     "TickOfARun",
     "MonotonicTimer",
     "monotonic_now_ns",
@@ -168,4 +173,47 @@ class TickOfARun(Protocol):
     def ticks_skipped(self) -> int:
         """Ticks of the project's beat skipped just before this run, because the run before it
         went past them."""
+        ...
+
+
+@runtime_backed_protocol
+class RenderSubmissionsReading(Protocol):
+    """The GPU submissions of a project's renders, the frames its nodes draw through a frame
+    program, as the engine last published them and `ctx.render_submissions` reads them. Every
+    time is on the clock `monotonic_now_ns` reads.
+
+    The GPU is expected to be free of the renders from `gpu_free_of_the_renders_at_ns` until
+    about `newest_submitted_at_ns + newest_render_cadence_ns`, when the next is due."""
+
+    @property
+    def submissions_published(self) -> int:
+        """How many render submissions the engine published; 0 before the first."""
+        ...
+
+    @property
+    def newest_submitted_at_ns(self) -> int:
+        """When the newest went to the GPU's queue."""
+        ...
+
+    @property
+    def newest_render_cadence_ns(self) -> int:
+        """How long after the same render's submission before it the newest went; 0 for a
+        render's first."""
+        ...
+
+    @property
+    def newest_gpu_execution_ns(self) -> int:
+        """How long the GPU is expected to take on the newest: its time on the latest of the
+        render's submissions whose times came back; 0 before any did."""
+        ...
+
+    @property
+    def gpu_free_of_the_renders_at_ns(self) -> int:
+        """When the GPU is expected to have finished every render submission published."""
+        ...
+
+    @property
+    def frames_in_flight_at_the_newest(self) -> int:
+        """The frames of the newest's render still on the GPU when it went, the newest
+        included."""
         ...

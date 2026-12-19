@@ -9,7 +9,8 @@ use pyo3::types::PyCapsule;
 
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 use crate::python_helper_project_clock::{
-    PythonProjectClockReading, PythonTickOfARun, helper_project_clock_now_ns,
+    PythonProjectClockReading, PythonRenderSubmissionsReading, PythonTickOfARun,
+    helper_project_clock_now_ns,
 };
 use crate::python_module_host_table::module_host_table_capsule_lending;
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
@@ -447,6 +448,14 @@ impl PythonRuntimeContextFullAccess {
         PythonTickOfARun::of_the_run_in_progress()
     }
 
+    /// The GPU submissions of the project's renders as the engine last
+    /// published them; `None` before the node's helper reads its project's
+    /// clock board.
+    #[getter]
+    fn render_submissions(&self) -> Option<PythonRenderSubmissionsReading> {
+        PythonRenderSubmissionsReading::now()
+    }
+
     /// The reader the wheel's own hosts bind a node's input pins to; node
     /// code reads through its pins.
     #[getter(_link_input_data_reader)]
@@ -629,6 +638,14 @@ impl PythonRuntimeContextLimitedAccess {
     #[getter]
     fn tick(&self) -> Option<PythonTickOfARun> {
         PythonTickOfARun::of_the_run_in_progress()
+    }
+
+    /// The GPU submissions of the project's renders as the engine last
+    /// published them; `None` before the node's helper reads its project's
+    /// clock board.
+    #[getter]
+    fn render_submissions(&self) -> Option<PythonRenderSubmissionsReading> {
+        PythonRenderSubmissionsReading::now()
     }
 
     /// The reader the wheel's own hosts bind a node's input pins to; node
