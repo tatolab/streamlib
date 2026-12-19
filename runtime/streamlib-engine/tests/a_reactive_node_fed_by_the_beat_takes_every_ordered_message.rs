@@ -1,10 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! On a real clock, a reactive node that follows the beat takes every message
-//! an `ordered` port brings, however many a tick brings: after its run on a
-//! tick it runs again on the same tick while an ordered port still holds a
-//! message, and only a run on a later tick advances the tick.
+//! A reactive node that follows the beat, or the steps, takes every message an
+//! `ordered` port brings, however many a tick brings: after its run on a tick
+//! it runs again on the same tick while an ordered port still holds a message,
+//! and only a run on a later tick advances the tick.
 
 use std::path::Path;
 use std::sync::{Arc, Once};
@@ -95,11 +95,14 @@ fn register_the_test_nodes() {
     });
 }
 
-fn load(runner: &Runner, project_directory: &Path) -> Result<Arc<LoadedProjectInThisRuntime>> {
+fn load(
+    runner: &Runner,
+    project_directory: &Path,
+    clock: ProjectClockSpec,
+) -> Result<Arc<LoadedProjectInThisRuntime>> {
     let graph_document = serde_json::json!({
         "project_id": "an-ordered-follower-of-the-beat",
-        "clock": serde_json::to_value(ProjectClockSpec::Real { beat: BEAT })
-            .expect("a clock spec serializes"),
+        "clock": serde_json::to_value(clock).expect("a clock spec serializes"),
         "nodes": [
             {"name": "follower", "type": OrderedFollowerFollower::node_class_import_path().as_str()},
             {"name": "upstream", "type": OrderedFollowerUpstream::node_class_import_path().as_str()},
@@ -129,8 +132,12 @@ fn a_reactive_node_on_the_beat_takes_every_message_an_ordered_port_brings() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let project = load(&runner, project_directory.path())
-        .expect("a node on the beat feeding a reactive node loads");
+    let project = load(
+        &runner,
+        project_directory.path(),
+        ProjectClockSpec::Real { beat: BEAT },
+    )
+    .expect("a node on the beat feeding a reactive node loads");
     project.start().expect("the project starts");
     std::thread::sleep(HOW_LONG_THE_PROJECT_RUNS);
     let messages_written = MESSAGES_WRITTEN.lock().clone();
@@ -188,4 +195,69 @@ fn a_reactive_node_on_the_beat_takes_every_message_an_ordered_port_brings() {
         ticks_run.len() > distinct_ticks.len(),
         "the follower ran again on a tick to take its second message: {runs:?}"
     );
+}
+
+/// Behind the step barrier the follower takes both messages of each step in
+/// that step, each run on the step's tick.
+///
+/// Fail-without-fix: with one run a step, the follower takes one of each
+/// step's two messages, as the step's, and the other a step late.
+#[test]
+#[serial]
+fn a_reactive_node_following_the_steps_takes_every_ordered_message_in_its_step() {
+    const STEPS: u64 = 12;
+    register_the_test_nodes();
+    MESSAGES_WRITTEN.lock().clear();
+    RUNS_OF_THE_FOLLOWER.lock().clear();
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
+    let runner = Runner::new().expect("Runner::new");
+    let project = load(
+        &runner,
+        project_directory.path(),
+        ProjectClockSpec::Stepped {
+            step_ns: 50_000_000,
+            pace: None,
+            stop_after_steps: Some(STEPS),
+        },
+    )
+    .expect("a continuous node feeding a reactive node loads");
+    project.start().expect("the project starts");
+    let given_up_at = std::time::Instant::now() + Duration::from_secs(30);
+    while !project.has_ended() {
+        assert!(
+            std::time::Instant::now() < given_up_at,
+            "the project did not stop itself after its steps"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let messages_written = MESSAGES_WRITTEN.lock().clone();
+    let runs = RUNS_OF_THE_FOLLOWER.lock().clone();
+
+    let following = &runs[runs
+        .iter()
+        .position(|run| run.ran_on.is_some())
+        .unwrap_or_else(|| panic!("the follower never followed the steps: {runs:?}"))..];
+    let read: Vec<(i64, u32)> = following.iter().filter_map(|run| run.read).collect();
+    let written_since: Vec<(i64, u32)> = messages_written
+        .iter()
+        .copied()
+        .skip_while(|written| Some(*written) != read.first().copied())
+        .collect();
+    assert!(
+        written_since.len() >= 16,
+        "the upstream wrote on most steps: {messages_written:?}"
+    );
+    assert_eq!(
+        read, written_since,
+        "every message is taken, in order: {runs:?}"
+    );
+    for run in following {
+        let read = run.read.expect("each run takes a message");
+        assert_eq!(
+            run.ran_on,
+            Some(read.0),
+            "each message is taken in the step that wrote it: {runs:?}"
+        );
+    }
 }

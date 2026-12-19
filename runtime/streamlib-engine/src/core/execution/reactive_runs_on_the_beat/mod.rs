@@ -12,7 +12,8 @@
 //! Behind the step barrier every continuous node runs once each step, and a
 //! reactive node fed by one follows the steps: it waits for each step's wave to
 //! reach its depth, runs once on what reached it if anything did, as the
-//! step's tick, and notes the step finished. It never waits on an arrival, so
+//! step's tick, again while an ordered port still holds a message, and notes
+//! the step finished. It never waits on an arrival, so
 //! an upstream that wrote nothing in a step holds nothing.
 //!
 //! A tick no link ever brings holds nothing: a link whose newest tick is more
@@ -328,6 +329,18 @@ impl ReactiveRunsOnTheBeat {
                 let step_tick = i64::try_from(step_index).unwrap_or(i64::MAX);
                 let tick = ticks.of_a_run_due(step_tick, clock.pace_now_ns(), 0);
                 run_on_a_tick(tick, || host.process(true));
+                // Nothing upstream runs again before this node finishes the step, so an
+                // ordered port holds only what the step brought, and is emptied in it.
+                while host
+                    .input_mailboxes()
+                    .is_some_and(|mailboxes| mailboxes.an_in_order_port_holds_a_message())
+                {
+                    if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
+                        host.note_whether_it_follows_the_steps(false);
+                        return NodeSchedulingLoopControl::Stop;
+                    }
+                    run_on_a_tick(tick, || host.process(true));
+                }
             }
             host.note_step_finished(step_index);
             self.last_step_handled = Some(step_index);
