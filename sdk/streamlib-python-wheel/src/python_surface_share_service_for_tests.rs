@@ -14,6 +14,7 @@
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use streamlib::sdk::context::SurfaceCheckOutLeaseRegistry;
