@@ -130,7 +130,8 @@ def test_a_camera_drives_the_beat_so_frame_n_is_read_on_tick_n_and_its_drops_are
     tmp_path: Path,
 ):
     """Mental-revert: a helper that waits on its timer instead of the published ticks runs on
-    ticks no frame brought and reads a frame written on another; a camera that writes outside
+    ticks no frame brought and reads a frame written on another; one that does not wake on each
+    tick published runs on only some of the ticks the frames bring; a camera that writes outside
     the beat writes frames on no tick at all."""
     project = write_a_hand_written_graph_project(
         tmp_path / "project", graph_of_a_camera_driving_the_beat(vivid_at_720p_60_dropping_frames)
@@ -154,6 +155,20 @@ def test_a_camera_drives_the_beat_so_frame_n_is_read_on_tick_n_and_its_drops_are
     follower_reads = follower_reads[:RUNS_READ]
     assert_each_run_reads_the_frame_of_its_own_tick("the continuous node", continuous_reads)
     assert_each_run_reads_the_frame_of_its_own_tick("the follower", follower_reads)
+
+    # The follower reads each frame the camera writes, so the ticks it ran on are the ticks the
+    # camera's frames brought; the continuous node runs on each of them, not on some.
+    first_tick = max(continuous_reads[0]["tick"], follower_reads[0]["tick"])
+    last_tick = min(continuous_reads[-1]["tick"], follower_reads[-1]["tick"])
+    ticks_frames_brought = {
+        read["tick"] for read in follower_reads if first_tick <= read["tick"] <= last_tick
+    }
+    ticks_the_continuous_node_ran_on = {read["tick"] for read in continuous_reads}
+    ran_on = ticks_frames_brought & ticks_the_continuous_node_ran_on
+    assert ticks_frames_brought and len(ran_on) * 100 >= len(ticks_frames_brought) * 98, (
+        f"the continuous node runs on each tick a frame brings: it ran on {len(ran_on)} of "
+        f"{len(ticks_frames_brought)}, missing {sorted(ticks_frames_brought - ran_on)[:20]}"
+    )
 
     skips_counted = 0
     for earlier, later in zip(continuous_reads, continuous_reads[1:]):
