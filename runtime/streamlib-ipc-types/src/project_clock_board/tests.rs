@@ -113,3 +113,65 @@ fn a_project_clock_board_entry_is_its_u32s_and_eight_byte_fields_under_its_pinne
         "ProjectClockBoardEntryWithItsBeatSource"
     );
 }
+
+#[test]
+fn a_render_submissions_entry_is_its_eight_byte_fields_then_two_u32s_under_its_pinned_name() {
+    assert_eq!(
+        std::mem::size_of::<ProjectRenderSubmissionsBoardEntry>(),
+        48
+    );
+    assert_eq!(
+        std::mem::align_of::<ProjectRenderSubmissionsBoardEntry>(),
+        8
+    );
+    assert_eq!(
+        std::mem::offset_of!(ProjectRenderSubmissionsBoardEntry, submissions_published),
+        0
+    );
+    assert_eq!(
+        std::mem::offset_of!(
+            ProjectRenderSubmissionsBoardEntry,
+            newest_submitted_at_machine_ns
+        ),
+        8
+    );
+    assert_eq!(
+        std::mem::offset_of!(ProjectRenderSubmissionsBoardEntry, newest_render_cadence_ns),
+        16
+    );
+    assert_eq!(
+        std::mem::offset_of!(ProjectRenderSubmissionsBoardEntry, newest_gpu_execution_ns),
+        24
+    );
+    assert_eq!(
+        std::mem::offset_of!(
+            ProjectRenderSubmissionsBoardEntry,
+            gpu_free_of_the_renders_at_machine_ns
+        ),
+        32
+    );
+    assert_eq!(
+        std::mem::offset_of!(
+            ProjectRenderSubmissionsBoardEntry,
+            frames_in_flight_at_the_newest
+        ),
+        40
+    );
+    assert_eq!(
+        std::mem::offset_of!(ProjectRenderSubmissionsBoardEntry, reserved),
+        44
+    );
+    assert_eq!(
+        // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
+        unsafe { <ProjectRenderSubmissionsBoardEntry as ZeroCopySend>::type_name() },
+        "ProjectRenderSubmissionsBoardEntry"
+    );
+}
+
+#[test]
+fn the_render_submissions_sit_on_an_entry_of_their_own_beside_the_clock() {
+    assert_ne!(
+        ProjectClockBoardKey::RENDER_SUBMISSIONS,
+        ProjectClockBoardKey::PROJECT_CLOCK
+    );
+}

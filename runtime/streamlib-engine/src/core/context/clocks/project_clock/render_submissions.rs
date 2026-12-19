@@ -1,0 +1,67 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The GPU submissions of a project's renders, published on its clock board beside the clock,
+//! so a helper running work on the GPU outside the engine's queues runs it while the GPU is free
+//! of them.
+
+use streamlib_ipc_types::ProjectRenderSubmissionsBoardEntry;
+
+use super::ProjectClock;
+
+/// One render submission: a frame program tick a node ran, as the engine answered it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RenderSubmission {
+    /// When it went to the GPU's queue, on the machine's monotonic clock, in nanoseconds.
+    pub submitted_at_machine_ns: i64,
+    /// How long after the same render's submission before it this one went; zero for its first.
+    pub render_cadence_ns: i64,
+    /// How long the GPU is expected to take on it; zero when nothing says yet.
+    pub gpu_execution_ns: i64,
+    /// The render's frames still on the GPU when it went, it included.
+    pub frames_in_flight: u32,
+    /// Whether the engine waited for the GPU to finish it before answering.
+    pub completed_before_its_answer: bool,
+}
+
+/// The render submissions `before` holds, with `submission` the newest.
+///
+/// The GPU takes a submission's expected time from when it went to the queue, or from when the
+/// ones before it are expected to finish where that is later, as one queue runs them in order;
+/// one the engine waited for has finished by its answer.
+pub fn render_submissions_after_one_more(
+    before: ProjectRenderSubmissionsBoardEntry,
+    submission: RenderSubmission,
+) -> ProjectRenderSubmissionsBoardEntry {
+    let gpu_free_of_the_renders_at_machine_ns = if submission.completed_before_its_answer {
+        before
+            .gpu_free_of_the_renders_at_machine_ns
+            .max(submission.submitted_at_machine_ns)
+    } else {
+        before
+            .gpu_free_of_the_renders_at_machine_ns
+            .max(submission.submitted_at_machine_ns)
+            .saturating_add(submission.gpu_execution_ns.max(0))
+    };
+    ProjectRenderSubmissionsBoardEntry {
+        submissions_published: before.submissions_published.saturating_add(1),
+        newest_submitted_at_machine_ns: submission.submitted_at_machine_ns,
+        newest_render_cadence_ns: submission.render_cadence_ns,
+        newest_gpu_execution_ns: submission.gpu_execution_ns,
+        gpu_free_of_the_renders_at_machine_ns,
+        frames_in_flight_at_the_newest: submission.frames_in_flight,
+        reserved: 0,
+    }
+}
+
+impl ProjectClock {
+    /// Publish `submission` as the newest of the project's render submissions to every helper
+    /// reading this clock's board; nothing before the clock is published on one.
+    pub fn publish_a_render_submission(&self, submission: RenderSubmission) {
+        if let Some(board) = &self.board_read_by_helpers {
+            board.publish_one_more_render_submission(|before| {
+                render_submissions_after_one_more(before, submission)
+            });
+        }
+    }
+}

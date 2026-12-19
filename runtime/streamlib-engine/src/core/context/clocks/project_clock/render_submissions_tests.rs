@@ -1,0 +1,103 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::ProjectClock;
+use super::render_submissions::*;
+use streamlib_ipc_types::ProjectRenderSubmissionsBoardEntry;
+
+fn a_submission_at(submitted_at_machine_ns: i64, gpu_execution_ns: i64) -> RenderSubmission {
+    RenderSubmission {
+        submitted_at_machine_ns,
+        render_cadence_ns: 16_000_000,
+        gpu_execution_ns,
+        frames_in_flight: 1,
+        completed_before_its_answer: false,
+    }
+}
+
+#[test]
+fn a_submission_to_an_idle_gpu_frees_it_its_expected_time_after_it_went() {
+    let published = render_submissions_after_one_more(
+        ProjectRenderSubmissionsBoardEntry::default(),
+        a_submission_at(100_000_000, 6_000_000),
+    );
+    assert_eq!(
+        published,
+        ProjectRenderSubmissionsBoardEntry {
+            submissions_published: 1,
+            newest_submitted_at_machine_ns: 100_000_000,
+            newest_render_cadence_ns: 16_000_000,
+            newest_gpu_execution_ns: 6_000_000,
+            gpu_free_of_the_renders_at_machine_ns: 106_000_000,
+            frames_in_flight_at_the_newest: 1,
+            reserved: 0,
+        }
+    );
+}
+
+/// Two renders submitting at once, or one whose frames pile up, keep the GPU busy one after
+/// the other.
+///
+/// Fail-without-fix: each submission frees the GPU its own time after it went, and a helper
+/// starts its work while the GPU still runs the first.
+#[test]
+fn a_submission_behind_one_still_running_frees_the_gpu_after_both() {
+    let first = render_submissions_after_one_more(
+        ProjectRenderSubmissionsBoardEntry::default(),
+        a_submission_at(100_000_000, 6_000_000),
+    );
+    let second = render_submissions_after_one_more(first, a_submission_at(102_000_000, 5_000_000));
+    assert_eq!(second.gpu_free_of_the_renders_at_machine_ns, 111_000_000);
+    assert_eq!(second.submissions_published, 2);
+    assert_eq!(second.newest_submitted_at_machine_ns, 102_000_000);
+}
+
+#[test]
+fn a_submission_the_engine_waited_for_has_freed_the_gpu_by_its_answer() {
+    let published = render_submissions_after_one_more(
+        ProjectRenderSubmissionsBoardEntry::default(),
+        RenderSubmission {
+            completed_before_its_answer: true,
+            ..a_submission_at(100_000_000, 6_000_000)
+        },
+    );
+    assert_eq!(published.gpu_free_of_the_renders_at_machine_ns, 100_000_000);
+}
+
+#[test]
+fn a_helper_reads_each_render_submission_its_engine_published_beside_the_clock() {
+    use crate::core::context::{ProjectClockSpec, machine_monotonic_now_ns};
+    use crate::iceoryx2::Iceoryx2Node;
+
+    let service_name = format!(
+        "streamlib-test/project-clock/{}",
+        crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix()
+    );
+    let clock = ProjectClock::starting_at(ProjectClockSpec::real(), machine_monotonic_now_ns());
+    let board = Iceoryx2Node::for_this_test_process()
+        .create_project_clock_board(&service_name, clock.published())
+        .expect("the engine creates its project's clock board");
+    let clock = clock.published_on(board);
+    let reader = Iceoryx2Node::for_this_test_process()
+        .open_project_clock_board_reader(&service_name)
+        .expect("a helper opens the board its engine named");
+    assert_eq!(
+        reader.read_the_render_submissions(),
+        ProjectRenderSubmissionsBoardEntry::default(),
+        "no render has submitted yet"
+    );
+    let clock_before = reader.read();
+
+    clock.publish_a_render_submission(a_submission_at(100_000_000, 6_000_000));
+    clock.publish_a_render_submission(a_submission_at(116_000_000, 6_000_000));
+
+    let read = reader.read_the_render_submissions();
+    assert_eq!(read.submissions_published, 2);
+    assert_eq!(read.newest_submitted_at_machine_ns, 116_000_000);
+    assert_eq!(read.gpu_free_of_the_renders_at_machine_ns, 122_000_000);
+    assert_eq!(
+        reader.read(),
+        clock_before,
+        "a render submission leaves the clock's entry as it was"
+    );
+}

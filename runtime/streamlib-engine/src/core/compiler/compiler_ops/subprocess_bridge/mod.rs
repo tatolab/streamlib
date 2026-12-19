@@ -561,6 +561,9 @@ impl SubprocessBridge {
     ) -> Result<Self> {
         let shared_native_service_leases =
             Arc::clone(&what_the_node_reaches.shared_native_service_leases);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let render_submissions_of_the_node =
+            what_the_node_reaches.render_submissions_of_the_node.clone();
         let read_half = stream.try_clone().map_err(|e| {
             Error::Runtime(format!(
                 "failed to clone escalate socketpair for reader: {e}"
@@ -630,7 +633,11 @@ impl SubprocessBridge {
                 &registry,
                 frame_program_channel_node,
                 &parent_side,
-                the_engines_frame_program_tick(sandbox.clone(), Arc::downgrade(&registry)),
+                the_engines_frame_program_tick(
+                    sandbox.clone(),
+                    Arc::downgrade(&registry),
+                    render_submissions_of_the_node,
+                ),
                 &frame_program_worker,
             );
         }

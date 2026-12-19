@@ -140,4 +140,4 @@ pub use project_clock_board::{
     ProjectClockBoard, ProjectClockBoardPublishListener, ProjectClockBoardReader,
 };
 pub use read_mode::ReadMode;
-pub use streamlib_ipc_types::ProjectClockBoardEntry;
+pub use streamlib_ipc_types::{ProjectClockBoardEntry, ProjectRenderSubmissionsBoardEntry};

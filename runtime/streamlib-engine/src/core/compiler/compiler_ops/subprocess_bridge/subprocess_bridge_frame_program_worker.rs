@@ -19,8 +19,9 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::
 use crate::core::compiler::compiler_ops::subprocess_escalate::{
     nanoseconds_of, refused_naming_no_program, run_a_frame_program_tick,
 };
-use crate::core::context::GpuContextLimitedAccess;
+use crate::core::context::{GpuContextLimitedAccess, RenderSubmissionsOfOneNode};
 use crate::core::error::{Error, Result};
+use crate::core::media_clock::MediaClock;
 use crate::iceoryx2::{
     FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, FrameProgramTickAnswered,
     Iceoryx2Node,
@@ -66,14 +67,23 @@ pub(super) fn tear_the_frame_program_worker_down(
 }
 
 /// The engine's tick of each delta, run against the registry `registry`
-/// points at; a registry gone with its bridge answers every delta refused
-/// for naming no program.
+/// points at, each tick that runs published through `render_submissions` as
+/// one of the project's render submissions; a registry gone with its bridge
+/// answers every delta refused for naming no program.
 pub(crate) fn the_engines_frame_program_tick(
     sandbox: GpuContextLimitedAccess,
     registry: Weak<EscalateHandleRegistry>,
+    render_submissions: Option<RenderSubmissionsOfOneNode>,
 ) -> FrameProgramTickDispatch {
     Arc::new(move |delta| match registry.upgrade() {
-        Some(registry) => run_a_frame_program_tick(&sandbox, &registry, delta),
+        Some(registry) => {
+            let answered = run_a_frame_program_tick(&sandbox, &registry, delta);
+            if let Some(render_submissions) = &render_submissions {
+                render_submissions
+                    .publish_the_tick_answered(&answered, MediaClock::now().as_nanos() as i64);
+            }
+            answered
+        }
         None => refused_naming_no_program(delta),
     })
 }

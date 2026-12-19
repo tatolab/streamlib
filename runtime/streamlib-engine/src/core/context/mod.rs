@@ -8,6 +8,9 @@ pub(crate) mod escalate_gate;
 mod gpu_context;
 pub(crate) mod held_until_queue_submissions_complete;
 pub(crate) mod isolation;
+mod render_submissions_of_one_node;
+#[cfg(test)]
+mod render_submissions_of_one_node_tests;
 mod runtime_context;
 mod store_scoped_to_this_node;
 pub(crate) mod surfaces_and_their_stores;
@@ -73,6 +76,7 @@ pub use gpu_context::{
 pub use gpu_context::{StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency};
 pub(crate) use isolation::FullAccessGrant;
 pub use isolation::IsolationTier;
+pub use render_submissions_of_one_node::RenderSubmissionsOfOneNode;
 pub(crate) use runtime_context::{
     LoadedProjectARuntimeContextBelongsTo, StoreOfOneNodeOpenedOnFirstUse,
 };
@@ -119,7 +123,10 @@ pub use clocks::project_clock::{
     project_time_ns_on_a_published_clock, refuse_a_project_clock_this_runtime_cannot_run,
     step_open_to_depth_on_a_published_clock, ticks_passed_over_between,
 };
-pub use clocks::project_clock::{DeviceFrameReport, DeviceFrameWritesHeldOff};
+pub use clocks::project_clock::{
+    DeviceFrameReport, DeviceFrameWritesHeldOff, RenderSubmission,
+    render_submissions_after_one_more,
+};
 #[cfg(test)]
 pub(crate) use clocks::project_clock::{
     assert_project_time_never_steps_back_while, machine_monotonic_now_ns,
