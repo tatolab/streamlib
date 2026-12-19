@@ -60,7 +60,7 @@ fn run_reactive_scheduling_loop_calling_on_process(
         step_progress: &step_progress,
         process: |_counted_on_the_step_ledger| on_process(),
     };
-    run_reactive_scheduling_loop("Preactive-scheduling", &mut host);
+    run_reactive_scheduling_loop("Preactive-scheduling", &mut host, &project_clock);
 }
 
 /// Wait on `project_clock` for `deadline_ns` the way a continuous loop does,
@@ -950,7 +950,7 @@ fn a_reactive_loop_sends_a_kept_message_to_a_reader_that_connects_while_it_idles
         &output_writer,
         crate::core::context::ProjectClockSpec::real(),
         Duration::from_secs(5),
-        |host, _| run_reactive_scheduling_loop("Preactive-kept-message", host),
+        |host, clock| run_reactive_scheduling_loop("Preactive-kept-message", host, clock),
     );
     assert_eq!(received.as_deref(), Some(&b"the value"[..]));
 }
@@ -995,5 +995,6 @@ fn a_continuous_loop_behind_the_step_barrier_sends_a_kept_message() {
     assert_eq!(received.as_deref(), Some(&b"the value"[..]));
 }
 
+mod a_follower_whose_beat_links_fell_silent;
 mod the_tick_of_each_run;
 mod trigger_reads;

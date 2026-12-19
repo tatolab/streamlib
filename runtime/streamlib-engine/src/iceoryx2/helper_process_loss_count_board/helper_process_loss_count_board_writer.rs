@@ -313,11 +313,20 @@ impl HelperProcessLossCountBoardWriter {
         });
     }
 
-    /// Note the depth among the project's continuous nodes the helper's node waits at in each
-    /// step, which the step coordinator opens the step's waves to.
+    /// Note the depth the helper's node waits at in each step among the project's nodes that
+    /// run in each step, the continuous nodes and the reactive nodes following them, which the
+    /// step coordinator opens the step's waves to.
     pub fn note_it_waits_at_depth(&self, depth: u32) {
         self.write_on_the_step_progress_entry(|last_written| {
             last_written.waits_at_depth = depth;
+        });
+    }
+
+    /// Note whether the helper's reactive node follows the steps of the
+    /// continuous nodes feeding it, so each step waits for it to finish.
+    pub fn note_whether_it_follows_the_steps(&self, follows_the_steps: bool) {
+        self.write_on_the_step_progress_entry(|last_written| {
+            last_written.follows_the_steps = u32::from(follows_the_steps);
         });
     }
 

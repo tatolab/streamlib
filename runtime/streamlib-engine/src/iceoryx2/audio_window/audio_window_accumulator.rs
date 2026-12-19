@@ -463,6 +463,7 @@ impl AudioWindowAccumulator {
                 group_boundary: MessageGroupBoundary::StartsGroup,
                 lost_since_last_read: 0,
                 payload_descriptor,
+                beat_tick: None,
             },
             // A window is cut from bags rather than being one, so the stage has
             // no entry to read a link or its losses off. The port fills both

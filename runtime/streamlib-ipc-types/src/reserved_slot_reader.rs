@@ -46,6 +46,8 @@ pub struct MessageReadFromAReservedSlot {
     pub lost_since_last_read: u64,
     /// What the payload is: its bytes, or a pooled GPU frame the reader claims.
     pub payload_descriptor: DataChannelPayloadDescriptor,
+    /// The tick of the project's beat the message was written on, if a run on the beat wrote it.
+    pub beat_tick: Option<i64>,
 }
 
 /// A reserved-slot reader's messages: each bag's payload, stamp and group
@@ -94,6 +96,7 @@ impl<OneUnbrokenRun: Copy + PartialEq> LossTallyOfAReservedSlotReader<OneUnbroke
             group_boundary: channel_user_header.group_boundary(),
             lost_since_last_read: std::mem::take(&mut self.lost_ahead_of_the_next_message_read),
             payload_descriptor: channel_user_header.payload_descriptor,
+            beat_tick: channel_user_header.beat_tick(),
         })
     }
 
@@ -355,6 +358,7 @@ mod tests {
             group_boundary: MessageGroupBoundary::StartsGroup,
             lost_since_last_read,
             payload_descriptor: DataChannelPayloadDescriptor::bytes(),
+            beat_tick: None,
         }
     }
 

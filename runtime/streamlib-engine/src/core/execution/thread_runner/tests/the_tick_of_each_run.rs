@@ -67,3 +67,55 @@ fn each_run_on_the_beat_reads_its_tick_and_the_time_since_the_one_before() {
     }
     assert_eq!(tick_of_the_run_in_progress(), None);
 }
+
+/// A continuous node paced by real time keeps time of its own, even with no
+/// interval, so its runs are on no tick of the project's beat and what it
+/// writes carries none.
+///
+/// Fail-without-fix: count its ticks on the project's beat, and each run
+/// names a beat tick its writes would carry.
+#[test]
+fn a_run_paced_by_real_time_is_on_no_tick_of_the_projects_beat() {
+    let (mut shutdown_channel, shutdown_wake_fd) = shutdown_channel_and_its_wake_fd();
+    let shutdown_receiver = shutdown_channel
+        .take_receiver()
+        .expect("a fresh shutdown channel holds its receiver");
+    let beat_ticks_read: Arc<Mutex<Vec<Option<i64>>>> = Arc::new(Mutex::new(Vec::new()));
+    let beat_ticks_read_by_the_loop = Arc::clone(&beat_ticks_read);
+    let loop_thread = std::thread::spawn(move || {
+        let node = Arc::new(Mutex::new(a_mock_output_only_node()));
+        let project_clock =
+            ProjectClock::starting_now(crate::core::context::ProjectClockSpec::real());
+        let step_progress = StepProgressOfOneNode::default();
+        let mut host = NodeSchedulingLoopHostOnAnEngineThread {
+            node: &node,
+            shutdown_rx: &shutdown_receiver,
+            shutdown_wake_fd: Some(shutdown_wake_fd),
+            project_clock: &project_clock,
+            step_progress: &step_progress,
+            process: |_| {
+                beat_ticks_read_by_the_loop.lock().push(
+                    crate::core::execution::continuous_schedule::beat_tick_of_the_run_in_progress(),
+                );
+            },
+        };
+        run_continuous_scheduling_loop_on_real_time(&mut host, 0);
+    });
+
+    std::thread::sleep(Duration::from_millis(200));
+    shutdown_channel.signal_shutdown();
+    loop_thread
+        .join()
+        .expect("the scheduling loop must not panic");
+
+    let beat_ticks_read = beat_ticks_read.lock();
+    assert!(
+        beat_ticks_read.len() >= 3,
+        "ran only {} times",
+        beat_ticks_read.len()
+    );
+    assert!(
+        beat_ticks_read.iter().all(Option::is_none),
+        "a run paced by real time names no beat tick: {beat_ticks_read:?}"
+    );
+}

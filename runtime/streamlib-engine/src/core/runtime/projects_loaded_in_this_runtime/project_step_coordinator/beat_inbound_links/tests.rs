@@ -1,0 +1,355 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::*;
+
+fn node_ids(ids: &[&str]) -> BTreeSet<String> {
+    ids.iter().map(|id| id.to_string()).collect()
+}
+
+/// Links named `"<source>-><destination>"`, each its own id.
+fn links(pairs: &[(&str, &str)]) -> Vec<OneLinkOfTheGraph> {
+    pairs
+        .iter()
+        .map(|(source, destination)| OneLinkOfTheGraph {
+            link_id: format!("{source}->{destination}"),
+            source_node_run_id: source.to_string(),
+            destination_node_run_id: destination.to_string(),
+        })
+        .collect()
+}
+
+fn expected(entries: &[(&str, &[&str])]) -> BTreeMap<String, Vec<String>> {
+    entries
+        .iter()
+        .map(|(node, link_ids)| {
+            (
+                node.to_string(),
+                link_ids.iter().map(|id| id.to_string()).collect(),
+            )
+        })
+        .collect()
+}
+
+/// A reactive node fed by a node on the beat follows it, and so does one fed
+/// by that reactive node, through any number of them.
+#[test]
+fn a_reactive_chain_below_a_node_on_the_beat_follows_it_link_by_link() {
+    let followed = beat_inbound_links_of_each_reactive_node(
+        &node_ids(&["scene_render"]),
+        &node_ids(&["output_transform", "grade"]),
+        &links(&[
+            ("scene_render", "output_transform"),
+            ("output_transform", "grade"),
+        ]),
+    );
+
+    assert_eq!(
+        followed,
+        expected(&[
+            ("grade", &["output_transform->grade"]),
+            ("output_transform", &["scene_render->output_transform"]),
+        ])
+    );
+}
+
+/// A compositor fed by two nodes on the beat waits on both links; one of its
+/// layers fed by something off the beat is no beat inbound link.
+#[test]
+fn a_node_fed_by_two_on_the_beat_waits_on_both_and_on_nothing_else() {
+    let followed = beat_inbound_links_of_each_reactive_node(
+        &node_ids(&["scene_a", "scene_b"]),
+        &node_ids(&["compositor"]),
+        &links(&[
+            ("scene_a", "compositor"),
+            ("scene_b", "compositor"),
+            ("image_file", "compositor"),
+        ]),
+    );
+
+    assert_eq!(
+        followed,
+        expected(&[(
+            "compositor",
+            &["scene_a->compositor", "scene_b->compositor"]
+        )])
+    );
+}
+
+/// On a real clock a continuous node on an interval of its own, such as a
+/// poll or a test pattern, keeps its own timing and is not on the beat, so a
+/// reactive node it feeds follows nothing, nor does one below that.
+#[test]
+fn a_continuous_node_on_its_own_interval_is_not_on_the_beat() {
+    let followed = beat_inbound_links_of_each_reactive_node(
+        &BTreeSet::new(),
+        &node_ids(&["grade", "preview_scale"]),
+        &links(&[("test_pattern", "grade"), ("grade", "preview_scale")]),
+    );
+
+    assert_eq!(
+        followed,
+        expected(&[("grade", &[]), ("preview_scale", &[])])
+    );
+}
+
+/// A reactive node reached only through a continuous node off the beat, or
+/// through a manual one, does not follow the beat through it.
+#[test]
+fn the_beat_is_followed_through_reactive_nodes_alone() {
+    let followed = beat_inbound_links_of_each_reactive_node(
+        &node_ids(&["scene_render"]),
+        &node_ids(&["after_the_poll"]),
+        &links(&[("scene_render", "a_poll"), ("a_poll", "after_the_poll")]),
+    );
+
+    assert_eq!(followed, expected(&[("after_the_poll", &[])]));
+}
+
+/// A cycle of reactive nodes below a node on the beat follows it through the
+/// link into the cycle alone: a link within the cycle brings a tick only once
+/// the node it feeds ran on it, so waiting on one would hold the cycle.
+#[test]
+fn a_cycle_of_reactive_nodes_below_the_beat_follows_it_through_the_link_into_it() {
+    let followed = beat_inbound_links_of_each_reactive_node(
+        &node_ids(&["source"]),
+        &node_ids(&["first", "second", "after"]),
+        &links(&[
+            ("source", "first"),
+            ("first", "second"),
+            ("second", "first"),
+            ("second", "after"),
+        ]),
+    );
+
+    assert_eq!(
+        followed,
+        expected(&[
+            ("after", &["second->after"]),
+            ("first", &["source->first"]),
+            ("second", &[]),
+        ])
+    );
+}
+
+/// A link taken away is no beat inbound link any more, and a reactive node
+/// left fed by nothing on the beat follows nothing.
+#[test]
+fn a_rewiring_takes_a_link_off_the_beat_and_a_node_off_it() {
+    let both_wired = links(&[("scene_a", "compositor"), ("scene_b", "compositor")]);
+    let scene_b_unwired = links(&[("scene_a", "compositor")]);
+    let nothing_wired = links(&[]);
+    let on_the_beat = node_ids(&["scene_a", "scene_b"]);
+    let reactive = node_ids(&["compositor"]);
+
+    assert_eq!(
+        beat_inbound_links_of_each_reactive_node(&on_the_beat, &reactive, &both_wired),
+        expected(&[(
+            "compositor",
+            &["scene_a->compositor", "scene_b->compositor"]
+        )])
+    );
+    assert_eq!(
+        beat_inbound_links_of_each_reactive_node(&on_the_beat, &reactive, &scene_b_unwired),
+        expected(&[("compositor", &["scene_a->compositor"])])
+    );
+    assert_eq!(
+        beat_inbound_links_of_each_reactive_node(&on_the_beat, &reactive, &nothing_wired),
+        expected(&[("compositor", &[])])
+    );
+}
+
+/// Two cycles joined by a link one way are two components; the link between
+/// them closes neither.
+#[test]
+fn nodes_share_a_component_only_when_each_reaches_the_other() {
+    let links = [
+        ("a", "b"),
+        ("b", "a"),
+        ("b", "c"),
+        ("c", "d"),
+        ("d", "c"),
+        ("e", "e"),
+    ];
+    let component = strongly_connected_component_of_each_node(links.iter().copied());
+
+    assert_eq!(component["a"], component["b"]);
+    assert_eq!(component["c"], component["d"]);
+    assert_ne!(component["b"], component["c"]);
+    assert_ne!(component["e"], component["a"]);
+    assert_ne!(component["e"], component["c"]);
+}
+
+mod told_to_a_helper_process {
+    use super::*;
+    use crate::core::execution::ProcessExecution;
+    use crate::core::graph::{
+        HowItRunsOnTheBeat, StepProgressOfOneNode, StepProgressReadingOfOneNode,
+    };
+    use crate::core::nodes::OutOfProcessLinkWiringEnvelope;
+    use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::the_barriers_part_of_the_graph::OneNodeInsideTheBarrier;
+    use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::waves::{
+        depths_to_tell_the_nodes_in_each_step, tell_the_nodes_their_depths_in_each_step,
+    };
+    use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::the_barriers_part_of_the_graph::{
+        HowTheProjectsClockRuns, TheBarriersPartOfTheGraph,
+    };
+    use crate::core::test_support::RecordingOutOfProcessFarSideLinkDelivery;
+
+    /// Tell each node of `the_barriers_part` its place on the beat of a clock
+    /// that runs `how_the_clock_runs`, as the coordinator does: its depth too
+    /// behind the step barrier, first.
+    fn tell_the_places_on_the_beat(
+        the_barriers_part: &TheBarriersPartOfTheGraph,
+        how_the_clock_runs: HowTheProjectsClockRuns,
+    ) {
+        let by_how_they_run = the_barriers_part.its_nodes_by_how_they_run(how_the_clock_runs);
+        let beat_inbound_links =
+            by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
+        if how_the_clock_runs == HowTheProjectsClockRuns::SteppingBehindTheBarrier {
+            tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
+                &by_how_they_run,
+                &beat_inbound_links,
+                &the_barriers_part.links,
+            ));
+        }
+        tell_the_reactive_nodes_their_beat_inbound_links(
+            beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+        );
+    }
+
+    /// A scene render on the beat feeding a grade that runs in a helper
+    /// process, as the coordinator reads them off the graph.
+    fn a_scene_render_feeding_a_grade_in_a_helper(
+        the_grade_waits_at_depth: u32,
+    ) -> (
+        TheBarriersPartOfTheGraph,
+        RecordingOutOfProcessFarSideLinkDelivery,
+    ) {
+        let delivery = RecordingOutOfProcessFarSideLinkDelivery::default();
+        let link_wiring = Arc::new(OutOfProcessLinkWiringEnvelope::for_a_far_side_driven_in(
+            ProcessExecution::Reactive,
+        ));
+        link_wiring
+            .send_the_setup_command_then_hand_every_later_link_over(|_| Ok(()), delivery.clone())
+            .expect("the setup command goes out");
+        let the_barriers_part = TheBarriersPartOfTheGraph {
+            nodes: vec![
+                OneNodeInsideTheBarrier {
+                    node_run_id: "scene_render".to_string(),
+                    step_progress: StepProgressReadingOfOneNode {
+                        finishes_every_step: true,
+                        how_it_runs_on_the_beat: HowItRunsOnTheBeat::OnEachTick,
+                        ..StepProgressReadingOfOneNode::default()
+                    },
+                    told_at: Some(WhereANodeIsTold::ItsHost(Arc::new(
+                        StepProgressOfOneNode::default(),
+                    ))),
+                },
+                OneNodeInsideTheBarrier {
+                    node_run_id: "grade".to_string(),
+                    step_progress: StepProgressReadingOfOneNode {
+                        how_it_runs_on_the_beat: HowItRunsOnTheBeat::WhenAnInputArrives,
+                        waits_at_depth: the_grade_waits_at_depth,
+                        ..StepProgressReadingOfOneNode::default()
+                    },
+                    told_at: Some(WhereANodeIsTold::ItsHelperProcess(link_wiring)),
+                },
+            ],
+            links: links(&[("scene_render", "grade")]),
+        };
+        (the_barriers_part, delivery)
+    }
+
+    /// The coordinator's telling reaches a reactive node's helper process: its
+    /// beat inbound links on a free clock, and on a stepped one its depth too.
+    ///
+    /// Fail-without-fix: tell only a node on this process's host, and the
+    /// helper's far side is told nothing.
+    #[test]
+    fn a_reactive_node_in_a_helper_process_is_told_its_place_on_the_beat() {
+        let (the_barriers_part, delivery) = a_scene_render_feeding_a_grade_in_a_helper(0);
+        let the_link: Arc<[String]> = Arc::from(["scene_render->grade".to_string()]);
+
+        tell_the_places_on_the_beat(&the_barriers_part, HowTheProjectsClockRuns::RunningFree);
+        tell_the_places_on_the_beat(
+            &the_barriers_part,
+            HowTheProjectsClockRuns::SteppingBehindTheBarrier,
+        );
+
+        assert_eq!(
+            *delivery.places_on_the_beat_told.lock(),
+            [
+                PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(Arc::clone(&the_link)),
+                PlaceOnTheBeatToldToAFarSide::ItsDepthInEachStep(1),
+                PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(the_link),
+            ]
+        );
+    }
+
+    /// A helper whose node already waits at the depth it would be told is not
+    /// told it again.
+    #[test]
+    fn a_helper_already_waiting_at_its_depth_is_not_told_it_again() {
+        let (the_barriers_part, delivery) = a_scene_render_feeding_a_grade_in_a_helper(1);
+
+        tell_the_places_on_the_beat(
+            &the_barriers_part,
+            HowTheProjectsClockRuns::SteppingBehindTheBarrier,
+        );
+
+        assert_eq!(
+            *delivery.places_on_the_beat_told.lock(),
+            [PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(
+                Arc::from(["scene_render->grade".to_string()])
+            )],
+            "told its beat inbound links, and no depth"
+        );
+    }
+
+    /// A continuous node that has neither host nor helper yet still runs in
+    /// each step, so the reactive node it feeds is told both a depth below it
+    /// and a beat inbound link from it: one classification, one rule.
+    ///
+    /// Fail-without-fix: a depth builder that leaves out a node it cannot
+    /// tell gives the grade no depth while the grade follows the steps.
+    #[test]
+    fn a_continuous_node_with_no_host_or_helper_yet_places_its_follower_the_same_for_both() {
+        let grade = Arc::new(StepProgressOfOneNode::default());
+        let the_barriers_part = TheBarriersPartOfTheGraph {
+            nodes: vec![
+                OneNodeInsideTheBarrier {
+                    node_run_id: "scene_render".to_string(),
+                    step_progress: StepProgressReadingOfOneNode {
+                        finishes_every_step: true,
+                        how_it_runs_on_the_beat: HowItRunsOnTheBeat::OnEachTick,
+                        ..StepProgressReadingOfOneNode::default()
+                    },
+                    told_at: None,
+                },
+                OneNodeInsideTheBarrier {
+                    node_run_id: "grade".to_string(),
+                    step_progress: StepProgressReadingOfOneNode {
+                        how_it_runs_on_the_beat: HowItRunsOnTheBeat::WhenAnInputArrives,
+                        ..StepProgressReadingOfOneNode::default()
+                    },
+                    told_at: Some(WhereANodeIsTold::ItsHost(Arc::clone(&grade))),
+                },
+            ],
+            links: links(&[("scene_render", "grade")]),
+        };
+
+        tell_the_places_on_the_beat(
+            &the_barriers_part,
+            HowTheProjectsClockRuns::SteppingBehindTheBarrier,
+        );
+
+        assert_eq!(grade.depth_in_each_step(), 1);
+        assert_eq!(
+            grade.beat_inbound_link_ids(),
+            Some(Arc::from(["scene_render->grade".to_string()]))
+        );
+    }
+}

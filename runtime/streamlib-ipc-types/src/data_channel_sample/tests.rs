@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn the_channel_sample_user_header_sits_at_its_documented_offsets_under_its_pinned_name() {
-    assert_eq!(size_of::<DataChannelSampleUserHeader>(), 96);
+    assert_eq!(size_of::<DataChannelSampleUserHeader>(), 104);
     assert_eq!(align_of::<DataChannelSampleUserHeader>(), 8);
     assert_eq!(
         [
@@ -18,13 +18,37 @@ fn the_channel_sample_user_header_sits_at_its_documented_offsets_under_its_pinne
             std::mem::offset_of!(DataChannelSampleUserHeader, payload_byte_len),
             std::mem::offset_of!(DataChannelSampleUserHeader, flags),
             std::mem::offset_of!(DataChannelSampleUserHeader, payload_descriptor),
+            std::mem::offset_of!(DataChannelSampleUserHeader, beat_tick_index),
         ],
-        [0, 8, 16, 24, 28, 32]
+        [0, 8, 16, 24, 28, 32, 96]
     );
     assert_eq!(
         unsafe { <DataChannelSampleUserHeader as ZeroCopySend>::type_name() },
-        "DataChannelSampleUserHeader",
+        "DataChannelSampleUserHeaderWithItsBeatTick",
     );
+}
+
+#[test]
+fn the_beat_tick_rides_bit_one_and_its_own_field_beside_the_group_flag() {
+    assert_eq!(DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK, 0x0000_0002);
+    let header = DataChannelSampleUserHeader::new(
+        5,
+        0,
+        MessageGroupBoundary::StartsGroup,
+        DataChannelPayloadDescriptor::bytes(),
+    );
+    assert_eq!(header.beat_tick(), None);
+    let on_a_tick = header.written_on_the_beat_tick(Some(-3));
+    assert_eq!(on_a_tick.beat_tick(), Some(-3));
+    assert_eq!(
+        on_a_tick.group_boundary(),
+        MessageGroupBoundary::StartsGroup
+    );
+    let on_tick_zero = header.written_on_the_beat_tick(Some(0));
+    assert_eq!(on_tick_zero.beat_tick(), Some(0));
+    let off_the_beat = on_a_tick.written_on_the_beat_tick(None);
+    assert_eq!(off_the_beat.beat_tick(), None);
+    assert_eq!(off_the_beat, header);
 }
 
 #[test]

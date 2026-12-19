@@ -114,6 +114,9 @@ pub struct PortMailbox {
     measure: Option<PortMailboxQueuedFrameMeasure>,
     queued_frame_measure_total: AtomicU64,
     eviction_notice: Option<PortMailboxEvictionNotice>,
+    /// How many entries have left oldest first: taken by [`Self::pop`], or
+    /// evicted to make room.
+    left_oldest_first: AtomicU64,
 }
 
 impl PortMailbox {
@@ -128,6 +131,7 @@ impl PortMailbox {
             measure: None,
             queued_frame_measure_total: AtomicU64::new(0),
             eviction_notice: None,
+            left_oldest_first: AtomicU64::new(0),
         }
     }
 
@@ -220,6 +224,7 @@ impl PortMailbox {
                 Err(rejected) => {
                     frame = rejected;
                     if let Some(evicted) = self.queue.pop() {
+                        self.left_oldest_first.fetch_add(1, Ordering::AcqRel);
                         self.take_out_of_the_total(&evicted);
                         if self.read_mode.a_bag_passed_over_is_lost() {
                             evicted.record_eviction();
@@ -251,8 +256,16 @@ impl PortMailbox {
     ///
     /// Thread-safe: can be called from any thread.
     pub fn pop(&self) -> Option<PortMailboxDeliveredBag> {
-        self.pop_frame()
-            .map(PortMailboxQueuedFrame::taken_by_a_reader)
+        self.pop_frame().map(|frame| {
+            self.left_oldest_first.fetch_add(1, Ordering::AcqRel);
+            frame.taken_by_a_reader()
+        })
+    }
+
+    /// How many entries have left so far oldest first: taken by [`Self::pop`],
+    /// or evicted to make room for a newer one.
+    pub(crate) fn how_many_left_oldest_first(&self) -> u64 {
+        self.left_oldest_first.load(Ordering::Acquire)
     }
 
     /// Drain buffer and return only the newest entry.
@@ -265,6 +278,37 @@ impl PortMailbox {
         let mut latest = None;
         while let Some(frame) = self.pop_frame() {
             latest = Some(frame.taken_by_a_reader());
+        }
+        latest
+    }
+
+    /// Drain the buffer and return the newest entry written on tick
+    /// `newest_beat_tick` of the project's beat or an earlier one, or on none;
+    /// entries written on a later tick stay queued, in their order, for a later
+    /// read.
+    ///
+    /// As with [`Self::pop_latest`], the entries passed over are not counted.
+    /// It takes the mailbox exclusively, so no push lands between its pops and
+    /// its pushes back and reorders what stays.
+    pub(crate) fn pop_latest_written_on_a_beat_tick_at_most(
+        &mut self,
+        newest_beat_tick: i64,
+    ) -> Option<PortMailboxDeliveredBag> {
+        let mut latest = None;
+        let mut written_on_a_later_tick = Vec::new();
+        while let Some(frame) = self.pop_frame() {
+            if frame
+                .channel_user_header
+                .beat_tick()
+                .is_some_and(|beat_tick| beat_tick > newest_beat_tick)
+            {
+                written_on_a_later_tick.push(frame);
+            } else {
+                latest = Some(frame.taken_by_a_reader());
+            }
+        }
+        for frame in written_on_a_later_tick {
+            self.push_frame(frame);
         }
         latest
     }
@@ -535,5 +579,45 @@ mod tests {
             counter.dropped_bag_count(),
             "the notice must hear exactly the bags the inbound link was charged for"
         );
+    }
+
+    /// A run on tick 5 of the beat reads the newest bag of tick 5 or before;
+    /// the bag of tick 6, which a faster upstream already wrote, waits in the
+    /// mailbox for the run on tick 6.
+    #[test]
+    fn a_run_on_a_tick_reads_no_bag_written_on_a_later_tick() {
+        let counts = DroppedBagCountsByInboundLink::default();
+        let counter = counts.counter_for_inbound_link("L-capped");
+        let mut mailbox = PortMailbox::new(4, ReadMode::SkipToLatest);
+        for (payload, beat_tick) in [(4u8, Some(4)), (5, Some(5)), (6, Some(6)), (0, None)] {
+            mailbox.push_frame_from_inbound_link(
+                InputPortMessagePayload::OwnedBytes(vec![payload]),
+                DataChannelSampleUserHeader::new(
+                    0,
+                    1,
+                    crate::iceoryx2::MessageGroupBoundary::StartsGroup,
+                    crate::iceoryx2::DataChannelPayloadDescriptor::bytes(),
+                )
+                .written_on_the_beat_tick(beat_tick),
+                &counter,
+                &any_inbound_link_name(),
+            );
+        }
+
+        assert_eq!(
+            payload_of(mailbox.pop_latest_written_on_a_beat_tick_at_most(5)),
+            Some(vec![0]),
+            "the newest bag no run on a later tick wrote"
+        );
+        assert_eq!(mailbox.len(), 1, "the bag of tick 6 waits");
+        assert_eq!(
+            payload_of(mailbox.pop_latest_written_on_a_beat_tick_at_most(5)),
+            None
+        );
+        assert_eq!(
+            payload_of(mailbox.pop_latest_written_on_a_beat_tick_at_most(6)),
+            Some(vec![6])
+        );
+        assert_eq!(counter.dropped_bag_count(), 0);
     }
 }

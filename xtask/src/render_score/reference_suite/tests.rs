@@ -92,6 +92,11 @@ fn a_scene_is_found_by_name_and_an_unknown_name_lists_the_suites() {
 }
 
 fn graded_report(frame_times_ms: Option<&[f64]>) -> RenderScoreReport {
+    graded_report_on(frame_times_ms, ProjectBeat::DEFAULT)
+}
+
+/// A graded report whose run, on `beat`, took `frame_times_ms`.
+fn graded_report_on(frame_times_ms: Option<&[f64]>, beat: ProjectBeat) -> RenderScoreReport {
     let still = |shot: &str, against: &str, flip: f64| StillScore {
         shot: shot.to_owned(),
         against: against.to_owned(),
@@ -110,13 +115,13 @@ fn graded_report(frame_times_ms: Option<&[f64]>) -> RenderScoreReport {
             still("kings", "eevee", 0.9),
         ],
         moving_clip: None,
-        frame_times: frame_times_ms.map(|times| FrameTimeSpread::of(times).unwrap()),
+        frame_times: frame_times_ms.map(|times| FrameTimeSpread::of(times, beat).unwrap()),
         node_timings: Vec::new(),
     }
 }
 
 #[test]
-fn a_graded_scene_reports_its_means_against_cycles_and_says_when_it_misses_sixty_fps() {
+fn a_graded_scene_reports_its_means_against_cycles_and_says_when_it_misses_its_beat() {
     let suite = repository_suite();
     let scene = &suite.scenes[0];
 
@@ -127,7 +132,7 @@ fn a_graded_scene_reports_its_means_against_cycles_and_says_when_it_misses_sixty
     assert!((slow.flip_against_cycles.unwrap() - 0.3).abs() < 1e-9);
     assert!((slow.lpips_against_cycles.unwrap() - 0.2).abs() < 1e-9);
     assert_eq!(slow.stills_graded, 4);
-    assert_eq!(slow.holds_sixty_fps, Some(false));
+    assert_eq!(slow.holds_its_beat, Some(false));
     assert!(
         slow.reason
             .as_deref()
@@ -136,20 +141,20 @@ fn a_graded_scene_reports_its_means_against_cycles_and_says_when_it_misses_sixty
         "{:?}",
         slow.reason
     );
-    assert_eq!(fast.holds_sixty_fps, Some(true));
+    assert_eq!(fast.holds_its_beat, Some(true));
     assert_eq!(fast.reason, None);
 }
 
 #[test]
-fn a_scene_whose_median_frame_fits_but_whose_slow_frames_drag_the_screen_below_sixty_fps_misses_it()
+fn a_scene_whose_median_frame_fits_but_whose_slow_frames_drag_the_screen_below_its_beat_misses_it()
 {
     let suite = repository_suite();
     let half_fast_half_slow: Vec<f64> = [14.0; 150].into_iter().chain([30.0; 150]).collect();
 
     let row = SuiteRow::graded(&suite.scenes[0], &graded_report(Some(&half_fast_half_slow)));
 
-    assert_eq!(row.frame_times.unwrap().median_ms, 14.0);
-    assert_eq!(row.holds_sixty_fps, Some(false));
+    assert_eq!(row.frame_times.unwrap().percentiles.median_ms, 14.0);
+    assert_eq!(row.holds_its_beat, Some(false));
     assert!(
         row.reason
             .as_deref()
@@ -161,11 +166,11 @@ fn a_scene_whose_median_frame_fits_but_whose_slow_frames_drag_the_screen_below_s
 }
 
 /// Scene Render draws once on each tick of the 60/1 beat, so a scene whose every frame fits a
-/// tick holds 60 fps exactly, and one whose frames now and then run past a tick misses it.
+/// tick holds its beat exactly, and one whose frames now and then run past a tick misses it.
 ///
-/// Mental-revert: on a 16 ms interval, frames of 16.5 ms now and then still read as 60 fps.
+/// Mental-revert: on a 16 ms interval, frames of 16.5 ms now and then still read as holding it.
 #[test]
-fn a_scene_holds_sixty_fps_only_while_every_frame_fits_a_tick_of_the_beat() {
+fn a_scene_holds_its_beat_only_while_every_frame_fits_a_tick_of_it() {
     let suite = repository_suite();
     let every_frame_fits: Vec<f64> = [15.0; 300].to_vec();
     let some_frames_run_past: Vec<f64> = [15.0; 270].into_iter().chain([20.0; 30]).collect();
@@ -176,8 +181,40 @@ fn a_scene_holds_sixty_fps_only_while_every_frame_fits_a_tick_of_the_beat() {
         &graded_report(Some(&some_frames_run_past)),
     );
 
-    assert_eq!(fits.holds_sixty_fps, Some(true));
-    assert_eq!(runs_past.holds_sixty_fps, Some(false));
+    assert_eq!(fits.holds_its_beat, Some(true));
+    assert_eq!(runs_past.holds_its_beat, Some(false));
+}
+
+/// A run on a 30/1 beat whose every frame fits a tick of it holds its beat, though it never
+/// reaches 60 fps; one whose frames take longer than that tick misses it, and says the beat.
+///
+/// Fail-without-fix: graded against 60 fps, the run that holds its 30/1 beat reads as below it.
+#[test]
+fn a_run_on_a_slower_beat_that_holds_it_is_graded_as_holding_its_beat() {
+    let suite = repository_suite();
+    let thirty_a_second = ProjectBeat::new(30, 1).unwrap();
+
+    let holds = SuiteRow::graded(
+        &suite.scenes[0],
+        &graded_report_on(Some(&[25.0; 300]), thirty_a_second),
+    );
+    let misses = SuiteRow::graded(
+        &suite.scenes[0],
+        &graded_report_on(Some(&[40.0; 300]), thirty_a_second),
+    );
+
+    assert_eq!(holds.holds_its_beat, Some(true));
+    assert_eq!(holds.reason, None);
+    assert_eq!(misses.holds_its_beat, Some(false));
+    assert!(
+        misses
+            .reason
+            .as_deref()
+            .unwrap()
+            .starts_with("below its beat of 30.0 fps: 25.0 fps on screen"),
+        "{:?}",
+        misses.reason
+    );
 }
 
 #[test]
@@ -198,4 +235,88 @@ fn the_suite_summary_keeps_a_refused_scene_with_its_reason() {
     assert!(summary.contains("refused"), "{summary}");
     assert!(summary.contains("2829226 triangles"), "{summary}");
     assert!(summary.contains(&suite.scenes[1].name), "{summary}");
+}
+
+/// A capture whose `beat.txt` names no beat is that scene's failure alone: the scene reads as
+/// not graded, with the reason, and the suite goes on to the scenes after it and writes its
+/// report.
+///
+/// Fail-without-fix: the bad beat ends the whole suite with an error, later scenes ungraded and
+/// no `suite.json` written.
+#[test]
+fn a_capture_naming_no_beat_leaves_its_scene_not_graded_and_the_suite_goes_on() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let suite = repository_suite();
+    let captures = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let reference_cache = tempfile::tempdir().unwrap();
+    let first_scene_captures = captures.path().join(&suite.scenes[0].name);
+    std::fs::create_dir_all(&first_scene_captures).unwrap();
+    std::fs::write(first_scene_captures.join("beat.txt"), "0/1").unwrap();
+    let second_scene_captures = captures.path().join(&suite.scenes[1].name);
+    std::fs::create_dir_all(&second_scene_captures).unwrap();
+    std::fs::write(
+        second_scene_captures.join("refused.txt"),
+        "the scene draws too many triangles",
+    )
+    .unwrap();
+
+    let rows = grade_the_suite(
+        &root,
+        &root.join(DEFAULT_SUITE_MANIFEST),
+        captures.path(),
+        out.path(),
+        reference_cache.path(),
+        true,
+        ProjectBeat::DEFAULT,
+    )
+    .expect("one scene's bad beat does not end the suite");
+
+    assert_eq!(rows.len(), suite.scenes.len());
+    assert_eq!(rows[0].outcome, SceneOutcome::NotGraded);
+    assert!(
+        rows[0]
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("reading the beat in"),
+        "{:?}",
+        rows[0].reason
+    );
+    assert_eq!(rows[1].outcome, SceneOutcome::Refused);
+    assert!(out.path().join("suite.json").is_file());
+}
+
+/// On a 144/1 beat, a run whose every frame fits its tick holds its beat over any number of
+/// frames, though the tick it ends on lands on a whole nanosecond rounded up from the exact
+/// time; a run a frame a second slower misses it.
+///
+/// Fail-without-fix: over 300 frames, the nanosecond the last tick rounds up by puts the mean
+/// past the period, and the run that fits every tick reads as missing its beat.
+#[test]
+fn a_run_that_fits_every_tick_holds_its_beat_through_the_rounding_of_its_last_tick() {
+    let suite = repository_suite();
+    let a_hundred_forty_four_a_second = ProjectBeat::new(144, 1).unwrap();
+
+    for frame_count in [288, 300, 301, 1000] {
+        let holds = SuiteRow::graded(
+            &suite.scenes[0],
+            &graded_report_on(Some(&vec![1.0; frame_count]), a_hundred_forty_four_a_second),
+        );
+        assert_eq!(
+            holds.holds_its_beat,
+            Some(true),
+            "{frame_count} frames of 1 ms: {:?}",
+            holds.frame_times
+        );
+    }
+    let a_frame_a_second_slower: Vec<f64> = [1.0; 143].into_iter().chain([7.5]).collect();
+    let misses = SuiteRow::graded(
+        &suite.scenes[0],
+        &graded_report_on(
+            Some(&a_frame_a_second_slower),
+            a_hundred_forty_four_a_second,
+        ),
+    );
+    assert_eq!(misses.holds_its_beat, Some(false));
 }

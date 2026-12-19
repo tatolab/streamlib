@@ -14,7 +14,8 @@
 //! `--captures` holds one directory per scene, named as the suite names it:
 //!
 //! - `<shot>.png` for each of its shots, as one scene's grading takes them;
-//! - `frame_times.json` and `node_timings.json`, the run's, when it ran;
+//! - `frame_times.json` and `node_timings.json`, the run's, when it ran, and `beat.txt`, the beat
+//!   its project was on, written `<frames>/<per_seconds>`, when it is not the one `--beat` names;
 //! - `refused.txt` instead, holding the reason, when Scene Render could not open the scene.
 //!
 //! A scene with neither is reported as not captured. No scene is left out of the report: the
@@ -27,7 +28,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use super::moving_clip::FrameTimeSpread;
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeat;
+
+use super::moving_clip::{FrameTimeSpread, parse_a_beat};
 use super::reference_set::CYCLES_KIND;
 use super::{RenderScoreReport, SceneToGrade, grade_a_scene};
 
@@ -36,9 +39,6 @@ pub const DEFAULT_SUITE_MANIFEST: &str = "scripts/render_reference_suite.json";
 
 /// Where fetched scenes are kept, one directory per scene, from the repository root.
 pub const FETCHED_SCENES: &str = "target/reference-scenes";
-
-/// The frame time a scene holds 60 frames a second within.
-const SIXTY_FPS_FRAME_MS: f64 = 1000.0 / 60.0;
 
 /// The suite manifest.
 #[derive(Debug, Deserialize)]
@@ -142,7 +142,7 @@ pub struct SuiteRow {
     pub kind: String,
     pub credit: SceneCredit,
     pub outcome: SceneOutcome,
-    /// Why it was not graded, or what holds it short of 60 frames a second.
+    /// Why it was not graded, or what holds it short of a frame on each tick of its run's beat.
     pub reason: Option<String>,
     pub stills_graded: usize,
     /// The mean over its shots, against Cycles.
@@ -150,7 +150,8 @@ pub struct SuiteRow {
     pub ssim_against_cycles: Option<f64>,
     pub lpips_against_cycles: Option<f64>,
     pub frame_times: Option<FrameTimeSpread>,
-    pub holds_sixty_fps: Option<bool>,
+    /// Whether its frames reach the screen once on each tick of the beat its run was on.
+    pub holds_its_beat: Option<bool>,
 }
 
 /// Grade every scene of the suite at `suite_path`, write `suite.json` into `out` beside each
@@ -162,6 +163,7 @@ pub fn grade_the_suite(
     out: &Path,
     reference_cache: &Path,
     without_learned_metrics: bool,
+    beat_unless_a_capture_names_its_own: ProjectBeat,
 ) -> Result<Vec<SuiteRow>> {
     let suite = ReferenceSuite::read(suite_path)?;
     std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
@@ -187,19 +189,31 @@ pub fn grade_the_suite(
                 present("frame_times.json"),
                 present("node_timings.json"),
             );
-            let graded = grade_a_scene(
-                repository_root,
-                &SceneToGrade {
-                    manifest: &repository_root.join(&scene.references),
-                    captures: &scene_captures,
-                    out: &out.join(&scene.name),
-                    clip: clip.as_deref(),
-                    frame_times: frame_times.as_deref(),
-                    node_timings: node_timings.as_deref(),
-                    reference_cache: &reference_cache.join(&scene.name),
-                    without_learned_metrics,
-                },
-            );
+            let beat = match present("beat.txt") {
+                Some(path) => std::fs::read_to_string(&path)
+                    .with_context(|| format!("reading {}", path.display()))
+                    .and_then(|written| {
+                        parse_a_beat(&written)
+                            .with_context(|| format!("reading the beat in {}", path.display()))
+                    }),
+                None => Ok(beat_unless_a_capture_names_its_own),
+            };
+            let graded = beat.and_then(|beat| {
+                grade_a_scene(
+                    repository_root,
+                    &SceneToGrade {
+                        manifest: &repository_root.join(&scene.references),
+                        captures: &scene_captures,
+                        out: &out.join(&scene.name),
+                        clip: clip.as_deref(),
+                        frame_times: frame_times.as_deref(),
+                        beat,
+                        node_timings: node_timings.as_deref(),
+                        reference_cache: &reference_cache.join(&scene.name),
+                        without_learned_metrics,
+                    },
+                )
+            });
             match graded {
                 Ok(report) => SuiteRow::graded(scene, &report),
                 Err(failure) => SuiteRow::without_grades(
@@ -232,12 +246,12 @@ impl SuiteRow {
             ssim_against_cycles: None,
             lpips_against_cycles: None,
             frame_times: None,
-            holds_sixty_fps: None,
+            holds_its_beat: None,
         }
     }
 
     /// The row of a scene graded into `report`: its means against Cycles, and whether its
-    /// frames reach the screen at 60 a second.
+    /// frames reach the screen once on each tick of the beat its run was on.
     pub fn graded(scene: &SuiteScene, report: &RenderScoreReport) -> Self {
         let against_cycles: Vec<_> = report
             .stills
@@ -248,23 +262,29 @@ impl SuiteRow {
             (!values.is_empty() && values.len() == against_cycles.len())
                 .then(|| values.iter().sum::<f64>() / values.len() as f64)
         };
-        let holds_sixty_fps = report.frame_times.map(|frame_times| {
+        let holds_its_beat = report.frame_times.map(|frame_times| {
             // A mean of frames that each take one tick is the tick, give or take the
-            // rounding of the sum.
-            frame_times.mean_on_screen_frame_ms <= SIXTY_FPS_FRAME_MS + 1e-9
+            // nanosecond the tick the run ends on is rounded up to, spread over its frames, and
+            // the rounding of the sum.
+            const ONE_NANOSECOND_MS: f64 = 1e-6;
+            let frame_count = frame_times.percentiles.frame_count.max(1) as f64;
+            frame_times.mean_on_screen_frame_ms
+                <= frame_times.beat_period_ms + ONE_NANOSECOND_MS / frame_count + 1e-9
         });
         Self {
             scene: scene.name.clone(),
             kind: scene.kind.clone(),
             credit: scene.credit.clone(),
             outcome: SceneOutcome::Graded,
-            reason: match (holds_sixty_fps, report.frame_times) {
+            reason: match (holds_its_beat, report.frame_times) {
                 (Some(false), Some(frame_times)) => Some(format!(
-                    "below 60 fps: {:.1} fps on screen, a frame every {:.2} ms on average, \
-                     over the {SIXTY_FPS_FRAME_MS:.2} ms 60 fps allows (median frame {:.2} ms)",
+                    "below its beat of {:.1} fps: {:.1} fps on screen, a frame every {:.2} ms on \
+                     average, over the {:.2} ms a tick allows (median frame {:.2} ms)",
+                    1000.0 / frame_times.beat_period_ms,
                     frame_times.on_screen_fps(),
                     frame_times.mean_on_screen_frame_ms,
-                    frame_times.median_ms
+                    frame_times.beat_period_ms,
+                    frame_times.percentiles.median_ms
                 )),
                 (None, _) => Some("no frame times were captured".to_owned()),
                 _ => None,
@@ -279,7 +299,7 @@ impl SuiteRow {
                     .collect(),
             ),
             frame_times: report.frame_times,
-            holds_sixty_fps,
+            holds_its_beat,
         }
     }
 }
@@ -308,7 +328,11 @@ pub fn suite_summary(rows: &[SuiteRow]) -> String {
             number(row.flip_against_cycles, 4),
             number(row.ssim_against_cycles, 4),
             number(row.lpips_against_cycles, 4),
-            number(row.frame_times.map(|frame_times| frame_times.median_ms), 2),
+            number(
+                row.frame_times
+                    .map(|frame_times| frame_times.percentiles.median_ms),
+                2,
+            ),
             row.reason.as_deref().unwrap_or("")
         ));
     }

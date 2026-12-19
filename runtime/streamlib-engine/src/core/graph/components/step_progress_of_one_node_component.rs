@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 
 use streamlib_ipc_types::HelperProcessStepProgressBoardEntry;
+
+use crate::core::execution::ProcessExecution;
 
 /// What one node has done in its project's steps: its entry on the step ledger
 /// the step coordinator reads before it closes a step.
@@ -17,13 +19,17 @@ pub struct StepProgressOfOneNode {
     steps_finished: AtomicU64,
     callbacks_in_flight: AtomicU32,
     depth_in_each_step: AtomicU32,
+    how_it_runs_on_the_beat: AtomicU8,
+    follows_the_steps: AtomicBool,
+    beat_inbound_link_ids: parking_lot::Mutex<Option<Arc<[String]>>>,
 }
 
 /// One node's step-ledger entry as it stood when read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StepProgressReadingOfOneNode {
-    /// Whether the node paces itself on project time, and so must finish every
-    /// step before it closes.
+    /// Whether the node paces itself on project time, or as a reactive node
+    /// follows the steps of the continuous nodes feeding it, and so must
+    /// finish every step before it closes.
     pub finishes_every_step: bool,
     /// Whether the node paces itself on real time, so no step waits for it
     /// or for what it writes or reads.
@@ -36,12 +42,51 @@ pub struct StepProgressReadingOfOneNode {
     /// Whether a callback of the node's panicked, so it will never finish one
     /// again.
     pub panicked_mid_callback: bool,
-    /// The depth among the project's continuous nodes the node waits at in
-    /// each step, as the node itself last noted it.
+    /// The depth the node waits at in each step among the project's nodes
+    /// that run in each step, the continuous nodes and the reactive nodes
+    /// following them, as the node itself last noted it.
     pub waits_at_depth: u32,
+    /// How the node runs with respect to the project's beat.
+    pub how_it_runs_on_the_beat: HowItRunsOnTheBeat,
+}
+
+/// How a node runs with respect to its project's beat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum HowItRunsOnTheBeat {
+    /// Off it: a manual node, a continuous node on an interval of its own, or
+    /// one outside the step barrier.
+    #[default]
+    OffIt = 0,
+    /// A continuous node that declares no interval: once on each tick.
+    OnEachTick = 1,
+    /// A reactive node: when an input arrives, or on the ticks its beat
+    /// inbound links bring while it follows the beat.
+    WhenAnInputArrives = 2,
+}
+
+impl HowItRunsOnTheBeat {
+    fn from_its_byte(byte: u8) -> Self {
+        match byte {
+            1 => Self::OnEachTick,
+            2 => Self::WhenAnInputArrives,
+            _ => Self::OffIt,
+        }
+    }
 }
 
 impl StepProgressReadingOfOneNode {
+    /// Whether the node is continuous and declares no interval, so it runs
+    /// once on each tick of the project's beat.
+    pub fn runs_on_the_projects_beat(&self) -> bool {
+        self.how_it_runs_on_the_beat == HowItRunsOnTheBeat::OnEachTick
+    }
+
+    /// Whether the node is reactive, so it runs when an input arrives.
+    pub fn runs_when_an_input_arrives(&self) -> bool {
+        self.how_it_runs_on_the_beat == HowItRunsOnTheBeat::WhenAnInputArrives
+    }
+
     /// Whether this node lets step `step_index` close: idle, and finished with
     /// the step when it must finish every one.
     pub fn lets_the_step_close(&self, step_index: u64) -> bool {
@@ -57,6 +102,8 @@ impl StepProgressReadingOfOneNode {
         written_by_its_helper_process: HelperProcessStepProgressBoardEntry,
     ) -> Self {
         Self {
+            finishes_every_step: self.finishes_every_step
+                || written_by_its_helper_process.follows_the_steps != 0,
             steps_finished: self
                 .steps_finished
                 .max(written_by_its_helper_process.steps_finished),
@@ -74,6 +121,48 @@ impl StepProgressOfOneNode {
     /// once it finished it.
     pub fn note_it_finishes_every_step(&self) {
         self.finishes_every_step.store(true, Ordering::Release);
+    }
+
+    /// Note how this node runs, per `execution`: a continuous node that
+    /// declares no interval runs once on each tick of the project's beat
+    /// unless it stands outside the step barrier, and one on an interval of
+    /// its own keeps its own timing on any clock; a reactive node runs when an
+    /// input arrives.
+    pub fn note_how_it_runs(&self, execution: &ProcessExecution) {
+        let how_it_runs_on_the_beat = match execution {
+            ProcessExecution::Continuous { interval_ms: 0 }
+                if !self.stands_outside_the_step_barrier() =>
+            {
+                HowItRunsOnTheBeat::OnEachTick
+            }
+            ProcessExecution::Reactive => HowItRunsOnTheBeat::WhenAnInputArrives,
+            ProcessExecution::Continuous { .. } | ProcessExecution::Manual => {
+                HowItRunsOnTheBeat::OffIt
+            }
+        };
+        self.how_it_runs_on_the_beat
+            .store(how_it_runs_on_the_beat as u8, Ordering::Release);
+    }
+
+    /// Note whether this reactive node follows the steps of the continuous
+    /// nodes feeding it, so each step waits for it to finish, as it does for
+    /// a continuous node.
+    pub fn note_whether_it_follows_the_steps(&self, follows_the_steps: bool) {
+        self.follows_the_steps
+            .store(follows_the_steps, Ordering::Release);
+    }
+
+    /// Set the inbound links of this reactive node that come from nodes on
+    /// the project's beat, which it follows; empty when none does, so it runs
+    /// whenever an input arrives.
+    pub fn set_beat_inbound_link_ids(&self, beat_inbound_link_ids: Arc<[String]>) {
+        *self.beat_inbound_link_ids.lock() = Some(beat_inbound_link_ids);
+    }
+
+    /// The inbound links of this reactive node from nodes on the project's
+    /// beat, as last set; `None` until set.
+    pub fn beat_inbound_link_ids(&self) -> Option<Arc<[String]>> {
+        self.beat_inbound_link_ids.lock().clone()
     }
 
     /// Note that this node paces itself on real time, so no step waits for it.
@@ -120,8 +209,9 @@ impl StepProgressOfOneNode {
         );
     }
 
-    /// Set the depth among the project's continuous nodes this node waits at in
-    /// each step: it runs in a step once the step's open wave reaches it.
+    /// Set the depth this node waits at in each step among the project's nodes
+    /// that run in each step, the continuous nodes and the reactive nodes
+    /// following them: it runs in a step once the step's open wave reaches it.
     pub fn set_depth_in_each_step(&self, depth: u32) {
         self.depth_in_each_step.store(depth, Ordering::Release);
     }
@@ -140,12 +230,16 @@ impl StepProgressOfOneNode {
     /// This node's entry as it stands now.
     pub fn reading(&self) -> StepProgressReadingOfOneNode {
         StepProgressReadingOfOneNode {
-            finishes_every_step: self.finishes_every_step.load(Ordering::Acquire),
+            finishes_every_step: self.finishes_every_step.load(Ordering::Acquire)
+                || self.follows_the_steps.load(Ordering::Acquire),
             stands_outside_the_step_barrier: self.stands_outside_the_step_barrier(),
             steps_finished: self.steps_finished.load(Ordering::Acquire),
             callbacks_in_flight: self.callbacks_in_flight.load(Ordering::Acquire),
             panicked_mid_callback: self.panicked_mid_callback.load(Ordering::Acquire),
             waits_at_depth: self.depth_in_each_step(),
+            how_it_runs_on_the_beat: HowItRunsOnTheBeat::from_its_byte(
+                self.how_it_runs_on_the_beat.load(Ordering::Acquire),
+            ),
         }
     }
 }
@@ -206,6 +300,7 @@ mod tests {
                 steps_finished: 3,
                 callbacks_in_flight: 1,
                 waits_at_depth: 0,
+                follows_the_steps: 0,
             },
         );
         assert!(!in_a_callback.lets_the_step_close(2));
@@ -214,6 +309,7 @@ mod tests {
                 steps_finished: 3,
                 callbacks_in_flight: 0,
                 waits_at_depth: 0,
+                follows_the_steps: 0,
             },
         );
         assert!(returned.lets_the_step_close(2));
@@ -239,5 +335,70 @@ mod tests {
         progress.note_step_finished(1);
         progress.note_step_finished(0);
         assert_eq!(progress.reading().steps_finished, 2);
+    }
+
+    /// A reactive node run in a helper process finishes no step on its host;
+    /// while its helper writes that it follows the steps, each step waits for
+    /// the helper to finish it.
+    ///
+    /// Fail-without-fix: a reading that takes only the host's word lets every
+    /// step close while the helper's follower has not run in it.
+    #[test]
+    fn a_helper_whose_node_follows_the_steps_holds_each_step_until_it_finished_it() {
+        let progress = StepProgressOfOneNode::default();
+        progress.note_how_it_runs(&ProcessExecution::Reactive);
+        let written_by_its_helper = |follows_the_steps: u32| {
+            progress.reading().with_what_its_helper_process_wrote(
+                HelperProcessStepProgressBoardEntry {
+                    steps_finished: 3,
+                    callbacks_in_flight: 0,
+                    waits_at_depth: 1,
+                    follows_the_steps,
+                },
+            )
+        };
+
+        let following = written_by_its_helper(1);
+        assert!(following.finishes_every_step);
+        assert!(following.lets_the_step_close(2));
+        assert!(!following.lets_the_step_close(3));
+        assert!(written_by_its_helper(0).lets_the_step_close(3));
+    }
+
+    /// On any clock, a continuous node on an interval of its own keeps its own
+    /// timing, so it is no node on the beat a reactive node follows; one that
+    /// declares no interval is, unless it stands outside the barrier.
+    #[test]
+    fn only_a_continuous_node_with_no_interval_inside_the_barrier_runs_on_the_beat() {
+        let how_it_runs = |execution: ProcessExecution, stands_outside: bool| {
+            let progress = StepProgressOfOneNode::default();
+            if stands_outside {
+                progress.note_it_stands_outside_the_step_barrier();
+            }
+            progress.note_how_it_runs(&execution);
+            let reading = progress.reading();
+            (
+                reading.runs_on_the_projects_beat(),
+                reading.runs_when_an_input_arrives(),
+            )
+        };
+
+        assert_eq!(
+            how_it_runs(ProcessExecution::Continuous { interval_ms: 0 }, false),
+            (true, false)
+        );
+        assert_eq!(
+            how_it_runs(ProcessExecution::Continuous { interval_ms: 33 }, false),
+            (false, false)
+        );
+        assert_eq!(
+            how_it_runs(ProcessExecution::Continuous { interval_ms: 0 }, true),
+            (false, false)
+        );
+        assert_eq!(
+            how_it_runs(ProcessExecution::Reactive, false),
+            (false, true)
+        );
+        assert_eq!(how_it_runs(ProcessExecution::Manual, false), (false, false));
     }
 }

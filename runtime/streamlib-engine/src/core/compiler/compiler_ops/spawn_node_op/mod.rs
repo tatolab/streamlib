@@ -420,6 +420,7 @@ fn spawn_dedicated_thread(
                     {
                         step_progress.note_it_finishes_every_step();
                     }
+                    step_progress.note_how_it_runs(&execution_the_node_runs_in);
 
                     let node_context = runtime_ctx_clone
                         .with_node_run_id(proc_id_clone.clone())

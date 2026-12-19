@@ -11,7 +11,8 @@ mod tests;
 mod tick_of_a_run;
 
 pub use tick_of_a_run::{
-    TickOfARun, TicksOfANodesRuns, run_on_a_tick, tick_of_the_run_in_progress,
+    TickOfARun, TicksOfANodesRuns, WhatTheTickCounts, beat_tick_a_follower_reads_up_to,
+    beat_tick_of_the_run_in_progress, run_on_a_tick, tick_of_the_run_in_progress,
 };
 
 /// What a continuous node runs on.
@@ -43,6 +44,17 @@ impl ContinuousPace {
         match self {
             Self::Interval { interval_ns } => *interval_ns,
             Self::TheProjectsBeat(beat) => beat.period_ns_rounded(),
+        }
+    }
+
+    /// The ticks of runs on this pace: on the project's beat, or on the
+    /// node's own interval.
+    pub fn ticks_of_its_runs(&self) -> TicksOfANodesRuns {
+        match self {
+            Self::Interval { interval_ns } => TicksOfANodesRuns::with_a_period_of(*interval_ns),
+            Self::TheProjectsBeat(beat) => {
+                TicksOfANodesRuns::on_the_projects_beat_with_a_period_of(beat.period_ns_rounded())
+            }
         }
     }
 }

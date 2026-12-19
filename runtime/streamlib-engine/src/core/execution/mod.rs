@@ -5,6 +5,7 @@
 
 pub mod continuous_schedule;
 pub mod node_scheduling_loop;
+pub(crate) mod reactive_runs_on_the_beat;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod readable_wake_descriptor;
 pub mod thread_runner;

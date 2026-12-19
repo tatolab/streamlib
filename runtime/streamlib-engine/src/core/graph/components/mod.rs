@@ -82,7 +82,7 @@ pub use state_component::{
     ObservableNodeState, ProcessRaisingBecauseComponent, StateComponent,
 };
 pub use step_progress_of_one_node_component::{
-    StepProgressCallbackInFlight, StepProgressOfOneNode, StepProgressOfOneNodeComponent,
-    StepProgressReadingOfOneNode,
+    HowItRunsOnTheBeat, StepProgressCallbackInFlight, StepProgressOfOneNode,
+    StepProgressOfOneNodeComponent, StepProgressReadingOfOneNode,
 };
 pub use thread_handle_component::ThreadHandleComponent;

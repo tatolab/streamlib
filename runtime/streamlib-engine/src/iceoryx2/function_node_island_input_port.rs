@@ -27,6 +27,8 @@ pub struct MessageAFunctionNodeIslandHandsOnUnread {
     pub group_boundary: MessageGroupBoundary,
     /// What its link lost between the message read before it and this one.
     pub lost_since_last_read: u64,
+    /// The tick of the project's beat it was written on, if a run on the beat wrote it.
+    pub beat_tick: Option<i64>,
 }
 
 impl MessageAFunctionNodeIslandHandsOnUnread {
@@ -39,6 +41,7 @@ impl MessageAFunctionNodeIslandHandsOnUnread {
             timestamp_ns: message.timestamp_ns,
             group_boundary: message.group_boundary,
             lost_since_last_read: message.lost_since_last_read,
+            beat_tick: message.beat_tick,
         }
     }
 }
@@ -215,6 +218,21 @@ impl InputPortFedByAFunctionNodeIsland {
         Ok(a_read_would_return_something)
     }
 
+    /// Whether the output a readiness judgment evaluated is a message handed on
+    /// unread that was written on a tick of the project's beat past
+    /// `newest_beat_tick`, which a read capped there leaves held for a later read.
+    pub(crate) fn holds_a_message_handed_on_written_past(&self, newest_beat_tick: i64) -> bool {
+        self.output_evaluated_by_a_readiness_judgment
+            .lock()
+            .as_ref()
+            .is_some_and(|judged_output| match &judged_output.value {
+                FunctionNodeIslandOutputValue::MessageHandedOnUnread(message) => message
+                    .beat_tick
+                    .is_some_and(|beat_tick| beat_tick > newest_beat_tick),
+                _ => false,
+            })
+    }
+
     /// Whether the port should wake a reactive reader: a message that arrived
     /// at a reader input port wakes it only when the island would hand
     /// something out for it, and a message the island hands on unread keeps
@@ -268,6 +286,7 @@ impl InputPortFedByAFunctionNodeIsland {
                     group_boundary: message.group_boundary,
                     lost_since_last_read: message.lost_since_last_read,
                     payload_descriptor: message.payload_descriptor,
+                    beat_tick: message.beat_tick,
                 }));
             }
             FunctionNodeIslandOutputValue::ControlValue(channel_values) => {
@@ -301,6 +320,7 @@ impl InputPortFedByAFunctionNodeIsland {
             group_boundary: MessageGroupBoundary::StartsGroup,
             lost_since_last_read: 0,
             payload_descriptor,
+            beat_tick: None,
         }))
     }
 }

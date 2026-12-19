@@ -47,6 +47,7 @@ fn a_message_written_as_bytes_reaches_read_raw_with_its_stamp_and_group_flag() {
             group_boundary: MessageGroupBoundary::ContinuesGroup,
             lost_since_last_read: 0,
             payload_descriptor: DataChannelPayloadDescriptor::bytes(),
+            beat_tick: None,
         })
     );
     assert_eq!(
@@ -58,6 +59,7 @@ fn a_message_written_as_bytes_reaches_read_raw_with_its_stamp_and_group_flag() {
                 group_boundary: MessageGroupBoundary::StartsGroup,
                 lost_since_last_read: 0,
                 payload_descriptor: DataChannelPayloadDescriptor::bytes(),
+                beat_tick: None,
             },
             InboundLinkName::from("psource/out"),
         ))

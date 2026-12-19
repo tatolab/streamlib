@@ -58,6 +58,7 @@ fn the_tick_is_read_only_while_its_run_lasts() {
         pace_ns: 50_000_000,
         dt_ns: SIXTIETH_NS,
         ticks_skipped: 0,
+        counts: WhatTheTickCounts::TheProjectsBeat,
     };
 
     assert_eq!(tick_of_the_run_in_progress(), None);
@@ -74,10 +75,53 @@ fn a_run_that_panics_leaves_no_tick_behind() {
         pace_ns: 0,
         dt_ns: SIXTIETH_NS,
         ticks_skipped: 0,
+        counts: WhatTheTickCounts::TheProjectsBeat,
     };
 
     let unwound = std::panic::catch_unwind(|| run_on_a_tick(tick, || panic!("the run failed")));
 
     assert!(unwound.is_err());
     assert_eq!(tick_of_the_run_in_progress(), None);
+}
+
+#[test]
+fn only_a_run_on_the_beat_names_the_beat_tick_its_writes_carry() {
+    let on_the_beat = TicksOfANodesRuns::on_the_projects_beat_with_a_period_of(SIXTIETH_NS)
+        .of_a_run_due(7, 7 * SIXTIETH_NS, 0);
+    let on_an_interval =
+        TicksOfANodesRuns::with_a_period_of(SIXTIETH_NS).of_a_run_due(7, 7 * SIXTIETH_NS, 0);
+
+    assert_eq!(beat_tick_of_the_run_in_progress(), None);
+    assert_eq!(
+        run_on_a_tick(on_the_beat, beat_tick_of_the_run_in_progress),
+        Some(7)
+    );
+    assert_eq!(
+        run_on_a_tick(on_an_interval, beat_tick_of_the_run_in_progress),
+        None
+    );
+}
+
+#[test]
+fn only_a_run_a_reactive_node_follows_from_its_inputs_caps_its_newest_reads() {
+    let followed = TicksOfANodesRuns::counting(
+        WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs,
+        SIXTIETH_NS,
+    )
+    .of_a_run_due(7, 7 * SIXTIETH_NS, 0);
+    let on_the_beat = TicksOfANodesRuns::on_the_projects_beat_with_a_period_of(SIXTIETH_NS)
+        .of_a_run_due(7, 7 * SIXTIETH_NS, 0);
+
+    assert_eq!(
+        run_on_a_tick(followed, || (
+            beat_tick_of_the_run_in_progress(),
+            beat_tick_a_follower_reads_up_to()
+        )),
+        (Some(7), Some(7))
+    );
+    assert_eq!(
+        run_on_a_tick(on_the_beat, beat_tick_a_follower_reads_up_to),
+        None,
+        "a continuous node's newest reads take the newest message, whatever its tick"
+    );
 }

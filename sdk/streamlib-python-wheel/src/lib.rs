@@ -148,6 +148,10 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_helper_project_clock::set_the_depth_of_this_helpers_node_in_each_step,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_helper_project_clock::set_the_beat_inbound_links_of_this_helpers_node,
+        module
+    )?)?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(
         python_helper_scheduling_loop::run_the_scheduling_loop_of_this_helper,

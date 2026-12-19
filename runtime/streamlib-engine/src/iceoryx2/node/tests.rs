@@ -816,3 +816,46 @@ fn disconnect_reconnect_cycle_reclaims_notifier_and_data_service() {
     assert!(out_inner.has_channel_publisher("out"));
     assert!(in_inner.has_listener());
 }
+
+/// The sample header as a build before the beat tick laid it out: 96 bytes under the name it
+/// carried then.
+#[derive(Clone, Copy, Debug, Default, ZeroCopySend)]
+#[type_name("DataChannelSampleUserHeader")]
+#[repr(C)]
+struct SampleHeaderOfABuildBeforeTheBeatTick {
+    sequence_number: u64,
+    messages_lost_upstream_before_this_one: u64,
+    timestamp_ns: i64,
+    payload_byte_len: u32,
+    flags: u32,
+    payload_descriptor: crate::iceoryx2::DataChannelPayloadDescriptor,
+}
+
+/// A helper built before the sample header carried the beat tick opens a channel this build
+/// created under a header of another name and size, so iceoryx2 refuses it by name rather than
+/// let it read the header's bytes as its own.
+#[test]
+fn a_helper_from_a_build_before_the_beat_tick_is_refused_the_channel_by_its_header_name() {
+    let service_name = unique_service_name("header_of_an_older_build");
+    let _created_by_this_build = Iceoryx2Node::for_this_test_process()
+        .open_or_create_service(
+            &service_name,
+            2,
+            crate::iceoryx2::DeliveryProfile::ORDERED_DEPTH,
+        )
+        .expect("this build creates the channel");
+    let older_build = crate::iceoryx2::create_iceoryx2_node_for_this_test_process();
+    let opened_by_an_older_build = older_build
+        .service_builder(&iceoryx2_service_name_of(&service_name).unwrap())
+        .publish_subscribe::<[crate::iceoryx2::DataChannelPayloadCacheLine]>()
+        .user_header::<SampleHeaderOfABuildBeforeTheBeatTick>()
+        .open();
+    assert!(
+        matches!(
+            opened_by_an_older_build,
+            Err(iceoryx2::service::builder::publish_subscribe::PublishSubscribeOpenError::IncompatibleTypes)
+        ),
+        "an older build's header must be refused by its type name; got {:?}",
+        opened_by_an_older_build.err()
+    );
+}

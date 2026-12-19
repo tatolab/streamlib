@@ -60,23 +60,30 @@ pub fn data_channel_payload_bytes_of(cache_lines: &[DataChannelPayloadCacheLine]
 }
 
 /// The [`DataChannelSampleUserHeader::flags`] bit set when the message opens a
-/// group — a point a relay or a late joiner can start from. Bits 1..31 are
+/// group — a point a relay or a late joiner can start from. Bits 2..31 are
 /// reserved: a writer writes them zero and a reader ignores them.
 pub const DATA_CHANNEL_SAMPLE_FLAG_STARTS_GROUP: u32 = 1 << 0;
+
+/// The [`DataChannelSampleUserHeader::flags`] bit set when the message was written by a run on
+/// a tick of its project's beat, which [`DataChannelSampleUserHeader::beat_tick_index`] names.
+pub const DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK: u32 = 1 << 1;
 
 /// Bytes in a [`DataChannelPayloadDescriptor`]'s kind-specific body.
 pub const DATA_CHANNEL_PAYLOAD_DESCRIPTOR_BODY_BYTES: usize = 60;
 
 /// The iceoryx2 user header every channel data sample carries: the sample's
 /// place in its publisher's sends, what its writer declared lost upstream, its
-/// stamp, its payload's length and group flag, and what the payload is.
+/// stamp, its payload's length and group flag, what the payload is, and the
+/// tick of the project's beat it was written on.
 ///
 /// The payload area carries nothing but payload. The iceoryx2 type name is
 /// pinned because the default one carries the module path, and every opener
 /// of a data service must present the same name or be refused
-/// `IncompatibleTypes`.
+/// `IncompatibleTypes`. The name changes whenever the layout does, so a helper
+/// and an engine that disagree about the header's bytes are refused the
+/// channel rather than share it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("DataChannelSampleUserHeader")]
+#[type_name("DataChannelSampleUserHeaderWithItsBeatTick")]
 #[repr(C)]
 pub struct DataChannelSampleUserHeader {
     /// Counted from zero per publisher; consumed by every send that may have
@@ -90,10 +97,14 @@ pub struct DataChannelSampleUserHeader {
     /// Bytes of payload the writer wrote; a reader never reads past it or past
     /// the sample's own slice.
     pub payload_byte_len: u32,
-    /// [`DATA_CHANNEL_SAMPLE_FLAG_STARTS_GROUP`]; every other bit is reserved zero.
+    /// [`DATA_CHANNEL_SAMPLE_FLAG_STARTS_GROUP`] and
+    /// [`DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK`]; every other bit is reserved zero.
     pub flags: u32,
     /// What the payload is.
     pub payload_descriptor: DataChannelPayloadDescriptor,
+    /// The tick of the project's beat the message was written on, read only while
+    /// [`DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK`] is set; zero otherwise.
+    pub beat_tick_index: i64,
 }
 
 impl DataChannelSampleUserHeader {
@@ -116,7 +127,33 @@ impl DataChannelSampleUserHeader {
             payload_byte_len,
             flags,
             payload_descriptor,
+            beat_tick_index: 0,
         }
+    }
+
+    /// This header, naming `beat_tick` as the tick of the project's beat its message was
+    /// written on, or none.
+    #[must_use]
+    pub fn written_on_the_beat_tick(self, beat_tick: Option<i64>) -> Self {
+        match beat_tick {
+            Some(beat_tick_index) => Self {
+                flags: self.flags | DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK,
+                beat_tick_index,
+                ..self
+            },
+            None => Self {
+                flags: self.flags & !DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK,
+                beat_tick_index: 0,
+                ..self
+            },
+        }
+    }
+
+    /// The tick of the project's beat the message was written on, or `None` for a message
+    /// written outside a run on the beat.
+    pub fn beat_tick(&self) -> Option<i64> {
+        (self.flags & DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK != 0)
+            .then_some(self.beat_tick_index)
     }
 
     /// Whether the message opens a group, read from

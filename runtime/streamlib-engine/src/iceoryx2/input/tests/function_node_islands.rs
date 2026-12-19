@@ -64,6 +64,13 @@ impl GateIslandReadingALinkFromOutsideIt {
     fn feeding_value_of(
         mailboxes: &Arc<InputMailboxesInner>,
     ) -> (Arc<Self>, TestChannelPublisherNumberingItsSends) {
+        Self::feeding_value_of_a_reader_input_port_read_as(mailboxes, ReadMode::ReadNextInOrder)
+    }
+
+    fn feeding_value_of_a_reader_input_port_read_as(
+        mailboxes: &Arc<InputMailboxesInner>,
+        reader_input_port_read_mode: ReadMode,
+    ) -> (Arc<Self>, TestChannelPublisherNumberingItsSends) {
         let gate_island = Arc::new(Self {
             open: std::sync::atomic::AtomicBool::new(true),
             evaluations: std::sync::atomic::AtomicUsize::new(0),
@@ -74,7 +81,7 @@ impl GateIslandReadingALinkFromOutsideIt {
             .mailboxes_it_reads
             .set(Arc::downgrade(mailboxes))
             .unwrap();
-        mailboxes.add_port(GATE_READER_INPUT_PORT, 8, ReadMode::ReadNextInOrder);
+        mailboxes.add_port(GATE_READER_INPUT_PORT, 8, reader_input_port_read_mode);
         let counter_publisher = a_test_link_into(mailboxes, GATE_READER_INPUT_PORT);
         mailboxes.feed_an_input_port_from_a_function_node_island(
             "value",
@@ -202,6 +209,109 @@ fn a_reader_that_never_reads_the_gated_port_is_not_woken_again_once_the_gate_clo
         message.payload.bytes(),
         b"6",
         "a message the closed gate passed over is not handed on once it opens"
+    );
+}
+
+/// A message an open gate hands on unread keeps the tick of the project's beat
+/// it was written on, as a read straight off its channel does; one written on
+/// no tick still carries none.
+///
+/// Fail-without-fix: the island holds no tick, so the reader reads `None` for
+/// the message of tick 7.
+#[test]
+fn a_message_handed_on_unread_keeps_the_beat_tick_it_was_written_on() {
+    let mailboxes = Arc::new(InputMailboxesInner::new());
+    let (_gate_island, counter_publisher) =
+        GateIslandReadingALinkFromOutsideIt::feeding_value_of(&mailboxes);
+
+    counter_publisher
+        .send_numbered_written_on_the_beat_tick(&TestChannelSample::carrying(0, b"7"), Some(7));
+    let of_tick_seven = mailboxes.read_raw("value").unwrap().unwrap();
+    publish_one_frame(&counter_publisher, "count", b"off");
+    let of_no_tick = mailboxes.read_raw("value").unwrap().unwrap();
+
+    assert_eq!(of_tick_seven.payload.bytes(), b"7");
+    assert_eq!(of_tick_seven.beat_tick, Some(7));
+    assert_eq!(of_no_tick.payload.bytes(), b"off");
+    assert_eq!(of_no_tick.beat_tick, None);
+}
+
+/// The payload and beat tick `value` hands a run of a reactive node following
+/// the project's beat on `tick`, if any.
+fn read_the_gated_value_in_a_followers_run_on(
+    mailboxes: &InputMailboxesInner,
+    tick: i64,
+) -> Option<(Vec<u8>, Option<i64>)> {
+    use crate::core::execution::continuous_schedule::{
+        TicksOfANodesRuns, WhatTheTickCounts, run_on_a_tick,
+    };
+    const PERIOD_NS: i64 = 50_000_000;
+    let run = TicksOfANodesRuns::counting(
+        WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs,
+        PERIOD_NS,
+    )
+    .of_a_run_due(tick, tick * PERIOD_NS, 0);
+    run_on_a_tick(run, || {
+        mailboxes
+            .read_raw("value")
+            .unwrap()
+            .map(|message| (message.payload.to_vec(), message.beat_tick))
+    })
+}
+
+/// A readiness judgment, made between a follower's runs, evaluates the island,
+/// which reads its `newest` reader input port with no run's tick to cap it.
+/// The message of tick 7 it hands on waits for the run on tick 7: the run on
+/// tick 6 reads nothing from it, as it would from the `newest` port itself.
+///
+/// Fail-without-fix: the run on tick 6 reads the message of tick 7 the
+/// judgment held.
+#[test]
+fn a_message_an_island_judged_it_hands_on_waits_for_the_followers_run_on_its_tick() {
+    let mailboxes = Arc::new(InputMailboxesInner::new());
+    let (_gate_island, counter_publisher) =
+        GateIslandReadingALinkFromOutsideIt::feeding_value_of_a_reader_input_port_read_as(
+            &mailboxes,
+            ReadMode::SkipToLatest,
+        );
+    counter_publisher
+        .send_numbered_written_on_the_beat_tick(&TestChannelSample::carrying(0, b"7"), Some(7));
+
+    assert!(
+        mailboxes.any_port_has_data(),
+        "the judgment finds the message the island hands on"
+    );
+    assert_eq!(
+        read_the_gated_value_in_a_followers_run_on(&mailboxes, 6),
+        None,
+        "the run on tick 6 reads no message written on tick 7"
+    );
+    assert!(
+        mailboxes.any_port_has_data(),
+        "the held message still wakes the reader"
+    );
+    assert_eq!(
+        read_the_gated_value_in_a_followers_run_on(&mailboxes, 7),
+        Some((b"7".to_vec(), Some(7))),
+        "the run on tick 7 reads the message the judgment held, never dropped"
+    );
+}
+
+/// An island that reads its reader input port in order hands its message to
+/// the follower's next run whatever tick wrote it, as a port read in order
+/// hands every message to the run that drains it.
+#[test]
+fn a_message_an_island_reads_in_order_reaches_the_followers_next_run_whatever_its_tick() {
+    let mailboxes = Arc::new(InputMailboxesInner::new());
+    let (_gate_island, counter_publisher) =
+        GateIslandReadingALinkFromOutsideIt::feeding_value_of(&mailboxes);
+    counter_publisher
+        .send_numbered_written_on_the_beat_tick(&TestChannelSample::carrying(0, b"7"), Some(7));
+
+    assert!(mailboxes.any_port_has_data());
+    assert_eq!(
+        read_the_gated_value_in_a_followers_run_on(&mailboxes, 6),
+        Some((b"7".to_vec(), Some(7)))
     );
 }
 
