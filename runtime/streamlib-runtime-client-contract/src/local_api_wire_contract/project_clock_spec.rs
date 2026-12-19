@@ -97,6 +97,12 @@ impl ProjectClockSpec {
         matches!(self, Self::Real { .. })
     }
 
+    /// Whether this is the clock a project runs on when it names none: the machine's own, at the
+    /// default beat, driven by its own timer.
+    pub fn is_the_default(&self) -> bool {
+        *self == Self::default()
+    }
+
     /// The mode's name, as the graph document spells it.
     pub fn mode_name(&self) -> &'static str {
         match self {

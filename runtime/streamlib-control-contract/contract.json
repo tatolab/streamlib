@@ -9216,7 +9216,7 @@
                 "type": "null"
               }
             ],
-            "description": "The clock the project runs on, tagged by its `mode`: a spec key. Absent when it runs on\nreal time."
+            "description": "The clock the project runs on, tagged by its `mode`: a spec key. Absent when it runs on\nreal time at the default beat, driven by its own timer."
           },
           "project_root": {
             "type": "boolean",

@@ -74,8 +74,9 @@ pub struct GraphSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
 
-    /// The clock the project runs on. Absent reads as real time.
-    #[serde(skip_serializing_if = "ProjectClockSpec::is_real")]
+    /// The clock the project runs on. Absent reads as real time at the default beat, driven by
+    /// its own timer.
+    #[serde(skip_serializing_if = "ProjectClockSpec::is_the_default")]
     pub clock: ProjectClockSpec,
 
     /// Whether this graph is an open project's root: one node placing each of its top-level

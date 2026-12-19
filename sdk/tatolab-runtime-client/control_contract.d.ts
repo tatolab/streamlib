@@ -789,7 +789,7 @@ export interface GraphOnTheWire {
   project_id?: string | null;
   /**
    * The clock the project runs on, tagged by its `mode`: a spec key. Absent when it runs on
-   * real time.
+   * real time at the default beat, driven by its own timer.
    */
   clock?: ProjectClockSpec | null;
   /**
