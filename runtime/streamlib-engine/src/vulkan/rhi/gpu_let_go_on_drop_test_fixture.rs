@@ -4,9 +4,9 @@
 //! GPU work a test holds back behind a host timeline, let go once however the
 //! test ends.
 
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
+
+use parking_lot::Mutex;
 
 use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanTimelineSemaphore};
 
@@ -20,9 +20,9 @@ use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanTimelineSemaphore};
 pub(crate) struct GpuLetGoOnDrop<'test> {
     host_device: &'test HostVulkanDevice,
     timeline: &'test HostVulkanTimelineSemaphore,
-    let_go: AtomicBool,
-    /// When the work began to be let go, read once it has.
-    let_go_at: OnceLock<Instant>,
+    /// When the work began to be let go; `None` until it is. Held while the
+    /// work is let go, so no caller returns before it is set.
+    let_go_at: Mutex<Option<Instant>>,
 }
 
 impl<'test> GpuLetGoOnDrop<'test> {
@@ -34,23 +34,33 @@ impl<'test> GpuLetGoOnDrop<'test> {
         Self {
             host_device,
             timeline,
-            let_go: AtomicBool::new(false),
-            let_go_at: OnceLock::new(),
+            let_go_at: Mutex::new(None),
         }
     }
 
     /// Let the held-back work run, unless it was let go already.
     pub(crate) fn let_go(&self) {
-        if !self.let_go.swap(true, Ordering::AcqRel) {
-            let _ = self.let_go_at.set(Instant::now());
-            self.timeline.signal_host(1).expect("the GPU is let go");
+        if let Some(signaled) = self.let_go_unless_let_go_already() {
+            signaled.expect("the GPU is let go");
         }
+    }
+
+    /// Note when the work is let go and let it go, once, answering how its
+    /// signal went; `None` where it was let go already. A caller racing
+    /// another returns only once the other has noted when.
+    fn let_go_unless_let_go_already(&self) -> Option<crate::core::Result<()>> {
+        let mut let_go_at = self.let_go_at.lock();
+        if let_go_at.is_some() {
+            return None;
+        }
+        *let_go_at = Some(Instant::now());
+        Some(self.timeline.signal_host(1))
     }
 
     /// When the held-back work began to be let go, read before the GPU could
     /// run it; `None` until it is.
     pub(crate) fn let_go_at(&self) -> Option<Instant> {
-        self.let_go_at.get().copied()
+        *self.let_go_at.lock()
     }
 
     /// Wait for the device to drain, for a test whose held work may still run
@@ -62,9 +72,7 @@ impl<'test> GpuLetGoOnDrop<'test> {
 
 impl Drop for GpuLetGoOnDrop<'_> {
     fn drop(&mut self) {
-        if !self.let_go.swap(true, Ordering::AcqRel) {
-            let _ = self.let_go_at.set(Instant::now());
-            let _ = self.timeline.signal_host(1);
+        if self.let_go_unless_let_go_already().is_some() {
             let _ = self.host_device.wait_idle();
         }
     }
@@ -80,10 +88,7 @@ pub(crate) struct GpuLetGoOfEveryOneOnDrop<'held, 'test>(
 impl Drop for GpuLetGoOfEveryOneOnDrop<'_, '_> {
     fn drop(&mut self) {
         for held_back in self.0 {
-            if !held_back.let_go.swap(true, Ordering::AcqRel) {
-                let _ = held_back.let_go_at.set(Instant::now());
-                let _ = held_back.timeline.signal_host(1);
-            }
+            let _ = held_back.let_go_unless_let_go_already();
         }
     }
 }
