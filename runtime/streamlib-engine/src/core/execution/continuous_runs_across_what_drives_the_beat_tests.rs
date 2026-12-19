@@ -42,6 +42,10 @@ struct World {
     /// After how many runs a stop arrives, in the wait a published tick ends.
     a_stop_arrives_after_runs: Option<usize>,
     a_stop_arrived: bool,
+    /// The camera's first write fails, and the camera falls silent after it.
+    the_first_write_fails: bool,
+    /// The tick the camera's first frame anchored the beat on.
+    anchor_index: Option<i64>,
     ticks_published: Vec<i64>,
     beat_ticks_run: Vec<i64>,
     runs: Vec<TickOfARun>,
@@ -67,6 +71,8 @@ impl World {
             periods_before_the_first_frame_lands: 0,
             a_stop_arrives_after_runs: None,
             a_stop_arrived: false,
+            the_first_write_fails: false,
+            anchor_index: None,
             ticks_published: Vec::new(),
             beat_ticks_run: Vec::new(),
             runs: Vec::new(),
@@ -92,8 +98,13 @@ impl World {
         );
         if let DeviceFrameTick::AnchorsTheBeat(anchor) = frame_tick {
             self.driven = self.driven.anchored_on_a_device_frame(anchor);
+            self.anchor_index.get_or_insert(anchor.tick.index);
         }
         self.newest_written = Some(frame_tick.tick());
+        if self.the_first_write_fails && self.frames_delivered == 0 {
+            self.frames_delivered = FRAMES_THE_CAMERA_DELIVERS;
+            return;
+        }
         self.ticks_written_not_published.push(frame_tick.tick());
         self.frames_delivered += 1;
     }
@@ -359,4 +370,58 @@ fn a_continuous_node_stopped_while_it_waits_on_the_cameras_ticks_runs_no_more() 
     let world = world.borrow();
     assert!(world.a_stop_arrived);
     assert_eq!(world.beat_ticks_run.len(), RUNS_BEFORE_THE_STOP);
+}
+
+/// The camera's first frame anchors the beat three periods into the node's wait on the timer,
+/// and its write fails: the node runs on the tick before the anchor, the timer's own tick it had
+/// not run yet, at the timer's time for it, and on no tick of the camera's; the timer then takes
+/// the beat on past the anchor.
+#[test]
+fn a_failed_anchor_write_leaves_only_the_timers_own_tick_before_it_run() {
+    let world = Rc::new(RefCell::new(World {
+        periods_before_the_first_frame_lands: 3,
+        the_first_write_fails: true,
+        ..World::on_a_timer_waiting_for_a_camera()
+    }));
+    let clock = WorldsClock(Rc::clone(&world));
+    let mut host = WorldsHost(Rc::clone(&world));
+
+    run_continuous_scheduling_loop_on_its_project_clock(&mut host, &clock, 0);
+
+    let world = world.borrow();
+    let anchor_index = world
+        .anchor_index
+        .expect("the first frame anchored the beat");
+    assert!(world.ticks_published.is_empty());
+    let runs_on_the_handover: Vec<TickOfARun> = world
+        .runs
+        .iter()
+        .filter(|run| run.counts == WhatTheTickCounts::TheProjectsBeatDrivenByDeviceFrames)
+        .copied()
+        .collect();
+    assert_eq!(
+        runs_on_the_handover
+            .iter()
+            .map(|run| run.index)
+            .collect::<Vec<_>>(),
+        vec![anchor_index - 1],
+        "the node ran on the timer's tick before the anchor while device frames drove the beat"
+    );
+    let on_its_timer =
+        ProjectBeatAsItIsDriven::by_its_timer_from_pace_time_zero(ProjectBeat::DEFAULT);
+    assert_eq!(
+        runs_on_the_handover[0].pace_ns,
+        on_its_timer.pace_ns_of_tick(anchor_index - 1),
+        "at the timer's time for that tick"
+    );
+    assert!(
+        world.runs.iter().all(|run| run.index != anchor_index),
+        "no run on the anchor, whose frame was never written"
+    );
+    assert!(
+        world
+            .beat_ticks_run
+            .windows(2)
+            .all(|pair| pair[0] < pair[1])
+    );
 }

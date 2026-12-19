@@ -56,6 +56,12 @@ pub(crate) fn run_continuous_scheduling_on_device_frame_ticks(
         {
             return WhyTheRunsOnDeviceFrameTicksEnded::WhatDrivesTheBeatChanged;
         }
+        // The first tick published once a frame anchors the beat is the one before the anchor:
+        // the timer's own tick, at the timer's time for it, on the board before the anchor's frame
+        // is written. A node that had not run it yet runs it here, the run it would have had on
+        // the timer, with no frame expected; the anchor's tick, and every later one, is published
+        // only once its frame is written, so a failed anchor write leaves that timer tick the
+        // last run before the timer takes the beat on.
         let tick = match host.wait_for_a_beat_tick_published_after(
             last_beat_tick_run.map(|last| last.index),
             CONTINUOUS_LOOP_CLOCK_RECHECK,
