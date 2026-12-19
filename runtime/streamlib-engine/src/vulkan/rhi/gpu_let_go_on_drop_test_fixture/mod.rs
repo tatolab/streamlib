@@ -78,17 +78,25 @@ impl Drop for GpuLetGoOnDrop<'_> {
     }
 }
 
-/// Lets every one of several held-back works go when dropped, before any of
-/// their own drops drains the device: dropped first, a panic included, it
-/// keeps one's drain from waiting on work only a later one lets go.
+/// Lets every one of several held-back works go when dropped, then drains the
+/// device once where it let any go, as each one's own drop would: dropped
+/// first, a panic included, it keeps one's drain from waiting on work only a
+/// later one lets go, and the test still ends only once that work has run.
 pub(crate) struct GpuLetGoOfEveryOneOnDrop<'held, 'test>(
     pub(crate) &'held [&'held GpuLetGoOnDrop<'test>],
 );
 
 impl Drop for GpuLetGoOfEveryOneOnDrop<'_, '_> {
     fn drop(&mut self) {
+        let mut let_any_go = false;
         for held_back in self.0 {
-            let _ = held_back.let_go_unless_let_go_already();
+            let_any_go |= held_back.let_go_unless_let_go_already().is_some();
+        }
+        if let (true, Some(held_back)) = (let_any_go, self.0.first()) {
+            let _ = held_back.host_device.wait_idle();
         }
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
