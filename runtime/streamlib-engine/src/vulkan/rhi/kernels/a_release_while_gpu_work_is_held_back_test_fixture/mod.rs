@@ -196,29 +196,23 @@ fn release_while_the_work_behind_a_gate_is_held(
                 took
             })
             .collect();
-        let ended_within_the_watch = release_watched.recv_timeout(A_RELEASE_IS_WATCHED_FOR);
+        let ended_within_the_watch = release_watched.recv_timeout(A_RELEASE_IS_WATCHED_FOR).ok();
         held_back_work.let_go();
         let the_work_was_let_go_at = held_back_work
             .let_go_at()
             .expect("the held-back work was let go");
-        // Compared by when each happened, not by when this thread saw the
-        // release end, which a slow thread may see only after the work was let
-        // go.
+        let ended_after_the_watch = match ended_within_the_watch {
+            Some(_) => None,
+            None => release_watched
+                .recv_timeout(A_RELEASE_ENDS_ONCE_LET_GO_WITHIN)
+                .ok(),
+        };
         let (ended_while_the_work_was_held_after, ended_once_the_work_was_let_go) =
-            match ended_within_the_watch {
-                Ok((released_since, release_ended_at))
-                    if release_ended_at < the_work_was_let_go_at =>
-                {
-                    (Some(release_ended_at - released_since), false)
-                }
-                Ok(_) => (None, true),
-                Err(_) => (
-                    None,
-                    release_watched
-                        .recv_timeout(A_RELEASE_ENDS_ONCE_LET_GO_WITHIN)
-                        .is_ok(),
-                ),
-            };
+            what_a_release_seen_ending_did(
+                ended_within_the_watch,
+                ended_after_the_watch,
+                the_work_was_let_go_at,
+            );
         let _ = test_ended.send(());
         WhatAReleaseDidWhileGpuWorkWasHeld {
             ended_while_the_work_was_held_after,
@@ -233,3 +227,26 @@ fn release_while_the_work_behind_a_gate_is_held(
     }
     what_it_did
 }
+
+/// Whether a release, seen ending (when it started and when it ended) within
+/// the watch, `ended_within_the_watch`, or after it, `ended_after_the_watch`,
+/// ended while the work was held, and after how long, or once the work was
+/// let go at `the_work_was_let_go_at`. Compared by when each happened, not by
+/// which wait saw the release end, which a slow thread may see only after the
+/// work was let go.
+fn what_a_release_seen_ending_did(
+    ended_within_the_watch: Option<(Instant, Instant)>,
+    ended_after_the_watch: Option<(Instant, Instant)>,
+    the_work_was_let_go_at: Instant,
+) -> (Option<Duration>, bool) {
+    match ended_within_the_watch.or(ended_after_the_watch) {
+        Some((released_since, release_ended_at)) if release_ended_at < the_work_was_let_go_at => {
+            (Some(release_ended_at - released_since), false)
+        }
+        Some(_) => (None, true),
+        None => (None, false),
+    }
+}
+
+#[cfg(test)]
+mod tests;
