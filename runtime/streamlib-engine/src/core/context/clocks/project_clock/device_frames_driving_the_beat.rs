@@ -239,7 +239,7 @@ impl ProjectClock {
             counts: WhatTheTickCounts::TheProjectsBeat,
         };
         *newest_written = Some(tick);
-        tracing::trace!(
+        tracing::debug!(
             sequence,
             tick = tick.index,
             tick_pace_ns = tick.pace_ns,
