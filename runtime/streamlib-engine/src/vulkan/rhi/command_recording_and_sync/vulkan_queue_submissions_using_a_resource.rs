@@ -7,6 +7,7 @@
 //! have completed, so letting one go never waits for the rest of the device's
 //! work, nor holds a queue's submission lock while it waits.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -127,11 +128,13 @@ impl HostVulkanQueueSubmissionsUsingAResource {
     /// past it, or where completion cannot be read, the resource is counted
     /// leaked on `device` and logged, naming it `what_is_destroyed`, and
     /// `what_its_gpu_work_reads` is leaked with it, so nothing it owns is freed
-    /// under the GPU, nor waits on the same hung work again.
+    /// under the GPU, nor waits on the same hung work again; so is one owner of
+    /// `device`, which is never destroyed under what is leaked, nor waits
+    /// unbounded for the device to go idle when that owner was the last.
     #[must_use = "a resource whose GPU work did not complete must not be destroyed"]
     pub(crate) fn wait_before_it_is_destroyed<WhatItsGpuWorkReads>(
         &self,
-        device: &HostVulkanDevice,
+        device: &Arc<HostVulkanDevice>,
         what_is_destroyed: std::fmt::Arguments<'_>,
         what_its_gpu_work_reads: WhatItsGpuWorkReads,
     ) -> Result<WhatItsGpuWorkReads, ItIsLeakedRatherThanFreedUnderTheGpu> {
@@ -151,7 +154,7 @@ impl HostVulkanQueueSubmissionsUsingAResource {
     #[must_use = "a resource whose GPU work did not complete must not be destroyed"]
     pub(crate) fn wait_before_it_and_its_fence_are_destroyed<WhatItsGpuWorkReads>(
         &self,
-        device: &HostVulkanDevice,
+        device: &Arc<HostVulkanDevice>,
         what_is_destroyed: std::fmt::Arguments<'_>,
         fence_its_submissions_signal: Option<vk::Fence>,
         what_its_gpu_work_reads: WhatItsGpuWorkReads,
@@ -192,6 +195,7 @@ impl HostVulkanQueueSubmissionsUsingAResource {
             }
         };
         std::mem::forget(what_its_gpu_work_reads);
+        std::mem::forget(Arc::clone(device));
         destroyed.leaked_count.fetch_add(1, Ordering::Relaxed);
         tracing::error!(
             "{what_is_destroyed} was let go of, and {why_it_is_leaked}; it is leaked rather than \
@@ -228,18 +232,21 @@ mod tests {
         used.note_a_submission_using_it(&recorder.latest_submission());
         let destroyed = &device.resources_destroyed_once_their_submissions_complete;
         let leaked_before = destroyed.leaked_count();
+        let device_owners_before = Arc::strong_count(&device);
 
         let while_held = {
             let _bound = destroyed.wait_at_most(Duration::from_millis(50));
             used.wait_before_it_is_destroyed(&device, format_args!("a resource"), ())
         };
         let leaked_while_held = destroyed.leaked_count() - leaked_before;
+        let device_owners_once_leaked = Arc::strong_count(&device);
         gate.signal_host(1).expect("the submission is let go");
         let once_run = {
             let _bound = destroyed.wait_at_most(Duration::from_secs(10));
             used.wait_before_it_is_destroyed(&device, format_args!("a resource"), ())
         };
         let leaked_once_run = destroyed.leaked_count() - leaked_before;
+        let device_owners_once_run = Arc::strong_count(&device);
         recorder
             .wait_for_completion()
             .expect("the submission completes");
@@ -253,6 +260,12 @@ mod tests {
             (once_run, leaked_once_run),
             (Ok(()), 1),
             "a resource whose submission ran was not let go of"
+        );
+        assert_eq!(
+            (device_owners_once_leaked, device_owners_once_run),
+            (device_owners_before + 1, device_owners_before + 1),
+            "a resource leaked under the GPU did not keep its device alive, whose last owner's \
+             drop waits unbounded for the device to go idle"
         );
     }
 
