@@ -14,6 +14,7 @@
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use streamlib::sdk::context::SurfaceCheckOutLeaseRegistry;
 #[cfg(target_os = "linux")]
@@ -82,10 +83,18 @@ impl SurfaceShareUnderTest {
     /// the *path* that has to fit, not the filename — so a build box with a
     /// long `TMPDIR` (a CI workspace, a sandbox) makes `bind` fail for a reason
     /// that looks nothing like the cause. `/tmp` is the fallback because this
-    /// module is Linux-only and every Linux box has one.
+    /// module is Linux-only and every Linux box has one. Each service of the
+    /// process gets a directory of its own, so two tests under one label never
+    /// remove each other's socket.
     fn a_directory_short_enough_for_a_unix_socket(label: &str) -> PathBuf {
         const SUN_PATH_CAPACITY: usize = 108;
-        let leaf = format!("sl-ss-{}-{}", label, std::process::id());
+        static SERVICES_STARTED_IN_THIS_PROCESS: AtomicU64 = AtomicU64::new(0);
+        let leaf = format!(
+            "sl-ss-{}-{}-{}",
+            label,
+            std::process::id(),
+            SERVICES_STARTED_IN_THIS_PROCESS.fetch_add(1, Ordering::Relaxed)
+        );
         for root in [std::env::temp_dir(), PathBuf::from("/tmp")] {
             let candidate = root.join(&leaf);
             if candidate.join("s.sock").as_os_str().len() < SUN_PATH_CAPACITY {
