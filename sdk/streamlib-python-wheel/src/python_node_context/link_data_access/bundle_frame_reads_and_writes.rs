@@ -93,6 +93,7 @@ pub(crate) fn read_the_bundle_frame_at_an_input_port<'py>(
             input_port,
             ImageFrameDescriptorBody::from_descriptor_body(&heavy_member.descriptor.body),
             message.timestamp_ns,
+            message.beat_tick,
             Some(gpu_limited_access),
             PicturesTheInputTakes::Any,
         )?;

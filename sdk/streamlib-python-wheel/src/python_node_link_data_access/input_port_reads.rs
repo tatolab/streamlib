@@ -60,6 +60,7 @@ impl PythonNodeLinkDataAccess {
                 message.payload,
                 message.payload_descriptor,
                 message.timestamp_ns,
+                message.beat_tick,
                 message.group_boundary,
                 read_shape,
                 offered_gpu_limited_access,
@@ -94,6 +95,7 @@ impl PythonNodeLinkDataAccess {
                     message.payload,
                     message.payload_descriptor,
                     message.timestamp_ns,
+                    message.beat_tick,
                     message.group_boundary,
                     read_shape,
                     offered_gpu_limited_access,
@@ -165,6 +167,7 @@ impl PythonNodeLinkDataAccess {
             std::mem::take(&mut message.payload),
             message.payload_descriptor,
             message.timestamp_ns,
+            message.beat_tick,
             message.group_boundary,
             read_shape,
             offered_gpu_limited_access,
@@ -359,6 +362,7 @@ fn payload_read_as_its_shape<'py>(
     payload: InputPortMessagePayload,
     payload_descriptor: DataChannelPayloadDescriptor,
     timestamp_ns: i64,
+    beat_tick: Option<i64>,
     group_boundary: MessageGroupBoundary,
     read_shape: PortPayloadReadShape,
     offered_gpu_limited_access: Option<&Bound<'py, PythonGpuContextLimitedAccess>>,
@@ -394,6 +398,7 @@ fn payload_read_as_its_shape<'py>(
                     port_name,
                     ImageFrameDescriptorBody::from_descriptor_body(&payload_descriptor.body),
                     timestamp_ns,
+                    beat_tick,
                     offered_gpu_limited_access,
                     kinds.pictures_the_input_takes,
                 );
@@ -598,6 +603,7 @@ pub(crate) fn image_frame_of_the_read<'py>(
     port_name: &str,
     image_frame: ImageFrameDescriptorBody,
     timestamp_ns: i64,
+    beat_tick: Option<i64>,
     offered_gpu_limited_access: Option<&Bound<'py, PythonGpuContextLimitedAccess>>,
     pictures_the_input_takes: PicturesTheInputTakes,
 ) -> PyResult<Bound<'py, PyAny>> {
@@ -629,6 +635,7 @@ pub(crate) fn image_frame_of_the_read<'py>(
         color_info_of_the_image_frame_color(python, image_frame.color, color_space)?,
     )?;
     fields.set_item("timestamp_ns", timestamp_ns)?;
+    fields.set_item("beat_tick", beat_tick)?;
     type_of_its_kind_built_offering_gpu_access(
         &python
             .import("tatolab.sdk.image_frame")?
