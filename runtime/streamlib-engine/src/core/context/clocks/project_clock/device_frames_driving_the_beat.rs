@@ -94,15 +94,16 @@ impl ProjectClock {
     /// counting the frames it dropped, captured at machine monotonic `capture_machine_ns`. When
     /// this clock's beat source resolves to the node `node_run_id`, the frame's tick is decided
     /// first, with the clock held, anchoring the beat on the frame when its count cannot go on,
-    /// and `write` runs on that tick, the frame reported to the coordinator once it is written.
-    /// Otherwise `write` runs as it would with no beat source.
-    pub fn write_on_a_device_frame<Written>(
+    /// and `write` runs on that tick, the frame reported to the coordinator once `write` returns
+    /// `Ok`; a write that fails wrote no frame, so no tick is published for it. Otherwise `write`
+    /// runs as it would with no beat source.
+    pub fn write_on_a_device_frame<Written, Failure>(
         &self,
         node_run_id: &str,
         sequence: u64,
         capture_machine_ns: i64,
-        write: impl FnOnce() -> Written,
-    ) -> Written {
+        write: impl FnOnce() -> Result<Written, Failure>,
+    ) -> Result<Written, Failure> {
         self.write_on_a_device_frame_when(
             node_run_id,
             sequence,
@@ -114,14 +115,14 @@ impl ProjectClock {
 
     /// [`Self::write_on_a_device_frame`], the frame's tick decided at machine monotonic
     /// `machine_now_ns`, read with the clock held.
-    pub(crate) fn write_on_a_device_frame_when<Written>(
+    pub(crate) fn write_on_a_device_frame_when<Written, Failure>(
         &self,
         node_run_id: &str,
         sequence: u64,
         capture_machine_ns: i64,
         machine_now_ns: impl FnOnce() -> i64,
-        write: impl FnOnce() -> Written,
-    ) -> Written {
+        write: impl FnOnce() -> Result<Written, Failure>,
+    ) -> Result<Written, Failure> {
         let (newest_written, decided) = self.decide_the_tick_of_a_device_frame_of_the_node(
             node_run_id,
             sequence,
@@ -133,7 +134,16 @@ impl ProjectClock {
             return write();
         };
         let written = run_on_a_tick(tick_of_the_write, write);
-        self.report_a_device_frame(report);
+        if written.is_ok() {
+            self.report_a_device_frame(report);
+        } else {
+            tracing::debug!(
+                node_run_id,
+                sequence,
+                tick = tick_of_the_write.index,
+                "a device frame's write wrote no frame, so its tick is not published"
+            );
+        }
         written
     }
 

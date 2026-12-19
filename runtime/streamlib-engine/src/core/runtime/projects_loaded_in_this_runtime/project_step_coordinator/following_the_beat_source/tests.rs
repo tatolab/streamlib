@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::convert::Infallible;
 use std::time::Duration;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeatSource;
@@ -28,11 +29,11 @@ fn a_clock_naming_a_camera() -> ProjectClock {
 
 /// Write the camera's frame of `sequence`, captured now, as the camera does.
 fn write_a_frame(project_clock: &ProjectClock, sequence: u64) {
-    project_clock.write_on_a_device_frame(
+    let Ok(()) = project_clock.write_on_a_device_frame(
         THE_CAMERAS_NODE_RUN_ID,
         sequence,
         MediaClock::now().as_nanos() as i64,
-        || {},
+        || Ok::<_, Infallible>(()),
     );
 }
 

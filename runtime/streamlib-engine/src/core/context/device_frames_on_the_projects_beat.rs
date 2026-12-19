@@ -52,13 +52,13 @@ impl DeviceFramesOnTheProjectsBeat {
     /// Run `write`, which writes the device frame of place `sequence` in the device's sequence,
     /// counting the frames it dropped, captured at machine monotonic `capture_machine_ns`: on the
     /// tick the frame maps to while this node drives the project's beat, the engine told of the
-    /// frame once it is written; as it is otherwise.
-    pub fn write_on_a_device_frame<Written>(
+    /// frame once `write` returns `Ok`, and not when it fails; as it is otherwise.
+    pub fn write_on_a_device_frame<Written, Failure>(
         &self,
         sequence: u64,
         capture_machine_ns: i64,
-        write: impl FnOnce() -> Written,
-    ) -> Written {
+        write: impl FnOnce() -> Result<Written, Failure>,
+    ) -> Result<Written, Failure> {
         match self.node_run_id.as_deref() {
             Some(node_run_id) => self.project_clock.write_on_a_device_frame(
                 node_run_id,

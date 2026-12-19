@@ -3,6 +3,7 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeatSource;
 
+use std::convert::Infallible;
 use std::time::Duration;
 
 use super::*;
@@ -42,13 +43,14 @@ fn written_by(
     capture_pace_ns: i64,
     lands_pace_ns: i64,
 ) -> Option<i64> {
-    project_clock.write_on_a_device_frame_when(
+    let Ok(tick) = project_clock.write_on_a_device_frame_when(
         node_run_id,
         sequence,
         machine_ns_at_pace(capture_pace_ns),
         || machine_ns_at_pace(lands_pace_ns),
-        beat_tick_of_the_run_in_progress,
-    )
+        || Ok::<_, Infallible>(beat_tick_of_the_run_in_progress()),
+    );
+    tick
 }
 
 /// Publish the tick of every frame reported, as the coordinator does.
@@ -349,5 +351,54 @@ fn a_tick_decided_for_a_frame_never_reported_is_counted_as_skipped() {
         project_clock.published().beat_ticks_the_source_skipped,
         1,
         "the tick of the frame never written is skipped"
+    );
+}
+
+/// The camera writes frame 1 on the tick after frame 0's, and the write fails: no tick is
+/// published for it, so no node reads a tick whose frame is not there, and frame 2's tick, the
+/// next published, passes over it.
+///
+/// Fail-without-fix: report the frame whatever its write came to, and the failed frame's tick is
+/// published with nothing written on it.
+#[test]
+fn a_failed_device_frame_write_publishes_no_tick() {
+    let project_clock = a_clock_naming_a_camera();
+    let mut pace_ns = 3 * SIXTIETH_NS;
+    let mut write_and_publish = |sequence: u64, outcome: std::result::Result<(), &'static str>| {
+        let written = project_clock.write_on_a_device_frame_when(
+            THE_CAMERAS_NODE_RUN_ID,
+            sequence,
+            machine_ns_at_pace(pace_ns),
+            || machine_ns_at_pace(pace_ns),
+            || {
+                let tick = beat_tick_of_the_run_in_progress()
+                    .expect("the frame is written on a tick of the beat");
+                outcome.map(|()| tick)
+            },
+        );
+        publish_the_ticks_reported(&project_clock);
+        pace_ns += SIXTIETH_NS;
+        (written, newest_published(&project_clock))
+    };
+    let (first, published_after_the_first) = write_and_publish(0, Ok(()));
+    let first = first.expect("the first frame is written");
+    assert_eq!(published_after_the_first, Some(first));
+
+    let (failed, published_after_the_failure) = write_and_publish(1, Err("the write failed"));
+    assert_eq!(failed, Err("the write failed"));
+    assert_eq!(
+        published_after_the_failure,
+        Some(first),
+        "no tick is published for the frame whose write failed"
+    );
+
+    let (next, published_after_the_next) = write_and_publish(2, Ok(()));
+    let next = next.expect("the next frame is written");
+    assert_eq!(next, first + 2);
+    assert_eq!(published_after_the_next, Some(next));
+    assert_eq!(
+        project_clock.published().beat_ticks_the_source_skipped,
+        1,
+        "the tick of the frame whose write failed is passed over"
     );
 }

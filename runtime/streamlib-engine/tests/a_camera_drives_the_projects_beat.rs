@@ -148,14 +148,14 @@ pub fn camera_driving_the_beat(outputs: OutputWriter, ctx: &RuntimeContextFullAc
                     sequence += 1;
                 }
                 let captured_at_ns = machine_monotonic_now_ns();
-                device_frames.write_on_a_device_frame(sequence, captured_at_ns, || {
+                let _ = device_frames.write_on_a_device_frame(sequence, captured_at_ns, || {
                     let frame = OneFrameOfTheCamera {
                         sequence,
                         tick: tick_of_the_run_in_progress().map(|tick| tick.index),
                     };
                     FRAMES_THE_CAMERA_WROTE.lock().push(frame);
                     FRAMES_WRITTEN.fetch_add(1, Ordering::Relaxed);
-                    let _ = outputs.write_msgpack("frames", &frame);
+                    outputs.write_msgpack("frames", &frame)
                 });
                 sequence += 1;
             }
