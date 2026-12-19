@@ -195,12 +195,34 @@ def test_a_held_inference_whose_next_submission_comes_late_waits_for_it_without_
 def test_an_inference_waits_for_a_render_s_first_submission_to_free_the_gpu(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Fail-without-fix: with no cadence known yet, the longest wait ends as it begins, and the
-    inference runs beside the render's first frame."""
-    first = replace(RENDERS, submissions_published=1, newest_render_cadence_ns=0)
+    """A render's first submission carries no cadence and no GPU time yet, but can still queue
+    behind another render's work. Fail-without-fix: the longest wait, taken from a cadence and a
+    GPU time that are both zero, ends as it begins, and the inference runs beside that work."""
+    first = replace(
+        RENDERS,
+        submissions_published=1,
+        newest_render_cadence_ns=0,
+        newest_gpu_execution_ns=0,
+    )
     engine = the_engine_at(monkeypatch, [(0, first)], 101 * MS)
 
     assert InferencePacedAroundTheRender("estimate depth").wait_for_the_turn_of_an_inference(
         engine, False
     )
     assert engine.now_ns == 106 * MS
+
+
+def test_an_inference_waits_no_longer_than_two_render_frames_when_the_render_is_gpu_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fail-without-fix: with the render's GPU time longer than its frame, the longest wait is
+    two of its GPU times rather than two of its frames."""
+    gpu_bound = replace(
+        RENDERS, newest_gpu_execution_ns=25 * MS, gpu_free_of_the_renders_at_ns=10_000 * MS
+    )
+    engine = the_engine_at(monkeypatch, [(0, gpu_bound)], 101 * MS)
+    inferences = InferencePacedAroundTheRender("estimate depth")
+    inferences.skipped_the_frame_before = True
+
+    assert inferences.wait_for_the_turn_of_an_inference(engine, False)
+    assert engine.now_ns == (101 + 2 * 16) * MS
