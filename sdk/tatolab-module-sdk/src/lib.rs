@@ -26,6 +26,7 @@ pub mod module_host_audio_capture;
 pub mod module_host_audio_playback;
 pub mod module_host_call_refused_in_a_frame;
 pub mod module_host_computed_value_end;
+pub mod module_host_device_frame_on_the_beat;
 pub mod module_host_device_refusal;
 pub mod module_host_payload_descriptor;
 #[cfg(feature = "pyo3")]

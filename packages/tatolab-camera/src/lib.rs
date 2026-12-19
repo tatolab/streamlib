@@ -28,6 +28,8 @@ pub mod core_video_color_description;
 #[cfg(target_os = "linux")]
 pub mod v4l2_camera_capture;
 pub mod v4l2_color_description;
+#[cfg(target_os = "linux")]
+mod v4l2_driver_buffer_queue;
 
 use pyo3::create_exception;
 use pyo3::exceptions::PyOSError;

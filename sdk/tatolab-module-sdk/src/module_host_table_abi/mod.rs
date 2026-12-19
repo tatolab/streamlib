@@ -23,7 +23,8 @@
 //! of a message's pooled frame and its slot of a pool texture reach the
 //! surface-share service the helper already holds. The given-up groups minor
 //! 12 adds act in the helper itself, as do the ends of computed values minor
-//! 16 adds.
+//! 16 adds. The write of a device frame on the project's beat minor 18 adds
+//! asks the parent, over the native escalate channel, for the frame's tick.
 
 use std::ffi::{CStr, c_void};
 
@@ -32,7 +33,7 @@ pub const MODULE_HOST_TABLE_ABI_MAJOR: u32 = 1;
 
 /// The table minor this SDK was built against; a runtime lending an older
 /// minor is refused, a newer one accepted.
-pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 17;
+pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 18;
 
 /// The name of the capsule a node's context hands its Python half the table in.
 pub const MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME: &CStr = c"tatolab.runtime.module_host_table";
@@ -393,6 +394,11 @@ pub type ModuleHostTableCapturedAudioBlockCallback = unsafe extern "C" fn(
     callback_context: *mut c_void,
     captured_block: *const ModuleHostTableCapturedAudioBlock,
 );
+
+/// What [`ModuleHostTable::device_frame_write_on_the_projects_beat`] calls, once, on the thread
+/// that called it, to write the device frame; what it answers is what the verb answers. Minor 18.
+pub type ModuleHostTableDeviceFrameWrite =
+    unsafe extern "C" fn(write_context: *mut c_void) -> ModuleHostTableStatus;
 
 /// What a module asks the host to open a playback stream on. Minor 3.
 #[repr(C)]
@@ -881,6 +887,20 @@ pub struct ModuleHostTable {
         node_host: *mut c_void,
         computed_value_end: ModuleHostTableComputedValueEndHandle,
     ),
+    /// Minor 18: call `write` with `write_context`, once, on this thread, to write the device
+    /// frame of place `sequence` in its device's sequence, counting the frames the device
+    /// dropped, captured at `capture_machine_ns` on [`ModuleHostTable::monotonic_now_ns`]'s
+    /// clock. While the node's project names the node as the one whose device frames drive its
+    /// beat, every message `write` publishes carries the tick of the beat the frame maps to, and
+    /// that tick is published once `write` returns; otherwise `write` runs as it would alone.
+    /// Answers what `write` answers.
+    pub device_frame_write_on_the_projects_beat: unsafe extern "C" fn(
+        node_host: *mut c_void,
+        sequence: u64,
+        capture_machine_ns: i64,
+        write: ModuleHostTableDeviceFrameWrite,
+        write_context: *mut c_void,
+    ) -> ModuleHostTableStatus,
 }
 
 impl ModuleHostTablePayloadDescriptor {

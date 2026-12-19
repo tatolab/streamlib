@@ -28,7 +28,8 @@
  * of a message's pooled frame and its slot of a pool texture reach the
  * surface-share service the helper already holds. The given-up groups minor
  * 12 adds act in the helper itself, as do the ends of computed values minor
- * 16 adds.
+ * 16 adds. The write of a device frame on the project's beat minor 18 adds
+ * asks the parent, over the native escalate channel, for the frame's tick.
  */
 #ifndef TATOLAB_MODULE_HOST_TABLE_H
 #define TATOLAB_MODULE_HOST_TABLE_H
@@ -49,7 +50,7 @@ extern "C" {
  * The table minor this SDK was built against; a runtime lending an older
  * minor is refused, a newer one accepted.
  */
-#define MODULE_HOST_TABLE_ABI_MINOR UINT32_C(17)
+#define MODULE_HOST_TABLE_ABI_MINOR UINT32_C(18)
 
 /**
  * The name of the capsule a node's context hands its Python half the table in.
@@ -560,6 +561,12 @@ typedef struct ModuleHostTableCapturedAudioBlock {
 typedef void (*ModuleHostTableCapturedAudioBlockCallback)(void *callback_context, const ModuleHostTableCapturedAudioBlock *captured_block);
 
 /**
+ * What `ModuleHostTable.device_frame_write_on_the_projects_beat` calls, once, on the thread
+ * that called it, to write the device frame; what it answers is what the verb answers. Minor 18.
+ */
+typedef ModuleHostTableStatus (*ModuleHostTableDeviceFrameWrite)(void *write_context);
+
+/**
  * What a module asks the host to open a playback stream on. Minor 3.
  */
 typedef struct ModuleHostTableAudioPlaybackStreamRequest {
@@ -961,6 +968,16 @@ typedef struct ModuleHostTable {
      * Minor 16: give the end back; its handle names nothing after.
      */
     void (*computed_value_end_release)(void *node_host, ModuleHostTableComputedValueEndHandle computed_value_end);
+    /**
+     * Minor 18: call `write` with `write_context`, once, on this thread, to write the device
+     * frame of place `sequence` in its device's sequence, counting the frames the device
+     * dropped, captured at `capture_machine_ns` on `ModuleHostTable.monotonic_now_ns`'s
+     * clock. While the node's project names the node as the one whose device frames drive its
+     * beat, every message `write` publishes carries the tick of the beat the frame maps to, and
+     * that tick is published once `write` returns; otherwise `write` runs as it would alone.
+     * Answers what `write` answers.
+     */
+    ModuleHostTableStatus (*device_frame_write_on_the_projects_beat)(void *node_host, uint64_t sequence, int64_t capture_machine_ns, ModuleHostTableDeviceFrameWrite write, void *write_context);
 } ModuleHostTable;
 
 #ifdef __cplusplus
