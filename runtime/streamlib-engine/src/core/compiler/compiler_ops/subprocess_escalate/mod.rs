@@ -11,6 +11,8 @@ mod clear_value_of_the_wire;
 mod compute;
 mod computed_value_builds_reports;
 mod device_frames_on_the_beat;
+#[cfg(test)]
+mod device_frames_on_the_beat_tests;
 mod device_idle;
 mod export_staging;
 pub(crate) mod failure_the_node_reported_of_itself;
