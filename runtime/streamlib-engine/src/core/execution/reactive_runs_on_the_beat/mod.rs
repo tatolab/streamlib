@@ -39,7 +39,9 @@ use super::node_scheduling_loop::{
     CONTINUOUS_LOOP_CLOCK_RECHECK, ClockANodeSchedulingLoopPacesOn, NodeSchedulingLoopControl,
     NodeSchedulingLoopHost, drain_input_listener, send_each_kept_message_to_a_reader_it_missed,
 };
-use crate::core::context::{ProjectBeat, ProjectBeatAsItIsDriven, ticks_passed_over_between};
+use crate::core::context::{
+    ProjectBeat, ProjectBeatAsItIsDriven, ProjectBeatTick, ticks_passed_over_between,
+};
 
 #[cfg(test)]
 mod tests;
@@ -139,9 +141,10 @@ pub(crate) enum WhatThisLookFound {
     /// Run on this tick of the beat, the next its inputs all brought, timed
     /// by the beat as it was driven when the tick was chosen.
     RunOnTheTick(i64, ProjectBeatAsItIsDriven),
-    /// Run again on this tick, the one it last ran on, to take what an
-    /// in-order port still holds, timed by the beat as it was driven then.
-    DrainOnTheTick(i64, ProjectBeatAsItIsDriven),
+    /// Run again on this tick, the one it last ran on, at the time that run
+    /// had, to take what an in-order port still holds; its runs counted on the
+    /// beat as it is driven now.
+    DrainOnTheTick(ProjectBeatTick, ProjectBeatAsItIsDriven),
     /// Run on what arrived, on no tick.
     RunOnWhatArrived,
     /// Wait, for no longer than a tick: a live beat inbound link is behind
@@ -169,8 +172,8 @@ impl WhatThisLookFound {
 /// step while it follows the steps, and on each arrival otherwise.
 #[derive(Debug, Default)]
 pub(crate) struct ReactiveRunsOnTheBeat {
-    /// The tick the node last ran on, while it followed the beat.
-    last_tick_run: Option<i64>,
+    /// The tick the node last ran on, and its time, while it followed the beat.
+    last_run_on_the_beat: Option<ProjectBeatTick>,
     /// The beat its ticks were last counted on, whether device frames drove
     /// it, and their times.
     ticks_of_its_runs: Option<((ProjectBeat, HowDtIsCounted), TicksOfANodesRuns)>,
@@ -225,15 +228,18 @@ impl ReactiveRunsOnTheBeat {
             the_oldest_live_beat_tick(current_beat_tick),
         );
         Some(
-            match what_a_follower_runs_on_next(live, self.last_tick_run) {
+            match what_a_follower_runs_on_next(
+                live,
+                self.last_run_on_the_beat.map(|last| last.index),
+            ) {
                 WhatAFollowerRunsOnNext::TheTick(tick) => {
                     WhatThisLookFound::RunOnTheTick(tick, driven)
                 }
                 WhatAFollowerRunsOnNext::NothingYet {
                     a_link_brought_a_newer_tick,
-                } => match self.last_tick_run {
-                    Some(last_tick_run) if mailboxes.an_in_order_port_holds_a_message() => {
-                        WhatThisLookFound::DrainOnTheTick(last_tick_run, driven)
+                } => match self.last_run_on_the_beat {
+                    Some(last_run) if mailboxes.an_in_order_port_holds_a_message() => {
+                        WhatThisLookFound::DrainOnTheTick(last_run, driven)
                     }
                     _ if a_link_brought_a_newer_tick => WhatThisLookFound::WaitOnALinkBehind,
                     _ if mailboxes.any_port_has_data() => WhatThisLookFound::WaitWithAnInputQueued,
@@ -268,20 +274,29 @@ impl ReactiveRunsOnTheBeat {
     /// no run, or `None` for a node with no input mailboxes, runs on what
     /// arrived. A run on a tick is timed by the beat as it was driven when the
     /// tick was chosen, so a tick chosen on a device frame keeps its frame's
-    /// time once the timer drives the beat.
+    /// time once the timer drives the beat; a run again on a tick at the time
+    /// it ran on it. Its `dt` and skipped ticks count from its run before,
+    /// whatever drove the beat then.
     pub(crate) fn run(
         &mut self,
         found: Option<WhatThisLookFound>,
         host: &mut impl NodeSchedulingLoopHost,
     ) {
-        let (tick_index, ticks_skipped, driven) = match found {
+        let (tick_index, pace_ns, ticks_skipped, driven) = match found {
             Some(WhatThisLookFound::RunOnTheTick(tick_index, driven)) => {
-                let ticks_skipped = self.last_tick_run.map_or(0, |last_tick_run| {
-                    ticks_passed_over_between(last_tick_run, tick_index)
+                let ticks_skipped = self.last_run_on_the_beat.map_or(0, |last_run| {
+                    ticks_passed_over_between(last_run.index, tick_index)
                 });
-                (tick_index, ticks_skipped, driven)
+                (
+                    tick_index,
+                    driven.pace_ns_of_tick(tick_index),
+                    ticks_skipped,
+                    driven,
+                )
             }
-            Some(WhatThisLookFound::DrainOnTheTick(tick_index, driven)) => (tick_index, 0, driven),
+            Some(WhatThisLookFound::DrainOnTheTick(last_run, driven)) => {
+                (last_run.index, last_run.pace_ns, 0, driven)
+            }
             _ => {
                 host.process(true);
                 return;
@@ -308,18 +323,18 @@ impl ReactiveRunsOnTheBeat {
                         TicksOfANodesRuns::on_the_beat_as_it_is_driven(
                             WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs,
                             &driven,
-                        ),
+                        )
+                        .after_a_run_on(self.last_run_on_the_beat),
                     ))
                     .1
             }
         };
-        let tick = ticks.of_a_run_due(
-            tick_index,
-            driven.pace_ns_of_tick(tick_index),
-            ticks_skipped,
-        );
+        let tick = ticks.of_a_run_due(tick_index, pace_ns, ticks_skipped);
         run_on_a_tick(tick, || host.process(true));
-        self.last_tick_run = Some(tick_index);
+        self.last_run_on_the_beat = Some(ProjectBeatTick {
+            index: tick_index,
+            pace_ns,
+        });
     }
 
     /// Run the node once in each step, in its wave, for as long as it follows
