@@ -38,6 +38,18 @@ pub(super) fn step_progress_of_a_node(node: &GraphNode) -> StepProgressReadingOf
     }
 }
 
+/// The beat inbound links a node was told and took: on its host, or, for a
+/// node run in a helper process, by that helper; `None` until it was.
+pub(super) fn beat_inbound_link_ids_told_to_a_node(node: &GraphNode) -> Option<Arc<[String]>> {
+    match node.get::<OutOfProcessLinkWiringComponent>() {
+        Some(link_wiring) => link_wiring.0.beat_inbound_link_ids_its_far_side_was_told(),
+        None => node
+            .get::<StepProgressOfOneNodeComponent>()?
+            .0
+            .beat_inbound_link_ids(),
+    }
+}
+
 /// One link of a graph, by its id and its source's and destination's node run ids.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct OneLinkOfTheGraph {

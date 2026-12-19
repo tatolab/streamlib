@@ -20,7 +20,7 @@ use crate::core::graph::display_view_of_a_viewer::{
 use crate::core::graph::{
     Graph, GraphEdgeWithComponents, GraphNodeWithComponents, GraphWeight,
     LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, LinkState, LinkStateComponent,
-    NodeMetrics, StateComponent, StepProgressOfOneNodeComponent, StepProgressReadingOfOneNode,
+    NodeMetrics, StateComponent, StepProgressReadingOfOneNode,
 };
 use crate::core::media_clock::MediaClock;
 use crate::core::nodes::NodeState;
@@ -34,7 +34,9 @@ use beat_inbound_links::{
     beat_inbound_links_to_tell_the_reactive_nodes, tell_the_reactive_nodes_their_beat_inbound_links,
 };
 pub(crate) use the_barriers_part_of_the_graph::TheBarriersPartOfTheGraph;
-use the_barriers_part_of_the_graph::{HowTheProjectsClockRuns, step_progress_of_a_node};
+use the_barriers_part_of_the_graph::{
+    HowTheProjectsClockRuns, beat_inbound_link_ids_told_to_a_node, step_progress_of_a_node,
+};
 use waves::{depths_to_tell_the_nodes_in_each_step, tell_the_nodes_their_depths_in_each_step};
 
 /// Longest the coordinator waits for a node to note progress before it reads
@@ -112,8 +114,9 @@ impl StepLedgerReading {
     /// a link into it on the balance would hold its own wave closed. So is a
     /// link into a windowed port, which takes its bags only
     /// once they fill a window, however many steps that spans, unless the
-    /// port's node was told the link is one of its beat inbound links and has
-    /// not yet noted that it follows the steps: until it does, the link holds
+    /// port's node, on its host or in its helper process, was told and took the
+    /// link as one of its beat inbound links and has not yet noted that it
+    /// follows the steps: until it does, the link holds
     /// the step as any link into a reactive node does, so a window that fills
     /// in a step is taken in that step. So is a link to
     /// or from a node paced by real time, which stands outside the barrier.
@@ -148,9 +151,7 @@ impl StepLedgerReading {
             if step_progress.finishes_every_step {
                 node_run_ids_that_take_bags_on_their_own_pace.insert(node.id().to_string());
             } else if !step_progress.stands_outside_the_step_barrier
-                && let Some(told_beat_inbound_link_ids) = node
-                    .get::<StepProgressOfOneNodeComponent>()
-                    .and_then(|step_progress| step_progress.0.beat_inbound_link_ids())
+                && let Some(told_beat_inbound_link_ids) = beat_inbound_link_ids_told_to_a_node(node)
             {
                 beat_inbound_link_ids_of_nodes_not_following_the_steps_yet
                     .extend(told_beat_inbound_link_ids.iter().cloned());

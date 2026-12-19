@@ -367,8 +367,9 @@ struct ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     /// Of those, the bytes of the requests the subprocess waits on an answer
     /// to, each frame's length prefix and JSON.
     bytes_of_requests_read_from_the_subprocess: AtomicU64,
-    /// The inbound links from nodes on the project's beat this subprocess was
-    /// last told its node waits on, so the same set is never sent twice.
+    /// The inbound links from nodes on the project's beat last written to this
+    /// subprocess as those its node waits on, so the same set is never sent
+    /// twice and the step ledger reads what the node was told.
     beat_inbound_link_ids_told: parking_lot::Mutex<Option<Arc<[String]>>>,
 }
 

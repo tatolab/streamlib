@@ -72,6 +72,9 @@ pub trait OutOfProcessFarSideLinkDelivery: Send {
         told: &PlaceOnTheBeatToldToAFarSide,
     ) -> Result<()>;
 
+    /// The beat inbound links the far side was last told and took; `None` until it is.
+    fn beat_inbound_link_ids_it_was_told(&self) -> Option<Arc<[String]>>;
+
     /// Refuse every link the far side still owes an answer for with `reason`,
     /// because its host gave up on it.
     fn refuse_every_link_still_awaiting_the_far_sides_answer(&self, reason: &str);

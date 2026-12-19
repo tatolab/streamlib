@@ -140,6 +140,19 @@ impl crate::core::nodes::OutOfProcessFarSideLinkDelivery
         Ok(())
     }
 
+    fn beat_inbound_link_ids_it_was_told(&self) -> Option<Arc<[String]>> {
+        self.places_on_the_beat_told
+            .lock()
+            .iter()
+            .rev()
+            .find_map(|told| match told {
+                crate::core::nodes::PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(
+                    beat_inbound_link_ids,
+                ) => Some(Arc::clone(beat_inbound_link_ids)),
+                crate::core::nodes::PlaceOnTheBeatToldToAFarSide::ItsDepthInEachStep(_) => None,
+            })
+    }
+
     fn hand_over_the_unlinked_input_values(
         &self,
         input_values: &serde_json::Map<String, serde_json::Value>,

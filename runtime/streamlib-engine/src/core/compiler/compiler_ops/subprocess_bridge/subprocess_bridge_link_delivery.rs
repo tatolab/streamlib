@@ -180,7 +180,8 @@ impl OutOfProcessFarSideLinkDelivery for SubprocessBridgeLinkDelivery {
     /// Unanswered, like `set_input_values`: a depth that arrives late only
     /// orders one step's runs, since the helper notes the depth it waits at,
     /// and beat inbound links that arrive late leave the node running on
-    /// arrival until they do. The same beat inbound links are sent once.
+    /// arrival until they do. The same beat inbound links are sent once, and
+    /// count as told only once written to the subprocess.
     fn tell_the_far_side_its_place_on_the_beat(
         &self,
         told: &PlaceOnTheBeatToldToAFarSide,
@@ -188,25 +189,35 @@ impl OutOfProcessFarSideLinkDelivery for SubprocessBridgeLinkDelivery {
         if self.parent_side.the_subprocess_was_given_up_on() {
             return Ok(());
         }
-        let command = match told {
-            PlaceOnTheBeatToldToAFarSide::ItsDepthInEachStep(depth) => serde_json::json!({
-                "cmd": "set_depth_in_each_step",
-                "depth": depth,
-            }),
+        match told {
+            PlaceOnTheBeatToldToAFarSide::ItsDepthInEachStep(depth) => self
+                .parent_side
+                .write_frame_or_give_up_on_the_subprocess(&serde_json::json!({
+                    "cmd": "set_depth_in_each_step",
+                    "depth": depth,
+                })),
             PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(beat_inbound_link_ids) => {
                 let mut told_before = self.parent_side.beat_inbound_link_ids_told.lock();
                 if told_before.as_ref() == Some(beat_inbound_link_ids) {
                     return Ok(());
                 }
+                self.parent_side
+                    .write_frame_or_give_up_on_the_subprocess(&serde_json::json!({
+                        "cmd": "set_beat_inbound_links",
+                        "link_ids": beat_inbound_link_ids.as_ref(),
+                    }))?;
                 *told_before = Some(Arc::clone(beat_inbound_link_ids));
-                serde_json::json!({
-                    "cmd": "set_beat_inbound_links",
-                    "link_ids": beat_inbound_link_ids.as_ref(),
-                })
+                Ok(())
             }
-        };
-        self.parent_side
-            .write_frame_or_give_up_on_the_subprocess(&command)
+        }
+    }
+
+    /// `None` as well once the subprocess was given up on.
+    fn beat_inbound_link_ids_it_was_told(&self) -> Option<Arc<[String]>> {
+        if self.parent_side.the_subprocess_was_given_up_on() {
+            return None;
+        }
+        self.parent_side.beat_inbound_link_ids_told.lock().clone()
     }
 
     /// Answered on its own rpc tag, like `wire_link`, and taken by the helper on its main
