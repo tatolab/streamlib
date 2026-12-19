@@ -321,6 +321,14 @@ impl HelperProcessLossCountBoardWriter {
         });
     }
 
+    /// Note whether the helper's reactive node follows the steps of the
+    /// continuous nodes feeding it, so each step waits for it to finish.
+    pub fn note_whether_it_follows_the_steps(&self, follows_the_steps: bool) {
+        self.write_on_the_step_progress_entry(|last_written| {
+            last_written.follows_the_steps = u32::from(follows_the_steps);
+        });
+    }
+
     /// Note a call to the function node the parent numbered
     /// `function_node_breadcrumb_number` started at `call_started_at_monotonic_ns`,
     /// which is never zero; it stays under way until the call it answers is

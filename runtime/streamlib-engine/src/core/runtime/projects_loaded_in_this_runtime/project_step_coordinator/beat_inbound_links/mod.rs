@@ -5,7 +5,9 @@
 //! free of the step barrier, a continuous node that declares no interval runs
 //! once on each tick, and a reactive node fed by one, directly or through other
 //! reactive nodes, follows it: it runs once for each tick its beat inbound
-//! links bring, rather than once for each input that arrives.
+//! links bring, rather than once for each input that arrives. Behind the
+//! barrier every continuous node runs once each step, so a reactive node fed by
+//! any of them follows it: it runs once each step, in its wave.
 //!
 //! A node is told its beat inbound links, and it never waits on a link the
 //! graph no longer holds, so a rewiring told late changes one tick's run and
@@ -20,7 +22,7 @@ use crate::core::graph::display_view_of_a_viewer::{
 };
 use crate::core::graph::{
     Graph, GraphNodeWithComponents, GraphWeight, OutOfProcessLinkWiringComponent,
-    StepProgressOfOneNode, StepProgressOfOneNodeComponent,
+    StepProgressOfOneNode, StepProgressOfOneNodeComponent, StepProgressReadingOfOneNode,
 };
 use crate::core::nodes::{
     NotHandedToTheFarSide, OutOfProcessLinkWiringEnvelope, PlaceOnTheBeatToldToAFarSide,
@@ -98,6 +100,44 @@ pub(super) fn beat_inbound_links_of_each_reactive_node(
         .collect()
 }
 
+/// Whether a node of `step_progress` is one a reactive node fed by it follows:
+/// behind the step barrier, a continuous node, which runs once each step; free
+/// of it, a continuous node that declares no interval, which runs once on each
+/// tick of the beat, while one on an interval of its own keeps its own timing.
+pub(super) fn is_a_root_of_the_beat(
+    step_progress: &StepProgressReadingOfOneNode,
+    the_clock_steps: bool,
+) -> bool {
+    if the_clock_steps {
+        step_progress.finishes_every_step && !step_progress.runs_when_an_input_arrives
+    } else {
+        step_progress.runs_on_the_projects_beat
+    }
+}
+
+/// The links of `graph` between two nodes of `node_ids_inside_the_barrier`,
+/// a viewer's display view's links left out.
+pub(super) fn the_links_inside_the_barrier(
+    graph: &Graph,
+    node_ids_inside_the_barrier: &BTreeSet<String>,
+) -> Vec<OneLinkOfTheGraph> {
+    graph
+        .traversal()
+        .e(())
+        .iter()
+        .filter(|link| !is_a_link_of_a_display_view_of_a_viewer(graph, link))
+        .map(|link| OneLinkOfTheGraph {
+            link_id: link.id.to_string(),
+            source_node_run_id: link.source().node_run_id().to_string(),
+            destination_node_run_id: link.to_port().node_run_id().to_string(),
+        })
+        .filter(|link| {
+            node_ids_inside_the_barrier.contains(&link.source_node_run_id)
+                && node_ids_inside_the_barrier.contains(&link.destination_node_run_id)
+        })
+        .collect()
+}
+
 /// Where a reactive node is told its beat inbound links.
 enum WhereTheyAreTold {
     ItsHost(Arc<StepProgressOfOneNode>),
@@ -113,10 +153,12 @@ pub(crate) struct BeatInboundLinksToTellOneReactiveNode {
 }
 
 /// Read off `graph` the beat inbound links of each reactive node inside the
-/// step barrier. A viewer's display view and any node or link outside the
+/// step barrier, with the roots of the beat of a clock that steps when
+/// `the_clock_steps`. A viewer's display view and any node or link outside the
 /// barrier take no part.
 pub(crate) fn beat_inbound_links_to_tell_the_reactive_nodes(
     graph: &Graph,
+    the_clock_steps: bool,
 ) -> Vec<BeatInboundLinksToTellOneReactiveNode> {
     let mut node_ids_inside_the_barrier = BTreeSet::new();
     let mut node_ids_on_the_beat = BTreeSet::new();
@@ -131,7 +173,7 @@ pub(crate) fn beat_inbound_links_to_tell_the_reactive_nodes(
             continue;
         }
         node_ids_inside_the_barrier.insert(node.id().to_string());
-        if step_progress.runs_on_the_projects_beat {
+        if is_a_root_of_the_beat(&step_progress, the_clock_steps) {
             node_ids_on_the_beat.insert(node.id().to_string());
         }
         if !step_progress.runs_when_an_input_arrives {
@@ -148,21 +190,7 @@ pub(crate) fn beat_inbound_links_to_tell_the_reactive_nodes(
         reactive_node_ids.insert(node.id().to_string());
         where_each_is_told.insert(node.id().to_string(), told_at);
     }
-    let links: Vec<OneLinkOfTheGraph> = graph
-        .traversal()
-        .e(())
-        .iter()
-        .filter(|link| !is_a_link_of_a_display_view_of_a_viewer(graph, link))
-        .map(|link| OneLinkOfTheGraph {
-            link_id: link.id.to_string(),
-            source_node_run_id: link.source().node_run_id().to_string(),
-            destination_node_run_id: link.to_port().node_run_id().to_string(),
-        })
-        .filter(|link| {
-            node_ids_inside_the_barrier.contains(&link.source_node_run_id)
-                && node_ids_inside_the_barrier.contains(&link.destination_node_run_id)
-        })
-        .collect();
+    let links = the_links_inside_the_barrier(graph, &node_ids_inside_the_barrier);
     beat_inbound_links_of_each_reactive_node(&node_ids_on_the_beat, &reactive_node_ids, &links)
         .into_iter()
         .filter_map(|(node_run_id, beat_inbound_link_ids)| {

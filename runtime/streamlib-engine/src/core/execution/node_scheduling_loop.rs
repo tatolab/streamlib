@@ -110,6 +110,10 @@ pub trait NodeSchedulingLoopHost {
     fn beat_inbound_link_ids(&self) -> Option<Arc<[String]>> {
         None
     }
+
+    /// Note whether this reactive node follows the steps of the continuous
+    /// nodes feeding it, so each step waits for it to finish.
+    fn note_whether_it_follows_the_steps(&mut self, _follows_the_steps: bool) {}
 }
 
 // =============================================================================
@@ -118,7 +122,8 @@ pub trait NodeSchedulingLoopHost {
 
 /// Run a reactive node: whenever an input arrives, or, while it follows the
 /// project's beat on `project_clock`, once for each tick its beat inbound
-/// links bring (see [`ReactiveRunsOnTheBeat`]).
+/// links bring, and once in each step, in its wave, behind the step barrier
+/// (see [`ReactiveRunsOnTheBeat`]).
 pub fn run_reactive_scheduling_loop(
     node_name_for_logs: &str,
     host: &mut impl NodeSchedulingLoopHost,
@@ -157,6 +162,15 @@ pub fn run_reactive_scheduling_loop(
         if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
             tracing::info!("[{node_name_for_logs}] its scheduling loop was stopped");
             return;
+        }
+        if runs.follows_the_steps(host, project_clock) {
+            if runs.run_the_steps_while_it_follows_them(host, project_clock)
+                == NodeSchedulingLoopControl::Stop
+            {
+                tracing::info!("[{node_name_for_logs}] its scheduling loop was stopped");
+                return;
+            }
+            continue;
         }
         send_each_kept_message_to_a_reader_it_missed(host);
 
@@ -203,7 +217,9 @@ pub fn run_reactive_scheduling_loop(
                 return;
             }
 
-            if !runs.a_run_is_due(host, project_clock).unwrap_or(true) {
+            if runs.follows_the_steps(host, project_clock)
+                || !runs.a_run_is_due(host, project_clock).unwrap_or(true)
+            {
                 continue;
             }
         }
@@ -222,7 +238,9 @@ pub fn run_reactive_scheduling_loop(
             // clears is one that check sees.
             drain_input_listener(host);
 
-            if !runs.a_run_is_due(host, project_clock).unwrap_or(false) {
+            if runs.follows_the_steps(host, project_clock)
+                || !runs.a_run_is_due(host, project_clock).unwrap_or(false)
+            {
                 break;
             }
         }
@@ -241,13 +259,13 @@ fn wait_without_a_waiter_then_drain(
 /// Have the node's output ports send each kept last message to a reader that connected after
 /// it. Called on every pass of a loop, so a reader that connects while the node writes nothing
 /// still reads its value.
-fn send_each_kept_message_to_a_reader_it_missed(host: &impl NodeSchedulingLoopHost) {
+pub(crate) fn send_each_kept_message_to_a_reader_it_missed(host: &impl NodeSchedulingLoopHost) {
     if let Some(output_writer) = host.output_writer() {
         output_writer.send_each_kept_message_to_a_reader_it_missed();
     }
 }
 
-fn drain_input_listener(host: &impl NodeSchedulingLoopHost) {
+pub(crate) fn drain_input_listener(host: &impl NodeSchedulingLoopHost) {
     if let Some(mailboxes) = host.input_mailboxes() {
         mailboxes.drain_listener();
     }

@@ -21,14 +21,16 @@ pub struct StepProgressOfOneNode {
     depth_in_each_step: AtomicU32,
     runs_on_the_projects_beat: AtomicBool,
     runs_when_an_input_arrives: AtomicBool,
+    follows_the_steps: AtomicBool,
     beat_inbound_link_ids: parking_lot::Mutex<Option<Arc<[String]>>>,
 }
 
 /// One node's step-ledger entry as it stood when read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StepProgressReadingOfOneNode {
-    /// Whether the node paces itself on project time, and so must finish every
-    /// step before it closes.
+    /// Whether the node paces itself on project time, or as a reactive node
+    /// follows the steps of the continuous nodes feeding it, and so must
+    /// finish every step before it closes.
     pub finishes_every_step: bool,
     /// Whether the node paces itself on real time, so no step waits for it
     /// or for what it writes or reads.
@@ -67,6 +69,8 @@ impl StepProgressReadingOfOneNode {
         written_by_its_helper_process: HelperProcessStepProgressBoardEntry,
     ) -> Self {
         Self {
+            finishes_every_step: self.finishes_every_step
+                || written_by_its_helper_process.follows_the_steps != 0,
             steps_finished: self
                 .steps_finished
                 .max(written_by_its_helper_process.steps_finished),
@@ -105,6 +109,14 @@ impl StepProgressOfOneNode {
             }
             ProcessExecution::Continuous { .. } | ProcessExecution::Manual => {}
         }
+    }
+
+    /// Note whether this reactive node follows the steps of the continuous
+    /// nodes feeding it, so each step waits for it to finish, as it does for
+    /// a continuous node.
+    pub fn note_whether_it_follows_the_steps(&self, follows_the_steps: bool) {
+        self.follows_the_steps
+            .store(follows_the_steps, Ordering::Release);
     }
 
     /// Set the inbound links of this reactive node that come from nodes on
@@ -184,7 +196,8 @@ impl StepProgressOfOneNode {
     /// This node's entry as it stands now.
     pub fn reading(&self) -> StepProgressReadingOfOneNode {
         StepProgressReadingOfOneNode {
-            finishes_every_step: self.finishes_every_step.load(Ordering::Acquire),
+            finishes_every_step: self.finishes_every_step.load(Ordering::Acquire)
+                || self.follows_the_steps.load(Ordering::Acquire),
             stands_outside_the_step_barrier: self.stands_outside_the_step_barrier(),
             steps_finished: self.steps_finished.load(Ordering::Acquire),
             callbacks_in_flight: self.callbacks_in_flight.load(Ordering::Acquire),
@@ -252,6 +265,7 @@ mod tests {
                 steps_finished: 3,
                 callbacks_in_flight: 1,
                 waits_at_depth: 0,
+                follows_the_steps: 0,
             },
         );
         assert!(!in_a_callback.lets_the_step_close(2));
@@ -260,6 +274,7 @@ mod tests {
                 steps_finished: 3,
                 callbacks_in_flight: 0,
                 waits_at_depth: 0,
+                follows_the_steps: 0,
             },
         );
         assert!(returned.lets_the_step_close(2));

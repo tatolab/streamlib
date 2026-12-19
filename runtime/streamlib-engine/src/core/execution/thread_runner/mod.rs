@@ -219,6 +219,12 @@ where
     fn beat_inbound_link_ids(&self) -> Option<Arc<[String]>> {
         self.step_progress.beat_inbound_link_ids()
     }
+
+    fn note_whether_it_follows_the_steps(&mut self, follows_the_steps: bool) {
+        self.step_progress
+            .note_whether_it_follows_the_steps(follows_the_steps);
+        self.project_clock.note_step_progress();
+    }
 }
 
 fn dispatch_process_counted_on_the_step_ledger(

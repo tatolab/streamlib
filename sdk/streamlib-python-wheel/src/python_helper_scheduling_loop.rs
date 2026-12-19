@@ -365,6 +365,15 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
     fn beat_inbound_link_ids(&self) -> Option<Arc<[String]>> {
         beat_inbound_links_of_this_helpers_node()
     }
+
+    fn note_whether_it_follows_the_steps(&mut self, follows_the_steps: bool) {
+        if let Some(writer) = self
+            .link_data_access()
+            .loss_count_board_writer_of_this_helper()
+        {
+            writer.note_whether_it_follows_the_steps(follows_the_steps);
+        }
+    }
 }
 
 /// Wait on `fds` for up to `longest_wait`, each readable entry marked.
