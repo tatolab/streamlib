@@ -53,6 +53,7 @@ impl BeatAFrameWasWrittenOn {
             &self.driven,
             self.newest_written,
             frame,
+            WhoseFramesTheAnchorCounts::TheFramesOwnDevice,
             pace_now_ns,
         );
         if let DeviceFrameTick::AnchorsTheBeat(anchor) = frame_tick {

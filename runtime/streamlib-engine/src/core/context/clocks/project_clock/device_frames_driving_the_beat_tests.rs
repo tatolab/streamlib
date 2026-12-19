@@ -402,3 +402,158 @@ fn a_failed_device_frame_write_publishes_no_tick() {
         "the tick of the frame whose write failed is passed over"
     );
 }
+
+/// The beat source resolves to a second camera, whose sequence is far past the first's: its
+/// first frame anchors the beat on the tick after the newest written, and its next is counted on
+/// from that anchor.
+///
+/// Fail-without-fix: count the second camera's frames from the first camera's anchor, and its
+/// first frame lands hundreds of ticks ahead, every tick between counted skipped.
+#[test]
+fn a_camera_the_beat_source_comes_to_resolve_to_anchors_the_beat_anew() {
+    const THE_SECOND_CAMERAS_NODE_RUN_ID: &str = "second-camera-node-run";
+    let project_clock = a_clock_naming_a_camera();
+    let mut pace_ns = 3 * SIXTIETH_NS;
+    let mut write_and_publish = |node_run_id: &str, sequence: u64| {
+        let stamp = written_by(&project_clock, node_run_id, sequence, pace_ns, pace_ns)
+            .expect("the frame is written on a tick of the beat");
+        publish_the_ticks_reported(&project_clock);
+        pace_ns += SIXTIETH_NS;
+        stamp
+    };
+    let _ = write_and_publish(THE_CAMERAS_NODE_RUN_ID, 100);
+    let the_first_cameras_last = write_and_publish(THE_CAMERAS_NODE_RUN_ID, 101);
+
+    project_clock.note_the_node_its_beat_source_resolves_to(Some(THE_SECOND_CAMERAS_NODE_RUN_ID));
+    let the_second_cameras_first = write_and_publish(THE_SECOND_CAMERAS_NODE_RUN_ID, 1000);
+    let the_second_cameras_next = write_and_publish(THE_SECOND_CAMERAS_NODE_RUN_ID, 1001);
+
+    assert_eq!(the_second_cameras_first, the_first_cameras_last + 1);
+    assert_eq!(the_second_cameras_next, the_second_cameras_first + 1);
+    assert_eq!(
+        project_clock.published().beat_ticks_the_source_skipped,
+        0,
+        "no tick is passed over between the two cameras"
+    );
+}
+
+/// The source camera holds the writes while it writes a frame: a camera the beat source does not
+/// resolve to still writes its own.
+///
+/// Fail-without-fix: hold the writes before asking whether the camera drives the beat, and a
+/// camera that does not waits for every frame the source writes.
+#[test]
+fn a_camera_that_does_not_drive_the_beat_writes_while_the_source_writes() {
+    let project_clock = std::sync::Arc::new(a_clock_naming_a_camera());
+    let writes_held_by_the_source = project_clock.hold_off_device_frame_writes();
+    let (written, written_arrival) = std::sync::mpsc::channel();
+    let another_camera = std::thread::spawn({
+        let project_clock = std::sync::Arc::clone(&project_clock);
+        move || {
+            let Ok(tick) = project_clock.write_on_a_device_frame(
+                "another-camera-node-run",
+                0,
+                machine_monotonic_now_ns(),
+                || Ok::<_, Infallible>(beat_tick_of_the_run_in_progress()),
+            );
+            let _ = written.send(tick);
+        }
+    });
+    let written_while_held = written_arrival.recv_timeout(Duration::from_secs(5));
+    drop(writes_held_by_the_source);
+    another_camera
+        .join()
+        .expect("the other camera's thread ends");
+    assert_eq!(
+        written_while_held,
+        Ok(None),
+        "the other camera wrote its frame, on no tick, while the source held the writes"
+    );
+}
+
+/// Frame 0 is published, frame 1's write fails, and the device starts its sequence again: the
+/// frame that anchors the beat anew passes over frame 1's tick, which is counted skipped.
+///
+/// Fail-without-fix: count no tick passed over by a frame that anchors the beat, and the tick
+/// of the failed write is skipped by every follower yet counted by none.
+#[test]
+fn a_frame_that_anchors_the_beat_anew_counts_the_ticks_never_published_before_it() {
+    let project_clock = a_clock_naming_a_camera();
+    let pace_ns = |frame: i64| (3 + frame) * SIXTIETH_NS;
+    let first = written_by(
+        &project_clock,
+        THE_CAMERAS_NODE_RUN_ID,
+        0,
+        pace_ns(0),
+        pace_ns(0),
+    )
+    .expect("the first frame is written on a tick of the beat");
+    publish_the_ticks_reported(&project_clock);
+    let failed = project_clock.write_on_a_device_frame_when(
+        THE_CAMERAS_NODE_RUN_ID,
+        1,
+        machine_ns_at_pace(pace_ns(1)),
+        || machine_ns_at_pace(pace_ns(1)),
+        || Err::<(), _>("the write failed"),
+    );
+    assert_eq!(failed, Err("the write failed"));
+    let anchored_anew = written_by(
+        &project_clock,
+        THE_CAMERAS_NODE_RUN_ID,
+        0,
+        pace_ns(2),
+        pace_ns(2),
+    )
+    .expect("the restarted device's frame is written on a tick of the beat");
+    publish_the_ticks_reported(&project_clock);
+
+    assert_eq!(anchored_anew, first + 2);
+    assert_eq!(newest_published(&project_clock), Some(anchored_anew));
+    assert_eq!(
+        project_clock.published().beat_ticks_the_source_skipped,
+        1,
+        "the tick of the failed write is passed over"
+    );
+}
+
+/// A helper-placed camera is told the tick of a frame it never says it wrote, and the source
+/// falls silent: the beat passes to its timer after that tick, which is never published, so it
+/// is counted skipped.
+///
+/// Fail-without-fix: count only the fallback, and the tick decided but never published is
+/// skipped by every follower yet counted by none.
+#[test]
+fn a_tick_decided_but_never_published_when_the_source_falls_silent_is_counted_as_skipped() {
+    let project_clock = a_clock_naming_a_camera();
+    let tell = |sequence: u64| {
+        project_clock
+            .decide_the_tick_of_a_device_frame_its_helper_writes(
+                THE_CAMERAS_NODE_RUN_ID,
+                sequence,
+                machine_monotonic_now_ns(),
+            )
+            .expect("the camera drives the beat")
+    };
+    let written = tell(0);
+    assert!(project_clock.report_the_device_frame_its_helper_wrote(written.index));
+    publish_the_ticks_reported(&project_clock);
+    let never_written = tell(1);
+    publish_the_ticks_reported(&project_clock);
+    {
+        let writes_held_off = project_clock.hold_off_device_frame_writes();
+        assert!(
+            project_clock.hand_the_beat_to_its_timer_after_its_source_fell_silent(
+                &writes_held_off,
+                machine_monotonic_now_ns()
+            )
+        );
+    }
+
+    assert_eq!(never_written.index, written.index + 1);
+    let published = project_clock.published();
+    assert_eq!(published.beat_source_fallbacks, 1);
+    assert_eq!(
+        published.beat_ticks_the_source_skipped, 1,
+        "the tick decided for the frame never written is skipped"
+    );
+}

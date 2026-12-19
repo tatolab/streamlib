@@ -15,7 +15,7 @@ use super::node_scheduling_loop::*;
 use crate::core::context::{BeatTickPublishedAfter, ProjectBeat, ProjectBeatAsItIsDriven};
 use crate::core::context::{
     DeviceFrameOfABeatSource, DeviceFrameTick, DrivenBy, ProjectBeatTick,
-    the_tick_a_device_frame_is_written_on,
+    WhoseFramesTheAnchorCounts, the_tick_a_device_frame_is_written_on,
 };
 use crate::core::execution::continuous_schedule::beat_tick_of_the_run_in_progress;
 use crate::iceoryx2::{InputMailboxesInner, OutputWriterInner};
@@ -73,6 +73,7 @@ impl World {
                 sequence: self.frames_delivered,
                 capture_pace_ns: self.pace_now_ns,
             },
+            WhoseFramesTheAnchorCounts::TheFramesOwnDevice,
             self.pace_now_ns,
         );
         if let DeviceFrameTick::AnchorsTheBeat(anchor) = frame_tick {

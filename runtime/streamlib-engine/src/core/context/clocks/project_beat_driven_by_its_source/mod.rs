@@ -436,15 +436,26 @@ impl DeviceFrameTick {
     }
 }
 
+/// Whose device's frames the anchor a frame's tick may be counted from was set by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhoseFramesTheAnchorCounts {
+    /// The device of the frame's own node, whose sequence goes on from it.
+    TheFramesOwnDevice,
+    /// Another node's device, whose sequence says nothing of this frame's.
+    AnotherDevice,
+}
+
 /// The tick `frame` is written on, the beat driven as `driven` at pace time `pace_now_ns`, the
-/// newest frame written on `newest_written`: counted from the anchor while device frames drive the
-/// beat and that tick is later than every tick written or published; otherwise anchoring the
+/// newest frame written on `newest_written`, the anchor counting `whose_frames` frames: counted
+/// from the anchor while device frames drive the beat, the anchor counts the frame's own device's
+/// frames, and that tick is later than every tick written or published; otherwise anchoring the
 /// beat past them, and past the newest tick the timer has reached. A tick's pace time is its
 /// frame's capture, kept after the newest written.
 pub fn the_tick_a_device_frame_is_written_on(
     driven: &ProjectBeatAsItIsDriven,
     newest_written: Option<ProjectBeatTick>,
     frame: DeviceFrameOfABeatSource,
+    whose_frames: WhoseFramesTheAnchorCounts,
     pace_now_ns: i64,
 ) -> DeviceFrameTick {
     let pace_ns = newest_written.map_or(frame.capture_pace_ns, |written| {
@@ -461,9 +472,9 @@ pub fn the_tick_a_device_frame_is_written_on(
     match driven.driven_by {
         DrivenBy::DeviceFrames { anchor, newest, .. } => {
             let earliest = after_every_tick_written.max(newest.index.saturating_add(1));
-            let counted = frame
-                .sequence
-                .checked_sub(anchor.device_frame_sequence)
+            let counted = (whose_frames == WhoseFramesTheAnchorCounts::TheFramesOwnDevice)
+                .then_some(frame.sequence)
+                .and_then(|sequence| sequence.checked_sub(anchor.device_frame_sequence))
                 .and_then(|frames_after_the_anchor| i64::try_from(frames_after_the_anchor).ok())
                 .map(|frames_after_the_anchor| {
                     anchor.tick.index.saturating_add(frames_after_the_anchor)

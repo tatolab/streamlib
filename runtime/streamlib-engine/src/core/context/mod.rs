@@ -108,7 +108,7 @@ pub use clocks::project_beat_driven_by_its_source::{
     BeatSourceNameCast, BeatTickPublishedAfter, DeviceFrameAnchor,
     DeviceFrameCapturesOfABeatSource, DeviceFrameOfABeatSource, DeviceFrameTick, DrivenBy,
     PERIODS_A_SILENT_BEAT_SOURCE_IS_WAITED_FOR, ProjectBeatAsItIsDriven, ProjectBeatEpoch,
-    the_tick_a_device_frame_is_written_on,
+    WhoseFramesTheAnchorCounts, the_tick_a_device_frame_is_written_on,
 };
 pub(crate) use clocks::project_clock::project_time_now_ns_on;
 pub use clocks::project_clock::{

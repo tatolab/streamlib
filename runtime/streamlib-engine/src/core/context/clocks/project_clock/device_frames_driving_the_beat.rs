@@ -10,11 +10,12 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use parking_lot::{Condvar, Mutex, MutexGuard, RwLock};
+use streamlib_runtime_client_contract::local_api_wire_contract::ticks_passed_over_between;
 
 use super::super::notes_counted_for_waiters::NotesCountedForWaiters;
 use super::super::project_beat_driven_by_its_source::{
     BeatTickPublishedAfter, DeviceFrameOfABeatSource, DeviceFrameTick, DrivenBy,
-    ProjectBeatAsItIsDriven, the_tick_a_device_frame_is_written_on,
+    ProjectBeatAsItIsDriven, WhoseFramesTheAnchorCounts, the_tick_a_device_frame_is_written_on,
     ticks_a_device_frame_passes_over,
 };
 use super::{
@@ -40,6 +41,9 @@ pub(super) struct DeviceFramesDrivingTheBeatOfAProjectClock {
     beat_source_node_run_id: RwLock<Option<String>>,
     /// The newest tick a frame was written on; held while a frame is written.
     newest_written: Mutex<Option<ProjectBeatTick>>,
+    /// The node run id of the node whose frame set the beat's anchor, so only its device's
+    /// sequence is counted from it; read and written only while `newest_written` is held.
+    node_run_id_whose_frame_anchors_the_beat: Mutex<Option<String>>,
     /// The report of the frame a helper-placed source was told the tick of and has not yet said
     /// it wrote.
     report_awaiting_its_helpers_write: Mutex<Option<DeviceFrameReport>>,
@@ -123,14 +127,14 @@ impl ProjectClock {
         machine_now_ns: impl FnOnce() -> i64,
         write: impl FnOnce() -> Result<Written, Failure>,
     ) -> Result<Written, Failure> {
-        let (newest_written, decided) = self.decide_the_tick_of_a_device_frame_of_the_node(
-            node_run_id,
-            sequence,
-            capture_machine_ns,
-            machine_now_ns,
-        );
-        let Some((tick_of_the_write, report)) = decided else {
-            drop(newest_written);
+        let Some((_writes_held_while_it_writes, tick_of_the_write, report)) = self
+            .decide_the_tick_of_a_device_frame_of_the_node(
+                node_run_id,
+                sequence,
+                capture_machine_ns,
+                machine_now_ns,
+            )
+        else {
             return write();
         };
         let written = run_on_a_tick(tick_of_the_write, write);
@@ -158,13 +162,13 @@ impl ProjectClock {
         sequence: u64,
         capture_machine_ns: i64,
     ) -> Option<TickOfARun> {
-        let (_newest_written, decided) = self.decide_the_tick_of_a_device_frame_of_the_node(
-            node_run_id,
-            sequence,
-            capture_machine_ns,
-            machine_monotonic_now_ns,
-        );
-        let (tick_of_the_write, report) = decided?;
+        let (_writes_held, tick_of_the_write, report) = self
+            .decide_the_tick_of_a_device_frame_of_the_node(
+                node_run_id,
+                sequence,
+                capture_machine_ns,
+                machine_monotonic_now_ns,
+            )?;
         *self
             .device_frames_driving_the_beat
             .report_awaiting_its_helpers_write
@@ -189,43 +193,64 @@ impl ProjectClock {
         true
     }
 
-    /// Hold device frame writes, and, when this clock's beat source resolves to the node
-    /// `node_run_id`, decide the tick of its frame of place `sequence`, the tick a write of it
-    /// runs on and its report; the writes stay held while what this returns is.
+    /// When this clock's beat source resolves to the node `node_run_id`, hold device frame
+    /// writes and decide the tick of its frame of place `sequence`: the writes held, which stay
+    /// held while they are, the tick a write of it runs on, and its report. `None`, holding
+    /// nothing, for any other node, so its writes never wait on the source's.
     fn decide_the_tick_of_a_device_frame_of_the_node(
         &self,
         node_run_id: &str,
         sequence: u64,
         capture_machine_ns: i64,
         machine_now_ns: impl FnOnce() -> i64,
-    ) -> (
+    ) -> Option<(
         MutexGuard<'_, Option<ProjectBeatTick>>,
-        Option<(TickOfARun, DeviceFrameReport)>,
-    ) {
+        TickOfARun,
+        DeviceFrameReport,
+    )> {
+        let drives_the_beat =
+            || self.names_a_beat_source() && self.its_beat_source_is_the_node(node_run_id);
+        if !drives_the_beat() {
+            return None;
+        }
         let mut newest_written = self.device_frames_driving_the_beat.newest_written.lock();
-        let decided = (self.names_a_beat_source() && self.its_beat_source_is_the_node(node_run_id))
-            .then(|| {
-                self.decide_the_tick_of_a_device_frame(
-                    &mut newest_written,
-                    sequence,
-                    capture_machine_ns,
-                    machine_now_ns,
-                )
-            });
-        (newest_written, decided)
+        // The source may have resolved to another node while this one waited on the writes.
+        if !drives_the_beat() {
+            return None;
+        }
+        let (tick_of_the_write, report) = self.decide_the_tick_of_a_device_frame(
+            &mut newest_written,
+            node_run_id,
+            sequence,
+            capture_machine_ns,
+            machine_now_ns,
+        );
+        Some((newest_written, tick_of_the_write, report))
     }
 
-    /// Decide the tick of the device frame of place `sequence`, captured at machine monotonic
-    /// `capture_machine_ns`, after the newest written, at machine monotonic `machine_now_ns`
-    /// read with the clock held: anchor the beat on it when its count cannot go on, and note it
-    /// as the newest written. The tick a write of it runs on, and its report.
+    /// Decide the tick of the device frame of place `sequence` of the node `node_run_id`,
+    /// captured at machine monotonic `capture_machine_ns`, after the newest written, at machine
+    /// monotonic `machine_now_ns` read with the clock held: anchor the beat on it when its count
+    /// cannot go on, as when another node's frame set the anchor, and note it as the newest
+    /// written. The tick a write of it runs on, and its report.
     fn decide_the_tick_of_a_device_frame(
         &self,
         newest_written: &mut Option<ProjectBeatTick>,
+        node_run_id: &str,
         sequence: u64,
         capture_machine_ns: i64,
         machine_now_ns: impl FnOnce() -> i64,
     ) -> (TickOfARun, DeviceFrameReport) {
+        let mut node_run_id_whose_frame_anchors_the_beat = self
+            .device_frames_driving_the_beat
+            .node_run_id_whose_frame_anchors_the_beat
+            .lock();
+        let whose_frames =
+            if node_run_id_whose_frame_anchors_the_beat.as_deref() == Some(node_run_id) {
+                WhoseFramesTheAnchorCounts::TheFramesOwnDevice
+            } else {
+                WhoseFramesTheAnchorCounts::AnotherDevice
+            };
         let (frame_tick, period_ns, anchored) = {
             let mut published = self.published.write();
             let machine_now_ns = machine_now_ns();
@@ -238,6 +263,7 @@ impl ProjectClock {
                 &driven,
                 *newest_written,
                 frame,
+                whose_frames,
                 pace_time_ns_on_a_published_clock(&published, machine_now_ns),
             );
             let anchored = if let DeviceFrameTick::AnchorsTheBeat(anchor) = frame_tick {
@@ -252,6 +278,8 @@ impl ProjectClock {
             (frame_tick, driven.beat.period_ns_rounded(), anchored)
         };
         if anchored {
+            *node_run_id_whose_frame_anchors_the_beat = Some(node_run_id.to_owned());
+            drop(node_run_id_whose_frame_anchors_the_beat);
             self.device_frames_driving_the_beat.beat_publishes.note();
         }
         let tick = frame_tick.tick();
@@ -313,8 +341,9 @@ impl ProjectClock {
 
     /// Publish the tick `report`'s frame was written on, to the project's helpers and to every
     /// node waiting on a tick, counting the ticks it passes over after the newest published,
-    /// so a tick decided for a frame never reported counts as skipped; `false`, changing nothing,
-    /// unless device frames drive the beat and the tick is newer than the newest published.
+    /// whether it is counted from the anchor or anchors the beat anew, so a tick decided for a
+    /// frame never reported counts as skipped; `false`, changing nothing, unless device frames
+    /// drive the beat and the tick is newer than the newest published.
     pub fn publish_the_tick_of_a_device_frame(&self, report: DeviceFrameReport) -> bool {
         let mut published = self.published.write();
         let as_read = ProjectBeatAsItIsDriven::read_off_the_board(&published);
@@ -326,7 +355,8 @@ impl ProjectClock {
         else {
             return false;
         };
-        let ticks_passed_over = ticks_a_device_frame_passes_over(Some(newest), report.frame_tick);
+        let ticks_passed_over =
+            ticks_passed_over_between(newest.index, report.frame_tick.tick().index);
         let next = driven.written_onto_the_board(*published);
         let next = streamlib_ipc_types::ProjectClockBoardEntry {
             beat_ticks_the_source_skipped: next
@@ -349,24 +379,33 @@ impl ProjectClock {
 
     /// Hand the beat, whose source fell silent, to its timer from pace time `pace_now_ns` on,
     /// counted from the tick after the newest frame written or published, and count the
-    /// fallback; `false`, changing nothing, unless device frames drive it now.
+    /// fallback, and as skipped each tick decided for a frame after the newest published, which
+    /// is never published now; `false`, changing nothing, unless device frames drive it now.
     pub fn hand_the_beat_to_its_timer_after_its_source_fell_silent(
         &self,
         writes_held_off: &DeviceFrameWritesHeldOff<'_>,
         pace_now_ns: i64,
     ) -> bool {
         let mut published = self.published.write();
-        let Some(driven) = ProjectBeatAsItIsDriven::read_off_the_board(&published)
-            .handed_to_its_timer_after_its_source_fell_silent(
-                *writes_held_off.newest_written,
-                pace_now_ns,
-            )
-        else {
+        let as_read = ProjectBeatAsItIsDriven::read_off_the_board(&published);
+        let DrivenBy::DeviceFrames { newest, .. } = as_read.driven_by else {
             return false;
         };
+        let Some(driven) = as_read.handed_to_its_timer_after_its_source_fell_silent(
+            *writes_held_off.newest_written,
+            pace_now_ns,
+        ) else {
+            return false;
+        };
+        let ticks_never_published = writes_held_off.newest_written.map_or(0, |written| {
+            u64::try_from(written.index.saturating_sub(newest.index)).unwrap_or(0)
+        });
         let next = driven.written_onto_the_board(*published);
         let next = streamlib_ipc_types::ProjectClockBoardEntry {
             beat_source_fallbacks: next.beat_source_fallbacks.saturating_add(1),
+            beat_ticks_the_source_skipped: next
+                .beat_ticks_the_source_skipped
+                .saturating_add(ticks_never_published),
             ..next
         };
         self.publish(&mut published, next);
