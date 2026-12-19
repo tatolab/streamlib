@@ -7,11 +7,11 @@ use std::time::Duration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::os::fd::OwnedFd;
 
-use super::continuous_schedule::run_on_a_tick;
 pub use super::continuous_schedule::{
     ContinuousPace, ContinuousSchedule, next_continuous_deadline_ns,
 };
-use super::reactive_runs_on_the_beat::ReactiveRunsOnTheBeat;
+use super::continuous_schedule::{TicksOfANodesRuns, run_on_a_tick};
+use super::reactive_runs_on_the_beat::{ReactiveRunsOnTheBeat, WhatThisLookFound};
 use crate::core::context::{ProjectBeat, ProjectClock, ProjectClockSpec};
 use crate::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 
@@ -163,7 +163,14 @@ pub fn run_reactive_scheduling_loop(
             tracing::info!("[{node_name_for_logs}] its scheduling loop was stopped");
             return;
         }
-        if runs.follows_the_steps(host, project_clock) {
+        // A bag can be waiting with no notification left to wake on it: one
+        // published after a first link's subscriber existed and before its
+        // listener did, which notified nobody. So the loop asks before it waits.
+        // Every path that is not waking on the listener drains it too, so the
+        // next wait wakes only for a notification sent after this pass looked
+        // at its ports, never for one it already answered.
+        let mut found = runs.look(host, project_clock);
+        if found == Some(WhatThisLookFound::FollowTheSteps) {
             if runs.run_the_steps_while_it_follows_them(host, project_clock)
                 == NodeSchedulingLoopControl::Stop
             {
@@ -174,41 +181,37 @@ pub fn run_reactive_scheduling_loop(
         }
         send_each_kept_message_to_a_reader_it_missed(host);
 
-        // A bag can be waiting with no notification left to wake on it: one
-        // published after a first link's subscriber existed and before its
-        // listener did, which notified nobody. So the loop asks before it waits.
-        // Every path that is not waking on the listener drains it too, so the
-        // next wait wakes only for a notification sent after this pass looked
-        // at its ports, never for one it already answered.
-        if !runs.a_run_is_due(host, project_clock).unwrap_or(false) {
+        if !found.is_some_and(WhatThisLookFound::is_a_run) {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             let waited = match waiter.as_ref() {
-                Some(waiter) => {
-                    match waiter.wait(runs.longest_wait(project_clock, REACTIVE_WAIT_BOUND)) {
-                        ReactiveLoopWakeOutcome::Notified => {
-                            drain_input_listener(host);
-                            NodeSchedulingLoopControl::KeepRunning
-                        }
-                        ReactiveLoopWakeOutcome::ControlArrived => {
-                            if host.take_the_control_its_fd_announced()
-                                == NodeSchedulingLoopControl::Stop
-                            {
-                                return;
-                            }
-                            continue;
-                        }
-                        ReactiveLoopWakeOutcome::Interrupted => {
-                            if host.after_a_signal_interrupted_a_wait()
-                                == NodeSchedulingLoopControl::Stop
-                            {
-                                return;
-                            }
-                            continue;
-                        }
-                        ReactiveLoopWakeOutcome::TimedOut => continue,
-                        ReactiveLoopWakeOutcome::Error => wait_without_a_waiter_then_drain(host),
+                Some(waiter) => match waiter.wait(ReactiveRunsOnTheBeat::longest_wait(
+                    found,
+                    project_clock,
+                    REACTIVE_WAIT_BOUND,
+                )) {
+                    ReactiveLoopWakeOutcome::Notified => {
+                        drain_input_listener(host);
+                        NodeSchedulingLoopControl::KeepRunning
                     }
-                }
+                    ReactiveLoopWakeOutcome::ControlArrived => {
+                        if host.take_the_control_its_fd_announced()
+                            == NodeSchedulingLoopControl::Stop
+                        {
+                            return;
+                        }
+                        continue;
+                    }
+                    ReactiveLoopWakeOutcome::Interrupted => {
+                        if host.after_a_signal_interrupted_a_wait()
+                            == NodeSchedulingLoopControl::Stop
+                        {
+                            return;
+                        }
+                        continue;
+                    }
+                    ReactiveLoopWakeOutcome::TimedOut => continue,
+                    ReactiveLoopWakeOutcome::Error => wait_without_a_waiter_then_drain(host),
+                },
                 None => wait_without_a_waiter_then_drain(host),
             };
             #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -217,15 +220,15 @@ pub fn run_reactive_scheduling_loop(
                 return;
             }
 
-            if runs.follows_the_steps(host, project_clock)
-                || !runs.a_run_is_due(host, project_clock).unwrap_or(true)
-            {
+            // A node with no input mailboxes runs once each wake.
+            found = runs.look(host, project_clock);
+            if !found.is_none_or(WhatThisLookFound::is_a_run) {
                 continue;
             }
         }
 
         loop {
-            runs.run_the_run_due(host, project_clock);
+            runs.run(found, host, project_clock);
 
             if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
                 tracing::info!("[{node_name_for_logs}] its scheduling loop was stopped");
@@ -238,9 +241,8 @@ pub fn run_reactive_scheduling_loop(
             // clears is one that check sees.
             drain_input_listener(host);
 
-            if runs.follows_the_steps(host, project_clock)
-                || !runs.a_run_is_due(host, project_clock).unwrap_or(false)
-            {
+            found = runs.look(host, project_clock);
+            if !found.is_some_and(WhatThisLookFound::is_a_run) {
                 break;
             }
         }
@@ -292,13 +294,21 @@ pub(crate) enum ContinuousLoopWaitOutcome {
     StoppedWaitingEarly,
 }
 
+/// Run a continuous node that paces itself on real time, outside the step
+/// barrier: its runs keep time of their own, so what it writes carries no tick
+/// of the project's beat for a reactive node to follow.
 pub fn run_continuous_scheduling_loop_on_real_time(
     host: &mut impl NodeSchedulingLoopHost,
     interval_ms: u32,
 ) {
     let machine_clock = ProjectClock::starting_now(ProjectClockSpec::real());
-    let why_the_loop_left =
-        run_continuous_scheduling_on_the_interval_grid(host, &machine_clock, interval_ms, || false);
+    let why_the_loop_left = run_continuous_scheduling_on_the_interval_grid(
+        host,
+        &machine_clock,
+        interval_ms,
+        |pace| TicksOfANodesRuns::with_a_period_of(pace.period_ns()),
+        || false,
+    );
     debug_assert_eq!(why_the_loop_left, ContinuousLoopLeftItsMode::Stopped);
 }
 
@@ -317,9 +327,13 @@ pub fn run_continuous_scheduling_loop_on_its_project_clock(
                 &mut last_step_handled,
             )
         } else {
-            run_continuous_scheduling_on_the_interval_grid(host, project_clock, interval_ms, || {
-                project_clock.runs_behind_the_step_barrier()
-            })
+            run_continuous_scheduling_on_the_interval_grid(
+                host,
+                project_clock,
+                interval_ms,
+                |pace| pace.ticks_of_its_runs(),
+                || project_clock.runs_behind_the_step_barrier(),
+            )
         };
         if why_the_loop_left_its_mode == ContinuousLoopLeftItsMode::Stopped {
             return;
@@ -327,15 +341,18 @@ pub fn run_continuous_scheduling_loop_on_its_project_clock(
     }
 }
 
+/// Run a continuous node on its pace's grid on `clock_it_paces_on`, each run's
+/// tick counted by `ticks_of_its_runs`, until `leaves_when` holds.
 fn run_continuous_scheduling_on_the_interval_grid(
     host: &mut impl NodeSchedulingLoopHost,
     clock_it_paces_on: &impl ClockANodeSchedulingLoopPacesOn,
     interval_ms: u32,
+    ticks_of_its_runs: impl FnOnce(ContinuousPace) -> TicksOfANodesRuns,
     leaves_when: impl Fn() -> bool,
 ) -> ContinuousLoopLeftItsMode {
     let pace = ContinuousPace::of(interval_ms, clock_it_paces_on.beat());
     let mut schedule = ContinuousSchedule::starting_at(pace, clock_it_paces_on.pace_now_ns());
-    let mut ticks = pace.ticks_of_its_runs();
+    let mut ticks = ticks_of_its_runs(pace);
     let mut ticks_skipped_before_this_run = 0;
 
     loop {

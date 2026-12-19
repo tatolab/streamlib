@@ -11,8 +11,8 @@ mod tests;
 mod tick_of_a_run;
 
 pub use tick_of_a_run::{
-    TickOfARun, TicksOfANodesRuns, beat_tick_of_the_run_in_progress, run_on_a_tick,
-    tick_of_the_run_in_progress,
+    TickOfARun, TicksOfANodesRuns, WhatTheTickCounts, beat_tick_a_follower_reads_up_to,
+    beat_tick_of_the_run_in_progress, run_on_a_tick, tick_of_the_run_in_progress,
 };
 
 /// What a continuous node runs on.

@@ -4,7 +4,7 @@
 use serde::de::DeserializeOwned;
 
 use crate::core::error::{Error, Result};
-use crate::core::execution::continuous_schedule::beat_tick_of_the_run_in_progress;
+use crate::core::execution::continuous_schedule::beat_tick_a_follower_reads_up_to;
 use crate::iceoryx2::channel_name::InboundLinkName;
 use crate::iceoryx2::input_port_message_payload::{BorrowedChannelSample, InputPortMessagePayload};
 use crate::iceoryx2::loss_counters::InboundLinkDroppedBagCounter;
@@ -70,13 +70,9 @@ impl InputMailboxesInner {
                     }
                 };
                 let mut channel_user_header = *sample.user_header();
-                if let Some(beat_tick) = channel_user_header.beat_tick() {
-                    bound.newest_beat_tick_brought = Some(
-                        bound
-                            .newest_beat_tick_brought
-                            .map_or(beat_tick, |newest| newest.max(beat_tick)),
-                    );
-                }
+                bound.newest_beat_tick_brought = bound
+                    .newest_beat_tick_brought
+                    .max(channel_user_header.beat_tick());
                 if bound.bags_the_ring_overwrote.is_the_last_number_received(
                     sample.origin(),
                     channel_user_header.sequence_number,
@@ -237,8 +233,8 @@ impl InputMailboxesInner {
     }
 
     /// Pop the next queued frame for `port` per its read mode and strip its
-    /// header — on a `newest` port read by a run on a tick of the project's beat,
-    /// the newest frame of that tick or an earlier one, the later ones left for
+    /// header — on a `newest` port read by a run of a reactive node on a tick of
+    /// the project's beat it follows, the newest frame of that tick or an earlier one, the later ones left for
     /// a later run — or `None` when the mailbox is empty — or, bound for a stage, when
     /// that stage is no longer the one installed on the port, so a read that
     /// outlived a rewire takes none of the new wiring's bags.
@@ -264,7 +260,7 @@ impl InputMailboxesInner {
             }
             let popped = match (
                 port_config.mailbox.read_mode(),
-                beat_tick_of_the_run_in_progress(),
+                beat_tick_a_follower_reads_up_to(),
             ) {
                 (ReadMode::SkipToLatest, None) => port_config.mailbox.pop_latest(),
                 (ReadMode::SkipToLatest, Some(beat_tick)) => port_config

@@ -7,6 +7,7 @@ use crate::iceoryx2::audio_window::ResolvedAudioWindowContract;
 use crate::iceoryx2::channel_sample_test_support::TestChannelSample;
 use crate::iceoryx2::read_mode::ReadMode;
 
+mod a_follower_reads_no_message_of_a_later_tick;
 mod audio_window_contract_settling;
 mod audio_windowed_reads;
 mod frames_lost_before_the_read;

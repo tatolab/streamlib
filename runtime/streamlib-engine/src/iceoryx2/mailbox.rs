@@ -275,8 +275,10 @@ impl PortMailbox {
     /// read.
     ///
     /// As with [`Self::pop_latest`], the entries passed over are not counted.
-    pub fn pop_latest_written_on_a_beat_tick_at_most(
-        &self,
+    /// It takes the mailbox exclusively, so no push lands between its pops and
+    /// its pushes back and reorders what stays.
+    pub(crate) fn pop_latest_written_on_a_beat_tick_at_most(
+        &mut self,
         newest_beat_tick: i64,
     ) -> Option<PortMailboxDeliveredBag> {
         let mut latest = None;
@@ -573,7 +575,7 @@ mod tests {
     fn a_run_on_a_tick_reads_no_bag_written_on_a_later_tick() {
         let counts = DroppedBagCountsByInboundLink::default();
         let counter = counts.counter_for_inbound_link("L-capped");
-        let mailbox = PortMailbox::new(4, ReadMode::SkipToLatest);
+        let mut mailbox = PortMailbox::new(4, ReadMode::SkipToLatest);
         for (payload, beat_tick) in [(4u8, Some(4)), (5, Some(5)), (6, Some(6)), (0, None)] {
             mailbox.push_frame_from_inbound_link(
                 InputPortMessagePayload::OwnedBytes(vec![payload]),

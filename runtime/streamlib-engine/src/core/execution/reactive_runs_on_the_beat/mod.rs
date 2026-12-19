@@ -19,11 +19,13 @@
 //! than [`TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR`] behind the beat is
 //! not waited on, and once no link is live the node runs whenever an input
 //! arrives, as any reactive node does. Ticks passed over are skipped and
-//! counted, never caught up.
+//! counted, never caught up. A run that advances the tick is the only one per
+//! tick; after it, while an in-order port still holds messages, the node runs
+//! again on the same tick until they are taken, so none is lost.
 
 use std::time::Duration;
 
-use super::continuous_schedule::{TicksOfANodesRuns, run_on_a_tick};
+use super::continuous_schedule::{TicksOfANodesRuns, WhatTheTickCounts, run_on_a_tick};
 use super::node_scheduling_loop::{
     CONTINUOUS_LOOP_CLOCK_RECHECK, ClockANodeSchedulingLoopPacesOn, NodeSchedulingLoopControl,
     NodeSchedulingLoopHost, drain_input_listener, send_each_kept_message_to_a_reader_it_missed,
@@ -39,8 +41,51 @@ mod tests;
 /// upstream that stopped writing delays one run only briefly.
 pub(crate) const TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR: i64 = 4;
 
+/// The oldest and the newest of the newest ticks the live beat inbound links
+/// of a node brought: the tick every live link has brought, and the newest any
+/// has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NewestBeatTicksOfTheLiveLinks {
+    pub(crate) every_live_link_brought: i64,
+    pub(crate) newest_any_brought: i64,
+}
+
+/// The oldest live tick of the beat at `current_beat_tick`: a link whose
+/// newest tick is older is silent, and waited on no longer.
+pub(crate) fn the_oldest_live_beat_tick(current_beat_tick: i64) -> i64 {
+    current_beat_tick.saturating_sub(TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR)
+}
+
+/// Fold the newest tick each beat inbound link brought (`None` for one that
+/// brought none yet) into [`NewestBeatTicksOfTheLiveLinks`] over the links whose
+/// newest tick is `oldest_live_tick` or later; `None` when no link is live.
+pub(crate) fn newest_beat_ticks_of_the_live_links(
+    newest_beat_tick_of_each_link: impl IntoIterator<Item = Option<i64>>,
+    oldest_live_tick: i64,
+) -> Option<NewestBeatTicksOfTheLiveLinks> {
+    newest_beat_tick_of_each_link
+        .into_iter()
+        .flatten()
+        .filter(|newest| *newest >= oldest_live_tick)
+        .fold(None, |folded, newest| {
+            Some(match folded {
+                None => NewestBeatTicksOfTheLiveLinks {
+                    every_live_link_brought: newest,
+                    newest_any_brought: newest,
+                },
+                Some(NewestBeatTicksOfTheLiveLinks {
+                    every_live_link_brought,
+                    newest_any_brought,
+                }) => NewestBeatTicksOfTheLiveLinks {
+                    every_live_link_brought: every_live_link_brought.min(newest),
+                    newest_any_brought: newest_any_brought.max(newest),
+                },
+            })
+        })
+}
+
 /// What a node that follows the beat runs next, judged from the newest tick
-/// each of its beat inbound links brought.
+/// its live beat inbound links brought.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WhatAFollowerRunsOnNext {
     /// Every live beat inbound link brought this tick or a later one, and the
@@ -54,25 +99,17 @@ pub(crate) enum WhatAFollowerRunsOnNext {
     WhateverArrives,
 }
 
-/// What a node that last ran on `last_tick_run` runs next, its beat inbound
-/// links having brought `newest_beat_tick_of_each_link` (`None` for a link
-/// that brought none yet) while the beat is at `current_beat_tick`.
+/// What a node that last ran on `last_tick_run` runs next, its live beat
+/// inbound links having brought `live` (`None` when none is live).
 pub(crate) fn what_a_follower_runs_on_next(
-    newest_beat_tick_of_each_link: impl IntoIterator<Item = Option<i64>>,
-    current_beat_tick: i64,
+    live: Option<NewestBeatTicksOfTheLiveLinks>,
     last_tick_run: Option<i64>,
 ) -> WhatAFollowerRunsOnNext {
-    let oldest_tick_a_live_link_holds =
-        current_beat_tick.saturating_sub(TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR);
-    let newest_tick_of_each_live_link: Vec<i64> = newest_beat_tick_of_each_link
-        .into_iter()
-        .flatten()
-        .filter(|newest| *newest >= oldest_tick_a_live_link_holds)
-        .collect();
-    let (Some(every_live_link_brought), Some(newest_any_brought)) = (
-        newest_tick_of_each_live_link.iter().min().copied(),
-        newest_tick_of_each_live_link.iter().max().copied(),
-    ) else {
+    let Some(NewestBeatTicksOfTheLiveLinks {
+        every_live_link_brought,
+        newest_any_brought,
+    }) = live
+    else {
         return WhatAFollowerRunsOnNext::WhateverArrives;
     };
     let not_run_yet = |tick: i64| last_tick_run.is_none_or(|last| tick > last);
@@ -85,18 +122,43 @@ pub(crate) fn what_a_follower_runs_on_next(
     }
 }
 
-/// The runs of one reactive node: on the beat while it follows it, and on
-/// each arrival otherwise.
+/// What one look at a reactive node's inputs and clock found it should do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WhatThisLookFound {
+    /// Its clock runs behind the step barrier and it follows the steps.
+    FollowTheSteps,
+    /// Run on this tick of the beat, the next its inputs all brought.
+    RunOnTheTick(i64),
+    /// Run again on this tick, the one it last ran on, to take what an
+    /// in-order port still holds.
+    DrainOnTheTick(i64),
+    /// Run on what arrived, on no tick.
+    RunOnWhatArrived,
+    /// Wait, for no longer than a tick: a live beat inbound link is behind
+    /// another, and may be falling silent.
+    WaitOnALinkBehind,
+    /// Wait for an input.
+    Wait,
+}
+
+impl WhatThisLookFound {
+    /// Whether it found a run due.
+    pub(crate) fn is_a_run(self) -> bool {
+        matches!(
+            self,
+            Self::RunOnTheTick(_) | Self::DrainOnTheTick(_) | Self::RunOnWhatArrived
+        )
+    }
+}
+
+/// The runs of one reactive node: on the beat while it follows it, in each
+/// step while it follows the steps, and on each arrival otherwise.
 #[derive(Debug, Default)]
 pub(crate) struct ReactiveRunsOnTheBeat {
     /// The tick the node last ran on, while it followed the beat.
     last_tick_run: Option<i64>,
     /// The beat its ticks were last counted on, and their times.
     ticks_of_its_runs: Option<(ProjectBeat, TicksOfANodesRuns)>,
-    /// The tick the next pass runs on; `None` for a run off the beat.
-    tick_the_next_run_is_on: Option<i64>,
-    /// Whether the node waits on a link behind another that brought a newer tick.
-    waits_on_a_link_behind: bool,
     /// Ticks skipped between two of its runs on the beat, so far.
     ticks_skipped: u64,
     /// The last step it handled while it followed the steps.
@@ -107,8 +169,7 @@ impl ReactiveRunsOnTheBeat {
     /// Whether the node follows the steps now: `clock` runs behind the step
     /// barrier, and the node was told inbound links from nodes that run in
     /// each step.
-    pub(crate) fn follows_the_steps(
-        &self,
+    fn follows_the_steps(
         host: &impl NodeSchedulingLoopHost,
         clock: &impl ClockANodeSchedulingLoopPacesOn,
     ) -> bool {
@@ -118,24 +179,139 @@ impl ReactiveRunsOnTheBeat {
                 .is_some_and(|beat_inbound_link_ids| !beat_inbound_link_ids.is_empty())
     }
 
-    /// Run the node once in each step, in its wave, for as long as it
-    /// [follows the steps](Self::follows_the_steps); `Stop` once a control
-    /// stopped it.
+    /// Look at the node's inputs and `clock` for what it should do now; `None`
+    /// for a node with no input mailboxes.
+    pub(crate) fn look(
+        &self,
+        host: &impl NodeSchedulingLoopHost,
+        clock: &impl ClockANodeSchedulingLoopPacesOn,
+    ) -> Option<WhatThisLookFound> {
+        if Self::follows_the_steps(host, clock) {
+            return Some(WhatThisLookFound::FollowTheSteps);
+        }
+        let mailboxes = host.input_mailboxes()?;
+        let run_on_what_arrived_or_wait = || {
+            if mailboxes.any_port_has_data() {
+                WhatThisLookFound::RunOnWhatArrived
+            } else {
+                WhatThisLookFound::Wait
+            }
+        };
+        let Some(beat_inbound_link_ids) = host
+            .beat_inbound_link_ids()
+            .filter(|beat_inbound_link_ids| !beat_inbound_link_ids.is_empty())
+            .filter(|_| !clock.runs_behind_the_step_barrier())
+        else {
+            return Some(run_on_what_arrived_or_wait());
+        };
+        let current_beat_tick = clock.beat().tick_at(clock.pace_now_ns()).index;
+        let live = mailboxes.newest_beat_ticks_of_the_live_links_among(
+            &beat_inbound_link_ids,
+            the_oldest_live_beat_tick(current_beat_tick),
+        );
+        Some(
+            match what_a_follower_runs_on_next(live, self.last_tick_run) {
+                WhatAFollowerRunsOnNext::TheTick(tick) => WhatThisLookFound::RunOnTheTick(tick),
+                WhatAFollowerRunsOnNext::NothingYet {
+                    a_link_brought_a_newer_tick,
+                } => match self.last_tick_run {
+                    Some(last_tick_run) if mailboxes.an_in_order_port_holds_a_message() => {
+                        WhatThisLookFound::DrainOnTheTick(last_tick_run)
+                    }
+                    _ if a_link_brought_a_newer_tick => WhatThisLookFound::WaitOnALinkBehind,
+                    _ => WhatThisLookFound::Wait,
+                },
+                WhatAFollowerRunsOnNext::WhateverArrives => run_on_what_arrived_or_wait(),
+            },
+        )
+    }
+
+    /// The longest the node waits for an input after `found` before it looks
+    /// again: one tick while it waits on a link behind another, so it runs
+    /// without a link that fell silent once the beat leaves that link behind;
+    /// `longest_otherwise` otherwise.
+    pub(crate) fn longest_wait(
+        found: Option<WhatThisLookFound>,
+        clock: &impl ClockANodeSchedulingLoopPacesOn,
+        longest_otherwise: Duration,
+    ) -> Duration {
+        if found != Some(WhatThisLookFound::WaitOnALinkBehind) {
+            return longest_otherwise;
+        }
+        let beat_period_ns = u64::try_from(clock.beat().period_ns_rounded()).unwrap_or(0);
+        Duration::from_nanos(beat_period_ns).min(longest_otherwise)
+    }
+
+    /// Run the run `found` names: on its tick, the ticks between it and the
+    /// node's run before counted skipped, or on what arrived. `found` that is
+    /// no run, or `None` for a node with no input mailboxes, runs on what
+    /// arrived.
+    pub(crate) fn run(
+        &mut self,
+        found: Option<WhatThisLookFound>,
+        host: &mut impl NodeSchedulingLoopHost,
+        clock: &impl ClockANodeSchedulingLoopPacesOn,
+    ) {
+        let (tick_index, ticks_skipped) = match found {
+            Some(WhatThisLookFound::RunOnTheTick(tick_index)) => {
+                let ticks_skipped = self.last_tick_run.map_or(0, |last_tick_run| {
+                    u64::try_from(tick_index.saturating_sub(last_tick_run).saturating_sub(1))
+                        .unwrap_or(0)
+                });
+                (tick_index, ticks_skipped)
+            }
+            Some(WhatThisLookFound::DrainOnTheTick(tick_index)) => (tick_index, 0),
+            _ => {
+                host.process(true);
+                return;
+            }
+        };
+        if ticks_skipped > 0 {
+            self.ticks_skipped = self.ticks_skipped.saturating_add(ticks_skipped);
+            tracing::debug!(
+                "a reactive node on the project's beat passed over {ticks_skipped} tick(s) its \
+                 inputs never all brought, which are skipped, not caught up ({} skipped so far)",
+                self.ticks_skipped
+            );
+        }
+        let beat = clock.beat();
+        let ticks = match &mut self.ticks_of_its_runs {
+            Some((counted_on, ticks)) if *counted_on == beat => ticks,
+            ticks_of_its_runs => {
+                &mut ticks_of_its_runs
+                    .insert((
+                        beat,
+                        TicksOfANodesRuns::counting(
+                            WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs,
+                            beat.period_ns_rounded(),
+                        ),
+                    ))
+                    .1
+            }
+        };
+        let tick = ticks.of_a_run_due(tick_index, beat.pace_ns_of_tick(tick_index), ticks_skipped);
+        run_on_a_tick(tick, || host.process(true));
+        self.last_tick_run = Some(tick_index);
+    }
+
+    /// Run the node once in each step, in its wave, for as long as it follows
+    /// the steps; `Stop` once a control stopped it.
     pub(crate) fn run_the_steps_while_it_follows_them(
         &mut self,
         host: &mut impl NodeSchedulingLoopHost,
         clock: &impl ClockANodeSchedulingLoopPacesOn,
     ) -> NodeSchedulingLoopControl {
-        let beat = clock.beat();
-        let mut ticks =
-            TicksOfANodesRuns::on_the_projects_beat_with_a_period_of(beat.period_ns_rounded());
+        let mut ticks = TicksOfANodesRuns::counting(
+            WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs,
+            clock.beat().period_ns_rounded(),
+        );
         host.note_whether_it_follows_the_steps(true);
         let left_with = loop {
             if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
                 break NodeSchedulingLoopControl::Stop;
             }
             send_each_kept_message_to_a_reader_it_missed(host);
-            if !self.follows_the_steps(host, clock) {
+            if !Self::follows_the_steps(host, clock) {
                 break NodeSchedulingLoopControl::KeepRunning;
             }
             let Some(step_index) = host.wait_for_a_step_opened_after(
@@ -158,104 +334,5 @@ impl ReactiveRunsOnTheBeat {
         };
         host.note_whether_it_follows_the_steps(false);
         left_with
-    }
-
-    /// Whether a run is due now, which [`Self::run_the_run_due`] runs: on the
-    /// beat for a node told beat inbound links while `clock` runs free of the
-    /// step barrier, and on whatever input arrived otherwise. `None` for a
-    /// node with no input mailboxes.
-    pub(crate) fn a_run_is_due(
-        &mut self,
-        host: &impl NodeSchedulingLoopHost,
-        clock: &impl ClockANodeSchedulingLoopPacesOn,
-    ) -> Option<bool> {
-        self.tick_the_next_run_is_on = None;
-        self.waits_on_a_link_behind = false;
-        let mailboxes = host.input_mailboxes()?;
-        let Some(beat_inbound_link_ids) = host
-            .beat_inbound_link_ids()
-            .filter(|beat_inbound_link_ids| !beat_inbound_link_ids.is_empty())
-            .filter(|_| !clock.runs_behind_the_step_barrier())
-        else {
-            return Some(mailboxes.any_port_has_data());
-        };
-        let newest_beat_tick_of_each_link = mailboxes.newest_beat_tick_each_inbound_link_brought();
-        let current_beat_tick = clock.beat().tick_at(clock.pace_now_ns()).index;
-        match what_a_follower_runs_on_next(
-            beat_inbound_link_ids
-                .iter()
-                .filter_map(|link_id| newest_beat_tick_of_each_link.get(link_id).copied()),
-            current_beat_tick,
-            self.last_tick_run,
-        ) {
-            WhatAFollowerRunsOnNext::TheTick(tick) => {
-                self.tick_the_next_run_is_on = Some(tick);
-                Some(true)
-            }
-            WhatAFollowerRunsOnNext::NothingYet {
-                a_link_brought_a_newer_tick,
-            } => {
-                self.waits_on_a_link_behind = a_link_brought_a_newer_tick;
-                Some(false)
-            }
-            WhatAFollowerRunsOnNext::WhateverArrives => Some(mailboxes.any_port_has_data()),
-        }
-    }
-
-    /// The longest the node waits for an input before it looks again: one tick
-    /// while it waits on a link behind another, so it runs without a link that
-    /// fell silent once the beat leaves that link behind; `longest_otherwise`
-    /// otherwise.
-    pub(crate) fn longest_wait(
-        &self,
-        clock: &impl ClockANodeSchedulingLoopPacesOn,
-        longest_otherwise: Duration,
-    ) -> Duration {
-        if !self.waits_on_a_link_behind {
-            return longest_otherwise;
-        }
-        let beat_period_ns = u64::try_from(clock.beat().period_ns_rounded()).unwrap_or(0);
-        Duration::from_nanos(beat_period_ns).min(longest_otherwise)
-    }
-
-    /// Run the run [`Self::a_run_is_due`] found due: as its tick when on the
-    /// beat, the ticks between it and the node's run before counted skipped.
-    pub(crate) fn run_the_run_due(
-        &mut self,
-        host: &mut impl NodeSchedulingLoopHost,
-        clock: &impl ClockANodeSchedulingLoopPacesOn,
-    ) {
-        let Some(tick_index) = self.tick_the_next_run_is_on.take() else {
-            host.process(true);
-            return;
-        };
-        let beat = clock.beat();
-        let ticks = match &mut self.ticks_of_its_runs {
-            Some((counted_on, ticks)) if *counted_on == beat => ticks,
-            ticks_of_its_runs => {
-                &mut ticks_of_its_runs
-                    .insert((
-                        beat,
-                        TicksOfANodesRuns::on_the_projects_beat_with_a_period_of(
-                            beat.period_ns_rounded(),
-                        ),
-                    ))
-                    .1
-            }
-        };
-        let ticks_skipped = self.last_tick_run.map_or(0, |last_tick_run| {
-            u64::try_from(tick_index.saturating_sub(last_tick_run).saturating_sub(1)).unwrap_or(0)
-        });
-        if ticks_skipped > 0 {
-            self.ticks_skipped = self.ticks_skipped.saturating_add(ticks_skipped);
-            tracing::debug!(
-                "a reactive node on the project's beat passed over {ticks_skipped} tick(s) its \
-                 inputs never all brought, which are skipped, not caught up ({} skipped so far)",
-                self.ticks_skipped
-            );
-        }
-        let tick = ticks.of_a_run_due(tick_index, beat.pace_ns_of_tick(tick_index), ticks_skipped);
-        run_on_a_tick(tick, || host.process(true));
-        self.last_tick_run = Some(tick_index);
     }
 }

@@ -27,10 +27,24 @@ pub struct TickOfARun {
     /// Ticks of the project's beat skipped just before this run, because the
     /// run before it went past them.
     pub ticks_skipped: u64,
-    /// Whether the run is on a tick of the project's beat, so `index` is the
-    /// beat's tick (or the step's, behind the step barrier) and what it writes
-    /// carries that tick; false for a run on an interval of the node's own.
-    pub on_the_projects_beat: bool,
+    /// What `index` counts, which decides whether what the run writes carries
+    /// it and how the run's `newest` reads take their messages.
+    pub counts: WhatTheTickCounts,
+}
+
+/// What the index of a run's tick counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhatTheTickCounts {
+    /// Runs on an interval of the node's own: what the run writes carries no
+    /// tick of the project's beat.
+    AnIntervalOfItsOwn,
+    /// The project's beat, or its steps behind the step barrier, which the
+    /// node runs on itself: what the run writes carries the tick.
+    TheProjectsBeat,
+    /// The project's beat, or its steps, as a reactive node follows it from
+    /// what its inputs brought: what the run writes carries the tick, and its
+    /// `newest` reads take no message written on a later tick.
+    TheProjectsBeatFollowedFromItsInputs,
 }
 
 /// The ticks a node's runs are for, each with the time since the one before.
@@ -38,24 +52,26 @@ pub struct TickOfARun {
 pub struct TicksOfANodesRuns {
     period_ns: i64,
     previous_pace_ns: Option<i64>,
-    on_the_projects_beat: bool,
+    counts: WhatTheTickCounts,
 }
 
 impl TicksOfANodesRuns {
     /// Ticks of runs on an interval of the node's own, `period_ns` long.
     pub fn with_a_period_of(period_ns: i64) -> Self {
-        Self {
-            period_ns,
-            previous_pace_ns: None,
-            on_the_projects_beat: false,
-        }
+        Self::counting(WhatTheTickCounts::AnIntervalOfItsOwn, period_ns)
     }
 
     /// Ticks of runs on the project's beat, or on its steps, `period_ns` apart.
     pub fn on_the_projects_beat_with_a_period_of(period_ns: i64) -> Self {
+        Self::counting(WhatTheTickCounts::TheProjectsBeat, period_ns)
+    }
+
+    /// Ticks that count `counts`, `period_ns` apart.
+    pub fn counting(counts: WhatTheTickCounts, period_ns: i64) -> Self {
         Self {
-            on_the_projects_beat: true,
-            ..Self::with_a_period_of(period_ns)
+            period_ns,
+            previous_pace_ns: None,
+            counts,
         }
     }
 
@@ -71,7 +87,7 @@ impl TicksOfANodesRuns {
             pace_ns,
             dt_ns,
             ticks_skipped,
-            on_the_projects_beat: self.on_the_projects_beat,
+            counts: self.counts,
         }
     }
 }
@@ -90,7 +106,16 @@ pub fn tick_of_the_run_in_progress() -> Option<TickOfARun> {
 /// which every message it writes carries; `None` outside a run on the beat.
 pub fn beat_tick_of_the_run_in_progress() -> Option<i64> {
     tick_of_the_run_in_progress()
-        .filter(|tick| tick.on_the_projects_beat)
+        .filter(|tick| tick.counts != WhatTheTickCounts::AnIntervalOfItsOwn)
+        .map(|tick| tick.index)
+}
+
+/// The tick of the project's beat a reactive node that follows it is running
+/// on, on this thread, past which its `newest` reads take nothing; `None`
+/// outside such a run.
+pub fn beat_tick_a_follower_reads_up_to() -> Option<i64> {
+    tick_of_the_run_in_progress()
+        .filter(|tick| tick.counts == WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs)
         .map(|tick| tick.index)
 }
 
