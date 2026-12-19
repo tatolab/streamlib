@@ -14,10 +14,11 @@
 //! reach its depth, runs once on what reached it if anything did, as the
 //! step's tick, and notes the step finished. It never waits on an arrival, so
 //! an upstream that wrote nothing in a step holds nothing. Within a step it
-//! takes the ordered messages its ports held when the step's first run began,
-//! running again on the step's tick while a port still holds one of them; a
-//! message that arrives later, as one from a node paced by real time may at
-//! any moment, waits for the next step, so no such node holds a step open.
+//! runs again on the step's tick only while a port still holds one of the
+//! ordered messages counted as the step began, and never more times than the
+//! most one port held. A message that arrives later, as one from a node paced
+//! by real time may at any moment, is read by one of those runs or waits for
+//! the next step, so no such node holds a step open.
 //!
 //! A tick no link ever brings holds nothing: a link whose newest tick is more
 //! than [`TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR`] behind the beat is
@@ -334,10 +335,10 @@ impl ReactiveRunsOnTheBeat {
                 let step_tick = i64::try_from(step_index).unwrap_or(i64::MAX);
                 let tick = ticks.of_a_run_due(step_tick, clock.pace_now_ns(), 0);
                 run_on_a_tick(tick, || host.process(true));
-                // Only what the ordered ports held as the step began is taken in it: a node
-                // outside the barrier, paced by real time, may keep writing, and what it writes
-                // later waits for the next step. The node runs no more times in the step than
-                // the most one port held, so one that leaves a port unread holds no step open.
+                // The node runs again only while a port still holds a message counted as the
+                // step began, and no more times than the most one port held. A node outside the
+                // barrier, paced by real time, may keep writing: a later message is read by one
+                // of these runs or waits for the next step, and none holds the step open.
                 for _ in 1..queued_as_the_step_began.most_on_one_port() {
                     if !mailboxes.an_in_order_port_holds_a_message_of(&queued_as_the_step_began) {
                         break;
