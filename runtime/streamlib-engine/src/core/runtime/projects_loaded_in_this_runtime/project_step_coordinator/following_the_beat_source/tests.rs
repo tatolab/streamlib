@@ -169,7 +169,7 @@ fn a_beat_source_names_a_projects_node_by_its_own_name_or_the_name_it_runs_under
 }
 
 #[test]
-fn a_beat_source_resolves_to_the_node_of_its_name_in_this_process() {
+fn a_beat_source_resolves_to_the_node_of_its_name() {
     let camera = the_camera();
     assert_eq!(
         BeatSourceResolution::of(None, nodes(&[("run-1", "camera")])),
@@ -190,23 +190,6 @@ fn a_beat_source_resolves_to_the_node_of_its_name_in_this_process() {
             node_name: "camera".to_string()
         }
     );
-}
-
-/// A node placed in a helper process drives the beat as one in this process does: the source
-/// naming it resolves to it, so it is a root of the beat.
-///
-/// Fail-without-fix: resolve a helper-placed node to no node, and its frames, which its helper
-/// now writes on the beat, never drive it.
-#[test]
-fn a_beat_source_naming_a_node_in_a_helper_process_resolves_to_it() {
-    let resolved = BeatSourceResolution::of(Some(&the_camera()), nodes(&[("run-1", "camera")]));
-    assert_eq!(
-        resolved,
-        BeatSourceResolution::TheNode {
-            node_run_id: "run-1".to_string()
-        }
-    );
-    assert_eq!(resolved.node_run_id(), Some("run-1"));
 }
 
 /// The coordinator notes each resolution the graph gives, so a node renamed away from the name

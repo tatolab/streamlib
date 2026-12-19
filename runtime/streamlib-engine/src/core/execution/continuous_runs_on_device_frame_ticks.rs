@@ -50,7 +50,7 @@ pub(crate) fn run_continuous_scheduling_on_device_frame_ticks(
         let driven_now = clock.beat_as_it_is_driven();
         if clock.runs_behind_the_step_barrier()
             || !driven_now.is_driven_by_device_frames()
-            || driven_now.epoch() != driven_as_it_began.epoch()
+            || driven_now.epoch != driven_as_it_began.epoch
         {
             return WhyTheRunsOnDeviceFrameTicksEnded::WhatDrivesTheBeatChanged;
         }

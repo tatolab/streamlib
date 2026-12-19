@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 
 use pyo3::prelude::*;
 use streamlib::sdk::context::{
-    BeatTickPublishedAfter, DrivenBy, ProjectBeat, ProjectBeatAsItIsDriven, ProjectClockReading,
+    BeatTickPublishedAfter, ProjectBeat, ProjectBeatAsItIsDriven, ProjectClockReading,
     beat_of_a_published_clock, machine_time_ns_a_published_clock_reaches,
     pace_time_ns_on_a_published_clock, project_clock_reading_of_a_published_clock,
     project_time_ns_on_a_published_clock, step_open_to_depth_on_a_published_clock,
@@ -138,13 +138,9 @@ impl ClockANodeSchedulingLoopPacesOn for HelperProcessProjectClock {
 /// Whether this helper's project clock names a node whose device frames drive its beat, as its
 /// board holds it now; `false` before it adopts a board.
 pub(crate) fn helper_project_clock_names_a_beat_source() -> bool {
-    match HelperProcessProjectClock.beat_as_it_is_driven().driven_by {
-        DrivenBy::DeviceFrames { .. } => true,
-        DrivenBy::ItsTimer {
-            waits_for_its_source,
-            ..
-        } => waits_for_its_source,
-    }
+    HelperProcessProjectClock
+        .beat_as_it_is_driven()
+        .names_a_beat_source()
 }
 
 /// The newest tick a device frame brought on this helper's project clock, once it is later

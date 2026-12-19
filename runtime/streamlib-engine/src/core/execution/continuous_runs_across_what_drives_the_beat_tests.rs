@@ -60,7 +60,7 @@ impl World {
     }
 
     fn period_ns(&self) -> i64 {
-        self.driven.beat().period_ns_rounded()
+        self.driven.beat.period_ns_rounded()
     }
 
     /// The camera writes its next frame, captured now, on the tick the writer decides, anchoring
@@ -108,7 +108,7 @@ impl ClockANodeSchedulingLoopPacesOn for WorldsClock {
     }
 
     fn beat(&self) -> ProjectBeat {
-        self.0.borrow().driven.beat()
+        self.0.borrow().driven.beat
     }
 
     fn beat_as_it_is_driven(&self) -> ProjectBeatAsItIsDriven {

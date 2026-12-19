@@ -384,7 +384,7 @@ pub fn run_continuous_scheduling_loop_on_its_project_clock(
                 || {
                     project_clock.runs_behind_the_step_barrier()
                         || (interval_ms == 0
-                            && project_clock.beat_as_it_is_driven().epoch() != driven.epoch())
+                            && project_clock.beat_as_it_is_driven().epoch != driven.epoch)
                 },
             )
         };

@@ -294,7 +294,7 @@ impl ReactiveRunsOnTheBeat {
         }
         let driven = clock.beat_as_it_is_driven();
         let counted_on = (
-            driven.beat(),
+            driven.beat,
             HowDtIsCounted::on_the_beat_as_it_is_driven(&driven),
         );
         let ticks = match &mut self.ticks_of_its_runs {

@@ -113,7 +113,7 @@ fn a_clock_naming_no_source_is_driven_by_its_timer_from_pace_time_zero() {
 #[test]
 fn the_first_frame_anchors_the_beat_on_the_tick_after_the_timers_and_the_next_count_from_it() {
     let mut beat = BeatAFrameWasWrittenOn::of_a_clock_naming_a_camera();
-    let epoch_on_the_timer = beat.driven.epoch();
+    let epoch_on_the_timer = beat.driven.epoch;
     let capture_ns = 10 * SIXTIETH_NS + 3_000_000;
     let now_ns = capture_ns + 2_000_000;
 
@@ -129,7 +129,7 @@ fn the_first_frame_anchors_the_beat_on_the_tick_after_the_timers_and_the_next_co
         })
     );
     assert!(beat.driven.is_driven_by_device_frames());
-    assert_eq!(beat.driven.epoch(), epoch_on_the_timer.next());
+    assert_eq!(beat.driven.epoch, epoch_on_the_timer.next());
 
     let second =
         beat.written_and_published(frame(41, capture_ns + 16_000_000), now_ns + 16_000_000);
@@ -197,7 +197,7 @@ fn a_device_that_starts_again_at_sequence_zero_anchors_the_beat_past_its_newest_
         beat.written_and_published(frame(sequence, 100 + sequence as i64 * 100), 400);
     }
     let newest_before = beat.newest_published();
-    let epoch_before = beat.driven.epoch();
+    let epoch_before = beat.driven.epoch;
 
     let restarted = beat.written_and_published(frame(0, 500), 500);
     assert_eq!(
@@ -210,7 +210,7 @@ fn a_device_that_starts_again_at_sequence_zero_anchors_the_beat_past_its_newest_
             device_frame_sequence: 0,
         })
     );
-    assert_eq!(beat.driven.epoch(), epoch_before.next());
+    assert_eq!(beat.driven.epoch, epoch_before.next());
     let next = beat.written_and_published(frame(1, 600), 600);
     assert_eq!(next.tick().index, newest_before.index + 2);
 }
@@ -239,7 +239,7 @@ fn a_silent_source_hands_the_beat_to_its_timer_after_its_last_tick_and_its_next_
         .handed_to_its_timer_after_its_source_fell_silent(beat.newest_written, silent_since_ns)
         .expect("device frames drive it");
     assert!(!on_the_timer.is_driven_by_device_frames());
-    assert_eq!(on_the_timer.epoch(), beat.driven.epoch().next());
+    assert_eq!(on_the_timer.epoch, beat.driven.epoch.next());
     assert_eq!(
         on_the_timer.current_tick_index(silent_since_ns),
         last_tick.index + 1

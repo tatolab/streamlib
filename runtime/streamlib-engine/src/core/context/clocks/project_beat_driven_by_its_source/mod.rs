@@ -220,14 +220,16 @@ impl ProjectBeatAsItIsDriven {
         }
     }
 
-    /// The beat's rate.
-    pub fn beat(&self) -> ProjectBeat {
-        self.beat
-    }
-
-    /// Which of the ways the beat was driven this is.
-    pub fn epoch(&self) -> ProjectBeatEpoch {
-        self.epoch
+    /// Whether it names a source whose device frames drive it: they drive it now, or its timer
+    /// waits for them.
+    pub fn names_a_beat_source(&self) -> bool {
+        match self.driven_by {
+            DrivenBy::DeviceFrames { .. } => true,
+            DrivenBy::ItsTimer {
+                waits_for_its_source,
+                ..
+            } => waits_for_its_source,
+        }
     }
 
     /// Whether the frames of its source drive it.

@@ -125,7 +125,7 @@ impl TicksOfANodesRuns {
     ) -> Self {
         Self {
             dt_is_counted: HowDtIsCounted::on_the_beat_as_it_is_driven(driven),
-            ..Self::counting(counts, driven.beat().period_ns_rounded())
+            ..Self::counting(counts, driven.beat.period_ns_rounded())
         }
     }
 
