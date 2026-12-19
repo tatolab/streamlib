@@ -394,7 +394,7 @@ pub type ModuleHostTableCapturedAudioBlockCallback = unsafe extern "C" fn(
     captured_block: *const ModuleHostTableCapturedAudioBlock,
 );
 
-/// What the device frame write calls once, on its own thread, to write the frame. Minor 18.
+/// Called once, on the verb's thread, to write the frame; not `OK`, no tick is published. Minor 18.
 pub type ModuleHostTableDeviceFrameWrite =
     unsafe extern "C" fn(write_context: *mut c_void) -> ModuleHostTableStatus;
 

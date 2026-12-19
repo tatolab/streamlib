@@ -77,7 +77,7 @@ struct StoodUpNodeHost {
     given_up_group_declarations: Mutex<Vec<(u64, u64)>>,
     calls_asked_about_in_a_frame: Mutex<Vec<(u32, String)>>,
     computed_value_ends: Mutex<Vec<String>>,
-    device_frames_written: Mutex<Vec<(u64, i64)>>,
+    device_frames_written: Mutex<Vec<(u64, i64, ModuleHostTableStatus)>>,
 }
 
 /// What the stood-up host knows of the one playback stream it opens.
@@ -660,8 +660,8 @@ struct ModuleHostTableAtMinor19 {
     a_verb_added_at_minor_19: unsafe extern "C" fn(*mut c_void) -> u32,
 }
 
-/// The stood-up host's write of a device frame: it records the frame's sequence and capture
-/// stamp, then calls the write.
+/// The stood-up host's write of a device frame: it calls the write, then records the frame's
+/// sequence, capture stamp and the status the write answered.
 unsafe extern "C" fn record_a_device_frame_then_write_it(
     node_host: *mut c_void,
     sequence: u64,
@@ -669,13 +669,14 @@ unsafe extern "C" fn record_a_device_frame_then_write_it(
     write: ModuleHostTableDeviceFrameWrite,
     write_context: *mut c_void,
 ) -> ModuleHostTableStatus {
+    // SAFETY: the module's write and its context, live for the call.
+    let status = unsafe { write(write_context) };
     node_host_of(node_host)
         .device_frames_written
         .lock()
         .unwrap()
-        .push((sequence, capture_machine_ns));
-    // SAFETY: the module's write and its context, live for the call.
-    unsafe { write(write_context) }
+        .push((sequence, capture_machine_ns, status));
+    status
 }
 
 /// The handle the stood-up host hands out for the end of a value, in a build alone.

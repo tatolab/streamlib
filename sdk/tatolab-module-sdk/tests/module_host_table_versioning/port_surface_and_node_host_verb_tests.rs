@@ -683,9 +683,14 @@ fn the_end_of_a_value_whose_stream_the_host_ended_sends_the_ended_status() {
 }
 
 /// A device frame's write reaches the host with the frame's sequence and capture stamp, runs once
-/// on the calling thread, hands back what it returned, and a panic in it unwinds out of the call.
+/// on the calling thread and hands back what it returned; the host is told `OK` only for a write
+/// that wrote its frame, so a failed or panicked write publishes no tick, and a panic unwinds out
+/// of the call.
+///
+/// Fail-without-fix: answer the host `OK` whatever the write came to, and the host publishes the
+/// tick of a frame that was never written, so a follower runs on it and reads the frame before.
 #[test]
-fn a_device_frame_write_reaches_the_host_runs_once_and_hands_back_what_it_wrote() {
+fn a_device_frame_write_tells_the_host_whether_it_wrote_the_frame_and_hands_back_what_it_wrote() {
     let node_host = stood_up_node_host();
     let table = v1_18_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
@@ -695,17 +700,63 @@ fn a_device_frame_write_reaches_the_host_runs_once_and_hands_back_what_it_wrote(
     let written = module_host.write_on_a_device_frame(4211, 91_000, || {
         writes += 1;
         assert_eq!(std::thread::current().id(), calling_thread);
-        "frame 4211"
+        Ok::<_, String>("frame 4211")
     });
-
-    assert_eq!(written, "frame 4211");
+    assert_eq!(written, Ok("frame 4211"));
     assert_eq!(writes, 1);
-    assert_eq!(
-        *node_host.device_frames_written.lock().unwrap(),
-        vec![(4211, 91_000)]
-    );
+
+    let failed = module_host.write_on_a_device_frame(4212, 91_100, || {
+        Err::<(), _>("the frame's converter failed".to_string())
+    });
+    assert_eq!(failed, Err("the frame's converter failed".to_string()));
+
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        module_host.write_on_a_device_frame(4212, 91_100, || panic!("the frame's write broke"))
+        module_host.write_on_a_device_frame(4213, 91_200, || -> Result<(), String> {
+            panic!("the frame's write broke")
+        })
     }));
     assert!(panicked.is_err());
+
+    assert_eq!(
+        *node_host.device_frames_written.lock().unwrap(),
+        vec![
+            (4211, 91_000, MODULE_HOST_TABLE_STATUS_OK),
+            (4212, 91_100, MODULE_HOST_TABLE_STATUS_REFUSED),
+            (4213, 91_200, MODULE_HOST_TABLE_STATUS_REFUSED),
+        ]
+    );
+}
+
+/// A host that answers without calling the device frame's write: the SDK writes the frame itself,
+/// off the beat, and logs the status the host answered at debug.
+#[test]
+fn a_device_frame_the_host_never_writes_is_written_off_the_beat_and_logged() {
+    unsafe extern "C" fn answer_without_writing(
+        _: *mut c_void,
+        _: u64,
+        _: i64,
+        _: ModuleHostTableDeviceFrameWrite,
+        _: *mut c_void,
+    ) -> ModuleHostTableStatus {
+        MODULE_HOST_TABLE_STATUS_REFUSED
+    }
+    let node_host = stood_up_node_host();
+    let table = ModuleHostTable {
+        device_frame_write_on_the_projects_beat: answer_without_writing,
+        ..v1_18_table_over(node_host)
+    };
+    let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
+
+    let written = module_host.write_on_a_device_frame(4214, 91_300, || Ok::<_, String>(4214));
+
+    assert_eq!(written, Ok(4214));
+    let log_records = node_host.log_records.lock().unwrap();
+    assert_eq!(log_records.len(), 1);
+    assert_eq!(log_records[0].0, 4, "logged at debug: {log_records:?}");
+    assert!(
+        log_records[0]
+            .2
+            .contains(&format!("status {MODULE_HOST_TABLE_STATUS_REFUSED}")),
+        "names the status the host answered: {log_records:?}"
+    );
 }

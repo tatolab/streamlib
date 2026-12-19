@@ -560,7 +560,7 @@ typedef struct ModuleHostTableCapturedAudioBlock {
 typedef void (*ModuleHostTableCapturedAudioBlockCallback)(void *callback_context, const ModuleHostTableCapturedAudioBlock *captured_block);
 
 /**
- * What the device frame write calls once, on its own thread, to write the frame. Minor 18.
+ * Called once, on the verb's thread, to write the frame; not `OK`, no tick is published. Minor 18.
  */
 typedef ModuleHostTableStatus (*ModuleHostTableDeviceFrameWrite)(void *write_context);
 
