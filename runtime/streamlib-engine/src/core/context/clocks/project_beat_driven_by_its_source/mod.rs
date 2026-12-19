@@ -91,6 +91,17 @@ pub enum DrivenBy {
     },
 }
 
+/// What a wait for a tick of a device frame found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BeatTickPublishedAfter {
+    /// The newest tick published, later than the one waited after.
+    Published(ProjectBeatTick),
+    /// None later was published in the wait.
+    NoneYet,
+    /// Device frames no longer drive the beat.
+    DeviceFramesNoLongerDriveTheBeat,
+}
+
 /// The project's beat as what drives it now drives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProjectBeatAsItIsDriven {
@@ -193,6 +204,19 @@ impl ProjectBeatAsItIsDriven {
                 recent_beat_ticks: recent.map(board_tick),
                 ..with_its_epoch
             },
+        }
+    }
+
+    /// The newest tick a device frame brought, once it is later than `after`.
+    pub fn beat_tick_published_after(&self, after: Option<i64>) -> BeatTickPublishedAfter {
+        match self.driven_by {
+            DrivenBy::DeviceFrames { newest, .. }
+                if after.is_none_or(|after| newest.index > after) =>
+            {
+                BeatTickPublishedAfter::Published(newest)
+            }
+            DrivenBy::DeviceFrames { .. } => BeatTickPublishedAfter::NoneYet,
+            DrivenBy::ItsTimer { .. } => BeatTickPublishedAfter::DeviceFramesNoLongerDriveTheBeat,
         }
     }
 

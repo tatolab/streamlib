@@ -13,7 +13,7 @@ use parking_lot::{Condvar, Mutex, MutexGuard, RwLock};
 
 use super::super::notes_counted_for_waiters::NotesCountedForWaiters;
 use super::super::project_beat_driven_by_its_source::{
-    DeviceFrameOfABeatSource, DeviceFrameTick, ProjectBeatAsItIsDriven,
+    BeatTickPublishedAfter, DeviceFrameOfABeatSource, DeviceFrameTick, ProjectBeatAsItIsDriven,
     the_tick_a_device_frame_is_written_on, ticks_a_device_frame_passes_over,
 };
 use super::{
@@ -32,17 +32,6 @@ pub struct DeviceFrameReport {
     pub frame_tick: DeviceFrameTick,
     /// The ticks before it the source's device dropped.
     pub ticks_passed_over: u64,
-}
-
-/// What a wait for a tick of a device frame found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BeatTickPublishedAfter {
-    /// The newest tick published, later than the one waited after.
-    Published(ProjectBeatTick),
-    /// None later was published in the wait.
-    NoneYet,
-    /// Device frames no longer drive the beat.
-    DeviceFramesNoLongerDriveTheBeat,
 }
 
 /// What a project clock holds of the frames that may drive its beat.
@@ -282,20 +271,7 @@ impl ProjectClock {
         after: Option<i64>,
         longest_wait: Duration,
     ) -> BeatTickPublishedAfter {
-        let found_now = || match self.beat_as_it_is_driven().driven_by {
-            super::super::project_beat_driven_by_its_source::DrivenBy::DeviceFrames {
-                newest,
-                ..
-            } if after.is_none_or(|after| newest.index > after) => {
-                BeatTickPublishedAfter::Published(newest)
-            }
-            super::super::project_beat_driven_by_its_source::DrivenBy::DeviceFrames { .. } => {
-                BeatTickPublishedAfter::NoneYet
-            }
-            super::super::project_beat_driven_by_its_source::DrivenBy::ItsTimer { .. } => {
-                BeatTickPublishedAfter::DeviceFramesNoLongerDriveTheBeat
-            }
-        };
+        let found_now = || self.beat_as_it_is_driven().beat_tick_published_after(after);
         let publishes_seen = self.device_frames_driving_the_beat.beat_publishes.notes();
         let found = found_now();
         if found != BeatTickPublishedAfter::NoneYet {

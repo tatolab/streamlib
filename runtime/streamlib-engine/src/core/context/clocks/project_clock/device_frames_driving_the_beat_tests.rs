@@ -6,7 +6,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeatSourc
 use std::time::Duration;
 
 use super::*;
-use crate::core::context::{DrivenBy, ProjectBeat, ProjectClockSpec};
+use crate::core::context::{BeatTickPublishedAfter, DrivenBy, ProjectBeat, ProjectClockSpec};
 use crate::core::execution::continuous_schedule::beat_tick_of_the_run_in_progress;
 
 const SIXTIETH_NS: i64 = 16_666_667;

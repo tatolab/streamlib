@@ -19,9 +19,7 @@ use crate::iceoryx2::ProjectClockBoard;
 mod device_frames_driving_the_beat;
 #[cfg(test)]
 mod device_frames_driving_the_beat_tests;
-pub use device_frames_driving_the_beat::{
-    BeatTickPublishedAfter, DeviceFrameReport, DeviceFrameWritesHeldOff,
-};
+pub use device_frames_driving_the_beat::{DeviceFrameReport, DeviceFrameWritesHeldOff};
 
 use super::notes_counted_for_waiters::NotesCountedForWaiters;
 
