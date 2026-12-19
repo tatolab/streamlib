@@ -45,7 +45,7 @@ def graph_of_a_camera_driving_the_beat(camera_device: str) -> "dict[str, object]
         "nodes": [
             {
                 "name": "camera",
-                "type": "tatolab.camera:CameraSource",
+                "type": "tatolab.camera.camera_source:CameraSource",
                 "input_values": {
                     "device_id": camera_device,
                     "max_width": 1280,
