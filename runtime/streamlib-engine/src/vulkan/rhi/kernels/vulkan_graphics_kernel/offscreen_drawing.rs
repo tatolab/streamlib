@@ -115,8 +115,13 @@ impl VulkanGraphicsKernelInner {
                     self.label
                 ))
             })?;
-            self.vulkan_device
-                .submit_to_queue(self.queue, &[submit], fence)?;
+            let this_submission = self.vulkan_device.submit_to_queue_naming_its_completion(
+                self.queue,
+                &[submit],
+                fence,
+            )?;
+            self.submissions_using_it
+                .note_a_submission_using_it(&this_submission);
 
             self.device
                 .wait_for_every_fence_timed(&[fence], u64::MAX)

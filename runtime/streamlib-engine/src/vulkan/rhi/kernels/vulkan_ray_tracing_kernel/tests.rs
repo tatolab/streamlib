@@ -473,3 +473,150 @@ fn trace_rays_produces_hit_and_miss_pixels() {
         corner.2
     );
 }
+
+/// A ray-tracing kernel with its TLAS, the BLAS the TLAS instances and the
+/// image it writes all bound, ready to trace.
+#[cfg(target_os = "linux")]
+struct BoundTraceUnderTest {
+    kernel: VulkanRayTracingKernel,
+    tlas: VulkanAccelerationStructure,
+    blas: VulkanAccelerationStructure,
+    #[allow(
+        dead_code,
+        reason = "held so the image outlives every trace writing it"
+    )]
+    written: Texture,
+}
+
+/// The side of the image a trace under test writes.
+#[cfg(target_os = "linux")]
+const TRACED_SIDE: u32 = 16;
+
+#[cfg(target_os = "linux")]
+fn bound_trace_under_test(device: &Arc<HostVulkanDevice>, label: &str) -> BoundTraceUnderTest {
+    let blas = VulkanAccelerationStructure::build_triangles_blas(
+        device,
+        "released-blas",
+        &[-0.6, -0.6, 0.5, 0.6, -0.6, 0.5, 0.0, 0.6, 0.5],
+        &[0, 1, 2],
+    )
+    .expect("BLAS build");
+    let tlas = VulkanAccelerationStructure::build_tlas(
+        device,
+        "released-tlas",
+        &[TlasInstanceDesc::identity(blas.clone())],
+    )
+    .expect("TLAS build");
+    let written = Texture::from_vulkan(
+        HostVulkanTexture::new_device_local(
+            device,
+            &TextureDescriptor {
+                label: Some("released-trace-output"),
+                width: TRACED_SIDE,
+                height: TRACED_SIDE,
+                format: TextureFormat::Rgba8Unorm,
+                usage: TextureUsages::STORAGE_BINDING,
+                mip_level_count: 1,
+                shape: crate::core::rhi::TextureShape::Flat,
+            },
+        )
+        .expect("texture creation"),
+    );
+    let image = written.vulkan_inner().image().expect("image handle");
+    HostVulkanTexture::transition_to_general(device, image).expect("transition output to GENERAL");
+    let kernel = make_test_kernel(device, label).expect("kernel creation");
+    kernel
+        .set_acceleration_structure(0, &tlas)
+        .expect("set TLAS");
+    kernel
+        .set_storage_image(1, &written)
+        .expect("set storage image");
+    BoundTraceUnderTest {
+        kernel,
+        tlas,
+        blas,
+        written,
+    }
+}
+
+/// A ray-tracing kernel and the structures it traced, let go of while another
+/// stream's work is held back on the GPU, are destroyed without waiting for
+/// that work, and the other stream submits meanwhile without stalling.
+#[cfg(target_os = "linux")]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_ray_tracing_kernel_and_its_structures_released_while_another_streams_work_runs_wait_for_none_of_it()
+ {
+    use crate::vulkan::rhi::kernels::a_release_while_another_streams_work_runs_test_fixture::release_while_another_streams_work_is_held_back;
+
+    let Some(device) = try_ray_tracing_device() else {
+        return;
+    };
+    let traced = bound_trace_under_test(&device, "released-while-another-stream-runs");
+    traced
+        .kernel
+        .trace_rays(TRACED_SIDE, TRACED_SIDE, 1)
+        .expect("the kernel traces");
+
+    release_while_another_streams_work_is_held_back(&device, move || drop(traced))
+        .assert_neither_waited_on_the_other("a ray-tracing kernel and its structures");
+}
+
+/// The structures a trace reads, let go of while that trace is held back on
+/// the GPU, are not destroyed until it has run, and neither is the kernel: the
+/// bindings that kept them alive go once the trace is submitted.
+#[cfg(target_os = "linux")]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn structures_and_a_kernel_released_while_a_trace_reading_them_is_held_wait_for_that_trace() {
+    use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+
+    /// How long a release waiting for its own held-back trace is watched, to
+    /// see it does not end before that trace runs.
+    const A_RELEASE_WAITING_ON_ITS_TRACE_IS_WATCHED_FOR: std::time::Duration =
+        std::time::Duration::from_millis(300);
+
+    let Some(device) = try_ray_tracing_device() else {
+        return;
+    };
+    let gate = HostVulkanTimelineSemaphore::new(device.device(), 0).expect("a host timeline");
+    let BoundTraceUnderTest {
+        kernel,
+        tlas,
+        blas,
+        written,
+    } = bound_trace_under_test(&device, "released-while-its-trace-is-held");
+    kernel
+        .host_inner()
+        .submit_trace_rays(TRACED_SIDE, TRACED_SIDE, 1, Some((&gate, 1)), &[])
+        .expect("the trace is held back");
+
+    let releasing_the_structures = std::thread::spawn(move || drop((tlas, blas)));
+    std::thread::sleep(A_RELEASE_WAITING_ON_ITS_TRACE_IS_WATCHED_FOR);
+    let structures_released_while_their_trace_was_held = releasing_the_structures.is_finished();
+    let releasing_the_kernel = std::thread::spawn(move || drop(kernel));
+    std::thread::sleep(A_RELEASE_WAITING_ON_ITS_TRACE_IS_WATCHED_FOR);
+    let kernel_released_while_its_trace_was_held = releasing_the_kernel.is_finished();
+    gate.signal_host(1).expect("the trace is let go");
+    releasing_the_structures
+        .join()
+        .expect("the structures' release thread");
+    releasing_the_kernel
+        .join()
+        .expect("the kernel's release thread");
+    drop(written);
+    assert!(
+        !structures_released_while_their_trace_was_held,
+        "the structures were destroyed while a trace reading them was still held on the GPU"
+    );
+    assert!(
+        !kernel_released_while_its_trace_was_held,
+        "the kernel was destroyed while its trace was still held on the GPU"
+    );
+}

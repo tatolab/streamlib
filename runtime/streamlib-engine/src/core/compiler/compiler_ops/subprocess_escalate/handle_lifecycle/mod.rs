@@ -725,6 +725,10 @@ fn release_a_compute_kernel_registration_the_helper_holds(
 /// resource whose device memory is proportional to what the caller supplied, so
 /// it is the one a long-running helper must be able to hand back. Off Linux
 /// nothing can have built one, so nothing can be released.
+///
+/// Released outside an escalate, whose device-idle wait would hold every queue
+/// until all the GPU's work ran: the structure is kept until the traces reading
+/// it complete, and no other submission waits on its release.
 pub(super) fn release_acceleration_structure(
     sandbox: &GpuContextLimitedAccess,
     handle_id: &str,
@@ -732,8 +736,8 @@ pub(super) fn release_acceleration_structure(
     #[cfg(target_os = "linux")]
     {
         sandbox
-            .escalate(|full| Ok(full.release_acceleration_structure(handle_id)))
-            .unwrap_or(false)
+            .host_inner()
+            .release_acceleration_structure(handle_id)
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -749,30 +753,28 @@ fn release_compute_kernel_registration(sandbox: &GpuContextLimitedAccess, kernel
     release_compute_kernel_registrations(sandbox, [(kernel_id, 1)]) == 1
 }
 
-/// Let go of each `(kernel_id, registrations)` in one escalate, answering how
-/// many registrations were held; a device-idle wait that fails after them is
-/// logged, since the registrations are already let go of.
+/// Let go of each `(kernel_id, registrations)`, answering how many
+/// registrations were held.
+///
+/// Released outside an escalate, whose device-idle wait would hold every queue
+/// until all the GPU's work ran: a kernel its last registration lets go of is
+/// kept until the submissions that used it complete, and no other submission
+/// waits on its release.
 fn release_compute_kernel_registrations<'a>(
     sandbox: &GpuContextLimitedAccess,
     registrations_by_kernel_id: impl IntoIterator<Item = (&'a str, usize)>,
 ) -> usize {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        let mut released = 0;
-        let escalated = sandbox.escalate(|full| {
-            for (kernel_id, registrations) in registrations_by_kernel_id {
-                released += (0..registrations)
-                    .filter(|_| full.release_compute_kernel(kernel_id))
-                    .count();
-            }
-            Ok(())
-        });
-        if let Err(e) = escalated {
-            tracing::warn!(
-                "releasing compute kernel registrations: the device-idle wait after them failed: {e}"
-            );
-        }
-        released
+        let host = sandbox.host_inner();
+        registrations_by_kernel_id
+            .into_iter()
+            .map(|(kernel_id, registrations)| {
+                (0..registrations)
+                    .filter(|_| host.release_compute_kernel(kernel_id))
+                    .count()
+            })
+            .sum()
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
@@ -857,42 +859,17 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
 }
 
 /// Release the acceleration structures and compute kernel registrations a
-/// torn-down helper held. Each release ends in a device-idle wait, which a
-/// batch answered at its submit and never completing would hold forever: a
-/// helper that held none waits for nothing, and one that held some releases
-/// them only once the GPU work submitted so far has completed, within the
-/// longest a batch's submission may run. Past it, they stay registered, for
-/// the GPU still running that work may read them.
+/// torn-down helper held, without waiting on the GPU: each one that GPU work
+/// still running may use is kept until the submissions that used it complete,
+/// and let go of then.
 fn release_the_kernels_and_structures_a_torn_down_helper_held(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
 ) {
-    let acceleration_structure_ids = registry.take_acceleration_structures_built_for_the_helper();
-    let kernel_registrations = registry.take_compute_kernel_registrations_held_for_the_helper();
-    if acceleration_structure_ids.is_empty() && kernel_registrations.is_empty() {
-        return;
-    }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        let host = sandbox.host_inner();
-        let submitted_so_far = host.device().snapshot_of_queue_submissions_made_so_far();
-        if let Err(not_completed) = host.wait_for_a_batchs_submission_before(
-            &submitted_so_far,
-            "a torn-down helper's kernels and acceleration structures",
-            std::time::Instant::now(),
-        ) {
-            tracing::error!(
-                kernels = kernel_registrations.len(),
-                acceleration_structures = acceleration_structure_ids.len(),
-                "a torn-down helper's kernels and acceleration structures stay registered: \
-                 {not_completed}"
-            );
-            return;
-        }
-    }
-    for acceleration_structure_id in acceleration_structure_ids {
+    for acceleration_structure_id in registry.take_acceleration_structures_built_for_the_helper() {
         release_acceleration_structure(sandbox, &acceleration_structure_id);
     }
+    let kernel_registrations = registry.take_compute_kernel_registrations_held_for_the_helper();
     release_compute_kernel_registrations(
         sandbox,
         kernel_registrations

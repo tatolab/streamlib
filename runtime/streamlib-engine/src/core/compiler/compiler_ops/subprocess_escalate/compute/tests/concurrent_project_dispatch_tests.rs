@@ -87,7 +87,7 @@ fn assert_each_holds_its_own_shade(
     }
 }
 
-fn single_storage_image_dispatch(
+pub(super) fn single_storage_image_dispatch(
     kernel_id: &str,
     binding_name: &str,
     texture_id: &str,
@@ -111,7 +111,7 @@ fn single_storage_image_dispatch(
 /// Every later compute dispatch of `sandbox` held back on the GPU until the
 /// returned timeline reaches 1, and the device it is held on.
 #[cfg(target_os = "linux")]
-fn hold_every_compute_dispatch_back(
+pub(super) fn hold_every_compute_dispatch_back(
     sandbox: &GpuContextLimitedAccess,
 ) -> (
     std::sync::Arc<crate::vulkan::rhi::HostVulkanDevice>,
@@ -132,7 +132,7 @@ fn hold_every_compute_dispatch_back(
 /// [`A_DISPATCH_REACHES_THE_QUEUE_WITHIN`]. Counted on the context, not the
 /// device, which every test in a process shares.
 #[cfg(target_os = "linux")]
-fn wait_for_the_submission_count_to_reach(
+pub(super) fn wait_for_the_submission_count_to_reach(
     sandbox: &GpuContextLimitedAccess,
     submission_count: usize,
     why_it_should_have: &str,

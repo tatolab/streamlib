@@ -931,6 +931,7 @@ impl HostVulkanDevice {
             live_allocation_count: AtomicUsize::new(0),
             queue_submission_count: AtomicUsize::new(0),
             counted_host_waits_on_gpu_work_count: AtomicUsize::new(0),
+            resources_destroyed_once_their_submissions_complete: Default::default(),
             queue_submission_completion_timelines: Some(queue_submission_completion_timelines),
             graphics_queue_mutex: Mutex::new(()),
             transfer_queue_mutex: Mutex::new(()),

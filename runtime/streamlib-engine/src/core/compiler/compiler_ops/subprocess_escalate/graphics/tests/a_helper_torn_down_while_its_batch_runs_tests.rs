@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A helper torn down while a batch it handed off at its submit is held back on
-//! the GPU: the teardown ends within the longest a batch's submission may run,
-//! and what the GPU may still read stays held.
+//! the GPU: the teardown ends without waiting on it, and what the GPU may still
+//! read stays held.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -105,11 +105,10 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 ";
 
 /// A helper holding a compute kernel it registered, torn down while its batch
-/// is held back on the GPU, ends its teardown within the longest a batch's
-/// submission may run, and keeps the kernel registered rather than release it
-/// under the GPU.
+/// of draws is held back on the GPU, ends its teardown without waiting on that
+/// batch, and releases the kernel, which no GPU work uses.
 #[test]
-fn a_helper_with_a_kernel_torn_down_while_its_batch_is_held_ends_within_the_bound() {
+fn a_helper_with_a_kernel_torn_down_while_its_batch_is_held_ends_and_releases_the_kernel() {
     use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestRegisterComputeKernel;
 
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -137,21 +136,20 @@ fn a_helper_with_a_kernel_torn_down_while_its_batch_is_held_ends_within_the_boun
         panic!("registering the kernel failed: {registered:?}");
     };
     let kernel_id = registered.handle_id;
-    let (ended_while_held, holds_kept, still_registered) =
+    let (ended_while_held, holds_kept, released) =
         torn_down_while_its_batch_is_held_back(&sandbox, &registry, || {
             sandbox
                 .host_inner()
                 .compute_kernel_by_id(&kernel_id)
-                .is_some()
+                .is_none()
         });
     assert!(
         ended_while_held,
-        "the teardown of a helper holding a kernel waited on the GPU held back from its batch \
-         past the longest a batch's submission may run"
+        "the teardown of a helper holding a kernel waited on the GPU held back from its batch"
     );
     assert!(
-        still_registered,
-        "the helper's kernel was released while the GPU held back may still use it"
+        released,
+        "the helper's kernel, which no GPU work uses, stayed registered past its teardown"
     );
     assert!(
         holds_kept > 0,

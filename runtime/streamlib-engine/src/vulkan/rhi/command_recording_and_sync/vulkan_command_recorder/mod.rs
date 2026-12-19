@@ -15,8 +15,8 @@ use crate::core::{Error, Result};
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::{
-    HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, HostVulkanTimelineSemaphore,
-    VulkanAccess, VulkanBufferLike, VulkanComputeKernel, VulkanStage,
+    HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, HostVulkanQueueSubmissionsUsingAResource,
+    HostVulkanTimelineSemaphore, VulkanAccess, VulkanBufferLike, VulkanComputeKernel, VulkanStage,
 };
 
 mod command_recorder_barriers_and_layout_transitions;
@@ -156,6 +156,9 @@ pub(crate) struct RhiCommandRecorderInner {
     /// The queue completion timeline value the latest accepted submission
     /// signals.
     latest_submission: HostVulkanQueueSubmissionsSnapshot,
+    /// The submissions using each kernel the open recording recorded, on
+    /// which its submission is noted once the queue takes it.
+    kernels_recorded_since_begin: Vec<Arc<HostVulkanQueueSubmissionsUsingAResource>>,
     /// Set by [`Self::time_each_recording_on_the_gpu`].
     gpu_timestamps: Option<command_recorder_gpu_timing::RecorderGpuTimestamps>,
     state: Mutex<RecorderState>,
@@ -222,6 +225,7 @@ impl RhiCommandRecorderInner {
             completion_fence,
             submission_in_flight: false,
             latest_submission: HostVulkanQueueSubmissionsSnapshot::default(),
+            kernels_recorded_since_begin: Vec::new(),
             gpu_timestamps: None,
             state: Mutex::new(RecorderState::Idle),
         })
@@ -308,6 +312,7 @@ impl RhiCommandRecorderInner {
 
         *state = RecorderState::Recording;
         drop(state);
+        self.kernels_recorded_since_begin.clear();
         self.record_the_opening_gpu_timestamp();
         Ok(())
     }
@@ -320,6 +325,7 @@ impl RhiCommandRecorderInner {
     /// Harmless when nothing is recording.
     pub(crate) fn abort_recording(&mut self) {
         *self.state.lock() = RecorderState::Idle;
+        self.kernels_recorded_since_begin.clear();
     }
 
     fn expect_recording(&self, op: &'static str) -> Result<()> {

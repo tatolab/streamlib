@@ -34,7 +34,7 @@ impl VulkanRayTracingKernelInner {
             binding,
             BindingResource::AccelerationStructure {
                 handle: tlas.vk_handle(),
-                _keep_alive: tlas.clone(),
+                structure_kept_alive: tlas.clone(),
             },
         );
         Ok(())

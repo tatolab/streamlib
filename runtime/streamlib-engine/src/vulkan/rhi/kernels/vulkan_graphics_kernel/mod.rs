@@ -33,7 +33,10 @@ use crate::core::rhi::{
 use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::VulkanKernelSamplers;
-use crate::vulkan::rhi::{HostVulkanDevice, VulkanBufferLike};
+use crate::vulkan::rhi::{
+    HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, VulkanBufferLike,
+    WhetherAResourceMayBeDestroyed,
+};
 use pipeline_state_conversions::index_type_to_vk;
 
 /// The fewest bytes a uniform buffer a kernel fills is made with.
@@ -73,6 +76,10 @@ pub(crate) struct VulkanGraphicsKernelInner {
     /// each descriptor-ring slot, by `(frame_index, binding)`: made on its
     /// first fill, and rewritten only by a later draw through the same slot.
     uniform_buffers_filled: Mutex<HashMap<(u32, u32), crate::core::rhi::Buffer>>,
+    /// Every submission that recorded this kernel's pipeline or descriptor
+    /// sets: its own offscreen renders', and those of each command recorder
+    /// that recorded a pass of it. Its drop waits for these alone.
+    submissions_using_it: Arc<HostVulkanQueueSubmissionsUsingAResource>,
 }
 
 /// What one draw has staged: its bindings, push constants and geometry.
@@ -205,6 +212,12 @@ impl VulkanGraphicsKernelInner {
     /// Push-constant size in bytes (0 if the kernel has none).
     pub(crate) fn push_constant_size(&self) -> u32 {
         self.push_constant_size
+    }
+
+    /// Every submission that recorded this kernel, which a command recorder
+    /// recording a pass of it notes its own submission on.
+    pub(crate) fn submissions_using_it(&self) -> &Arc<HostVulkanQueueSubmissionsUsingAResource> {
+        &self.submissions_using_it
     }
 
     /// Number of descriptor sets in the ring.
@@ -629,10 +642,16 @@ impl VulkanGraphicsKernelInner {
 
 impl Drop for VulkanGraphicsKernelInner {
     fn drop(&mut self) {
+        if self.submissions_using_it.wait_before_it_is_destroyed(
+            &self.vulkan_device,
+            format_args!("Graphics kernel '{}'", self.label),
+        ) == WhetherAResourceMayBeDestroyed::ItIsLeakedRatherThanFreedUnderTheGpu
+        {
+            // The uniform buffers the leaked draws read stay too.
+            std::mem::forget(std::mem::take(self.uniform_buffers_filled.get_mut()));
+            return;
+        }
         unsafe {
-            // Queue-mutex-guarded wait, not raw device_wait_idle (see
-            // HostVulkanDevice::wait_idle — concurrent setup races otherwise).
-            let _ = self.vulkan_device.wait_idle();
             if let Some(scaffold) = self.offscreen.lock().take() {
                 self.device.destroy_fence(scaffold.fence, None);
                 self.device

@@ -74,6 +74,8 @@ mod pixel_buffer_pool_manager;
 mod pixel_buffer_pool_slot;
 mod pixel_buffers;
 mod ray_tracing;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod released_kernels_and_structures;
 mod resource_acquisition;
 #[cfg(not(target_os = "macos"))]
 mod surface_check_in_and_out_refused_off_macos;

@@ -800,7 +800,6 @@ impl GpuContext {
     /// Hold `held_until_it_completes`, what a submission reads or writes,
     /// until `submission` has completed, among the holds of batches of passes,
     /// so it is let go of as theirs are.
-    #[cfg(target_os = "linux")]
     pub(super) fn hold_until_the_submission_completes(
         &self,
         submission: GpuQueueSubmissionsSnapshot,

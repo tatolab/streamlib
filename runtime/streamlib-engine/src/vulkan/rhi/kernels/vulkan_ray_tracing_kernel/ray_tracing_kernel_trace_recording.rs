@@ -12,7 +12,7 @@ use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanTimelineSemaphore};
 
-use super::{PendingState, VulkanRayTracingKernelInner};
+use super::{BindingResource, PendingState, VulkanRayTracingKernelInner};
 
 impl VulkanRayTracingKernelInner {
     /// Run the kernel: write all staged descriptors, record bind+push+
@@ -151,12 +151,27 @@ impl VulkanRayTracingKernelInner {
                     self.label
                 ))
             })?;
-            HostVulkanDevice::submit_to_queue(
+            let this_submission = HostVulkanDevice::submit_to_queue_naming_its_completion(
                 &self.vulkan_device,
                 self.queue,
                 &[submit],
                 self.fence,
             )?;
+            self.submissions_using_it
+                .note_a_submission_using_it(&this_submission);
+            // The structures bound go with `pending` once this returns, while
+            // the trace may still read them.
+            for binding in pending.bindings.values() {
+                if let BindingResource::AccelerationStructure {
+                    structure_kept_alive,
+                    ..
+                } = binding
+                {
+                    structure_kept_alive
+                        .host_inner()
+                        .note_a_submission_reading_it(&this_submission);
+                }
+            }
         }
 
         Ok(())

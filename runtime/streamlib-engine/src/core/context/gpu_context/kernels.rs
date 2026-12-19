@@ -498,8 +498,9 @@ impl GpuContext {
     /// Let one registration of the compute kernel `kernel_id` go, answering
     /// whether one held it.
     ///
-    /// Once the last registration goes the cache drops the kernel, and its
-    /// pipeline is destroyed when a dispatch already holding it returns. The
+    /// Once the last registration goes the cache lets go of the kernel, kept
+    /// until the GPU work that used it has completed, and its pipeline is
+    /// destroyed when a dispatch already holding it returns too. The
     /// SPIR-V the engine compiled for it stays cached, so registering it again
     /// builds a pipeline but compiles nothing.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -509,12 +510,19 @@ impl GpuContext {
             return false;
         };
         held.registrations -= 1;
-        if held.registrations == 0 {
-            let released = cache.remove(kernel_id);
-            // Dropped once the lock is let go: the kernel's own drop waits for
-            // the device to go idle.
+        if held.registrations == 0
+            && let Some(released) = cache.remove(kernel_id)
+        {
             drop(cache);
-            drop(released);
+            let submissions_using_it = released
+                .kernel
+                .host_inner()
+                .submissions_using_it()
+                .every_submission_using_it();
+            self.let_go_once_the_submissions_using_it_complete(
+                submissions_using_it,
+                Box::new(released.kernel),
+            );
         }
         true
     }

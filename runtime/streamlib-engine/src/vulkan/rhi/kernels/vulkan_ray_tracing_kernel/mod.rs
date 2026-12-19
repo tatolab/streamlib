@@ -42,7 +42,10 @@ use crate::core::rhi::{
 use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::VulkanKernelSamplers;
-use crate::vulkan::rhi::{HostVulkanDevice, VulkanAccelerationStructure};
+use crate::vulkan::rhi::{
+    HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, VulkanAccelerationStructure,
+    WhetherAResourceMayBeDestroyed,
+};
 use shader_binding_table::{build_sbt, drop_sbt};
 use spirv_binding_and_push_constant_validation::{
     validate_bindings_against_spirv, validate_push_constants_against_spirv,
@@ -73,6 +76,9 @@ pub(crate) struct VulkanRayTracingKernelInner {
     /// The linear-clamp sampler its sampled-texture bindings read through.
     samplers: VulkanKernelSamplers,
     pending: Mutex<PendingState>,
+    /// Every trace submitted through this kernel. Its drop waits for these
+    /// alone.
+    submissions_using_it: HostVulkanQueueSubmissionsUsingAResource,
 }
 
 /// Owns the SBT buffer + the four `VkStridedDeviceAddressRegionKHR` values
@@ -108,7 +114,7 @@ enum BindingResource {
         handle: vk::AccelerationStructureKHR,
         // The handle clone keeps the AS alive while bound (its Clone
         // bumps the underlying Arc strong count).
-        _keep_alive: VulkanAccelerationStructure,
+        structure_kept_alive: VulkanAccelerationStructure,
     },
 }
 
@@ -394,16 +400,21 @@ impl VulkanRayTracingKernelInner {
                 bindings: HashMap::new(),
                 push_constants: Vec::new(),
             }),
+            submissions_using_it: HostVulkanQueueSubmissionsUsingAResource::default(),
         })
     }
 }
 
 impl Drop for VulkanRayTracingKernelInner {
     fn drop(&mut self) {
+        if self.submissions_using_it.wait_before_it_is_destroyed(
+            &self.vulkan_device,
+            format_args!("Ray-tracing kernel '{}'", self.label),
+        ) == WhetherAResourceMayBeDestroyed::ItIsLeakedRatherThanFreedUnderTheGpu
+        {
+            return;
+        }
         unsafe {
-            // Queue-mutex-guarded wait, not raw device_wait_idle (see
-            // HostVulkanDevice::wait_idle — concurrent setup races otherwise).
-            let _ = self.vulkan_device.wait_idle();
             self.samplers.destroy();
             self.device.destroy_fence(self.fence, None);
             self.device.destroy_command_pool(self.command_pool, None);

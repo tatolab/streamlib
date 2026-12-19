@@ -23,6 +23,8 @@ impl RhiCommandRecorderInner {
         group_z: u32,
     ) -> Result<()> {
         self.expect_recording("record_dispatch")?;
+        self.kernels_recorded_since_begin
+            .push(Arc::clone(kernel.host_inner().submissions_using_it()));
         kernel.record(self.command_buffer, group_x, group_y, group_z)
     }
 
@@ -38,6 +40,8 @@ impl RhiCommandRecorderInner {
         group_z: u32,
     ) -> Result<()> {
         self.expect_recording("record_staged_dispatch")?;
+        self.kernels_recorded_since_begin
+            .push(Arc::clone(dispatch.submissions_using_its_kernel()));
         dispatch.record_into_batch_descriptor_set(
             self.command_buffer,
             batch_descriptor_set,
@@ -61,6 +65,9 @@ impl RhiCommandRecorderInner {
     ) -> Result<()> {
         self.expect_recording("record_offscreen_graphics_pass")?;
         let staged = draw_bindings.staged_through_slot(slot)?;
+        self.kernels_recorded_since_begin.push(Arc::clone(
+            draw_bindings.kernel().host_inner().submissions_using_it(),
+        ));
         draw_bindings.kernel().host_inner().record_offscreen_pass(
             self.command_buffer,
             slot,
@@ -127,6 +134,7 @@ impl RhiCommandRecorderInner {
         };
 
         self.submission_in_flight = true;
+        self.note_the_submission_on_the_kernels_it_recorded();
         self.note_the_submission_wrote_its_gpu_timestamps();
 
         Ok(())
@@ -331,8 +339,18 @@ impl RhiCommandRecorderInner {
         // `false` and the next `begin()` skips the fence wait — which
         // would otherwise deadlock on an unsignaled fence.
         self.submission_in_flight = true;
+        self.note_the_submission_on_the_kernels_it_recorded();
         self.note_the_submission_wrote_its_gpu_timestamps();
 
         Ok(())
+    }
+
+    /// Note the latest submission on every kernel it recorded, so each one's
+    /// drop waits for it. Called once the queue took the submission, while
+    /// the caller still holds each kernel it recorded.
+    fn note_the_submission_on_the_kernels_it_recorded(&mut self) {
+        for submissions_using_the_kernel in self.kernels_recorded_since_begin.drain(..) {
+            submissions_using_the_kernel.note_a_submission_using_it(&self.latest_submission);
+        }
     }
 }

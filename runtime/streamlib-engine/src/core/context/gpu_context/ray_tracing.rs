@@ -99,12 +99,22 @@ impl GpuContext {
     /// This is what a Rust caller's `VulkanAccelerationStructure` going out of
     /// scope does. The device memory returns once the last reference does — a
     /// TLAS holds its own reference to every BLAS it instances, so releasing a
-    /// BLAS a scene still uses frees nothing until the scene goes too.
+    /// BLAS a scene still uses frees nothing until the scene goes too. A
+    /// structure a trace may still read is kept until that trace completes.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn release_acceleration_structure(&self, acceleration_structure_id: &str) -> bool {
-        self.acceleration_structure_registry
+        let Some(released) = self
+            .acceleration_structure_registry
             .lock()
             .remove(acceleration_structure_id)
-            .is_some()
+        else {
+            return false;
+        };
+        let submissions_reading_it = released.host_inner().every_submission_reading_it();
+        self.let_go_once_the_submissions_using_it_complete(
+            submissions_reading_it,
+            Box::new(released),
+        );
+        true
     }
 }

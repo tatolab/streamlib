@@ -114,6 +114,13 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
             .dispatch_staged(self.staged, group_count_x, group_count_y, group_count_z)
     }
 
+    /// Every submission that recorded the kernel this dispatch runs.
+    pub(crate) fn submissions_using_its_kernel(
+        &self,
+    ) -> &std::sync::Arc<crate::vulkan::rhi::HostVulkanQueueSubmissionsUsingAResource> {
+        self.kernel.submissions_using_it()
+    }
+
     /// Record the dispatch into `command_buffer` through the kernel's batch
     /// descriptor set `batch_descriptor_set`, without submitting.
     ///

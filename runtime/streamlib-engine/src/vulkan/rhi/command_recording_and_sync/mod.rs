@@ -11,4 +11,5 @@ pub(super) mod vulkan_command_queue;
 pub(super) mod vulkan_command_recorder;
 pub(super) mod vulkan_pipeline_flags;
 pub(super) mod vulkan_queue_submission_completion;
+pub(super) mod vulkan_queue_submissions_using_a_resource;
 pub(super) mod vulkan_sync;
