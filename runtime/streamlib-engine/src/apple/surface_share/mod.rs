@@ -17,6 +17,7 @@ pub(crate) mod mach_surface_share_service;
 pub(crate) mod state;
 mod viewer_process_admission;
 
+pub use crate::core::context::HelperSignaledValueWatch;
 pub use cross_process_timeline_pair::{
     CROSS_PROCESS_TIMELINE_WAIT_BOUND, ConsumerReleaseOutcome, CrossProcessTimelinePair,
     CrossProcessTimelinePairsBySurface,

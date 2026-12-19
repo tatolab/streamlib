@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use streamlib_engine::HostGpuDeviceExt;
 use streamlib_engine::apple_surface_share::{
-    CROSS_PROCESS_TIMELINE_WAIT_BOUND, ConsumerReleaseOutcome, CrossProcessTimelinePair,
+    ConsumerReleaseOutcome, CrossProcessTimelinePair, HelperSignaledValueWatch,
     IOSurfaceShareState, MachSurfaceShareService,
 };
 use streamlib_engine::core::context::GpuContext;
@@ -49,10 +49,12 @@ const FRAME_WIDTH: u32 = 2048;
 const FRAME_HEIGHT: u32 = 1024;
 const FRAME_BYTES: u64 = FRAME_WIDTH as u64 * FRAME_HEIGHT as u64 * 4;
 
-/// An engine: a GPU context, a running surface-share service, and one pooled
-/// frame registered with a timeline pair. Fields drop in order, so the GPU
-/// context — and the device every timeline was made on — goes last.
+/// An engine: a GPU context, a running surface-share service, the watch it
+/// holds a helper's values on, and one pooled frame registered with a
+/// timeline pair. Fields drop in order, so the GPU context — and the device
+/// every timeline was made on — goes last.
 struct EngineWithOneFrameAndItsTimelinePair {
+    watch: HelperSignaledValueWatch,
     service: MachSurfaceShareService,
     pair: Arc<CrossProcessTimelinePair>,
     frame: PixelBuffer,
@@ -129,6 +131,8 @@ impl EngineWithOneFrameAndItsTimelinePair {
         assert_eq!(registered, serde_json::json!({"success": true}));
 
         Some(Self {
+            watch: HelperSignaledValueWatch::start("timeline-test-watch")
+                .expect("the helper-signaled value watch starts"),
             service,
             pair,
             frame,
@@ -137,6 +141,46 @@ impl EngineWithOneFrameAndItsTimelinePair {
             device,
             _gpu: gpu,
         })
+    }
+
+    /// Hold the helper's release of the frame at `value` on the watch,
+    /// answering a receiver of how it was settled. Returns at once.
+    fn release_of(
+        &self,
+        value: u64,
+    ) -> mpsc::Receiver<streamlib_engine::core::Result<ConsumerReleaseOutcome>> {
+        let (released, release) = mpsc::channel();
+        self.pair
+            .release_once_the_consumer_does_or_force_past_the_bound(
+                &self.watch,
+                value,
+                move |outcome| {
+                    let _ = released.send(outcome);
+                },
+            );
+        release
+    }
+
+    /// The test's own wait for how the release of the frame at `value` was
+    /// settled.
+    fn wait_for_the_release_of(&self, value: u64) -> ConsumerReleaseOutcome {
+        self.release_of(value)
+            .recv()
+            .expect("the watch settles every release it holds")
+            .expect("a settled release")
+    }
+
+    /// The test's own wait until the frame at `value` may go to the helper.
+    fn wait_until_the_frame_may_be_handed_off(&self, value: u64) {
+        let (handed_off, hand_off) = mpsc::channel();
+        self.pair
+            .hand_off_once_production_completes(&self.watch, value, move |outcome| {
+                let _ = handed_off.send(outcome);
+            });
+        hand_off
+            .recv()
+            .expect("the watch settles every hand-off it holds")
+            .expect("production completes before the hand-off");
     }
 
     /// Signal `produce_done` at `value` from the engine's GPU queue.
@@ -263,10 +307,7 @@ fn engine_and_helper_order_hundreds_of_frames_on_the_shared_events() {
     let mut mismatched_rounds = Vec::new();
     for round in 1..=PING_PONG_ROUNDS {
         engine.signal_produce_done_on_the_gpu(&mut recorder, round);
-        let outcome = engine
-            .pair
-            .wait_for_consumer_release(round)
-            .expect("bounded wait");
+        let outcome = engine.wait_for_the_release_of(round);
         let released_at = engine.pair.consume_done().current_value().expect("counter");
         if outcome != ConsumerReleaseOutcome::Released || released_at != round {
             mismatched_rounds.push((round, outcome, released_at));
@@ -309,16 +350,10 @@ fn frames_order_host_side_when_the_timeline_export_fails() {
     let mut recorder = RhiCommandRecorder::new(&engine.device, "host-side").expect("a recorder");
     for round in 1..=HOST_SIDE_ROUNDS {
         engine.write_the_frame_on_the_gpu(&mut recorder, round);
-        engine
-            .pair
-            .complete_production_before_hand_off(round)
-            .expect("production completes before the hand-off");
+        engine.wait_until_the_frame_may_be_handed_off(round);
         helper.hand_off(&format!("FRAME {round}"));
         assert_eq!(
-            engine
-                .pair
-                .wait_for_consumer_release(round)
-                .expect("bounded wait"),
+            engine.wait_for_the_release_of(round),
             ConsumerReleaseOutcome::Released,
             "round {round}"
         );
@@ -329,16 +364,20 @@ fn frames_order_host_side_when_the_timeline_export_fails() {
 }
 
 /// A helper whose GPU waits on a `produce_done` value that never comes holds
-/// the frame past the bound and is then killed. The engine is forced past it
-/// within the bound, never waits on the helper device-side, and is still
-/// producing on a live device after the ~5 s at which a device-side wait
-/// would have lost it.
+/// the frame for 3 s and is then killed. The engine holds the helper's
+/// release on its watch and goes on producing a frame each 60 Hz tick
+/// through the stall, none of them late; the release is forced past within
+/// the bound, the engine never waits on the helper device-side, and it is
+/// still producing on a live device after the ~5 s at which a device-side
+/// wait would have lost it.
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn a_stalled_then_killed_helper_leaves_the_engine_producing_on_a_live_device() {
+fn a_stalled_then_killed_helper_delays_no_frame_and_leaves_the_engine_on_a_live_device() {
+    const FRAME_INTERVAL: Duration = Duration::from_micros(16_667);
+    const STALL: Duration = Duration::from_secs(3);
     let Some(engine) = EngineWithOneFrameAndItsTimelinePair::start("stall", "slot-stall", true)
     else {
         return;
@@ -353,32 +392,51 @@ fn a_stalled_then_killed_helper_leaves_the_engine_producing_on_a_live_device() {
 
     let mut recorder = RhiCommandRecorder::new(&engine.device, "stall").expect("a recorder");
     engine.signal_produce_done_on_the_gpu(&mut recorder, 1);
-    let started = Instant::now();
+    let release = engine.release_of(1);
+    let mut round = 1;
+    let mut longest_frame = Duration::ZERO;
+    while stall_began.elapsed() < STALL {
+        let frame_began = Instant::now();
+        round += 1;
+        engine.signal_produce_done_on_the_gpu(&mut recorder, round);
+        recorder
+            .wait_for_completion()
+            .expect("the engine's device is alive");
+        longest_frame = longest_frame.max(frame_began.elapsed());
+        std::thread::sleep(FRAME_INTERVAL.saturating_sub(frame_began.elapsed()));
+    }
+    println!(
+        "frames_during_the_stall={} longest_frame_ms={:.3}",
+        round - 1,
+        longest_frame.as_secs_f64() * 1000.0
+    );
+    assert!(
+        longest_frame < FRAME_INTERVAL,
+        "a frame took {longest_frame:?} while a consumer stalled"
+    );
+    assert!(round > 150, "only {} frames in {STALL:?}", round - 1);
     assert_eq!(
-        engine
-            .pair
-            .wait_for_consumer_release(1)
-            .expect("bounded wait"),
+        release
+            .try_recv()
+            .expect("the stalled release was settled during the stall")
+            .expect("a settled release"),
         ConsumerReleaseOutcome::ForcedPastAStalledConsumer
     );
-    assert!(started.elapsed() < CROSS_PROCESS_TIMELINE_WAIT_BOUND + Duration::from_secs(1));
 
     helper.child.kill().expect("kill the helper");
     helper.child.wait().expect("reap the helper");
 
-    let mut round = 1;
     while stall_began.elapsed() < Duration::from_secs(7) {
         round += 1;
         engine.signal_produce_done_on_the_gpu(&mut recorder, round);
         recorder
             .wait_for_completion()
             .expect("the engine's device is alive");
-        std::thread::sleep(Duration::from_millis(16));
+        std::thread::sleep(FRAME_INTERVAL);
     }
     engine
         .pair
         .produce_done()
         .wait(round, 1_000_000_000)
         .expect("the engine is still producing");
-    assert!(round > 2, "the engine kept producing after the kill");
 }

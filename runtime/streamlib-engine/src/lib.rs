@@ -139,8 +139,9 @@ pub mod apple_surface_share {
     };
     pub use crate::apple::surface_share::{
         CROSS_PROCESS_TIMELINE_WAIT_BOUND, ConsumerReleaseOutcome, CrossProcessTimelinePair,
-        CrossProcessTimelinePairsBySurface, IOSurfaceShareState, MachSurfaceShareService,
-        MachSurfaceShareServiceRendezvous, SurfaceShareHelperProcessAdmission,
+        CrossProcessTimelinePairsBySurface, HelperSignaledValueWatch, IOSurfaceShareState,
+        MachSurfaceShareService, MachSurfaceShareServiceRendezvous,
+        SurfaceShareHelperProcessAdmission,
     };
 }
 
