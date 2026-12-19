@@ -190,27 +190,30 @@ pub fn grade_the_suite(
                 present("node_timings.json"),
             );
             let beat = match present("beat.txt") {
-                Some(path) => parse_a_beat(
-                    &std::fs::read_to_string(&path)
-                        .with_context(|| format!("reading {}", path.display()))?,
-                )
-                .with_context(|| format!("reading the beat in {}", path.display()))?,
-                None => beat_unless_a_capture_names_its_own,
+                Some(path) => std::fs::read_to_string(&path)
+                    .with_context(|| format!("reading {}", path.display()))
+                    .and_then(|written| {
+                        parse_a_beat(&written)
+                            .with_context(|| format!("reading the beat in {}", path.display()))
+                    }),
+                None => Ok(beat_unless_a_capture_names_its_own),
             };
-            let graded = grade_a_scene(
-                repository_root,
-                &SceneToGrade {
-                    manifest: &repository_root.join(&scene.references),
-                    captures: &scene_captures,
-                    out: &out.join(&scene.name),
-                    clip: clip.as_deref(),
-                    frame_times: frame_times.as_deref(),
-                    beat,
-                    node_timings: node_timings.as_deref(),
-                    reference_cache: &reference_cache.join(&scene.name),
-                    without_learned_metrics,
-                },
-            );
+            let graded = beat.and_then(|beat| {
+                grade_a_scene(
+                    repository_root,
+                    &SceneToGrade {
+                        manifest: &repository_root.join(&scene.references),
+                        captures: &scene_captures,
+                        out: &out.join(&scene.name),
+                        clip: clip.as_deref(),
+                        frame_times: frame_times.as_deref(),
+                        beat,
+                        node_timings: node_timings.as_deref(),
+                        reference_cache: &reference_cache.join(&scene.name),
+                        without_learned_metrics,
+                    },
+                )
+            });
             match graded {
                 Ok(report) => SuiteRow::graded(scene, &report),
                 Err(failure) => SuiteRow::without_grades(

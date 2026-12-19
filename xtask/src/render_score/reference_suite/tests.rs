@@ -236,3 +236,53 @@ fn the_suite_summary_keeps_a_refused_scene_with_its_reason() {
     assert!(summary.contains("2829226 triangles"), "{summary}");
     assert!(summary.contains(&suite.scenes[1].name), "{summary}");
 }
+
+/// A capture whose `beat.txt` names no beat is that scene's failure alone: the scene reads as
+/// not graded, with the reason, and the suite goes on to the scenes after it and writes its
+/// report.
+///
+/// Fail-without-fix: the bad beat ends the whole suite with an error, later scenes ungraded and
+/// no `suite.json` written.
+#[test]
+fn a_capture_naming_no_beat_leaves_its_scene_not_graded_and_the_suite_goes_on() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let suite = repository_suite();
+    let captures = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let reference_cache = tempfile::tempdir().unwrap();
+    let first_scene_captures = captures.path().join(&suite.scenes[0].name);
+    std::fs::create_dir_all(&first_scene_captures).unwrap();
+    std::fs::write(first_scene_captures.join("beat.txt"), "0/1").unwrap();
+    let second_scene_captures = captures.path().join(&suite.scenes[1].name);
+    std::fs::create_dir_all(&second_scene_captures).unwrap();
+    std::fs::write(
+        second_scene_captures.join("refused.txt"),
+        "the scene draws too many triangles",
+    )
+    .unwrap();
+
+    let rows = grade_the_suite(
+        &root,
+        &root.join(DEFAULT_SUITE_MANIFEST),
+        captures.path(),
+        out.path(),
+        reference_cache.path(),
+        true,
+        ProjectBeat::DEFAULT,
+    )
+    .expect("one scene's bad beat does not end the suite");
+
+    assert_eq!(rows.len(), suite.scenes.len());
+    assert_eq!(rows[0].outcome, SceneOutcome::NotGraded);
+    assert!(
+        rows[0]
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("reading the beat in"),
+        "{:?}",
+        rows[0].reason
+    );
+    assert_eq!(rows[1].outcome, SceneOutcome::Refused);
+    assert!(out.path().join("suite.json").is_file());
+}
