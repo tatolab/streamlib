@@ -158,6 +158,9 @@ fn release_while_the_work_behind_a_gate_is_held(
     gate: &HostVulkanTimelineSemaphore,
     release: impl FnOnce() + Send,
 ) -> WhatAReleaseDidWhileGpuWorkWasHeld {
+    // Made before anything fallible, so a setup that fails lets the held-back
+    // work go rather than leave a recorder waiting on it forever.
+    let held_back_work = GpuLetGoOnDrop::holding_back(device, gate);
     // Begun before the release starts, so only their submits run alongside it.
     let mut recorders_of_another_stream: Vec<RhiCommandRecorder> = (0
         ..SUBMISSIONS_OF_ANOTHER_STREAM)
@@ -168,7 +171,6 @@ fn release_while_the_work_behind_a_gate_is_held(
             recorder
         })
         .collect();
-    let held_back_work = GpuLetGoOnDrop::holding_back(device, gate);
 
     let what_it_did = std::thread::scope(|scope| {
         let (test_ended, watched) = mpsc::channel::<()>();
@@ -177,11 +179,11 @@ fn release_while_the_work_behind_a_gate_is_held(
             let _ = watched.recv_timeout(THE_HELD_BACK_WORK_IS_HELD_FOR);
             held_back_work.let_go();
         });
-        let (release_ended, release_watched) = mpsc::channel::<Duration>();
+        let (release_ended, release_watched) = mpsc::channel::<(Instant, Instant)>();
         scope.spawn(move || {
             let released_since = Instant::now();
             release();
-            let _ = release_ended.send(released_since.elapsed());
+            let _ = release_ended.send((released_since, Instant::now()));
         });
         std::thread::sleep(THE_RELEASE_STARTS_WITHIN);
         let submissions_of_another_stream_took = recorders_of_another_stream
@@ -195,11 +197,20 @@ fn release_while_the_work_behind_a_gate_is_held(
             })
             .collect();
         let ended_within_the_watch = release_watched.recv_timeout(A_RELEASE_IS_WATCHED_FOR);
-        let the_watchdog_let_the_work_go = held_back_work.was_let_go();
         held_back_work.let_go();
+        let the_work_was_let_go_at = held_back_work
+            .let_go_at()
+            .expect("the held-back work was let go");
+        // Compared by when each happened, not by when this thread saw the
+        // release end, which a slow thread may see only after the work was let
+        // go.
         let (ended_while_the_work_was_held_after, ended_once_the_work_was_let_go) =
             match ended_within_the_watch {
-                Ok(release_took) if !the_watchdog_let_the_work_go => (Some(release_took), false),
+                Ok((released_since, release_ended_at))
+                    if release_ended_at < the_work_was_let_go_at =>
+                {
+                    (Some(release_ended_at - released_since), false)
+                }
                 Ok(_) => (None, true),
                 Err(_) => (
                     None,

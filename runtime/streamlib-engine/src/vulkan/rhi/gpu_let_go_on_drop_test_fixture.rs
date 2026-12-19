@@ -4,7 +4,9 @@
 //! GPU work a test holds back behind a host timeline, let go once however the
 //! test ends.
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanTimelineSemaphore};
 
@@ -19,6 +21,8 @@ pub(crate) struct GpuLetGoOnDrop<'test> {
     host_device: &'test HostVulkanDevice,
     timeline: &'test HostVulkanTimelineSemaphore,
     let_go: AtomicBool,
+    /// When the work began to be let go, read once it has.
+    let_go_at: OnceLock<Instant>,
 }
 
 impl<'test> GpuLetGoOnDrop<'test> {
@@ -31,19 +35,22 @@ impl<'test> GpuLetGoOnDrop<'test> {
             host_device,
             timeline,
             let_go: AtomicBool::new(false),
+            let_go_at: OnceLock::new(),
         }
     }
 
     /// Let the held-back work run, unless it was let go already.
     pub(crate) fn let_go(&self) {
         if !self.let_go.swap(true, Ordering::AcqRel) {
+            let _ = self.let_go_at.set(Instant::now());
             self.timeline.signal_host(1).expect("the GPU is let go");
         }
     }
 
-    /// Whether the held-back work was let go.
-    pub(crate) fn was_let_go(&self) -> bool {
-        self.let_go.load(Ordering::Acquire)
+    /// When the held-back work began to be let go, read before the GPU could
+    /// run it; `None` until it is.
+    pub(crate) fn let_go_at(&self) -> Option<Instant> {
+        self.let_go_at.get().copied()
     }
 
     /// Wait for the device to drain, for a test whose held work may still run
@@ -56,8 +63,27 @@ impl<'test> GpuLetGoOnDrop<'test> {
 impl Drop for GpuLetGoOnDrop<'_> {
     fn drop(&mut self) {
         if !self.let_go.swap(true, Ordering::AcqRel) {
+            let _ = self.let_go_at.set(Instant::now());
             let _ = self.timeline.signal_host(1);
             let _ = self.host_device.wait_idle();
+        }
+    }
+}
+
+/// Lets every one of several held-back works go when dropped, before any of
+/// their own drops drains the device: dropped first, a panic included, it
+/// keeps one's drain from waiting on work only a later one lets go.
+pub(crate) struct GpuLetGoOfEveryOneOnDrop<'held, 'test>(
+    pub(crate) &'held [&'held GpuLetGoOnDrop<'test>],
+);
+
+impl Drop for GpuLetGoOfEveryOneOnDrop<'_, '_> {
+    fn drop(&mut self) {
+        for held_back in self.0 {
+            if !held_back.let_go.swap(true, Ordering::AcqRel) {
+                let _ = held_back.let_go_at.set(Instant::now());
+                let _ = held_back.timeline.signal_host(1);
+            }
         }
     }
 }

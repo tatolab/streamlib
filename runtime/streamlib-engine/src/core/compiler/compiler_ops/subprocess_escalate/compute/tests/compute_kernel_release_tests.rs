@@ -241,26 +241,17 @@ const A_RELEASE_ANSWERS_WITHIN: std::time::Duration = std::time::Duration::from_
 #[cfg(target_os = "linux")]
 const LET_GO_WORK_COMPLETES_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Let go of every hold of `sandbox`'s context once the GPU work submitted so
-/// far has completed.
+/// Let go of every hold of `sandbox`'s context once the GPU work its holds name
+/// has completed, waiting for none of the work another test in this process
+/// submits on the shared device.
 #[cfg(target_os = "linux")]
 fn let_go_of_the_holds_once_the_gpu_work_so_far_completes(sandbox: &GpuContextLimitedAccess) {
-    let host = sandbox.host_inner();
-    let submitted_so_far = host
-        .device()
-        .inner
-        .snapshot_of_queue_submissions_made_so_far();
-    assert!(
-        host.device()
-            .inner
-            .wait_for_every_queue_submission_in_snapshot(
-                &submitted_so_far,
-                LET_GO_WORK_COMPLETES_WITHIN
-            )
-            .expect("the queue completion timelines read"),
-        "the GPU work let go of did not complete"
-    );
-    host.let_go_of_pass_list_holds_whose_submission_completed();
+    let still_held = sandbox
+        .host_inner()
+        .let_go_of_the_pass_list_holds_once_their_submissions_complete(
+            LET_GO_WORK_COMPLETES_WITHIN,
+        );
+    assert_eq!(still_held, 0, "the GPU work let go of did not complete");
 }
 
 /// A helper releasing a kernel while its own last batch dispatching that
@@ -361,6 +352,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_torn_down_helpers_kernel_still_in_use_is_kept_until_its_work_runs_then_let_go() {
+    use crate::vulkan::rhi::a_release_while_gpu_work_is_held_back_test_fixture::release_while_its_own_work_is_held_back;
     use crate::vulkan::rhi::{HostVulkanTimelineSemaphore, RhiCommandRecorder};
 
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -394,22 +386,27 @@ fn a_torn_down_helpers_kernel_still_in_use_is_kept_until_its_work_runs_then_let_
     // Bounds what the teardown may wait for the GPU, for a teardown that waits.
     host.wait_on_a_batchs_submission_at_most(Some(std::time::Duration::from_millis(200)));
 
-    let torn_down_since = std::time::Instant::now();
-    release_everything_a_torn_down_helper_held(&sandbox, &registry);
-    let teardown_took = torn_down_since.elapsed();
-    let alive_while_its_work_was_held = kernel.upgrade().is_some();
-    let registered_while_its_work_was_held = host.compute_kernel_by_id(&kernel_id).is_some();
-    gate.signal_host(1).expect("the recording is let go");
+    // Torn down on a worker, the recording let go of whatever happens to it, so
+    // a teardown that waits for the recording ends rather than hangs the test.
+    let mut seen_while_its_work_was_held = None;
+    let what_the_teardown_did =
+        release_while_its_own_work_is_held_back(&host_device, &gate, || {
+            release_everything_a_torn_down_helper_held(&sandbox, &registry);
+            seen_while_its_work_was_held = Some((
+                kernel.upgrade().is_some(),
+                host.compute_kernel_by_id(&kernel_id).is_some(),
+            ));
+        });
+    let (alive_while_its_work_was_held, registered_while_its_work_was_held) =
+        seen_while_its_work_was_held.expect("the teardown ended");
     recorder
         .wait_for_completion()
         .expect("the recording completes once let go");
     let_go_of_the_holds_once_the_gpu_work_so_far_completes(&sandbox);
     host.wait_on_a_batchs_submission_at_most(None);
 
-    assert!(
-        teardown_took < A_RELEASE_ANSWERS_WITHIN,
-        "the teardown waited {teardown_took:?} on GPU work"
-    );
+    what_the_teardown_did
+        .assert_it_ended_while_the_work_was_held("a teardown of a helper whose kernel is in use");
     assert!(
         alive_while_its_work_was_held,
         "the kernel was freed while a recording of it was still held on the GPU"

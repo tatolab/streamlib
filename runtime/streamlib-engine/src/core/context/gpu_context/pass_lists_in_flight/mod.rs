@@ -909,6 +909,20 @@ impl GpuContext {
     pub(crate) fn pass_list_holds_awaiting_their_submissions(&self) -> usize {
         self.pass_list_holds.count()
     }
+
+    /// Block at most `longest_wait` for the submissions naming every hold of
+    /// this context's batches, none of another context's, then let go of the
+    /// completed ones; answers how many are still held.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn let_go_of_the_pass_list_holds_once_their_submissions_complete(
+        &self,
+        longest_wait: std::time::Duration,
+    ) -> usize {
+        self.pass_list_holds
+            .wait_at_most_for_every_one(longest_wait);
+        self.let_go_of_pass_list_holds_whose_submission_completed();
+        self.pass_list_holds.count()
+    }
 }
 
 #[cfg(test)]

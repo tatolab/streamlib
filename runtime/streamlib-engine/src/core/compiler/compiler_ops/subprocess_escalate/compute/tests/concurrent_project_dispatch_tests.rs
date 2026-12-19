@@ -451,7 +451,9 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
 #[test]
 fn a_third_projects_dispatch_with_both_sets_in_flight_takes_the_first_to_come_free() {
     use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
-    use crate::vulkan::rhi::gpu_let_go_on_drop_test_fixture::GpuLetGoOnDrop;
+    use crate::vulkan::rhi::gpu_let_go_on_drop_test_fixture::{
+        GpuLetGoOfEveryOneOnDrop, GpuLetGoOnDrop,
+    };
 
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a kernel with every batch set in flight: no GPU — skipping");
@@ -490,6 +492,10 @@ fn a_third_projects_dispatch_with_both_sets_in_flight_takes_the_first_to_come_fr
         // Dropped before the scope joins the projects' threads, a panic included.
         let second_held = GpuLetGoOnDrop::holding_back(&device, &second_gate);
         let first_held = GpuLetGoOnDrop::holding_back(&device, &first_gate);
+        // Dropped before either drains the device, so neither drain waits on
+        // work only the other lets go.
+        let every_one_held = [&first_held, &second_held];
+        let _both_let_go_before_either_drains = GpuLetGoOfEveryOneOnDrop(&every_one_held);
         let mut running_projects = Vec::new();
         for (index, (texture_id, shade)) in projects.into_iter().enumerate() {
             sandbox
