@@ -240,15 +240,19 @@ impl GpuContext {
         ))
     }
 
-    /// Per-frame CUDA producer copy: in one host-device submission,
-    /// optionally GPU-wait `consume_done` (`(timeline, wait_value)`),
-    /// `vkCmdCopyImageToBuffer` from `source_texture` (currently in
-    /// `source_layout`) into `dst`, then optionally signal `produce_done`
-    /// (`(timeline, signal_value)`) on completion. When both timelines
-    /// are `None` the submission blocks host-side via `submit_and_wait`.
-    /// Backs
-    /// [`GpuContextFullAccess::copy_texture_to_storage_buffer_and_signal`]
-    /// (#1262).
+    /// Per-frame CUDA producer copy: `vkCmdCopyImageToBuffer` from
+    /// `source_texture` (currently in `source_layout`) into `dst` in one
+    /// host-device submission, signaling `produce_done`
+    /// (`(timeline, signal_value)`) on completion; with no `produce_done` the
+    /// submission blocks host-side until the copy lands. Backs
+    /// [`GpuContextFullAccess::copy_texture_to_storage_buffer_and_signal`].
+    ///
+    /// The consumer's release of the buffer, `consume_done`
+    /// (`(timeline, value)`), is read on the host and never waited on: its
+    /// consumer is another process, and a submission waiting on a value only
+    /// that process signals has no timeout, so a dead consumer would park the
+    /// queue. A buffer its consumer has not released yet is refused by name,
+    /// and the producer drops the frame.
     ///
     /// The source is copied directly from `source_layout` (the camera
     /// leaves ring textures in `GENERAL`, a legal copy-source layout), so
@@ -263,6 +267,16 @@ impl GpuContext {
         consume_done: Option<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)>,
         produce_done: Option<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)>,
     ) -> Result<()> {
+        if let Some((consume_done, value)) = consume_done {
+            let released = consume_done.current_value()?;
+            if released < value {
+                return Err(Error::GpuError(format!(
+                    "the buffer's consumer has released up to {released}, short of the {value} \
+                     this copy overwrites; the producer drops this frame rather than wait on \
+                     another process"
+                )));
+            }
+        }
         let vulkan_device = &self.device.inner;
         let mut recorder = crate::vulkan::rhi::RhiCommandRecorderInner::new(
             vulkan_device,
@@ -274,36 +288,14 @@ impl GpuContext {
             source_texture.height(),
         );
         recorder.record_copy_image_to_buffer(source_texture, source_layout, dst, region)?;
-        // Every branch must leave the shared-buffer write with a defined
-        // completion contract before returning — the single-writer
-        // producer copy is unsound otherwise (a consumer could read a
-        // half-written buffer). Two contracts are valid: a `produce_done`
-        // GPU signal that the consumer waits on (the async per-frame
-        // path), or a host-side fence drain. Handle all four
-        // (consume, produce) combinations explicitly so none returns
-        // without one.
-        match (consume_done, produce_done) {
-            // No timelines: bare submit + host-side fence drain. The copy
-            // is complete before return.
-            (None, None) => recorder.submit_and_wait(),
-            // A `produce_done` signal is present (with or without a
-            // `consume_done` wait): the GPU-side signal IS the completion
-            // contract — the consumer waits on `produce_done` before its
-            // read — so the producer need not host-block. Covers
-            // (None, Some) and (Some, Some).
-            (consume, produce @ Some(_)) => {
-                recorder.submit_waiting_and_signaling_timeline(consume, produce)
+        // The shared-buffer write leaves with a completion contract either
+        // way: a `produce_done` GPU signal the consumer waits on, or a
+        // host-side fence drain before return.
+        match produce_done {
+            Some((produce_done, signal_value)) => {
+                recorder.submit_signaling_timeline(produce_done, signal_value)
             }
-            // A `consume_done` wait but no `produce_done` signal: the copy
-            // GPU-waits on `consume_done`, but with no signal there is no
-            // GPU-side ordering for the consumer. Host-block on the
-            // recorder's completion fence so the shared-buffer write is
-            // guaranteed done before return, keeping the single-writer
-            // contract sound.
-            (consume @ Some(_), None) => {
-                recorder.submit_waiting_and_signaling_timeline(consume, None)?;
-                recorder.wait_for_completion()
-            }
+            None => recorder.submit_and_wait(),
         }
     }
 }

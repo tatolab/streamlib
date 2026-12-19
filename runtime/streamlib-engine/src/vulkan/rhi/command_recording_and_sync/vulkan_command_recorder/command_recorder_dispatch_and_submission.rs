@@ -155,20 +155,12 @@ impl RhiCommandRecorderInner {
     /// GPU-waiting `wait` (`(timeline, wait_value)`) before the recorded
     /// work runs and optionally signaling `signal`
     /// (`(timeline, signal_value)`) on completion. `None` for either side
-    /// omits that half.
-    ///
-    /// This backs the OPAQUE_FD/CUDA per-frame producer copy
-    /// (`copy_texture_to_storage_buffer_and_signal`): the producer waits
-    /// on the consumer's `consume_done` timeline before overwriting the
-    /// shared buffer, then signals `produce_done` after the copy so the
-    /// consumer's `acquire_read` unblocks. Each signal/wait value MUST be
-    /// strictly greater than its timeline's current counter (Vulkan
-    /// disallows monotonic regressions).
-    ///
-    /// When both sides are `None` the caller gets a bare submission with
-    /// no host wait — use [`Self::submit_and_wait`] if a host-side drain
-    /// is needed instead.
-    #[cfg(target_os = "linux")]
+    /// omits that half. A test holds a submission back on a timeline it
+    /// signals by hand; the engine itself never waits device-side on a value
+    /// another process signals, since a submission's wait has no timeout.
+    /// Each signal/wait value MUST be strictly greater than its timeline's
+    /// current counter (Vulkan disallows monotonic regressions).
+    #[cfg(all(target_os = "linux", test))]
     #[tracing::instrument(level = "trace", skip(self, wait, signal), fields(label = %self.label))]
     pub(crate) fn submit_waiting_and_signaling_timeline(
         &mut self,
@@ -214,10 +206,10 @@ impl RhiCommandRecorderInner {
     }
 
     /// Host-block until this recorder's most recent submission drains,
-    /// via its internal completion fence. Use after a
-    /// [`Self::submit_waiting_and_signaling_timeline`] whose signal side
-    /// is `None`: with no GPU-side signal to order a downstream consumer,
-    /// a host-side drain is the only completion guarantee the caller has.
+    /// via its internal completion fence. Use after a submission that
+    /// signals nothing: with no GPU-side signal to order a downstream
+    /// consumer, a host-side drain is the only completion guarantee the
+    /// caller has.
     /// No-op when nothing is in flight (the fence is already signaled).
     #[tracing::instrument(level = "trace", skip(self), fields(label = %self.label))]
     pub(crate) fn wait_for_completion(&mut self) -> Result<()> {

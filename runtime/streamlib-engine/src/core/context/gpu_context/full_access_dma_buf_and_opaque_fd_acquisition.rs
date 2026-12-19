@@ -108,8 +108,8 @@ impl GpuContextFullAccess {
     }
 
     /// Per-frame CUDA producer copy: image→buffer in one host-device
-    /// submission with optional `consume_done` wait + `produce_done`
-    /// signal (#1262).
+    /// submission signaling `produce_done`, refused while the consumer has
+    /// not reached `consume_done`, which is never waited on.
     pub fn copy_texture_to_storage_buffer_and_signal(
         &self,
         source_texture: &crate::core::rhi::Texture,
