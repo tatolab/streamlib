@@ -29,6 +29,11 @@ RUNS_READ = 300
 #: The share of its frames, in percent, the camera drops, so some ticks are skipped.
 PERCENT_OF_FRAMES_THE_CAMERA_DROPS = 5
 
+#: The share, in percent, of the ticks the camera's frames bring that the continuous node may
+#: pass over: a helper woken late runs on the newest tick published, counting the one before it
+#: skipped.
+PERCENT_OF_TICKS_A_LATE_WAKE_MAY_PASS_OVER = 2
+
 #: A real clock on a beat of 60 ticks a second, driven by the frames of the node `camera`.
 CLOCK_DRIVEN_BY_THE_CAMERA = {
     "mode": "real",
@@ -102,6 +107,8 @@ def vivid_at_720p_60_dropping_frames() -> Iterator[str]:
 
 
 def the_reads_once_frames_arrive(reads: "list[dict]") -> "list[dict]":
+    """The reads from the first that read a frame on: the beat anchors on the camera's first
+    frame, and a run before it, on the timer or on the tick before the anchor, has none."""
     first = next(
         (index for index, read in enumerate(reads) if read["frame_tick"] is not None), None
     )
@@ -115,10 +122,11 @@ def assert_each_run_reads_the_frame_of_its_own_tick(name: str, reads: "list[dict
     assert all(earlier < later for earlier, later in zip(ticks, ticks[1:])), (
         f"{name} runs once on each tick, never twice on one: {ticks}"
     )
-    on_their_own_tick = [read for read in reads if read["frame_tick"] == read["tick"]]
-    assert len(on_their_own_tick) * 100 >= len(reads) * 98, (
-        f"{name} reads, on each tick, the frame written on that tick: "
-        f"{[(read['tick'], read['frame_tick']) for read in reads]}"
+    not_on_their_own_tick = [
+        (read["tick"], read["frame_tick"]) for read in reads if read["frame_tick"] != read["tick"]
+    ]
+    assert not not_on_their_own_tick, (
+        f"{name} reads, on each tick, the frame written on that tick: {not_on_their_own_tick}"
     )
 
 
@@ -165,7 +173,9 @@ def test_a_camera_drives_the_beat_so_frame_n_is_read_on_tick_n_and_its_drops_are
     }
     ticks_the_continuous_node_ran_on = {read["tick"] for read in continuous_reads}
     ran_on = ticks_frames_brought & ticks_the_continuous_node_ran_on
-    assert ticks_frames_brought and len(ran_on) * 100 >= len(ticks_frames_brought) * 98, (
+    assert ticks_frames_brought and len(ran_on) * 100 >= len(ticks_frames_brought) * (
+        100 - PERCENT_OF_TICKS_A_LATE_WAKE_MAY_PASS_OVER
+    ), (
         f"the continuous node runs on each tick a frame brings: it ran on {len(ran_on)} of "
         f"{len(ticks_frames_brought)}, missing {sorted(ticks_frames_brought - ran_on)[:20]}"
     )
