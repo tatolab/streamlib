@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeatSource;
 
+use super::super::the_barriers_part_of_the_graph::ANodeABeatSourceMayName;
 use super::super::{BeatSourceResolution, note_the_node_the_beat_source_names};
 use super::*;
 use crate::core::context::{BeatTickPublishedAfter, ProjectBeat, ProjectClockSpec};
@@ -104,10 +105,67 @@ fn a_silent_source_hands_the_beat_to_its_timer_until_its_frames_come_back() {
     assert!(newest_published(&project_clock).is_some_and(|newest| newest > last_tick + 1));
 }
 
+/// Nodes of no comp, each its node run id and its name.
 fn nodes<'node>(
     nodes: &'node [(&'node str, &'node str)],
-) -> impl Iterator<Item = (&'node str, &'node str)> {
-    nodes.iter().copied()
+) -> impl Iterator<Item = ANodeABeatSourceMayName<'node>> {
+    nodes_of_comps(
+        nodes
+            .iter()
+            .map(|(node_run_id, name)| (*node_run_id, *name, *name)),
+    )
+}
+
+/// Nodes, each its node run id, the name it runs under and its own name in its comp.
+fn nodes_of_comps<'node>(
+    nodes: impl IntoIterator<Item = (&'node str, &'node str, &'node str)>,
+) -> impl Iterator<Item = ANodeABeatSourceMayName<'node>> {
+    nodes.into_iter().map(
+        |(node_run_id, running_name, own_name)| ANodeABeatSourceMayName {
+            node_run_id,
+            running_name,
+            own_name,
+        },
+    )
+}
+
+/// In an open project a node runs under `<comp>/<own name>`, and its comp's links name it by its
+/// own name: a source naming it either way resolves to it, and an own name nodes of several
+/// comps share resolves to none of them.
+///
+/// Fail-without-fix: match only the name a node runs under, and a project's camera, which runs
+/// as `main/camera`, is never the node `camera` its clock names, so its frames never drive the
+/// beat.
+#[test]
+fn a_beat_source_names_a_projects_node_by_its_own_name_or_the_name_it_runs_under() {
+    let camera = the_camera();
+    let one_comp = [
+        ("run-0", "main/grade", "grade"),
+        ("run-1", "main/camera", "camera"),
+    ];
+    assert_eq!(
+        BeatSourceResolution::of(Some(&camera), nodes_of_comps(one_comp)),
+        BeatSourceResolution::TheNode {
+            node_run_id: "run-1".to_string()
+        }
+    );
+    let two_comps = [
+        ("run-1", "main/camera", "camera"),
+        ("run-2", "inset/camera", "camera"),
+    ];
+    assert_eq!(
+        BeatSourceResolution::of(Some(&camera), nodes_of_comps(two_comps)),
+        BeatSourceResolution::NamesANodeOfSeveralComps {
+            node_name: "camera".to_string()
+        }
+    );
+    let inset_camera = ProjectBeatSource::Node("inset/camera".to_string());
+    assert_eq!(
+        BeatSourceResolution::of(Some(&inset_camera), nodes_of_comps(two_comps)),
+        BeatSourceResolution::TheNode {
+            node_run_id: "run-2".to_string()
+        }
+    );
 }
 
 #[test]

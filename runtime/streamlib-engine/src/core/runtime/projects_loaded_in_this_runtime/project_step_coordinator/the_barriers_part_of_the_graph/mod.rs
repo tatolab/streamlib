@@ -110,26 +110,49 @@ pub(crate) enum BeatSourceResolution {
     /// No node in the graph has the name the clock gives; the timer drives
     /// the beat.
     NamesNoNode { node_name: String },
+    /// Nodes of several comps have the own name the clock gives, and none runs under it; the
+    /// timer drives the beat.
+    NamesANodeOfSeveralComps { node_name: String },
+}
+
+/// A node a beat source may name: by the name it runs under, `<comp>/<own name>` in an open
+/// project, or by its own name in its comp, as that comp's links name it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ANodeABeatSourceMayName<'node> {
+    pub(crate) node_run_id: &'node str,
+    pub(crate) running_name: &'node str,
+    pub(crate) own_name: &'node str,
 }
 
 impl BeatSourceResolution {
-    /// The node `source` names among `nodes`, each its node run id and its name: the first of
-    /// that name.
+    /// The node `source` names among `nodes`: the first that runs under the name, else the one
+    /// node whose own name in its comp it is.
     pub(crate) fn of<'node>(
         source: Option<&ProjectBeatSource>,
-        mut nodes: impl Iterator<Item = (&'node str, &'node str)>,
+        nodes: impl Iterator<Item = ANodeABeatSourceMayName<'node>>,
     ) -> Self {
         let Some(source) = source else {
             return Self::NoneNamed;
         };
         let name_cast = BeatSourceNameCast::of(source);
-        match nodes.find(|(_, display_name)| name_cast.names_the_node(display_name)) {
-            Some((node_run_id, _)) => Self::TheNode {
-                node_run_id: node_run_id.to_owned(),
+        let mut of_that_own_name = Vec::new();
+        for node in nodes {
+            if name_cast.names_the_node(node.running_name) {
+                return Self::TheNode {
+                    node_run_id: node.node_run_id.to_owned(),
+                };
+            }
+            if name_cast.names_the_node(node.own_name) {
+                of_that_own_name.push(node.node_run_id);
+            }
+        }
+        let node_name = source.node_name().to_owned();
+        match of_that_own_name.as_slice() {
+            [node_run_id] => Self::TheNode {
+                node_run_id: (*node_run_id).to_owned(),
             },
-            None => Self::NamesNoNode {
-                node_name: source.node_name().to_owned(),
-            },
+            [] => Self::NamesNoNode { node_name },
+            _ => Self::NamesANodeOfSeveralComps { node_name },
         }
     }
 
@@ -148,6 +171,11 @@ impl BeatSourceResolution {
             Self::NamesNoNode { node_name } => tracing::warn!(
                 "the project's clock names `{node_name}` as the node whose device frames drive \
                  its beat, but no node in the project has that name, so the beat's timer drives it"
+            ),
+            Self::NamesANodeOfSeveralComps { node_name } => tracing::warn!(
+                "the project's clock names `{node_name}` as the node whose device frames drive \
+                 its beat, but nodes of several comps have that name, so the beat's timer drives \
+                 it; name it as `<comp>/{node_name}`"
             ),
             Self::NoneNamed | Self::TheNode { .. } => {}
         }
@@ -181,12 +209,21 @@ impl TheBarriersPartOfTheGraph {
                 },
             })
             .collect();
-        let graph_nodes = graph.traversal().v(()).iter().collect::<Vec<_>>();
+        let graph_nodes = graph
+            .traversal()
+            .v(())
+            .iter()
+            .map(|node| (node, graph.the_own_name_of(node)))
+            .collect::<Vec<_>>();
         let beat_source = BeatSourceResolution::of(
             graph.project_clock_spec().beat_source(),
             graph_nodes
                 .iter()
-                .map(|node| (node.id(), node.display_name.as_str())),
+                .map(|(node, own_name)| ANodeABeatSourceMayName {
+                    node_run_id: node.id(),
+                    running_name: node.display_name.as_str(),
+                    own_name,
+                }),
         );
         let beat_source_node_run_id = beat_source.node_run_id();
         let node_run_ids_inside_the_barrier: HashSet<&str> =
