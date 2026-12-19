@@ -22,6 +22,8 @@ const DEVICE_FRAME_LOG_TARGET: &str = "tatolab_module_sdk::device_frame_on_the_b
 enum DeviceFrameWriteHandedToTheHost<Write, Written, Failure> {
     /// The host has not called it.
     NotYetCalled(Write),
+    /// The host called it, and it is running.
+    Running,
     /// The host called it, and it returned this.
     Returned(Result<Written, Failure>),
     /// The host called it, and it panicked with this.
@@ -29,7 +31,7 @@ enum DeviceFrameWriteHandedToTheHost<Write, Written, Failure> {
 }
 
 /// What the host calls to write the frame: `OK` once the write wrote it, `REFUSED` when it
-/// failed, panicked, or was called before, so the host publishes no tick for it.
+/// failed, panicked, or was called before or while it runs, so the host publishes no tick for it.
 unsafe extern "C" fn write_the_device_frame<Write, Written, Failure>(
     write_context: *mut c_void,
 ) -> ModuleHostTableStatus
@@ -41,11 +43,7 @@ where
     let handed = unsafe {
         &mut *write_context.cast::<DeviceFrameWriteHandedToTheHost<Write, Written, Failure>>()
     };
-    // Held in its place while the write runs: what a host calling it again meanwhile finds.
-    let in_its_place = DeviceFrameWriteHandedToTheHost::Panicked(Box::new(
-        "the host called the device frame's write again while it ran",
-    ));
-    match std::mem::replace(handed, in_its_place) {
+    match std::mem::replace(handed, DeviceFrameWriteHandedToTheHost::Running) {
         DeviceFrameWriteHandedToTheHost::NotYetCalled(write) => {
             let (came_of_it, status) = match catch_unwind(AssertUnwindSafe(write)) {
                 Ok(Ok(written)) => (
@@ -104,6 +102,9 @@ impl ModuleHost {
         match handed {
             DeviceFrameWriteHandedToTheHost::Returned(written) => written,
             DeviceFrameWriteHandedToTheHost::Panicked(panic) => resume_unwind(panic),
+            DeviceFrameWriteHandedToTheHost::Running => {
+                unreachable!("the write is no longer running once the host's verb returns")
+            }
             DeviceFrameWriteHandedToTheHost::NotYetCalled(write) => {
                 self.log(
                     ModuleHostLogLevel::Debug,

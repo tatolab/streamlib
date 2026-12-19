@@ -28,7 +28,6 @@ static A_DEVICE_FRAME_FAILURE_WAS_LOGGED: AtomicBool = AtomicBool::new(false);
 #[derive(Debug, Deserialize)]
 struct TheParentsAnswerOfADeviceFramesTick {
     /// Absent when the project's beat source does not name this helper's node.
-    #[serde(default)]
     beat_tick_of_a_device_frame: Option<TheTickTheParentDecided>,
 }
 
@@ -56,7 +55,6 @@ impl From<TheTickTheParentDecided> for TickOfARun {
 /// The parent's answer to a device frame written.
 #[derive(Debug, Deserialize)]
 struct TheParentsAnswerOfADeviceFrameWritten {
-    #[serde(default)]
     device_frame_reported: Option<bool>,
 }
 
@@ -103,10 +101,7 @@ pub(super) fn write_on_the_tick_the_parent_decides(
         "sequence": sequence,
         "capture_machine_ns": capture_machine_ns,
     }))
-    .and_then(|answer| {
-        serde_json::from_value::<TheParentsAnswerOfADeviceFramesTick>(answer)
-            .map_err(|unreadable| format!("its answer could not be read: {unreadable}"))
-    });
+    .and_then(the_parents_answer_read_as::<TheParentsAnswerOfADeviceFramesTick>);
     let tick = match decided {
         Ok(answer) => answer.beat_tick_of_a_device_frame.map(TickOfARun::from),
         Err(refusal) => {
@@ -133,10 +128,7 @@ pub(super) fn write_on_the_tick_the_parent_decides(
         "op": "report_the_device_frame_written",
         "tick_index": tick.index,
     }))
-    .and_then(|answer| {
-        serde_json::from_value::<TheParentsAnswerOfADeviceFrameWritten>(answer)
-            .map_err(|unreadable| format!("its answer could not be read: {unreadable}"))
-    });
+    .and_then(the_parents_answer_read_as::<TheParentsAnswerOfADeviceFrameWritten>);
     match told {
         Ok(TheParentsAnswerOfADeviceFrameWritten {
             device_frame_reported: Some(false),
@@ -151,6 +143,14 @@ pub(super) fn write_on_the_tick_the_parent_decides(
         )),
     }
     status
+}
+
+/// The parent's `answer` read as a `T`, or why it could not be.
+fn the_parents_answer_read_as<T: serde::de::DeserializeOwned>(
+    answer: serde_json::Value,
+) -> Result<T, String> {
+    serde_json::from_value(answer)
+        .map_err(|unreadable| format!("its answer could not be read: {unreadable}"))
 }
 
 fn log_a_device_frame_failure_once(words: &str) {
