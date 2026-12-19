@@ -132,16 +132,10 @@ fn the_second_batch_while_the_first_is_held_back(
         .host_inner()
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let batches_before = sandbox.host_inner().graphics_batches_submitted();
-    let waits_for_a_slot_before = sandbox
-        .host_inner()
-        .graphics_batches_waiting_for_a_free_slot();
+    let waits_for_a_slot_before = sandbox.host_inner().batches_waiting_for_a_free_slot();
     std::thread::scope(|scope| {
         // Dropped before the scope joins the helpers' threads, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &device,
-            timeline: &gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(&device, &gate);
         let first_helper = scope.spawn(&first);
         wait_for_the_batch_count_to_reach(
             sandbox,
@@ -152,9 +146,7 @@ fn the_second_batch_while_the_first_is_held_back(
         if the_second_batch == TheSecondBatch::WaitsForTheFirst {
             wait_until(
                 || {
-                    sandbox
-                        .host_inner()
-                        .graphics_batches_waiting_for_a_free_slot()
+                    sandbox.host_inner().batches_waiting_for_a_free_slot()
                         != waits_for_a_slot_before
                 },
                 "the second helper's batch never went to wait for a free slot",

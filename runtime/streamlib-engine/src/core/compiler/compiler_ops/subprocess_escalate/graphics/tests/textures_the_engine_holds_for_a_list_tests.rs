@@ -822,11 +822,7 @@ fn a_list_drawing_through_a_transient_is_answered_at_its_submit() {
         sandbox
             .host_inner()
             .hold_the_next_pass_list_back_until(std::sync::Arc::clone(&gate), 1);
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
         sandbox
             .host_inner()
             .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));

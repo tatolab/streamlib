@@ -70,6 +70,8 @@ fn blend_spv(input_count: u32) -> &'static [u8] {
     }
 }
 
+#[cfg(target_os = "linux")]
+mod a_kernel_released_while_another_streams_work_runs;
 mod binding_validation_and_subgroup_operations;
 mod concurrent_dispatches;
 mod dispatch_and_sampled_images;

@@ -422,6 +422,11 @@ impl GpuContext {
             destroyed_pixel_buffer_pool_slot_count = pixel_buffer_pool_slots,
             "freed the shared pool entries a stopped project last acquired"
         );
+        // A stopped project's nodes make no later batch to sweep the holds, so
+        // what they keep for work that completed since their last sweep, such
+        // as a kernel its torn-down helpers released, is let go of here.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        self.let_go_of_pass_list_holds_whose_submission_completed();
     }
 
     /// Free every unheld shared pool entry due to be freed, flagged or idle

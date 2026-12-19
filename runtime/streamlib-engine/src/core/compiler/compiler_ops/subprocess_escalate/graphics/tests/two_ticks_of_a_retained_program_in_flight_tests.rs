@@ -169,7 +169,7 @@ fn two_ticks_in_flight_each_draw_their_own_values_and_the_history_before_them() 
     ));
 
     let held_back = GpuHeldBack::holding_the_next_list_of(&helper);
-    let mut gpu_held = held_back.guard();
+    let gpu_held = held_back.guard();
     for (tick, part, color, channel) in [(1, 0, GREEN, 1.0), (2, 1, BLUE, 0.0)] {
         let answered = helper.tick_ran(&a_delta_taking_part(&kept, tick, part, color, channel));
         assert_eq!(

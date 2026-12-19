@@ -166,7 +166,7 @@ impl GpuContext {
                 }
                 DescriptorSetsLookedOver::EveryOneRunning(running) => {
                     #[cfg(all(test, target_os = "linux"))]
-                    self.graphics_batches_waiting_for_a_free_slot
+                    self.batches_waiting_for_a_free_slot
                         .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     return Ok(Err(running));
                 }
@@ -251,11 +251,11 @@ impl GpuContext {
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// How many times a batch of graphics draws of this context went to wait
-    /// for a free slot of a kernel it draws.
+    /// How many times a batch of passes of this context, of draws or
+    /// dispatches, went to wait for a free slot of a kernel it runs.
     #[cfg(all(test, target_os = "linux"))]
-    pub(crate) fn graphics_batches_waiting_for_a_free_slot(&self) -> usize {
-        self.graphics_batches_waiting_for_a_free_slot
+    pub(crate) fn batches_waiting_for_a_free_slot(&self) -> usize {
+        self.batches_waiting_for_a_free_slot
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 

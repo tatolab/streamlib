@@ -73,6 +73,8 @@ fn offscreen_blit_descriptor<'a>(
     }
 }
 
+#[cfg(target_os = "linux")]
+mod a_kernel_released_while_another_streams_work_runs;
 mod binding_validation_against_the_shaders;
 mod cube_faces_rendered_and_sampled_by_direction;
 mod kernel_construction_and_draws;

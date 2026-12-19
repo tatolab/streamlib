@@ -189,11 +189,7 @@ fn a_refill_of_a_texture_is_answered_at_its_submit() {
         texture_carrying_a_completion_timeline(&sandbox, "a-refilled-texture");
 
     let held_back = hold_the_next_staging_copy_back(&sandbox);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &held_back,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &held_back);
     let refilled = answered(&sandbox, &registry, refill("a-refilled-texture"));
     let staging_timeline = staging_timeline_of(
         &sandbox,
@@ -263,11 +259,7 @@ fn a_copy_back_into_a_texture_carrying_a_completion_timeline_is_answered_at_its_
         .expect("the frame is read in");
 
     let held_back = hold_the_next_staging_copy_back(&sandbox);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &held_back,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &held_back);
     let written_back = answered(&sandbox, &registry, copy_back("a-texture-written-back"));
     let staging_value = staging_value_named(&written_back);
     let texture_after = written_back
@@ -645,11 +637,7 @@ fn a_refill_of_a_tensor_carrying_a_completion_timeline_is_answered_at_its_submit
     );
 
     let held_back = hold_the_next_staging_copy_back(&sandbox);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &held_back,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &held_back);
     let refilled = answered(&sandbox, &registry, refill(&surface_id));
     let staging_timeline = staging_timeline_of(
         &sandbox,

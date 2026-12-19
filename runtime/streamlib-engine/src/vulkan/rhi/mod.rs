@@ -16,6 +16,8 @@
 mod command_recording_and_sync;
 pub(crate) mod device;
 mod frame_conversion;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod gpu_let_go_on_drop_test_fixture;
 mod kernels;
 pub(crate) mod memory_and_buffers;
 #[cfg(all(test, target_os = "linux"))]
@@ -25,6 +27,7 @@ mod textures_and_readback;
 pub(crate) use command_recording_and_sync::vulkan_command_buffer::VulkanCommandBuffer;
 pub(crate) use command_recording_and_sync::vulkan_command_queue::VulkanCommandQueue;
 pub(crate) use command_recording_and_sync::vulkan_queue_submission_completion::HostVulkanQueueSubmissionsSnapshot;
+pub(crate) use command_recording_and_sync::vulkan_queue_submissions_using_a_resource::HostVulkanQueueSubmissionsUsingAResource;
 pub use device::host_marker::HostMarker;
 pub(crate) use device::host_waits_on_gpu_work::this_threads_host_waits_on_gpu_work;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -82,6 +85,8 @@ pub use frame_conversion::vulkan_offscreen_compositor::{
 
 pub(crate) use memory_and_buffers::vulkan_pixel_buffer_pool::VulkanPixelBufferPool;
 
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use kernels::a_release_while_gpu_work_is_held_back_test_fixture;
 pub(crate) use kernels::vulkan_compute_kernel::COMPUTE_BATCH_DESCRIPTOR_SETS;
 pub use kernels::vulkan_compute_kernel::{ComputeKernelDispatch, VulkanComputeKernel};
 pub(crate) use streamlib_consumer_rhi::SampledImageReadLayout;

@@ -154,11 +154,7 @@ fn another_device_reading_a_picture_as_its_batch_returns_sees_the_frame_the_batc
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let (returned_while_held_back, red_read_as_it_returned) = std::thread::scope(|scope| {
         // Dropped before the scope joins the batch's thread, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
         let batch = scope.spawn(|| drawing("frame-2", &frame_2));
         let held_back_since = Instant::now();
         while !batch.is_finished() && held_back_since.elapsed() < HELD_BACK_FOR {
@@ -320,11 +316,7 @@ fn another_device_reading_a_picture_handed_off_at_its_submit_waits_on_its_comple
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     let (returned_while_held_back, read_while_held_back, red_read) = std::thread::scope(|scope| {
         // Dropped before the scope joins the threads, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
         let batch = scope.spawn(|| drawing("frame-2", &frame_2));
         // A batch handing off at its submit returns however late its thread
         // starts; one that waits on the GPU is watched only briefly.

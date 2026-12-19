@@ -620,3 +620,54 @@ fn an_entry_unused_past_the_idle_window_is_freed_and_releases_its_registration()
     drop((held_inside_the_window, held_past_the_window));
     live_service.stop();
 }
+
+/// What the holds keep for GPU work that completed after their last sweep, as
+/// a kernel a torn-down helper released while its work ran, is let go of once
+/// its project stops, with no later batch to sweep them.
+/// GPU-gated: skips when no device is present.
+#[test]
+fn a_stopping_project_lets_go_of_what_the_holds_keep_for_work_completed_since_their_last_sweep() {
+    use crate::core::rhi::GpuQueueSubmissionsSnapshot;
+    use crate::vulkan::rhi::gpu_let_go_on_drop_test_fixture::GpuLetGoOnDrop;
+    use crate::vulkan::rhi::{HostVulkanTimelineSemaphore, RhiCommandRecorder};
+
+    let Ok(gpu) = GpuContext::init_for_platform() else {
+        println!("Skipping - no GPU device available");
+        return;
+    };
+    let host_device = Arc::clone(&gpu.device().inner);
+    let gate = HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline");
+    let held_back_work = GpuLetGoOnDrop::holding_back(&host_device, &gate);
+    let mut recorder =
+        RhiCommandRecorder::new(&host_device, "work a hold waits on").expect("a recorder");
+    recorder.begin().expect("begin");
+    recorder
+        .host_inner_mut()
+        .submit_waiting_and_signaling_timeline(Some((&gate, 1)), None)
+        .expect("the work is held back");
+    let kept_by_a_hold = Arc::new(());
+    gpu.hold_until_the_submission_completes(
+        GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(recorder.latest_submission()),
+        Box::new(Arc::clone(&kept_by_a_hold)),
+    );
+    gpu.let_go_of_pass_list_holds_whose_submission_completed();
+    held_back_work.let_go();
+    recorder
+        .wait_for_completion()
+        .expect("the work completes once let go");
+    let kept_past_its_completion = Arc::strong_count(&kept_by_a_hold) > 1;
+
+    gpu.free_every_unheld_shared_pool_entry_the_project_last_acquired(
+        crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1),
+    );
+
+    assert!(
+        kept_past_its_completion,
+        "the hold was let go of with no sweep after its work completed"
+    );
+    assert_eq!(
+        Arc::strong_count(&kept_by_a_hold),
+        1,
+        "a stopped project kept what the holds keep for work that had completed"
+    );
+}

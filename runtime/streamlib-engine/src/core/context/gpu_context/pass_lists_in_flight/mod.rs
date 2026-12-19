@@ -46,6 +46,18 @@ impl HeldUntilItsQueueSubmissionsComplete for PassListHold {
     }
 }
 
+/// A batch handed off at its submit whose reader went away before reading its
+/// completion, read at each sweep of the holds until it completes.
+pub(crate) struct PassListWhoseReaderWentAway {
+    in_flight: PassListInFlight,
+    name_of_the_batch: String,
+    tell_its_node_it_failed: Box<dyn Fn(String) + Send + Sync>,
+}
+
+/// Each batch whose reader went away before reading its completion.
+pub(super) type PassListsWhoseReadersWentAway =
+    parking_lot::Mutex<Vec<PassListWhoseReaderWentAway>>;
+
 /// What batches of passes hold for the GPU, each until its batch's
 /// submission has completed.
 pub(super) type PassListHolds = HeldUntilQueueSubmissionsComplete<PassListHold>;
@@ -660,7 +672,7 @@ impl GpuContext {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),
         };
-        self.idle_pass_list_recorders.lock().push(recorder);
+        self.hand_a_pass_list_recorder_whose_submission_completed_back(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();
         tracing::debug!(
             rhi_op = "wait_for_the_pass_list",
@@ -760,7 +772,7 @@ impl GpuContext {
             &mut recorder,
             &in_flight.names_of_the_timed_passes,
         );
-        self.idle_pass_list_recorders.lock().push(recorder);
+        self.hand_a_pass_list_recorder_whose_submission_completed_back(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();
         Ok(PassListCompletionRead::Completed(gpu_times))
     }
@@ -797,10 +809,22 @@ impl GpuContext {
         *self.pass_list_submitted_hook.lock() = Some(Box::new(run_once_submitted));
     }
 
+    /// Hand `recorder`, whose submission has completed, back to the pool,
+    /// letting go of the kernels that submission recorded, so an idle recorder
+    /// keeps none alive.
+    fn hand_a_pass_list_recorder_whose_submission_completed_back(
+        &self,
+        mut recorder: RhiCommandRecorder,
+    ) {
+        recorder
+            .host_inner_mut()
+            .let_go_of_the_kernels_its_submission_recorded_once_it_completed();
+        self.idle_pass_list_recorders.lock().push(recorder);
+    }
+
     /// Hold `held_until_it_completes`, what a submission reads or writes,
     /// until `submission` has completed, among the holds of batches of passes,
     /// so it is let go of as theirs are.
-    #[cfg(target_os = "linux")]
     pub(super) fn hold_until_the_submission_completes(
         &self,
         submission: GpuQueueSubmissionsSnapshot,
@@ -813,15 +837,90 @@ impl GpuContext {
     }
 
     /// Let go of every hold of a batch of passes whose submission has
-    /// completed, without blocking.
+    /// completed, without blocking, reading first the completion of each batch
+    /// whose reader went away.
     pub(crate) fn let_go_of_pass_list_holds_whose_submission_completed(&self) {
+        self.read_the_completion_of_each_pass_list_whose_reader_went_away();
         self.pass_list_holds.let_go_of_the_completed(usize::MAX);
+    }
+
+    /// Keep reading whether `in_flight`, named `name_of_the_batch`, has
+    /// completed once its reader went away, at each sweep of the holds and
+    /// without blocking, as [`Self::read_the_completion_of_a_pass_list`] reads
+    /// it: a batch that fails on the GPU, or is taken for a hung GPU, is told
+    /// to `tell_its_node_it_failed`, once.
+    pub(crate) fn keep_reading_the_completion_of_a_pass_list_whose_reader_went_away(
+        &self,
+        in_flight: PassListInFlight,
+        name_of_the_batch: String,
+        tell_its_node_it_failed: Box<dyn Fn(String) + Send + Sync>,
+    ) {
+        if in_flight.submitted_through.is_none() {
+            return;
+        }
+        self.pass_lists_whose_readers_went_away
+            .lock()
+            .push(PassListWhoseReaderWentAway {
+                in_flight,
+                name_of_the_batch,
+                tell_its_node_it_failed,
+            });
+    }
+
+    /// Read, without blocking, whether each batch whose reader went away has
+    /// completed; one that has, or that failed and is told to its node, is
+    /// let go of, its recorder held until its submission completes.
+    fn read_the_completion_of_each_pass_list_whose_reader_went_away(&self) {
+        let read_now = std::mem::take(&mut *self.pass_lists_whose_readers_went_away.lock());
+        if read_now.is_empty() {
+            return;
+        }
+        let mut still_running = Vec::with_capacity(read_now.len());
+        for whose_reader_went_away in read_now {
+            let Some(submitted_through) = &whose_reader_went_away.in_flight.submitted_through
+            else {
+                continue;
+            };
+            match self.whether_a_pass_list_completed(submitted_through) {
+                Ok(true) => {}
+                Ok(false) => still_running.push(whose_reader_went_away),
+                Err(failed_on_the_gpu) => {
+                    (whose_reader_went_away.tell_its_node_it_failed)(format!(
+                        "{}, answered once the GPU had it, did not complete: {failed_on_the_gpu}",
+                        whose_reader_went_away.name_of_the_batch
+                    ))
+                }
+            }
+        }
+        self.pass_lists_whose_readers_went_away
+            .lock()
+            .extend(still_running);
+    }
+
+    /// How many batches whose reader went away are still read at each sweep.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn pass_lists_whose_readers_went_away_still_read(&self) -> usize {
+        self.pass_lists_whose_readers_went_away.lock().len()
     }
 
     /// How many holds of batches of passes wait for their submission
     /// to complete.
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn pass_list_holds_awaiting_their_submissions(&self) -> usize {
+        self.pass_list_holds.count()
+    }
+
+    /// Block at most `longest_wait` for the submissions naming every hold of
+    /// this context's batches, none of another context's, then let go of the
+    /// completed ones; answers how many are still held.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn let_go_of_the_pass_list_holds_once_their_submissions_complete(
+        &self,
+        longest_wait: std::time::Duration,
+    ) -> usize {
+        self.pass_list_holds
+            .wait_at_most_for_every_one(longest_wait);
+        self.let_go_of_pass_list_holds_whose_submission_completed();
         self.pass_list_holds.count()
     }
 }

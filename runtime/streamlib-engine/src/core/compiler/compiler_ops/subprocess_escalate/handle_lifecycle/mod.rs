@@ -451,6 +451,30 @@ impl EscalateHandleRegistry {
             .inspect_err(|failed_on_the_gpu| self.fail_the_node(failed_on_the_gpu.to_string()))
     }
 
+    /// Hand each batch of graphics draws the helper handed off at its submit,
+    /// and whose completion is still to be read, to `gpu` to read at each
+    /// sweep of its holds, failing the node should one fail on the GPU or be
+    /// taken for a hung GPU, as
+    /// [`Self::read_the_completion_of_each_pass_list_handed_off`] does.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn keep_reading_the_completion_of_each_pass_list_still_running(
+        &self,
+        gpu: &crate::core::context::GpuContext,
+    ) {
+        let still_running = self
+            .pass_lists_of_the_helper()
+            .take_each_batch_handed_off_still_to_be_read();
+        for (batch_number, in_flight) in still_running {
+            let failure_the_node_reported_of_itself =
+                Arc::clone(&self.failure_the_node_reported_of_itself);
+            gpu.keep_reading_the_completion_of_a_pass_list_whose_reader_went_away(
+                in_flight,
+                format!("batch {batch_number} of this node's graphics draws"),
+                Box::new(move |reason| failure_the_node_reported_of_itself.record(reason)),
+            );
+        }
+    }
+
     /// Fail the helper's node for `reason`, as its own report of a failure
     /// does; the first reason is the one kept, which the node's lifecycle
     /// loop logs as it fails the node.
@@ -725,6 +749,10 @@ fn release_a_compute_kernel_registration_the_helper_holds(
 /// resource whose device memory is proportional to what the caller supplied, so
 /// it is the one a long-running helper must be able to hand back. Off Linux
 /// nothing can have built one, so nothing can be released.
+///
+/// Released outside an escalate, whose device-idle wait would hold every queue
+/// until all the GPU's work ran: the structure is kept until the traces reading
+/// it complete, and no other submission waits on its release.
 pub(super) fn release_acceleration_structure(
     sandbox: &GpuContextLimitedAccess,
     handle_id: &str,
@@ -732,8 +760,8 @@ pub(super) fn release_acceleration_structure(
     #[cfg(target_os = "linux")]
     {
         sandbox
-            .escalate(|full| Ok(full.release_acceleration_structure(handle_id)))
-            .unwrap_or(false)
+            .host_inner()
+            .release_acceleration_structure(handle_id)
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -749,30 +777,28 @@ fn release_compute_kernel_registration(sandbox: &GpuContextLimitedAccess, kernel
     release_compute_kernel_registrations(sandbox, [(kernel_id, 1)]) == 1
 }
 
-/// Let go of each `(kernel_id, registrations)` in one escalate, answering how
-/// many registrations were held; a device-idle wait that fails after them is
-/// logged, since the registrations are already let go of.
+/// Let go of each `(kernel_id, registrations)`, answering how many
+/// registrations were held.
+///
+/// Released outside an escalate, whose device-idle wait would hold every queue
+/// until all the GPU's work ran: a kernel its last registration lets go of is
+/// kept until the submissions that used it complete, and no other submission
+/// waits on its release.
 fn release_compute_kernel_registrations<'a>(
     sandbox: &GpuContextLimitedAccess,
     registrations_by_kernel_id: impl IntoIterator<Item = (&'a str, usize)>,
 ) -> usize {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        let mut released = 0;
-        let escalated = sandbox.escalate(|full| {
-            for (kernel_id, registrations) in registrations_by_kernel_id {
-                released += (0..registrations)
-                    .filter(|_| full.release_compute_kernel(kernel_id))
-                    .count();
-            }
-            Ok(())
-        });
-        if let Err(e) = escalated {
-            tracing::warn!(
-                "releasing compute kernel registrations: the device-idle wait after them failed: {e}"
-            );
-        }
-        released
+        let host = sandbox.host_inner();
+        registrations_by_kernel_id
+            .into_iter()
+            .map(|(kernel_id, registrations)| {
+                (0..registrations)
+                    .filter(|_| host.release_compute_kernel(kernel_id))
+                    .count()
+            })
+            .sum()
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
@@ -838,11 +864,13 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
     }
     release_the_kernels_and_structures_a_torn_down_helper_held(sandbox, registry);
     // A batch answered at its submit and found failed only now, with no later
-    // request of the helper to fail, fails the node here. One still running
-    // goes to the holds, which let it go once it completes.
+    // request of the helper to fail, fails the node here. One still running is
+    // read at each sweep of the holds until it completes, and fails the node
+    // should it fail then.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let _ = registry.read_the_completion_of_each_pass_list_handed_off(sandbox.host_inner());
+        registry.keep_reading_the_completion_of_each_pass_list_still_running(sandbox.host_inner());
         *registry.pass_lists_of_the_helper() = super::graphics::PassListsOfOneHelper::default();
         registry
             .frame_programs_of_the_helper()
@@ -857,42 +885,17 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
 }
 
 /// Release the acceleration structures and compute kernel registrations a
-/// torn-down helper held. Each release ends in a device-idle wait, which a
-/// batch answered at its submit and never completing would hold forever: a
-/// helper that held none waits for nothing, and one that held some releases
-/// them only once the GPU work submitted so far has completed, within the
-/// longest a batch's submission may run. Past it, they stay registered, for
-/// the GPU still running that work may read them.
+/// torn-down helper held, without waiting on the GPU: each one that GPU work
+/// still running may use is kept until the submissions that used it complete,
+/// and let go of then.
 fn release_the_kernels_and_structures_a_torn_down_helper_held(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
 ) {
-    let acceleration_structure_ids = registry.take_acceleration_structures_built_for_the_helper();
-    let kernel_registrations = registry.take_compute_kernel_registrations_held_for_the_helper();
-    if acceleration_structure_ids.is_empty() && kernel_registrations.is_empty() {
-        return;
-    }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        let host = sandbox.host_inner();
-        let submitted_so_far = host.device().snapshot_of_queue_submissions_made_so_far();
-        if let Err(not_completed) = host.wait_for_a_batchs_submission_before(
-            &submitted_so_far,
-            "a torn-down helper's kernels and acceleration structures",
-            std::time::Instant::now(),
-        ) {
-            tracing::error!(
-                kernels = kernel_registrations.len(),
-                acceleration_structures = acceleration_structure_ids.len(),
-                "a torn-down helper's kernels and acceleration structures stay registered: \
-                 {not_completed}"
-            );
-            return;
-        }
-    }
-    for acceleration_structure_id in acceleration_structure_ids {
+    for acceleration_structure_id in registry.take_acceleration_structures_built_for_the_helper() {
         release_acceleration_structure(sandbox, &acceleration_structure_id);
     }
+    let kernel_registrations = registry.take_compute_kernel_registrations_held_for_the_helper();
     release_compute_kernel_registrations(
         sandbox,
         kernel_registrations

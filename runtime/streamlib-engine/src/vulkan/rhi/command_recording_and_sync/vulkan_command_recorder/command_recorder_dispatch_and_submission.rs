@@ -23,6 +23,7 @@ impl RhiCommandRecorderInner {
         group_z: u32,
     ) -> Result<()> {
         self.expect_recording("record_dispatch")?;
+        self.keep_a_kernel_recorded(AKernelBeingRecorded::Compute(kernel));
         kernel.record(self.command_buffer, group_x, group_y, group_z)
     }
 
@@ -38,6 +39,7 @@ impl RhiCommandRecorderInner {
         group_z: u32,
     ) -> Result<()> {
         self.expect_recording("record_staged_dispatch")?;
+        self.keep_a_kernel_recorded(AKernelBeingRecorded::Compute(dispatch.kernel()));
         dispatch.record_into_batch_descriptor_set(
             self.command_buffer,
             batch_descriptor_set,
@@ -61,6 +63,7 @@ impl RhiCommandRecorderInner {
     ) -> Result<()> {
         self.expect_recording("record_offscreen_graphics_pass")?;
         let staged = draw_bindings.staged_through_slot(slot)?;
+        self.keep_a_kernel_recorded(AKernelBeingRecorded::Graphics(draw_bindings.kernel()));
         draw_bindings.kernel().host_inner().record_offscreen_pass(
             self.command_buffer,
             slot,
@@ -127,6 +130,7 @@ impl RhiCommandRecorderInner {
         };
 
         self.submission_in_flight = true;
+        self.note_the_submission_on_the_kernels_it_recorded();
         self.note_the_submission_wrote_its_gpu_timestamps();
 
         Ok(())
@@ -247,6 +251,8 @@ impl RhiCommandRecorderInner {
     /// `begin()` blocks a second time on a fence that is already signaled.
     fn drain_completion_fence(&mut self, waited_in: &'static str) -> Result<()> {
         if !self.submission_in_flight {
+            self.kernels_kept_until_the_submission_in_flight_completes
+                .clear();
             return Ok(());
         }
         self.vulkan_device.wait_for_fences_blocking_counted(
@@ -264,7 +270,19 @@ impl RhiCommandRecorderInner {
                 })?;
         }
         self.submission_in_flight = false;
+        self.kernels_kept_until_the_submission_in_flight_completes
+            .clear();
         Ok(())
+    }
+
+    /// Let go of the kernels the latest submission recorded once it has
+    /// completed, read without blocking; kept while it runs, since one let go
+    /// of meanwhile would be destroyed only after waiting for it.
+    pub(crate) fn let_go_of_the_kernels_its_submission_recorded_once_it_completed(&mut self) {
+        if self.the_latest_submission_has_completed() {
+            self.kernels_kept_until_the_submission_in_flight_completes
+                .clear();
+        }
     }
 
     fn submit_inner(&mut self, timeline_signal: Option<(vk::Semaphore, u64)>) -> Result<()> {
@@ -331,8 +349,38 @@ impl RhiCommandRecorderInner {
         // `false` and the next `begin()` skips the fence wait — which
         // would otherwise deadlock on an unsignaled fence.
         self.submission_in_flight = true;
+        self.note_the_submission_on_the_kernels_it_recorded();
         self.note_the_submission_wrote_its_gpu_timestamps();
 
         Ok(())
+    }
+
+    /// Keep `kernel` with the open recording, once however many times the
+    /// recording records it in a row.
+    fn keep_a_kernel_recorded(&mut self, kernel: AKernelBeingRecorded<'_>) {
+        let kept_already = self
+            .kernels_recorded_since_begin
+            .last()
+            .is_some_and(|last| {
+                std::ptr::eq(last.submissions_using_it(), kernel.submissions_using_it())
+            });
+        if !kept_already {
+            self.kernels_recorded_since_begin.push(kernel.kept());
+        }
+    }
+
+    /// Note the latest submission on every kernel it recorded, so each one's
+    /// drop waits for it, and keep the kernels until it has completed: the
+    /// last handle to one, dropped on the submitting thread, would make the
+    /// submit wait for the very work it just submitted. Called once the queue
+    /// took the submission.
+    fn note_the_submission_on_the_kernels_it_recorded(&mut self) {
+        for kernel in self.kernels_recorded_since_begin.drain(..) {
+            kernel
+                .submissions_using_it()
+                .note_a_submission_using_it(&self.latest_submission);
+            self.kernels_kept_until_the_submission_in_flight_completes
+                .push(kernel);
+        }
     }
 }

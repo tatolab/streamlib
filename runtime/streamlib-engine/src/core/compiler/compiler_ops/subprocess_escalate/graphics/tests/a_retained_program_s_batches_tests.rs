@@ -45,11 +45,7 @@ impl GpuHeldBack {
     }
 
     pub(super) fn guard(&self) -> GpuLetGoOnDrop<'_> {
-        GpuLetGoOnDrop {
-            host_device: &self.host_device,
-            timeline: &self.gate,
-            let_go: false,
-        }
+        GpuLetGoOnDrop::holding_back(&self.host_device, &self.gate)
     }
 }
 
@@ -210,7 +206,7 @@ fn a_tick_its_program_stops_waiting_for_leaves_no_gpu_times_behind() {
             .batches_kept_for_their_programs()
     };
     let held_back = GpuHeldBack::holding_the_next_list_of(&helper);
-    let mut gpu_held = held_back.guard();
+    let gpu_held = held_back.guard();
     let held = helper.tick_ran(&a_delta_of(&kept, 1));
     assert_eq!(held.outcome(), Some(FrameProgramTickOutcome::Submitted));
     assert_eq!(

@@ -106,7 +106,7 @@ fn a_program_declared_again_beside_a_tick_in_flight_leaves_that_tick_its_texture
     let held_back = GpuHeldBack::holding_the_next_list_of(&helper);
     let again = std::thread::scope(|scope| {
         // Dropped before the scope joins the thread, a panic included.
-        let mut gpu_held = held_back.guard();
+        let gpu_held = held_back.guard();
         tick_answered_at_its_submit(&helper, &first, 1);
         let declared_and_run = scope.spawn(|| {
             let again = painted_through_a_transient(&helper, SIDE * 2, BLUE, "declared-again");
@@ -210,7 +210,7 @@ fn a_vertex_buffer_refilled_beside_a_tick_in_flight_waits_for_it() {
     let held_back = GpuHeldBack::holding_the_next_list_of(&helper);
     std::thread::scope(|scope| {
         // Dropped before the scope joins the thread, a panic included.
-        let mut gpu_held = held_back.guard();
+        let gpu_held = held_back.guard();
         tick_answered_at_its_submit(&helper, &kept, 1);
         let rewrites_waiting = || {
             helper
@@ -317,7 +317,7 @@ fn a_texture_written_beside_a_tick_in_flight_is_read_as_it_was() {
     let held_back = GpuHeldBack::holding_the_next_list_of(&helper);
     std::thread::scope(|scope| {
         // Dropped before the scope joins the thread, a panic included.
-        let mut gpu_held = held_back.guard();
+        let gpu_held = held_back.guard();
         tick_answered_at_its_submit(&helper, &beside, 1);
         let submissions_before = host_device.queue_submission_count();
         let write = scope.spawn(|| {

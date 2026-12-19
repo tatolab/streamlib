@@ -123,11 +123,7 @@ fn a_node_ahead_of_a_held_gpu_has_its_frames_past_the_budget_dropped_and_waits_f
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
     );
     host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     let waits_before = host.counted_host_waits_on_gpu_work_count();
     let dropped_before = budget.frames_dropped();
     let mut frames_dropped = Vec::new();
@@ -248,11 +244,7 @@ impl GpuHeldBackFromTheNextBatch {
     }
 
     fn let_go_on_drop(&self) -> GpuLetGoOnDrop<'_> {
-        GpuLetGoOnDrop {
-            host_device: &self.host_device,
-            timeline: &self.gate,
-            let_go: false,
-        }
+        GpuLetGoOnDrop::holding_back(&self.host_device, &self.gate)
     }
 }
 
@@ -282,7 +274,7 @@ fn a_stepped_project_at_its_budget_drops_no_frame_and_opens_its_next_step_once_u
     let (stop_requested, stop_request_arrival) = crossbeam_channel::bounded::<()>(1);
     let (open_while_the_gpu_was_held, opening) = std::thread::scope(|scope| {
         // Dropped before the scope joins the coordinator's thread, a panic included.
-        let mut gpu = held_back.let_go_on_drop();
+        let gpu = held_back.let_go_on_drop();
         for step in 0..FRAMES_DRAWN_AHEAD {
             let answered = drawn_in_frame(&sandbox, &registry, &frames[0], "drawn-in-steps", step);
             assert_eq!(
@@ -351,7 +343,7 @@ fn a_hung_gpu_fails_the_node_at_its_next_batch() {
     let frames = kernels_drawing_frames_through_every_slot(&sandbox, &registry, &[1]);
 
     let held_back = GpuHeldBackFromTheNextBatch::holding(&sandbox);
-    let mut gpu = held_back.let_go_on_drop();
+    let gpu = held_back.let_go_on_drop();
     host.wait_on_a_batchs_submission_at_most(Some(A_SUBMISSION_IS_TAKEN_FOR_HUNG_AFTER));
     let hung = drawn_in_frame(&sandbox, &registry, &frames[0], "drawn-on-a-hung-gpu", 0);
     assert_eq!(hung.dropped_at_the_frames_in_flight_budget, None);
@@ -398,7 +390,7 @@ fn a_hung_gpu_under_a_batch_drawn_outside_a_frame_fails_the_node_at_its_next_bat
     let frames = kernels_drawing_frames_through_every_slot(&sandbox, &registry, &[1]);
 
     let held_back = GpuHeldBackFromTheNextBatch::holding(&sandbox);
-    let mut gpu = held_back.let_go_on_drop();
+    let gpu = held_back.let_go_on_drop();
     host.wait_on_a_batchs_submission_at_most(Some(A_SUBMISSION_IS_TAKEN_FOR_HUNG_AFTER));
     let hung = draw(
         &sandbox,
@@ -449,7 +441,7 @@ fn a_hung_gpu_fails_a_stepped_projects_next_step() {
     let (stop_requested, stop_request_arrival) = crossbeam_channel::bounded::<()>(1);
     let opening = std::thread::scope(|scope| {
         // Dropped before the scope joins the coordinator's thread, a panic included.
-        let mut gpu = held_back.let_go_on_drop();
+        let gpu = held_back.let_go_on_drop();
         for step in 0..2 {
             drawn_in_frame(
                 &sandbox,
@@ -519,7 +511,7 @@ fn a_waiting_step_opens_only_once_no_node_is_at_its_budget() {
     let (stop_requested, stop_request_arrival) = crossbeam_channel::bounded::<()>(1);
     let (open_while_the_gpu_was_held, opening) = std::thread::scope(|scope| {
         // Dropped before the scope joins the coordinator's thread, a panic included.
-        let mut gpu = held_back.let_go_on_drop();
+        let gpu = held_back.let_go_on_drop();
         for frame in 0..2 {
             drawn_in_frame(
                 &sandbox,

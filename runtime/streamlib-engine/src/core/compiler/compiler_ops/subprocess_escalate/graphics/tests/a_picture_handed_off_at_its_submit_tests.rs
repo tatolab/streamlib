@@ -169,11 +169,7 @@ fn a_gpu_node_reading_a_picture_handed_off_at_its_submit_is_ordered_after_its_ba
     sandbox
         .host_inner()
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     let producer_returned = draw(
         &sandbox,
         &producer,
@@ -243,11 +239,7 @@ fn a_cpu_readback_of_a_picture_handed_off_at_its_submit_waits_for_the_gpu_and_re
     sandbox
         .host_inner()
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     let frame_2 = draw(
         &sandbox,
         &registry,
@@ -323,11 +315,7 @@ fn a_one_off_picture_is_handed_off_at_its_submit_and_its_checkout_waits_for_its_
     sandbox
         .host_inner()
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     let waits_before = sandbox.host_inner().counted_host_waits_on_gpu_work_count();
     let while_held_back = draw(
         &sandbox,
@@ -483,11 +471,7 @@ fn a_viewer_importing_a_frame_for_a_display_is_answered_once_the_gpu_has_drawn_i
     sandbox
         .host_inner()
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     let frame_2 = draw(
         &sandbox,
         &registry,
@@ -645,11 +629,7 @@ fn a_batch_only_reading_a_storage_buffer_another_process_reads_is_handed_off_at_
     sandbox
         .host_inner()
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
@@ -713,11 +693,7 @@ fn a_batch_copying_into_a_pixel_buffer_is_handed_off_only_once_drawn() {
     sandbox
         .host_inner()
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
@@ -787,11 +763,7 @@ fn a_list_of_a_copy_alone_into_a_pixel_buffer_is_answered_only_once_copied() {
     sandbox
         .host_inner()
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));

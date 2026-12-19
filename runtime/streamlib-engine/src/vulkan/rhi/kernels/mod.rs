@@ -3,6 +3,9 @@
 
 //! Compute, graphics and ray tracing kernels, their pipeline cache and acceleration structures.
 
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod a_release_while_gpu_work_is_held_back_test_fixture;
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) mod vulkan_acceleration_structure;
 pub(super) mod vulkan_compute_kernel;

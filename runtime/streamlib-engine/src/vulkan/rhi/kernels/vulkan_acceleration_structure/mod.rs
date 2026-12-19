@@ -17,7 +17,9 @@ use vulkanalia_vma as vma;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
-use crate::vulkan::rhi::HostVulkanDevice;
+use crate::vulkan::rhi::{
+    HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, HostVulkanQueueSubmissionsUsingAResource,
+};
 
 mod acceleration_structure_buffer;
 mod vulkan_acceleration_structure_handle;
@@ -146,6 +148,9 @@ pub(crate) struct VulkanAccelerationStructureInner {
     storage_size: vk::DeviceSize,
     /// BLAS references this TLAS keeps alive. Empty for BLAS.
     referenced_blases: Vec<VulkanAccelerationStructure>,
+    /// Every submission that read this structure: each trace that bound it,
+    /// or bound a TLAS instancing it. Its drop waits for these alone.
+    submissions_reading_it: HostVulkanQueueSubmissionsUsingAResource,
 }
 
 impl VulkanAccelerationStructureInner {
@@ -602,6 +607,7 @@ impl VulkanAccelerationStructureInner {
             storage_allocation: Some(storage_allocation),
             storage_size,
             referenced_blases,
+            submissions_reading_it: HostVulkanQueueSubmissionsUsingAResource::default(),
         }))
     }
 
@@ -629,6 +635,24 @@ impl VulkanAccelerationStructureInner {
         &self.label
     }
 
+    /// Every submission that read this structure so far.
+    pub(crate) fn every_submission_reading_it(&self) -> HostVulkanQueueSubmissionsSnapshot {
+        self.submissions_reading_it.every_submission_using_it()
+    }
+
+    /// Note `submission` as one reading this structure, and each BLAS this
+    /// TLAS instances, which the trace reads through it.
+    pub(crate) fn note_a_submission_reading_it(
+        &self,
+        submission: &HostVulkanQueueSubmissionsSnapshot,
+    ) {
+        self.submissions_reading_it
+            .note_a_submission_using_it(submission);
+        for blas in &self.referenced_blases {
+            blas.host_inner().note_a_submission_reading_it(submission);
+        }
+    }
+
     /// Storage size in bytes (the size returned by
     /// `vkGetAccelerationStructureBuildSizesKHR` at build time).
     pub(crate) fn storage_size(&self) -> vk::DeviceSize {
@@ -638,11 +662,17 @@ impl VulkanAccelerationStructureInner {
 
 impl Drop for VulkanAccelerationStructureInner {
     fn drop(&mut self) {
+        // A top-level structure's traces read the bottom-level ones it
+        // instances, so those are let go of only after it is destroyed.
+        let Ok(referenced_blases) = self.submissions_reading_it.wait_before_it_is_destroyed(
+            &self.vulkan_device,
+            format_args!("Acceleration structure '{}'", self.label),
+            std::mem::take(&mut self.referenced_blases),
+        ) else {
+            return;
+        };
         unsafe {
             let device = self.vulkan_device.device();
-            // Queue-mutex-guarded wait, not raw device_wait_idle (see
-            // HostVulkanDevice::wait_idle — concurrent setup races otherwise).
-            let _ = self.vulkan_device.wait_idle();
             device.destroy_acceleration_structure_khr(self.handle, None);
             if let Some(allocation) = self.storage_allocation.take() {
                 self.vulkan_device
@@ -650,6 +680,7 @@ impl Drop for VulkanAccelerationStructureInner {
                     .destroy_buffer(self.storage_buffer, allocation);
             }
         }
+        drop(referenced_blases);
     }
 }
 

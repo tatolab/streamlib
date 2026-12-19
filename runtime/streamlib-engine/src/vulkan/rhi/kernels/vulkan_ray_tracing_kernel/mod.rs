@@ -42,7 +42,9 @@ use crate::core::rhi::{
 use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::VulkanKernelSamplers;
-use crate::vulkan::rhi::{HostVulkanDevice, VulkanAccelerationStructure};
+use crate::vulkan::rhi::{
+    HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, VulkanAccelerationStructure,
+};
 use shader_binding_table::{build_sbt, drop_sbt};
 use spirv_binding_and_push_constant_validation::{
     validate_bindings_against_spirv, validate_push_constants_against_spirv,
@@ -73,6 +75,17 @@ pub(crate) struct VulkanRayTracingKernelInner {
     /// The linear-clamp sampler its sampled-texture bindings read through.
     samplers: VulkanKernelSamplers,
     pending: Mutex<PendingState>,
+    /// Every trace submitted through this kernel. Its drop waits for these
+    /// alone.
+    submissions_using_it: HostVulkanQueueSubmissionsUsingAResource,
+    /// Whether a submission the queue accepted signals `fence`: false once
+    /// a trace reset it and its submit was refused, which leaves the fence
+    /// unsignaled with nothing to signal it.
+    the_fence_awaits_an_accepted_submission: std::sync::atomic::AtomicBool,
+    /// Set by a test to have the next trace's submit refused once its fence
+    /// is reset.
+    #[cfg(test)]
+    refuse_the_next_submit: std::sync::atomic::AtomicBool,
 }
 
 /// Owns the SBT buffer + the four `VkStridedDeviceAddressRegionKHR` values
@@ -108,7 +121,7 @@ enum BindingResource {
         handle: vk::AccelerationStructureKHR,
         // The handle clone keeps the AS alive while bound (its Clone
         // bumps the underlying Arc strong count).
-        _keep_alive: VulkanAccelerationStructure,
+        structure_kept_alive: VulkanAccelerationStructure,
     },
 }
 
@@ -394,16 +407,32 @@ impl VulkanRayTracingKernelInner {
                 bindings: HashMap::new(),
                 push_constants: Vec::new(),
             }),
+            submissions_using_it: HostVulkanQueueSubmissionsUsingAResource::default(),
+            the_fence_awaits_an_accepted_submission: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            refuse_the_next_submit: std::sync::atomic::AtomicBool::new(false),
         })
     }
 }
 
 impl Drop for VulkanRayTracingKernelInner {
     fn drop(&mut self) {
+        // Its traces read the acceleration structures bound to it, so those
+        // are let go of only after it is destroyed.
+        let Ok(bindings) = self
+            .submissions_using_it
+            .wait_before_it_and_its_fence_are_destroyed(
+                &self.vulkan_device,
+                format_args!("Ray-tracing kernel '{}'", self.label),
+                self.the_fence_awaits_an_accepted_submission
+                    .get_mut()
+                    .then_some(self.fence),
+                std::mem::take(&mut self.pending.get_mut().bindings),
+            )
+        else {
+            return;
+        };
         unsafe {
-            // Queue-mutex-guarded wait, not raw device_wait_idle (see
-            // HostVulkanDevice::wait_idle — concurrent setup races otherwise).
-            let _ = self.vulkan_device.wait_idle();
             self.samplers.destroy();
             self.device.destroy_fence(self.fence, None);
             self.device.destroy_command_pool(self.command_pool, None);
@@ -423,6 +452,7 @@ impl Drop for VulkanRayTracingKernelInner {
                     .destroy_buffer(self.sbt.buffer, allocation);
             }
         }
+        drop(bindings);
     }
 }
 

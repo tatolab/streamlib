@@ -14,9 +14,9 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 }
 "#;
 
-const ELEMENT_COUNT: u32 = 256;
+pub(super) const ELEMENT_COUNT: u32 = 256;
 
-fn double_plus_one_kernel(device: &Arc<HostVulkanDevice>) -> VulkanComputeKernel {
+pub(super) fn double_plus_one_kernel(device: &Arc<HostVulkanDevice>) -> VulkanComputeKernel {
     let spv = crate::core::rhi::SlangShaderSourceCompiler::new()
         .compile_or_reuse(
             DOUBLE_PLUS_ONE_SLANG,

@@ -30,7 +30,10 @@ use crate::core::rhi::{
 use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::VulkanKernelSamplers;
-use crate::vulkan::rhi::{HostVulkanDevice, SampledImageReadLayout, VulkanBufferLike};
+use crate::vulkan::rhi::{
+    HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, SampledImageReadLayout,
+    VulkanBufferLike,
+};
 
 /// Rich data backing a [`VulkanComputeKernel`], reached through the
 /// kernel's opaque handle: shader pipeline, descriptor sets and the dispatch
@@ -74,6 +77,10 @@ pub(crate) struct VulkanComputeKernelInner {
     /// via [`Self::new`].
     immutable_sampler_bindings: Vec<u32>,
     pending: Mutex<PendingState>,
+    /// Every submission that recorded this kernel's pipeline or descriptor
+    /// sets: its own dispatches', and those of each command recorder that
+    /// recorded it. Its drop waits for these alone.
+    submissions_using_it: HostVulkanQueueSubmissionsUsingAResource,
 }
 
 /// How many dispatches one kernel can have in flight at once: the engine's two
@@ -344,6 +351,12 @@ impl VulkanComputeKernelInner {
         self.push_constant_size
     }
 
+    /// Every submission that recorded this kernel, which a command recorder
+    /// recording it notes its own submission on.
+    pub(crate) fn submissions_using_it(&self) -> &HostVulkanQueueSubmissionsUsingAResource {
+        &self.submissions_using_it
+    }
+
     fn expect_kind(&self, binding: u32, expected: ComputeBindingKind) -> Result<()> {
         let spec = self
             .bindings
@@ -367,8 +380,17 @@ impl VulkanComputeKernelInner {
 
 impl Drop for VulkanComputeKernelInner {
     fn drop(&mut self) {
+        // Every dispatch slot is free, since a dispatch holds its slot, and so
+        // the kernel, until its fence signals; the submissions that recorded the
+        // kernel are all this waits for.
+        let Ok(()) = self.submissions_using_it.wait_before_it_is_destroyed(
+            &self.vulkan_device,
+            format_args!("Compute kernel '{}'", self.label),
+            (),
+        ) else {
+            return;
+        };
         unsafe {
-            let _ = self.vulkan_device.wait_idle();
             self.samplers.destroy();
             for slot in self.dispatch_slots.drain(..) {
                 let slot = slot.into_inner();
@@ -609,7 +631,7 @@ impl VulkanComputeKernel {
     /// staging, so they suit one thread.
     #[must_use = "a dispatch runs nothing until it is dispatched or recorded"]
     pub fn begin_dispatch(&self) -> ComputeKernelDispatch<'_> {
-        ComputeKernelDispatch::of(self.host_inner())
+        ComputeKernelDispatch::of(self)
     }
 
     /// Record bind + push-constants + dispatch into a caller-owned
@@ -634,6 +656,20 @@ impl VulkanComputeKernel {
     /// Push-constant range size in bytes. Cached POD.
     pub fn push_constant_size(&self) -> u32 {
         self.cached_push_constant_size
+    }
+}
+
+impl VulkanComputeKernel {
+    /// A weak reference to the kernel, upgraded by a test to see whether the
+    /// kernel was destroyed.
+    #[cfg(test)]
+    pub(crate) fn downgrade(&self) -> std::sync::Weak<VulkanComputeKernelInner> {
+        // SAFETY: `handle` is `Arc::into_raw(Arc<VulkanComputeKernelInner>)`,
+        // and the `Arc` rebuilt here is never dropped, so the count is unchanged.
+        let kernel = std::mem::ManuallyDrop::new(unsafe {
+            Arc::from_raw(self.handle as *const VulkanComputeKernelInner)
+        });
+        Arc::downgrade(&kernel)
     }
 }
 
