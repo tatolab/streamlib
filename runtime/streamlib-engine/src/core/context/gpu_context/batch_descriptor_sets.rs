@@ -35,7 +35,8 @@ pub(super) type LockedLatestSubmissions<'lock> =
 pub(super) enum DescriptorSetsLookedOver {
     /// The first set looked at that no running submission records through.
     Free(usize),
-    /// Every set looked at is in use: the running submission of the last one.
+    /// Every set looked at is in use: the running submission that completes
+    /// first.
     EveryOneRunning(HostVulkanQueueSubmissionsSnapshot),
     /// No set was looked at.
     NoneLookedAt,
@@ -61,7 +62,8 @@ impl GpuContext {
         }
     }
 
-    /// The first of `kernel_key`'s `descriptor_sets` no running submission records through.
+    /// The first of `kernel_key`'s `descriptor_sets` no running submission records through, or,
+    /// with every one running, the running submission that completes first.
     pub(super) fn first_free_descriptor_set(
         &self,
         latest_submissions: &LatestSubmissionPerBatchDescriptorSet,
@@ -71,7 +73,14 @@ impl GpuContext {
         let mut looked_over = DescriptorSetsLookedOver::NoneLookedAt;
         for set in descriptor_sets {
             match self.running_submission_through(latest_submissions, (kernel_key, set))? {
-                Some(running) => looked_over = DescriptorSetsLookedOver::EveryOneRunning(running),
+                Some(running) => {
+                    looked_over = DescriptorSetsLookedOver::EveryOneRunning(match looked_over {
+                        DescriptorSetsLookedOver::EveryOneRunning(running_before) => {
+                            running_before.the_one_completing_first(running)
+                        }
+                        _ => running,
+                    })
+                }
                 None => return Ok(DescriptorSetsLookedOver::Free(set)),
             }
         }
