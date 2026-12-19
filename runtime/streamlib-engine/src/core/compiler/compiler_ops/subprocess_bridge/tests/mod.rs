@@ -217,6 +217,50 @@ mod link_delivery_to_a_subprocess_past_its_setup_command {
         }
     }
 
+    /// The helper is sent a set of beat inbound links once: telling it the set
+    /// it already holds sends nothing, and a changed set is sent.
+    ///
+    /// Fail-without-fix: send every telling, and the second frame on the wire
+    /// is the same set again.
+    #[test]
+    fn a_helper_is_sent_a_set_of_beat_inbound_links_it_holds_no_more() {
+        let LinkDeliveryWithTheSubprocessEndInHand {
+            delivery,
+            mut subprocess_end_reader,
+        } = link_delivery_with_the_subprocess_end_in_hand();
+        let envelope =
+            OutOfProcessLinkWiringEnvelope::for_a_far_side_driven_in(ProcessExecution::Reactive);
+        envelope
+            .send_the_setup_command_then_hand_every_later_link_over(|_| Ok(()), delivery)
+            .expect("the setup command goes out");
+        let link_ids =
+            |ids: &[&str]| -> Arc<[String]> { ids.iter().map(|id| id.to_string()).collect() };
+        for told in [
+            link_ids(&["L-a", "L-b"]),
+            link_ids(&["L-a", "L-b"]),
+            link_ids(&["L-a"]),
+        ] {
+            envelope
+                .tell_a_far_side_past_its_setup_command_its_place_on_the_beat(
+                    &crate::core::nodes::PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(told),
+                )
+                .expect("a live helper is told");
+        }
+
+        assert_eq!(
+            read_frame(&mut subprocess_end_reader).expect("the first set"),
+            serde_json::json!({"cmd": "set_beat_inbound_links", "link_ids": ["L-a", "L-b"]})
+        );
+        assert_eq!(
+            read_frame(&mut subprocess_end_reader).expect("the changed set"),
+            serde_json::json!({"cmd": "set_beat_inbound_links", "link_ids": ["L-a"]})
+        );
+        assert!(
+            read_frame(&mut subprocess_end_reader).is_err(),
+            "nothing more is sent"
+        );
+    }
+
     fn late_input_link() -> serde_json::Value {
         serde_json::json!({"link_id": "L-late", "name": "frames_from_upstream"})
     }

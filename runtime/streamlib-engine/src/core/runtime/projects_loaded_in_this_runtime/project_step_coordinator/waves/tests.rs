@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::{StepLedgerEntryOfOneLink, StepLedgerEntryOfOneNode};
 use super::*;
+use crate::core::graph::StepProgressReadingOfOneNode;
 
 /// A continuous node at `depth` that has not finished step 0, idle.
 fn a_continuous_node_waiting_at(depth: u32) -> StepProgressReadingOfOneNode {
@@ -57,11 +58,10 @@ fn continuous(node_ids: &[&str]) -> BTreeSet<String> {
     node_ids.iter().map(|node_id| node_id.to_string()).collect()
 }
 
-fn links(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
-    pairs
-        .iter()
-        .map(|(source, destination)| (source.to_string(), destination.to_string()))
-        .collect()
+fn links<'graph>(
+    pairs: &'graph [(&'graph str, &'graph str)],
+) -> impl Iterator<Item = (&'graph str, &'graph str)> + Clone {
+    pairs.iter().copied()
 }
 
 fn depths(pairs: &[(&str, u32)]) -> BTreeMap<String, u32> {
@@ -143,7 +143,7 @@ fn a_chain_of_continuous_nodes_counts_through_the_reactive_nodes_between_them() 
     assert_eq!(
         depths_of_the_nodes_in_each_step(
             &continuous(&["camera", "blur", "display"]),
-            &links(&[
+            links(&[
                 ("camera", "resize"),
                 ("resize", "blur"),
                 ("blur", "display"),
@@ -158,7 +158,7 @@ fn a_node_fed_by_two_branches_takes_the_longer_one() {
     assert_eq!(
         depths_of_the_nodes_in_each_step(
             &continuous(&["a", "b", "c", "mix"]),
-            &links(&[("a", "b"), ("b", "c"), ("c", "mix"), ("a", "mix")]),
+            links(&[("a", "b"), ("b", "c"), ("c", "mix"), ("a", "mix")]),
         ),
         depths(&[("a", 0), ("b", 1), ("c", 2), ("mix", 3)])
     );
@@ -168,7 +168,7 @@ fn a_node_fed_by_two_branches_takes_the_longer_one() {
 fn a_cycle_stops_growing_at_the_graphs_node_count() {
     let found = depths_of_the_nodes_in_each_step(
         &continuous(&["a", "b"]),
-        &links(&[("a", "b"), ("b", "a")]),
+        links(&[("a", "b"), ("b", "a")]),
     );
     assert!(found.values().all(|depth| *depth <= 2), "{found:?}");
 }
@@ -176,7 +176,7 @@ fn a_cycle_stops_growing_at_the_graphs_node_count() {
 #[test]
 fn a_continuous_node_nothing_feeds_runs_in_the_first_wave() {
     assert_eq!(
-        depths_of_the_nodes_in_each_step(&continuous(&["alone"]), &[]),
+        depths_of_the_nodes_in_each_step(&continuous(&["alone"]), links(&[])),
         depths(&[("alone", 0)])
     );
 }

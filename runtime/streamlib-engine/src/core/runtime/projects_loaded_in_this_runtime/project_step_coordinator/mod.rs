@@ -28,13 +28,14 @@ use crate::core::runtime::LoadedProjectInThisRuntime;
 use crate::core::{Error, Result};
 
 mod beat_inbound_links;
+mod the_barriers_part_of_the_graph;
 mod waves;
-use beat_inbound_links::tell_the_reactive_nodes_their_beat_inbound_links;
-pub(crate) use beat_inbound_links::{
-    BeatInboundLinksToTellOneReactiveNode, beat_inbound_links_to_tell_the_reactive_nodes,
+use beat_inbound_links::{
+    beat_inbound_links_to_tell_the_reactive_nodes, tell_the_reactive_nodes_their_beat_inbound_links,
 };
-pub(crate) use waves::{DepthToTellOneNode, depths_to_tell_the_nodes_in_each_step};
-use waves::{step_progress_of_a_node, tell_the_nodes_their_depths_in_each_step};
+pub(crate) use the_barriers_part_of_the_graph::TheBarriersPartOfTheGraph;
+use the_barriers_part_of_the_graph::step_progress_of_a_node;
+use waves::{depths_to_tell_the_nodes_in_each_step, tell_the_nodes_their_depths_in_each_step};
 
 /// Longest the coordinator waits for a node to note progress before it reads
 /// the ledger again.
@@ -314,9 +315,12 @@ impl StepLedgerLinkBaselines {
 /// step: the depth first, so a node that follows the steps from here on waits
 /// at the wave it was told.
 fn tell_the_nodes_their_places_in_each_step(project: &LoadedProjectInThisRuntime) {
-    tell_the_nodes_their_depths_in_each_step(project.depths_to_tell_its_nodes_in_each_step());
+    let the_barriers_part = project.the_barriers_part_of_its_graph();
+    tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
+        &the_barriers_part,
+    ));
     tell_the_reactive_nodes_their_beat_inbound_links(
-        project.beat_inbound_links_to_tell_its_reactive_nodes(true),
+        beat_inbound_links_to_tell_the_reactive_nodes(&the_barriers_part, true),
     );
 }
 
@@ -497,7 +501,10 @@ fn run_the_step_barrier(
         let Some(step_index) = project_clock.step_open_behind_the_barrier() else {
             if !project_clock.runs_behind_the_step_barrier() {
                 tell_the_reactive_nodes_their_beat_inbound_links(
-                    project_now.beat_inbound_links_to_tell_its_reactive_nodes(false),
+                    beat_inbound_links_to_tell_the_reactive_nodes(
+                        &project_now.the_barriers_part_of_its_graph(),
+                        false,
+                    ),
                 );
             }
             if !project_clock

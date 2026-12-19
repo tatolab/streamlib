@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::graph::HowItRunsOnTheBeat;
 
 fn a_node(step_progress: StepProgressReadingOfOneNode) -> StepLedgerEntryOfOneNode {
     StepLedgerEntryOfOneNode {
@@ -39,8 +40,7 @@ const A_CONTINUOUS_NODE_THAT_FINISHED_STEP_0: StepProgressReadingOfOneNode =
         panicked_mid_callback: false,
         stands_outside_the_step_barrier: false,
         waits_at_depth: 0,
-        runs_on_the_projects_beat: false,
-        runs_when_an_input_arrives: false,
+        how_it_runs_on_the_beat: HowItRunsOnTheBeat::OffIt,
     };
 
 const A_REACTIVE_NODE_IN_A_CALLBACK: StepProgressReadingOfOneNode = StepProgressReadingOfOneNode {
@@ -50,8 +50,7 @@ const A_REACTIVE_NODE_IN_A_CALLBACK: StepProgressReadingOfOneNode = StepProgress
     panicked_mid_callback: false,
     stands_outside_the_step_barrier: false,
     waits_at_depth: 0,
-    runs_on_the_projects_beat: false,
-    runs_when_an_input_arrives: false,
+    how_it_runs_on_the_beat: HowItRunsOnTheBeat::OffIt,
 };
 
 const AN_IDLE_REACTIVE_NODE: StepProgressReadingOfOneNode = StepProgressReadingOfOneNode {
@@ -61,8 +60,7 @@ const AN_IDLE_REACTIVE_NODE: StepProgressReadingOfOneNode = StepProgressReadingO
     panicked_mid_callback: false,
     stands_outside_the_step_barrier: false,
     waits_at_depth: 0,
-    runs_on_the_projects_beat: false,
-    runs_when_an_input_arrives: false,
+    how_it_runs_on_the_beat: HowItRunsOnTheBeat::OffIt,
 };
 
 fn a_link(written_bags: u64, taken_bags: u64, dropped_bags: u64) -> StepLedgerEntryOfOneLink {
@@ -122,8 +120,7 @@ fn a_continuous_node_that_has_not_finished_the_step_holds_it_open() {
             panicked_mid_callback: false,
             stands_outside_the_step_barrier: false,
             waits_at_depth: 0,
-            runs_on_the_projects_beat: false,
-            runs_when_an_input_arrives: false,
+            how_it_runs_on_the_beat: HowItRunsOnTheBeat::OffIt,
         }],
         [],
     );

@@ -29,9 +29,7 @@ use crate::core::runtime::node_interpreters::node_interpreter_launch_record::Nod
 use crate::core::runtime::projects_loaded_in_this_runtime::graph_change_listener::GraphChangeListener;
 use crate::core::runtime::projects_loaded_in_this_runtime::project_actions_of_this_runtime::LoadedProjectHolding;
 use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::{
-    BeatInboundLinksToTellOneReactiveNode, DepthToTellOneNode, ProjectStepCoordinatorOfOneProject,
-    StepLedgerReading, beat_inbound_links_to_tell_the_reactive_nodes,
-    depths_to_tell_the_nodes_in_each_step,
+    ProjectStepCoordinatorOfOneProject, StepLedgerReading, TheBarriersPartOfTheGraph,
 };
 use crate::core::runtime::runtime::EngineResourcesSharedByEveryProject;
 use crate::core::runtime::{
@@ -502,22 +500,11 @@ impl LoadedProjectInThisRuntime {
         self.compiler.scope_reading(StepLedgerReading::read_off)
     }
 
-    /// The beat inbound links of each reactive node of this project, while its
-    /// clock steps when `the_clock_steps`, and where they are told.
-    pub(crate) fn beat_inbound_links_to_tell_its_reactive_nodes(
-        &self,
-        the_clock_steps: bool,
-    ) -> Vec<BeatInboundLinksToTellOneReactiveNode> {
-        self.compiler.scope_reading(|graph| {
-            beat_inbound_links_to_tell_the_reactive_nodes(graph, the_clock_steps)
-        })
-    }
-
-    /// The depth each continuous node of this project and each reactive node
-    /// that follows them runs at in each step, and where it is told.
-    pub(crate) fn depths_to_tell_its_nodes_in_each_step(&self) -> Vec<DepthToTellOneNode> {
+    /// The part of this project's graph inside the step barrier: its nodes,
+    /// where each is told its place on the beat, and the links between them.
+    pub(crate) fn the_barriers_part_of_its_graph(&self) -> TheBarriersPartOfTheGraph {
         self.compiler
-            .scope_reading(depths_to_tell_the_nodes_in_each_step)
+            .scope_reading(TheBarriersPartOfTheGraph::read_off)
     }
 
     pub(in crate::core::runtime) fn publish_on_this_projects_topic(&self, event: RuntimeEvent) {
