@@ -392,6 +392,8 @@ impl InputMailboxesInner {
     /// The next message on `port`, its payload untouched, or `None` when the
     /// mailbox is empty. A fire queued on an unlinked Trigger input is read as the Trigger
     /// message a link would deliver, stamped with the project time it was fired at.
+    /// A message an island judged it hands on, written on a later tick than a
+    /// follower's run may read, is held for a later run, as a `newest` port's is.
     pub fn read_raw(&self, port: &str) -> Result<Option<MessageReadFromInputPort>> {
         match self.take_a_queued_trigger_fire(port) {
             QueuedTriggerFire::Taken(fire) => return Ok(Some(fire)),
@@ -399,6 +401,14 @@ impl InputMailboxesInner {
             QueuedTriggerFire::NeverFired => {}
         }
         if let Some(island_port) = self.function_node_island_feeding(port) {
+            if self
+                .newest_beat_tick_a_message_handed_on_by_the_island_may_carry(&island_port)
+                .is_some_and(|newest_beat_tick| {
+                    island_port.holds_a_message_handed_on_written_past(newest_beat_tick)
+                })
+            {
+                return Ok(None);
+            }
             return island_port.read_the_island_output(
                 self.a_message_waits_at_a_reader_input_port_of(&island_port),
             );

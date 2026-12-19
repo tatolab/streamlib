@@ -218,6 +218,21 @@ impl InputPortFedByAFunctionNodeIsland {
         Ok(a_read_would_return_something)
     }
 
+    /// Whether the output a readiness judgment evaluated is a message handed on
+    /// unread that was written on a tick of the project's beat past
+    /// `newest_beat_tick`, which a read capped there leaves held for a later read.
+    pub(crate) fn holds_a_message_handed_on_written_past(&self, newest_beat_tick: i64) -> bool {
+        self.output_evaluated_by_a_readiness_judgment
+            .lock()
+            .as_ref()
+            .is_some_and(|judged_output| match &judged_output.value {
+                FunctionNodeIslandOutputValue::MessageHandedOnUnread(message) => message
+                    .beat_tick
+                    .is_some_and(|beat_tick| beat_tick > newest_beat_tick),
+                _ => false,
+            })
+    }
+
     /// Whether the port should wake a reactive reader: a message that arrived
     /// at a reader input port wakes it only when the island would hand
     /// something out for it, and a message the island hands on unread keeps

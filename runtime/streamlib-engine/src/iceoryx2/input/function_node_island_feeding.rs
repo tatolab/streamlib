@@ -5,12 +5,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::core::context::project_time_now_ns_on;
+use crate::core::execution::continuous_schedule::beat_tick_a_follower_reads_up_to;
 use crate::core::graph::cast_exposed_name_to_url_safe;
 use crate::core::graph::input_values::the_control_value_of_a_pin;
 use crate::iceoryx2::function_node_island_input_port::{
     FunctionNodeIslandEvaluatedAtEachRead, InputPortFedByAFunctionNodeIsland,
     PinValueReadByAnUnlinkedInputPort,
 };
+use crate::iceoryx2::read_mode::ReadMode;
 
 use super::{InputMailboxes, InputMailboxesInner};
 
@@ -79,6 +81,29 @@ impl InputMailboxesInner {
             .read()
             .get(port)
             .cloned()
+    }
+
+    /// The newest tick of the project's beat a message `island_port` hands on
+    /// may have been written on for the read in progress: the tick a follower's
+    /// run is on, when the island reads a reader input port `newest`, as such a
+    /// port's own read is capped there. `None` outside a follower's run, and for
+    /// an island whose every reader input port is read in order, since a read in
+    /// order takes each message whatever tick wrote it.
+    pub(super) fn newest_beat_tick_a_message_handed_on_by_the_island_may_carry(
+        &self,
+        island_port: &InputPortFedByAFunctionNodeIsland,
+    ) -> Option<i64> {
+        let newest_beat_tick = beat_tick_a_follower_reads_up_to()?;
+        let ports = self.ports.lock();
+        island_port
+            .the_reader_input_ports_its_links_from_outside_it_arrive_at()
+            .iter()
+            .any(|reader_input_port| {
+                ports.get(reader_input_port).is_some_and(|port_config| {
+                    port_config.mailbox.read_mode() == ReadMode::SkipToLatest
+                })
+            })
+            .then_some(newest_beat_tick)
     }
 
     /// Read each port of `pin_values` as its pin value while no link feeds
