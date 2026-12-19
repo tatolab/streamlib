@@ -82,10 +82,10 @@ fn frame_times_spread_by_nearest_rank() {
 
     let spread = FrameTimeSpread::of(&frame_times, ProjectBeat::DEFAULT).unwrap();
 
-    assert_eq!(spread.frame_count, 100);
-    assert_eq!(spread.median_ms, 50.0);
-    assert_eq!(spread.ninety_ninth_percentile_ms, 99.0);
-    assert_eq!(spread.worst_ms, 100.0);
+    assert_eq!(spread.percentiles.frame_count, 100);
+    assert_eq!(spread.percentiles.median_ms, 50.0);
+    assert_eq!(spread.percentiles.ninety_ninth_percentile_ms, 99.0);
+    assert_eq!(spread.percentiles.worst_ms, 100.0);
 }
 
 /// Mental-revert: a frame inside a 16 ms interval counts 16 ms on screen, though Scene Render

@@ -194,10 +194,8 @@ pub fn parse_a_beat(written: &str) -> Result<ProjectBeat> {
 /// How a run's frame times spread, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct FrameTimeSpread {
-    pub frame_count: usize,
-    pub median_ms: f64,
-    pub ninety_ninth_percentile_ms: f64,
-    pub worst_ms: f64,
+    #[serde(flatten)]
+    pub percentiles: TimePercentiles,
     /// The mean time between frames on screen, with the frames run in their order on the
     /// schedule of the beat their run was on: each starts on its tick, or at once when the frame
     /// before it ran past that tick, so a short frame after an overrun can be on screen for less
@@ -215,22 +213,19 @@ impl FrameTimeSpread {
 
     /// The spread of `frame_times_ms`, a run's on `beat`, its percentiles by nearest rank.
     pub fn of(frame_times_ms: &[f64], beat: ProjectBeat) -> Result<Self> {
-        let percentiles = TimePercentiles::of(frame_times_ms)?;
         Ok(Self {
-            frame_count: percentiles.count,
-            median_ms: percentiles.median_ms,
-            ninety_ninth_percentile_ms: percentiles.ninety_ninth_percentile_ms,
-            worst_ms: percentiles.worst_ms,
+            percentiles: TimePercentiles::of(frame_times_ms)?,
             mean_on_screen_frame_ms: mean_on_screen_frame_ms_on_the_beat(frame_times_ms, beat),
             beat_period_ms: period_ms_of(beat),
         })
     }
 }
 
-/// The median, 99th percentile and worst of a series of times, in milliseconds, by nearest rank.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The median, 99th percentile and worst of a series of times, one a frame, in milliseconds, by
+/// nearest rank.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct TimePercentiles {
-    pub count: usize,
+    pub frame_count: usize,
     pub median_ms: f64,
     pub ninety_ninth_percentile_ms: f64,
     pub worst_ms: f64,
@@ -252,7 +247,7 @@ impl TimePercentiles {
             sorted[rank.clamp(1, sorted.len()) - 1]
         };
         Ok(Self {
-            count: sorted.len(),
+            frame_count: sorted.len(),
             median_ms: nearest_rank(50.0),
             ninety_ninth_percentile_ms: nearest_rank(99.0),
             worst_ms: sorted[sorted.len() - 1],

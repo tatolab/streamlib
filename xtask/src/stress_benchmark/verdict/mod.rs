@@ -7,6 +7,7 @@
 //! a baseline taken on an idle GPU: it is inconclusive, to be run again.
 
 use serde::Serialize;
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeat;
 
 use super::baseline::Baseline;
 use super::measurement::{FrameProgramEpochs, StressProjectMeasurement};
@@ -31,9 +32,7 @@ const MOST_IDLE_RUNS_TO_JUDGE_BESIDE_SHARED_ONES: usize = 2;
 const WINDOW_DIFFERENCE_AT_MOST: f64 = 0.01;
 
 /// The beat of the runs the gate compares: the paced runs, on their staged project's beat.
-const THE_BEAT_OF_THE_RUNS_GATED:
-    streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeat =
-    StressPacing::Paced.beat();
+const THE_BEAT_OF_THE_RUNS_GATED: ProjectBeat = StressPacing::Paced.beat();
 
 /// What the gate reads of a stress project's runs.
 #[derive(Debug, Clone, PartialEq)]

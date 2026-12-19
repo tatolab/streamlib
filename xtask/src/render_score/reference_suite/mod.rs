@@ -40,9 +40,6 @@ pub const DEFAULT_SUITE_MANIFEST: &str = "scripts/render_reference_suite.json";
 /// Where fetched scenes are kept, one directory per scene, from the repository root.
 pub const FETCHED_SCENES: &str = "target/reference-scenes";
 
-/// The frame time a scene holds 60 frames a second within.
-const SIXTY_FPS_FRAME_MS: f64 = 1000.0 / 60.0;
-
 /// The suite manifest.
 #[derive(Debug, Deserialize)]
 pub struct ReferenceSuite {
@@ -145,7 +142,7 @@ pub struct SuiteRow {
     pub kind: String,
     pub credit: SceneCredit,
     pub outcome: SceneOutcome,
-    /// Why it was not graded, or what holds it short of 60 frames a second.
+    /// Why it was not graded, or what holds it short of a frame on each tick of its run's beat.
     pub reason: Option<String>,
     pub stills_graded: usize,
     /// The mean over its shots, against Cycles.
@@ -153,7 +150,8 @@ pub struct SuiteRow {
     pub ssim_against_cycles: Option<f64>,
     pub lpips_against_cycles: Option<f64>,
     pub frame_times: Option<FrameTimeSpread>,
-    pub holds_sixty_fps: Option<bool>,
+    /// Whether its frames reach the screen once on each tick of the beat its run was on.
+    pub holds_its_beat: Option<bool>,
 }
 
 /// Grade every scene of the suite at `suite_path`, write `suite.json` into `out` beside each
@@ -245,12 +243,12 @@ impl SuiteRow {
             ssim_against_cycles: None,
             lpips_against_cycles: None,
             frame_times: None,
-            holds_sixty_fps: None,
+            holds_its_beat: None,
         }
     }
 
     /// The row of a scene graded into `report`: its means against Cycles, and whether its
-    /// frames reach the screen at 60 a second.
+    /// frames reach the screen once on each tick of the beat its run was on.
     pub fn graded(scene: &SuiteScene, report: &RenderScoreReport) -> Self {
         let against_cycles: Vec<_> = report
             .stills
@@ -261,23 +259,25 @@ impl SuiteRow {
             (!values.is_empty() && values.len() == against_cycles.len())
                 .then(|| values.iter().sum::<f64>() / values.len() as f64)
         };
-        let holds_sixty_fps = report.frame_times.map(|frame_times| {
+        let holds_its_beat = report.frame_times.map(|frame_times| {
             // A mean of frames that each take one tick is the tick, give or take the
             // rounding of the sum.
-            frame_times.mean_on_screen_frame_ms <= SIXTY_FPS_FRAME_MS + 1e-9
+            frame_times.mean_on_screen_frame_ms <= frame_times.beat_period_ms + 1e-9
         });
         Self {
             scene: scene.name.clone(),
             kind: scene.kind.clone(),
             credit: scene.credit.clone(),
             outcome: SceneOutcome::Graded,
-            reason: match (holds_sixty_fps, report.frame_times) {
+            reason: match (holds_its_beat, report.frame_times) {
                 (Some(false), Some(frame_times)) => Some(format!(
-                    "below 60 fps: {:.1} fps on screen, a frame every {:.2} ms on average, \
-                     over the {SIXTY_FPS_FRAME_MS:.2} ms 60 fps allows (median frame {:.2} ms)",
+                    "below its beat of {:.1} fps: {:.1} fps on screen, a frame every {:.2} ms on \
+                     average, over the {:.2} ms a tick allows (median frame {:.2} ms)",
+                    1000.0 / frame_times.beat_period_ms,
                     frame_times.on_screen_fps(),
                     frame_times.mean_on_screen_frame_ms,
-                    frame_times.median_ms
+                    frame_times.beat_period_ms,
+                    frame_times.percentiles.median_ms
                 )),
                 (None, _) => Some("no frame times were captured".to_owned()),
                 _ => None,
@@ -292,7 +292,7 @@ impl SuiteRow {
                     .collect(),
             ),
             frame_times: report.frame_times,
-            holds_sixty_fps,
+            holds_its_beat,
         }
     }
 }
@@ -321,7 +321,11 @@ pub fn suite_summary(rows: &[SuiteRow]) -> String {
             number(row.flip_against_cycles, 4),
             number(row.ssim_against_cycles, 4),
             number(row.lpips_against_cycles, 4),
-            number(row.frame_times.map(|frame_times| frame_times.median_ms), 2),
+            number(
+                row.frame_times
+                    .map(|frame_times| frame_times.percentiles.median_ms),
+                2,
+            ),
             row.reason.as_deref().unwrap_or("")
         ));
     }
