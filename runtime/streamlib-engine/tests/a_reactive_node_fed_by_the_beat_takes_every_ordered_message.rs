@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A reactive node that follows the beat, or the steps, takes every message an
-//! `ordered` port brings, however many a tick brings: after its run on a tick
-//! it runs again on the same tick while an ordered port still holds a message,
-//! and only a run on a later tick advances the tick.
+//! `ordered` port brings, however many a tick brings: while no newer tick is
+//! due it runs again on the tick it last ran on as long as an ordered port
+//! still holds a message, and a message still queued once a newer tick is due
+//! is taken by that tick's run, never lost. Within a step it takes only what
+//! its ordered ports held as the step began, so a node paced by real time
+//! feeding one never holds a step open.
 
 use std::path::Path;
 use std::sync::{Arc, Once};
@@ -87,11 +90,54 @@ pub fn ordered_follower_follower(
     }
 }
 
+/// The ticks the follower fed by a node paced by real time ran on, one entry a run.
+static TICKS_THE_FLOODED_FOLLOWER_RAN_ON: Mutex<Vec<Option<i64>>> = Mutex::new(Vec::new());
+
+#[streamlib::sdk::node(
+    execution = continuous(interval_ms = 1),
+    paced_by_real_time,
+    output("flood", pin_type = String, flow = Stream),
+)]
+pub fn real_time_paced_ordered_flood(
+    outputs: OutputWriter,
+) -> impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()> {
+    let mut written = 0u64;
+    move |_ctx| {
+        written += 1;
+        outputs.write_msgpack("flood", &written)
+    }
+}
+
+/// How long each run of the flooded follower takes: longer than the flood
+/// takes to write a message, so its ordered port never empties.
+const FLOODED_FOLLOWER_TIME_PER_RUN: Duration = Duration::from_millis(3);
+
+#[streamlib::sdk::node(
+    execution = reactive,
+    input("messages", delivery_profile = "ordered", pin_type = String, flow = Stream),
+    input("flood", delivery_profile = "ordered", pin_type = String, flow = Stream),
+)]
+pub fn flooded_ordered_follower(
+    inputs: InputMailboxes,
+) -> impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()> {
+    move |ctx| {
+        inputs.read_raw("messages")?;
+        inputs.read_raw("flood")?;
+        std::thread::sleep(FLOODED_FOLLOWER_TIME_PER_RUN);
+        TICKS_THE_FLOODED_FOLLOWER_RAN_ON
+            .lock()
+            .push(ctx.tick().map(|tick| tick.index));
+        Ok(())
+    }
+}
+
 fn register_the_test_nodes() {
     static REGISTERED: Once = Once::new();
     REGISTERED.call_once(|| {
         NODE_REGISTRY.register::<OrderedFollowerUpstream::Node>();
         NODE_REGISTRY.register::<OrderedFollowerFollower::Node>();
+        NODE_REGISTRY.register::<RealTimePacedOrderedFlood::Node>();
+        NODE_REGISTRY.register::<FloodedOrderedFollower::Node>();
     });
 }
 
@@ -165,6 +211,15 @@ fn a_reactive_node_on_the_beat_takes_every_message_an_ordered_port_brings() {
     assert!(
         written_since.len() >= 40,
         "the upstream wrote on about thirty ticks: {messages_written:?}"
+    );
+    let lost: Vec<&(i64, u32)> = written_since
+        .iter()
+        .filter(|written| !read_since.contains(written))
+        .collect();
+    assert!(
+        lost.is_empty(),
+        "no ordered message is lost, however a newer tick came due while it was queued: \
+         lost {lost:?}\n written {written_since:?}\n read {read_since:?}"
     );
     assert!(
         read_since.starts_with(&written_since),
@@ -260,4 +315,74 @@ fn a_reactive_node_following_the_steps_takes_every_ordered_message_in_its_step()
             "each message is taken in the step that wrote it: {runs:?}"
         );
     }
+}
+
+/// A node paced by real time stands outside the step barrier and writes at any
+/// moment, faster here than the follower takes its messages, so the follower's
+/// ordered port is never empty; the follower takes in each step only what the
+/// port held as the step began, and the steps go on.
+///
+/// Fail-without-fix: a follower that runs again while any ordered port holds a
+/// message never finishes its first step, and the project never ends.
+#[test]
+#[serial]
+fn a_node_paced_by_real_time_feeding_a_followers_ordered_port_holds_no_step_open() {
+    const STEPS: u64 = 10;
+    register_the_test_nodes();
+    TICKS_THE_FLOODED_FOLLOWER_RAN_ON.lock().clear();
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
+    let runner = Runner::new().expect("Runner::new");
+    let graph_document = serde_json::json!({
+        "project_id": "a-flooded-follower-of-the-steps",
+        "clock": serde_json::to_value(ProjectClockSpec::Stepped {
+            step_ns: 50_000_000,
+            pace: None,
+            stop_after_steps: Some(STEPS),
+        })
+        .expect("a clock spec serializes"),
+        "nodes": [
+            {"name": "follower", "type": FloodedOrderedFollower::node_class_import_path().as_str()},
+            {"name": "upstream", "type": OrderedFollowerUpstream::node_class_import_path().as_str()},
+            {"name": "flood", "type": RealTimePacedOrderedFlood::node_class_import_path().as_str()},
+        ],
+        "links": [
+            {"source": {"node": "upstream", "port": "messages"}, "target": {"node": "follower", "port": "messages"}},
+            {"source": {"node": "flood", "port": "flood"}, "target": {"node": "follower", "port": "flood"}},
+        ],
+    });
+    let project = runner
+        .load_comp_from_graph_snapshot(
+            &GraphSnapshot::from_graph_document(graph_document)
+                .expect("a graph document is a graph"),
+            options_loading_a_comp_of_the_test_project_at(
+                project_directory.path(),
+                "a-flooded-follower-of-the-steps",
+            ),
+        )
+        .expect("a follower fed by a node paced by real time loads");
+    project.start().expect("the project starts");
+    let given_up_at = std::time::Instant::now() + Duration::from_secs(30);
+    while !project.has_ended() && std::time::Instant::now() < given_up_at {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let ended = project.has_ended();
+    let ticks_run = TICKS_THE_FLOODED_FOLLOWER_RAN_ON.lock().clone();
+    if !ended {
+        project.stop().expect("the project stops");
+    }
+
+    assert!(
+        ended,
+        "the steps went on while the flood kept the follower's ordered port full; the \
+         follower ran on {} tick(s): {:?}",
+        ticks_run.len(),
+        ticks_run.iter().rev().take(20).collect::<Vec<_>>()
+    );
+    let mut steps_followed: Vec<i64> = ticks_run.iter().copied().flatten().collect();
+    steps_followed.dedup();
+    assert!(
+        steps_followed.len() >= 8,
+        "the follower ran in most steps: {ticks_run:?}"
+    );
 }

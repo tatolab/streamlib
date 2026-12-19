@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::{InputMailboxesInner, InstalledInputPortAudioWindowing};
+use super::{InputMailboxesInner, InstalledInputPortAudioWindowing, PortConfig};
 use crate::core::execution::reactive_runs_on_the_beat::{
     NewestBeatTicksOfTheLiveLinks, newest_beat_ticks_of_the_live_links,
 };
@@ -34,13 +34,80 @@ impl InputMailboxesInner {
     /// a message, after receiving what is pending.
     pub(crate) fn an_in_order_port_holds_a_message(&self) -> bool {
         self.receive_pending();
-        self.ports.lock().values().any(|port_config| {
-            port_config.mailbox.read_mode() == ReadMode::ReadNextInOrder
-                && matches!(
-                    port_config.audio_windowing,
-                    InstalledInputPortAudioWindowing::NotWindowed
-                )
-                && !port_config.mailbox.is_empty()
-        })
+        self.ports
+            .lock()
+            .values()
+            .any(|port_config| port_config.is_read_in_order() && !port_config.mailbox.is_empty())
+    }
+
+    /// The messages each port read in order, and not into an audio window,
+    /// holds now, after receiving what is pending.
+    pub(crate) fn ordered_messages_queued_now(&self) -> OrderedMessagesQueuedAtOneMoment {
+        self.receive_pending();
+        let mut queued = OrderedMessagesQueuedAtOneMoment::default();
+        for (port_name, port_config) in self.ports.lock().iter() {
+            let queued_on_the_port = port_config.mailbox.len();
+            if !port_config.is_read_in_order() || queued_on_the_port == 0 {
+                continue;
+            }
+            queued.most_on_one_port = queued.most_on_one_port.max(queued_on_the_port);
+            queued.taken_once_each_port_took_them.push((
+                port_name.clone(),
+                port_config.mailbox.how_many_were_taken_oldest_first()
+                    + u64::try_from(queued_on_the_port).unwrap_or(u64::MAX),
+            ));
+        }
+        queued
+    }
+
+    /// Whether a port read in order still holds a message of those `queued`
+    /// counted on it, after receiving what is pending: one that has taken
+    /// fewer than it held then and holds one still.
+    pub(crate) fn an_in_order_port_holds_a_message_of(
+        &self,
+        queued: &OrderedMessagesQueuedAtOneMoment,
+    ) -> bool {
+        self.receive_pending();
+        let ports = self.ports.lock();
+        queued
+            .taken_once_each_port_took_them
+            .iter()
+            .any(|(port_name, taken_once_it_took_them)| {
+                ports.get(port_name).is_some_and(|port_config| {
+                    port_config.is_read_in_order()
+                        && !port_config.mailbox.is_empty()
+                        && port_config.mailbox.how_many_were_taken_oldest_first()
+                            < *taken_once_it_took_them
+                })
+            })
+    }
+}
+
+/// The messages the ports read in order of one node held at one moment.
+#[derive(Debug, Default)]
+pub(crate) struct OrderedMessagesQueuedAtOneMoment {
+    /// Each port that held any, by name, with how many messages it will have
+    /// taken, oldest first, once it took the ones it held.
+    taken_once_each_port_took_them: Vec<(String, u64)>,
+    /// The most any one port held.
+    most_on_one_port: usize,
+}
+
+impl OrderedMessagesQueuedAtOneMoment {
+    /// The most messages any one port read in order held: the most runs that
+    /// read one message a port each take to empty them.
+    pub(crate) fn most_on_one_port(&self) -> usize {
+        self.most_on_one_port
+    }
+}
+
+impl PortConfig {
+    /// Whether the port is read in order, and not into an audio window.
+    fn is_read_in_order(&self) -> bool {
+        self.mailbox.read_mode() == ReadMode::ReadNextInOrder
+            && matches!(
+                self.audio_windowing,
+                InstalledInputPortAudioWindowing::NotWindowed
+            )
     }
 }

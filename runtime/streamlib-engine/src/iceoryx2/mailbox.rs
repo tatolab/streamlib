@@ -114,6 +114,8 @@ pub struct PortMailbox {
     measure: Option<PortMailboxQueuedFrameMeasure>,
     queued_frame_measure_total: AtomicU64,
     eviction_notice: Option<PortMailboxEvictionNotice>,
+    /// How many entries [`Self::pop`] has taken, oldest first.
+    taken_oldest_first: AtomicU64,
 }
 
 impl PortMailbox {
@@ -128,6 +130,7 @@ impl PortMailbox {
             measure: None,
             queued_frame_measure_total: AtomicU64::new(0),
             eviction_notice: None,
+            taken_oldest_first: AtomicU64::new(0),
         }
     }
 
@@ -251,8 +254,15 @@ impl PortMailbox {
     ///
     /// Thread-safe: can be called from any thread.
     pub fn pop(&self) -> Option<PortMailboxDeliveredBag> {
-        self.pop_frame()
-            .map(PortMailboxQueuedFrame::taken_by_a_reader)
+        self.pop_frame().map(|frame| {
+            self.taken_oldest_first.fetch_add(1, Ordering::AcqRel);
+            frame.taken_by_a_reader()
+        })
+    }
+
+    /// How many entries [`Self::pop`] has taken so far, oldest first.
+    pub(crate) fn how_many_were_taken_oldest_first(&self) -> u64 {
+        self.taken_oldest_first.load(Ordering::Acquire)
     }
 
     /// Drain buffer and return only the newest entry.

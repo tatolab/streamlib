@@ -12,17 +12,22 @@
 //! Behind the step barrier every continuous node runs once each step, and a
 //! reactive node fed by one follows the steps: it waits for each step's wave to
 //! reach its depth, runs once on what reached it if anything did, as the
-//! step's tick, again while an ordered port still holds a message, and notes
-//! the step finished. It never waits on an arrival, so
-//! an upstream that wrote nothing in a step holds nothing.
+//! step's tick, and notes the step finished. It never waits on an arrival, so
+//! an upstream that wrote nothing in a step holds nothing. Within a step it
+//! takes the ordered messages its ports held when the step's first run began,
+//! running again on the step's tick while a port still holds one of them; a
+//! message that arrives later, as one from a node paced by real time may at
+//! any moment, waits for the next step, so no such node holds a step open.
 //!
 //! A tick no link ever brings holds nothing: a link whose newest tick is more
 //! than [`TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR`] behind the beat is
 //! not waited on, and once no link is live the node runs whenever an input
 //! arrives, as any reactive node does. Ticks passed over are skipped and
 //! counted, never caught up. A run that advances the tick is the only one per
-//! tick; after it, while an in-order port still holds messages, the node runs
-//! again on the same tick until they are taken, so none is lost.
+//! tick. While no newer tick is due, the node runs again on the tick it last
+//! ran on as long as an in-order port still holds a message; a message still
+//! queued once a newer tick is due is taken by that tick's run, or a run again
+//! on it, never lost.
 
 use std::time::Duration;
 
@@ -187,7 +192,10 @@ impl ReactiveRunsOnTheBeat {
         host: &impl NodeSchedulingLoopHost,
         clock: &impl ClockANodeSchedulingLoopPacesOn,
     ) -> Option<WhatThisLookFound> {
-        if Self::follows_the_steps(host, clock) {
+        let beat_inbound_link_ids = host
+            .beat_inbound_link_ids()
+            .filter(|beat_inbound_link_ids| !beat_inbound_link_ids.is_empty());
+        if beat_inbound_link_ids.is_some() && clock.runs_behind_the_step_barrier() {
             return Some(WhatThisLookFound::FollowTheSteps);
         }
         let mailboxes = host.input_mailboxes()?;
@@ -198,11 +206,7 @@ impl ReactiveRunsOnTheBeat {
                 WhatThisLookFound::Wait
             }
         };
-        let Some(beat_inbound_link_ids) = host
-            .beat_inbound_link_ids()
-            .filter(|beat_inbound_link_ids| !beat_inbound_link_ids.is_empty())
-            .filter(|_| !clock.runs_behind_the_step_barrier())
-        else {
+        let Some(beat_inbound_link_ids) = beat_inbound_link_ids else {
             return Some(run_on_what_arrived_or_wait());
         };
         let current_beat_tick = clock.beat().tick_at(clock.pace_now_ns()).index;
@@ -307,7 +311,7 @@ impl ReactiveRunsOnTheBeat {
             clock.beat().period_ns_rounded(),
         );
         host.note_whether_it_follows_the_steps(true);
-        let left_with = loop {
+        let left_with = 'following: loop {
             if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
                 break NodeSchedulingLoopControl::Stop;
             }
@@ -322,22 +326,24 @@ impl ReactiveRunsOnTheBeat {
                 continue;
             };
             drain_input_listener(host);
-            if host
+            if let Some(mailboxes) = host
                 .input_mailboxes()
-                .is_some_and(|mailboxes| mailboxes.any_port_has_data())
+                .filter(|mailboxes| mailboxes.any_port_has_data())
             {
+                let queued_as_the_step_began = mailboxes.ordered_messages_queued_now();
                 let step_tick = i64::try_from(step_index).unwrap_or(i64::MAX);
                 let tick = ticks.of_a_run_due(step_tick, clock.pace_now_ns(), 0);
                 run_on_a_tick(tick, || host.process(true));
-                // Nothing upstream runs again before this node finishes the step, so an
-                // ordered port holds only what the step brought, and is emptied in it.
-                while host
-                    .input_mailboxes()
-                    .is_some_and(|mailboxes| mailboxes.an_in_order_port_holds_a_message())
-                {
+                // Only what the ordered ports held as the step began is taken in it: a node
+                // outside the barrier, paced by real time, may keep writing, and what it writes
+                // later waits for the next step. The node runs no more times in the step than
+                // the most one port held, so one that leaves a port unread holds no step open.
+                for _ in 1..queued_as_the_step_began.most_on_one_port() {
+                    if !mailboxes.an_in_order_port_holds_a_message_of(&queued_as_the_step_began) {
+                        break;
+                    }
                     if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
-                        host.note_whether_it_follows_the_steps(false);
-                        return NodeSchedulingLoopControl::Stop;
+                        break 'following NodeSchedulingLoopControl::Stop;
                     }
                     run_on_a_tick(tick, || host.process(true));
                 }
