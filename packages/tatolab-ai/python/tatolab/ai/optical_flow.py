@@ -34,6 +34,7 @@ from tatolab.sdk import (
     node,
 )
 
+from .inference_paced_around_the_render import InferencePacedAroundTheRender
 from .optical_flow_values import (
     OPTICAL_FLOW_MODEL_INPUT_HEIGHT,
     OPTICAL_FLOW_MODEL_INPUT_WIDTH,
@@ -128,7 +129,8 @@ def OpticalFlow(
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Hands on one motion texture for each frame it reads, measured against the frame read
-    before it; the first frame shows no motion."""
+    before it, each inference paced around the project's renders, a frame skipped while they run
+    behind; the first frame shows no motion."""
     loaded_model = computed(loaded_flow_model)
     model_input_kernel = flow_model_input_kernel(ctx)
     motion_textures = NodeOutputTextureRing(
@@ -136,10 +138,13 @@ def OpticalFlow(
     )
     # RAFT's input for the frame read before this one, kept on the GPU.
     previous_pixels: list[Any] = []
+    inferences = InferencePacedAroundTheRender("optical flow")
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
         if frame is None:
+            return
+        if not inferences.wait_for_the_turn_of_an_inference(frame_ctx, False):
             return
         import torch
 
