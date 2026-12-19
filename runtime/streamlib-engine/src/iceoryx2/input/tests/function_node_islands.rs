@@ -205,6 +205,30 @@ fn a_reader_that_never_reads_the_gated_port_is_not_woken_again_once_the_gate_clo
     );
 }
 
+/// A message an open gate hands on unread keeps the tick of the project's beat
+/// it was written on, as a read straight off its channel does; one written on
+/// no tick still carries none.
+///
+/// Fail-without-fix: the island holds no tick, so the reader reads `None` for
+/// the message of tick 7.
+#[test]
+fn a_message_handed_on_unread_keeps_the_beat_tick_it_was_written_on() {
+    let mailboxes = Arc::new(InputMailboxesInner::new());
+    let (_gate_island, counter_publisher) =
+        GateIslandReadingALinkFromOutsideIt::feeding_value_of(&mailboxes);
+
+    counter_publisher
+        .send_numbered_written_on_the_beat_tick(&TestChannelSample::carrying(0, b"7"), Some(7));
+    let of_tick_seven = mailboxes.read_raw("value").unwrap().unwrap();
+    publish_one_frame(&counter_publisher, "count", b"off");
+    let of_no_tick = mailboxes.read_raw("value").unwrap().unwrap();
+
+    assert_eq!(of_tick_seven.payload.bytes(), b"7");
+    assert_eq!(of_tick_seven.beat_tick, Some(7));
+    assert_eq!(of_no_tick.payload.bytes(), b"off");
+    assert_eq!(of_no_tick.beat_tick, None);
+}
+
 #[test]
 fn the_function_node_an_island_runs_as_python_is_named_by_the_port_it_feeds() {
     let mailboxes = InputMailboxesInner::new();

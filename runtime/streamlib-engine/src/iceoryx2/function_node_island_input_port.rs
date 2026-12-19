@@ -27,6 +27,8 @@ pub struct MessageAFunctionNodeIslandHandsOnUnread {
     pub group_boundary: MessageGroupBoundary,
     /// What its link lost between the message read before it and this one.
     pub lost_since_last_read: u64,
+    /// The tick of the project's beat it was written on, if a run on the beat wrote it.
+    pub beat_tick: Option<i64>,
 }
 
 impl MessageAFunctionNodeIslandHandsOnUnread {
@@ -39,6 +41,7 @@ impl MessageAFunctionNodeIslandHandsOnUnread {
             timestamp_ns: message.timestamp_ns,
             group_boundary: message.group_boundary,
             lost_since_last_read: message.lost_since_last_read,
+            beat_tick: message.beat_tick,
         }
     }
 }
@@ -268,7 +271,7 @@ impl InputPortFedByAFunctionNodeIsland {
                     group_boundary: message.group_boundary,
                     lost_since_last_read: message.lost_since_last_read,
                     payload_descriptor: message.payload_descriptor,
-                    beat_tick: None,
+                    beat_tick: message.beat_tick,
                 }));
             }
             FunctionNodeIslandOutputValue::ControlValue(channel_values) => {

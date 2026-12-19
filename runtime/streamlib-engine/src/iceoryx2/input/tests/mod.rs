@@ -47,12 +47,24 @@ impl TestChannelPublisherNumberingItsSends {
 
     /// Send `sample` carrying the next sequence number.
     fn send_numbered(&self, sample: &TestChannelSample) {
+        self.send_numbered_written_on_the_beat_tick(sample, None);
+    }
+
+    /// Send `sample` carrying the next sequence number, as written on
+    /// `beat_tick` of the project's beat, or on none.
+    fn send_numbered_written_on_the_beat_tick(
+        &self,
+        sample: &TestChannelSample,
+        beat_tick: Option<i64>,
+    ) {
         let sequence_number = self
             .next_sequence_number
             .replace(self.next_sequence_number.get() + 1);
         let _subscribers_reached = sample.send_under(
             &self.publisher,
-            sample.user_header_numbered(sequence_number),
+            sample
+                .user_header_numbered(sequence_number)
+                .written_on_the_beat_tick(beat_tick),
         );
     }
 }
