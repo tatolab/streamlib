@@ -142,6 +142,7 @@ class HelperProcessLifecycle:
         self._running = False
         self._torn_down = False
         self._board_service_name_of_a_project_clock_that_may_step: "Optional[str]" = None
+        self._board_service_name_of_the_project_clock: "Optional[str]" = None
         self._scheduling_loop_runs = False
         self._function_node_islands_it_reads: "Optional[FunctionNodeIslandsFedToTheirPorts]" = None
         self._pin_group_slots_followed: "Optional[NodeFunctionPinGroupSlotsFollowed]" = None
@@ -424,6 +425,7 @@ class HelperProcessLifecycle:
                 self._link_data_access.adopt_the_project_clock_board(
                     project_clock_board_service_name
                 )
+                self._board_service_name_of_the_project_clock = project_clock_board_service_name
                 if project_clock.get("mode") in ("stepped", "scaled") and not self._paced_by_real_time():
                     self._board_service_name_of_a_project_clock_that_may_step = (
                         project_clock_board_service_name
@@ -573,12 +575,15 @@ class HelperProcessLifecycle:
 
     def _run_the_scheduling_loop(self, execution_mode: str, interval_ms: int) -> None:
         board_service_name = self._board_service_name_of_a_project_clock_that_may_step
+        # A continuous node wakes on each publish of its project's clock: a step that opens, or
+        # a tick a beat source's frame brings.
+        listened_to = self._board_service_name_of_the_project_clock
         if (
             execution_mode == "continuous"
-            and board_service_name is not None
+            and listened_to is not None
             and self._link_data_access.project_clock_board_publish_listener_fd() is None
         ):
-            self._link_data_access.listen_for_each_project_clock_board_publish(board_service_name)
+            self._link_data_access.listen_for_each_project_clock_board_publish(listened_to)
         self._scheduling_loop_runs = True
         try:
             run_the_scheduling_loop_of_this_helper(
