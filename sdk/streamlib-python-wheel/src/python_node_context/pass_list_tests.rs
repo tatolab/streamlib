@@ -15,6 +15,13 @@ use pyo3::types::PyDict;
 use super::kernels::{PythonGraphicsKernel, ReflectedKernelBinding};
 use super::pass_list::PythonPassList;
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
+#[cfg(target_os = "linux")]
+use crate::python_helper_process_pixel_exchange::SurfaceHandedOutAsARawHandle;
+
+/// The surface a stand-in export hands out, by the id it is called with.
+#[cfg(target_os = "linux")]
+type SurfaceHandedOutAsARawHandleOf =
+    for<'surface> fn(&'surface str) -> SurfaceHandedOutAsARawHandle<'surface>;
 
 /// The parent as the helper's exchange client reaches it: each op recorded and
 /// answered.
@@ -122,35 +129,42 @@ fn run_against_a_stand_in_parent(source: &str) {
         )
         .unwrap();
         globals.set_item("lit", lit).unwrap();
-        // A texture's raw handle, handed out once the engine ordered its
-        // export: what it answers is the length of `sent` as the handle went
-        // out, so the test can tell the order the parent was sent first.
+        // A texture's or a pixel buffer's raw handle, handed out once the
+        // engine ordered its export: what it answers is the length of `sent`
+        // as the handle went out, so the test can tell the order the parent
+        // was sent first.
         #[cfg(target_os = "linux")]
         {
-            let exporting_client = Arc::clone(&exchange_client);
             let sent = globals.get_item("sent").unwrap().unwrap().unbind();
-            let export_a_raw_handle_of_a_texture = pyo3::types::PyCFunction::new_closure(
-                python,
-                None,
-                None,
-                move |arguments, _keywords| -> PyResult<usize> {
-                    let python = arguments.py();
-                    let surface_id: String = arguments.get_item(0)?.extract()?;
-                    super::gpu_context::export_a_raw_handle_once_ordered(
-                        python,
-                        Some(&exporting_client),
-                        Some(&surface_id),
-                        || sent.bind(python).len(),
-                    )
-                },
-            )
-            .unwrap();
-            globals
-                .set_item(
-                    "export_a_raw_handle_of_a_texture",
-                    export_a_raw_handle_of_a_texture,
+            let exports: [(&str, SurfaceHandedOutAsARawHandleOf); 2] = [
+                ("export_a_raw_handle_of_a_texture", |surface_id| {
+                    SurfaceHandedOutAsARawHandle::Texture(surface_id)
+                }),
+                ("export_a_raw_handle_of_a_pixel_buffer", |surface_id| {
+                    SurfaceHandedOutAsARawHandle::PixelBuffer(surface_id)
+                }),
+            ];
+            for (name, surface_of) in exports {
+                let exporting_client = Arc::clone(&exchange_client);
+                let sent = sent.clone_ref(python);
+                let export_a_raw_handle = pyo3::types::PyCFunction::new_closure(
+                    python,
+                    None,
+                    None,
+                    move |arguments, _keywords| -> PyResult<usize> {
+                        let python = arguments.py();
+                        let surface_id: String = arguments.get_item(0)?.extract()?;
+                        super::gpu_context::export_a_raw_handle_once_ordered(
+                            python,
+                            Some(&exporting_client),
+                            Some(surface_of(&surface_id)),
+                            || sent.bind(python).len(),
+                        )
+                    },
                 )
                 .unwrap();
+                globals.set_item(name, export_a_raw_handle).unwrap();
+            }
             // What a write of the pooled frame `surface_id` names carries
             // downstream, as `(image_layout, timeline_value)`; `None` for a
             // frame the helper knows no descriptor of.
@@ -658,6 +672,23 @@ except Exception as refused:
 else:
     raise AssertionError("a refused ordering handed the raw handle out")
 assert [op["surface_id"] for op in sent] == ["texture-7", "texture-8"], sent
+"#,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pixel_buffers_raw_handle_goes_out_only_once_the_engine_ordered_its_export() {
+    run_against_a_stand_in_parent(
+        r#"
+sent_as_it_went_out = export_a_raw_handle_of_a_pixel_buffer("pixel-buffer-3")
+assert [op["op"] for op in sent] == ["order_a_raw_handle_export"], sent
+assert sent[0]["surface_id"] == "pixel-buffer-3", sent[0]
+assert sent[0]["of_a_pixel_buffer"] is True, sent[0]
+assert sent_as_it_went_out == 1, "the handle went out before the engine was asked to order it"
+
+export_a_raw_handle_of_a_texture("texture-4")
+assert "of_a_pixel_buffer" not in sent[1], sent[1]
 "#,
     );
 }

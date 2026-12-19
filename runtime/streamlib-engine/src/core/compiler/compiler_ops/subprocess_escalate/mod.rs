@@ -186,7 +186,7 @@ pub(crate) fn handle_escalate_op(
             export_staging::handle_run_cpu_readback_copy(sandbox, rid, req),
         ),
         EscalateRequest::OrderARawHandleExport(req) => Some(
-            raw_handle_export::handle_order_a_raw_handle_export(sandbox, rid, req),
+            raw_handle_export::handle_order_a_raw_handle_export(sandbox, registry, rid, req),
         ),
         EscalateRequest::ConvertSurfaceInto(req) => Some(
             surface_color_conversion::handle_convert_surface_into(sandbox, registry, rid, req),

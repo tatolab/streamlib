@@ -591,10 +591,13 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         takes ownership. The fds arrived over SCM_RIGHTS when the surface was
         checked out, and they are the same ones a host-side export would mint.
 
-        A raw handle carries no ordering of its own, so a texture's export is
-        ordered by the engine: it returns once every write submitted to the
+        A raw handle carries no ordering of its own, so the export is ordered
+        by the engine. A texture's returns once every write submitted to the
         texture has completed, and every later batch writing the texture
-        returns only once the GPU has run it.
+        returns only once the GPU has run it. A pixel buffer's returns once
+        every pass list of this node copying out of it has completed, and
+        every later pass list of this node copying out of it returns only once
+        the GPU has run it, until the node lets go of the pixel buffer.
 
         Refuses by name for:
 
@@ -627,10 +630,9 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         A raw handle names the allocation, never the frame: the surface-id
         lifetime guarantees end at export, and per-frame reach stays with
         surface ids and `as_device_tensor()`. The fd arrived over SCM_RIGHTS
-        when the surface was checked out. A texture's export is ordered after
-        its draws as `export_dma_buf`'s is. A pixel buffer's export is not
-        ordered after a pass list copying out of it, which returns at its
-        submit, so a write through the raw handle waits for nothing.
+        when the surface was checked out. A texture's or pixel buffer's export
+        is ordered as `export_dma_buf`'s is; a pixel buffer's, after the pass
+        lists of this node copying out of it.
 
         Refuses by name for a DMA-BUF-flavored texture or pixel buffer (use
         `export_dma_buf`), and for a pooled-texture handle whose memory was

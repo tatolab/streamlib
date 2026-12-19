@@ -82,6 +82,8 @@ mod a_picture_handed_off_while_other_writers_use_it_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_read_before_the_gpu_draws_it_tests;
 #[cfg(target_os = "linux")]
+mod a_pixel_buffer_handed_out_as_a_raw_handle_tests;
+#[cfg(target_os = "linux")]
 mod a_pixel_buffer_written_once_the_gpu_read_it_tests;
 #[cfg(target_os = "linux")]
 mod a_pool_slot_a_completed_batch_held_is_rehanded_tests;

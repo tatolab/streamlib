@@ -14,7 +14,9 @@ use streamlib::sdk::engine::host_rhi::{HostVulkanBuffer, HostVulkanDevice};
 use streamlib::sdk::rhi::{PixelBuffer, PixelFormat};
 
 use super::*;
-use crate::python_helper_process_pixel_exchange::copy_pass_wire_entry;
+use crate::python_helper_process_pixel_exchange::{
+    HelperProcessGpuExchangeClient, copy_pass_wire_entry,
+};
 use crate::python_surface_share_service_for_tests::SurfaceShareUnderTest;
 
 const SIDE: u32 = 16;
@@ -47,9 +49,9 @@ class ScriptedParent:
 
 /// A pixel buffer of the engine's checked in with a surface-share service,
 /// and a helper whose fake parent hands it out on an acquire.
-struct APixelBufferThisHelperAcquires {
-    host_device: std::sync::Arc<HostVulkanDevice>,
-    share: SurfaceShareUnderTest,
+pub(super) struct APixelBufferThisHelperAcquires {
+    pub(super) host_device: std::sync::Arc<HostVulkanDevice>,
+    pub(super) share: SurfaceShareUnderTest,
     parent: Py<PyAny>,
     _engine_pixel_buffer: PixelBuffer,
     _engine_surface_store: SurfaceStore,
@@ -58,7 +60,7 @@ struct APixelBufferThisHelperAcquires {
 impl APixelBufferThisHelperAcquires {
     /// `None` where this machine has no Vulkan device exporting an OPAQUE_FD
     /// buffer.
-    fn checked_in() -> Option<Self> {
+    pub(super) fn checked_in() -> Option<Self> {
         let host_device = HostVulkanDevice::new()
             .inspect_err(|unavailable| {
                 tracing::warn!("skipping: no host Vulkan device ({unavailable})")
@@ -124,6 +126,17 @@ impl APixelBufferThisHelperAcquires {
             .expect("each record is an op's name")
     }
 
+    /// A helper whose fake parent hands the pixel buffer out on an acquire.
+    pub(super) fn helper(&self) -> Arc<HelperProcessGpuExchangeClient> {
+        Python::attach(|python| {
+            self.share.exchange_client_labeled_importing_on_answered_by(
+                "pixel-buffer-write-lock",
+                Ok(self.host_device.physical_device_uuid()),
+                self.parent.clone_ref(python),
+            )
+        })
+    }
+
     /// Acquire the pixel buffer, send a list copying out of it, and lock it
     /// as `read_only` says, through the handle the acquire answered or, where
     /// `through_a_resolved_alias` says so, through another one resolving its
@@ -133,13 +146,7 @@ impl APixelBufferThisHelperAcquires {
         read_only: bool,
         through_a_resolved_alias: bool,
     ) -> Vec<String> {
-        let exchange_client = Python::attach(|python| {
-            self.share.exchange_client_labeled_importing_on_answered_by(
-                "pixel-buffer-write-lock",
-                Ok(self.host_device.physical_device_uuid()),
-                self.parent.clone_ref(python),
-            )
-        });
+        let exchange_client = self.helper();
         Python::attach(|python| {
             let acquired = exchange_client
                 .acquire_pixel_buffer(python, SIDE, SIDE, "bgra32")

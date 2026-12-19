@@ -9,6 +9,7 @@ use pyo3::prelude::*;
 
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
+use crate::python_helper_process_pixel_exchange::SurfaceHandedOutAsARawHandle;
 use crate::python_helper_process_pixel_exchange::foreign_dma_buf_plane_layout;
 use crate::python_node_context::format_vocabulary::parse_pixel_format_name;
 use crate::python_node_context::gpu_surface_check_out_lease::PythonOpaqueFdAllocationExport;
@@ -26,11 +27,10 @@ impl PythonGpuContextFullAccess {
     /// it, or hand it to something that takes ownership.
     ///
     /// The fds arrived here over SCM_RIGHTS when the surface was checked out,
-    /// and they are the same ones a host-side export would mint. A raw handle
-    /// carries no ordering of its own, so for a texture the engine is asked
-    /// first to order the export after its writes: this answers once every
-    /// draw submitted to the texture has completed, and every later batch
-    /// writing it returns only once its write has.
+    /// and they are the same ones a host-side export would mint. The engine
+    /// orders the export first, a texture's after its writes and a pixel
+    /// buffer's after this node's copies out of it, as
+    /// [`HelperProcessGpuExchangeClient::order_a_raw_handle_export`] states.
     fn export_dma_buf(
         &self,
         python: Python<'_>,
@@ -40,7 +40,7 @@ impl PythonGpuContextFullAccess {
         export_a_raw_handle_once_ordered(
             python,
             self.helper_process_exchange_client.as_deref(),
-            owned_memory.surface_id_of_a_checked_out_texture(),
+            owned_memory.surface_whose_raw_handle_export_the_engine_orders(),
             || python.detach(|| owned_memory.export_dma_buf()),
         )
     }
@@ -55,8 +55,9 @@ impl PythonGpuContextFullAccess {
     /// OPTIMAL-tiled memory yields block-linear bytes, never pixels.
     ///
     /// The fd arrived here over SCM_RIGHTS when the surface was checked out.
-    /// A texture's export is ordered after its writes, as
-    /// [`Self::export_dma_buf`]'s is.
+    /// The engine orders the export first, a texture's after its writes and
+    /// a pixel buffer's after this node's copies out of it, as
+    /// [`HelperProcessGpuExchangeClient::order_a_raw_handle_export`] states.
     fn export_opaque_fd(
         &self,
         python: Python<'_>,
@@ -66,7 +67,7 @@ impl PythonGpuContextFullAccess {
         export_a_raw_handle_once_ordered(
             python,
             self.helper_process_exchange_client.as_deref(),
-            owned_memory.surface_id_of_a_checked_out_texture(),
+            owned_memory.surface_whose_raw_handle_export_the_engine_orders(),
             || python.detach(|| owned_memory.export_opaque_fd()),
         )
         .map(Into::into)
@@ -135,19 +136,19 @@ impl PythonGpuContextFullAccess {
 }
 
 /// Hand out a raw handle through `export` once the engine has ordered the
-/// export after the writes of the texture `texture_surface_id` names: a raw
-/// handle carries no ordering of its own. Where it names none, as for a pixel
-/// buffer whose every write is waited on already, or the helper has no
-/// exchange client, `export` runs at once. A refusal of the ordering raises,
-/// and nothing is handed out.
+/// export of `surface`, as
+/// [`HelperProcessGpuExchangeClient::order_a_raw_handle_export`] states.
+/// Where there is no surface to order, or the helper has no exchange client,
+/// `export` runs at once. A refusal of the ordering raises, and nothing is
+/// handed out.
 pub(crate) fn export_a_raw_handle_once_ordered<Exported>(
     python: Python<'_>,
     exchange_client: Option<&HelperProcessGpuExchangeClient>,
-    texture_surface_id: Option<&str>,
+    surface: Option<SurfaceHandedOutAsARawHandle<'_>>,
     export: impl FnOnce() -> PyResult<Exported>,
 ) -> PyResult<Exported> {
-    if let (Some(exchange_client), Some(surface_id)) = (exchange_client, texture_surface_id) {
-        exchange_client.order_a_raw_handle_export(python, surface_id)?;
+    if let (Some(exchange_client), Some(surface)) = (exchange_client, surface) {
+        exchange_client.order_a_raw_handle_export(python, surface)?;
     }
     export()
 }
