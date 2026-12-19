@@ -125,6 +125,7 @@ fn only_a_run_or_a_drain_is_a_run() {
     assert!(WhatThisLookFound::DrainOnTheTick(3).is_a_run());
     assert!(WhatThisLookFound::RunOnWhatArrived.is_a_run());
     assert!(!WhatThisLookFound::WaitOnALinkBehind.is_a_run());
+    assert!(!WhatThisLookFound::WaitWithAnInputQueued.is_a_run());
     assert!(!WhatThisLookFound::Wait.is_a_run());
     assert!(!WhatThisLookFound::FollowTheSteps.is_a_run());
 }

@@ -163,12 +163,24 @@ impl TestLinkIntoAnInputPort {
 
     /// Publish `sample` as this link's next numbered send.
     pub(crate) fn send(&self, sample: &TestChannelSample) {
+        self.send_written_on_the_beat_tick(sample, None);
+    }
+
+    /// Publish `sample` as this link's next numbered send, written on
+    /// `beat_tick` of the project's beat, or on none.
+    pub(crate) fn send_written_on_the_beat_tick(
+        &self,
+        sample: &TestChannelSample,
+        beat_tick: Option<i64>,
+    ) {
         let sequence_number = self
             .next_sequence_number
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let _subscribers_reached = sample.send_under(
             &self.publisher,
-            sample.user_header_numbered(sequence_number),
+            sample
+                .user_header_numbered(sequence_number)
+                .written_on_the_beat_tick(beat_tick),
         );
     }
 }

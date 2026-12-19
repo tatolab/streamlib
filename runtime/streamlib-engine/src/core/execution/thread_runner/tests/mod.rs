@@ -995,5 +995,6 @@ fn a_continuous_loop_behind_the_step_barrier_sends_a_kept_message() {
     assert_eq!(received.as_deref(), Some(&b"the value"[..]));
 }
 
+mod a_follower_whose_beat_links_fell_silent;
 mod the_tick_of_each_run;
 mod trigger_reads;

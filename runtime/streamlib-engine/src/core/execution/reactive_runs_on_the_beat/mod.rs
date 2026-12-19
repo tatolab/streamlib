@@ -144,6 +144,10 @@ pub(crate) enum WhatThisLookFound {
     /// Wait, for no longer than a tick: a live beat inbound link is behind
     /// another, and may be falling silent.
     WaitOnALinkBehind,
+    /// Wait, for no longer than a tick: an input is queued that the node takes
+    /// once a live beat inbound link brings a newer tick, or once every one has
+    /// fallen silent, which no arrival announces.
+    WaitWithAnInputQueued,
     /// Wait for an input.
     Wait,
 }
@@ -225,6 +229,7 @@ impl ReactiveRunsOnTheBeat {
                         WhatThisLookFound::DrainOnTheTick(last_tick_run)
                     }
                     _ if a_link_brought_a_newer_tick => WhatThisLookFound::WaitOnALinkBehind,
+                    _ if mailboxes.any_port_has_data() => WhatThisLookFound::WaitWithAnInputQueued,
                     _ => WhatThisLookFound::Wait,
                 },
                 WhatAFollowerRunsOnNext::WhateverArrives => run_on_what_arrived_or_wait(),
@@ -233,15 +238,18 @@ impl ReactiveRunsOnTheBeat {
     }
 
     /// The longest the node waits for an input after `found` before it looks
-    /// again: one tick while it waits on a link behind another, so it runs
-    /// without a link that fell silent once the beat leaves that link behind;
-    /// `longest_otherwise` otherwise.
+    /// again: one tick while it waits on a link behind another, or with an
+    /// input queued, so it runs without a link that fell silent once the beat
+    /// leaves that link behind; `longest_otherwise` otherwise.
     pub(crate) fn longest_wait(
         found: Option<WhatThisLookFound>,
         clock: &impl ClockANodeSchedulingLoopPacesOn,
         longest_otherwise: Duration,
     ) -> Duration {
-        if found != Some(WhatThisLookFound::WaitOnALinkBehind) {
+        if !matches!(
+            found,
+            Some(WhatThisLookFound::WaitOnALinkBehind | WhatThisLookFound::WaitWithAnInputQueued)
+        ) {
             return longest_otherwise;
         }
         let beat_period_ns = u64::try_from(clock.beat().period_ns_rounded()).unwrap_or(0);
