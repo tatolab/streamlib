@@ -7,13 +7,10 @@
 
 use super::concurrent_dispatches::{ELEMENT_COUNT, double_plus_one_kernel};
 use super::*;
-use crate::vulkan::rhi::kernels::a_release_while_another_streams_work_runs_test_fixture::release_while_another_streams_work_is_held_back;
+use crate::vulkan::rhi::kernels::a_release_while_gpu_work_is_held_back_test_fixture::{
+    release_while_another_streams_work_is_held_back, release_while_its_own_work_is_held_back,
+};
 use crate::vulkan::rhi::{HostVulkanTimelineSemaphore, RhiCommandRecorder};
-
-/// How long a release waiting for its own held-back work is watched, to see
-/// it does not end before that work runs.
-const A_RELEASE_WAITING_ON_ITS_OWN_WORK_IS_WATCHED_FOR: std::time::Duration =
-    std::time::Duration::from_millis(300);
 
 /// Stage the kernel's two bindings on `dispatch`, both onto `buffer`.
 fn bound_onto<'kernel>(
@@ -51,13 +48,14 @@ fn a_compute_kernel_released_while_another_streams_work_runs_waits_for_none_of_i
 
 /// A kernel a command recorder recorded, let go of while that recording's
 /// submission is held back on the GPU, is not destroyed until the submission
-/// has run.
+/// has run, and is destroyed once it has; another stream submits while the
+/// release waits without stalling, since the wait holds no queue's lock.
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn a_compute_kernel_released_while_a_recording_of_it_is_held_waits_for_that_recording() {
+fn a_compute_kernel_released_while_a_recording_of_it_is_held_waits_for_that_recording_alone() {
     let device = vulkan_device_for_dispatch_tests();
     let kernel = double_plus_one_kernel(&device);
     let buffer = make_storage_buffer(&device, ELEMENT_COUNT);
@@ -78,16 +76,9 @@ fn a_compute_kernel_released_while_a_recording_of_it_is_held_waits_for_that_reco
         .submit_waiting_and_signaling_timeline(Some((&gate, 1)), None)
         .expect("the recording is held back");
 
-    let releasing = std::thread::spawn(move || drop(kernel));
-    std::thread::sleep(A_RELEASE_WAITING_ON_ITS_OWN_WORK_IS_WATCHED_FOR);
-    let ended_while_its_work_was_held = releasing.is_finished();
-    gate.signal_host(1).expect("the recording is let go");
-    releasing.join().expect("the release's thread");
+    let what_it_did = release_while_its_own_work_is_held_back(&device, &gate, move || drop(kernel));
     recorder
         .wait_for_completion()
         .expect("the recording completes once let go");
-    assert!(
-        !ended_while_its_work_was_held,
-        "the kernel was destroyed while a submission recording it was still held on the GPU"
-    );
+    what_it_did.assert_it_waited_for_its_own_work_alone("a compute kernel");
 }

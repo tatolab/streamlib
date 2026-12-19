@@ -76,7 +76,7 @@ impl GpuContext {
                 Some(running) => {
                     looked_over = DescriptorSetsLookedOver::EveryOneRunning(match looked_over {
                         DescriptorSetsLookedOver::EveryOneRunning(running_before) => {
-                            running_before.the_one_completing_first(running)
+                            running_before.the_one_completing_first(&running)
                         }
                         _ => running,
                     })

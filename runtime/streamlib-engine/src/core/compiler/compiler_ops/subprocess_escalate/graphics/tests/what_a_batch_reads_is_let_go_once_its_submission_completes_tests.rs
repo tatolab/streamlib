@@ -335,11 +335,7 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
     };
     std::thread::scope(|scope| {
         // Dropped before the scope joins the threads, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &device,
-            timeline: &gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(&device, &gate);
         let held_batch_thread = scope.spawn(move || answered(sandbox, registry, held_batch));
         wait_for_the_batch_count_to_reach(
             sandbox,

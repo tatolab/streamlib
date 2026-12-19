@@ -9,7 +9,7 @@ use crate::core::rhi::Texture;
 use crate::vulkan::rhi::{SampledImageReadLayout, VulkanBufferLike};
 use vulkanalia::vk;
 
-use super::{PendingState, VulkanComputeKernelInner};
+use super::{PendingState, VulkanComputeKernel, VulkanComputeKernelInner};
 
 /// The bindings and push constants of one dispatch, staged apart from the
 /// kernel's own, so threads sharing a kernel never bind into each other's
@@ -19,14 +19,16 @@ use super::{PendingState, VulkanComputeKernelInner};
 /// dispatches at once; a dispatch past that waits for a slot to finish.
 #[must_use = "a dispatch runs nothing until it is dispatched or recorded"]
 pub struct ComputeKernelDispatch<'kernel> {
+    kernel_handle: &'kernel VulkanComputeKernel,
     kernel: &'kernel VulkanComputeKernelInner,
     staged: PendingState,
 }
 
 impl<'kernel> ComputeKernelDispatch<'kernel> {
-    pub(super) fn of(kernel: &'kernel VulkanComputeKernelInner) -> Self {
+    pub(super) fn of(kernel_handle: &'kernel VulkanComputeKernel) -> Self {
         Self {
-            kernel,
+            kernel_handle,
+            kernel: kernel_handle.host_inner(),
             staged: PendingState::default(),
         }
     }
@@ -114,11 +116,9 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
             .dispatch_staged(self.staged, group_count_x, group_count_y, group_count_z)
     }
 
-    /// Every submission that recorded the kernel this dispatch runs.
-    pub(crate) fn submissions_using_its_kernel(
-        &self,
-    ) -> &std::sync::Arc<crate::vulkan::rhi::HostVulkanQueueSubmissionsUsingAResource> {
-        self.kernel.submissions_using_it()
+    /// The kernel this dispatch runs.
+    pub(crate) fn kernel(&self) -> &'kernel VulkanComputeKernel {
+        self.kernel_handle
     }
 
     /// Record the dispatch into `command_buffer` through the kernel's batch

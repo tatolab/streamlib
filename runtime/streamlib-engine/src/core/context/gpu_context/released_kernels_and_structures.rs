@@ -20,11 +20,21 @@ impl GpuContext {
         submissions_using_it: HostVulkanQueueSubmissionsSnapshot,
         released: Box<dyn Send>,
     ) {
-        let already_completed = self
+        let already_completed = match self
             .device
             .inner
             .every_queue_submission_in_snapshot_has_completed(&submissions_using_it)
-            .unwrap_or(false);
+        {
+            Ok(completed) => completed,
+            Err(unreadable) => {
+                tracing::warn!(
+                    "whether the GPU work using a released kernel or acceleration structure \
+                     completed could not be read ({unreadable}); it is held until that work's \
+                     submission is let go of"
+                );
+                false
+            }
+        };
         if already_completed {
             drop(released);
             return;

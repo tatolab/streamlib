@@ -297,11 +297,7 @@ fn a_kernel_a_helper_releases_while_its_own_batch_runs_is_freed_only_once_the_ba
     let (released, answered_while_the_batch_was_held, alive_while_the_batch_was_held) =
         std::thread::scope(|scope| {
             // Dropped before the scope joins the threads, a panic included.
-            let mut gpu = GpuLetGoOnDrop {
-                host_device: &device,
-                timeline: &gate,
-                let_go: false,
-            };
+            let gpu = GpuLetGoOnDrop::holding_back(&device, &gate);
             let dispatching =
                 scope.spawn(|| run_one_dispatch(&sandbox, "held".to_string(), dispatch()));
             wait_for_the_submission_count_to_reach(
@@ -434,7 +430,7 @@ fn a_torn_down_helpers_kernel_still_in_use_is_kept_until_its_work_runs_then_let_
 #[cfg(target_os = "linux")]
 #[test]
 fn a_kernel_a_helper_releases_while_another_streams_work_runs_waits_for_none_of_it() {
-    use crate::vulkan::rhi::a_release_while_another_streams_work_runs_test_fixture::release_while_another_streams_work_is_held_back;
+    use crate::vulkan::rhi::a_release_while_gpu_work_is_held_back_test_fixture::release_while_another_streams_work_is_held_back;
 
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a kernel released while another stream runs: no GPU — skipping");

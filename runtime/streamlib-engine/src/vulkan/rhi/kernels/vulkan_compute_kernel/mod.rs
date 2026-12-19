@@ -32,7 +32,7 @@ use crate::core::{Error, Result};
 use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::VulkanKernelSamplers;
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, SampledImageReadLayout,
-    VulkanBufferLike, WhetherAResourceMayBeDestroyed,
+    VulkanBufferLike,
 };
 
 /// Rich data backing a [`VulkanComputeKernel`], reached through the
@@ -80,7 +80,7 @@ pub(crate) struct VulkanComputeKernelInner {
     /// Every submission that recorded this kernel's pipeline or descriptor
     /// sets: its own dispatches', and those of each command recorder that
     /// recorded it. Its drop waits for these alone.
-    submissions_using_it: Arc<HostVulkanQueueSubmissionsUsingAResource>,
+    submissions_using_it: HostVulkanQueueSubmissionsUsingAResource,
 }
 
 /// How many dispatches one kernel can have in flight at once: the engine's two
@@ -353,7 +353,7 @@ impl VulkanComputeKernelInner {
 
     /// Every submission that recorded this kernel, which a command recorder
     /// recording it notes its own submission on.
-    pub(crate) fn submissions_using_it(&self) -> &Arc<HostVulkanQueueSubmissionsUsingAResource> {
+    pub(crate) fn submissions_using_it(&self) -> &HostVulkanQueueSubmissionsUsingAResource {
         &self.submissions_using_it
     }
 
@@ -383,13 +383,13 @@ impl Drop for VulkanComputeKernelInner {
         // Every dispatch slot is free, since a dispatch holds its slot, and so
         // the kernel, until its fence signals; the submissions that recorded the
         // kernel are all this waits for.
-        if self.submissions_using_it.wait_before_it_is_destroyed(
+        let Ok(()) = self.submissions_using_it.wait_before_it_is_destroyed(
             &self.vulkan_device,
             format_args!("Compute kernel '{}'", self.label),
-        ) == WhetherAResourceMayBeDestroyed::ItIsLeakedRatherThanFreedUnderTheGpu
-        {
+            (),
+        ) else {
             return;
-        }
+        };
         unsafe {
             self.samplers.destroy();
             for slot in self.dispatch_slots.drain(..) {
@@ -631,7 +631,7 @@ impl VulkanComputeKernel {
     /// staging, so they suit one thread.
     #[must_use = "a dispatch runs nothing until it is dispatched or recorded"]
     pub fn begin_dispatch(&self) -> ComputeKernelDispatch<'_> {
-        ComputeKernelDispatch::of(self.host_inner())
+        ComputeKernelDispatch::of(self)
     }
 
     /// Record bind + push-constants + dispatch into a caller-owned

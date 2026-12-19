@@ -10,7 +10,7 @@ use super::mip_chains_and_level_targets::{
 use super::*;
 use crate::core::rhi::{Texture, TextureDescriptor, TextureUsages};
 use crate::vulkan::rhi::HostVulkanTexture;
-use crate::vulkan::rhi::kernels::a_release_while_another_streams_work_runs_test_fixture::release_while_another_streams_work_is_held_back;
+use crate::vulkan::rhi::kernels::a_release_while_gpu_work_is_held_back_test_fixture::release_while_another_streams_work_is_held_back;
 
 /// A kernel that drew, let go of while another stream's work is held back on
 /// the GPU, is destroyed without waiting for that work, and the other stream

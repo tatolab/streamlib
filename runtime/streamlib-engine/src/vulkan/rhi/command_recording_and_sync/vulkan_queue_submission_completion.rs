@@ -25,7 +25,7 @@ pub(crate) enum HostVulkanSubmissionQueue {
 }
 
 impl HostVulkanSubmissionQueue {
-    const COUNT: usize = 3;
+    pub(super) const COUNT: usize = 3;
     const ALL: [Self; Self::COUNT] = [Self::Graphics, Self::Transfer, Self::Compute];
 
     fn index(self) -> usize {
@@ -41,6 +41,22 @@ pub(crate) struct HostVulkanQueueSubmissionsSnapshot {
 }
 
 impl HostVulkanQueueSubmissionsSnapshot {
+    /// The snapshot naming `latest_submitted_value_per_queue` on each queue.
+    pub(super) fn naming_on_each_queue(
+        latest_submitted_value_per_queue: [u64; HostVulkanSubmissionQueue::COUNT],
+    ) -> Self {
+        Self {
+            latest_submitted_value_per_queue,
+        }
+    }
+
+    /// The value the snapshot names on each queue.
+    pub(super) fn latest_submitted_value_per_queue(
+        &self,
+    ) -> [u64; HostVulkanSubmissionQueue::COUNT] {
+        self.latest_submitted_value_per_queue
+    }
+
     /// Whether the snapshot names no submission at all.
     #[cfg(test)]
     pub(crate) fn names_no_submission(&self) -> bool {
@@ -67,16 +83,16 @@ impl HostVulkanQueueSubmissionsSnapshot {
 
     /// Whichever of the two completes first: the one naming, on every queue,
     /// a submission no later than the other's; this one where neither does.
-    pub(crate) fn the_one_completing_first(self, other: Self) -> Self {
+    pub(crate) fn the_one_completing_first(&self, other: &Self) -> Self {
         let other_is_no_later_anywhere = self
             .latest_submitted_value_per_queue
             .iter()
             .zip(other.latest_submitted_value_per_queue)
             .all(|(&value, other_value)| other_value <= value);
         if other_is_no_later_anywhere {
-            other
+            *other
         } else {
-            self
+            *self
         }
     }
 
@@ -330,15 +346,15 @@ mod tests {
             latest_submitted_value_per_queue: [0, 0, value],
         };
         assert_eq!(
-            on_the_graphics_queue(7).the_one_completing_first(on_the_graphics_queue(4)),
+            on_the_graphics_queue(7).the_one_completing_first(&on_the_graphics_queue(4)),
             on_the_graphics_queue(4)
         );
         assert_eq!(
-            on_the_graphics_queue(4).the_one_completing_first(on_the_graphics_queue(7)),
+            on_the_graphics_queue(4).the_one_completing_first(&on_the_graphics_queue(7)),
             on_the_graphics_queue(4)
         );
         assert_eq!(
-            on_the_graphics_queue(4).the_one_completing_first(on_the_compute_queue(2)),
+            on_the_graphics_queue(4).the_one_completing_first(&on_the_compute_queue(2)),
             on_the_graphics_queue(4)
         );
     }

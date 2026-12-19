@@ -116,11 +116,7 @@ fn a_raw_handle_export_of_a_pixel_buffer_waits_for_the_copies_out_of_it_and_ever
     );
 
     let gate = hold_the_next_list();
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     host.wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
     let filled_after_the_export = answered(
         &sandbox,

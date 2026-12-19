@@ -23,8 +23,7 @@ impl RhiCommandRecorderInner {
         group_z: u32,
     ) -> Result<()> {
         self.expect_recording("record_dispatch")?;
-        self.kernels_recorded_since_begin
-            .push(Arc::clone(kernel.host_inner().submissions_using_it()));
+        self.keep_a_kernel_recorded(KernelARecordingRecorded::Compute(kernel.clone()));
         kernel.record(self.command_buffer, group_x, group_y, group_z)
     }
 
@@ -40,8 +39,7 @@ impl RhiCommandRecorderInner {
         group_z: u32,
     ) -> Result<()> {
         self.expect_recording("record_staged_dispatch")?;
-        self.kernels_recorded_since_begin
-            .push(Arc::clone(dispatch.submissions_using_its_kernel()));
+        self.keep_a_kernel_recorded(KernelARecordingRecorded::Compute(dispatch.kernel().clone()));
         dispatch.record_into_batch_descriptor_set(
             self.command_buffer,
             batch_descriptor_set,
@@ -65,8 +63,8 @@ impl RhiCommandRecorderInner {
     ) -> Result<()> {
         self.expect_recording("record_offscreen_graphics_pass")?;
         let staged = draw_bindings.staged_through_slot(slot)?;
-        self.kernels_recorded_since_begin.push(Arc::clone(
-            draw_bindings.kernel().host_inner().submissions_using_it(),
+        self.keep_a_kernel_recorded(KernelARecordingRecorded::Graphics(
+            draw_bindings.kernel().clone(),
         ));
         draw_bindings.kernel().host_inner().record_offscreen_pass(
             self.command_buffer,
@@ -345,12 +343,28 @@ impl RhiCommandRecorderInner {
         Ok(())
     }
 
+    /// Keep `kernel` with the open recording, once however many times the
+    /// recording records it in a row.
+    fn keep_a_kernel_recorded(&mut self, kernel: KernelARecordingRecorded) {
+        let kept_already = self
+            .kernels_recorded_since_begin
+            .last()
+            .is_some_and(|last| {
+                std::ptr::eq(last.submissions_using_it(), kernel.submissions_using_it())
+            });
+        if !kept_already {
+            self.kernels_recorded_since_begin.push(kernel);
+        }
+    }
+
     /// Note the latest submission on every kernel it recorded, so each one's
-    /// drop waits for it. Called once the queue took the submission, while
-    /// the caller still holds each kernel it recorded.
+    /// drop waits for it, then let the kernels go. Called once the queue took
+    /// the submission.
     fn note_the_submission_on_the_kernels_it_recorded(&mut self) {
-        for submissions_using_the_kernel in self.kernels_recorded_since_begin.drain(..) {
-            submissions_using_the_kernel.note_a_submission_using_it(&self.latest_submission);
+        for kernel in self.kernels_recorded_since_begin.drain(..) {
+            kernel
+                .submissions_using_it()
+                .note_a_submission_using_it(&self.latest_submission);
         }
     }
 }

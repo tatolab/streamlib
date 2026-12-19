@@ -135,11 +135,7 @@ fn the_second_batch_while_the_first_is_held_back(
     let waits_for_a_slot_before = sandbox.host_inner().batches_waiting_for_a_free_slot();
     std::thread::scope(|scope| {
         // Dropped before the scope joins the helpers' threads, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &device,
-            timeline: &gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(&device, &gate);
         let first_helper = scope.spawn(&first);
         wait_for_the_batch_count_to_reach(
             sandbox,

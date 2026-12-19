@@ -318,7 +318,7 @@ fn an_imported_frame_is_claimed_until_the_tick_reading_it_completes() {
     let claims_before = SurfaceClaimedAgainstProducerReuse::held_in_this_process();
 
     let held_back = GpuHeldBack::holding_the_next_list_of(&helper);
-    let mut gpu_held = held_back.guard();
+    let gpu_held = held_back.guard();
     let mut delta = a_delta_of(&kept, 1);
     delta.imported[0] = importing(&first, generation_of(&first));
     let reading = helper.tick_ran(&delta);

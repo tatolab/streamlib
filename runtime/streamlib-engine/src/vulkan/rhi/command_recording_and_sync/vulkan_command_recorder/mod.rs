@@ -16,7 +16,8 @@ use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, HostVulkanQueueSubmissionsUsingAResource,
-    HostVulkanTimelineSemaphore, VulkanAccess, VulkanBufferLike, VulkanComputeKernel, VulkanStage,
+    HostVulkanTimelineSemaphore, VulkanAccess, VulkanBufferLike, VulkanComputeKernel,
+    VulkanGraphicsKernel, VulkanStage,
 };
 
 mod command_recorder_barriers_and_layout_transitions;
@@ -31,6 +32,23 @@ mod tests;
 
 pub(crate) use command_recorder_clears::WholeTextureClearedTo;
 pub use rhi_command_recorder_handle::RhiCommandRecorder;
+
+/// A kernel a recording recorded, kept by the recorder until the recording's
+/// submission is noted on it: one let go of before then is destroyed only once
+/// that submission has completed, never before it is submitted.
+enum KernelARecordingRecorded {
+    Compute(VulkanComputeKernel),
+    Graphics(VulkanGraphicsKernel),
+}
+
+impl KernelARecordingRecorded {
+    fn submissions_using_it(&self) -> &HostVulkanQueueSubmissionsUsingAResource {
+        match self {
+            Self::Compute(kernel) => kernel.host_inner().submissions_using_it(),
+            Self::Graphics(kernel) => kernel.host_inner().submissions_using_it(),
+        }
+    }
+}
 
 /// Image-to-buffer / buffer-to-image copy region.
 ///
@@ -156,9 +174,9 @@ pub(crate) struct RhiCommandRecorderInner {
     /// The queue completion timeline value the latest accepted submission
     /// signals.
     latest_submission: HostVulkanQueueSubmissionsSnapshot,
-    /// The submissions using each kernel the open recording recorded, on
-    /// which its submission is noted once the queue takes it.
-    kernels_recorded_since_begin: Vec<Arc<HostVulkanQueueSubmissionsUsingAResource>>,
+    /// Each kernel the open recording recorded, kept until its submission is
+    /// noted on it once the queue takes it.
+    kernels_recorded_since_begin: Vec<KernelARecordingRecorded>,
     /// Set by [`Self::time_each_recording_on_the_gpu`].
     gpu_timestamps: Option<command_recorder_gpu_timing::RecorderGpuTimestamps>,
     state: Mutex<RecorderState>,

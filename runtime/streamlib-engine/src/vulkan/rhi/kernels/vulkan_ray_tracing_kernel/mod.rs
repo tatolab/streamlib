@@ -44,7 +44,6 @@ use crate::core::{Error, Result};
 use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::VulkanKernelSamplers;
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, VulkanAccelerationStructure,
-    WhetherAResourceMayBeDestroyed,
 };
 use shader_binding_table::{build_sbt, drop_sbt};
 use spirv_binding_and_push_constant_validation::{
@@ -407,13 +406,15 @@ impl VulkanRayTracingKernelInner {
 
 impl Drop for VulkanRayTracingKernelInner {
     fn drop(&mut self) {
-        if self.submissions_using_it.wait_before_it_is_destroyed(
+        // Its traces read the acceleration structures bound to it, so those
+        // are let go of only after it is destroyed.
+        let Ok(bindings) = self.submissions_using_it.wait_before_it_is_destroyed(
             &self.vulkan_device,
             format_args!("Ray-tracing kernel '{}'", self.label),
-        ) == WhetherAResourceMayBeDestroyed::ItIsLeakedRatherThanFreedUnderTheGpu
-        {
+            std::mem::take(&mut self.pending.get_mut().bindings),
+        ) else {
             return;
-        }
+        };
         unsafe {
             self.samplers.destroy();
             self.device.destroy_fence(self.fence, None);
@@ -434,6 +435,7 @@ impl Drop for VulkanRayTracingKernelInner {
                     .destroy_buffer(self.sbt.buffer, allocation);
             }
         }
+        drop(bindings);
     }
 }
 

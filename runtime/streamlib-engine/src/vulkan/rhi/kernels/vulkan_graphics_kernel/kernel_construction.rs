@@ -235,7 +235,7 @@ impl VulkanGraphicsKernelInner {
             offscreen: Mutex::new(None),
             uniform_block_sizes,
             uniform_buffers_filled: Mutex::new(HashMap::new()),
-            submissions_using_it: Arc::default(),
+            submissions_using_it: Default::default(),
         })
     }
 }

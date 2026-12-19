@@ -44,11 +44,7 @@ fn torn_down_while_its_batch_is_held_back(
     host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     std::thread::scope(|scope| {
         // Dropped before the scope joins the teardown's thread, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
         let drawn = draw(
             sandbox,
             registry,

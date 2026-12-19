@@ -272,7 +272,7 @@ impl VulkanComputeKernelInner {
             ),
             immutable_sampler_bindings: immutable_samplers.iter().map(|(b, _)| *b).collect(),
             pending: Mutex::new(PendingState::default()),
-            submissions_using_it: Arc::default(),
+            submissions_using_it: Default::default(),
         })
     }
 }

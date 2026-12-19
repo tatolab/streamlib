@@ -35,7 +35,6 @@ use crate::core::{Error, Result};
 use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::VulkanKernelSamplers;
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, VulkanBufferLike,
-    WhetherAResourceMayBeDestroyed,
 };
 use pipeline_state_conversions::index_type_to_vk;
 
@@ -79,7 +78,7 @@ pub(crate) struct VulkanGraphicsKernelInner {
     /// Every submission that recorded this kernel's pipeline or descriptor
     /// sets: its own offscreen renders', and those of each command recorder
     /// that recorded a pass of it. Its drop waits for these alone.
-    submissions_using_it: Arc<HostVulkanQueueSubmissionsUsingAResource>,
+    submissions_using_it: HostVulkanQueueSubmissionsUsingAResource,
 }
 
 /// What one draw has staged: its bindings, push constants and geometry.
@@ -216,7 +215,7 @@ impl VulkanGraphicsKernelInner {
 
     /// Every submission that recorded this kernel, which a command recorder
     /// recording a pass of it notes its own submission on.
-    pub(crate) fn submissions_using_it(&self) -> &Arc<HostVulkanQueueSubmissionsUsingAResource> {
+    pub(crate) fn submissions_using_it(&self) -> &HostVulkanQueueSubmissionsUsingAResource {
         &self.submissions_using_it
     }
 
@@ -642,15 +641,13 @@ impl VulkanGraphicsKernelInner {
 
 impl Drop for VulkanGraphicsKernelInner {
     fn drop(&mut self) {
-        if self.submissions_using_it.wait_before_it_is_destroyed(
+        let Ok(uniform_buffers_filled) = self.submissions_using_it.wait_before_it_is_destroyed(
             &self.vulkan_device,
             format_args!("Graphics kernel '{}'", self.label),
-        ) == WhetherAResourceMayBeDestroyed::ItIsLeakedRatherThanFreedUnderTheGpu
-        {
-            // The uniform buffers the leaked draws read stay too.
-            std::mem::forget(std::mem::take(self.uniform_buffers_filled.get_mut()));
+            std::mem::take(self.uniform_buffers_filled.get_mut()),
+        ) else {
             return;
-        }
+        };
         unsafe {
             if let Some(scaffold) = self.offscreen.lock().take() {
                 self.device.destroy_fence(scaffold.fence, None);
@@ -666,6 +663,7 @@ impl Drop for VulkanGraphicsKernelInner {
             self.device
                 .destroy_descriptor_set_layout(self.descriptor_set_layout, None);
         }
+        drop(uniform_buffers_filled);
     }
 }
 

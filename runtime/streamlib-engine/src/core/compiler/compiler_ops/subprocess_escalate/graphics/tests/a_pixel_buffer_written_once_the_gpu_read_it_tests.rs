@@ -107,11 +107,7 @@ pub(super) fn answered_while_held_back_or_once_let_go<Answer: Send>(
 ) -> (Option<Answer>, Option<Answer>) {
     std::thread::scope(|scope| {
         // Dropped before the scope joins the run's thread, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device,
-            timeline: gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(host_device, gate);
         before_it();
         let (answer_sent, answer) = std::sync::mpsc::channel();
         scope.spawn(move || {
@@ -153,11 +149,7 @@ fn a_list_of_a_copy_alone_out_of_a_pixel_buffer_is_answered_at_its_submit() {
     sandbox
         .host_inner()
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));

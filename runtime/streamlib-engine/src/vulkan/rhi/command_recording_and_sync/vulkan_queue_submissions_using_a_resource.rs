@@ -7,11 +7,13 @@
 //! have completed, so letting one go never waits for the rest of the device's
 //! work, nor holds a queue's submission lock while it waits.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
+#[cfg(test)]
 use parking_lot::Mutex;
 
+use super::vulkan_queue_submission_completion::HostVulkanSubmissionQueue;
 use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot};
 
 /// The longest destroying a resource waits for the submissions that used it:
@@ -25,7 +27,8 @@ pub(crate) const LONGEST_A_RESOURCE_WAITS_FOR_ITS_SUBMISSIONS_WHEN_DESTROYED: Du
 /// complete.
 #[derive(Debug, Default)]
 pub(crate) struct ResourcesDestroyedOnceTheirSubmissionsComplete {
-    /// How many were leaked rather than freed under the GPU.
+    /// How many were leaked rather than freed under the GPU. A tally read by
+    /// tests alone, ordering nothing else.
     leaked_count: AtomicUsize,
     /// The bound a test set in place of
     /// [`LONGEST_A_RESOURCE_WAITS_FOR_ITS_SUBMISSIONS_WHEN_DESTROYED`].
@@ -46,33 +49,47 @@ impl ResourcesDestroyedOnceTheirSubmissionsComplete {
     /// How many resources were leaked rather than freed under the GPU.
     #[cfg(test)]
     pub(crate) fn leaked_count(&self) -> usize {
-        self.leaked_count.load(Ordering::SeqCst)
+        self.leaked_count.load(Ordering::Relaxed)
     }
 
-    /// Have every later destruction wait at most `longest_wait` for its
-    /// submissions, or the engine's own bound again for `None`.
+    /// Have every destruction wait at most `longest_wait` for its submissions
+    /// until the returned bound is dropped, then the engine's own bound again.
     #[cfg(test)]
-    pub(crate) fn wait_at_most(&self, longest_wait: Option<Duration>) {
-        *self.longest_wait_a_test_set.lock() = longest_wait;
+    pub(crate) fn wait_at_most(&self, longest_wait: Duration) -> DestructionsWaitAtMost<'_> {
+        *self.longest_wait_a_test_set.lock() = Some(longest_wait);
+        DestructionsWaitAtMost { destroyed: self }
+    }
+}
+
+/// A shorter bound a test set on how long a destruction waits; dropping it
+/// puts the engine's own bound back, even when the test panics.
+#[cfg(test)]
+#[must_use = "the bound is the engine's own again as soon as this is dropped"]
+pub(crate) struct DestructionsWaitAtMost<'device> {
+    destroyed: &'device ResourcesDestroyedOnceTheirSubmissionsComplete,
+}
+
+#[cfg(test)]
+impl Drop for DestructionsWaitAtMost<'_> {
+    fn drop(&mut self) {
+        *self.destroyed.longest_wait_a_test_set.lock() = None;
     }
 }
 
 /// The latest submission on each engine queue that used one resource.
 #[derive(Debug, Default)]
 pub(crate) struct HostVulkanQueueSubmissionsUsingAResource {
-    covering_every_one: Mutex<HostVulkanQueueSubmissionsSnapshot>,
+    /// The latest completion-timeline value noted on each queue. Each only
+    /// rises; a submission is noted after it is made, so the value it names
+    /// is published with its submission already done.
+    latest_submitted_value_per_queue: [AtomicU64; HostVulkanSubmissionQueue::COUNT],
 }
 
-/// Whether a resource may be destroyed, once its submissions were waited for.
+/// A resource whose submissions had not all completed within the wait, or
+/// whose completion could not be read: it, and what its GPU work still reads,
+/// are leaked rather than freed under the GPU.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WhetherAResourceMayBeDestroyed {
-    /// Every submission that used it has completed.
-    EverySubmissionUsingItCompleted,
-    /// A submission that used it had not completed within the wait, or its
-    /// completion could not be read: the resource is leaked rather than freed
-    /// under the GPU.
-    ItIsLeakedRatherThanFreedUnderTheGpu,
-}
+pub(crate) struct ItIsLeakedRatherThanFreedUnderTheGpu;
 
 impl HostVulkanQueueSubmissionsUsingAResource {
     /// Note `submission` as one that used the resource.
@@ -80,44 +97,61 @@ impl HostVulkanQueueSubmissionsUsingAResource {
         &self,
         submission: &HostVulkanQueueSubmissionsSnapshot,
     ) {
-        let mut covering_every_one = self.covering_every_one.lock();
-        *covering_every_one = covering_every_one.covering_both(submission);
+        for (latest, value) in self
+            .latest_submitted_value_per_queue
+            .iter()
+            .zip(submission.latest_submitted_value_per_queue())
+        {
+            latest.fetch_max(value, Ordering::Release);
+        }
     }
 
     /// The latest submission on each queue that used the resource so far.
     pub(crate) fn every_submission_using_it(&self) -> HostVulkanQueueSubmissionsSnapshot {
-        *self.covering_every_one.lock()
+        HostVulkanQueueSubmissionsSnapshot::naming_on_each_queue(
+            self.latest_submitted_value_per_queue
+                .each_ref()
+                .map(|latest| latest.load(Ordering::Acquire)),
+        )
     }
 
     /// Block until every submission that used the resource has completed, on
     /// the queues' completion timelines alone: no queue's submission lock is
-    /// taken, so every other submission goes on meanwhile. Waits at most
-    /// [`LONGEST_A_RESOURCE_WAITS_FOR_ITS_SUBMISSIONS_WHEN_DESTROYED`]; past it,
-    /// or where completion cannot be read, the resource is counted leaked on
-    /// `device` and logged, naming it `what_is_destroyed`.
-    pub(crate) fn wait_before_it_is_destroyed(
+    /// taken, so every other submission goes on meanwhile. Hands back
+    /// `what_its_gpu_work_reads`, the resources those submissions read that it
+    /// owns, to be let go of once the resource is destroyed.
+    ///
+    /// Waits at most [`LONGEST_A_RESOURCE_WAITS_FOR_ITS_SUBMISSIONS_WHEN_DESTROYED`];
+    /// past it, or where completion cannot be read, the resource is counted
+    /// leaked on `device` and logged, naming it `what_is_destroyed`, and
+    /// `what_its_gpu_work_reads` is leaked with it, so nothing it owns is freed
+    /// under the GPU, nor waits on the same hung work again.
+    #[must_use = "a resource whose GPU work did not complete must not be destroyed"]
+    pub(crate) fn wait_before_it_is_destroyed<WhatItsGpuWorkReads>(
         &self,
         device: &HostVulkanDevice,
         what_is_destroyed: std::fmt::Arguments<'_>,
-    ) -> WhetherAResourceMayBeDestroyed {
+        what_its_gpu_work_reads: WhatItsGpuWorkReads,
+    ) -> Result<WhatItsGpuWorkReads, ItIsLeakedRatherThanFreedUnderTheGpu> {
         let destroyed = &device.resources_destroyed_once_their_submissions_complete;
         let longest_wait = destroyed.longest_wait();
         let submissions = self.every_submission_using_it();
         let why_it_is_leaked = match device
             .wait_for_every_queue_submission_in_snapshot(&submissions, longest_wait)
         {
-            Ok(true) => return WhetherAResourceMayBeDestroyed::EverySubmissionUsingItCompleted,
+            Ok(true) => return Ok(what_its_gpu_work_reads),
             Ok(false) => format!("GPU work using it did not complete within {longest_wait:?}"),
             Err(unreadable) => {
                 format!("whether the GPU work using it completed could not be read: {unreadable}")
             }
         };
-        destroyed.leaked_count.fetch_add(1, Ordering::SeqCst);
+        std::mem::forget(what_its_gpu_work_reads);
+        destroyed.leaked_count.fetch_add(1, Ordering::Relaxed);
         tracing::error!(
             "{what_is_destroyed} was let go of, and {why_it_is_leaked}; it is leaked rather than \
              freed under the GPU"
         );
-        WhetherAResourceMayBeDestroyed::ItIsLeakedRatherThanFreedUnderTheGpu
+        Err(ItIsLeakedRatherThanFreedUnderTheGpu)
     }
 }
 
@@ -147,34 +181,31 @@ mod tests {
         let used = HostVulkanQueueSubmissionsUsingAResource::default();
         used.note_a_submission_using_it(&recorder.latest_submission());
         let destroyed = &device.resources_destroyed_once_their_submissions_complete;
-        destroyed.wait_at_most(Some(Duration::from_millis(50)));
         let leaked_before = destroyed.leaked_count();
 
-        let while_held = used.wait_before_it_is_destroyed(&device, format_args!("a resource"));
+        let while_held = {
+            let _bound = destroyed.wait_at_most(Duration::from_millis(50));
+            used.wait_before_it_is_destroyed(&device, format_args!("a resource"), ())
+        };
         let leaked_while_held = destroyed.leaked_count() - leaked_before;
         gate.signal_host(1).expect("the submission is let go");
-        destroyed.wait_at_most(Some(Duration::from_secs(10)));
-        let once_run = used.wait_before_it_is_destroyed(&device, format_args!("a resource"));
+        let once_run = {
+            let _bound = destroyed.wait_at_most(Duration::from_secs(10));
+            used.wait_before_it_is_destroyed(&device, format_args!("a resource"), ())
+        };
         let leaked_once_run = destroyed.leaked_count() - leaked_before;
-        destroyed.wait_at_most(None);
         recorder
             .wait_for_completion()
             .expect("the submission completes");
 
         assert_eq!(
             (while_held, leaked_while_held),
-            (
-                WhetherAResourceMayBeDestroyed::ItIsLeakedRatherThanFreedUnderTheGpu,
-                1
-            ),
+            (Err(ItIsLeakedRatherThanFreedUnderTheGpu), 1),
             "a resource whose submission is still held was not leaked and counted"
         );
         assert_eq!(
             (once_run, leaked_once_run),
-            (
-                WhetherAResourceMayBeDestroyed::EverySubmissionUsingItCompleted,
-                1
-            ),
+            (Ok(()), 1),
             "a resource whose submission ran was not let go of"
         );
     }
