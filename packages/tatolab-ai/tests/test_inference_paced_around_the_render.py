@@ -168,23 +168,28 @@ def test_a_frame_skipped_while_the_render_runs_behind_is_recorded_and_the_next_r
     assert inferences.wait_for_the_turn_of_an_inference(engine, True) is False
 
 
-def test_an_inference_held_for_a_submission_that_came_late_runs_once_its_turn_has_passed() -> None:
-    assert the_inference_s_turn(RENDERS, 122 * MS, False).runs_now
-    assert the_inference_s_turn(RENDERS, 123 * MS, False).runs_now
+def test_an_inference_held_for_a_submission_that_is_late_asks_again_a_moment_later() -> None:
+    assert the_inference_s_turn(RENDERS, 123 * MS, False) == InferenceTurn(
+        wait_until_ns=123 * MS + paced.MOMENT_AN_INFERENCE_WAITS_FOR_A_LATE_SUBMISSION_NS
+    )
 
 
-def test_a_held_inference_whose_next_submission_comes_late_runs_without_spinning(
+def test_a_held_inference_whose_next_submission_comes_late_waits_for_it_without_spinning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Fail-without-fix: once the turn it waited for has passed, the wait asks again at once,
-    again and again, until its longest wait ends."""
-    engine = the_engine_at(monkeypatch, [(0, RENDERS)], 109 * MS)
+    again and again, until the late submission comes."""
+    late_submission = replace(
+        RENDERS, newest_submitted_at_ns=125 * MS, gpu_free_of_the_renders_at_ns=131 * MS
+    )
+    engine = the_engine_at(monkeypatch, [(0, RENDERS), (125 * MS, late_submission)], 109 * MS)
 
     assert InferencePacedAroundTheRender("estimate depth").wait_for_the_turn_of_an_inference(
         engine, False
     )
-    assert engine.now_ns == 122 * MS
-    assert 0 not in engine.waits_ns
+    assert engine.now_ns == 131 * MS
+    assert min(engine.waits_ns) > 0
+    assert len(engine.waits_ns) < 10
 
 
 def test_an_inference_waits_for_a_render_s_first_submission_to_free_the_gpu(

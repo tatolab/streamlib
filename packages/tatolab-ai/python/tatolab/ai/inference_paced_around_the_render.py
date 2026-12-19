@@ -34,6 +34,10 @@ LONGEST_AN_INFERENCE_WAITS_IN_THE_RENDER_S_FRAMES = 2
 #: inference no longer waits for it.
 FRAMES_AFTER_WHICH_A_SILENT_RENDER_HAS_STOPPED = 3
 
+#: How long an inference waits for a submission of the render's that is late before it asks
+#: again.
+MOMENT_AN_INFERENCE_WAITS_FOR_A_LATE_SUBMISSION_NS = 1_000_000
+
 #: The message of the debug record of a frame a model skipped because the render ran behind.
 FRAME_SKIPPED_RECORD_MESSAGE = "A model skipped a frame while the render ran behind"
 
@@ -71,8 +75,8 @@ def the_inference_s_turn(
     It runs now where no render submits; it skips its frame while the render runs behind, its
     frames piling up on the GPU or one taking the GPU longer than the render's frame, unless it
     skipped the frame before; it waits until the GPU is free of the renders; and, with too little
-    of the render's frame left before its next submission, until that one is done too, unless
-    that submission came too late to be done by now."""
+    of the render's frame left before its next submission, until that one is done too, asking
+    again a moment later while that submission is late."""
     if renders is None or renders.submissions_published == 0:
         return RUN_NOW
     cadence_ns = renders.newest_render_cadence_ns
@@ -97,8 +101,12 @@ def the_inference_s_turn(
         < LEAST_SHARE_OF_THE_RENDER_S_FRAME_AN_INFERENCE_STARTS_IN * cadence_ns
     ):
         next_submission_done_at_ns = next_submission_due_at_ns + renders.newest_gpu_execution_ns
-        if next_submission_done_at_ns > now_ns:
-            return InferenceTurn(wait_until_ns=next_submission_done_at_ns)
+        return InferenceTurn(
+            wait_until_ns=max(
+                next_submission_done_at_ns,
+                now_ns + MOMENT_AN_INFERENCE_WAITS_FOR_A_LATE_SUBMISSION_NS,
+            )
+        )
     return RUN_NOW
 
 
