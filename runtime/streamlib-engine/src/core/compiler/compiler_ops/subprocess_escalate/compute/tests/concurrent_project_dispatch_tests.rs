@@ -41,12 +41,6 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 #[cfg(target_os = "linux")]
 const A_DISPATCH_REACHES_THE_QUEUE_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// How long a dispatch that must wait stays away from the queue before the
-/// test lets the held work go.
-#[cfg(target_os = "linux")]
-const A_WAITING_DISPATCH_IS_WATCHED_FOR: std::time::Duration =
-    std::time::Duration::from_millis(500);
-
 #[cfg(target_os = "linux")]
 fn register_the_shaded_kernel(sandbox: &GpuContextLimitedAccess) -> String {
     match handle_register_compute_kernel(
@@ -399,6 +393,7 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
 
     let (device, gate) = hold_every_compute_dispatch_back(&sandbox);
     let submissions_before = sandbox.host_inner().compute_batches_submitted();
+    let waits_for_a_free_set_before = sandbox.host_inner().batches_waiting_for_a_free_slot();
     std::thread::scope(|scope| {
         // Dropped before the scope joins the projects' threads, a panic included.
         let mut gpu = GpuLetGoOnDrop {
@@ -425,16 +420,24 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
                 );
             }
         }
-        let watched_since = std::time::Instant::now();
-        while watched_since.elapsed() < A_WAITING_DISPATCH_IS_WATCHED_FOR {
-            assert_eq!(
-                sandbox.host_inner().compute_batches_submitted(),
-                submissions_before + 2,
-                "the third project's dispatch reached the queue while both of the kernel's batch \
-                 descriptor sets were still in use"
+        // The third dispatch found both of the kernel's sets in use and went
+        // to wait, rather than being slow to reach the sets at all.
+        let gave_up_at = std::time::Instant::now() + A_DISPATCH_REACHES_THE_QUEUE_WITHIN;
+        while sandbox.host_inner().batches_waiting_for_a_free_slot() == waits_for_a_free_set_before
+        {
+            assert!(
+                std::time::Instant::now() < gave_up_at,
+                "the third project's dispatch never found both of the kernel's batch descriptor \
+                 sets in use"
             );
             std::thread::yield_now();
         }
+        assert_eq!(
+            sandbox.host_inner().compute_batches_submitted(),
+            submissions_before + 2,
+            "the third project's dispatch reached the queue while both of the kernel's batch \
+             descriptor sets were still in use"
+        );
 
         gpu.let_go();
         wait_for_the_submission_count_to_reach(
