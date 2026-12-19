@@ -362,18 +362,7 @@ fn a_refill_answered_once_its_copy_completes_leaves_no_hold_on_its_source_frame(
         .surface_export_staging(&surface_id, SurfaceExportStagingResidency::HostVisible)
         .expect("the cpu-readback staging");
 
-    let spinners_keep_spinning = Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let spinner_count = std::thread::available_parallelism().map_or(4, |count| count.get());
-    let spinners: Vec<_> = (0..spinner_count)
-        .map(|_| {
-            let spinners_keep_spinning = Arc::clone(&spinners_keep_spinning);
-            std::thread::spawn(move || {
-                while spinners_keep_spinning.load(std::sync::atomic::Ordering::Relaxed) {
-                    std::hint::spin_loop();
-                }
-            })
-        })
-        .collect();
+    let threads_spinning_on_every_core = ThreadsSpinningOnEveryCoreUntilDropped::start();
     let mut refills_answered_with_a_hold_left = 0;
     for _ in 0..REFILLS_RACING_THE_QUEUES_COMPLETION_SIGNAL {
         gpu.refill_surface_export_staging(&staging, &surface_id)
@@ -383,10 +372,7 @@ fn a_refill_answered_once_its_copy_completes_leaves_no_hold_on_its_source_frame(
             gpu.let_go_of_pass_list_holds_whose_submission_completed();
         }
     }
-    spinners_keep_spinning.store(false, std::sync::atomic::Ordering::Relaxed);
-    for spinner in spinners {
-        spinner.join().expect("a spinner stops");
-    }
+    drop(threads_spinning_on_every_core);
 
     assert_eq!(
         refills_answered_with_a_hold_left, 0,
@@ -394,6 +380,101 @@ fn a_refill_answered_once_its_copy_completes_leaves_no_hold_on_its_source_frame(
          holding the frame their copy read"
     );
 }
+
+/// A thread spinning on every core, each stopped and joined once this is
+/// dropped, a panic included.
+struct ThreadsSpinningOnEveryCoreUntilDropped {
+    keep_spinning: Arc<std::sync::atomic::AtomicBool>,
+    spinners: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl ThreadsSpinningOnEveryCoreUntilDropped {
+    fn start() -> Self {
+        let keep_spinning = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let spinner_count = std::thread::available_parallelism().map_or(4, |count| count.get());
+        let spinners = (0..spinner_count)
+            .map(|_| {
+                let keep_spinning = Arc::clone(&keep_spinning);
+                std::thread::spawn(move || {
+                    while keep_spinning.load(std::sync::atomic::Ordering::Relaxed) {
+                        std::hint::spin_loop();
+                    }
+                })
+            })
+            .collect();
+        Self {
+            keep_spinning,
+            spinners,
+        }
+    }
+}
+
+impl Drop for ThreadsSpinningOnEveryCoreUntilDropped {
+    fn drop(&mut self) {
+        self.keep_spinning
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        for spinner in self.spinners.drain(..) {
+            let _ = spinner.join();
+        }
+    }
+}
+
+/// A staging copy's wait on its queue takes only what is left of the
+/// refill's one bound, so the two waits of a refill together never pass it.
+/// GPU-gated: skips when no device is present.
+#[test]
+fn a_staging_copys_queue_wait_takes_only_what_is_left_of_the_refills_bound() {
+    use crate::core::rhi::GpuQueueSubmissionsSnapshot;
+    use crate::vulkan::rhi::gpu_let_go_on_drop_test_fixture::GpuLetGoOnDrop;
+    use crate::vulkan::rhi::{HostVulkanTimelineSemaphore, RhiCommandRecorder};
+
+    let Some(gpu) = gpu_context_or_skip() else {
+        return;
+    };
+    let host_device = Arc::clone(&gpu.device().inner);
+    let gate = HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline");
+    let mut recorder =
+        RhiCommandRecorder::new(&host_device, "a copy held back").expect("a recorder");
+    recorder.begin().expect("begin");
+    recorder
+        .host_inner_mut()
+        .submit_waiting_and_signaling_timeline(Some((&gate, 1)), None)
+        .expect("the copy is held back");
+    let held_back_copy = GpuLetGoOnDrop::holding_back(&host_device, &gate);
+    let the_held_back_copy_on_its_queue =
+        GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(recorder.latest_submission());
+
+    let waiting_since = std::time::Instant::now();
+    let waited = gpu.wait_for_a_staging_copy_on_its_queue(
+        &the_held_back_copy_on_its_queue,
+        waiting_since + THE_LITTLE_LEFT_OF_A_REFILLS_BOUND,
+    );
+    let waited_for = waiting_since.elapsed();
+    held_back_copy.let_go();
+    recorder
+        .wait_for_completion()
+        .expect("the copy completes once let go");
+
+    assert!(
+        waited.is_err(),
+        "a copy held back past the refill's bound was answered as completed"
+    );
+    assert!(
+        waited_for < A_WAIT_GIVEN_THE_LITTLE_LEFT_ENDS_WITHIN,
+        "a copy's queue wait given {THE_LITTLE_LEFT_OF_A_REFILLS_BOUND:?} of the refill's bound \
+         waited {waited_for:?}"
+    );
+}
+
+/// What is left of a refill's bound when its queue wait starts, in the test
+/// that gives it so little.
+const THE_LITTLE_LEFT_OF_A_REFILLS_BOUND: std::time::Duration =
+    std::time::Duration::from_millis(50);
+
+/// How long a queue wait given [`THE_LITTLE_LEFT_OF_A_REFILLS_BOUND`] may take,
+/// far below a whole bound of its own.
+const A_WAIT_GIVEN_THE_LITTLE_LEFT_ENDS_WITHIN: std::time::Duration =
+    std::time::Duration::from_millis(1000);
 
 /// How many refills race the queue's completion signal against the
 /// staging's.

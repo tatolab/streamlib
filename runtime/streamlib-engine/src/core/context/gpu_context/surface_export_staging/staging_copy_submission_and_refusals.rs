@@ -100,10 +100,15 @@ impl GpuContext {
             && staging.refill_done_timeline_crosses_processes
             && noted.its_readers_learn_when_it_is_done_without_its_wait();
         if !answered_at_its_submit {
+            let the_refills_bound_ends_at = std::time::Instant::now()
+                + std::time::Duration::from_nanos(STAGING_REFILL_WAIT_TIMEOUT_NS);
             staging
                 .refill_done_timeline
                 .wait(signal_value, STAGING_REFILL_WAIT_TIMEOUT_NS)?;
-            self.wait_for_a_staging_copy_on_its_queue(&this_staging_copy_on_its_queue)?;
+            self.wait_for_a_staging_copy_on_its_queue(
+                &this_staging_copy_on_its_queue,
+                the_refills_bound_ends_at,
+            )?;
             self.let_go_of_pass_list_holds_whose_submission_completed();
         }
         if let Some(settled) = &texture_layout_settled_by_this_copy {
@@ -127,21 +132,26 @@ impl GpuContext {
     /// go of by. That timeline is signaled after the staging's own in the same
     /// submit, and a driver may wake a host waiting on the staging's between
     /// the two, which would leave the hold, and the frame the copy read, held
-    /// past the answer. Refused by name past the refill's bound, as the
-    /// staging's own wait is, with the hold kept until the copy completes.
-    fn wait_for_a_staging_copy_on_its_queue(
+    /// past the answer. Waits only what is left of the refill's one bound,
+    /// which ends at `the_refills_bound_ends_at`, and is refused by name past
+    /// it, as the staging's own wait is, with the hold kept until the copy
+    /// completes.
+    pub(super) fn wait_for_a_staging_copy_on_its_queue(
         &self,
         this_staging_copy_on_its_queue: &GpuQueueSubmissionsSnapshot,
+        the_refills_bound_ends_at: std::time::Instant,
     ) -> Result<()> {
-        let longest_wait = std::time::Duration::from_nanos(STAGING_REFILL_WAIT_TIMEOUT_NS);
+        let time_left_of_the_refills_bound =
+            the_refills_bound_ends_at.saturating_duration_since(std::time::Instant::now());
         if self.device.wait_for_every_queue_submission_in_snapshot(
             this_staging_copy_on_its_queue,
-            longest_wait,
+            time_left_of_the_refills_bound,
         )? {
             return Ok(());
         }
         Err(Error::GpuError(format!(
-            "a staging copy did not complete on its queue within {longest_wait:?}"
+            "a staging copy did not complete on its queue within the refill's bound of {:?}",
+            std::time::Duration::from_nanos(STAGING_REFILL_WAIT_TIMEOUT_NS)
         )))
     }
 
