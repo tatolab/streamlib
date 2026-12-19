@@ -122,6 +122,6 @@ fn only_a_run_a_reactive_node_follows_from_its_inputs_caps_its_newest_reads() {
     assert_eq!(
         run_on_a_tick(on_the_beat, beat_tick_a_follower_reads_up_to),
         None,
-        "a continuous node's newest reads take the newest message, as they always did"
+        "a continuous node's newest reads take the newest message, whatever its tick"
     );
 }

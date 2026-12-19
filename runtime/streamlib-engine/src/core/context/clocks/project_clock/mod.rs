@@ -746,8 +746,9 @@ impl ProjectClock {
         self.wait_for_a_step_opened_to_depth_after(after, || 0, longest_wait)
     }
 
-    /// [`Self::wait_for_a_step_opened_after`] for a continuous node at the
-    /// depth `depth` reads among the project's continuous nodes: the step
+    /// [`Self::wait_for_a_step_opened_after`] for a node that runs in each
+    /// step, a continuous node or a reactive node following them, at the depth
+    /// `depth` reads among those nodes: the step
     /// counts as open to it once the step's open wave reaches its depth. The
     /// depth is read again each time the wait wakes, so a depth set while the
     /// node waits holds it for the right wave.

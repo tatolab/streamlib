@@ -77,7 +77,7 @@ fn a_followers_run_on_a_tick_reads_no_message_written_on_a_later_one() {
 }
 
 /// A continuous node on the beat reads the newest message on a `newest`
-/// port, whatever tick it was written on, as it always did.
+/// port, whatever tick it was written on: only a follower's reads are capped.
 #[test]
 fn a_continuous_runs_newest_read_takes_the_newest_message() {
     let (mailboxes, output_writer) =

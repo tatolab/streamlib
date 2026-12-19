@@ -485,13 +485,15 @@ def run_the_scheduling_loop_of_this_helper(
     stops it, raising what any callback into `node_interpreter` raised."""
 
 def set_the_depth_of_this_helpers_node_in_each_step(depth: int) -> None:
-    """Note the depth among its project's continuous nodes this helper's node
-    runs at in each step: it runs in a step once the step's open wave reaches it."""
+    """Note the depth this helper's node runs at in each step among its project's
+    nodes that run in each step, the continuous nodes and the reactive nodes
+    following them: it runs in a step once the step's open wave reaches it."""
 
 def set_the_beat_inbound_links_of_this_helpers_node(link_ids: list[str]) -> None:
     """Note the inbound links from nodes on its project's beat this helper's
-    reactive node waits on: while the project runs free of the step barrier, it
-    runs once for each tick those links bring."""
+    reactive node follows: while the project runs free of the step barrier, it
+    runs once for each tick those links bring, and behind it once each step, in
+    its wave."""
 
 def engine_build_id_compiled_into_this_extension() -> str:
     """The build id of the engine compiled into this extension:

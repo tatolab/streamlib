@@ -233,9 +233,10 @@ impl InputMailboxesInner {
     }
 
     /// Pop the next queued frame for `port` per its read mode and strip its
-    /// header — on a `newest` port read by a run of a reactive node on a tick of
-    /// the project's beat it follows, the newest frame of that tick or an earlier one, the later ones left for
-    /// a later run — or `None` when the mailbox is empty — or, bound for a stage, when
+    /// header — on a `newest` port read by a run of a reactive node on a tick
+    /// of the project's beat it follows, the newest frame of that tick or an
+    /// earlier one, the later ones left for a later run — or `None` when the
+    /// mailbox is empty — or, bound for a stage, when
     /// that stage is no longer the one installed on the port, so a read that
     /// outlived a rewire takes none of the new wiring's bags.
     ///

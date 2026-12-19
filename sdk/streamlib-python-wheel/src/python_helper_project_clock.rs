@@ -127,8 +127,9 @@ impl ClockANodeSchedulingLoopPacesOn for HelperProcessProjectClock {
     }
 }
 
-/// How deep this helper's node sits among its project's continuous nodes, as
-/// the runtime last told it; a node runs in a step once the step's open wave
+/// How deep this helper's node sits among its project's nodes that run in each
+/// step, the continuous nodes and the reactive nodes following them, as the
+/// runtime last told it; a node runs in a step once the step's open wave
 /// reaches its depth.
 static DEPTH_OF_THIS_HELPERS_NODE_IN_EACH_STEP: AtomicU32 = AtomicU32::new(0);
 
