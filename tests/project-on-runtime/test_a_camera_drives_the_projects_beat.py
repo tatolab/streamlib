@@ -94,6 +94,17 @@ def vivid_at_720p_60_dropping_frames() -> Iterator[str]:
         pytest.skip("v4l2-ctl, which sets the virtual camera's format and rate, is not installed")
     camera_device = the_camera_under_test()
     assert camera_device is not None
+    controls = subprocess.run(
+        ["v4l2-ctl", "-d", camera_device, "--list-ctrls"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    if "percentage_of_dropped_buffers" not in controls:
+        pytest.skip(
+            f"{camera_device} has no percentage_of_dropped_buffers control to drop frames by; "
+            "name a vivid camera"
+        )
     v4l2_ctl(
         camera_device,
         "--set-fmt-video=width=1280,height=720,pixelformat=NV12",

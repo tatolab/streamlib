@@ -20,6 +20,7 @@ use parking_lot::Mutex;
 use serial_test::serial;
 use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::iceoryx2::{InputMailboxes, OutputWriter};
+use streamlib::sdk::media_clock::MediaClock;
 use streamlib::sdk::nodes::{NODE_REGISTRY, computed};
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
@@ -111,14 +112,10 @@ impl Drop for TheCamerasCaptureThread {
     }
 }
 
+/// Now on the machine's monotonic clock as the engine reads it, which a camera's capture stamp
+/// is on.
 fn machine_monotonic_now_ns() -> i64 {
-    let mut now = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // SAFETY: `now` is a valid timespec for the call to fill.
-    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
-    now.tv_sec * 1_000_000_000 + now.tv_nsec
+    MediaClock::now().as_nanos() as i64
 }
 
 #[streamlib::sdk::node(
