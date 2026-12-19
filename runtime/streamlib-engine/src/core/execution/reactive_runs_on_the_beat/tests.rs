@@ -163,42 +163,15 @@ fn a_beat_driven_by_device_frames(
     })
 }
 
-/// A clock that answers the beat a test sets, and a host that publishes the tick a test sets
-/// once a run waits for it, recording the tick of each run.
-struct ABeatAFollowerRunsOn {
-    driven: ProjectBeatAsItIsDriven,
-    published_once_waited_for: Option<ProjectBeatAsItIsDriven>,
+/// A host that records the tick of each run.
+#[derive(Default)]
+struct ItsHost {
     ticks_run: Vec<crate::core::execution::continuous_schedule::TickOfARun>,
-}
-
-struct ItsClock(std::rc::Rc<std::cell::RefCell<ABeatAFollowerRunsOn>>);
-struct ItsHost(std::rc::Rc<std::cell::RefCell<ABeatAFollowerRunsOn>>);
-
-impl ClockANodeSchedulingLoopPacesOn for ItsClock {
-    fn pace_now_ns(&self) -> i64 {
-        0
-    }
-
-    fn machine_ns_until(&self, deadline_ns: i64) -> i64 {
-        deadline_ns
-    }
-
-    fn runs_behind_the_step_barrier(&self) -> bool {
-        false
-    }
-
-    fn beat(&self) -> ProjectBeat {
-        self.0.borrow().driven.beat
-    }
-
-    fn beat_as_it_is_driven(&self) -> ProjectBeatAsItIsDriven {
-        self.0.borrow().driven
-    }
 }
 
 impl NodeSchedulingLoopHost for ItsHost {
     fn process(&mut self, _counted_on_the_step_ledger: bool) {
-        self.0.borrow_mut().ticks_run.push(
+        self.ticks_run.push(
             crate::core::execution::continuous_schedule::tick_of_the_run_in_progress()
                 .expect("a run on a tick"),
         );
@@ -245,90 +218,24 @@ impl NodeSchedulingLoopHost for ItsHost {
     ) -> Option<u64> {
         None
     }
-
-    fn wait_for_a_beat_tick_published_after(
-        &mut self,
-        after: Option<i64>,
-        _longest_wait: Duration,
-    ) -> BeatTickPublishedAfter {
-        let mut world = self.0.borrow_mut();
-        if let Some(published) = world.published_once_waited_for.take() {
-            world.driven = published;
-        }
-        world.driven.beat_tick_published_after(after)
-    }
 }
 
-fn a_follower_on(
-    driven: ProjectBeatAsItIsDriven,
-    published_once_waited_for: Option<ProjectBeatAsItIsDriven>,
-) -> (
-    std::rc::Rc<std::cell::RefCell<ABeatAFollowerRunsOn>>,
-    ItsClock,
-    ItsHost,
-) {
-    let world = std::rc::Rc::new(std::cell::RefCell::new(ABeatAFollowerRunsOn {
-        driven,
-        published_once_waited_for,
-        ticks_run: Vec::new(),
-    }));
-    let clock = ItsClock(std::rc::Rc::clone(&world));
-    let host = ItsHost(std::rc::Rc::clone(&world));
-    (world, clock, host)
-}
-
-/// A camera's frame of tick 11 reaches the follower before the engine publishes the tick: the
-/// run waits for the publish and is timed by the frame's capture.
+/// The follower chose the camera's tick 11 on the beat as its frames drove it: the run is timed
+/// by the frame's capture that beat carried, whatever drives the beat by the time it runs, as
+/// the run reads no clock of its own.
 ///
-/// Fail-without-fix: run as the frame arrives, and the run's time is the newest tick's plus one
-/// period, not its frame's capture.
+/// Fail-without-fix: time the run by the beat as the run starts, and once the timer took the
+/// beat over, tick 11 is placed on the timer's grid, a time the frame never had.
 #[test]
-fn a_followers_run_on_a_frames_tick_not_yet_published_waits_for_it_and_takes_its_time() {
-    let the_frames_capture_ns = 11 * PERIOD_NS + 3_000_000;
-    let chosen = a_beat_driven_by_device_frames(10, 10 * PERIOD_NS);
-    let published = chosen
-        .with_the_tick_of_a_device_frame_published(crate::core::context::ProjectBeatTick {
-            index: 11,
-            pace_ns: the_frames_capture_ns,
-        })
-        .expect("tick 11 is newer");
-    let (world, clock, mut host) = a_follower_on(chosen, Some(published));
-    let mut runs = ReactiveRunsOnTheBeat::default();
-
-    runs.run(
-        Some(WhatThisLookFound::RunOnTheTick(11, chosen)),
-        &mut host,
-        &clock,
-    );
-
-    let ticks_run = &world.borrow().ticks_run;
-    assert_eq!(ticks_run.len(), 1);
-    assert_eq!(ticks_run[0].index, 11);
-    assert_eq!(ticks_run[0].pace_ns, the_frames_capture_ns);
-}
-
-/// The follower chose the camera's tick 11, and the beat passes to its timer before the run:
-/// the run keeps the frame's capture as its time.
-///
-/// Fail-without-fix: time the run by the beat as the run starts, and tick 11 is placed on the
-/// timer's grid, a time the frame never had.
-#[test]
-fn a_followers_run_on_a_frames_tick_keeps_its_time_once_the_timer_drives_the_beat() {
+fn a_followers_run_on_a_frames_tick_is_timed_by_the_beat_it_was_chosen_on() {
     let the_frames_capture_ns = 11 * PERIOD_NS + 3_000_000;
     let chosen = a_beat_driven_by_device_frames(11, the_frames_capture_ns);
-    let on_its_timer = chosen
-        .handed_to_its_timer_after_its_source_fell_silent(None, 40 * PERIOD_NS)
-        .expect("device frames drive the beat");
-    let (world, clock, mut host) = a_follower_on(on_its_timer, None);
+    let mut host = ItsHost::default();
     let mut runs = ReactiveRunsOnTheBeat::default();
 
-    runs.run(
-        Some(WhatThisLookFound::RunOnTheTick(11, chosen)),
-        &mut host,
-        &clock,
-    );
+    runs.run(Some(WhatThisLookFound::RunOnTheTick(11, chosen)), &mut host);
 
-    let ticks_run = &world.borrow().ticks_run;
+    let ticks_run = &host.ticks_run;
     assert_eq!(ticks_run[0].pace_ns, the_frames_capture_ns);
 }
 
@@ -341,31 +248,17 @@ fn a_followers_run_on_a_frames_tick_keeps_its_time_once_the_timer_drives_the_bea
 #[test]
 fn a_followers_run_again_on_the_same_frames_tick_spans_no_time() {
     let driven = a_beat_driven_by_device_frames(11, 11 * PERIOD_NS);
-    let (world, clock, mut host) = a_follower_on(driven, None);
+    let mut host = ItsHost::default();
     let mut runs = ReactiveRunsOnTheBeat::default();
 
-    runs.run(
-        Some(WhatThisLookFound::RunOnTheTick(10, driven)),
-        &mut host,
-        &clock,
-    );
+    runs.run(Some(WhatThisLookFound::RunOnTheTick(10, driven)), &mut host);
     runs.run(
         Some(WhatThisLookFound::DrainOnTheTick(10, driven)),
         &mut host,
-        &clock,
     );
-    runs.run(
-        Some(WhatThisLookFound::RunOnTheTick(11, driven)),
-        &mut host,
-        &clock,
-    );
+    runs.run(Some(WhatThisLookFound::RunOnTheTick(11, driven)), &mut host);
 
-    let dts: Vec<i64> = world
-        .borrow()
-        .ticks_run
-        .iter()
-        .map(|tick| tick.dt_ns)
-        .collect();
+    let dts: Vec<i64> = host.ticks_run.iter().map(|tick| tick.dt_ns).collect();
     let period_ns = driven.beat.period_ns_rounded();
     assert_eq!(dts, vec![period_ns, 0, period_ns]);
 }

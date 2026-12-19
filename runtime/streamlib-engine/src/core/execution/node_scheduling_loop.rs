@@ -260,7 +260,7 @@ pub fn run_reactive_scheduling_loop(
         }
 
         loop {
-            runs.run(found, host, project_clock);
+            runs.run(found, host);
 
             if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
                 tracing::info!("[{node_name_for_logs}] its scheduling loop was stopped");
