@@ -78,6 +78,14 @@ pub(crate) struct VulkanRayTracingKernelInner {
     /// Every trace submitted through this kernel. Its drop waits for these
     /// alone.
     submissions_using_it: HostVulkanQueueSubmissionsUsingAResource,
+    /// Whether a submission the queue accepted signals `fence`: false once
+    /// a trace reset it and its submit was refused, which leaves the fence
+    /// unsignaled with nothing to signal it.
+    the_fence_awaits_an_accepted_submission: std::sync::atomic::AtomicBool,
+    /// Set by a test to have the next trace's submit refused once its fence
+    /// is reset.
+    #[cfg(test)]
+    refuse_the_next_submit: std::sync::atomic::AtomicBool,
 }
 
 /// Owns the SBT buffer + the four `VkStridedDeviceAddressRegionKHR` values
@@ -400,6 +408,9 @@ impl VulkanRayTracingKernelInner {
                 push_constants: Vec::new(),
             }),
             submissions_using_it: HostVulkanQueueSubmissionsUsingAResource::default(),
+            the_fence_awaits_an_accepted_submission: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            refuse_the_next_submit: std::sync::atomic::AtomicBool::new(false),
         })
     }
 }
@@ -413,7 +424,9 @@ impl Drop for VulkanRayTracingKernelInner {
             .wait_before_it_and_its_fence_are_destroyed(
                 &self.vulkan_device,
                 format_args!("Ray-tracing kernel '{}'", self.label),
-                Some(self.fence),
+                self.the_fence_awaits_an_accepted_submission
+                    .get_mut()
+                    .then_some(self.fence),
                 std::mem::take(&mut self.pending.get_mut().bindings),
             )
         else {

@@ -766,3 +766,52 @@ fn a_ray_tracing_kernel_leaked_past_a_held_trace_keeps_what_it_binds_within_one_
          the same trace again",
     );
 }
+
+/// A ray-tracing kernel whose trace's submit was refused once its fence was
+/// reset is destroyed without waiting for that fence, which no accepted
+/// submission signals, and is not leaked.
+#[cfg(target_os = "linux")]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_ray_tracing_kernel_whose_trace_was_refused_is_destroyed_without_waiting_for_its_fence() {
+    let Some(device) = try_ray_tracing_device() else {
+        return;
+    };
+    let BoundTraceUnderTest {
+        kernel,
+        tlas,
+        blas,
+        written,
+    } = bound_trace_under_test(&device, "trace-refused");
+    kernel.host_inner().refuse_the_next_submit();
+    let refused = kernel
+        .host_inner()
+        .submit_trace_rays(TRACED_SIDE, TRACED_SIDE, 1, None, &[]);
+    let waited_for_with_nothing_submitted = kernel.host_inner().wait_for_the_trace_submitted();
+    let destroyed = &device.resources_destroyed_once_their_submissions_complete;
+    let leaked_before = destroyed.leaked_count();
+
+    {
+        let _bound = destroyed.wait_at_most(A_DESTRUCTION_WAITS_AT_MOST);
+        drop(kernel);
+    }
+    let leaked = destroyed.leaked_count() - leaked_before;
+    drop((tlas, blas, written));
+
+    assert!(
+        refused.is_err(),
+        "the test's refusal of the submit was not seen"
+    );
+    assert!(
+        waited_for_with_nothing_submitted.is_ok(),
+        "waiting for a trace whose submit was refused failed"
+    );
+    assert_eq!(
+        leaked, 0,
+        "a ray-tracing kernel whose trace was refused waited for a fence nothing signals, and \
+         was leaked"
+    );
+}
