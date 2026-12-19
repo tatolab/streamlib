@@ -34,7 +34,7 @@ use beat_inbound_links::{
     beat_inbound_links_to_tell_the_reactive_nodes, tell_the_reactive_nodes_their_beat_inbound_links,
 };
 pub(crate) use the_barriers_part_of_the_graph::TheBarriersPartOfTheGraph;
-use the_barriers_part_of_the_graph::step_progress_of_a_node;
+use the_barriers_part_of_the_graph::{HowTheProjectsClockRuns, step_progress_of_a_node};
 use waves::{depths_to_tell_the_nodes_in_each_step, tell_the_nodes_their_depths_in_each_step};
 
 /// Longest the coordinator waits for a node to note progress before it reads
@@ -104,9 +104,13 @@ impl StepLedgerReading {
     /// each link's producer's written count beside its destination's taken and
     /// dropped counts.
     ///
-    /// A link into a continuous node is left off: such a node
-    /// takes what waits for it when it next runs, never within the step that
-    /// wrote it. So is a link into a windowed port, which takes its bags only
+    /// A link into a node that runs in each step, a continuous node or a
+    /// reactive node following them, is left off. A continuous node takes what
+    /// waits for it when it next runs, never within the step that wrote it. A
+    /// follower takes what reached it only once the step's wave opens to its
+    /// depth, and that wave opens only once the earlier waves' links settle, so
+    /// a link into it on the balance would hold its own wave closed. So is a
+    /// link into a windowed port, which takes its bags only
     /// once they fill a window, however many steps that spans, and a link to
     /// or from a node paced by real time, which stands outside the barrier.
     /// A link into a function node evaluated in its readers' islands is
@@ -316,11 +320,32 @@ impl StepLedgerLinkBaselines {
 /// at the wave it was told.
 fn tell_the_nodes_their_places_in_each_step(project: &LoadedProjectInThisRuntime) {
     let the_barriers_part = project.the_barriers_part_of_its_graph();
+    let by_how_they_run = the_barriers_part
+        .its_nodes_by_how_they_run(HowTheProjectsClockRuns::SteppingBehindTheBarrier);
+    let beat_inbound_links =
+        by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
     tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
-        &the_barriers_part,
+        &by_how_they_run,
+        &beat_inbound_links,
+        &the_barriers_part.links,
     ));
     tell_the_reactive_nodes_their_beat_inbound_links(
-        beat_inbound_links_to_tell_the_reactive_nodes(&the_barriers_part, true),
+        beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+    );
+}
+
+/// Tell each reactive node of `project`, whose clock runs free of the step
+/// barrier, which of its inbound links come from nodes on the beat.
+fn tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
+    project: &LoadedProjectInThisRuntime,
+) {
+    let the_barriers_part = project.the_barriers_part_of_its_graph();
+    let by_how_they_run =
+        the_barriers_part.its_nodes_by_how_they_run(HowTheProjectsClockRuns::RunningFree);
+    let beat_inbound_links =
+        by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
+    tell_the_reactive_nodes_their_beat_inbound_links(
+        beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
     );
 }
 
@@ -500,12 +525,7 @@ fn run_the_step_barrier(
         };
         let Some(step_index) = project_clock.step_open_behind_the_barrier() else {
             if !project_clock.runs_behind_the_step_barrier() {
-                tell_the_reactive_nodes_their_beat_inbound_links(
-                    beat_inbound_links_to_tell_the_reactive_nodes(
-                        &project_now.the_barriers_part_of_its_graph(),
-                        false,
-                    ),
-                );
+                tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(&project_now);
             }
             if !project_clock
                 .wait_until_it_runs_behind_the_step_barrier(STEP_COORDINATOR_CLOCK_RECHECK)

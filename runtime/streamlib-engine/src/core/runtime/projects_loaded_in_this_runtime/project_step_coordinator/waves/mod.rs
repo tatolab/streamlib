@@ -10,16 +10,15 @@
 //! A reactive node fed by a continuous node, directly or through reactive
 //! nodes, follows the step too: it runs once in each step, in its wave, on what
 //! reached it. A node's depth is the longest chain of continuous nodes and
-//! followers upstream of it, counted through any other node between them. The coordinator opens the
-//! waves by the depth each node says it waits at, never by the depth it last
-//! told the node, so a depth that reaches a node late orders one step's runs
-//! and never holds a step open.
+//! followers upstream of it, counted through any other node between them. The
+//! coordinator opens the waves by the depth each node says it waits at, never
+//! by the depth it last told the node, so a depth that reaches a node late
+//! orders one step's runs and never holds a step open.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::beat_inbound_links::{beat_inbound_links_of_each_reactive_node, is_a_root_of_the_beat};
 use super::the_barriers_part_of_the_graph::{
-    OneLinkOfTheGraph, TheBarriersPartOfTheGraph, WhereANodeIsTold,
+    OneLinkOfTheGraph, TheBarriersNodesByHowTheyRun, WhereANodeIsTold,
     tell_a_helper_process_its_place_on_the_beat,
 };
 use super::{StepLedgerLinkBaselines, StepLedgerReading};
@@ -27,7 +26,8 @@ use crate::core::nodes::PlaceOnTheBeatToldToAFarSide;
 
 impl StepLedgerReading {
     /// The wave step `step_index` may open to on this reading: the shallowest
-    /// depth a continuous node that has not finished the step waits at, once
+    /// depth a node that runs in each step, a continuous node or a reactive
+    /// node following them, waits at while it has not finished the step, once
     /// every other node is idle, no node inside the barrier is restarting its
     /// helper, and every link carries no bag beyond the ones
     /// `in_flight_before_the_ledger_saw_it` holds. `None` while anything
@@ -87,19 +87,19 @@ pub(super) fn depths_of_the_nodes_in_each_step<'graph>(
 }
 
 /// The depth in each step of each node in `continuous_node_ids`, and of each
-/// node in `reactive_node_ids` that follows them: one fed by a continuous node,
-/// directly or through other reactive nodes.
+/// reactive node that follows them: one `beat_inbound_links` gives a link
+/// from a continuous node, directly or through other reactive nodes.
 pub(super) fn depths_of_the_continuous_nodes_and_their_followers(
     continuous_node_ids: &BTreeSet<String>,
-    reactive_node_ids: &BTreeSet<String>,
+    beat_inbound_links: &BTreeMap<String, Vec<String>>,
     links: &[OneLinkOfTheGraph],
 ) -> BTreeMap<String, u32> {
     let mut node_ids_in_each_step = continuous_node_ids.clone();
     node_ids_in_each_step.extend(
-        beat_inbound_links_of_each_reactive_node(continuous_node_ids, reactive_node_ids, links)
-            .into_iter()
+        beat_inbound_links
+            .iter()
             .filter(|(_, beat_inbound_link_ids)| !beat_inbound_link_ids.is_empty())
-            .map(|(follower_node_id, _)| follower_node_id),
+            .map(|(follower_node_id, _)| follower_node_id.clone()),
     );
     depths_of_the_nodes_in_each_step(
         &node_ids_in_each_step,
@@ -155,41 +155,29 @@ pub(crate) struct DepthToTellOneNode {
     told_at: WhereANodeIsTold,
 }
 
-/// The depth each continuous node of `the_barriers_part`, and each reactive
-/// node that follows them, runs at in each step.
-pub(crate) fn depths_to_tell_the_nodes_in_each_step(
-    the_barriers_part: &TheBarriersPartOfTheGraph,
+/// The depth each node of `by_how_they_run` that runs in each step, and has a
+/// host or a helper process to tell, runs at in each step: each continuous
+/// node, and each reactive node `beat_inbound_links` gives a link from one, as
+/// [`TheBarriersNodesByHowTheyRun::beat_inbound_links_of_each_reactive_node`]
+/// found them among `links`.
+pub(super) fn depths_to_tell_the_nodes_in_each_step(
+    by_how_they_run: &TheBarriersNodesByHowTheyRun<'_>,
+    beat_inbound_links: &BTreeMap<String, Vec<String>>,
+    links: &[OneLinkOfTheGraph],
 ) -> Vec<DepthToTellOneNode> {
-    let mut continuous_node_ids = BTreeSet::new();
-    let mut reactive_node_ids = BTreeSet::new();
-    let mut each_node_by_id = HashMap::new();
-    for node in &the_barriers_part.nodes {
-        let Some(told_at) = &node.told_at else {
-            continue;
-        };
-        if is_a_root_of_the_beat(&node.step_progress, true) {
-            continuous_node_ids.insert(node.node_run_id.clone());
-        } else if node.step_progress.runs_when_an_input_arrives() {
-            reactive_node_ids.insert(node.node_run_id.clone());
-        } else {
-            continue;
-        }
-        each_node_by_id.insert(
-            node.node_run_id.as_str(),
-            (told_at, node.step_progress.waits_at_depth),
-        );
-    }
     depths_of_the_continuous_nodes_and_their_followers(
-        &continuous_node_ids,
-        &reactive_node_ids,
-        &the_barriers_part.links,
+        &by_how_they_run.roots_of_the_beat,
+        beat_inbound_links,
+        links,
     )
     .into_iter()
     .filter_map(|(node_run_id, depth)| {
-        let (told_at, waits_at_depth) = each_node_by_id.get(node_run_id.as_str())?;
+        let told = by_how_they_run
+            .where_each_is_told
+            .get(node_run_id.as_str())?;
         Some(DepthToTellOneNode {
-            told_at: (*told_at).clone(),
-            waits_at_depth: *waits_at_depth,
+            told_at: told.told_at.clone(),
+            waits_at_depth: told.waits_at_depth,
             node_run_id,
             depth,
         })

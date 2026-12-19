@@ -6,7 +6,7 @@
 //! progress and where it is told its place, and the links between them. A
 //! viewer's display view and any node or link outside the barrier take no part.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::core::graph::display_view_of_a_viewer::{
@@ -125,6 +125,84 @@ impl TheBarriersPartOfTheGraph {
             .collect();
         Self { nodes, links }
     }
+
+    /// Its nodes by how they run on a clock that runs `how_the_clock_runs`.
+    pub(super) fn its_nodes_by_how_they_run(
+        &self,
+        how_the_clock_runs: HowTheProjectsClockRuns,
+    ) -> TheBarriersNodesByHowTheyRun<'_> {
+        let mut by_how_they_run = TheBarriersNodesByHowTheyRun {
+            roots_of_the_beat: BTreeSet::new(),
+            reactive_node_ids: BTreeSet::new(),
+            where_each_is_told: HashMap::new(),
+        };
+        for node in &self.nodes {
+            if how_the_clock_runs.makes_a_root_of_the_beat_of(&node.step_progress) {
+                by_how_they_run
+                    .roots_of_the_beat
+                    .insert(node.node_run_id.clone());
+            } else if node.step_progress.runs_when_an_input_arrives() {
+                by_how_they_run
+                    .reactive_node_ids
+                    .insert(node.node_run_id.clone());
+            }
+            if let Some(told_at) = &node.told_at {
+                by_how_they_run.where_each_is_told.insert(
+                    &node.node_run_id,
+                    ANodeToTell {
+                        told_at,
+                        waits_at_depth: node.step_progress.waits_at_depth,
+                    },
+                );
+            }
+        }
+        by_how_they_run
+    }
+}
+
+/// How a project's clock runs, which decides the nodes a reactive node follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HowTheProjectsClockRuns {
+    /// Behind the step barrier, where every continuous node runs once each step.
+    SteppingBehindTheBarrier,
+    /// Free of the step barrier, where a continuous node that declares no
+    /// interval runs once on each tick of the beat, and one on an interval of
+    /// its own keeps its own timing.
+    RunningFree,
+}
+
+impl HowTheProjectsClockRuns {
+    /// Whether a node of `step_progress` is one a reactive node fed by it
+    /// follows on a clock that runs so: behind the step barrier, a continuous
+    /// node; free of it, a continuous node that declares no interval.
+    fn makes_a_root_of_the_beat_of(self, step_progress: &StepProgressReadingOfOneNode) -> bool {
+        match self {
+            Self::SteppingBehindTheBarrier => {
+                step_progress.finishes_every_step && !step_progress.runs_when_an_input_arrives()
+            }
+            Self::RunningFree => step_progress.runs_on_the_projects_beat(),
+        }
+    }
+}
+
+/// Where one node inside the step barrier is told its place on the beat, and
+/// the depth it last noted it waits at.
+pub(super) struct ANodeToTell<'part> {
+    pub(super) told_at: &'part WhereANodeIsTold,
+    pub(super) waits_at_depth: u32,
+}
+
+/// The nodes inside the step barrier by how they run on one clock.
+pub(super) struct TheBarriersNodesByHowTheyRun<'part> {
+    /// The nodes a reactive node fed by one follows.
+    pub(super) roots_of_the_beat: BTreeSet<String>,
+    /// The reactive nodes.
+    pub(super) reactive_node_ids: BTreeSet<String>,
+    /// Each node with a host or a helper process to tell its place, by node
+    /// run id. A node given neither yet is classified all the same, so it
+    /// counts in every other node's place, and is told its own once it has
+    /// one.
+    pub(super) where_each_is_told: HashMap<&'part str, ANodeToTell<'part>>,
 }
 
 /// Tell the helper process of the node `node_run_id`, through `link_wiring`,

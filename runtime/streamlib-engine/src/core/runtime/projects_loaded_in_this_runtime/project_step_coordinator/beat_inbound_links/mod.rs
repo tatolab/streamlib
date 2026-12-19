@@ -17,11 +17,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use super::the_barriers_part_of_the_graph::{
-    OneLinkOfTheGraph, TheBarriersPartOfTheGraph, WhereANodeIsTold,
+    OneLinkOfTheGraph, TheBarriersNodesByHowTheyRun, WhereANodeIsTold,
     tell_a_helper_process_its_place_on_the_beat,
 };
 use super::waves::longest_chain_of_members_upstream_of_each_node;
-use crate::core::graph::StepProgressReadingOfOneNode;
 use crate::core::nodes::PlaceOnTheBeatToldToAFarSide;
 
 /// The strongly connected component of each node `links` join, numbered: two
@@ -130,18 +129,17 @@ pub(super) fn beat_inbound_links_of_each_reactive_node(
         .collect()
 }
 
-/// Whether a node of `step_progress` is one a reactive node fed by it follows:
-/// behind the step barrier, a continuous node, which runs once each step; free
-/// of it, a continuous node that declares no interval, which runs once on each
-/// tick of the beat, while one on an interval of its own keeps its own timing.
-pub(super) fn is_a_root_of_the_beat(
-    step_progress: &StepProgressReadingOfOneNode,
-    the_clock_steps: bool,
-) -> bool {
-    if the_clock_steps {
-        step_progress.finishes_every_step && !step_progress.runs_when_an_input_arrives()
-    } else {
-        step_progress.runs_on_the_projects_beat()
+impl TheBarriersNodesByHowTheyRun<'_> {
+    /// The beat inbound links of each of its reactive nodes among `links`.
+    pub(super) fn beat_inbound_links_of_each_reactive_node(
+        &self,
+        links: &[OneLinkOfTheGraph],
+    ) -> BTreeMap<String, Vec<String>> {
+        beat_inbound_links_of_each_reactive_node(
+            &self.roots_of_the_beat,
+            &self.reactive_node_ids,
+            links,
+        )
     }
 }
 
@@ -153,42 +151,29 @@ pub(crate) struct BeatInboundLinksToTellOneReactiveNode {
     told_at: WhereANodeIsTold,
 }
 
-/// The beat inbound links of each reactive node of `the_barriers_part`, with
-/// the roots of the beat of a clock that steps when `the_clock_steps`.
-pub(crate) fn beat_inbound_links_to_tell_the_reactive_nodes(
-    the_barriers_part: &TheBarriersPartOfTheGraph,
-    the_clock_steps: bool,
+/// The beat inbound links of each reactive node of `by_how_they_run` that has
+/// a host or a helper process to tell, `beat_inbound_links` as
+/// [`TheBarriersNodesByHowTheyRun::beat_inbound_links_of_each_reactive_node`]
+/// found them.
+pub(super) fn beat_inbound_links_to_tell_the_reactive_nodes(
+    by_how_they_run: &TheBarriersNodesByHowTheyRun<'_>,
+    beat_inbound_links: BTreeMap<String, Vec<String>>,
 ) -> Vec<BeatInboundLinksToTellOneReactiveNode> {
-    let mut node_ids_on_the_beat = BTreeSet::new();
-    let mut reactive_node_ids = BTreeSet::new();
-    let mut where_each_is_told = HashMap::new();
-    for node in &the_barriers_part.nodes {
-        if is_a_root_of_the_beat(&node.step_progress, the_clock_steps) {
-            node_ids_on_the_beat.insert(node.node_run_id.clone());
-        }
-        if let (true, Some(told_at)) = (
-            node.step_progress.runs_when_an_input_arrives(),
-            &node.told_at,
-        ) {
-            reactive_node_ids.insert(node.node_run_id.clone());
-            where_each_is_told.insert(node.node_run_id.as_str(), told_at);
-        }
-    }
-    beat_inbound_links_of_each_reactive_node(
-        &node_ids_on_the_beat,
-        &reactive_node_ids,
-        &the_barriers_part.links,
-    )
-    .into_iter()
-    .filter_map(|(node_run_id, beat_inbound_link_ids)| {
-        let told_at = where_each_is_told.get(node_run_id.as_str())?;
-        Some(BeatInboundLinksToTellOneReactiveNode {
-            told_at: (*told_at).clone(),
-            node_run_id,
-            beat_inbound_link_ids: beat_inbound_link_ids.into(),
+    beat_inbound_links
+        .into_iter()
+        .filter_map(|(node_run_id, beat_inbound_link_ids)| {
+            let told_at = by_how_they_run
+                .where_each_is_told
+                .get(node_run_id.as_str())?
+                .told_at
+                .clone();
+            Some(BeatInboundLinksToTellOneReactiveNode {
+                told_at,
+                node_run_id,
+                beat_inbound_link_ids: beat_inbound_link_ids.into(),
+            })
         })
-    })
-    .collect()
+        .collect()
 }
 
 /// Tell each reactive node in `beat_inbound_links` its beat inbound links: a

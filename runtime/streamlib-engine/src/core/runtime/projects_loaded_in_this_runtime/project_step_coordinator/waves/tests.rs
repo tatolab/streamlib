@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::super::beat_inbound_links::beat_inbound_links_of_each_reactive_node;
 use super::super::{StepLedgerEntryOfOneLink, StepLedgerEntryOfOneNode};
 use super::*;
 use crate::core::graph::StepProgressReadingOfOneNode;
@@ -185,6 +186,20 @@ fn reactive(node_ids: &[&str]) -> BTreeSet<String> {
     node_ids.iter().map(|node_id| node_id.to_string()).collect()
 }
 
+/// The depths of `continuous_node_ids` and the nodes of `reactive_node_ids`
+/// that follow them, joined by `links`.
+fn depths_of_the_continuous_nodes_and_the_reactive_nodes_following_them(
+    continuous_node_ids: &BTreeSet<String>,
+    reactive_node_ids: &BTreeSet<String>,
+    links: &[OneLinkOfTheGraph],
+) -> BTreeMap<String, u32> {
+    depths_of_the_continuous_nodes_and_their_followers(
+        continuous_node_ids,
+        &beat_inbound_links_of_each_reactive_node(continuous_node_ids, reactive_node_ids, links),
+        links,
+    )
+}
+
 fn links_with_their_ids(pairs: &[(&str, &str)]) -> Vec<OneLinkOfTheGraph> {
     pairs
         .iter()
@@ -201,7 +216,7 @@ fn links_with_their_ids(pairs: &[(&str, &str)]) -> Vec<OneLinkOfTheGraph> {
 #[test]
 fn a_reactive_node_fed_by_a_continuous_node_runs_in_a_wave_of_its_own() {
     assert_eq!(
-        depths_of_the_continuous_nodes_and_their_followers(
+        depths_of_the_continuous_nodes_and_the_reactive_nodes_following_them(
             &continuous(&["camera", "blur", "display"]),
             &reactive(&["resize", "grade"]),
             &links_with_their_ids(&[
@@ -226,7 +241,7 @@ fn a_reactive_node_fed_by_a_continuous_node_runs_in_a_wave_of_its_own() {
 #[test]
 fn a_reactive_node_no_continuous_node_feeds_waits_on_no_wave() {
     assert_eq!(
-        depths_of_the_continuous_nodes_and_their_followers(
+        depths_of_the_continuous_nodes_and_the_reactive_nodes_following_them(
             &continuous(&["scene_render"]),
             &reactive(&["after_the_camera", "after_that"]),
             &links_with_their_ids(&[("after_the_camera", "after_that")]),

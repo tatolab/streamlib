@@ -185,13 +185,40 @@ fn nodes_share_a_component_only_when_each_reaches_the_other() {
 mod told_to_a_helper_process {
     use super::*;
     use crate::core::execution::ProcessExecution;
-    use crate::core::graph::{HowItRunsOnTheBeat, StepProgressOfOneNode};
+    use crate::core::graph::{
+        HowItRunsOnTheBeat, StepProgressOfOneNode, StepProgressReadingOfOneNode,
+    };
     use crate::core::nodes::OutOfProcessLinkWiringEnvelope;
     use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::the_barriers_part_of_the_graph::OneNodeInsideTheBarrier;
     use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::waves::{
         depths_to_tell_the_nodes_in_each_step, tell_the_nodes_their_depths_in_each_step,
     };
+    use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::the_barriers_part_of_the_graph::{
+        HowTheProjectsClockRuns, TheBarriersPartOfTheGraph,
+    };
     use crate::core::test_support::RecordingOutOfProcessFarSideLinkDelivery;
+
+    /// Tell each node of `the_barriers_part` its place on the beat of a clock
+    /// that runs `how_the_clock_runs`, as the coordinator does: its depth too
+    /// behind the step barrier, first.
+    fn tell_the_places_on_the_beat(
+        the_barriers_part: &TheBarriersPartOfTheGraph,
+        how_the_clock_runs: HowTheProjectsClockRuns,
+    ) {
+        let by_how_they_run = the_barriers_part.its_nodes_by_how_they_run(how_the_clock_runs);
+        let beat_inbound_links =
+            by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
+        if how_the_clock_runs == HowTheProjectsClockRuns::SteppingBehindTheBarrier {
+            tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
+                &by_how_they_run,
+                &beat_inbound_links,
+                &the_barriers_part.links,
+            ));
+        }
+        tell_the_reactive_nodes_their_beat_inbound_links(
+            beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+        );
+    }
 
     /// A scene render on the beat feeding a grade that runs in a helper
     /// process, as the coordinator reads them off the graph.
@@ -246,14 +273,10 @@ mod told_to_a_helper_process {
         let (the_barriers_part, delivery) = a_scene_render_feeding_a_grade_in_a_helper(0);
         let the_link: Arc<[String]> = Arc::from(["scene_render->grade".to_string()]);
 
-        tell_the_reactive_nodes_their_beat_inbound_links(
-            beat_inbound_links_to_tell_the_reactive_nodes(&the_barriers_part, false),
-        );
-        tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
+        tell_the_places_on_the_beat(&the_barriers_part, HowTheProjectsClockRuns::RunningFree);
+        tell_the_places_on_the_beat(
             &the_barriers_part,
-        ));
-        tell_the_reactive_nodes_their_beat_inbound_links(
-            beat_inbound_links_to_tell_the_reactive_nodes(&the_barriers_part, true),
+            HowTheProjectsClockRuns::SteppingBehindTheBarrier,
         );
 
         assert_eq!(
@@ -272,10 +295,61 @@ mod told_to_a_helper_process {
     fn a_helper_already_waiting_at_its_depth_is_not_told_it_again() {
         let (the_barriers_part, delivery) = a_scene_render_feeding_a_grade_in_a_helper(1);
 
-        tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
+        tell_the_places_on_the_beat(
             &the_barriers_part,
-        ));
+            HowTheProjectsClockRuns::SteppingBehindTheBarrier,
+        );
 
-        assert!(delivery.places_on_the_beat_told.lock().is_empty());
+        assert_eq!(
+            *delivery.places_on_the_beat_told.lock(),
+            [PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(
+                Arc::from(["scene_render->grade".to_string()])
+            )],
+            "told its beat inbound links, and no depth"
+        );
+    }
+
+    /// A continuous node that has neither host nor helper yet still runs in
+    /// each step, so the reactive node it feeds is told both a depth below it
+    /// and a beat inbound link from it: one classification, one rule.
+    ///
+    /// Fail-without-fix: a depth builder that leaves out a node it cannot
+    /// tell gives the grade no depth while the grade follows the steps.
+    #[test]
+    fn a_continuous_node_with_no_host_or_helper_yet_places_its_follower_the_same_for_both() {
+        let grade = Arc::new(StepProgressOfOneNode::default());
+        let the_barriers_part = TheBarriersPartOfTheGraph {
+            nodes: vec![
+                OneNodeInsideTheBarrier {
+                    node_run_id: "scene_render".to_string(),
+                    step_progress: StepProgressReadingOfOneNode {
+                        finishes_every_step: true,
+                        how_it_runs_on_the_beat: HowItRunsOnTheBeat::OnEachTick,
+                        ..StepProgressReadingOfOneNode::default()
+                    },
+                    told_at: None,
+                },
+                OneNodeInsideTheBarrier {
+                    node_run_id: "grade".to_string(),
+                    step_progress: StepProgressReadingOfOneNode {
+                        how_it_runs_on_the_beat: HowItRunsOnTheBeat::WhenAnInputArrives,
+                        ..StepProgressReadingOfOneNode::default()
+                    },
+                    told_at: Some(WhereANodeIsTold::ItsHost(Arc::clone(&grade))),
+                },
+            ],
+            links: links(&[("scene_render", "grade")]),
+        };
+
+        tell_the_places_on_the_beat(
+            &the_barriers_part,
+            HowTheProjectsClockRuns::SteppingBehindTheBarrier,
+        );
+
+        assert_eq!(grade.depth_in_each_step(), 1);
+        assert_eq!(
+            grade.beat_inbound_link_ids(),
+            Some(Arc::from(["scene_render->grade".to_string()]))
+        );
     }
 }
