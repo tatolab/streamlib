@@ -51,9 +51,9 @@ impl InputMailboxesInner {
                 continue;
             }
             queued.most_on_one_port = queued.most_on_one_port.max(queued_on_the_port);
-            queued.taken_once_each_port_took_them.push((
+            queued.left_once_the_ones_each_port_held_have.push((
                 port_name.clone(),
-                port_config.mailbox.how_many_were_taken_oldest_first()
+                port_config.mailbox.how_many_left_oldest_first()
                     + u64::try_from(queued_on_the_port).unwrap_or(u64::MAX),
             ));
         }
@@ -61,34 +61,33 @@ impl InputMailboxesInner {
     }
 
     /// Whether a port read in order still holds a message of those `queued`
-    /// counted on it, after receiving what is pending: one that has taken
-    /// fewer than it held then and holds one still.
+    /// counted on it, after receiving what is pending: one from which fewer
+    /// than it held then have left, read or evicted, and that holds one still.
     pub(crate) fn an_in_order_port_holds_a_message_of(
         &self,
         queued: &OrderedMessagesQueuedAtOneMoment,
     ) -> bool {
         self.receive_pending();
         let ports = self.ports.lock();
-        queued
-            .taken_once_each_port_took_them
-            .iter()
-            .any(|(port_name, taken_once_it_took_them)| {
+        queued.left_once_the_ones_each_port_held_have.iter().any(
+            |(port_name, left_once_the_ones_it_held_have)| {
                 ports.get(port_name).is_some_and(|port_config| {
                     port_config.is_read_in_order()
                         && !port_config.mailbox.is_empty()
-                        && port_config.mailbox.how_many_were_taken_oldest_first()
-                            < *taken_once_it_took_them
+                        && port_config.mailbox.how_many_left_oldest_first()
+                            < *left_once_the_ones_it_held_have
                 })
-            })
+            },
+        )
     }
 }
 
 /// The messages the ports read in order of one node held at one moment.
 #[derive(Debug, Default)]
 pub(crate) struct OrderedMessagesQueuedAtOneMoment {
-    /// Each port that held any, by name, with how many messages it will have
-    /// taken, oldest first, once it took the ones it held.
-    taken_once_each_port_took_them: Vec<(String, u64)>,
+    /// Each port that held any, by name, with how many messages will have left
+    /// it, oldest first, once the ones it held have, read or evicted.
+    left_once_the_ones_each_port_held_have: Vec<(String, u64)>,
     /// The most any one port held.
     most_on_one_port: usize,
 }

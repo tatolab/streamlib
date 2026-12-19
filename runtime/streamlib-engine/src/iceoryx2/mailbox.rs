@@ -114,8 +114,9 @@ pub struct PortMailbox {
     measure: Option<PortMailboxQueuedFrameMeasure>,
     queued_frame_measure_total: AtomicU64,
     eviction_notice: Option<PortMailboxEvictionNotice>,
-    /// How many entries [`Self::pop`] has taken, oldest first.
-    taken_oldest_first: AtomicU64,
+    /// How many entries have left oldest first: taken by [`Self::pop`], or
+    /// evicted to make room.
+    left_oldest_first: AtomicU64,
 }
 
 impl PortMailbox {
@@ -130,7 +131,7 @@ impl PortMailbox {
             measure: None,
             queued_frame_measure_total: AtomicU64::new(0),
             eviction_notice: None,
-            taken_oldest_first: AtomicU64::new(0),
+            left_oldest_first: AtomicU64::new(0),
         }
     }
 
@@ -223,6 +224,7 @@ impl PortMailbox {
                 Err(rejected) => {
                     frame = rejected;
                     if let Some(evicted) = self.queue.pop() {
+                        self.left_oldest_first.fetch_add(1, Ordering::AcqRel);
                         self.take_out_of_the_total(&evicted);
                         if self.read_mode.a_bag_passed_over_is_lost() {
                             evicted.record_eviction();
@@ -255,14 +257,15 @@ impl PortMailbox {
     /// Thread-safe: can be called from any thread.
     pub fn pop(&self) -> Option<PortMailboxDeliveredBag> {
         self.pop_frame().map(|frame| {
-            self.taken_oldest_first.fetch_add(1, Ordering::AcqRel);
+            self.left_oldest_first.fetch_add(1, Ordering::AcqRel);
             frame.taken_by_a_reader()
         })
     }
 
-    /// How many entries [`Self::pop`] has taken so far, oldest first.
-    pub(crate) fn how_many_were_taken_oldest_first(&self) -> u64 {
-        self.taken_oldest_first.load(Ordering::Acquire)
+    /// How many entries have left so far oldest first: taken by [`Self::pop`],
+    /// or evicted to make room for a newer one.
+    pub(crate) fn how_many_left_oldest_first(&self) -> u64 {
+        self.left_oldest_first.load(Ordering::Acquire)
     }
 
     /// Drain buffer and return only the newest entry.
