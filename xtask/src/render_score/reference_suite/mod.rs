@@ -264,8 +264,12 @@ impl SuiteRow {
         };
         let holds_its_beat = report.frame_times.map(|frame_times| {
             // A mean of frames that each take one tick is the tick, give or take the
-            // rounding of the sum.
-            frame_times.mean_on_screen_frame_ms <= frame_times.beat_period_ms + 1e-9
+            // nanosecond the tick the run ends on is rounded up to, spread over its frames, and
+            // the rounding of the sum.
+            const ONE_NANOSECOND_MS: f64 = 1e-6;
+            let frame_count = frame_times.percentiles.frame_count.max(1) as f64;
+            frame_times.mean_on_screen_frame_ms
+                <= frame_times.beat_period_ms + ONE_NANOSECOND_MS / frame_count + 1e-9
         });
         Self {
             scene: scene.name.clone(),

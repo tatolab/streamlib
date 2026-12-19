@@ -286,3 +286,37 @@ fn a_capture_naming_no_beat_leaves_its_scene_not_graded_and_the_suite_goes_on() 
     assert_eq!(rows[1].outcome, SceneOutcome::Refused);
     assert!(out.path().join("suite.json").is_file());
 }
+
+/// On a 144/1 beat, a run whose every frame fits its tick holds its beat over any number of
+/// frames, though the tick it ends on lands on a whole nanosecond rounded up from the exact
+/// time; a run a frame a second slower misses it.
+///
+/// Fail-without-fix: over 300 frames, the nanosecond the last tick rounds up by puts the mean
+/// past the period, and the run that fits every tick reads as missing its beat.
+#[test]
+fn a_run_that_fits_every_tick_holds_its_beat_through_the_rounding_of_its_last_tick() {
+    let suite = repository_suite();
+    let a_hundred_forty_four_a_second = ProjectBeat::new(144, 1).unwrap();
+
+    for frame_count in [288, 300, 301, 1000] {
+        let holds = SuiteRow::graded(
+            &suite.scenes[0],
+            &graded_report_on(Some(&vec![1.0; frame_count]), a_hundred_forty_four_a_second),
+        );
+        assert_eq!(
+            holds.holds_its_beat,
+            Some(true),
+            "{frame_count} frames of 1 ms: {:?}",
+            holds.frame_times
+        );
+    }
+    let a_frame_a_second_slower: Vec<f64> = [1.0; 143].into_iter().chain([7.5]).collect();
+    let misses = SuiteRow::graded(
+        &suite.scenes[0],
+        &graded_report_on(
+            Some(&a_frame_a_second_slower),
+            a_hundred_forty_four_a_second,
+        ),
+    );
+    assert_eq!(misses.holds_its_beat, Some(false));
+}
