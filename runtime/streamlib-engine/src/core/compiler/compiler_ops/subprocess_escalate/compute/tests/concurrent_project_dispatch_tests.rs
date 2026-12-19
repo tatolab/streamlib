@@ -450,8 +450,8 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
 #[cfg(target_os = "linux")]
 #[test]
 fn a_third_projects_dispatch_with_both_sets_in_flight_takes_the_first_to_come_free() {
-    use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
     use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+    use crate::vulkan::rhi::gpu_let_go_on_drop_test_fixture::GpuLetGoOnDrop;
 
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a kernel with every batch set in flight: no GPU — skipping");

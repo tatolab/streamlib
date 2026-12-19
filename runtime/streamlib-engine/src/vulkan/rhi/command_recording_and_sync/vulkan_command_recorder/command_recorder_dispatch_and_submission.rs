@@ -23,7 +23,7 @@ impl RhiCommandRecorderInner {
         group_z: u32,
     ) -> Result<()> {
         self.expect_recording("record_dispatch")?;
-        self.keep_a_kernel_recorded(KernelARecordingRecorded::Compute(kernel.clone()));
+        self.keep_a_kernel_recorded(AKernelBeingRecorded::Compute(kernel));
         kernel.record(self.command_buffer, group_x, group_y, group_z)
     }
 
@@ -39,7 +39,7 @@ impl RhiCommandRecorderInner {
         group_z: u32,
     ) -> Result<()> {
         self.expect_recording("record_staged_dispatch")?;
-        self.keep_a_kernel_recorded(KernelARecordingRecorded::Compute(dispatch.kernel().clone()));
+        self.keep_a_kernel_recorded(AKernelBeingRecorded::Compute(dispatch.kernel()));
         dispatch.record_into_batch_descriptor_set(
             self.command_buffer,
             batch_descriptor_set,
@@ -63,9 +63,7 @@ impl RhiCommandRecorderInner {
     ) -> Result<()> {
         self.expect_recording("record_offscreen_graphics_pass")?;
         let staged = draw_bindings.staged_through_slot(slot)?;
-        self.keep_a_kernel_recorded(KernelARecordingRecorded::Graphics(
-            draw_bindings.kernel().clone(),
-        ));
+        self.keep_a_kernel_recorded(AKernelBeingRecorded::Graphics(draw_bindings.kernel()));
         draw_bindings.kernel().host_inner().record_offscreen_pass(
             self.command_buffer,
             slot,
@@ -345,7 +343,7 @@ impl RhiCommandRecorderInner {
 
     /// Keep `kernel` with the open recording, once however many times the
     /// recording records it in a row.
-    fn keep_a_kernel_recorded(&mut self, kernel: KernelARecordingRecorded) {
+    fn keep_a_kernel_recorded(&mut self, kernel: AKernelBeingRecorded<'_>) {
         let kept_already = self
             .kernels_recorded_since_begin
             .last()
@@ -353,7 +351,7 @@ impl RhiCommandRecorderInner {
                 std::ptr::eq(last.submissions_using_it(), kernel.submissions_using_it())
             });
         if !kept_already {
-            self.kernels_recorded_since_begin.push(kernel);
+            self.kernels_recorded_since_begin.push(kernel.kept());
         }
     }
 

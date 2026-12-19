@@ -646,6 +646,29 @@ fn a_ray_tracing_kernel_released_while_its_trace_is_held_waits_for_that_trace_al
 #[cfg(target_os = "linux")]
 const A_DESTRUCTION_WAITS_AT_MOST: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// How far below two shortened waits a release that waited once ends: a
+/// second wait on the same trace would take it past both.
+#[cfg(target_os = "linux")]
+const SHORT_OF_A_SECOND_WAIT_BY: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Assert letting go past a held trace leaked one resource, `leaked`, within
+/// one shortened wait, `release_took`, naming `why_a_second_would_run`.
+#[cfg(target_os = "linux")]
+fn assert_leaked_once_within_one_wait(
+    leaked: usize,
+    release_took: std::time::Duration,
+    why_a_second_would_run: &str,
+) {
+    assert_eq!(
+        leaked, 1,
+        "{why_a_second_would_run}: {leaked} leaked in {release_took:?}"
+    );
+    assert!(
+        release_took < 2 * A_DESTRUCTION_WAITS_AT_MOST - SHORT_OF_A_SECOND_WAIT_BY,
+        "{why_a_second_would_run}: the release took {release_took:?}"
+    );
+}
+
 /// How many were leaked, and how long it took, when `release` let go of part
 /// of a bound trace under test, while a trace reading it all outlasts
 /// [`A_DESTRUCTION_WAITS_AT_MOST`]. The rest is let go of once the trace ran.
@@ -705,11 +728,11 @@ fn a_tlas_leaked_past_a_held_trace_keeps_the_blas_it_instances_within_one_wait()
         leaked_letting_go_past_a_held_trace(&device, "tlas-leaked", |_, tlas, blas| {
             drop((tlas.take(), blas.take()));
         });
-    assert_eq!(
-        (leaked, release_took < A_DESTRUCTION_WAITS_AT_MOST * 3 / 2),
-        (1, true),
+    assert_leaked_once_within_one_wait(
+        leaked,
+        release_took,
         "a TLAS leaked past its trace did not keep the BLAS it instances, which waited on the \
-         same trace again: {leaked} leaked in {release_took:?}"
+         same trace again",
     );
 }
 
@@ -736,10 +759,10 @@ fn a_ray_tracing_kernel_leaked_past_a_held_trace_keeps_what_it_binds_within_one_
                 .expect("the TLAS is bound again");
             drop((tlas.take(), blas.take(), kernel.take()));
         });
-    assert_eq!(
-        (leaked, release_took < A_DESTRUCTION_WAITS_AT_MOST * 3 / 2),
-        (1, true),
+    assert_leaked_once_within_one_wait(
+        leaked,
+        release_took,
         "a ray-tracing kernel leaked past its trace did not keep what it binds, which waited on \
-         the same trace again: {leaked} leaked in {release_took:?}"
+         the same trace again",
     );
 }

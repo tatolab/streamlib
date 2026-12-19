@@ -4,8 +4,6 @@
 //! GPU work a test holds back behind a host timeline, let go once however the
 //! test ends.
 
-#![cfg(all(test, target_os = "linux"))]
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanTimelineSemaphore};

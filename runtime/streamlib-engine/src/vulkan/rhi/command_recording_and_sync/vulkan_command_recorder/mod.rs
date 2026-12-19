@@ -50,6 +50,29 @@ impl KernelARecordingRecorded {
     }
 }
 
+/// A kernel a recording is recording, borrowed until the recorder keeps it.
+#[derive(Clone, Copy)]
+enum AKernelBeingRecorded<'kernel> {
+    Compute(&'kernel VulkanComputeKernel),
+    Graphics(&'kernel VulkanGraphicsKernel),
+}
+
+impl<'kernel> AKernelBeingRecorded<'kernel> {
+    fn submissions_using_it(self) -> &'kernel HostVulkanQueueSubmissionsUsingAResource {
+        match self {
+            Self::Compute(kernel) => kernel.host_inner().submissions_using_it(),
+            Self::Graphics(kernel) => kernel.host_inner().submissions_using_it(),
+        }
+    }
+
+    fn kept(self) -> KernelARecordingRecorded {
+        match self {
+            Self::Compute(kernel) => KernelARecordingRecorded::Compute(kernel.clone()),
+            Self::Graphics(kernel) => KernelARecordingRecorded::Graphics(kernel.clone()),
+        }
+    }
+}
+
 /// Image-to-buffer / buffer-to-image copy region.
 ///
 /// Wraps the most common shape of `VkBufferImageCopy` — single mip
