@@ -29,7 +29,6 @@ from tatolab.runtime._engine import (
     queue_a_fire_of_each_trigger_input,
     read_each_unlinked_input_port_as_its_pin_value,
     run_the_scheduling_loop_of_this_helper,
-    set_the_depth_of_this_helpers_node_in_each_step,
     take_each_function_node_raise_newly_noted,
     wait_until_readable,
     why_each_function_node_its_islands_call_is_raising,
@@ -64,6 +63,7 @@ from tatolab.runtime._node_hosting import (
 from tatolab.runtime._node_the_wheel_hosts import the_settings_a_node_the_wheel_builds_takes
 from tatolab.runtime._parent_process_bridge import EscalateRequestError, ParentProcessBridge
 from tatolab.runtime._node_class_description import load_node_class
+from tatolab.runtime._place_on_the_beat import COMMANDS_TELLING_A_PLACE_ON_THE_BEAT, take_the_place_told
 from tatolab.runtime._hosted_node import (
     HostedNode,
     construct_hosted_node,
@@ -361,9 +361,8 @@ class HelperProcessLifecycle:
             # Unanswered, like `unwire_link`. Taken here on the main thread,
             # between two `process` calls or at a manual node's steady tick.
             self._set_input_values(command)
-        elif verb == "set_depth_in_each_step":
-            # Unanswered: the node runs in a step once the step's wave reaches its depth.
-            set_the_depth_of_this_helpers_node_in_each_step(int(command.get("depth") or 0))
+        elif verb in COMMANDS_TELLING_A_PLACE_ON_THE_BEAT:
+            take_the_place_told(verb, command)
         else:
             log.warn("the parent sent an unknown lifecycle command", cmd=verb)
 

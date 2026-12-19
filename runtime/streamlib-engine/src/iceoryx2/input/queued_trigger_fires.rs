@@ -94,6 +94,7 @@ impl InputMailboxesInner {
             group_boundary: MessageGroupBoundary::StartsGroup,
             lost_since_last_read: std::mem::take(&mut queued.dropped_since_the_last_read),
             payload_descriptor: DataChannelPayloadDescriptor::records_message(),
+            beat_tick: None,
         })
     }
 

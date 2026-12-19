@@ -21,8 +21,8 @@ use streamlib::sdk::execution::node_scheduling_loop::{
 use streamlib::sdk::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 
 use crate::python_helper_project_clock::{
-    HelperProcessProjectClock, depth_of_this_helpers_node_in_each_step,
-    helper_project_clock_step_open_to_its_node,
+    HelperProcessProjectClock, beat_inbound_links_of_this_helpers_node,
+    depth_of_this_helpers_node_in_each_step, helper_project_clock_step_open_to_its_node,
 };
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
@@ -104,9 +104,13 @@ pub(crate) fn run_the_scheduling_loop_of_this_helper(
         raised_from_python: None,
     };
     match execution_mode {
-        "reactive" => {
-            python.detach(|| run_reactive_scheduling_loop("this helper's node", &mut host))
-        }
+        "reactive" => python.detach(|| {
+            run_reactive_scheduling_loop(
+                "this helper's node",
+                &mut host,
+                &HelperProcessProjectClock,
+            )
+        }),
         "continuous" if paced_by_real_time => {
             python.detach(|| run_continuous_scheduling_loop_on_real_time(&mut host, interval_ms))
         }
@@ -356,6 +360,10 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
             }
         }
         a_step_opened_after(helper_project_clock_step_open_to_its_node())
+    }
+
+    fn beat_inbound_link_ids(&self) -> Option<Arc<[String]>> {
+        beat_inbound_links_of_this_helpers_node()
     }
 }
 

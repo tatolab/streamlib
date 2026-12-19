@@ -18,6 +18,7 @@ use super::{
 use crate::core::context::{ProjectClock, project_time_now_ns_on};
 use crate::core::descriptors::PortStreamFacts;
 use crate::core::error::{Error, Result};
+use crate::core::execution::continuous_schedule::beat_tick_of_the_run_in_progress;
 use crate::core::output_port_stream_facts::StreamFactsOfOutputPorts;
 
 mod channel_egress;
@@ -506,7 +507,8 @@ impl OutputWriterInner {
     }
 
     /// Publish one message — `payload_bytes` as given, stamped `timestamp_ns` and
-    /// `group_boundary` in its header — on `port`.
+    /// `group_boundary` in its header — on `port`. A message written by a run on
+    /// a tick of the project's beat carries that tick.
     ///
     /// The bytes are copied into one loaned sample that reaches every channel
     /// subscriber; it is sent once, then every destination notifier is
@@ -550,7 +552,8 @@ impl OutputWriterInner {
             payload_bytes.len() as u32,
             group_boundary,
             payload_descriptor,
-        );
+        )
+        .written_on_the_beat_tick(beat_tick_of_the_run_in_progress());
         let mut channels = self.channels.lock();
         let Some(egress) = self.linked_egress_of_a_declared_port(&mut channels, port)? else {
             self.keep_as_the_last_message_of(
@@ -638,7 +641,8 @@ impl OutputWriterInner {
             payload_byte_len as u32,
             group_boundary,
             payload_descriptor,
-        );
+        )
+        .written_on_the_beat_tick(beat_tick_of_the_run_in_progress());
         let (mut loaned_sample, egress_installation, _loan_marker) = match loaned_to {
             OutputPortPayloadLoanTarget::LoanedSample {
                 loaned_sample,

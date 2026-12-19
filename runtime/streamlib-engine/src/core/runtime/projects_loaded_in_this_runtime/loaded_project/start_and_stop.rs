@@ -224,23 +224,21 @@ impl LoadedProjectInThisRuntime {
             ))?;
         self.start_the_hand_over_of_what_wires_into_settings_carry(&this_projects_runtime_context);
 
-        if !this_projects_runtime_context.project_clock.spec().is_real() {
-            let earlier_step_coordinator = self.step_coordinator.lock().take();
-            if let Some(earlier_step_coordinator) = earlier_step_coordinator {
-                earlier_step_coordinator.stop();
-            }
-            *self.step_coordinator.lock() = Some(
-                ProjectStepCoordinatorOfOneProject::start(
-                    Weak::clone(&self.this_project),
-                    self.project_id(),
-                    Arc::clone(&this_projects_runtime_context.project_clock),
-                    this_projects_runtime_context.gpu.clone(),
-                )
-                .map_err(ProjectStartRefusal::as_a(
-                    ProjectFailureKind::StepCoordinatorNotStarted,
-                ))?,
-            );
+        let earlier_step_coordinator = self.step_coordinator.lock().take();
+        if let Some(earlier_step_coordinator) = earlier_step_coordinator {
+            earlier_step_coordinator.stop();
         }
+        *self.step_coordinator.lock() = Some(
+            ProjectStepCoordinatorOfOneProject::start(
+                Weak::clone(&self.this_project),
+                self.project_id(),
+                Arc::clone(&this_projects_runtime_context.project_clock),
+                this_projects_runtime_context.gpu.clone(),
+            )
+            .map_err(ProjectStartRefusal::as_a(
+                ProjectFailureKind::StepCoordinatorNotStarted,
+            ))?,
+        );
 
         tracing::info!("[start] The project `{}` started", self.project_id());
         self.publish_on_this_projects_topic(RuntimeEvent::RuntimeStarted);

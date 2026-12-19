@@ -4,7 +4,9 @@
 //! The step barrier of a project whose clock steps: one thread opens each step
 //! and closes it once every node finished it and nothing written in it is
 //! still in flight. A scaled clock is behind the barrier only while it runs
-//! faster than real time; the thread idles while it runs free.
+//! faster than real time. While the clock runs free, a real clock always, the
+//! thread opens no step and only tells each reactive node which of its inbound
+//! links follow the project's beat, again whenever the graph changes them.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Weak};
@@ -25,7 +27,12 @@ use crate::core::nodes::NodeState;
 use crate::core::runtime::LoadedProjectInThisRuntime;
 use crate::core::{Error, Result};
 
+mod beat_inbound_links;
 mod waves;
+use beat_inbound_links::tell_the_reactive_nodes_their_beat_inbound_links;
+pub(crate) use beat_inbound_links::{
+    BeatInboundLinksToTellOneReactiveNode, beat_inbound_links_to_tell_the_reactive_nodes,
+};
 pub(crate) use waves::{DepthToTellOneContinuousNode, depths_to_tell_the_continuous_nodes};
 use waves::{step_progress_of_a_node, tell_the_continuous_nodes_their_depths};
 
@@ -302,7 +309,8 @@ impl StepLedgerLinkBaselines {
     }
 }
 
-/// The thread running the step barrier of one project whose clock is not real.
+/// The thread running the step barrier of one project, which on a clock that
+/// runs free only tells the reactive nodes their beat inbound links.
 pub(crate) struct ProjectStepCoordinatorOfOneProject {
     stop_requested: crossbeam_channel::Sender<()>,
     thread: Option<JoinHandle<()>>,
@@ -476,6 +484,11 @@ fn run_the_step_barrier(
             return;
         };
         let Some(step_index) = project_clock.step_open_behind_the_barrier() else {
+            if !project_clock.runs_behind_the_step_barrier() {
+                tell_the_reactive_nodes_their_beat_inbound_links(
+                    project_now.beat_inbound_links_to_tell_its_reactive_nodes(),
+                );
+            }
             if !project_clock
                 .wait_until_it_runs_behind_the_step_barrier(STEP_COORDINATOR_CLOCK_RECHECK)
             {

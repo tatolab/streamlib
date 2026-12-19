@@ -59,6 +59,7 @@ fn a_message_of(
         group_boundary: streamlib::sdk::iceoryx2::MessageGroupBoundary::StartsGroup,
         lost_since_last_read: 2,
         payload_descriptor,
+        beat_tick: None,
     }
 }
 

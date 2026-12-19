@@ -29,8 +29,9 @@ use crate::core::runtime::node_interpreters::node_interpreter_launch_record::Nod
 use crate::core::runtime::projects_loaded_in_this_runtime::graph_change_listener::GraphChangeListener;
 use crate::core::runtime::projects_loaded_in_this_runtime::project_actions_of_this_runtime::LoadedProjectHolding;
 use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::{
-    DepthToTellOneContinuousNode, ProjectStepCoordinatorOfOneProject, StepLedgerReading,
-    depths_to_tell_the_continuous_nodes,
+    BeatInboundLinksToTellOneReactiveNode, DepthToTellOneContinuousNode,
+    ProjectStepCoordinatorOfOneProject, StepLedgerReading,
+    beat_inbound_links_to_tell_the_reactive_nodes, depths_to_tell_the_continuous_nodes,
 };
 use crate::core::runtime::runtime::EngineResourcesSharedByEveryProject;
 use crate::core::runtime::{
@@ -499,6 +500,15 @@ impl LoadedProjectInThisRuntime {
     /// each link's bags.
     pub(crate) fn step_ledger_reading(&self) -> StepLedgerReading {
         self.compiler.scope_reading(StepLedgerReading::read_off)
+    }
+
+    /// The beat inbound links of each reactive node of this project, and where
+    /// they are told.
+    pub(crate) fn beat_inbound_links_to_tell_its_reactive_nodes(
+        &self,
+    ) -> Vec<BeatInboundLinksToTellOneReactiveNode> {
+        self.compiler
+            .scope_reading(beat_inbound_links_to_tell_the_reactive_nodes)
     }
 
     /// The depth each continuous node of this project runs at in each step,

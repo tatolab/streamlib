@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::core::error::{Error, PortDirection, Result};
 use crate::core::nodes::{
     ContentsEditAnswer, OutOfProcessFarSideLinkDelivery, OutOfProcessLinkWireReply,
+    PlaceOnTheBeatToldToAFarSide,
 };
 
 use super::{
@@ -177,16 +178,35 @@ impl OutOfProcessFarSideLinkDelivery for SubprocessBridgeLinkDelivery {
     }
 
     /// Unanswered, like `set_input_values`: a depth that arrives late only
-    /// orders one step's runs, since the helper notes the depth it waits at.
-    fn tell_the_far_side_its_depth_in_each_step(&self, depth: u32) -> Result<()> {
+    /// orders one step's runs, since the helper notes the depth it waits at,
+    /// and beat inbound links that arrive late leave the node running on
+    /// arrival until they do. The same beat inbound links are sent once.
+    fn tell_the_far_side_its_place_on_the_beat(
+        &self,
+        told: &PlaceOnTheBeatToldToAFarSide,
+    ) -> Result<()> {
         if self.parent_side.the_subprocess_was_given_up_on() {
             return Ok(());
         }
-        self.parent_side
-            .write_frame_or_give_up_on_the_subprocess(&serde_json::json!({
+        let command = match told {
+            PlaceOnTheBeatToldToAFarSide::ItsDepthInEachStep(depth) => serde_json::json!({
                 "cmd": "set_depth_in_each_step",
                 "depth": depth,
-            }))
+            }),
+            PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(beat_inbound_link_ids) => {
+                let mut told_before = self.parent_side.beat_inbound_link_ids_told.lock();
+                if told_before.as_ref() == Some(beat_inbound_link_ids) {
+                    return Ok(());
+                }
+                *told_before = Some(Arc::clone(beat_inbound_link_ids));
+                serde_json::json!({
+                    "cmd": "set_beat_inbound_links",
+                    "link_ids": beat_inbound_link_ids.as_ref(),
+                })
+            }
+        };
+        self.parent_side
+            .write_frame_or_give_up_on_the_subprocess(&command)
     }
 
     /// Answered on its own rpc tag, like `wire_link`, and taken by the helper on its main

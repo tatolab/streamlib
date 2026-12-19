@@ -24,7 +24,9 @@ use crate::core::graph::{
     Graph, GraphNodeWithComponents, GraphWeight, NodeMetrics, OutOfProcessLinkWiringComponent,
     StepProgressOfOneNode, StepProgressOfOneNodeComponent, StepProgressReadingOfOneNode,
 };
-use crate::core::nodes::{NotHandedToTheFarSide, OutOfProcessLinkWiringEnvelope};
+use crate::core::nodes::{
+    NotHandedToTheFarSide, OutOfProcessLinkWiringEnvelope, PlaceOnTheBeatToldToAFarSide,
+};
 
 /// A node's step progress as its host and, for a node run in a helper
 /// process, its helper wrote it.
@@ -92,24 +94,46 @@ pub(super) fn depths_of_the_continuous_nodes(
     continuous_node_ids: &BTreeSet<String>,
     links: &[(String, String)],
 ) -> BTreeMap<String, u32> {
+    let chain_members_upstream =
+        longest_chain_of_members_upstream_of_each_node(continuous_node_ids, links);
+    continuous_node_ids
+        .iter()
+        .map(|node_id| {
+            let depth = chain_members_upstream
+                .get(node_id.as_str())
+                .copied()
+                .unwrap_or(0);
+            (node_id.clone(), depth)
+        })
+        .collect()
+}
+
+/// For each node `links` reach, the longest chain of `chain_member_ids` upstream of it,
+/// `links` naming each link by its source's and its destination's node run id, counted through
+/// any other node between them. A chain around a cycle stops growing once it is as long as the
+/// graph has nodes. A node no member reaches is absent or zero.
+pub(super) fn longest_chain_of_members_upstream_of_each_node<'graph>(
+    chain_member_ids: &BTreeSet<String>,
+    links: &'graph [(String, String)],
+) -> HashMap<&'graph str, u32> {
     let node_count = links
         .iter()
         .flat_map(|(source, destination)| [source, destination])
-        .chain(continuous_node_ids)
+        .chain(chain_member_ids)
         .collect::<BTreeSet<_>>()
         .len();
     let longest_chain = u32::try_from(node_count).unwrap_or(u32::MAX);
-    let mut continuous_nodes_upstream: HashMap<&str, u32> = HashMap::new();
+    let mut chain_members_upstream: HashMap<&str, u32> = HashMap::new();
     for _ in 0..node_count {
         let mut a_chain_grew = false;
         for (source, destination) in links {
-            let through_the_source = continuous_nodes_upstream
+            let through_the_source = chain_members_upstream
                 .get(source.as_str())
                 .copied()
                 .unwrap_or(0)
-                .saturating_add(u32::from(continuous_node_ids.contains(source)))
+                .saturating_add(u32::from(chain_member_ids.contains(source)))
                 .min(longest_chain);
-            let at_the_destination = continuous_nodes_upstream
+            let at_the_destination = chain_members_upstream
                 .entry(destination.as_str())
                 .or_insert(0);
             if through_the_source > *at_the_destination {
@@ -121,16 +145,7 @@ pub(super) fn depths_of_the_continuous_nodes(
             break;
         }
     }
-    continuous_node_ids
-        .iter()
-        .map(|node_id| {
-            let depth = continuous_nodes_upstream
-                .get(node_id.as_str())
-                .copied()
-                .unwrap_or(0);
-            (node_id.clone(), depth)
-        })
-        .collect()
+    chain_members_upstream
 }
 
 /// Where a continuous node is told its depth in each step.
@@ -238,9 +253,9 @@ pub(super) fn tell_the_continuous_nodes_their_depths(depths: Vec<DepthToTellOneC
                 if waits_at_depth == depth {
                     continue;
                 }
-                match link_wiring
-                    .tell_a_far_side_past_its_setup_command_its_depth_in_each_step(depth)
-                {
+                match link_wiring.tell_a_far_side_past_its_setup_command_its_place_on_the_beat(
+                    &PlaceOnTheBeatToldToAFarSide::ItsDepthInEachStep(depth),
+                ) {
                     Ok(()) | Err(NotHandedToTheFarSide::NotSetUpYet) => {}
                     Err(NotHandedToTheFarSide::Refused(refusal)) => {
                         tracing::debug!(

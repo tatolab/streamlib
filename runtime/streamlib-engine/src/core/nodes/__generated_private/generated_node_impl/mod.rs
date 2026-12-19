@@ -18,6 +18,8 @@ use serde_json::Value as JsonValue;
 
 mod links_its_far_side_refused;
 use links_its_far_side_refused::refuse_every_link_waiting_behind_the_setup_command;
+mod place_on_the_beat_told_to_a_far_side;
+pub use place_on_the_beat_told_to_a_far_side::PlaceOnTheBeatToldToAFarSide;
 
 /// How a link wired after a far side's setup command reaches that far side,
 /// which opens its own port for it — implemented by the far side's transport,
@@ -64,9 +66,11 @@ pub trait OutOfProcessFarSideLinkDelivery: Send {
         fired: &[String],
     ) -> Result<()>;
 
-    /// Tell the far side the depth among its project's continuous nodes its
-    /// node waits at in each step.
-    fn tell_the_far_side_its_depth_in_each_step(&self, depth: u32) -> Result<()>;
+    /// Tell the far side its node's place on its project's beat.
+    fn tell_the_far_side_its_place_on_the_beat(
+        &self,
+        told: &PlaceOnTheBeatToldToAFarSide,
+    ) -> Result<()>;
 
     /// Refuse every link the far side still owes an answer for with `reason`,
     /// because its host gave up on it.
@@ -705,19 +709,18 @@ impl OutOfProcessLinkWiringEnvelope {
             .map_err(NotHandedToTheFarSide::Refused)
     }
 
-    /// Tell a far side past its setup command the depth among its project's continuous nodes
-    /// its node waits at in each step. Refused, as its node not running yet, while the far side
-    /// has not been sent its setup command.
-    pub(crate) fn tell_a_far_side_past_its_setup_command_its_depth_in_each_step(
+    /// Tell a far side past its setup command its node's place on its project's beat. Refused,
+    /// as its node not running yet, while the far side has not been sent its setup command.
+    pub(crate) fn tell_a_far_side_past_its_setup_command_its_place_on_the_beat(
         &self,
-        depth: u32,
+        told: &PlaceOnTheBeatToldToAFarSide,
     ) -> std::result::Result<(), NotHandedToTheFarSide> {
         let recorded = self
             .recorded_links_and_how_the_next_reaches_the_far_side
             .lock();
         recorded
             .delivery_past_its_setup_command()?
-            .tell_the_far_side_its_depth_in_each_step(depth)
+            .tell_the_far_side_its_place_on_the_beat(told)
             .map_err(NotHandedToTheFarSide::Refused)
     }
 

@@ -116,6 +116,7 @@ fn source_block(
         group_boundary: MessageGroupBoundary::StartsGroup,
         lost_since_last_read: 0,
         payload_descriptor,
+        beat_tick: None,
     }
 }
 

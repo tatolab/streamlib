@@ -83,7 +83,7 @@ pub fn run_node_loop(
                 &state,
                 &step_progress,
             );
-            run_reactive_scheduling_loop(id.as_str(), &mut host);
+            run_reactive_scheduling_loop(id.as_str(), &mut host, &*runtime_ctx.project_clock);
         }
         ProcessExecution::Manual => {
             run_manual_mode(
@@ -214,6 +214,10 @@ where
             || self.step_progress.depth_in_each_step(),
             longest_wait,
         )
+    }
+
+    fn beat_inbound_link_ids(&self) -> Option<Arc<[String]>> {
+        self.step_progress.beat_inbound_link_ids()
     }
 }
 

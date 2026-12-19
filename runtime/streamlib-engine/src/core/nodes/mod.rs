@@ -34,7 +34,7 @@ pub use traits::{Config, ConfigValidationError};
 #[doc(hidden)]
 pub use __generated_private::{
     ContentsEditAnswer, DynGeneratedNode, GeneratedNode, OutOfProcessFarSideLinkDelivery,
-    OutOfProcessLinkWiringEnvelope,
+    OutOfProcessLinkWiringEnvelope, PlaceOnTheBeatToldToAFarSide,
 };
 
 pub(crate) use __generated_private::{

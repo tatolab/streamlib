@@ -34,6 +34,7 @@ use crate::core::graph::cast_exposed_name_to_url_safe;
 use crate::core::output_port_stream_facts::UpstreamStreamFactsByInboundLink;
 use streamlib_ipc_types::BagsAGapInTheNumberingSaysWereLost;
 
+mod beat_ticks_of_inbound_links;
 mod function_node_island_feeding;
 mod inbound_link_accounting;
 mod input_port_mailbox_reads;
@@ -84,6 +85,8 @@ pub struct MessageReadFromInputPort {
     pub lost_since_last_read: u64,
     /// What the payload is: its bytes, or a pooled GPU frame the reader claims.
     pub payload_descriptor: DataChannelPayloadDescriptor,
+    /// The tick of the project's beat the message was written on, if a run on the beat wrote it.
+    pub beat_tick: Option<i64>,
 }
 
 impl From<streamlib_ipc_types::MessageReadFromAReservedSlot> for MessageReadFromInputPort {
@@ -94,6 +97,7 @@ impl From<streamlib_ipc_types::MessageReadFromAReservedSlot> for MessageReadFrom
             group_boundary: message.group_boundary,
             lost_since_last_read: message.lost_since_last_read,
             payload_descriptor: message.payload_descriptor,
+            beat_tick: message.beat_tick,
         }
     }
 }
@@ -167,6 +171,8 @@ struct PortBoundSubscriber {
     /// The samples this link holds, queued or with its reader, held to its
     /// port's mailbox depth plus borrow quota.
     samples_this_link_holds: SamplesOneInboundLinkHolds,
+    /// The newest tick of the project's beat a message on this link was written on.
+    newest_beat_tick_brought: Option<i64>,
 }
 
 /// A destination's channel subscribers and its notify-service [`Listener`],

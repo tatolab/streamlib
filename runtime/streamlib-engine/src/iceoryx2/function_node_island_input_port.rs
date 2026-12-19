@@ -268,6 +268,7 @@ impl InputPortFedByAFunctionNodeIsland {
                     group_boundary: message.group_boundary,
                     lost_since_last_read: message.lost_since_last_read,
                     payload_descriptor: message.payload_descriptor,
+                    beat_tick: None,
                 }));
             }
             FunctionNodeIslandOutputValue::ControlValue(channel_values) => {
@@ -301,6 +302,7 @@ impl InputPortFedByAFunctionNodeIsland {
             group_boundary: MessageGroupBoundary::StartsGroup,
             lost_since_last_read: 0,
             payload_descriptor,
+            beat_tick: None,
         }))
     }
 }

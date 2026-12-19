@@ -1,9 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The tick a continuous node's run is for, which the node reads while the
-//! run lasts: the same values for every node on the same tick, so motion
-//! moves by the tick's exact time rather than by when a node read the clock.
+//! The tick a continuous node's run, or the run of a reactive node that follows
+//! the beat, is for, which the node reads while the run lasts: the same values
+//! for every node on the same tick, so motion moves by the tick's exact time
+//! rather than by when a node read the clock.
 
 use std::cell::Cell;
 
@@ -26,6 +27,10 @@ pub struct TickOfARun {
     /// Ticks of the project's beat skipped just before this run, because the
     /// run before it went past them.
     pub ticks_skipped: u64,
+    /// Whether the run is on a tick of the project's beat, so `index` is the
+    /// beat's tick (or the step's, behind the step barrier) and what it writes
+    /// carries that tick; false for a run on an interval of the node's own.
+    pub on_the_projects_beat: bool,
 }
 
 /// The ticks a node's runs are for, each with the time since the one before.
@@ -33,15 +38,24 @@ pub struct TickOfARun {
 pub struct TicksOfANodesRuns {
     period_ns: i64,
     previous_pace_ns: Option<i64>,
+    on_the_projects_beat: bool,
 }
 
 impl TicksOfANodesRuns {
-    /// Ticks of runs whose pace has a period of `period_ns`: the beat's
-    /// period, the step, or the node's own interval.
+    /// Ticks of runs on an interval of the node's own, `period_ns` long.
     pub fn with_a_period_of(period_ns: i64) -> Self {
         Self {
             period_ns,
             previous_pace_ns: None,
+            on_the_projects_beat: false,
+        }
+    }
+
+    /// Ticks of runs on the project's beat, or on its steps, `period_ns` apart.
+    pub fn on_the_projects_beat_with_a_period_of(period_ns: i64) -> Self {
+        Self {
+            on_the_projects_beat: true,
+            ..Self::with_a_period_of(period_ns)
         }
     }
 
@@ -57,6 +71,7 @@ impl TicksOfANodesRuns {
             pace_ns,
             dt_ns,
             ticks_skipped,
+            on_the_projects_beat: self.on_the_projects_beat,
         }
     }
 }
@@ -65,10 +80,18 @@ thread_local! {
     static THE_TICK_OF_THE_RUN_IN_PROGRESS: Cell<Option<TickOfARun>> = const { Cell::new(None) };
 }
 
-/// The tick of the continuous run in progress on this thread, or `None`
-/// outside one: in a reactive or manual node, or between runs.
+/// The tick of the run in progress on this thread, or `None` outside one: in a
+/// manual node, a reactive node that does not follow the beat, or between runs.
 pub fn tick_of_the_run_in_progress() -> Option<TickOfARun> {
     THE_TICK_OF_THE_RUN_IN_PROGRESS.with(Cell::get)
+}
+
+/// The tick of the project's beat the run in progress on this thread is on,
+/// which every message it writes carries; `None` outside a run on the beat.
+pub fn beat_tick_of_the_run_in_progress() -> Option<i64> {
+    tick_of_the_run_in_progress()
+        .filter(|tick| tick.on_the_projects_beat)
+        .map(|tick| tick.index)
 }
 
 /// Run `run` as the run on `tick`, which [`tick_of_the_run_in_progress`]

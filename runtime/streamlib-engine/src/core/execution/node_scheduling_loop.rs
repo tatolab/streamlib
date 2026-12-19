@@ -7,10 +7,11 @@ use std::time::Duration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::os::fd::OwnedFd;
 
+use super::continuous_schedule::run_on_a_tick;
 pub use super::continuous_schedule::{
     ContinuousPace, ContinuousSchedule, next_continuous_deadline_ns,
 };
-use super::continuous_schedule::{TicksOfANodesRuns, run_on_a_tick};
+use super::reactive_runs_on_the_beat::ReactiveRunsOnTheBeat;
 use crate::core::context::{ProjectBeat, ProjectClock, ProjectClockSpec};
 use crate::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 
@@ -102,20 +103,32 @@ pub trait NodeSchedulingLoopHost {
         after: Option<u64>,
         longest_wait: Duration,
     ) -> Option<u64>;
+
+    /// The inbound links of a reactive node from nodes on its project's beat,
+    /// as the runtime last told it; `None` until told, and for a node that is
+    /// not reactive.
+    fn beat_inbound_link_ids(&self) -> Option<Arc<[String]>> {
+        None
+    }
 }
 
 // =============================================================================
 // Reactive
 // =============================================================================
 
+/// Run a reactive node: whenever an input arrives, or, while it follows the
+/// project's beat on `project_clock`, once for each tick its beat inbound
+/// links bring (see [`ReactiveRunsOnTheBeat`]).
 pub fn run_reactive_scheduling_loop(
     node_name_for_logs: &str,
     host: &mut impl NodeSchedulingLoopHost,
+    project_clock: &impl ClockANodeSchedulingLoopPacesOn,
 ) {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut waiter: Option<ReactiveLoopFdWaiter> = None;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut waiter_setup_failed = false;
+    let mut runs = ReactiveRunsOnTheBeat::default();
 
     loop {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -153,33 +166,35 @@ pub fn run_reactive_scheduling_loop(
         // Every path that is not waking on the listener drains it too, so the
         // next wait wakes only for a notification sent after this pass looked
         // at its ports, never for one it already answered.
-        if !ports_would_return_something(host).unwrap_or(false) {
+        if !runs.a_run_is_due(host, project_clock).unwrap_or(false) {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             let waited = match waiter.as_ref() {
-                Some(waiter) => match waiter.wait(REACTIVE_WAIT_BOUND) {
-                    ReactiveLoopWakeOutcome::Notified => {
-                        drain_input_listener(host);
-                        NodeSchedulingLoopControl::KeepRunning
-                    }
-                    ReactiveLoopWakeOutcome::ControlArrived => {
-                        if host.take_the_control_its_fd_announced()
-                            == NodeSchedulingLoopControl::Stop
-                        {
-                            return;
+                Some(waiter) => {
+                    match waiter.wait(runs.longest_wait(project_clock, REACTIVE_WAIT_BOUND)) {
+                        ReactiveLoopWakeOutcome::Notified => {
+                            drain_input_listener(host);
+                            NodeSchedulingLoopControl::KeepRunning
                         }
-                        continue;
-                    }
-                    ReactiveLoopWakeOutcome::Interrupted => {
-                        if host.after_a_signal_interrupted_a_wait()
-                            == NodeSchedulingLoopControl::Stop
-                        {
-                            return;
+                        ReactiveLoopWakeOutcome::ControlArrived => {
+                            if host.take_the_control_its_fd_announced()
+                                == NodeSchedulingLoopControl::Stop
+                            {
+                                return;
+                            }
+                            continue;
                         }
-                        continue;
+                        ReactiveLoopWakeOutcome::Interrupted => {
+                            if host.after_a_signal_interrupted_a_wait()
+                                == NodeSchedulingLoopControl::Stop
+                            {
+                                return;
+                            }
+                            continue;
+                        }
+                        ReactiveLoopWakeOutcome::TimedOut => continue,
+                        ReactiveLoopWakeOutcome::Error => wait_without_a_waiter_then_drain(host),
                     }
-                    ReactiveLoopWakeOutcome::TimedOut => continue,
-                    ReactiveLoopWakeOutcome::Error => wait_without_a_waiter_then_drain(host),
-                },
+                }
                 None => wait_without_a_waiter_then_drain(host),
             };
             #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -188,13 +203,13 @@ pub fn run_reactive_scheduling_loop(
                 return;
             }
 
-            if !ports_would_return_something(host).unwrap_or(true) {
+            if !runs.a_run_is_due(host, project_clock).unwrap_or(true) {
                 continue;
             }
         }
 
         loop {
-            host.process(true);
+            runs.run_the_run_due(host, project_clock);
 
             if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
                 tracing::info!("[{node_name_for_logs}] its scheduling loop was stopped");
@@ -207,7 +222,7 @@ pub fn run_reactive_scheduling_loop(
             // clears is one that check sees.
             drain_input_listener(host);
 
-            if !ports_would_return_something(host).unwrap_or(false) {
+            if !runs.a_run_is_due(host, project_clock).unwrap_or(false) {
                 break;
             }
         }
@@ -230,11 +245,6 @@ fn send_each_kept_message_to_a_reader_it_missed(host: &impl NodeSchedulingLoopHo
     if let Some(output_writer) = host.output_writer() {
         output_writer.send_each_kept_message_to_a_reader_it_missed();
     }
-}
-
-fn ports_would_return_something(host: &impl NodeSchedulingLoopHost) -> Option<bool> {
-    host.input_mailboxes()
-        .map(|mailboxes| mailboxes.any_port_has_data())
 }
 
 fn drain_input_listener(host: &impl NodeSchedulingLoopHost) {
@@ -307,7 +317,7 @@ fn run_continuous_scheduling_on_the_interval_grid(
 ) -> ContinuousLoopLeftItsMode {
     let pace = ContinuousPace::of(interval_ms, clock_it_paces_on.beat());
     let mut schedule = ContinuousSchedule::starting_at(pace, clock_it_paces_on.pace_now_ns());
-    let mut ticks = TicksOfANodesRuns::with_a_period_of(pace.period_ns());
+    let mut ticks = pace.ticks_of_its_runs();
     let mut ticks_skipped_before_this_run = 0;
 
     loop {
@@ -355,7 +365,7 @@ fn run_continuous_scheduling_in_steps(
         ContinuousPace::TheProjectsBeat(_) => None,
     };
     let mut next_deadline_ns: Option<i64> = None;
-    let mut ticks = TicksOfANodesRuns::with_a_period_of(pace.period_ns());
+    let mut ticks = pace.ticks_of_its_runs();
 
     loop {
         if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
