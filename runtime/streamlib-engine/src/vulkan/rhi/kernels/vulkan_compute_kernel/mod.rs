@@ -659,6 +659,20 @@ impl VulkanComputeKernel {
     }
 }
 
+impl VulkanComputeKernel {
+    /// A weak reference to the kernel, upgraded by a test to see whether the
+    /// kernel was destroyed.
+    #[cfg(test)]
+    pub(crate) fn downgrade(&self) -> std::sync::Weak<VulkanComputeKernelInner> {
+        // SAFETY: `handle` is `Arc::into_raw(Arc<VulkanComputeKernelInner>)`,
+        // and the `Arc` rebuilt here is never dropped, so the count is unchanged.
+        let kernel = std::mem::ManuallyDrop::new(unsafe {
+            Arc::from_raw(self.handle as *const VulkanComputeKernelInner)
+        });
+        Arc::downgrade(&kernel)
+    }
+}
+
 impl Clone for VulkanComputeKernel {
     fn clone(&self) -> Self {
         if !self.handle.is_null() {

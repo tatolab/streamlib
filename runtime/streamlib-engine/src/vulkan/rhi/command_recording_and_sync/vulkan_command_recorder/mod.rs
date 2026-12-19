@@ -34,8 +34,8 @@ pub(crate) use command_recorder_clears::WholeTextureClearedTo;
 pub use rhi_command_recorder_handle::RhiCommandRecorder;
 
 /// A kernel a recording recorded, kept by the recorder until the recording's
-/// submission is noted on it: one let go of before then is destroyed only once
-/// that submission has completed, never before it is submitted.
+/// submission has completed: one let go of meanwhile is destroyed only then,
+/// by the recorder, never on a thread that would wait for that submission.
 enum KernelARecordingRecorded {
     Compute(VulkanComputeKernel),
     Graphics(VulkanGraphicsKernel),
@@ -200,6 +200,9 @@ pub(crate) struct RhiCommandRecorderInner {
     /// Each kernel the open recording recorded, kept until its submission is
     /// noted on it once the queue takes it.
     kernels_recorded_since_begin: Vec<KernelARecordingRecorded>,
+    /// Each kernel the submission in flight recorded, kept until that
+    /// submission has completed.
+    kernels_kept_until_the_submission_in_flight_completes: Vec<KernelARecordingRecorded>,
     /// Set by [`Self::time_each_recording_on_the_gpu`].
     gpu_timestamps: Option<command_recorder_gpu_timing::RecorderGpuTimestamps>,
     state: Mutex<RecorderState>,
@@ -267,6 +270,7 @@ impl RhiCommandRecorderInner {
             submission_in_flight: false,
             latest_submission: HostVulkanQueueSubmissionsSnapshot::default(),
             kernels_recorded_since_begin: Vec::new(),
+            kernels_kept_until_the_submission_in_flight_completes: Vec::new(),
             gpu_timestamps: None,
             state: Mutex::new(RecorderState::Idle),
         })
@@ -354,6 +358,8 @@ impl RhiCommandRecorderInner {
         *state = RecorderState::Recording;
         drop(state);
         self.kernels_recorded_since_begin.clear();
+        self.kernels_kept_until_the_submission_in_flight_completes
+            .clear();
         self.record_the_opening_gpu_timestamp();
         Ok(())
     }

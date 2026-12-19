@@ -660,7 +660,7 @@ impl GpuContext {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),
         };
-        self.idle_pass_list_recorders.lock().push(recorder);
+        self.hand_a_pass_list_recorder_whose_submission_completed_back(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();
         tracing::debug!(
             rhi_op = "wait_for_the_pass_list",
@@ -760,7 +760,7 @@ impl GpuContext {
             &mut recorder,
             &in_flight.names_of_the_timed_passes,
         );
-        self.idle_pass_list_recorders.lock().push(recorder);
+        self.hand_a_pass_list_recorder_whose_submission_completed_back(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();
         Ok(PassListCompletionRead::Completed(gpu_times))
     }
@@ -795,6 +795,19 @@ impl GpuContext {
         run_once_submitted: impl FnOnce() + Send + 'static,
     ) {
         *self.pass_list_submitted_hook.lock() = Some(Box::new(run_once_submitted));
+    }
+
+    /// Hand `recorder`, whose submission has completed, back to the pool,
+    /// letting go of the kernels that submission recorded, so an idle recorder
+    /// keeps none alive.
+    fn hand_a_pass_list_recorder_whose_submission_completed_back(
+        &self,
+        mut recorder: RhiCommandRecorder,
+    ) {
+        recorder
+            .host_inner_mut()
+            .let_go_of_the_kernels_its_submission_recorded_once_it_completed();
+        self.idle_pass_list_recorders.lock().push(recorder);
     }
 
     /// Hold `held_until_it_completes`, what a submission reads or writes,

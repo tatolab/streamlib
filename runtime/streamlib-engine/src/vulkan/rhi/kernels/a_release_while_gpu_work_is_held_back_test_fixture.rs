@@ -88,6 +88,18 @@ impl WhatAReleaseDidWhileGpuWorkWasHeld {
         self.assert_another_stream_never_stalled(what_was_released);
     }
 
+    /// Assert `what_ran`, run while its own GPU work was held back, ended
+    /// without waiting for that work, and held up none of the submissions
+    /// another stream made meanwhile.
+    pub(crate) fn assert_it_ended_while_the_work_was_held(&self, what_ran: &str) {
+        self.log(what_ran);
+        assert!(
+            self.ended_while_the_work_was_held_after.is_some(),
+            "{what_ran} waited for the GPU work it held back: {self:?}"
+        );
+        self.assert_another_stream_never_stalled(what_ran);
+    }
+
     /// Assert the release, of `what_was_released`, waited for its own
     /// held-back work, ended once that work was let go, and held up none of
     /// the submissions another stream made while it waited.
