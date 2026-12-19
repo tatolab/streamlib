@@ -181,11 +181,7 @@ fn a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running() {
     let submissions_before = sandbox.host_inner().compute_batches_submitted();
     std::thread::scope(|scope| {
         // Dropped before the scope joins the projects' threads, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &device,
-            timeline: &gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(&device, &gate);
         let first_project = scope.spawn(|| {
             run_one_dispatch(
                 &sandbox,
@@ -307,11 +303,7 @@ fn a_second_projects_dispatch_of_the_same_kernel_is_submitted_while_the_firsts_i
     let submissions_before = sandbox.host_inner().compute_batches_submitted();
     std::thread::scope(|scope| {
         // Dropped before the scope joins the projects' threads, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &device,
-            timeline: &gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(&device, &gate);
         let first_project = scope.spawn(|| {
             run_one_dispatch(
                 &sandbox,
@@ -396,11 +388,7 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
     let waits_for_a_free_set_before = sandbox.host_inner().batches_waiting_for_a_free_slot();
     std::thread::scope(|scope| {
         // Dropped before the scope joins the projects' threads, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &device,
-            timeline: &gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(&device, &gate);
         let mut running_projects = Vec::new();
         for (index, (texture_id, shade)) in projects.into_iter().enumerate() {
             let sandbox = &sandbox;
@@ -445,6 +433,104 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
             submissions_before + 3,
             "the third project's dispatch never reached the queue once the first two's work ran",
         );
+        for project in running_projects {
+            let response = project.join().expect("a project's thread");
+            assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
+        }
+    });
+    assert_each_holds_its_own_shade(&sandbox, &projects, &held);
+    drop(held);
+}
+
+/// Three projects dispatching one kernel, which holds two batch descriptor
+/// sets, the first two's work held back on the GPU behind two gates: the third
+/// waits on the set whose work completes first, so once only the first's work
+/// is let go it reaches the queue, the second's still held. Waiting on the set
+/// the second holds would keep it from the queue until that work ran too.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_third_projects_dispatch_with_both_sets_in_flight_takes_the_first_to_come_free() {
+    use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
+    use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a kernel with every batch set in flight: no GPU — skipping");
+        return;
+    };
+    assert_eq!(crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS, 2);
+    let kernel_id = register_the_shaded_kernel(&sandbox);
+    let projects = [
+        ("first-to-free", 200),
+        ("held-longer", 120),
+        ("waiting-third", 40),
+    ];
+    let held = seeded_chain_textures(&sandbox, projects.map(|(texture_id, _)| texture_id));
+    // Every project's texture is bound once first; see the warm-up in
+    // `a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running`.
+    for (texture_id, _) in projects {
+        let warm_up = run_one_dispatch(
+            &sandbox,
+            format!("{texture_id}-warm-up"),
+            shaded_dispatch(&kernel_id, texture_id, 0),
+        );
+        assert!(matches!(warm_up, EscalateResponse::Ok(_)), "{warm_up:?}");
+    }
+
+    let (device, first_gate) = hold_every_compute_dispatch_back(&sandbox);
+    let second_gate = std::sync::Arc::new(
+        HostVulkanTimelineSemaphore::new(device.device(), 0).expect("a host timeline"),
+    );
+    let third_gate = std::sync::Arc::new(
+        HostVulkanTimelineSemaphore::new(device.device(), 1).expect("a host timeline"),
+    );
+    let gates = [&first_gate, &second_gate, &third_gate];
+    let submissions_before = sandbox.host_inner().compute_batches_submitted();
+    let waits_for_a_free_set_before = sandbox.host_inner().batches_waiting_for_a_free_slot();
+    std::thread::scope(|scope| {
+        // Dropped before the scope joins the projects' threads, a panic included.
+        let second_held = GpuLetGoOnDrop::holding_back(&device, &second_gate);
+        let first_held = GpuLetGoOnDrop::holding_back(&device, &first_gate);
+        let mut running_projects = Vec::new();
+        for (index, (texture_id, shade)) in projects.into_iter().enumerate() {
+            sandbox
+                .host_inner()
+                .hold_every_compute_batch_back_until(std::sync::Arc::clone(gates[index]), 1);
+            let sandbox = &sandbox;
+            let kernel_id = &kernel_id;
+            running_projects.push(scope.spawn(move || {
+                run_one_dispatch(
+                    sandbox,
+                    texture_id.to_string(),
+                    shaded_dispatch(kernel_id, texture_id, shade),
+                )
+            }));
+            if index < 2 {
+                wait_for_the_submission_count_to_reach(
+                    sandbox,
+                    submissions_before + index + 1,
+                    "a project with a batch descriptor set free never reached the queue",
+                );
+            }
+        }
+        let gave_up_at = std::time::Instant::now() + A_DISPATCH_REACHES_THE_QUEUE_WITHIN;
+        while sandbox.host_inner().batches_waiting_for_a_free_slot() == waits_for_a_free_set_before
+        {
+            assert!(
+                std::time::Instant::now() < gave_up_at,
+                "the third project's dispatch never found both of the kernel's batch descriptor \
+                 sets in use"
+            );
+            std::thread::yield_now();
+        }
+
+        first_held.let_go();
+        wait_for_the_submission_count_to_reach(
+            &sandbox,
+            submissions_before + 3,
+            "the third project's dispatch waited on the set whose work is still held, not the \
+             one whose work was let go",
+        );
+        second_held.let_go();
         for project in running_projects {
             let response = project.join().expect("a project's thread");
             assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
