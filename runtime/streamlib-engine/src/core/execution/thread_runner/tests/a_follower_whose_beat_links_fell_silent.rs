@@ -46,9 +46,7 @@ fn an_input_queued_while_the_beat_links_bring_nothing_newer_runs_once_they_fall_
     let link_into_beat = a_test_link_into(&mailboxes, "beat");
     let link_into_plain = a_test_link_into(&mailboxes, "plain");
 
-    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::Real {
-        beat: BEAT,
-    }));
+    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::real_at(BEAT)));
     let step_progress = Arc::new(StepProgressOfOneNode::default());
     step_progress.set_beat_inbound_link_ids(Arc::from(["L-test-beat".to_string()]));
     let runs: Arc<Mutex<Vec<(Option<i64>, Instant)>>> = Arc::default();

@@ -4,7 +4,7 @@
 use serde::de::DeserializeOwned;
 
 use crate::core::error::{Error, Result};
-use crate::core::execution::continuous_schedule::beat_tick_a_follower_reads_up_to;
+use crate::core::execution::continuous_schedule::beat_tick_a_run_reads_up_to;
 use crate::iceoryx2::channel_name::InboundLinkName;
 use crate::iceoryx2::input_port_message_payload::{BorrowedChannelSample, InputPortMessagePayload};
 use crate::iceoryx2::loss_counters::InboundLinkDroppedBagCounter;
@@ -261,7 +261,7 @@ impl InputMailboxesInner {
             }
             let popped = match (
                 port_config.mailbox.read_mode(),
-                beat_tick_a_follower_reads_up_to(),
+                beat_tick_a_run_reads_up_to(),
             ) {
                 (ReadMode::SkipToLatest, None) => port_config.mailbox.pop_latest(),
                 (ReadMode::SkipToLatest, Some(beat_tick)) => port_config

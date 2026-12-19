@@ -124,7 +124,7 @@ pub fn the_project_root_graph_document(
         "nodes": placing_nodes,
         "links": [],
     });
-    if let Some(clock) = project_file.clock {
+    if let Some(clock) = &project_file.clock {
         root[COMP_DOCUMENT_CLOCK_KEY] =
             serde_json::to_value(clock).expect("a clock spec writes as JSON");
     }

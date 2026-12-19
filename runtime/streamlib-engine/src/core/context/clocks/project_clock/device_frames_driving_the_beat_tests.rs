@@ -1,0 +1,233 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeatSource;
+
+use std::time::Duration;
+
+use super::*;
+use crate::core::context::{DrivenBy, ProjectBeat, ProjectClockSpec};
+use crate::core::execution::continuous_schedule::beat_tick_of_the_run_in_progress;
+
+const SIXTIETH_NS: i64 = 16_666_667;
+/// The machine time the clocks of these tests start at, long before the machine's own now, so a
+/// test decides each frame's machine time itself; a real clock's pace time is the machine's time.
+const STARTS_AT_MACHINE_NS: i64 = 0;
+const THE_CAMERAS_NODE_RUN_ID: &str = "camera-node-run";
+
+fn a_clock_naming_a_camera() -> ProjectClock {
+    let project_clock = ProjectClock::starting_at(
+        ProjectClockSpec::Real {
+            beat: ProjectBeat::DEFAULT,
+            beat_source: Some(ProjectBeatSource::Node("camera".to_string())),
+        },
+        STARTS_AT_MACHINE_NS,
+    );
+    project_clock.note_the_node_its_beat_source_resolves_to(Some(THE_CAMERAS_NODE_RUN_ID));
+    project_clock
+}
+
+fn machine_ns_at_pace(pace_ns: i64) -> i64 {
+    pace_ns
+}
+
+/// The beat tick the camera writes the frame of `sequence` on, captured at pace time
+/// `capture_pace_ns` and landing at pace time `lands_pace_ns`.
+fn written_by(
+    project_clock: &ProjectClock,
+    node_run_id: &str,
+    sequence: u64,
+    capture_pace_ns: i64,
+    lands_pace_ns: i64,
+) -> Option<i64> {
+    project_clock.write_on_a_device_frame_when(
+        node_run_id,
+        sequence,
+        machine_ns_at_pace(capture_pace_ns),
+        || machine_ns_at_pace(lands_pace_ns),
+        beat_tick_of_the_run_in_progress,
+    )
+}
+
+/// Publish the tick of every frame reported, as the coordinator does.
+fn publish_the_ticks_reported(project_clock: &ProjectClock) {
+    let mut reports = Vec::new();
+    project_clock.take_the_device_frame_reports_waiting_up_to(Duration::ZERO, &mut reports);
+    for report in reports {
+        project_clock.publish_the_tick_of_a_device_frame(report);
+    }
+}
+
+fn newest_published(project_clock: &ProjectClock) -> Option<i64> {
+    match project_clock.beat_as_it_is_driven().driven_by {
+        DrivenBy::DeviceFrames { newest, .. } => Some(newest.index),
+        DrivenBy::ItsTimer { .. } => None,
+    }
+}
+
+/// A frame captured on one tick of the timer lands three ticks later: its tick is decided as it
+/// lands, with the clock held, so it is the tick after the timer's then, and the tick published
+/// is that same tick.
+///
+/// Fail-without-fix: decide the frame's tick from when it was captured, and it is written on a
+/// tick the timer had reached by the time it landed, one a node on the timer may have run.
+#[test]
+fn a_frame_is_written_after_the_tick_the_timer_stands_on_when_it_lands() {
+    let project_clock = a_clock_naming_a_camera();
+    let lands_pace_ns = 9 * SIXTIETH_NS + 1_000;
+    let timers_tick_when_it_lands = project_clock
+        .beat_as_it_is_driven()
+        .current_tick_index(lands_pace_ns);
+
+    let stamp = written_by(
+        &project_clock,
+        THE_CAMERAS_NODE_RUN_ID,
+        0,
+        6 * SIXTIETH_NS + 1_000,
+        lands_pace_ns,
+    )
+    .expect("the frame is written on a tick of the beat");
+    assert_eq!(stamp, timers_tick_when_it_lands + 1);
+
+    publish_the_ticks_reported(&project_clock);
+    assert_eq!(newest_published(&project_clock), Some(stamp));
+}
+
+/// Through a dropped frame, a device that starts its sequence again, a fall into silence and the
+/// frames coming back, every tick the coordinator publishes is the tick its frame was written on,
+/// and only the frames the device dropped are counted passed over.
+///
+/// Fail-without-fix: have the coordinator decide where a frame anchors the beat as it takes the
+/// frame's report in, raised past the timer it reads then, and the tick it publishes is not the
+/// one the frame was written on.
+#[test]
+fn every_tick_published_is_the_tick_its_frame_was_written_on() {
+    let project_clock = a_clock_naming_a_camera();
+    let mut pace_ns = 3 * SIXTIETH_NS;
+    let mut stamps = Vec::new();
+    let mut write_and_publish = |sequence: u64, pace_ns: i64| {
+        let stamp = written_by(
+            &project_clock,
+            THE_CAMERAS_NODE_RUN_ID,
+            sequence,
+            pace_ns,
+            pace_ns,
+        )
+        .expect("the frame is written on a tick of the beat");
+        publish_the_ticks_reported(&project_clock);
+        assert_eq!(
+            newest_published(&project_clock),
+            Some(stamp),
+            "the frame of sequence {sequence} at pace {pace_ns}"
+        );
+        stamps.push(stamp);
+    };
+    for sequence in [100, 101, 102, 105, 106, 0, 1] {
+        write_and_publish(sequence, pace_ns);
+        pace_ns += SIXTIETH_NS;
+    }
+
+    let silent_until_ns = pace_ns + 10 * SIXTIETH_NS;
+    {
+        let writes_held_off = project_clock.hold_off_device_frame_writes();
+        assert!(
+            project_clock.hand_the_beat_to_its_timer_after_its_source_fell_silent(
+                &writes_held_off,
+                silent_until_ns
+            )
+        );
+    }
+    pace_ns = silent_until_ns + 3 * SIXTIETH_NS;
+    for sequence in [2, 3] {
+        write_and_publish(sequence, pace_ns);
+        pace_ns += SIXTIETH_NS;
+    }
+
+    assert!(
+        stamps.windows(2).all(|pair| pair[0] < pair[1]),
+        "ticks only rise: {stamps:?}"
+    );
+    assert_eq!(
+        project_clock.published().beat_ticks_the_source_skipped,
+        2,
+        "the two frames the device dropped are counted, an anchor passes over none"
+    );
+}
+
+/// The clock's beat source resolves to no node in this process, then to the camera, then, the
+/// camera renamed, to another: the camera's frames drive the beat only while it resolves to the
+/// camera, and the timer drives it otherwise.
+///
+/// Fail-without-fix: decide once, as the node is set up, whether it drives the beat, and a
+/// node renamed away from the name keeps driving it.
+#[test]
+fn only_the_node_the_beat_source_resolves_to_now_drives_the_beat() {
+    let project_clock = a_clock_naming_a_camera();
+    project_clock.note_the_node_its_beat_source_resolves_to(None);
+    assert_eq!(
+        written_by(&project_clock, THE_CAMERAS_NODE_RUN_ID, 0, 100, 100),
+        None
+    );
+    publish_the_ticks_reported(&project_clock);
+    assert!(
+        !project_clock
+            .beat_as_it_is_driven()
+            .is_driven_by_device_frames()
+    );
+
+    project_clock.note_the_node_its_beat_source_resolves_to(Some(THE_CAMERAS_NODE_RUN_ID));
+    let stamp = written_by(&project_clock, THE_CAMERAS_NODE_RUN_ID, 1, 200, 200);
+    publish_the_ticks_reported(&project_clock);
+    assert_eq!(newest_published(&project_clock), stamp);
+
+    project_clock.note_the_node_its_beat_source_resolves_to(Some("another-node-run"));
+    assert_eq!(
+        written_by(&project_clock, THE_CAMERAS_NODE_RUN_ID, 2, 300, 300),
+        None
+    );
+    publish_the_ticks_reported(&project_clock);
+    assert_eq!(newest_published(&project_clock), stamp);
+}
+
+#[test]
+fn a_clock_naming_no_beat_source_writes_each_frame_as_it_is() {
+    let project_clock = ProjectClock::starting_at(ProjectClockSpec::real(), STARTS_AT_MACHINE_NS);
+    project_clock.note_the_node_its_beat_source_resolves_to(Some(THE_CAMERAS_NODE_RUN_ID));
+    assert_eq!(
+        written_by(&project_clock, THE_CAMERAS_NODE_RUN_ID, 0, 100, 100),
+        None
+    );
+    assert!(
+        !project_clock
+            .beat_as_it_is_driven()
+            .is_driven_by_device_frames()
+    );
+}
+
+#[test]
+fn a_wait_for_a_tick_wakes_on_the_tick_published_and_ends_once_the_timer_drives_the_beat() {
+    let project_clock = a_clock_naming_a_camera();
+    let stamp = written_by(&project_clock, THE_CAMERAS_NODE_RUN_ID, 0, 100, 100)
+        .expect("the frame is written on a tick of the beat");
+    publish_the_ticks_reported(&project_clock);
+    assert_eq!(
+        project_clock.wait_for_a_beat_tick_published_after(Some(stamp - 1), Duration::ZERO),
+        BeatTickPublishedAfter::Published(ProjectBeatTick {
+            index: stamp,
+            pace_ns: 100
+        })
+    );
+    assert_eq!(
+        project_clock.wait_for_a_beat_tick_published_after(Some(stamp), Duration::ZERO),
+        BeatTickPublishedAfter::NoneYet
+    );
+    {
+        let writes_held_off = project_clock.hold_off_device_frame_writes();
+        project_clock
+            .hand_the_beat_to_its_timer_after_its_source_fell_silent(&writes_held_off, 500);
+    }
+    assert_eq!(
+        project_clock.wait_for_a_beat_tick_published_after(Some(stamp), Duration::ZERO),
+        BeatTickPublishedAfter::DeviceFramesNoLongerDriveTheBeat
+    );
+}

@@ -502,7 +502,7 @@ impl Graph {
 
     /// The clock the comp this graph was loaded as runs on.
     pub fn project_clock_spec(&self) -> ProjectClockSpec {
-        self.project_clock_spec
+        self.project_clock_spec.clone()
     }
 
     /// Whether this graph is an open project's, whose root places each of its comps.
@@ -705,7 +705,7 @@ impl Graph {
             asset: self.comp_asset.map(|comp_asset| comp_asset.to_string()),
             display_name: self.comp_display_name.clone(),
             project_id: self.loaded_project_id.clone(),
-            clock: (!self.project_clock_spec.is_real()).then_some(self.project_clock_spec),
+            clock: (!self.project_clock_spec.is_real()).then_some(self.project_clock_spec.clone()),
             project_root: self.project_root,
             comps_that_do_not_read: self.comps_that_do_not_read.clone(),
             nodes: self

@@ -8,6 +8,8 @@
 
 use std::cell::Cell;
 
+use crate::core::context::ProjectBeatAsItIsDriven;
+
 #[cfg(test)]
 mod tests;
 
@@ -45,6 +47,33 @@ pub enum WhatTheTickCounts {
     /// what its inputs brought: what the run writes carries the tick, and its
     /// `newest` reads take no message written on a later tick.
     TheProjectsBeatFollowedFromItsInputs,
+    /// The project's beat while the frames of its source drive it, which the
+    /// node runs on itself as each tick is published: what the run writes
+    /// carries the tick, and its `newest` reads take no message written on a
+    /// later tick, so a run that starts late never takes the next frame.
+    TheProjectsBeatDrivenByDeviceFrames,
+}
+
+/// How a run's `dt` is counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HowDtIsCounted {
+    /// The pace time between the run's tick and the previous run's.
+    ByPaceTime,
+    /// The beat's period times the ticks between the run's and the previous
+    /// run's, whatever their pace times: on device frames, whose captures jitter.
+    ByTheBeatsPeriodPerTick,
+}
+
+impl HowDtIsCounted {
+    /// How a run's `dt` is counted on the beat as `driven` drives it: by the
+    /// beat's period per tick on device frames, by pace time on its timer.
+    pub fn on_the_beat_as_it_is_driven(driven: &ProjectBeatAsItIsDriven) -> Self {
+        if driven.is_driven_by_device_frames() {
+            Self::ByTheBeatsPeriodPerTick
+        } else {
+            Self::ByPaceTime
+        }
+    }
 }
 
 /// The ticks a node's runs are for, each with the time since the one before.
@@ -52,7 +81,9 @@ pub enum WhatTheTickCounts {
 pub struct TicksOfANodesRuns {
     period_ns: i64,
     previous_pace_ns: Option<i64>,
+    previous_index: Option<i64>,
     counts: WhatTheTickCounts,
+    dt_is_counted: HowDtIsCounted,
 }
 
 impl TicksOfANodesRuns {
@@ -71,17 +102,49 @@ impl TicksOfANodesRuns {
         Self {
             period_ns,
             previous_pace_ns: None,
+            previous_index: None,
             counts,
+            dt_is_counted: HowDtIsCounted::ByPaceTime,
+        }
+    }
+
+    /// Ticks that count `counts`, each run's `dt` `period_ns` times the ticks
+    /// since the previous run's, whatever the pace time between them.
+    pub fn counting_the_beats_period_per_tick(counts: WhatTheTickCounts, period_ns: i64) -> Self {
+        Self {
+            dt_is_counted: HowDtIsCounted::ByTheBeatsPeriodPerTick,
+            ..Self::counting(counts, period_ns)
+        }
+    }
+
+    /// Ticks that count `counts` on the beat as `driven` drives it, each run's
+    /// `dt` counted as [`HowDtIsCounted::on_the_beat_as_it_is_driven`] says.
+    pub fn on_the_beat_as_it_is_driven(
+        counts: WhatTheTickCounts,
+        driven: &ProjectBeatAsItIsDriven,
+    ) -> Self {
+        Self {
+            dt_is_counted: HowDtIsCounted::on_the_beat_as_it_is_driven(driven),
+            ..Self::counting(counts, driven.beat().period_ns_rounded())
         }
     }
 
     /// The tick of a run due at `pace_ns` as tick `index`, after
     /// `ticks_skipped` were skipped.
     pub fn of_a_run_due(&mut self, index: i64, pace_ns: i64, ticks_skipped: u64) -> TickOfARun {
-        let dt_ns = self
-            .previous_pace_ns
-            .map_or(self.period_ns, |previous| pace_ns.saturating_sub(previous));
+        let dt_ns = match self.dt_is_counted {
+            HowDtIsCounted::ByPaceTime => self
+                .previous_pace_ns
+                .map_or(self.period_ns, |previous| pace_ns.saturating_sub(previous)),
+            HowDtIsCounted::ByTheBeatsPeriodPerTick => {
+                self.previous_index.map_or(self.period_ns, |previous| {
+                    self.period_ns
+                        .saturating_mul(index.saturating_sub(previous).max(1))
+                })
+            }
+        };
         self.previous_pace_ns = Some(pace_ns);
+        self.previous_index = Some(index);
         TickOfARun {
             index,
             pace_ns,
@@ -110,12 +173,19 @@ pub fn beat_tick_of_the_run_in_progress() -> Option<i64> {
         .map(|tick| tick.index)
 }
 
-/// The tick of the project's beat a reactive node that follows it is running
-/// on, on this thread, past which its `newest` reads take nothing; `None`
-/// outside such a run.
-pub fn beat_tick_a_follower_reads_up_to() -> Option<i64> {
+/// The tick of the project's beat the run in progress on this thread is on,
+/// past which its `newest` reads take nothing: a run of a reactive node that
+/// follows the beat, or of a continuous node on the ticks of device frames;
+/// `None` outside such a run.
+pub fn beat_tick_a_run_reads_up_to() -> Option<i64> {
     tick_of_the_run_in_progress()
-        .filter(|tick| tick.counts == WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs)
+        .filter(|tick| {
+            matches!(
+                tick.counts,
+                WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs
+                    | WhatTheTickCounts::TheProjectsBeatDrivenByDeviceFrames
+            )
+        })
         .map(|tick| tick.index)
 }
 

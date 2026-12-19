@@ -445,10 +445,8 @@ mod tests {
     #[test]
     fn a_helper_reads_the_beat_its_projects_real_clock_names() {
         let ntsc = crate::core::context::ProjectBeat::new(60_000, 1_001).unwrap();
-        let (clock, reader) = a_clock_on_a_board_and_a_helper_reading_it(
-            ProjectClockSpec::Real { beat: ntsc },
-            1_000,
-        );
+        let (clock, reader) =
+            a_clock_on_a_board_and_a_helper_reading_it(ProjectClockSpec::real_at(ntsc), 1_000);
         assert_eq!(clock.beat(), ntsc);
         assert_eq!(
             crate::core::context::beat_of_a_published_clock(&reader.read()),

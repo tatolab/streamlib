@@ -83,7 +83,7 @@ fn a_run_ending_exactly_on_the_next_tick_skips_nothing() {
     let sixty = ProjectBeat::DEFAULT;
     let ran = sixty.tick_at(0);
     assert_eq!(
-        sixty.tick_after(ran, 16_666_667),
+        AnchoredProjectBeat::from(sixty).tick_after(ran, 16_666_667),
         (sixty.tick_at(16_666_667), 0)
     );
 }
@@ -94,7 +94,7 @@ fn a_run_past_ticks_skips_them_and_never_catches_up() {
     let ran = sixty.tick_at(0);
     // The run ended inside tick 3: ticks 1 and 2 are skipped, and tick 3,
     // already fallen, runs next.
-    let (next, skipped) = sixty.tick_after(ran, 55_000_000);
+    let (next, skipped) = AnchoredProjectBeat::from(sixty).tick_after(ran, 55_000_000);
     assert_eq!(next.index, 3);
     assert_eq!(skipped, 2);
     assert!(next.pace_ns <= 55_000_000, "the next tick is due at once");
@@ -104,7 +104,7 @@ fn a_run_past_ticks_skips_them_and_never_catches_up() {
 fn a_clock_set_back_never_runs_a_tick_twice() {
     let sixty = ProjectBeat::DEFAULT;
     let ran = sixty.tick_at(50_000_000);
-    let (next, skipped) = sixty.tick_after(ran, 0);
+    let (next, skipped) = AnchoredProjectBeat::from(sixty).tick_after(ran, 0);
     assert_eq!(next.index, ran.index + 1);
     assert_eq!(skipped, 0);
 }
@@ -155,7 +155,7 @@ fn a_real_clock_reads_its_beat_and_writes_it_only_when_it_is_not_60() {
         serde_json::from_value(serde_json::json!({"mode": "real"})).unwrap();
     assert_eq!(bare, ProjectClockSpec::real());
     assert_eq!(
-        serde_json::to_value(bare).unwrap(),
+        serde_json::to_value(&bare).unwrap(),
         serde_json::json!({"mode": "real"})
     );
 
@@ -164,6 +164,35 @@ fn a_real_clock_reads_its_beat_and_writes_it_only_when_it_is_not_60() {
         "beat": {"frames": 60_000, "per_seconds": 1_001},
     });
     let ntsc: ProjectClockSpec = serde_json::from_value(ntsc_document.clone()).unwrap();
-    assert_eq!(ntsc, ProjectClockSpec::Real { beat: NTSC });
-    assert_eq!(serde_json::to_value(ntsc).unwrap(), ntsc_document);
+    assert_eq!(ntsc, ProjectClockSpec::real_at(NTSC));
+    assert_eq!(serde_json::to_value(&ntsc).unwrap(), ntsc_document);
+}
+
+#[test]
+fn a_beat_counted_from_pace_time_zero_ticks_as_the_beat_itself() {
+    let anchored = super::AnchoredProjectBeat::from(NTSC);
+    for pace_ns in [0, 1, 16_683_349, 16_683_350, 3_600_000_000_000] {
+        assert_eq!(anchored.tick_at(pace_ns), NTSC.tick_at(pace_ns));
+    }
+    for index in [0, 1, 59_940, 215_784] {
+        assert_eq!(anchored.pace_ns_of_tick(index), NTSC.pace_ns_of_tick(index));
+    }
+}
+
+#[test]
+fn a_beat_counted_from_an_anchor_starts_at_its_tick_and_keeps_the_rate_after_it() {
+    let anchored = super::AnchoredProjectBeat {
+        beat: ProjectBeat::DEFAULT,
+        anchor: super::ProjectBeatAnchor {
+            tick_index: 1_000,
+            pace_ns: 5_000_000_123,
+        },
+    };
+    assert_eq!(anchored.tick_at(5_000_000_123).index, 1_000);
+    assert_eq!(anchored.tick_at(5_000_000_122).index, 999);
+    assert_eq!(anchored.pace_ns_of_tick(1_000), 5_000_000_123);
+    assert_eq!(anchored.pace_ns_of_tick(1_060), 6_000_000_123);
+    assert_eq!(anchored.tick_at(6_000_000_123).index, 1_060);
+    let (next, skipped) = anchored.tick_after(anchored.tick_at(5_000_000_123), 5_050_000_123);
+    assert_eq!((next.index, skipped), (1_003, 2));
 }

@@ -115,13 +115,51 @@ fn only_a_run_a_reactive_node_follows_from_its_inputs_caps_its_newest_reads() {
     assert_eq!(
         run_on_a_tick(followed, || (
             beat_tick_of_the_run_in_progress(),
-            beat_tick_a_follower_reads_up_to()
+            beat_tick_a_run_reads_up_to()
         )),
         (Some(7), Some(7))
     );
     assert_eq!(
-        run_on_a_tick(on_the_beat, beat_tick_a_follower_reads_up_to),
+        run_on_a_tick(on_the_beat, beat_tick_a_run_reads_up_to),
         None,
         "a continuous node's newest reads take the newest message, whatever its tick"
     );
+}
+
+#[test]
+fn a_run_on_the_ticks_of_device_frames_caps_its_newest_reads() {
+    let on_a_device_frame = TicksOfANodesRuns::counting_the_beats_period_per_tick(
+        WhatTheTickCounts::TheProjectsBeatDrivenByDeviceFrames,
+        SIXTIETH_NS,
+    )
+    .of_a_run_due(7, 7 * SIXTIETH_NS + 1_234, 0);
+
+    assert_eq!(
+        run_on_a_tick(on_a_device_frame, || (
+            beat_tick_of_the_run_in_progress(),
+            beat_tick_a_run_reads_up_to()
+        )),
+        (Some(7), Some(7))
+    );
+}
+
+#[test]
+fn a_run_on_the_ticks_of_device_frames_counts_dt_by_the_beats_period_whatever_its_captures() {
+    let mut ticks = TicksOfANodesRuns::counting_the_beats_period_per_tick(
+        WhatTheTickCounts::TheProjectsBeatDrivenByDeviceFrames,
+        SIXTIETH_NS,
+    );
+    let first = ticks.of_a_run_due(100, 1_000_000_000, 0);
+    let jittered_early = ticks.of_a_run_due(101, 1_000_000_000 + SIXTIETH_NS - 2_000_000, 0);
+    let after_a_skipped_tick =
+        ticks.of_a_run_due(103, 1_000_000_000 + 3 * SIXTIETH_NS + 1_500_000, 1);
+
+    assert_eq!(first.dt_ns, SIXTIETH_NS);
+    assert_eq!(jittered_early.dt_ns, SIXTIETH_NS);
+    assert_eq!(
+        jittered_early.pace_ns,
+        1_000_000_000 + SIXTIETH_NS - 2_000_000
+    );
+    assert_eq!(after_a_skipped_tick.dt_ns, 2 * SIXTIETH_NS);
+    assert_eq!(after_a_skipped_tick.ticks_skipped, 1);
 }

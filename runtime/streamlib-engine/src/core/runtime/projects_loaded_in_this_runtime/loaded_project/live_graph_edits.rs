@@ -470,7 +470,7 @@ impl LoadedProjectInThisRuntime {
         let node_names_the_graph_only_nodes_hold =
             resolution.graph_only_nodes_as_drawn.node_names_cast();
         self.compiler.scope(|this_comps_graph, _tx| {
-            this_comps_graph.set_project_clock_spec(graph.clock);
+            this_comps_graph.set_project_clock_spec(graph.clock.clone());
             this_comps_graph.set_project_root(graph.project_root);
             this_comps_graph.set_comps_that_do_not_read(graph.comps_that_do_not_read.clone());
             this_comps_graph.set_comps_the_project_places(

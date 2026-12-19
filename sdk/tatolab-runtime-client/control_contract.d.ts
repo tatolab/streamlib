@@ -847,14 +847,19 @@ export interface GraphOnTheWire {
 /**
  * The clock a project's spec names: the graph document's `clock` key, tagged by its `mode`.
  */
-export type ProjectClockSpec = {
+export type ProjectClockSpec = ({
   /**
    * The project's frame rate: the beat its continuous nodes follow; 60/1 when absent,
    * and left out when it is 60/1.
    */
   beat?: ProjectBeat;
+  /**
+   * What drives the beat: the frames a node's device delivers, each one tick; the beat's
+   * own timer when absent, and left out then.
+   */
+  beat_source?: ProjectBeatSource | null;
   mode: "real";
-} | ({
+}) | ({
   /**
    * Project seconds per machine second; greater than zero.
    */
@@ -896,6 +901,17 @@ export interface ProjectBeat {
    */
   per_seconds: number;
 }
+
+/**
+ * The source a real clock names for its beat, written `{"node": "<node name>"}`.
+ * 
+ * While the source delivers, each of its frames is one tick of the beat. While it delivers
+ * nothing, before its first frame or once it falls silent, the beat's own timer drives the
+ * ticks at the beat's rate, counted on from the source's last tick.
+ */
+export type ProjectBeatSource = {
+  node: string;
+};
 
 /**
  * A top-level comp an open project's root leaves out, since its document does not read, so the
@@ -6962,6 +6978,7 @@ export interface ControlContractComponents {
   GraphOnTheWire: GraphOnTheWire;
   ProjectClockSpec: ProjectClockSpec;
   ProjectBeat: ProjectBeat;
+  ProjectBeatSource: ProjectBeatSource;
   CompThatDoesNotRead: CompThatDoesNotRead;
   GraphNodeOnTheWire: GraphNodeOnTheWire;
   GraphNodeKindOnTheWire: GraphNodeKindOnTheWire;

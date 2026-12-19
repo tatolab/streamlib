@@ -32,12 +32,14 @@
 
 use std::time::Duration;
 
-use super::continuous_schedule::{TicksOfANodesRuns, WhatTheTickCounts, run_on_a_tick};
+use super::continuous_schedule::{
+    HowDtIsCounted, TicksOfANodesRuns, WhatTheTickCounts, run_on_a_tick,
+};
 use super::node_scheduling_loop::{
     CONTINUOUS_LOOP_CLOCK_RECHECK, ClockANodeSchedulingLoopPacesOn, NodeSchedulingLoopControl,
     NodeSchedulingLoopHost, drain_input_listener, send_each_kept_message_to_a_reader_it_missed,
 };
-use crate::core::context::ProjectBeat;
+use crate::core::context::{ProjectBeat, ticks_passed_over_between};
 
 #[cfg(test)]
 mod tests;
@@ -168,8 +170,9 @@ impl WhatThisLookFound {
 pub(crate) struct ReactiveRunsOnTheBeat {
     /// The tick the node last ran on, while it followed the beat.
     last_tick_run: Option<i64>,
-    /// The beat its ticks were last counted on, and their times.
-    ticks_of_its_runs: Option<(ProjectBeat, TicksOfANodesRuns)>,
+    /// The beat its ticks were last counted on, whether device frames drove
+    /// it, and their times.
+    ticks_of_its_runs: Option<((ProjectBeat, HowDtIsCounted), TicksOfANodesRuns)>,
     /// Ticks skipped between two of its runs on the beat, so far.
     ticks_skipped: u64,
     /// The last step it handled while it followed the steps.
@@ -214,7 +217,9 @@ impl ReactiveRunsOnTheBeat {
         let Some(beat_inbound_link_ids) = beat_inbound_link_ids else {
             return Some(run_on_what_arrived_or_wait());
         };
-        let current_beat_tick = clock.beat().tick_at(clock.pace_now_ns()).index;
+        let current_beat_tick = clock
+            .beat_as_it_is_driven()
+            .current_tick_index(clock.pace_now_ns());
         let live = mailboxes.newest_beat_ticks_of_the_live_links_among(
             &beat_inbound_link_ids,
             the_oldest_live_beat_tick(current_beat_tick),
@@ -269,8 +274,7 @@ impl ReactiveRunsOnTheBeat {
         let (tick_index, ticks_skipped) = match found {
             Some(WhatThisLookFound::RunOnTheTick(tick_index)) => {
                 let ticks_skipped = self.last_tick_run.map_or(0, |last_tick_run| {
-                    u64::try_from(tick_index.saturating_sub(last_tick_run).saturating_sub(1))
-                        .unwrap_or(0)
+                    ticks_passed_over_between(last_tick_run, tick_index)
                 });
                 (tick_index, ticks_skipped)
             }
@@ -288,22 +292,30 @@ impl ReactiveRunsOnTheBeat {
                 self.ticks_skipped
             );
         }
-        let beat = clock.beat();
+        let driven = clock.beat_as_it_is_driven();
+        let counted_on = (
+            driven.beat(),
+            HowDtIsCounted::on_the_beat_as_it_is_driven(&driven),
+        );
         let ticks = match &mut self.ticks_of_its_runs {
-            Some((counted_on, ticks)) if *counted_on == beat => ticks,
+            Some((counted_before, ticks)) if *counted_before == counted_on => ticks,
             ticks_of_its_runs => {
                 &mut ticks_of_its_runs
                     .insert((
-                        beat,
-                        TicksOfANodesRuns::counting(
+                        counted_on,
+                        TicksOfANodesRuns::on_the_beat_as_it_is_driven(
                             WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs,
-                            beat.period_ns_rounded(),
+                            &driven,
                         ),
                     ))
                     .1
             }
         };
-        let tick = ticks.of_a_run_due(tick_index, beat.pace_ns_of_tick(tick_index), ticks_skipped);
+        let tick = ticks.of_a_run_due(
+            tick_index,
+            driven.pace_ns_of_tick(tick_index),
+            ticks_skipped,
+        );
         run_on_a_tick(tick, || host.process(true));
         self.last_tick_run = Some(tick_index);
     }

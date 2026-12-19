@@ -544,7 +544,7 @@ fn the_clock_the_project_file_names_is_the_one_clock_the_open_project_runs_on() 
         step_ns: streamlib_runtime_client_contract::local_api_wire_contract::DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
     };
     let project_file = TatolabProjectFile {
-        clock: Some(projects_clock),
+        clock: Some(projects_clock.clone()),
         ..TatolabProjectFile::read_from_project_directory(project.path())
             .expect("the project file reads")
     };

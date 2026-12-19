@@ -352,7 +352,7 @@ impl NodeInterpreterSpawnHost {
         }
         let project_clock = &ctx.host_base().project_clock;
         let project_clock_named_to_the_helper = serde_json::json!({
-            "mode": project_clock.spec().mode_name(),
+            "mode": project_clock.spec_mode_name(),
             "board_service_name": project_clock.board_service_name_for_helpers(),
         });
         let iceoryx2_domain_root = ctx.runtime_directory().iceoryx2_domain_root();

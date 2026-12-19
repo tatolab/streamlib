@@ -148,7 +148,7 @@ fn register_the_test_nodes() {
 fn load(runner: &Runner, project_directory: &Path) -> Result<Arc<LoadedProjectInThisRuntime>> {
     let graph_document = serde_json::json!({
         "project_id": "a-follower-of-the-beat",
-        "clock": serde_json::to_value(ProjectClockSpec::Real { beat: BEAT })
+        "clock": serde_json::to_value(ProjectClockSpec::real_at(BEAT))
             .expect("a clock spec serializes"),
         "nodes": [
             {"name": "follower", "type": BeatFollowerFollower::node_class_import_path().as_str()},

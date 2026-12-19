@@ -181,7 +181,7 @@ fn a_reactive_node_on_the_beat_takes_every_message_an_ordered_port_brings() {
     let project = load(
         &runner,
         project_directory.path(),
-        ProjectClockSpec::Real { beat: BEAT },
+        ProjectClockSpec::real_at(BEAT),
     )
     .expect("a node on the beat feeding a reactive node loads");
     project.start().expect("the project starts");

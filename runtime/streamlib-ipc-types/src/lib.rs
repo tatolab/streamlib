@@ -140,8 +140,10 @@ pub use payload_descriptor_bodies::{
 };
 pub use port_key::{MAX_PORT_KEY_SIZE, PortKey, PortKeyError};
 pub use project_clock_board::{
-    PROJECT_CLOCK_BOARD_MODE_REAL, PROJECT_CLOCK_BOARD_MODE_SCALED,
-    PROJECT_CLOCK_BOARD_MODE_STEPPED, ProjectClockBoardEntry, ProjectClockBoardKey,
+    PROJECT_BEAT_DRIVEN_BY_DEVICE_FRAMES, PROJECT_BEAT_DRIVEN_BY_ITS_TIMER,
+    PROJECT_BEAT_DRIVEN_BY_ITS_TIMER_UNTIL_ITS_SOURCE_DELIVERS, PROJECT_CLOCK_BOARD_MODE_REAL,
+    PROJECT_CLOCK_BOARD_MODE_SCALED, PROJECT_CLOCK_BOARD_MODE_STEPPED, ProjectClockBoardBeatTick,
+    ProjectClockBoardEntry, ProjectClockBoardKey, RECENT_BEAT_TICKS_ON_A_PROJECT_CLOCK_BOARD,
 };
 pub use reserved_slot_reader::{
     LossTallyOfAReservedSlotReader, MessageReadFromAReservedSlot, OUTPUT_PORT_VIEWER_RING_DEPTH,

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::context::ProjectBeat;
 
 #[test]
 fn a_continuous_deadline_steps_one_interval_on_its_grid() {
@@ -45,7 +46,7 @@ fn a_frame_inside_its_16_ms_interval_keeps_the_grid_cadence() {
 fn a_continuous_node_declaring_no_interval_follows_the_projects_beat() {
     assert_eq!(
         ContinuousPace::of(0, ProjectBeat::DEFAULT),
-        ContinuousPace::TheProjectsBeat(ProjectBeat::DEFAULT)
+        ContinuousPace::TheProjectsBeat(ProjectBeat::DEFAULT.into())
     );
     assert_eq!(
         ContinuousPace::of(1_000, ProjectBeat::DEFAULT),
@@ -59,7 +60,7 @@ fn a_continuous_node_declaring_no_interval_follows_the_projects_beat() {
 fn a_node_on_the_beat_starts_on_the_tick_fallen_and_runs_on_each_tick_after() {
     let beat = ProjectBeat::DEFAULT;
     let mut schedule =
-        ContinuousSchedule::starting_at(ContinuousPace::TheProjectsBeat(beat), 20_000_000);
+        ContinuousSchedule::starting_at(ContinuousPace::TheProjectsBeat(beat.into()), 20_000_000);
     assert_eq!(schedule.deadline_ns(), beat.pace_ns_of_tick(1));
     for tick in 2..10 {
         assert_eq!(
@@ -74,7 +75,8 @@ fn a_node_on_the_beat_starts_on_the_tick_fallen_and_runs_on_each_tick_after() {
 #[test]
 fn a_node_on_the_beat_whose_run_goes_past_ticks_skips_and_counts_them() {
     let beat = ProjectBeat::DEFAULT;
-    let mut schedule = ContinuousSchedule::starting_at(ContinuousPace::TheProjectsBeat(beat), 0);
+    let mut schedule =
+        ContinuousSchedule::starting_at(ContinuousPace::TheProjectsBeat(beat.into()), 0);
     // A run of 40 ms from tick 0 ends inside tick 2: tick 1 is skipped and
     // tick 2 runs at once, never tick 1 late.
     assert_eq!(schedule.after_a_run_ended_at(40_000_000), 1);
