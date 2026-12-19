@@ -550,3 +550,16 @@ pub(crate) struct EscalateResponseBeatTickOfADeviceFrame {
     pub(crate) dt_ns: i64,
     pub(crate) ticks_skipped: u64,
 }
+
+impl From<crate::core::execution::continuous_schedule::TickOfARun>
+    for EscalateResponseBeatTickOfADeviceFrame
+{
+    fn from(tick: crate::core::execution::continuous_schedule::TickOfARun) -> Self {
+        Self {
+            index: tick.index,
+            pace_ns: tick.pace_ns,
+            dt_ns: tick.dt_ns,
+            ticks_skipped: tick.ticks_skipped,
+        }
+    }
+}

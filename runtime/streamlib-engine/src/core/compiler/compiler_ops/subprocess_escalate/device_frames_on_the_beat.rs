@@ -29,12 +29,7 @@ pub(super) fn handle_decide_the_beat_tick_of_a_device_frame(
                 request.capture_machine_ns,
             )
         })
-        .map(|tick| EscalateResponseBeatTickOfADeviceFrame {
-            index: tick.index,
-            pace_ns: tick.pace_ns,
-            dt_ns: tick.dt_ns,
-            ticks_skipped: tick.ticks_skipped,
-        });
+        .map(EscalateResponseBeatTickOfADeviceFrame::from);
     EscalateResponse::Ok(EscalateResponseOk {
         request_id: rid,
         beat_tick_of_a_device_frame,
