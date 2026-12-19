@@ -408,11 +408,15 @@ impl Drop for VulkanRayTracingKernelInner {
     fn drop(&mut self) {
         // Its traces read the acceleration structures bound to it, so those
         // are let go of only after it is destroyed.
-        let Ok(bindings) = self.submissions_using_it.wait_before_it_is_destroyed(
-            &self.vulkan_device,
-            format_args!("Ray-tracing kernel '{}'", self.label),
-            std::mem::take(&mut self.pending.get_mut().bindings),
-        ) else {
+        let Ok(bindings) = self
+            .submissions_using_it
+            .wait_before_it_and_its_fence_are_destroyed(
+                &self.vulkan_device,
+                format_args!("Ray-tracing kernel '{}'", self.label),
+                Some(self.fence),
+                std::mem::take(&mut self.pending.get_mut().bindings),
+            )
+        else {
             return;
         };
         unsafe {

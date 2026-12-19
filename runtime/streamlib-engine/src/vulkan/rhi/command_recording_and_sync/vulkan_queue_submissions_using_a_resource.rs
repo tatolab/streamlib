@@ -8,12 +8,14 @@
 //! work, nor holds a queue's submission lock while it waits.
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(test)]
 use parking_lot::Mutex;
+use vulkanalia::vk;
 
 use super::vulkan_queue_submission_completion::HostVulkanSubmissionQueue;
+use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot};
 
 /// The longest destroying a resource waits for the submissions that used it:
@@ -133,13 +135,57 @@ impl HostVulkanQueueSubmissionsUsingAResource {
         what_is_destroyed: std::fmt::Arguments<'_>,
         what_its_gpu_work_reads: WhatItsGpuWorkReads,
     ) -> Result<WhatItsGpuWorkReads, ItIsLeakedRatherThanFreedUnderTheGpu> {
+        self.wait_before_it_and_its_fence_are_destroyed(
+            device,
+            what_is_destroyed,
+            None,
+            what_its_gpu_work_reads,
+        )
+    }
+
+    /// [`Self::wait_before_it_is_destroyed`] for a resource whose own
+    /// submissions also signal `fence_its_submissions_signal`, which is
+    /// destroyed with it: the fence is waited for as well, under the same
+    /// bound, since a fence's signal is ordered after the semaphore signals of
+    /// its submission and may land after the completion timeline is reached.
+    #[must_use = "a resource whose GPU work did not complete must not be destroyed"]
+    pub(crate) fn wait_before_it_and_its_fence_are_destroyed<WhatItsGpuWorkReads>(
+        &self,
+        device: &HostVulkanDevice,
+        what_is_destroyed: std::fmt::Arguments<'_>,
+        fence_its_submissions_signal: Option<vk::Fence>,
+        what_its_gpu_work_reads: WhatItsGpuWorkReads,
+    ) -> Result<WhatItsGpuWorkReads, ItIsLeakedRatherThanFreedUnderTheGpu> {
         let destroyed = &device.resources_destroyed_once_their_submissions_complete;
         let longest_wait = destroyed.longest_wait();
+        let waiting_since = Instant::now();
         let submissions = self.every_submission_using_it();
         let why_it_is_leaked = match device
             .wait_for_every_queue_submission_in_snapshot(&submissions, longest_wait)
         {
-            Ok(true) => return Ok(what_its_gpu_work_reads),
+            Ok(true) => match fence_its_submissions_signal {
+                None => return Ok(what_its_gpu_work_reads),
+                Some(fence) => {
+                    let time_left = longest_wait.saturating_sub(waiting_since.elapsed());
+                    let time_left_ns = u64::try_from(time_left.as_nanos()).unwrap_or(u64::MAX);
+                    // SAFETY: `fence` is a live fence of `device`, as the caller
+                    // destroys it only after this returns.
+                    match unsafe {
+                        device
+                            .device()
+                            .wait_for_every_fence_timed(&[fence], time_left_ns)
+                    } {
+                        Ok(vk::SuccessCode::SUCCESS) => return Ok(what_its_gpu_work_reads),
+                        Ok(_) => format!(
+                            "the fence its GPU work signals was not signaled within {longest_wait:?}"
+                        ),
+                        Err(unreadable) => format!(
+                            "whether the fence its GPU work signals was signaled could not be \
+                             read: {unreadable}"
+                        ),
+                    }
+                }
+            },
             Ok(false) => format!("GPU work using it did not complete within {longest_wait:?}"),
             Err(unreadable) => {
                 format!("whether the GPU work using it completed could not be read: {unreadable}")
@@ -207,6 +253,60 @@ mod tests {
             (once_run, leaked_once_run),
             (Ok(()), 1),
             "a resource whose submission ran was not let go of"
+        );
+    }
+
+    /// A resource whose submissions have all completed, but whose fence a
+    /// submission held back on the GPU has yet to signal, is not destroyed
+    /// while that fence is pending: it is leaked past the wait, and destroyed
+    /// once the fence has signaled.
+    #[cfg_attr(
+        not(feature = "hardware-tests"),
+        ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+    )]
+    #[test]
+    fn a_resource_whose_fence_is_still_pending_is_not_destroyed_once_its_timelines_are_reached() {
+        let device = HostVulkanDevice::new().expect("the rig must produce a Vulkan device");
+        let gate = HostVulkanTimelineSemaphore::new(device.device(), 0).expect("a host timeline");
+        let mut recorder = RhiCommandRecorder::new(&device, "held back").expect("a recorder");
+        recorder.begin().expect("begin");
+        recorder
+            .host_inner_mut()
+            .submit_waiting_and_signaling_timeline(Some((&gate, 1)), None)
+            .expect("the submission is held back");
+        let fence_still_pending = recorder.host_inner_mut().completion_fence();
+        let used_by_nothing_pending = HostVulkanQueueSubmissionsUsingAResource::default();
+        let destroyed = &device.resources_destroyed_once_their_submissions_complete;
+        let leaked_before = destroyed.leaked_count();
+
+        let while_the_fence_is_pending = {
+            let _bound = destroyed.wait_at_most(Duration::from_millis(50));
+            used_by_nothing_pending.wait_before_it_and_its_fence_are_destroyed(
+                &device,
+                format_args!("a resource"),
+                Some(fence_still_pending),
+                (),
+            )
+        };
+        gate.signal_host(1).expect("the submission is let go");
+        let once_the_fence_signaled = {
+            let _bound = destroyed.wait_at_most(Duration::from_secs(10));
+            used_by_nothing_pending.wait_before_it_and_its_fence_are_destroyed(
+                &device,
+                format_args!("a resource"),
+                Some(fence_still_pending),
+                (),
+            )
+        };
+        let leaked = destroyed.leaked_count() - leaked_before;
+        recorder
+            .wait_for_completion()
+            .expect("the submission completes");
+
+        assert_eq!(
+            (while_the_fence_is_pending, once_the_fence_signaled, leaked),
+            (Err(ItIsLeakedRatherThanFreedUnderTheGpu), Ok(()), 1),
+            "a resource was destroyed while the fence its submission signals was still pending"
         );
     }
 }

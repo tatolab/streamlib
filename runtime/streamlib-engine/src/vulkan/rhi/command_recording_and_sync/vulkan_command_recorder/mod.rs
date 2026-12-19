@@ -375,6 +375,12 @@ impl RhiCommandRecorderInner {
         self.kernels_recorded_since_begin.clear();
     }
 
+    /// The fence the recorder's submissions signal, read by a test.
+    #[cfg(test)]
+    pub(crate) fn completion_fence(&self) -> vk::Fence {
+        self.completion_fence
+    }
+
     fn expect_recording(&self, op: &'static str) -> Result<()> {
         let state = self.state.lock();
         if *state != RecorderState::Recording {
