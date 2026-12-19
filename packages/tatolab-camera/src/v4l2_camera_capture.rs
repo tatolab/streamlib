@@ -284,10 +284,11 @@ impl ZeroCopyCaptureLoop {
                 filled.timestamp.tv_usec,
                 monotonic_now_ns(),
             );
+            let timestamp_ns = timestamp.timestamp_ns();
             let published = self.module_host.write_on_a_device_frame(
                 u64::from(filled.sequence),
-                timestamp.timestamp_ns(),
-                || self.publish_one_frame(filled.index, timestamp.timestamp_ns(), conversion_color),
+                timestamp_ns,
+                || self.publish_one_frame(filled.index, timestamp_ns, conversion_color),
             );
             if let Err(requeue_failure) = queue_a_driver_buffer(&self.device, filled.index) {
                 self.end_the_value_the_camera_ended(
@@ -302,7 +303,7 @@ impl ZeroCopyCaptureLoop {
                     frames_published_in_total += 1;
                     reporting_window
                         .capture_to_publish_ns
-                        .push(monotonic_now_ns() - timestamp.timestamp_ns());
+                        .push(monotonic_now_ns() - timestamp_ns);
                     if frames_published_in_total == 1 {
                         self.module_host.log(
                             ModuleHostLogLevel::Info,
