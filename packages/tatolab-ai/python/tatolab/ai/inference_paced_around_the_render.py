@@ -71,7 +71,8 @@ def the_inference_s_turn(
     It runs now where no render submits; it skips its frame while the render runs behind, its
     frames piling up on the GPU or one taking the GPU longer than the render's frame, unless it
     skipped the frame before; it waits until the GPU is free of the renders; and, with too little
-    of the render's frame left before its next submission, until that one is done too."""
+    of the render's frame left before its next submission, until that one is done too, unless
+    that submission came too late to be done by now."""
     if renders is None or renders.submissions_published == 0:
         return RUN_NOW
     cadence_ns = renders.newest_render_cadence_ns
@@ -95,9 +96,9 @@ def the_inference_s_turn(
         next_submission_due_at_ns - now_ns
         < LEAST_SHARE_OF_THE_RENDER_S_FRAME_AN_INFERENCE_STARTS_IN * cadence_ns
     ):
-        return InferenceTurn(
-            wait_until_ns=next_submission_due_at_ns + renders.newest_gpu_execution_ns
-        )
+        next_submission_done_at_ns = next_submission_due_at_ns + renders.newest_gpu_execution_ns
+        if next_submission_done_at_ns > now_ns:
+            return InferenceTurn(wait_until_ns=next_submission_done_at_ns)
     return RUN_NOW
 
 
@@ -114,7 +115,8 @@ class InferencePacedAroundTheRender:
         """Wait for the next inference's turn around the project's renders; `False` when the
         frame is to be skipped. A wait asks again each time it ends, as the renders have
         submitted meanwhile, and ends at the latest `LONGEST_AN_INFERENCE_WAITS_IN_THE_RENDER_S_FRAMES`
-        of the render's frames after it began."""
+        of the render's frames after it began, a render's first frame counting as its GPU time
+        while its cadence is not known yet."""
         began_ns = monotonic_now_ns()
         longest_wait_until_ns: "int | None" = None
         while True:
@@ -127,9 +129,11 @@ class InferencePacedAroundTheRender:
                     log.debug(FRAME_SKIPPED_RECORD_MESSAGE, model=self.model, at_ns=now_ns)
                 return False
             if longest_wait_until_ns is None and renders is not None:
+                render_s_frame_ns = max(
+                    renders.newest_render_cadence_ns, renders.newest_gpu_execution_ns
+                )
                 longest_wait_until_ns = began_ns + (
-                    LONGEST_AN_INFERENCE_WAITS_IN_THE_RENDER_S_FRAMES
-                    * renders.newest_render_cadence_ns
+                    LONGEST_AN_INFERENCE_WAITS_IN_THE_RENDER_S_FRAMES * render_s_frame_ns
                 )
             if (
                 turn.wait_until_ns is None

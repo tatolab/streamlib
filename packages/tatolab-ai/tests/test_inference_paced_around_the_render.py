@@ -166,3 +166,36 @@ def test_a_frame_skipped_while_the_render_runs_behind_is_recorded_and_the_next_r
     ]
     assert inferences.wait_for_the_turn_of_an_inference(engine, True)
     assert inferences.wait_for_the_turn_of_an_inference(engine, True) is False
+
+
+def test_an_inference_held_for_a_submission_that_came_late_runs_once_its_turn_has_passed() -> None:
+    assert the_inference_s_turn(RENDERS, 122 * MS, False).runs_now
+    assert the_inference_s_turn(RENDERS, 123 * MS, False).runs_now
+
+
+def test_a_held_inference_whose_next_submission_comes_late_runs_without_spinning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fail-without-fix: once the turn it waited for has passed, the wait asks again at once,
+    again and again, until its longest wait ends."""
+    engine = the_engine_at(monkeypatch, [(0, RENDERS)], 109 * MS)
+
+    assert InferencePacedAroundTheRender("estimate depth").wait_for_the_turn_of_an_inference(
+        engine, False
+    )
+    assert engine.now_ns == 122 * MS
+    assert 0 not in engine.waits_ns
+
+
+def test_an_inference_waits_for_a_render_s_first_submission_to_free_the_gpu(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fail-without-fix: with no cadence known yet, the longest wait ends as it begins, and the
+    inference runs beside the render's first frame."""
+    first = replace(RENDERS, submissions_published=1, newest_render_cadence_ns=0)
+    engine = the_engine_at(monkeypatch, [(0, first)], 101 * MS)
+
+    assert InferencePacedAroundTheRender("estimate depth").wait_for_the_turn_of_an_inference(
+        engine, False
+    )
+    assert engine.now_ns == 106 * MS
