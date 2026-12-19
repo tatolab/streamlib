@@ -152,3 +152,89 @@ fn a_helper_with_a_kernel_torn_down_while_its_batch_is_held_ends_and_releases_th
         "what the held-back batch reads was let go of while the GPU may still read it"
     );
 }
+
+/// A helper torn down while its batch is held back on the GPU past the longest
+/// a batch's submission may run fails its node at the next sweep of the holds,
+/// as a read of that batch at the helper's next request would have.
+#[test]
+fn a_batch_still_running_at_its_helpers_teardown_and_taken_for_hung_later_fails_its_node() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let mut failed_before_the_bound = None;
+    let mut still_read_after_the_teardown = 0;
+    let (ended_while_held, _, failed_once_taken_for_hung) =
+        torn_down_while_its_batch_is_held_back(&sandbox, &registry, || {
+            let host = sandbox.host_inner();
+            failed_before_the_bound = Some(registry.failure_the_node_reported_of_itself());
+            still_read_after_the_teardown = host.pass_lists_whose_readers_went_away_still_read();
+            std::thread::sleep(A_SUBMISSION_IS_TAKEN_FOR_HUNG_AFTER + Duration::from_millis(100));
+            host.let_go_of_pass_list_holds_whose_submission_completed();
+            registry.failure_the_node_reported_of_itself().is_some()
+        });
+    assert!(
+        ended_while_held,
+        "the teardown waited on the GPU held back from its batch"
+    );
+    assert_eq!(
+        failed_before_the_bound,
+        Some(None),
+        "the node failed before its batch ran past the longest a submission may run"
+    );
+    assert!(
+        failed_once_taken_for_hung,
+        "a batch taken for hung after its helper's teardown never failed its node"
+    );
+    assert_eq!(
+        still_read_after_the_teardown, 1,
+        "the batch still running at the teardown was not kept to be read"
+    );
+    assert_eq!(
+        sandbox
+            .host_inner()
+            .pass_lists_whose_readers_went_away_still_read(),
+        0,
+        "a batch told to its node as failed was still read"
+    );
+}
+
+/// A batch still running at its helper's teardown that then completes is let
+/// go of at the next sweep of the holds without failing its node.
+#[test]
+fn a_batch_still_running_at_its_helpers_teardown_that_completes_is_let_go_without_failing_its_node()
+{
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let (ended_while_held, _, kept_to_be_read) =
+        torn_down_while_its_batch_is_held_back(&sandbox, &registry, || {
+            sandbox
+                .host_inner()
+                .pass_lists_whose_readers_went_away_still_read()
+                == 1
+        });
+    let host = sandbox.host_inner();
+    host.let_go_of_pass_list_holds_whose_submission_completed();
+    assert!(
+        ended_while_held,
+        "the teardown waited on the GPU held back from its batch"
+    );
+    assert!(
+        kept_to_be_read,
+        "the batch still running at the teardown was not kept to be read"
+    );
+    assert_eq!(
+        host.pass_lists_whose_readers_went_away_still_read(),
+        0,
+        "a batch completed after its helper's teardown was still read"
+    );
+    assert_eq!(
+        registry.failure_the_node_reported_of_itself(),
+        None,
+        "a batch that completed after its helper's teardown failed its node"
+    );
+}

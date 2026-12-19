@@ -347,6 +347,10 @@ pub struct GpuContext {
     /// completed.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pass_list_holds: Arc<pass_lists_in_flight::PassListHolds>,
+    /// Each batch handed off at its submit whose reader went away before
+    /// reading its completion, read at each sweep of the holds.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pass_lists_whose_readers_went_away: Arc<pass_lists_in_flight::PassListsWhoseReadersWentAway>,
     /// The timeline value the next batch of graphics draws waits on before the GPU runs it, set
     /// by a test that holds the GPU back to see who reads a batch's pictures before it has drawn
     /// them.
@@ -477,6 +481,8 @@ impl GpuContext {
             textures_acquired_back_in_flight: Arc::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             pass_list_holds,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            pass_lists_whose_readers_went_away: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             pass_list_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]

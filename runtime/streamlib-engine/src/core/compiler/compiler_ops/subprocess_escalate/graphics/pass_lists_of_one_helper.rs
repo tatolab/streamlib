@@ -109,6 +109,16 @@ impl PassListsOfOneHelper {
         Ok(())
     }
 
+    /// Take each batch handed off at its submit whose completion is still to
+    /// be read, with its number, in the order they were handed off.
+    pub(crate) fn take_each_batch_handed_off_still_to_be_read(
+        &mut self,
+    ) -> impl Iterator<Item = (u64, PassListInFlight)> + use<> {
+        std::mem::take(&mut self.handed_off_at_their_submit)
+            .into_iter()
+            .map(|handed_off| (handed_off.batch_number, handed_off.in_flight))
+    }
+
     /// Number the next batch, counted in `frame_number`.
     pub(crate) fn number_the_next_batch(&mut self, frame_number: Option<u64>) -> PassListNumbered {
         let batch_number = self.next_batch_number;
