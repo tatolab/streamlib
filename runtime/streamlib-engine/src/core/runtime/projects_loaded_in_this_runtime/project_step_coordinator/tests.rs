@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::core::graph::HowItRunsOnTheBeat;
+use crate::core::graph::{
+    HowItRunsOnTheBeat, StepProgressOfOneNode, StepProgressOfOneNodeComponent,
+};
 
 fn a_node(step_progress: StepProgressReadingOfOneNode) -> StepLedgerEntryOfOneNode {
     StepLedgerEntryOfOneNode {
@@ -235,4 +237,164 @@ fn a_failed_node_is_named() {
         node.has_failed = true;
     }
     assert_eq!(reading.a_failed_node(), Some("node"));
+}
+
+/// A continuous node feeding a windowed port of a reactive node, the
+/// continuous node having finished step 0, and what the test may note of them.
+struct AContinuousNodeFeedingAWindowedPort {
+    graph: Graph,
+    follower: Arc<StepProgressOfOneNode>,
+    bags_written_by_the_source: Arc<crate::iceoryx2::BagCountsByOutputPort>,
+    window_link_id: String,
+}
+
+fn a_continuous_node_that_finished_step_0_feeding_a_windowed_port()
+-> AContinuousNodeFeedingAWindowedPort {
+    use crate::core::compiler::compiler_ops::function_node_island::tests::{
+        a_graph_resolving_these_function_node_types, add_a_node, link,
+    };
+    use crate::core::graph::{LossCountsOfPortsInThisProcess, NodeLossCounts};
+    use crate::core::test_support::{MockNode, MockOutputOnlyNode};
+
+    let mut graph = a_graph_resolving_these_function_node_types([]);
+    let source = add_a_node(
+        &mut graph,
+        MockOutputOnlyNode::node_class_import_path().as_str(),
+        serde_json::Value::Null,
+    );
+    let follower = add_a_node(
+        &mut graph,
+        MockNode::node_class_import_path().as_str(),
+        serde_json::Value::Null,
+    );
+    let window_link = link(&mut graph, (&source, "out1"), (&follower, "in1"));
+    graph
+        .traversal_mut()
+        .e(&window_link)
+        .first_mut()
+        .unwrap()
+        .insert(LinkStateComponent(LinkState::Wired));
+    let window_link_id = window_link.to_string();
+
+    let source_step_progress = Arc::new(StepProgressOfOneNode::default());
+    source_step_progress.note_it_finishes_every_step();
+    source_step_progress.note_step_finished(0);
+    let source_counts = LossCountsOfPortsInThisProcess::default();
+    let bags_written_by_the_source = Arc::clone(&source_counts.bag_counts_by_output_port);
+
+    let follower_step_progress = Arc::new(StepProgressOfOneNode::default());
+    follower_step_progress.note_how_it_runs(&crate::core::execution::ProcessExecution::Reactive);
+    let follower_counts = LossCountsOfPortsInThisProcess::default();
+    follower_counts
+        .dropped_bag_counts_by_inbound_link
+        .counter_for_inbound_link(&window_link_id);
+    follower_counts
+        .discarded_sample_counts_by_inbound_link
+        .counter_for_inbound_link(&window_link_id);
+
+    for (node_id, step_progress, counts) in [
+        (&source, &source_step_progress, source_counts),
+        (&follower, &follower_step_progress, follower_counts),
+    ] {
+        let traversal = graph.traversal_mut();
+        let nodes = traversal.v(node_id);
+        let node = nodes.first_mut().unwrap();
+        node.insert_component_without_rendering_it(StepProgressOfOneNodeComponent(Arc::clone(
+            step_progress,
+        )));
+        node.insert(NodeMetrics {
+            loss_counts: NodeLossCounts::CountedByPortsInThisProcess(counts),
+            loss_counts_noted: true,
+            ..NodeMetrics::default()
+        });
+    }
+    AContinuousNodeFeedingAWindowedPort {
+        graph,
+        follower: follower_step_progress,
+        bags_written_by_the_source,
+        window_link_id,
+    }
+}
+
+#[test]
+fn a_window_reaching_a_follower_before_it_notes_it_follows_the_steps_holds_the_step_open() {
+    let AContinuousNodeFeedingAWindowedPort {
+        graph,
+        follower,
+        bags_written_by_the_source,
+        window_link_id,
+    } = a_continuous_node_that_finished_step_0_feeding_a_windowed_port();
+    follower.set_beat_inbound_link_ids(Arc::from([window_link_id.clone()]));
+    let mut baselines = StepLedgerLinkBaselines::default();
+    baselines.follow_the_links_in(&StepLedgerReading::read_off(&graph));
+
+    bags_written_by_the_source
+        .counters_for_output_port("out1")
+        .record_one_written_bag();
+    let held_back_before_it_follows = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&held_back_before_it_follows);
+    assert!(
+        held_back_before_it_follows
+            .links_by_link_id
+            .contains_key(&window_link_id),
+        "the window's link stays on the balance until its node notes it follows the steps"
+    );
+    assert!(
+        !held_back_before_it_follows.lets_the_step_close(0, &baselines),
+        "a window written in step 0 holds step 0 open while its node has not noted it follows"
+    );
+
+    follower.note_whether_it_follows_the_steps(true);
+    let following_and_not_finished = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&following_and_not_finished);
+    assert!(
+        following_and_not_finished
+            .link_ids_off_the_balance
+            .contains(&window_link_id)
+    );
+    assert!(!following_and_not_finished.lets_the_step_close(0, &baselines));
+    assert_eq!(
+        following_and_not_finished.wave_that_may_open(0, &baselines),
+        Some(0),
+        "the follower's wave opens once it follows the steps, so it takes the window in step 0"
+    );
+
+    follower.note_step_finished(0);
+    let finished = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&finished);
+    assert!(finished.lets_the_step_close(0, &baselines));
+}
+
+#[test]
+fn a_window_never_holds_a_step_for_a_node_not_told_it_follows_the_beat() {
+    let AContinuousNodeFeedingAWindowedPort {
+        graph,
+        follower,
+        bags_written_by_the_source,
+        window_link_id,
+    } = a_continuous_node_that_finished_step_0_feeding_a_windowed_port();
+    let mut baselines = StepLedgerLinkBaselines::default();
+    baselines.follow_the_links_in(&StepLedgerReading::read_off(&graph));
+    bags_written_by_the_source
+        .counters_for_output_port("out1")
+        .record_one_written_bag();
+
+    let never_told = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&never_told);
+    assert!(
+        never_told
+            .link_ids_off_the_balance
+            .contains(&window_link_id)
+    );
+    assert!(never_told.lets_the_step_close(0, &baselines));
+
+    follower.set_beat_inbound_link_ids(Arc::from([]));
+    let told_it_follows_nothing = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&told_it_follows_nothing);
+    assert!(
+        told_it_follows_nothing
+            .link_ids_off_the_balance
+            .contains(&window_link_id)
+    );
+    assert!(told_it_follows_nothing.lets_the_step_close(0, &baselines));
 }

@@ -20,7 +20,7 @@ use crate::core::graph::display_view_of_a_viewer::{
 use crate::core::graph::{
     Graph, GraphEdgeWithComponents, GraphNodeWithComponents, GraphWeight,
     LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, LinkState, LinkStateComponent,
-    NodeMetrics, StateComponent, StepProgressReadingOfOneNode,
+    NodeMetrics, StateComponent, StepProgressOfOneNodeComponent, StepProgressReadingOfOneNode,
 };
 use crate::core::media_clock::MediaClock;
 use crate::core::nodes::NodeState;
@@ -111,7 +111,11 @@ impl StepLedgerReading {
     /// depth, and that wave opens only once the earlier waves' links settle, so
     /// a link into it on the balance would hold its own wave closed. So is a
     /// link into a windowed port, which takes its bags only
-    /// once they fill a window, however many steps that spans, and a link to
+    /// once they fill a window, however many steps that spans, unless the
+    /// port's node was told the link is one of its beat inbound links and has
+    /// not yet noted that it follows the steps: until it does, the link holds
+    /// the step as any link into a reactive node does, so a window that fills
+    /// in a step is taken in that step. So is a link to
     /// or from a node paced by real time, which stands outside the barrier.
     /// A link into a function node evaluated in its readers' islands is
     /// balanced once for each reader's read of its channel, under that read's
@@ -124,6 +128,8 @@ impl StepLedgerReading {
         let mut written_bags_by_output_port: HashMap<(String, String), u64> = HashMap::new();
         let mut taken_and_dropped_bags_by_link_id: HashMap<String, (u64, u64)> = HashMap::new();
         let mut link_ids_into_a_windowed_port = std::collections::HashSet::new();
+        let mut beat_inbound_link_ids_of_nodes_not_following_the_steps_yet =
+            std::collections::HashSet::new();
         let mut node_run_ids_paced_by_real_time = std::collections::HashSet::new();
         let mut node_run_ids_restarting_their_helper = std::collections::HashSet::new();
         for node in graph.traversal().v(()).iter() {
@@ -141,6 +147,13 @@ impl StepLedgerReading {
             }
             if step_progress.finishes_every_step {
                 node_run_ids_that_take_bags_on_their_own_pace.insert(node.id().to_string());
+            } else if !step_progress.stands_outside_the_step_barrier
+                && let Some(told_beat_inbound_link_ids) = node
+                    .get::<StepProgressOfOneNodeComponent>()
+                    .and_then(|step_progress| step_progress.0.beat_inbound_link_ids())
+            {
+                beat_inbound_link_ids_of_nodes_not_following_the_steps_yet
+                    .extend(told_beat_inbound_link_ids.iter().cloned());
             }
             reading.nodes_by_node_run_id.insert(
                 node.id().to_string(),
@@ -215,8 +228,12 @@ impl StepLedgerReading {
                 vec![(link.id.to_string(), link.to_port().node_run_id().as_str())]
             });
             for (balanced_link_id, destination_node_run_id) in balanced_links {
+                let into_a_windowed_port_that_takes_its_bags_on_its_own_pace =
+                    link_ids_into_a_windowed_port.contains(balanced_link_id.as_str())
+                        && !beat_inbound_link_ids_of_nodes_not_following_the_steps_yet
+                            .contains(balanced_link_id.as_str());
                 if node_run_ids_that_take_bags_on_their_own_pace.contains(destination_node_run_id)
-                    || link_ids_into_a_windowed_port.contains(balanced_link_id.as_str())
+                    || into_a_windowed_port_that_takes_its_bags_on_its_own_pace
                     || node_run_ids_paced_by_real_time.contains(source_node_run_id)
                     || node_run_ids_paced_by_real_time.contains(destination_node_run_id)
                 {
