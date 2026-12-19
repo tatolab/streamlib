@@ -529,4 +529,24 @@ pub(crate) struct EscalateResponseOk {
     /// keeps none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) node_store_value: Option<serde_json::Value>,
+
+    /// The tick of the project's beat a `decide_the_beat_tick_of_a_device_frame` decided the
+    /// frame is written on. Absent when the project's beat source does not name the node.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) beat_tick_of_a_device_frame: Option<EscalateResponseBeatTickOfADeviceFrame>,
+
+    /// Whether a `report_the_device_frame_written` reported the frame; `false` when its report no
+    /// longer waited, a later frame's tick decided or the beat handed to its timer meanwhile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) device_frame_reported: Option<bool>,
+}
+
+/// The tick of the project's beat a device frame is written on, as a run on it reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateResponseBeatTickOfADeviceFrame {
+    pub(crate) index: i64,
+    pub(crate) pace_ns: i64,
+    pub(crate) dt_ns: i64,
+    pub(crate) ticks_skipped: u64,
 }

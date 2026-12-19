@@ -104,33 +104,28 @@ pub(crate) struct TheBarriersPartOfTheGraph {
 pub(crate) enum BeatSourceResolution {
     /// The clock names no beat source.
     NoneNamed,
-    /// The node of this node run id, in this process, which drives the beat.
+    /// The node of this node run id, in this process or placed in a helper, which drives the
+    /// beat.
     TheNode { node_run_id: String },
     /// No node in the graph has the name the clock gives; the timer drives
     /// the beat.
     NamesNoNode { node_name: String },
-    /// The node of the name runs in a helper process, whose frames do not drive
-    /// the beat; the timer drives it.
-    NamesANodeInAHelperProcess { node_name: String },
 }
 
 impl BeatSourceResolution {
-    /// The node `source` names among `nodes`, each its node run id, its name and
-    /// whether it runs in a helper process: the first of that name.
+    /// The node `source` names among `nodes`, each its node run id and its name: the first of
+    /// that name.
     pub(crate) fn of<'node>(
         source: Option<&ProjectBeatSource>,
-        mut nodes: impl Iterator<Item = (&'node str, &'node str, bool)>,
+        mut nodes: impl Iterator<Item = (&'node str, &'node str)>,
     ) -> Self {
         let Some(source) = source else {
             return Self::NoneNamed;
         };
         let name_cast = BeatSourceNameCast::of(source);
-        match nodes.find(|(_, display_name, _)| name_cast.names_the_node(display_name)) {
-            Some((node_run_id, _, false)) => Self::TheNode {
+        match nodes.find(|(_, display_name)| name_cast.names_the_node(display_name)) {
+            Some((node_run_id, _)) => Self::TheNode {
                 node_run_id: node_run_id.to_owned(),
-            },
-            Some((_, _, true)) => Self::NamesANodeInAHelperProcess {
-                node_name: source.node_name().to_owned(),
             },
             None => Self::NamesNoNode {
                 node_name: source.node_name().to_owned(),
@@ -153,11 +148,6 @@ impl BeatSourceResolution {
             Self::NamesNoNode { node_name } => tracing::warn!(
                 "the project's clock names `{node_name}` as the node whose device frames drive \
                  its beat, but no node in the project has that name, so the beat's timer drives it"
-            ),
-            Self::NamesANodeInAHelperProcess { node_name } => tracing::warn!(
-                "the project's clock names `{node_name}` as the node whose device frames drive \
-                 its beat, but that node runs in a helper process, whose frames do not drive the \
-                 beat yet, so the beat's timer drives it"
             ),
             Self::NoneNamed | Self::TheNode { .. } => {}
         }
@@ -194,13 +184,9 @@ impl TheBarriersPartOfTheGraph {
         let graph_nodes = graph.traversal().v(()).iter().collect::<Vec<_>>();
         let beat_source = BeatSourceResolution::of(
             graph.project_clock_spec().beat_source(),
-            graph_nodes.iter().map(|node| {
-                (
-                    node.id(),
-                    node.display_name.as_str(),
-                    node.get::<OutOfProcessLinkWiringComponent>().is_some(),
-                )
-            }),
+            graph_nodes
+                .iter()
+                .map(|node| (node.id(), node.display_name.as_str())),
         );
         let beat_source_node_run_id = beat_source.node_run_id();
         let node_run_ids_inside_the_barrier: HashSet<&str> =

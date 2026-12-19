@@ -10,6 +10,7 @@ mod an_upload_or_an_input_transition_signals_the_completion_of_what_it_writes_te
 mod clear_value_of_the_wire;
 mod compute;
 mod computed_value_builds_reports;
+mod device_frames_on_the_beat;
 mod device_idle;
 mod export_staging;
 pub(crate) mod failure_the_node_reported_of_itself;
@@ -128,6 +129,8 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::RegisterComputeKernel(p) => Some(&p.request_id),
         EscalateRequest::RegisterGraphicsKernel(p) => Some(&p.request_id),
         EscalateRequest::DeclareFrameProgram(p) => Some(&p.request_id),
+        EscalateRequest::DecideTheBeatTickOfADeviceFrame(p) => Some(&p.request_id),
+        EscalateRequest::ReportTheDeviceFrameWritten(p) => Some(&p.request_id),
         EscalateRequest::RegisterAccelerationStructureBlas(p) => Some(&p.request_id),
         EscalateRequest::RegisterAccelerationStructureTlas(p) => Some(&p.request_id),
         EscalateRequest::RegisterRayTracingKernel(p) => Some(&p.request_id),
@@ -219,6 +222,20 @@ pub(crate) fn handle_escalate_op(
             rid,
             req,
         )),
+        EscalateRequest::DecideTheBeatTickOfADeviceFrame(req) => Some(
+            device_frames_on_the_beat::handle_decide_the_beat_tick_of_a_device_frame(
+                what_the_node_reaches,
+                rid,
+                req,
+            ),
+        ),
+        EscalateRequest::ReportTheDeviceFrameWritten(req) => Some(
+            device_frames_on_the_beat::handle_report_the_device_frame_written(
+                what_the_node_reaches,
+                rid,
+                req,
+            ),
+        ),
         EscalateRequest::FailTheNode(req) => {
             Some(failure_the_node_reported_of_itself::handle_fail_the_node(
                 what_the_node_reaches,

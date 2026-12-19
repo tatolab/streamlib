@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use super::*;
 use crate::core::context::{BeatTickPublishedAfter, DrivenBy, ProjectBeat, ProjectClockSpec};
-use crate::core::execution::continuous_schedule::beat_tick_of_the_run_in_progress;
+use crate::core::execution::continuous_schedule::{
+    WhatTheTickCounts, beat_tick_of_the_run_in_progress,
+};
 
 const SIXTIETH_NS: i64 = 16_666_667;
 /// The machine time the clocks of these tests start at, long before the machine's own now, so a
@@ -230,4 +232,86 @@ fn a_wait_for_a_tick_wakes_on_the_tick_published_and_ends_once_the_timer_drives_
         project_clock.wait_for_a_beat_tick_published_after(Some(stamp), Duration::ZERO),
         BeatTickPublishedAfter::DeviceFramesNoLongerDriveTheBeat
     );
+}
+
+/// A helper-placed camera asks for its frame's tick, writes on it, then says it wrote it: the
+/// tick is published only after it says so, and is the tick it was told; a node the beat source
+/// does not resolve to is told no tick.
+///
+/// Fail-without-fix: report the frame as its tick is decided, and the coordinator publishes a
+/// tick whose frame its helper has not yet written, so a follower runs on it before the frame
+/// is there to read.
+#[test]
+fn a_helpers_frame_is_published_on_the_tick_it_was_told_once_it_says_it_wrote_it() {
+    let project_clock = a_clock_naming_a_camera();
+    assert_eq!(
+        project_clock.decide_the_tick_of_a_device_frame_its_helper_writes(
+            "another-node-run",
+            0,
+            machine_monotonic_now_ns(),
+        ),
+        None
+    );
+    let told = project_clock
+        .decide_the_tick_of_a_device_frame_its_helper_writes(
+            THE_CAMERAS_NODE_RUN_ID,
+            7,
+            machine_monotonic_now_ns(),
+        )
+        .expect("the camera drives the beat");
+    assert_eq!(told.counts, WhatTheTickCounts::TheProjectsBeat);
+    publish_the_ticks_reported(&project_clock);
+    assert_ne!(
+        newest_published(&project_clock),
+        Some(told.index),
+        "nothing is published before the helper says it wrote the frame"
+    );
+
+    assert!(project_clock.report_the_device_frame_its_helper_wrote(told.index));
+    publish_the_ticks_reported(&project_clock);
+    assert_eq!(newest_published(&project_clock), Some(told.index));
+    assert!(
+        !project_clock.report_the_device_frame_its_helper_wrote(told.index),
+        "a frame is reported once"
+    );
+
+    let next = project_clock
+        .decide_the_tick_of_a_device_frame_its_helper_writes(
+            THE_CAMERAS_NODE_RUN_ID,
+            8,
+            machine_monotonic_now_ns(),
+        )
+        .expect("the camera drives the beat");
+    assert_eq!(next.index, told.index + 1);
+}
+
+/// The beat is handed to its timer between a helper being told its frame's tick and saying it
+/// wrote it: the report is dropped, so the timer goes on driving the beat.
+///
+/// Fail-without-fix: keep the report waiting through the fallback, and its tick is reported
+/// once the source speaks again.
+#[test]
+fn a_helpers_frame_told_its_tick_before_the_beat_falls_back_to_its_timer_is_not_reported() {
+    let project_clock = a_clock_naming_a_camera();
+    let told = project_clock
+        .decide_the_tick_of_a_device_frame_its_helper_writes(
+            THE_CAMERAS_NODE_RUN_ID,
+            0,
+            machine_monotonic_now_ns(),
+        )
+        .expect("the camera drives the beat");
+    {
+        let writes_held_off = project_clock.hold_off_device_frame_writes();
+        assert!(
+            project_clock.hand_the_beat_to_its_timer_after_its_source_fell_silent(
+                &writes_held_off,
+                machine_monotonic_now_ns()
+            )
+        );
+    }
+    assert!(!project_clock.report_the_device_frame_its_helper_wrote(told.index));
+    let mut reports = Vec::new();
+    project_clock.take_the_device_frame_reports_waiting_up_to(Duration::ZERO, &mut reports);
+    assert!(reports.is_empty());
+    assert_eq!(newest_published(&project_clock), None);
 }

@@ -11,6 +11,7 @@
 use std::sync::Arc;
 
 use super::ProjectClock;
+use crate::core::execution::continuous_schedule::TickOfARun;
 
 /// A node's way of writing its device's frames on its project's beat. Clone it onto the thread
 /// that captures.
@@ -67,5 +68,30 @@ impl DeviceFramesOnTheProjectsBeat {
             ),
             None => write(),
         }
+    }
+
+    /// The tick this node, placed in a helper, is to write the device frame of place `sequence`,
+    /// captured at machine monotonic `capture_machine_ns`, on; `None` unless it drives the
+    /// project's beat. The frame is reported once its helper says it wrote it.
+    pub(crate) fn decide_the_tick_its_helper_writes_a_frame_on(
+        &self,
+        sequence: u64,
+        capture_machine_ns: i64,
+    ) -> Option<TickOfARun> {
+        self.project_clock
+            .decide_the_tick_of_a_device_frame_its_helper_writes(
+                self.node_run_id.as_deref()?,
+                sequence,
+                capture_machine_ns,
+            )
+    }
+
+    /// Report the frame this node's helper wrote on the tick `tick_index` it was told; `false`
+    /// when this node no longer drives the beat or that frame's report no longer waits.
+    pub(crate) fn report_the_frame_its_helper_wrote(&self, tick_index: i64) -> bool {
+        self.drives_the_projects_beat()
+            && self
+                .project_clock
+                .report_the_device_frame_its_helper_wrote(tick_index)
     }
 }

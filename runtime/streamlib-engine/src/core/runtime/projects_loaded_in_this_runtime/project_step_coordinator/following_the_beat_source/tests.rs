@@ -105,8 +105,8 @@ fn a_silent_source_hands_the_beat_to_its_timer_until_its_frames_come_back() {
 }
 
 fn nodes<'node>(
-    nodes: &'node [(&'node str, &'node str, bool)],
-) -> impl Iterator<Item = (&'node str, &'node str, bool)> {
+    nodes: &'node [(&'node str, &'node str)],
+) -> impl Iterator<Item = (&'node str, &'node str)> {
     nodes.iter().copied()
 }
 
@@ -114,42 +114,41 @@ fn nodes<'node>(
 fn a_beat_source_resolves_to_the_node_of_its_name_in_this_process() {
     let camera = the_camera();
     assert_eq!(
-        BeatSourceResolution::of(None, nodes(&[("run-1", "camera", false)])),
+        BeatSourceResolution::of(None, nodes(&[("run-1", "camera")])),
         BeatSourceResolution::NoneNamed
     );
     assert_eq!(
         BeatSourceResolution::of(
             Some(&camera),
-            nodes(&[("run-0", "grade", false), ("run-1", "camera", false)])
+            nodes(&[("run-0", "grade"), ("run-1", "camera")])
         ),
         BeatSourceResolution::TheNode {
             node_run_id: "run-1".to_string()
         }
     );
     assert_eq!(
-        BeatSourceResolution::of(Some(&camera), nodes(&[("run-0", "grade", false)])),
+        BeatSourceResolution::of(Some(&camera), nodes(&[("run-0", "grade")])),
         BeatSourceResolution::NamesNoNode {
             node_name: "camera".to_string()
         }
     );
 }
 
-/// A node placed in a helper process does not drive the beat yet: the source naming it resolves
-/// to no node, so it is no root of the beat and the timer drives it.
+/// A node placed in a helper process drives the beat as one in this process does: the source
+/// naming it resolves to it, so it is a root of the beat.
 ///
-/// Fail-without-fix: resolve a helper-placed node like any other, and it is made a root of the
-/// beat its frames never drive.
+/// Fail-without-fix: resolve a helper-placed node to no node, and its frames, which its helper
+/// now writes on the beat, never drive it.
 #[test]
-fn a_beat_source_naming_a_node_in_a_helper_process_resolves_to_no_node() {
-    let resolved =
-        BeatSourceResolution::of(Some(&the_camera()), nodes(&[("run-1", "camera", true)]));
+fn a_beat_source_naming_a_node_in_a_helper_process_resolves_to_it() {
+    let resolved = BeatSourceResolution::of(Some(&the_camera()), nodes(&[("run-1", "camera")]));
     assert_eq!(
         resolved,
-        BeatSourceResolution::NamesANodeInAHelperProcess {
-            node_name: "camera".to_string()
+        BeatSourceResolution::TheNode {
+            node_run_id: "run-1".to_string()
         }
     );
-    assert_eq!(resolved.node_run_id(), None);
+    assert_eq!(resolved.node_run_id(), Some("run-1"));
 }
 
 /// The coordinator notes each resolution the graph gives, so a node renamed away from the name
@@ -164,7 +163,7 @@ fn the_coordinator_notes_the_node_the_beat_source_names_each_time_it_changes() {
 
     note_the_node_the_beat_source_names(
         &project_clock,
-        BeatSourceResolution::of(Some(&camera), nodes(&[("run-1", "camera", false)])),
+        BeatSourceResolution::of(Some(&camera), nodes(&[("run-1", "camera")])),
         &mut resolved_before,
     );
     assert!(project_clock.its_beat_source_is_the_node("run-1"));
@@ -173,7 +172,7 @@ fn the_coordinator_notes_the_node_the_beat_source_names_each_time_it_changes() {
         &project_clock,
         BeatSourceResolution::of(
             Some(&camera),
-            nodes(&[("run-1", "camera-old", false), ("run-2", "camera", false)]),
+            nodes(&[("run-1", "camera-old"), ("run-2", "camera")]),
         ),
         &mut resolved_before,
     );
@@ -182,7 +181,7 @@ fn the_coordinator_notes_the_node_the_beat_source_names_each_time_it_changes() {
 
     note_the_node_the_beat_source_names(
         &project_clock,
-        BeatSourceResolution::of(Some(&camera), nodes(&[("run-1", "camera-old", false)])),
+        BeatSourceResolution::of(Some(&camera), nodes(&[("run-1", "camera-old")])),
         &mut resolved_before,
     );
     assert!(!project_clock.its_beat_source_is_the_node("run-2"));
