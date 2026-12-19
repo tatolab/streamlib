@@ -3,8 +3,12 @@
 
 //! Execution configuration and runtime loop.
 
+#[cfg(test)]
+mod continuous_runs_across_what_drives_the_beat_tests;
+pub(crate) mod continuous_runs_on_device_frame_ticks;
 pub mod continuous_schedule;
 pub mod node_scheduling_loop;
+mod reactive_loop_waiter;
 pub(crate) mod reactive_runs_on_the_beat;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod readable_wake_descriptor;

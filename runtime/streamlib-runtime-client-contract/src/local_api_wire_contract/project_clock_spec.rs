@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::ProjectBeat;
+use super::{ProjectBeat, ProjectBeatSource};
 
 /// Stream nanoseconds per step a scaled clock takes when its spec names none: one frame at
 /// 60 Hz.
@@ -16,7 +16,7 @@ fn default_scaled_project_clock_step_ns() -> u64 {
 }
 
 /// The clock a project's spec names: the graph document's `clock` key, tagged by its `mode`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProjectClockSpec {
@@ -26,6 +26,10 @@ pub enum ProjectClockSpec {
         /// and left out when it is 60/1.
         #[serde(default, skip_serializing_if = "ProjectBeat::is_the_default")]
         beat: ProjectBeat,
+        /// What drives the beat: the frames a node's device delivers, each one tick; the beat's
+        /// own timer when absent, and left out then.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        beat_source: Option<ProjectBeatSource>,
     },
     /// `base + scale × elapsed` on the machine's monotonic clock.
     Scaled {
@@ -67,12 +71,36 @@ impl ProjectClockSpec {
     pub const fn real() -> Self {
         Self::Real {
             beat: ProjectBeat::DEFAULT,
+            beat_source: None,
+        }
+    }
+
+    /// The machine's clock at `beat`, driven by its own timer.
+    pub const fn real_at(beat: ProjectBeat) -> Self {
+        Self::Real {
+            beat,
+            beat_source: None,
+        }
+    }
+
+    /// The source a real clock names for its beat; `None` for its own timer and for a clock that
+    /// is not real.
+    pub fn beat_source(&self) -> Option<&ProjectBeatSource> {
+        match self {
+            Self::Real { beat_source, .. } => beat_source.as_ref(),
+            Self::Scaled { .. } | Self::Stepped { .. } => None,
         }
     }
 
     /// Whether this is the machine's own clock.
     pub fn is_real(&self) -> bool {
         matches!(self, Self::Real { .. })
+    }
+
+    /// Whether this is the clock a project runs on when it names none: the machine's own, at the
+    /// default beat, driven by its own timer.
+    pub fn is_the_default(&self) -> bool {
+        *self == Self::default()
     }
 
     /// The mode's name, as the graph document spells it.

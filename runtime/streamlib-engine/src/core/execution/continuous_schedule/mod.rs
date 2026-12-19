@@ -4,14 +4,14 @@
 //! When a continuous node runs: once on each tick of its project's beat, or
 //! on an interval of its own.
 
-use crate::core::context::{ProjectBeat, ProjectBeatTick};
+use crate::core::context::{AnchoredProjectBeat, ProjectBeatTick};
 
 #[cfg(test)]
 mod tests;
 mod tick_of_a_run;
 
 pub use tick_of_a_run::{
-    TickOfARun, TicksOfANodesRuns, WhatTheTickCounts, beat_tick_a_follower_reads_up_to,
+    HowDtIsCounted, TickOfARun, TicksOfANodesRuns, WhatTheTickCounts, beat_tick_a_run_reads_up_to,
     beat_tick_of_the_run_in_progress, run_on_a_tick, tick_of_the_run_in_progress,
 };
 
@@ -21,20 +21,21 @@ pub enum ContinuousPace {
     /// Its own interval: a real-time schedule such as an audio block, a poll
     /// or a rundown, which keeps its timing whatever the project's beat.
     Interval { interval_ns: i64 },
-    /// The project's beat, when it declares no interval: one run each tick.
-    TheProjectsBeat(ProjectBeat),
+    /// The project's beat, when it declares no interval: one run each tick,
+    /// its ticks counted from the anchor its timer counts them from.
+    TheProjectsBeat(AnchoredProjectBeat),
 }
 
 impl ContinuousPace {
     /// The pace of a node declaring `interval_ms`, zero for none, in a project
     /// beating `beat`.
-    pub fn of(interval_ms: u32, beat: ProjectBeat) -> Self {
+    pub fn of(interval_ms: u32, beat: impl Into<AnchoredProjectBeat>) -> Self {
         if interval_ms > 0 {
             Self::Interval {
                 interval_ns: i64::from(interval_ms) * 1_000_000,
             }
         } else {
-            Self::TheProjectsBeat(beat)
+            Self::TheProjectsBeat(beat.into())
         }
     }
 
@@ -71,7 +72,7 @@ pub enum ContinuousSchedule {
     },
     /// On the project's beat, next on `tick`.
     OnTheProjectsBeat {
-        beat: ProjectBeat,
+        beat: AnchoredProjectBeat,
         tick: ProjectBeatTick,
         ticks_skipped: u64,
     },

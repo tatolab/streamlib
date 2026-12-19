@@ -3,6 +3,7 @@
 
 pub(crate) mod capture_and_playback_devices;
 mod clocks;
+mod device_frames_on_the_projects_beat;
 pub(crate) mod escalate_gate;
 mod gpu_context;
 pub(crate) mod held_until_queue_submissions_complete;
@@ -36,6 +37,7 @@ pub use clocks::audio_clock::{
     AudioClock, AudioClockConfig, AudioTickCallback, AudioTickContext, SharedAudioClock,
     SoftwareAudioClock, platform_audio_clock_for_one_stream,
 };
+pub use device_frames_on_the_projects_beat::DeviceFramesOnTheProjectsBeat;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_context::GpuCapabilitiesSnapshot;
 #[cfg(all(test, target_os = "linux"))]
@@ -102,14 +104,22 @@ pub use capture_and_playback_devices::video_device_backend::{
     VideoCaptureDevice, VideoCaptureStream, VideoCaptureStreamFormat, VideoDeviceBackend,
     VideoDeviceStreamRequest, probe_video_device_backend,
 };
+pub use clocks::project_beat_driven_by_its_source::{
+    BeatSourceNameCast, BeatTickPublishedAfter, DeviceFrameAnchor,
+    DeviceFrameCapturesOfABeatSource, DeviceFrameOfABeatSource, DeviceFrameTick, DrivenBy,
+    PERIODS_A_SILENT_BEAT_SOURCE_IS_WAITED_FOR, ProjectBeatAsItIsDriven, ProjectBeatEpoch,
+    WhoseFramesTheAnchorCounts, the_tick_a_device_frame_is_written_on,
+};
 pub(crate) use clocks::project_clock::project_time_now_ns_on;
 pub use clocks::project_clock::{
-    DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectBeat, ProjectBeatTick, ProjectClock,
-    ProjectClockReading, ProjectClockSpec, beat_of_a_published_clock,
-    machine_time_ns_a_published_clock_reaches, pace_time_ns_on_a_published_clock,
-    project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
-    refuse_a_project_clock_this_runtime_cannot_run, step_open_to_depth_on_a_published_clock,
+    AnchoredProjectBeat, DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectBeat, ProjectBeatAnchor,
+    ProjectBeatSource, ProjectBeatTick, ProjectClock, ProjectClockReading, ProjectClockSpec,
+    beat_of_a_published_clock, machine_time_ns_a_published_clock_reaches,
+    pace_time_ns_on_a_published_clock, project_clock_reading_of_a_published_clock,
+    project_time_ns_on_a_published_clock, refuse_a_project_clock_this_runtime_cannot_run,
+    step_open_to_depth_on_a_published_clock, ticks_passed_over_between,
 };
+pub use clocks::project_clock::{DeviceFrameReport, DeviceFrameWritesHeldOff};
 #[cfg(test)]
 pub(crate) use clocks::project_clock::{
     assert_project_time_never_steps_back_while, machine_monotonic_now_ns,

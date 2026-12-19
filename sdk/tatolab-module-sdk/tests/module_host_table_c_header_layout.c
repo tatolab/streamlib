@@ -118,7 +118,8 @@ _Static_assert(offsetof(ModuleHostTable, call_refused_while_a_frame_runs) == POI
 _Static_assert(offsetof(ModuleHostTable, computed_value_end_of_the_value_being_built) == POINTER_SLOT(49), "ModuleHostTable.computed_value_end_of_the_value_being_built");
 _Static_assert(offsetof(ModuleHostTable, computed_value_end_by_its_device) == POINTER_SLOT(50), "ModuleHostTable.computed_value_end_by_its_device");
 _Static_assert(offsetof(ModuleHostTable, computed_value_end_release) == POINTER_SLOT(51), "ModuleHostTable.computed_value_end_release");
-_Static_assert(sizeof(ModuleHostTable) == POINTER_SLOT(52), "ModuleHostTable size");
+_Static_assert(offsetof(ModuleHostTable, device_frame_write_on_the_projects_beat) == POINTER_SLOT(52), "ModuleHostTable.device_frame_write_on_the_projects_beat");
+_Static_assert(sizeof(ModuleHostTable) == POINTER_SLOT(53), "ModuleHostTable size");
 _Static_assert(sizeof(ModuleHostTableComputedValueEndHandle) == 8, "ModuleHostTableComputedValueEndHandle size");
 _Static_assert(alignof(ModuleHostTable) == 8, "ModuleHostTable align");
 
@@ -153,7 +154,7 @@ _Static_assert(offsetof(ModuleHostTablePayloadDescriptor, body) == 4, "ModuleHos
 _Static_assert(sizeof(ModuleHostTablePayloadDescriptor) == 64, "ModuleHostTablePayloadDescriptor size");
 
 _Static_assert(MODULE_HOST_TABLE_ABI_MAJOR == 1, "MODULE_HOST_TABLE_ABI_MAJOR");
-_Static_assert(MODULE_HOST_TABLE_ABI_MINOR == 17, "MODULE_HOST_TABLE_ABI_MINOR");
+_Static_assert(MODULE_HOST_TABLE_ABI_MINOR == 18, "MODULE_HOST_TABLE_ABI_MINOR");
 _Static_assert(MODULE_HOST_TABLE_STATUS_REFUSED < 0, "MODULE_HOST_TABLE_STATUS_REFUSED");
 _Static_assert(MODULE_HOST_TABLE_STATUS_DEVICE_MISSING < 0, "MODULE_HOST_TABLE_STATUS_DEVICE_MISSING");
 _Static_assert(MODULE_HOST_TABLE_STATUS_DEVICE_BUSY < 0, "MODULE_HOST_TABLE_STATUS_DEVICE_BUSY");

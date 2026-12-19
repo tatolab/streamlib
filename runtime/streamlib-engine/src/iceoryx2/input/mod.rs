@@ -28,10 +28,12 @@ use super::{
 };
 use crate::core::descriptors::PortStreamFacts;
 use crate::core::error::{Error, Result};
+use crate::core::execution::continuous_schedule::beat_tick_a_run_reads_up_to;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::execution::readable_wake_descriptor::ReadableWakeDescriptor;
 use crate::core::graph::cast_exposed_name_to_url_safe;
 use crate::core::output_port_stream_facts::UpstreamStreamFactsByInboundLink;
+use crate::iceoryx2::read_mode::ReadMode;
 use streamlib_ipc_types::BagsAGapInTheNumberingSaysWereLost;
 
 mod beat_ticks_of_inbound_links;
@@ -244,11 +246,22 @@ enum PortReadiness {
 impl PortReadiness {
     fn of(port_config: &PortConfig) -> Self {
         match &port_config.audio_windowing {
+            // A `newest` read in a run capped at a tick of the beat takes no frame written on a
+            // later one, so such a frame alone is nothing waiting for it.
             InstalledInputPortAudioWindowing::NotWindowed => {
-                if port_config.mailbox.is_empty() {
-                    PortReadiness::NothingIsWaiting
-                } else {
+                let a_read_takes_a_frame = match (
+                    port_config.mailbox.read_mode(),
+                    beat_tick_a_run_reads_up_to(),
+                ) {
+                    (ReadMode::SkipToLatest, Some(newest_beat_tick)) => port_config
+                        .mailbox
+                        .holds_a_frame_written_on_a_beat_tick_at_most(newest_beat_tick),
+                    _ => !port_config.mailbox.is_empty(),
+                };
+                if a_read_takes_a_frame {
                     PortReadiness::AFrameIsWaiting
+                } else {
+                    PortReadiness::NothingIsWaiting
                 }
             }
             // A port whose contract is not settled hands a reader nothing at

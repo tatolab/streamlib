@@ -194,7 +194,7 @@ mod told_to_a_helper_process {
         depths_to_tell_the_nodes_in_each_step, tell_the_nodes_their_depths_in_each_step,
     };
     use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::the_barriers_part_of_the_graph::{
-        HowTheProjectsClockRuns, TheBarriersPartOfTheGraph,
+        BeatSourceResolution, HowTheProjectsClockRuns, TheBarriersPartOfTheGraph,
     };
     use crate::core::test_support::RecordingOutOfProcessFarSideLinkDelivery;
 
@@ -259,6 +259,7 @@ mod told_to_a_helper_process {
                 },
             ],
             links: links(&[("scene_render", "grade")]),
+            beat_source: BeatSourceResolution::NoneNamed,
         };
         (the_barriers_part, delivery)
     }
@@ -339,6 +340,7 @@ mod told_to_a_helper_process {
                 },
             ],
             links: links(&[("scene_render", "grade")]),
+            beat_source: BeatSourceResolution::NoneNamed,
         };
 
         tell_the_places_on_the_beat(
@@ -350,6 +352,37 @@ mod told_to_a_helper_process {
         assert_eq!(
             grade.beat_inbound_link_ids(),
             Some(Arc::from(["scene_render->grade".to_string()]))
+        );
+    }
+
+    /// On a free clock, the reactive node a beat source feeds follows it as a
+    /// node on the beat, though the source stands outside the step barrier.
+    ///
+    /// Fail-without-fix: classify the beat source as any node outside the
+    /// barrier, and the reactive node it feeds is told no beat inbound link.
+    #[test]
+    fn the_node_a_beat_source_feeds_follows_it_on_a_free_clock() {
+        let detector = Arc::new(StepProgressOfOneNode::default());
+        let the_barriers_part = TheBarriersPartOfTheGraph {
+            nodes: vec![OneNodeInsideTheBarrier {
+                node_run_id: "detector".to_string(),
+                step_progress: StepProgressReadingOfOneNode {
+                    how_it_runs_on_the_beat: HowItRunsOnTheBeat::WhenAnInputArrives,
+                    ..StepProgressReadingOfOneNode::default()
+                },
+                told_at: Some(WhereANodeIsTold::ItsHost(Arc::clone(&detector))),
+            }],
+            links: links(&[("camera", "detector")]),
+            beat_source: BeatSourceResolution::TheNode {
+                node_run_id: "camera".to_string(),
+            },
+        };
+
+        tell_the_places_on_the_beat(&the_barriers_part, HowTheProjectsClockRuns::RunningFree);
+
+        assert_eq!(
+            detector.beat_inbound_link_ids(),
+            Some(Arc::from(["camera->detector".to_string()]))
         );
     }
 }

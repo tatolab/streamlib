@@ -23,7 +23,7 @@
 //! of a message's pooled frame and its slot of a pool texture reach the
 //! surface-share service the helper already holds. The given-up groups minor
 //! 12 adds act in the helper itself, as do the ends of computed values minor
-//! 16 adds.
+//! 16 adds, and the device frame write of minor 18 asks the parent for its tick.
 
 use std::ffi::{CStr, c_void};
 
@@ -32,7 +32,7 @@ pub const MODULE_HOST_TABLE_ABI_MAJOR: u32 = 1;
 
 /// The table minor this SDK was built against; a runtime lending an older
 /// minor is refused, a newer one accepted.
-pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 17;
+pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 18;
 
 /// The name of the capsule a node's context hands its Python half the table in.
 pub const MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME: &CStr = c"tatolab.runtime.module_host_table";
@@ -393,6 +393,10 @@ pub type ModuleHostTableCapturedAudioBlockCallback = unsafe extern "C" fn(
     callback_context: *mut c_void,
     captured_block: *const ModuleHostTableCapturedAudioBlock,
 );
+
+/// Called once, on the verb's thread, to write the frame; not `OK`, no tick is published. Minor 18.
+pub type ModuleHostTableDeviceFrameWrite =
+    unsafe extern "C" fn(write_context: *mut c_void) -> ModuleHostTableStatus;
 
 /// What a module asks the host to open a playback stream on. Minor 3.
 #[repr(C)]
@@ -881,6 +885,16 @@ pub struct ModuleHostTable {
         node_host: *mut c_void,
         computed_value_end: ModuleHostTableComputedValueEndHandle,
     ),
+    /// Minor 18: call `write(write_context)` once, on this thread, to write the device frame of
+    /// place `sequence`, captured at `capture_machine_ns`, on the tick of the beat it maps to while
+    /// the node's project names it its beat source. Answers what `write` answers.
+    pub device_frame_write_on_the_projects_beat: unsafe extern "C" fn(
+        node_host: *mut c_void,
+        sequence: u64,
+        capture_machine_ns: i64,
+        write: ModuleHostTableDeviceFrameWrite,
+        write_context: *mut c_void,
+    ) -> ModuleHostTableStatus,
 }
 
 impl ModuleHostTablePayloadDescriptor {

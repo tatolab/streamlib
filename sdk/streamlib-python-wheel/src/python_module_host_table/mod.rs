@@ -12,6 +12,7 @@
 //! helper.
 
 mod computed_value_ends;
+mod device_frames_on_the_beat;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod host_memory_pixel_rows;
 mod module_host_lent_port_verbs;
@@ -47,6 +48,7 @@ use self::computed_value_ends::{
     ComputedValueEndsHeldByNativeCode, computed_value_end_by_its_device,
     computed_value_end_of_the_value_being_built, computed_value_end_release,
 };
+use self::device_frames_on_the_beat::device_frame_write_on_the_projects_beat;
 use self::module_host_lent_port_verbs::{
     input_message_lend_pooled_gpu_frame, input_message_payload_descriptor, input_message_release,
     input_port_open, input_port_read, input_wait_for_any_port,
@@ -238,6 +240,7 @@ fn module_host_of_one_node(
                 computed_value_end_of_the_value_being_built,
                 computed_value_end_by_its_device,
                 computed_value_end_release,
+                device_frame_write_on_the_projects_beat,
             },
             node_id: node_id.to_string(),
             input_mailboxes: data_plane.input_mailboxes,

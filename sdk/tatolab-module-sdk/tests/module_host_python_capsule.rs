@@ -16,7 +16,7 @@ use tatolab_module_sdk::module_host_table_abi::{
     ModuleHostTableAudioPlaybackStreamRequest, ModuleHostTableAudioStreamFormat,
     ModuleHostTableAudioStreamHandle, ModuleHostTableBytes,
     ModuleHostTableCapturedAudioBlockCallback, ModuleHostTableComputedValueEndHandle,
-    ModuleHostTableErrorMessage, ModuleHostTableIOSurfaceImport,
+    ModuleHostTableDeviceFrameWrite, ModuleHostTableErrorMessage, ModuleHostTableIOSurfaceImport,
     ModuleHostTableOpenedAudioPlaybackStream, ModuleHostTablePayloadDescriptor,
     ModuleHostTablePortHandle, ModuleHostTableReadMessage, ModuleHostTableStatus,
     ModuleHostTableSurfaceHandle, ModuleHostTableUtf8, ModuleHostTableVirtualCameraStreamHandle,
@@ -356,6 +356,16 @@ unsafe extern "C" fn release_no_computed_value_end(
 ) {
 }
 
+unsafe extern "C" fn write_a_device_frame_off_the_beat(
+    _: *mut c_void,
+    _: u64,
+    _: i64,
+    write: ModuleHostTableDeviceFrameWrite,
+    write_context: *mut c_void,
+) -> ModuleHostTableStatus {
+    unsafe { write(write_context) }
+}
+
 fn leaked_table_of_minor(abi_minor: u32) -> NonNull<c_void> {
     let table = Box::leak(Box::new(ModuleHostTable {
         abi_major: 1,
@@ -414,6 +424,7 @@ fn leaked_table_of_minor(abi_minor: u32) -> NonNull<c_void> {
         computed_value_end_of_the_value_being_built: refuse_a_computed_value_end,
         computed_value_end_by_its_device: refuse_to_end_a_computed_value,
         computed_value_end_release: release_no_computed_value_end,
+        device_frame_write_on_the_projects_beat: write_a_device_frame_off_the_beat,
     }));
     NonNull::from(table).cast()
 }

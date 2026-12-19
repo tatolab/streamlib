@@ -81,6 +81,41 @@ fn a_graph_serializes_exactly_the_spec_keys() {
     );
 }
 
+/// A real clock that names a beat source is written into the document and read back.
+///
+/// Fail-without-fix: leave out every real clock, and the beat source is lost from the
+/// document, which reads back as a clock driven by its own timer.
+#[test]
+fn a_real_clock_naming_a_beat_source_is_written_and_read_back() {
+    let graph = GraphSnapshot {
+        asset: None,
+        display_name: None,
+        project_id: None,
+        clock: ProjectClockSpec::Real {
+            beat: crate::core::context::ProjectBeat::DEFAULT,
+            beat_source: Some(
+                streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeatSource::Node(
+                    "camera".into(),
+                ),
+            ),
+        },
+        project_root: false,
+        comps_that_do_not_read: Vec::new(),
+        nodes: Vec::new(),
+        links: vec![],
+        groups: vec![],
+        studio: None,
+    };
+
+    let written = graph.to_json_string().unwrap();
+
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&written).unwrap()["clock"],
+        serde_json::json!({"mode": "real", "beat_source": {"node": "camera"}})
+    );
+    assert_eq!(GraphSnapshot::from_json_str(&written).unwrap(), graph);
+}
+
 fn a_graph_document_of_a_camera_feeding_a_display() -> (Uuid, Uuid, Uuid, String) {
     let asset = Uuid::new_v4();
     let camera = Uuid::new_v4();

@@ -9,6 +9,10 @@
 //! same moment with no thread sending "go": tick `k` falls at
 //! `k × 1 s × per_seconds / frames`, never at a sum of rounded periods, so the
 //! beat never drifts from its rate.
+//!
+//! When something other than the beat's own timer drove the ticks for a while, the timer counts
+//! on from an anchor: the tick it starts at and the pace time that tick falls at, so tick indices
+//! keep rising across the change. Counted from pace time zero, the anchor is tick zero at zero.
 
 use serde::{Deserialize, Serialize};
 
@@ -130,6 +134,92 @@ impl ProjectBeat {
         self.tick(index)
     }
 
+    /// [`AnchoredProjectBeat::tick_after`], counted from pace time zero.
+    pub fn tick_after(&self, ran: ProjectBeatTick, pace_now_ns: i64) -> (ProjectBeatTick, u64) {
+        AnchoredProjectBeat::from(*self).tick_after(ran, pace_now_ns)
+    }
+
+    fn tick(&self, index: i64) -> ProjectBeatTick {
+        ProjectBeatTick {
+            index,
+            pace_ns: self.pace_ns_of_tick(index),
+        }
+    }
+}
+
+/// How many ticks a run on tick `next` passes over after one on tick `last_ran`: none when
+/// `next` follows `last_ran` directly, or does not come after it.
+pub fn ticks_passed_over_between(last_ran: i64, next: i64) -> u64 {
+    u64::try_from(next.saturating_sub(last_ran).saturating_sub(1)).unwrap_or(0)
+}
+
+/// Where a beat's ticks are counted from: tick `tick_index` falls at pace time `pace_ns`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProjectBeatAnchor {
+    /// The tick the count starts at.
+    pub tick_index: i64,
+    /// The pace time that tick falls at, in nanoseconds.
+    pub pace_ns: i64,
+}
+
+impl ProjectBeatAnchor {
+    /// Tick zero at pace time zero: a beat its own timer has driven from the project's start.
+    pub const PACE_TIME_ZERO: Self = Self {
+        tick_index: 0,
+        pace_ns: 0,
+    };
+}
+
+impl Default for ProjectBeatAnchor {
+    fn default() -> Self {
+        Self::PACE_TIME_ZERO
+    }
+}
+
+/// A beat whose ticks are counted from an anchor: tick `anchor.tick_index + k` falls at
+/// `anchor.pace_ns` plus the pace time of tick `k` counted from zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnchoredProjectBeat {
+    /// The beat's rate.
+    pub beat: ProjectBeat,
+    /// Where its ticks are counted from.
+    pub anchor: ProjectBeatAnchor,
+}
+
+impl From<ProjectBeat> for AnchoredProjectBeat {
+    /// `beat` counted from pace time zero.
+    fn from(beat: ProjectBeat) -> Self {
+        Self {
+            beat,
+            anchor: ProjectBeatAnchor::PACE_TIME_ZERO,
+        }
+    }
+}
+
+impl AnchoredProjectBeat {
+    /// [`ProjectBeat::period_ns_rounded`] of its beat.
+    pub fn period_ns_rounded(&self) -> i64 {
+        self.beat.period_ns_rounded()
+    }
+
+    /// The pace time tick `index` falls at, counted from the anchor.
+    pub fn pace_ns_of_tick(&self, index: i64) -> i64 {
+        self.anchor.pace_ns.saturating_add(
+            self.beat
+                .pace_ns_of_tick(index.saturating_sub(self.anchor.tick_index)),
+        )
+    }
+
+    /// The last tick that has fallen by pace time `pace_ns`, counted from the anchor.
+    pub fn tick_at(&self, pace_ns: i64) -> ProjectBeatTick {
+        let index = self.anchor.tick_index.saturating_add(
+            self.beat
+                .tick_at(pace_ns.saturating_sub(self.anchor.pace_ns))
+                .index,
+        );
+        self.tick(index)
+    }
+
     /// The tick to run after `ran`, once the run ended at pace time
     /// `pace_now_ns`: the next tick, or the last one fallen by now when the run
     /// went past the next, so no tick runs twice and none is caught up. The
@@ -139,8 +229,10 @@ impl ProjectBeat {
             .index
             .saturating_add(1)
             .max(self.tick_at(pace_now_ns).index);
-        let skipped = next_index.saturating_sub(ran.index).saturating_sub(1);
-        (self.tick(next_index), skipped.max(0) as u64)
+        (
+            self.tick(next_index),
+            ticks_passed_over_between(ran.index, next_index),
+        )
     }
 
     fn tick(&self, index: i64) -> ProjectBeatTick {

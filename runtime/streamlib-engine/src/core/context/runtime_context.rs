@@ -600,6 +600,18 @@ impl<'a> RuntimeContextFullAccess<'a> {
         self.host_base().runtime()
     }
 
+    /// How this node writes its device's frames on the project's beat, which they drive when the
+    /// project's clock names this node as its beat source. Clone it onto the capturing thread.
+    pub fn device_frames_on_the_projects_beat(&self) -> super::DeviceFramesOnTheProjectsBeat {
+        let host_base = self.host_base();
+        super::DeviceFramesOnTheProjectsBeat::of_the_node(
+            Arc::clone(&host_base.project_clock),
+            host_base
+                .node_run_id()
+                .map(|node_run_id| node_run_id.to_string()),
+        )
+    }
+
     // ------------ Engine-internal host accessors ------------
 
     /// Direct reference to the underlying [`RuntimeContext`].
@@ -730,6 +742,18 @@ impl<'a> RuntimeContextLimitedAccess<'a> {
     /// [`RuntimeContextFullAccess::runtime`].
     pub fn runtime(&self) -> Arc<dyn RuntimeOperations> {
         self.host_base().runtime()
+    }
+
+    /// How this node writes its device's frames on the project's beat, which they drive when the
+    /// project's clock names this node as its beat source. Clone it onto the capturing thread.
+    pub fn device_frames_on_the_projects_beat(&self) -> super::DeviceFramesOnTheProjectsBeat {
+        let host_base = self.host_base();
+        super::DeviceFramesOnTheProjectsBeat::of_the_node(
+            Arc::clone(&host_base.project_clock),
+            host_base
+                .node_run_id()
+                .map(|node_run_id| node_run_id.to_string()),
+        )
     }
 
     // ------------ Engine-internal host accessors ------------

@@ -13,10 +13,10 @@ use std::sync::{Arc, OnceLock};
 
 use pyo3::prelude::*;
 use streamlib::sdk::context::{
-    ProjectBeat, ProjectClockReading, beat_of_a_published_clock,
-    machine_time_ns_a_published_clock_reaches, pace_time_ns_on_a_published_clock,
-    project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
-    step_open_to_depth_on_a_published_clock,
+    BeatTickPublishedAfter, ProjectBeat, ProjectBeatAsItIsDriven, ProjectClockReading,
+    beat_of_a_published_clock, machine_time_ns_a_published_clock_reaches,
+    pace_time_ns_on_a_published_clock, project_clock_reading_of_a_published_clock,
+    project_time_ns_on_a_published_clock, step_open_to_depth_on_a_published_clock,
 };
 use streamlib::sdk::execution::continuous_schedule::{TickOfARun, tick_of_the_run_in_progress};
 use streamlib::sdk::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
@@ -125,6 +125,32 @@ impl ClockANodeSchedulingLoopPacesOn for HelperProcessProjectClock {
             |_| ProjectBeat::DEFAULT,
         )
     }
+
+    fn beat_as_it_is_driven(&self) -> ProjectBeatAsItIsDriven {
+        on_the_adopted_board_or_the_machine_clock(
+            || 0,
+            |published, _| ProjectBeatAsItIsDriven::read_off_the_board(published),
+            |_| ProjectBeatAsItIsDriven::by_its_timer_from_pace_time_zero(ProjectBeat::DEFAULT),
+        )
+    }
+}
+
+/// Whether this helper's project clock names a node whose device frames drive its beat, as its
+/// board holds it now; `false` before it adopts a board.
+pub(crate) fn helper_project_clock_names_a_beat_source() -> bool {
+    HelperProcessProjectClock
+        .beat_as_it_is_driven()
+        .names_a_beat_source()
+}
+
+/// The newest tick a device frame brought on this helper's project clock, once it is later
+/// than `after`.
+pub(crate) fn helper_project_clock_beat_tick_published_after(
+    after: Option<i64>,
+) -> BeatTickPublishedAfter {
+    HelperProcessProjectClock
+        .beat_as_it_is_driven()
+        .beat_tick_published_after(after)
 }
 
 /// How deep this helper's node sits among its project's nodes that run in each

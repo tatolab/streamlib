@@ -29,6 +29,45 @@ pub const PROJECT_CLOCK_BOARD_MODE_SCALED: u32 = 1;
 /// [`ProjectClockBoardEntry::mode`] for a project whose time advances in steps.
 pub const PROJECT_CLOCK_BOARD_MODE_STEPPED: u32 = 2;
 
+/// [`ProjectClockBoardEntry::beat_source_kind`] for a beat its own timer drives, its clock naming
+/// no source.
+pub const PROJECT_BEAT_DRIVEN_BY_ITS_TIMER: u32 = 0;
+
+/// [`ProjectClockBoardEntry::beat_source_kind`] for a beat its own timer drives until the source
+/// its clock names delivers a frame: before the first, and after the source fell silent.
+pub const PROJECT_BEAT_DRIVEN_BY_ITS_TIMER_UNTIL_ITS_SOURCE_DELIVERS: u32 = 1;
+
+/// [`ProjectClockBoardEntry::beat_source_kind`] for a beat the frames of its source's device
+/// drive, each frame one tick, which the engine publishes as it arrives.
+pub const PROJECT_BEAT_DRIVEN_BY_DEVICE_FRAMES: u32 = 2;
+
+/// How many of the ticks it published last a board keeps beside the newest.
+pub const RECENT_BEAT_TICKS_ON_A_PROJECT_CLOCK_BOARD: usize = 8;
+
+/// One tick of a project's beat on its clock board: its index and the pace time it falls at, in
+/// nanoseconds. A place that holds no tick holds `i64::MIN` in both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ZeroCopySend)]
+#[type_name("ProjectClockBoardBeatTick")]
+#[repr(C)]
+pub struct ProjectClockBoardBeatTick {
+    pub index: i64,
+    pub pace_ns: i64,
+}
+
+impl ProjectClockBoardBeatTick {
+    /// A place that holds no tick.
+    pub const NONE: Self = Self {
+        index: i64::MIN,
+        pace_ns: i64::MIN,
+    };
+}
+
+impl Default for ProjectClockBoardBeatTick {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
 /// A project's clock as its engine last wrote it, copied whole by every reader.
 ///
 /// The clock's pace time is `base_ns + scale × (machine monotonic now − anchor_ns)` when
@@ -38,16 +77,23 @@ pub const PROJECT_CLOCK_BOARD_MODE_STEPPED: u32 = 2;
 /// `project_ns_behind_the_pace` otherwise. The two `f64` fields travel as their IEEE-754 bits.
 ///
 /// The project's beat is `beat_frames` ticks every `beat_per_seconds` seconds of pace time,
-/// counted from pace time zero; both are zero on an entry that names none, read as 60/1.
+/// counted from tick `beat_anchor_tick_index` at pace time `beat_anchor_pace_ns`, zero and zero
+/// from the project's start; both rate fields are zero on an entry that names none, read as 60/1.
+/// While `beat_source_kind` is [`PROJECT_BEAT_DRIVEN_BY_DEVICE_FRAMES`], the beat's ticks are the
+/// frames its source delivers instead: the frame of device sequence
+/// `beat_anchor_device_frame_sequence + k` is tick `beat_anchor_tick_index + k`, and
+/// `newest_beat_tick` is the newest tick published, the ones before it in `recent_beat_ticks`,
+/// newest first. `beat_source_epoch`
+/// rises each time what drives the beat, or where it is counted from, changes.
 ///
 /// Within the open step, a continuous node at depth `d` among the continuous nodes of the
 /// project's graph runs once `wave_open` is at least `d`, so upstream nodes run before the nodes
 /// they feed. Opening a step sets it to zero.
 ///
-/// Pinned under a type name of its own that no build before the waves used, so a helper and an
+/// Pinned under a type name of its own that no build before the beat source used, so a helper and an
 /// engine that disagree about those bytes are refused the board rather than share it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("ProjectClockBoardEntryWithItsWaves")]
+#[type_name("ProjectClockBoardEntryWithItsBeatSource")]
 #[repr(C)]
 pub struct ProjectClockBoardEntry {
     /// One of the `PROJECT_CLOCK_BOARD_MODE_*` values.
@@ -83,8 +129,26 @@ pub struct ProjectClockBoardEntry {
     pub beat_per_seconds: u32,
     /// The deepest continuous nodes that may run in the open step; zero unless a step is open.
     pub wave_open: u32,
-    /// Always zero; keeps the entry a multiple of 8 bytes.
-    pub reserved: u32,
+    /// What drives the beat: one of the `PROJECT_BEAT_DRIVEN_BY_*` values.
+    pub beat_source_kind: u32,
+    /// Raised each time what drives the beat, or where its ticks are counted from, changes.
+    pub beat_source_epoch: u64,
+    /// The tick the beat's ticks are counted from.
+    pub beat_anchor_tick_index: i64,
+    /// The pace time the beat's timer puts that tick at, in nanoseconds.
+    pub beat_anchor_pace_ns: i64,
+    /// The device sequence of the source's frame that is the anchor's tick, while device frames
+    /// drive the beat; zero otherwise.
+    pub beat_anchor_device_frame_sequence: u64,
+    /// The newest tick of a device frame published, at its frame's capture; meaningful while
+    /// device frames drive the beat.
+    pub newest_beat_tick: ProjectClockBoardBeatTick,
+    /// Ticks the source's device skipped, by gaps in its frames' sequence, since the project began.
+    pub beat_ticks_the_source_skipped: u64,
+    /// How many times the source fell silent and the beat's timer took over.
+    pub beat_source_fallbacks: u64,
+    /// The ticks published before the newest, newest first.
+    pub recent_beat_ticks: [ProjectClockBoardBeatTick; RECENT_BEAT_TICKS_ON_A_PROJECT_CLOCK_BOARD],
 }
 
 impl ProjectClockBoardEntry {

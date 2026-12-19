@@ -56,7 +56,7 @@ pub struct GraphOnTheWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
     /// The clock the project runs on, tagged by its `mode`: a spec key. Absent when it runs on
-    /// real time.
+    /// real time at the default beat, driven by its own timer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock: Option<ProjectClockSpec>,
     /// Whether this is an open project's graph, whose root places each of its comps: a spec
