@@ -79,8 +79,8 @@ pub const DATA_CHANNEL_PAYLOAD_DESCRIPTOR_BODY_BYTES: usize = 60;
 /// The payload area carries nothing but payload. The iceoryx2 type name is
 /// pinned because the default one carries the module path, and every opener
 /// of a data service must present the same name or be refused
-/// `IncompatibleTypes`. It is a name no build before the beat tick used, so a
-/// helper and an engine that disagree about the header's bytes are refused the
+/// `IncompatibleTypes`. The name changes whenever the layout does, so a helper
+/// and an engine that disagree about the header's bytes are refused the
 /// channel rather than share it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
 #[type_name("DataChannelSampleUserHeaderWithItsBeatTick")]
