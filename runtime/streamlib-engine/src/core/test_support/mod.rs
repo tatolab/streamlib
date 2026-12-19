@@ -438,6 +438,7 @@ pub(crate) use crate::core::runtime::a_temporary_directory_for_a_test::{
 pub(crate) struct LiveSurfaceShareServiceForATest {
     pub(crate) state: crate::linux::surface_share::SurfaceShareState,
     service: crate::linux::surface_share::UnixSocketSurfaceService,
+    socket_path: std::path::PathBuf,
     _socket_dir: tempfile::TempDir,
 }
 
@@ -471,8 +472,14 @@ impl LiveSurfaceShareServiceForATest {
         Self {
             state,
             service,
+            socket_path,
             _socket_dir: socket_dir,
         }
+    }
+
+    /// The socket a helper process connects to.
+    pub(crate) fn socket_path(&self) -> &std::path::Path {
+        &self.socket_path
     }
 
     /// The service's lease table.
