@@ -392,6 +392,7 @@ mod declared_by_the_compiler {
 
     use super::*;
     use crate::core::compiler::compiler_ops::build_the_node_declaring_how_it_runs;
+    use crate::core::context::{ProjectBeat, ProjectClock, ProjectClockSpec};
     use crate::core::compiler::compiler_ops::function_node_island::tests::{
         a_graph_resolving_these_function_node_types, add_a_node, link,
     };
@@ -407,6 +408,60 @@ mod declared_by_the_compiler {
     use crate::core::test_support::{
         MockContinuousOutputOnlyNode, MockReactiveInputOnlyNode, ensure_test_mocks_registered,
     };
+
+    /// A telling begun while a rescale holds the turn, on a clock running
+    /// free, waits for it, and tells nothing once the rescale moved the clock
+    /// behind the step barrier.
+    ///
+    /// Fail-without-fix: with how the clock runs looked at before the turn is
+    /// taken, the telling saw the clock running free, and once the rescale
+    /// lets the turn go tells the grade a link of a free clock's.
+    #[test]
+    fn a_telling_waiting_on_a_rescale_across_the_barrier_tells_nothing() {
+        let (graph, grade, _) = a_scene_render_feeding_a_grade_built_with_no_thread_started();
+        let graph = RwLock::new(graph);
+        let turn = OneTellingOfThePlacesOnTheBeatAtATime::default();
+        let project_clock = ProjectClock::starting_now(ProjectClockSpec::Scaled {
+            scale: 0.5,
+            step_ns: 1_000_000,
+        });
+        let a_while_for_the_telling_to_wait_on_the_turn = std::time::Duration::from_millis(100);
+
+        let told = std::thread::scope(|scope| {
+            turn.change_how_the_clock_runs(|| {
+                let telling = scope.spawn(|| {
+                    tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
+                        &graph,
+                        &turn,
+                        &project_clock,
+                    )
+                });
+                std::thread::sleep(a_while_for_the_telling_to_wait_on_the_turn);
+                project_clock
+                    .rescale("a-project", 2.0)
+                    .expect("a scaled clock runs at 2x");
+                telling
+            })
+            .join()
+            .expect("the telling ends")
+        });
+
+        assert!(project_clock.runs_behind_the_step_barrier());
+        assert_eq!(told, None);
+        assert_eq!(grade.beat_inbound_link_ids(), None);
+    }
+
+    fn a_clock_running_free() -> ProjectClock {
+        ProjectClock::starting_now(ProjectClockSpec::real_at(ProjectBeat::DEFAULT))
+    }
+
+    fn a_clock_stepping_behind_the_barrier() -> ProjectClock {
+        ProjectClock::starting_now(ProjectClockSpec::Stepped {
+            step_ns: 1_000_000,
+            pace: None,
+            stop_after_steps: None,
+        })
+    }
 
     /// A node of `import_path` added to `graph` and prepared, as a compile
     /// prepares it, with a step progress of its own and no thread.
@@ -464,6 +519,7 @@ mod declared_by_the_compiler {
         tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
             &RwLock::new(graph),
             &OneTellingOfThePlacesOnTheBeatAtATime::default(),
+            &a_clock_running_free(),
         );
 
         assert_eq!(grade.beat_inbound_link_ids(), Some(Arc::from([the_link])));
@@ -479,9 +535,36 @@ mod declared_by_the_compiler {
         tell_the_nodes_their_places_in_each_step(
             &RwLock::new(graph),
             &OneTellingOfThePlacesOnTheBeatAtATime::default(),
+            &a_clock_stepping_behind_the_barrier(),
         );
 
         assert_eq!(grade.depth_in_each_step(), 1);
         assert_eq!(grade.beat_inbound_link_ids(), Some(Arc::from([the_link])));
+    }
+
+    /// A telling looks at how the clock runs in its turn and tells only on a
+    /// clock that runs as it tells: a telling for a free clock tells nothing
+    /// to a project whose clock steps, and one for the steps nothing to a
+    /// project whose clock runs free.
+    ///
+    /// Fail-without-fix: with how the clock runs looked at before the turn, a
+    /// telling for the way it ran before tells the follower links the clock
+    /// it runs on now has it follow no more.
+    #[test]
+    fn a_telling_tells_nothing_once_the_clock_runs_the_other_way() {
+        let (graph, grade, _) = a_scene_render_feeding_a_grade_built_with_no_thread_started();
+        let graph = RwLock::new(graph);
+        let turn = OneTellingOfThePlacesOnTheBeatAtATime::default();
+
+        let told_on_a_free_clock = tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
+            &graph,
+            &turn,
+            &a_clock_stepping_behind_the_barrier(),
+        );
+        tell_the_nodes_their_places_in_each_step(&graph, &turn, &a_clock_running_free());
+
+        assert_eq!(told_on_a_free_clock, None);
+        assert_eq!(grade.beat_inbound_link_ids(), None);
+        assert_eq!(grade.depth_in_each_step(), 0);
     }
 }

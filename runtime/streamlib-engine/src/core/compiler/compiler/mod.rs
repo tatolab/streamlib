@@ -500,12 +500,11 @@ impl Compiler {
         // clock each reactive node learns its beat inbound links here, whole, before a link of
         // this compile is wired or a node it built sets up. Behind the barrier the step
         // coordinator tells them as each step opens.
-        if !runtime_ctx.project_clock.runs_behind_the_step_barrier() {
-            tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
-                &graph_arc,
-                turn_of_each_telling,
-            );
-        }
+        tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
+            &graph_arc,
+            turn_of_each_telling,
+            &runtime_ctx.project_clock,
+        );
 
         // =====================================================================
         // 6. Phase 3: WIRE - Create ring buffers and connect ports

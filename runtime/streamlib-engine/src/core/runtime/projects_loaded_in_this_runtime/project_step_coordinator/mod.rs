@@ -342,45 +342,55 @@ impl StepLedgerLinkBaselines {
 
 /// Tell each node of `graph` that runs in each step its depth, and each
 /// reactive node which of its inbound links come from nodes that run in each
-/// step, in `turn`: the depth first, so a node that follows the steps from
-/// here on waits at the wave it was told.
+/// step, in `turn`, while `project_clock` runs behind the step barrier: the
+/// depth first, so a node that follows the steps from here on waits at the
+/// wave it was told.
 fn tell_the_nodes_their_places_in_each_step(
     graph: &RwLock<Graph>,
     turn: &OneTellingOfThePlacesOnTheBeatAtATime,
+    project_clock: &ProjectClock,
 ) {
-    turn.read_off_and_tell(graph, |the_barriers_part| {
-        let by_how_they_run = the_barriers_part
-            .its_nodes_by_how_they_run(HowTheProjectsClockRuns::SteppingBehindTheBarrier);
-        let beat_inbound_links =
-            by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
-        tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
-            &by_how_they_run,
-            &beat_inbound_links,
-            &the_barriers_part.links,
-        ));
-        tell_the_reactive_nodes_their_beat_inbound_links(
-            beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
-        );
-    });
+    turn.read_off_and_tell_while_the_clock_runs(
+        project_clock,
+        HowTheProjectsClockRuns::SteppingBehindTheBarrier,
+        graph,
+        |the_barriers_part, by_how_they_run| {
+            let beat_inbound_links =
+                by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
+            tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
+                &by_how_they_run,
+                &beat_inbound_links,
+                &the_barriers_part.links,
+            ));
+            tell_the_reactive_nodes_their_beat_inbound_links(
+                beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+            );
+        },
+    );
 }
 
-/// Tell each reactive node of `graph`, whose project's clock runs free of the
-/// step barrier, which of its inbound links come from nodes on the beat, in
-/// `turn`; the node its clock's beat source names, as the graph holds it now.
+/// Tell each reactive node of `graph` which of its inbound links come from
+/// nodes on the beat, in `turn`, while `project_clock` runs free of the step
+/// barrier; the node its clock's beat source names, as the graph holds it
+/// now. `None`, telling nothing, while the clock runs behind the barrier.
 pub(crate) fn tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
     graph: &RwLock<Graph>,
     turn: &OneTellingOfThePlacesOnTheBeatAtATime,
-) -> BeatSourceResolution {
-    turn.read_off_and_tell(graph, |the_barriers_part| {
-        let by_how_they_run =
-            the_barriers_part.its_nodes_by_how_they_run(HowTheProjectsClockRuns::RunningFree);
-        let beat_inbound_links =
-            by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
-        tell_the_reactive_nodes_their_beat_inbound_links(
-            beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
-        );
-        the_barriers_part.beat_source
-    })
+    project_clock: &ProjectClock,
+) -> Option<BeatSourceResolution> {
+    turn.read_off_and_tell_while_the_clock_runs(
+        project_clock,
+        HowTheProjectsClockRuns::RunningFree,
+        graph,
+        |the_barriers_part, by_how_they_run| {
+            let beat_inbound_links =
+                by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
+            tell_the_reactive_nodes_their_beat_inbound_links(
+                beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+            );
+            the_barriers_part.beat_source.clone()
+        },
+    )
 }
 
 /// Note on `project_clock` the node its beat source names now, as `resolved`,
@@ -582,17 +592,21 @@ fn run_the_step_barrier(
                     last_told_at.elapsed() >= STEP_COORDINATOR_CLOCK_RECHECK
                 })
             {
-                let resolved = tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
-                    project_now.compiler.graph_lock(),
-                    project_now
-                        .compiler
-                        .the_turn_of_each_telling_of_the_places_on_the_beat(),
-                );
-                note_the_node_the_beat_source_names(
-                    project_clock,
-                    resolved,
-                    &mut beat_source_resolved_before,
-                );
+                if let Some(resolved) =
+                    tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
+                        project_now.compiler.graph_lock(),
+                        project_now
+                            .compiler
+                            .the_turn_of_each_telling_of_the_places_on_the_beat(),
+                        project_clock,
+                    )
+                {
+                    note_the_node_the_beat_source_names(
+                        project_clock,
+                        resolved,
+                        &mut beat_source_resolved_before,
+                    );
+                }
                 beat_inbound_links_last_told_at = Some(Instant::now());
             }
             let still_runs_free = if runs_free && project_clock.names_a_beat_source() {
@@ -627,6 +641,7 @@ fn run_the_step_barrier(
                     project_now
                         .compiler
                         .the_turn_of_each_telling_of_the_places_on_the_beat(),
+                    project_clock,
                 );
                 baselines.follow_the_links_in(&project_now.step_ledger_reading());
                 drop(project_now);
@@ -661,6 +676,7 @@ fn run_the_step_barrier(
             project_now
                 .compiler
                 .the_turn_of_each_telling_of_the_places_on_the_beat(),
+            project_clock,
         );
         drop(project_now);
 

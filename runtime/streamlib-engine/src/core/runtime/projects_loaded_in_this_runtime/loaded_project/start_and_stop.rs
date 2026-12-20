@@ -82,10 +82,19 @@ impl LoadedProjectInThisRuntime {
                 self.project_id()
             )));
         };
-        let rescaled = this_projects_runtime_context
-            .project_clock
-            .rescale_unless_a_node_holds_it_under_real_time(self.project_id(), scale, || {
-                self.a_node_that_paces_its_own_callbacks()
+        // In the turn the tellings of the places on the beat take, so none that saw the clock
+        // run one way lands once it runs the other.
+        let rescaled = self
+            .compiler
+            .the_turn_of_each_telling_of_the_places_on_the_beat()
+            .change_how_the_clock_runs(|| {
+                this_projects_runtime_context
+                    .project_clock
+                    .rescale_unless_a_node_holds_it_under_real_time(
+                        self.project_id(),
+                        scale,
+                        || self.a_node_that_paces_its_own_callbacks(),
+                    )
             })?;
         tracing::info!(
             "the project `{}` runs its clock at {scale}× from now on",
