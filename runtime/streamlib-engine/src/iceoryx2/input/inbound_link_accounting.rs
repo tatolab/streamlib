@@ -67,7 +67,7 @@ impl InputMailboxesInner {
                 discarded_sample_counter,
                 bags_the_ring_overwrote: Default::default(),
                 samples_this_link_holds: SamplesOneInboundLinkHolds::default(),
-                newest_beat_tick_brought: None,
+                beat_ticks_brought: None,
             });
     }
 
