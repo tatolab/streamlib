@@ -24,25 +24,42 @@ pub(crate) struct RenderSubmission {
     pub(crate) completed_before_its_answer: bool,
 }
 
-/// The render submissions `before` holds, with `submission` the newest.
+/// The render submissions `before` holds, with `submission` one more.
 ///
 /// The GPU takes a submission's expected time from when it went to the queue, or from when the
 /// ones before it are expected to finish where that is later, as one queue runs them in order;
 /// one the engine waited for has finished by its answer, and every one before it with it.
+///
+/// Each render's thread reads the time before it publishes, so a submission older than the
+/// newest can arrive after it: it is counted and its work queued, and the newest stays the
+/// board's newest.
 pub(crate) fn render_submissions_after_one_more(
     before: ProjectRenderSubmissionsBoardEntry,
     submission: RenderSubmission,
 ) -> ProjectRenderSubmissionsBoardEntry {
+    let it_is_the_newest =
+        submission.submitted_at_machine_ns >= before.newest_submitted_at_machine_ns;
     let gpu_starts_on_it_at_machine_ns = before
         .gpu_free_of_the_renders_at_machine_ns
         .max(submission.submitted_at_machine_ns);
-    let gpu_free_of_the_renders_at_machine_ns = if submission.completed_before_its_answer {
-        submission.submitted_at_machine_ns
-    } else {
-        gpu_starts_on_it_at_machine_ns.saturating_add(submission.gpu_execution_ns.max(0))
-    };
+    let gpu_free_of_the_renders_at_machine_ns =
+        match (submission.completed_before_its_answer, it_is_the_newest) {
+            (true, true) => submission.submitted_at_machine_ns,
+            (true, false) => gpu_starts_on_it_at_machine_ns,
+            (false, _) => {
+                gpu_starts_on_it_at_machine_ns.saturating_add(submission.gpu_execution_ns.max(0))
+            }
+        };
+    let submissions_published = before.submissions_published.saturating_add(1);
+    if !it_is_the_newest {
+        return ProjectRenderSubmissionsBoardEntry {
+            submissions_published,
+            gpu_free_of_the_renders_at_machine_ns,
+            ..before
+        };
+    }
     ProjectRenderSubmissionsBoardEntry {
-        submissions_published: before.submissions_published.saturating_add(1),
+        submissions_published,
         newest_submitted_at_machine_ns: submission.submitted_at_machine_ns,
         newest_render_cadence_ns: submission.render_cadence_ns,
         newest_gpu_execution_ns: submission.gpu_execution_ns,

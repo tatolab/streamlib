@@ -85,6 +85,52 @@ fn a_submission_the_engine_waited_for_frees_the_gpu_of_the_estimates_before_it()
     assert_eq!(published.gpu_free_of_the_renders_at_machine_ns, 116_000_000);
 }
 
+/// Two renders' threads read the time before they publish, so an older submission can reach
+/// the board after a newer one.
+///
+/// Fail-without-fix: the older submission replaces the newer as the board's newest, and a
+/// helper reads the render as quiet since then.
+#[test]
+fn a_submission_older_than_the_newest_is_counted_and_queued_but_leaves_the_newest_as_it_was() {
+    let newer = render_submissions_after_one_more(
+        ProjectRenderSubmissionsBoardEntry::default(),
+        RenderSubmission {
+            frames_in_flight: 2,
+            ..a_submission_at(150_000_000, 6_000_000)
+        },
+    );
+    let published = render_submissions_after_one_more(
+        newer,
+        RenderSubmission {
+            render_cadence_ns: 20_000_000,
+            ..a_submission_at(100_000_000, 5_000_000)
+        },
+    );
+    assert_eq!(published.submissions_published, 2);
+    assert_eq!(published.newest_submitted_at_machine_ns, 150_000_000);
+    assert_eq!(published.newest_render_cadence_ns, 16_000_000);
+    assert_eq!(published.newest_gpu_execution_ns, 6_000_000);
+    assert_eq!(published.frames_in_flight_at_the_newest, 2);
+    assert_eq!(published.gpu_free_of_the_renders_at_machine_ns, 161_000_000);
+}
+
+/// An older submission the engine waited for says nothing of the newer one's work.
+#[test]
+fn an_older_submission_the_engine_waited_for_leaves_the_newer_one_s_work_expected() {
+    let newer = render_submissions_after_one_more(
+        ProjectRenderSubmissionsBoardEntry::default(),
+        a_submission_at(150_000_000, 6_000_000),
+    );
+    let published = render_submissions_after_one_more(
+        newer,
+        RenderSubmission {
+            completed_before_its_answer: true,
+            ..a_submission_at(100_000_000, 5_000_000)
+        },
+    );
+    assert_eq!(published.gpu_free_of_the_renders_at_machine_ns, 156_000_000);
+}
+
 #[test]
 fn a_helper_reads_each_render_submission_its_engine_published_beside_the_clock() {
     use crate::core::context::{ProjectClockSpec, machine_monotonic_now_ns};
