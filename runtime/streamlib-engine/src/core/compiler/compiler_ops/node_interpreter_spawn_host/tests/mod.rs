@@ -37,6 +37,7 @@ use crate::core::runtime::{ProjectEnvironment, ShutdownEscalationOfOneProject};
 
 mod helper_process_command_and_wiring_tests;
 mod helper_process_lifetime_tests;
+mod threads_of_its_torn_down_bridges_tests;
 
 /// Read a built command's environment back as pairs, so a test can assert
 /// what a child would inherit without starting one.

@@ -8,6 +8,7 @@ mod lifecycle_commands_to_one_subprocess;
 mod subprocess_bridge_frame_program_worker;
 mod subprocess_bridge_link_delivery;
 mod subprocess_bridge_reader_and_escalate_workers;
+mod threads_of_torn_down_subprocess_bridges;
 
 use contents_edits_awaiting_their_answer::{
     ContentsEditsAwaitingTheirAnswer, the_contents_edit_answer_a_frame_carries,
@@ -19,6 +20,7 @@ pub(crate) use lifecycle_commands_to_one_subprocess::{
     LifecycleReplyNotReceived, ShutdownCommandsSent, lifecycle_command_fields,
 };
 pub use subprocess_bridge_link_delivery::SubprocessBridgeLinkDelivery;
+pub(crate) use threads_of_torn_down_subprocess_bridges::ThreadsOfTornDownSubprocessBridges;
 
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::os::unix::io::{AsRawFd, RawFd};
@@ -231,7 +233,7 @@ const HOW_LONG_A_WRITE_WAITS_ON_A_HELPER_THAT_STOPPED_READING: Duration =
 ///
 /// The escalate dispatch in production; a stand-in under test, so the reader
 /// and the worker are exercised without a GPU device.
-type EscalateRequestDispatch =
+pub(crate) type EscalateRequestDispatch =
     Arc<dyn Fn(&serde_json::Value) -> Option<serde_json::Value> + Send + Sync>;
 
 /// What runs the tick a delta of a retained frame program hands over and
@@ -559,6 +561,33 @@ impl SubprocessBridge {
         what_the_node_reaches: WhatAHelperPlacedNodeReaches,
         frame_program_channel_node: Option<crate::iceoryx2::Iceoryx2Node>,
     ) -> Result<Self> {
+        Self::answering_each_escalate_through(
+            stream,
+            native_escalate_project,
+            sandbox,
+            node_run_id,
+            what_the_node_reaches,
+            frame_program_channel_node,
+            the_engines_escalate_request_dispatch,
+        )
+    }
+
+    /// [`Self::new`] with each escalate answered by the dispatch
+    /// `escalate_request_dispatch_over` makes of what the bridge dispatches against.
+    pub(crate) fn answering_each_escalate_through(
+        stream: UnixStream,
+        native_escalate_project: Option<UnixStream>,
+        sandbox: GpuContextLimitedAccess,
+        node_run_id: String,
+        what_the_node_reaches: WhatAHelperPlacedNodeReaches,
+        frame_program_channel_node: Option<crate::iceoryx2::Iceoryx2Node>,
+        escalate_request_dispatch_over: impl FnOnce(
+            GpuContextLimitedAccess,
+            Arc<EscalateHandleRegistry>,
+            WhatAHelperPlacedNodeReaches,
+            String,
+        ) -> EscalateRequestDispatch,
+    ) -> Result<Self> {
         let shared_native_service_leases =
             Arc::clone(&what_the_node_reaches.shared_native_service_leases);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -579,24 +608,12 @@ impl SubprocessBridge {
         );
         let (lifecycle_tx, lifecycle_rx) = mpsc::channel();
 
-        let dispatch_registry = Arc::clone(&registry);
-        let dispatch_sandbox = sandbox.clone();
-        let dispatch_node_run_id = parent_side.node_run_id.clone();
-        let escalate_request_dispatch: EscalateRequestDispatch = Arc::new(move |frame| {
-            let waited_before = this_threads_host_waits_on_gpu_work();
-            let answered = process_bridge_message(
-                &dispatch_sandbox,
-                &dispatch_registry,
-                &what_the_node_reaches,
-                frame,
-            );
-            log_a_host_wait_on_the_gpu(
-                &dispatch_node_run_id,
-                op_of(frame),
-                this_threads_host_waits_on_gpu_work() - waited_before,
-            );
-            answered
-        });
+        let escalate_request_dispatch = escalate_request_dispatch_over(
+            sandbox.clone(),
+            Arc::clone(&registry),
+            what_the_node_reaches,
+            parent_side.node_run_id.clone(),
+        );
         let SubprocessBridgeThreads {
             frame_demultiplexing_reader_thread,
             escalate_worker_thread,
@@ -734,6 +751,22 @@ impl SubprocessBridge {
         self.parent_side.bytes_read_from_the_subprocess()
     }
 
+    /// Tear the bridge down as dropping it does, handing back its threads to
+    /// join: each ends once the teardown has shut its socket down and any
+    /// request it is executing returns.
+    fn tear_down_handing_back_its_threads(mut self) -> Vec<JoinHandle<()>> {
+        let threads = [
+            self.frame_demultiplexing_reader_thread.take(),
+            self.escalate_worker_thread.take(),
+            self.kernel_build_worker_thread.take(),
+            self.native_escalate_worker_thread.take(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            self.frame_program_worker.lock().thread.take(),
+        ];
+        drop(self);
+        threads.into_iter().flatten().collect()
+    }
+
     /// How a link wired after this subprocess's setup command reaches it, for
     /// its wiring envelope to hand links over through.
     pub fn link_delivery_to_this_subprocess(
@@ -745,6 +778,26 @@ impl SubprocessBridge {
             parent_side: Arc::clone(&self.parent_side),
         }
     }
+}
+
+/// The engine's dispatch of each escalate, against `sandbox` and what the
+/// helper's node reaches, logging each wait on the GPU it made.
+fn the_engines_escalate_request_dispatch(
+    sandbox: GpuContextLimitedAccess,
+    registry: Arc<EscalateHandleRegistry>,
+    what_the_node_reaches: WhatAHelperPlacedNodeReaches,
+    node_run_id: String,
+) -> EscalateRequestDispatch {
+    Arc::new(move |frame| {
+        let waited_before = this_threads_host_waits_on_gpu_work();
+        let answered = process_bridge_message(&sandbox, &registry, &what_the_node_reaches, frame);
+        log_a_host_wait_on_the_gpu(
+            &node_run_id,
+            op_of(frame),
+            this_threads_host_waits_on_gpu_work() - waited_before,
+        );
+        answered
+    })
 }
 
 impl Drop for SubprocessBridge {
@@ -777,7 +830,7 @@ impl Drop for SubprocessBridge {
         // service's disconnect watchdog rightly never reclaims them.
         release_everything_a_torn_down_helper_held(&self.sandbox, &self.registry);
         self.shared_native_service_leases.release_every_lease();
-        // Detached, never joined: the OS reaps them on process exit.
+        // Detached unless taken first by `tear_down_handing_back_its_threads`.
         self.frame_demultiplexing_reader_thread.take();
         self.escalate_worker_thread.take();
         self.kernel_build_worker_thread.take();
@@ -875,7 +928,8 @@ fn emit_intercepted_line(
     }
 }
 
-fn write_frame<W: Write>(writer: &mut W, msg: &serde_json::Value) -> Result<()> {
+/// Write `msg` as one length-prefixed bridge frame.
+pub(crate) fn write_frame<W: Write>(writer: &mut W, msg: &serde_json::Value) -> Result<()> {
     write_serialized_frame(writer, &serialized_frame(msg)?)
         .map_err(|e| Error::Runtime(format!("failed to write bridge frame: {e}")))
 }

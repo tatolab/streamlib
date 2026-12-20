@@ -28,7 +28,7 @@ pub enum NodeThreadKind {
 pub(crate) struct NodeThreadJoinBudgets {
     native_node_thread: Duration,
     /// Sits above the helper ladder's worst case rather than at the native
-    /// budget.
+    /// budget; the host joins its bridges' threads within it as well.
     helper_process_host_thread: Duration,
     native_node_thread_once_shutdown_is_forced: Duration,
 }
@@ -39,6 +39,12 @@ impl NodeThreadJoinBudgets {
         helper_process_host_thread: Duration::from_secs(10),
         native_node_thread_once_shutdown_is_forced: Duration::from_millis(250),
     };
+
+    /// How long a helper process host's thread is waited on before it is
+    /// abandoned.
+    pub(crate) fn helper_process_host_thread(&self) -> Duration {
+        self.helper_process_host_thread
+    }
 
     fn budget_for(&self, kind: NodeThreadKind) -> Duration {
         match kind {

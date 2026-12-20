@@ -291,7 +291,7 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
         self.shutdown_was_already_asked_of_this_helper = false;
         self.shutdown_commands_sent = ShutdownCommandsSent::default();
         self.child_standard_error_tail = None;
-        self.bridge = None;
+        self.tear_its_bridge_down();
         self.link_wiring
             .reopen_for_a_new_far_side_in_place_of_one_that_died();
         tracing::info!(

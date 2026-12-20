@@ -550,9 +550,9 @@ impl BridgeWithAFrameProgramChannel {
         }
     }
 
-    /// Drop the bridge and wait for each of its threads.
+    /// Tear the bridge down and join each of its threads.
     pub(crate) fn tear_down(self) {
-        drop_the_bridge_and_wait_for_its_threads(self.bridge);
+        tear_the_bridge_down_and_join_its_threads(self.bridge);
     }
 }
 
