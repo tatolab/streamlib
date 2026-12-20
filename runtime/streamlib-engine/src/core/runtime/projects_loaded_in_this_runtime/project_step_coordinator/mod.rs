@@ -591,6 +591,10 @@ fn run_the_step_barrier(
                 && beat_inbound_links_last_told_at.is_none_or(|last_told_at| {
                     last_told_at.elapsed() >= STEP_COORDINATOR_CLOCK_RECHECK
                 })
+                && project_now
+                    .compiler
+                    .the_turn_of_each_telling_of_the_places_on_the_beat()
+                    .lets_the_step_coordinator_tell_on_a_free_clock()
             {
                 if let Some(resolved) =
                     tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(

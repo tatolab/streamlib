@@ -11,6 +11,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::{Mutex, RwLock};
 
@@ -311,6 +313,8 @@ impl TheBarriersPartOfTheGraph {
 #[derive(Default)]
 pub(crate) struct OneTellingOfThePlacesOnTheBeatAtATime {
     turn: Mutex<()>,
+    #[cfg(test)]
+    the_step_coordinators_tellings_on_a_free_clock_held: AtomicBool,
 }
 
 impl OneTellingOfThePlacesOnTheBeatAtATime {
@@ -340,6 +344,31 @@ impl OneTellingOfThePlacesOnTheBeatAtATime {
     pub(crate) fn change_how_the_clock_runs<R>(&self, change: impl FnOnce() -> R) -> R {
         let _turn = self.turn.lock();
         change()
+    }
+
+    /// Whether the step coordinator tells the reactive nodes their beat
+    /// inbound links while the project's clock runs free: always, but in a
+    /// test that holds its tellings off to watch a compile's alone.
+    pub(super) fn lets_the_step_coordinator_tell_on_a_free_clock(&self) -> bool {
+        #[cfg(test)]
+        {
+            !self
+                .the_step_coordinators_tellings_on_a_free_clock_held
+                .load(Ordering::Relaxed)
+        }
+        #[cfg(not(test))]
+        {
+            true
+        }
+    }
+
+    /// Hold off the step coordinator's tellings on a free clock from here on,
+    /// so a test watches what a compile tells alone; the coordinator notes on
+    /// the clock no node its beat source names meanwhile either.
+    #[cfg(test)]
+    pub(crate) fn hold_off_the_step_coordinators_tellings_on_a_free_clock(&self) {
+        self.the_step_coordinators_tellings_on_a_free_clock_held
+            .store(true, Ordering::Relaxed);
     }
 }
 

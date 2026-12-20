@@ -19,8 +19,7 @@ use crate::core::{InputLinkPortRef, OutputLinkPortRef};
 use crate::iceoryx2::{InputMailboxes, OutputWriter};
 
 /// Two hundred ticks a second, so the node added live writes within a few
-/// milliseconds of its link being wired, well inside the step coordinator's
-/// own telling every 50 ms.
+/// milliseconds of its link being wired.
 const BEAT: ProjectBeat = match ProjectBeat::new(200, 1) {
     Some(beat) => beat,
     None => panic!("two hundred ticks a second is a beat"),
@@ -89,7 +88,9 @@ fn register_the_test_nodes() {
     });
 }
 
-/// A started project on a real clock: `first`, on the beat, feeding `follower`.
+/// A started project on a real clock: `first`, on the beat, feeding `follower`,
+/// whose step coordinator tells the reactive nodes nothing, so all they hold is
+/// what each compile told them.
 fn a_started_project_of_one_node_on_the_beat_feeding_a_follower(
     runner: &Runner,
     project_directory: &std::path::Path,
@@ -115,6 +116,10 @@ fn a_started_project_of_one_node_on_the_beat_feeding_a_follower(
             ),
         )
         .expect("the project loads");
+    project
+        .compiler
+        .the_turn_of_each_telling_of_the_places_on_the_beat()
+        .hold_off_the_step_coordinators_tellings_on_a_free_clock();
     project.start().expect("the project starts");
     project
 }
@@ -151,9 +156,11 @@ fn wait_until(what: &str, condition: impl Fn() -> bool) {
 /// told to it before its first message reaches it; and a link taken away is
 /// gone from what the follower holds once the edit returns.
 ///
-/// Fail-without-fix: with only the step coordinator telling, every 50 ms, the
-/// link added live reaches the follower's port while it holds the old links
-/// alone, and the link taken away stays among them until the next telling.
+/// The step coordinator's own tellings are held off, so what the follower
+/// holds at each check is what a compile told it.
+///
+/// Fail-without-fix: with no compile telling, the follower holds no beat
+/// inbound link once the start returns.
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
