@@ -755,16 +755,24 @@ impl SubprocessBridge {
     /// join: each ends once the teardown has shut its socket down and any
     /// request it is executing returns.
     fn tear_down_handing_back_its_threads(mut self) -> Vec<JoinHandle<()>> {
-        let threads = [
+        let threads = self.take_every_thread();
+        drop(self);
+        threads
+    }
+
+    /// Every thread this bridge started, taken out of it.
+    fn take_every_thread(&mut self) -> Vec<JoinHandle<()>> {
+        [
             self.frame_demultiplexing_reader_thread.take(),
             self.escalate_worker_thread.take(),
             self.kernel_build_worker_thread.take(),
             self.native_escalate_worker_thread.take(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             self.frame_program_worker.lock().thread.take(),
-        ];
-        drop(self);
-        threads.into_iter().flatten().collect()
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// How a link wired after this subprocess's setup command reaches it, for
@@ -830,13 +838,6 @@ impl Drop for SubprocessBridge {
         // service's disconnect watchdog rightly never reclaims them.
         release_everything_a_torn_down_helper_held(&self.sandbox, &self.registry);
         self.shared_native_service_leases.release_every_lease();
-        // Detached unless taken first by `tear_down_handing_back_its_threads`.
-        self.frame_demultiplexing_reader_thread.take();
-        self.escalate_worker_thread.take();
-        self.kernel_build_worker_thread.take();
-        self.native_escalate_worker_thread.take();
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        self.frame_program_worker.lock().thread.take();
     }
 }
 

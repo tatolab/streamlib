@@ -11,8 +11,10 @@ use crate::core::context::RuntimeContextLimitedAccess;
 use crate::core::error::Result;
 use crate::core::nodes::NODE_REGISTRY;
 
+mod a_gpu_device_or_a_skip_for_tests;
 mod an_input_handed_to_its_node_for_a_test;
 mod recording_far_side_link_delivery;
+pub(crate) use a_gpu_device_or_a_skip_for_tests::{gpu_or_skip, gpu_sandbox_or_skip};
 pub(crate) use an_input_handed_to_its_node_for_a_test::make_in1_an_input_handed_to_its_node;
 pub(crate) use recording_far_side_link_delivery::{
     ReclaimedLink, RecordingOutOfProcessFarSideLinkDelivery,
@@ -279,19 +281,19 @@ fn add_a_mock_node(
 /// Structured fields are kept rather than only the message, because the port a
 /// warning names is usually a field.
 #[derive(Clone)]
-pub(crate) struct CapturedTracingWarnings {
+pub(crate) struct CapturedTracingEvents {
     level_captured: tracing::Level,
     events_captured: Arc<Mutex<Vec<String>>>,
 }
 
-impl CapturedTracingWarnings {
+impl CapturedTracingEvents {
     /// Run `raising_them` with this installed on the calling thread, handing
     /// back what it returned alongside the warnings it raised.
-    pub(crate) fn captured_while<T>(raising_them: impl FnOnce() -> T) -> (T, Vec<String>) {
+    pub(crate) fn warnings_captured_while<T>(raising_them: impl FnOnce() -> T) -> (T, Vec<String>) {
         Self::captured_at_level_while(tracing::Level::WARN, raising_them)
     }
 
-    /// [`Self::captured_while`] for the errors `raising_them` raised.
+    /// [`Self::warnings_captured_while`] for the errors `raising_them` raised.
     pub(crate) fn errors_captured_while<T>(raising_them: impl FnOnce() -> T) -> (T, Vec<String>) {
         Self::captured_at_level_while(tracing::Level::ERROR, raising_them)
     }
@@ -316,9 +318,9 @@ impl CapturedTracingWarnings {
 
 /// Renders one event's fields into `name=value` pairs, so a test can assert on
 /// a structured field as readily as on the message.
-struct EveryFieldOfOneCapturedWarning<'a>(&'a mut String);
+struct EveryFieldOfOneCapturedEvent<'a>(&'a mut String);
 
-impl EveryFieldOfOneCapturedWarning<'_> {
+impl EveryFieldOfOneCapturedEvent<'_> {
     fn push_one_field(&mut self, name: &str, rendered: std::fmt::Arguments<'_>) {
         if !self.0.is_empty() {
             self.0.push(' ');
@@ -327,7 +329,7 @@ impl EveryFieldOfOneCapturedWarning<'_> {
     }
 }
 
-impl Visit for EveryFieldOfOneCapturedWarning<'_> {
+impl Visit for EveryFieldOfOneCapturedEvent<'_> {
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
         self.push_one_field(field.name(), format_args!("{value:?}"));
     }
@@ -337,13 +339,13 @@ impl Visit for EveryFieldOfOneCapturedWarning<'_> {
     }
 }
 
-impl<S: tracing::Subscriber> Layer<S> for CapturedTracingWarnings {
+impl<S: tracing::Subscriber> Layer<S> for CapturedTracingEvents {
     fn on_event(&self, event: &tracing::Event<'_>, _context: Context<'_, S>) {
         if *event.metadata().level() != self.level_captured {
             return;
         }
         let mut rendered = String::new();
-        event.record(&mut EveryFieldOfOneCapturedWarning(&mut rendered));
+        event.record(&mut EveryFieldOfOneCapturedEvent(&mut rendered));
         self.events_captured
             .lock()
             .expect("no test panics holding this lock")

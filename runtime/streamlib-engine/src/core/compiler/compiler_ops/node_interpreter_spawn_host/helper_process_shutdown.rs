@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use crate::core::compiler::NodeThreadKind;
 use crate::core::compiler::compiler_ops::node_interpreter_shutdown_ladder::{
     HelperProcessShutdownLadder, HelperProcessShutdownOutcome, LifecycleReplyAwaited,
 };
@@ -16,6 +17,11 @@ use crate::core::nodes::{
 use streamlib_ipc_types::FUNCTION_NODE_CALLS_OVERRUNNING_THE_FRAME_INTERVAL_BEFORE_IT_IS_NAMED;
 
 use super::{NodeInterpreterSpawnHost, await_the_reply_to};
+
+/// How long the engine waits on a helper process host's thread before it
+/// abandons it, which bounds the host's wait on its bridges' threads.
+const HOW_LONG_THE_ENGINE_WAITS_ON_A_HOSTS_THREAD: Duration =
+    NodeThreadJoinBudgets::ENGINE_CHOSEN.budget_for(NodeThreadKind::HelperProcessHost);
 
 impl NodeInterpreterSpawnHost {
     /// Stop treating the child as reachable: no lifecycle command is exchanged
@@ -103,9 +109,16 @@ impl NodeInterpreterSpawnHost {
         });
         self.close_the_engines_end_of_the_helper_process(outcome);
         self.join_the_threads_of_every_bridge_it_tore_down(
-            NodeThreadJoinBudgets::ENGINE_CHOSEN
-                .helper_process_host_thread()
-                .saturating_sub(ladder_began.elapsed()),
+            HOW_LONG_THE_ENGINE_WAITS_ON_A_HOSTS_THREAD.saturating_sub(ladder_began.elapsed()),
+        );
+    }
+
+    /// Join the threads of every bridge torn down while this host's setup
+    /// failed: a node whose setup failed is never torn down, so nothing else
+    /// joins them.
+    pub(super) fn join_the_threads_of_every_bridge_its_failed_setup_tore_down(&mut self) {
+        self.join_the_threads_of_every_bridge_it_tore_down(
+            HOW_LONG_THE_ENGINE_WAITS_ON_A_HOSTS_THREAD,
         );
     }
 

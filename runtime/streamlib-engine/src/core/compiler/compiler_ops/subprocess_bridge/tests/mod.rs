@@ -20,7 +20,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::{
     ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL, WhatAHelperPlacedNodeReaches,
 };
 
-use crate::core::context::GpuContext;
+use crate::core::test_support::{gpu_or_skip, gpu_sandbox_or_skip};
 
 /// The routing decision, taken on the rpc tag alone and testable without a
 /// device: `SubprocessBridge` needs a GPU capability to construct, so the
@@ -190,7 +190,7 @@ mod link_delivery_to_a_subprocess_past_its_setup_command {
     use super::*;
     use crate::core::execution::ProcessExecution;
     use crate::core::nodes::OutOfProcessLinkWiringEnvelope;
-    use crate::core::test_support::CapturedTracingWarnings;
+    use crate::core::test_support::CapturedTracingEvents;
 
     struct LinkDeliveryWithTheSubprocessEndInHand {
         delivery: SubprocessBridgeLinkDelivery,
@@ -521,7 +521,7 @@ mod link_delivery_to_a_subprocess_past_its_setup_command {
             read_frame(&mut subprocess_end_reader).is_err(),
             "a helper given up on is told nothing"
         );
-        let ((), warnings) = CapturedTracingWarnings::captured_while(|| {
+        let ((), warnings) = CapturedTracingEvents::warnings_captured_while(|| {
             parent_side.give_up_on_the_subprocess("is gone")
         });
         assert!(
@@ -537,20 +537,6 @@ fn escalate_request_awaiting_an_answer(op: &str, request_id: &str) -> serde_json
         "op": op,
         "request_id": request_id,
     })
-}
-
-fn gpu_or_skip(test_name: &str) -> Option<GpuContext> {
-    match GpuContext::init_for_platform_sync() {
-        Ok(gpu) => Some(gpu),
-        Err(e) => {
-            println!("{test_name}: no GPU device ({e}) — skipping");
-            None
-        }
-    }
-}
-
-fn gpu_sandbox_or_skip(test_name: &str) -> Option<GpuContextLimitedAccess> {
-    gpu_or_skip(test_name).map(GpuContextLimitedAccess::new)
 }
 
 /// Longest a torn-down bridge's threads may take to end once its sockets are shut down.

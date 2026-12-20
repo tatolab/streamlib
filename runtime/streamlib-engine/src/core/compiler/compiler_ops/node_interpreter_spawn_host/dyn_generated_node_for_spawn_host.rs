@@ -33,9 +33,14 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
                         .computed_value_builds_its_helper_reports,
                 )),
             );
-        self.set_up_holding_every_later_link_until_the_setup_command_goes_out(|host| {
-            host.start_the_helper_process_and_await_its_registration(ctx)
-        })
+        let set_up =
+            self.set_up_holding_every_later_link_until_the_setup_command_goes_out(|host| {
+                host.start_the_helper_process_and_await_its_registration(ctx)
+            });
+        if set_up.is_err() {
+            self.join_the_threads_of_every_bridge_its_failed_setup_tore_down();
+        }
+        set_up
     }
 
     fn start(&mut self, _ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {

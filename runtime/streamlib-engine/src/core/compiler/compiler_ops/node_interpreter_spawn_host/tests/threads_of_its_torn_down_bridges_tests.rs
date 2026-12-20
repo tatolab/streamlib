@@ -16,8 +16,8 @@ use crate::core::compiler::compiler_ops::subprocess_bridge::{
     EscalateRequestDispatch, write_frame,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate::ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL;
-use crate::core::context::{GpuContext, GpuContextLimitedAccess};
-use crate::core::test_support::CapturedTracingWarnings;
+use crate::core::context::GpuContextLimitedAccess;
+use crate::core::test_support::{CapturedTracingEvents, gpu_sandbox_or_skip};
 
 /// Longest the bridge may take to route a build to its worker, or a held build
 /// to release its kernel once let go.
@@ -25,16 +25,6 @@ const LONGEST_A_BRIDGE_TAKES_TO_ROUTE_A_FRAME: Duration = Duration::from_secs(5)
 
 /// How long a held build runs on past the start of its stream's stop.
 const A_BUILD_OUTLASTING_THE_STOP_BY: Duration = Duration::from_millis(400);
-
-fn gpu_sandbox_or_skip(test_name: &str) -> Option<GpuContextLimitedAccess> {
-    match GpuContext::init_for_platform_sync() {
-        Ok(gpu) => Some(GpuContextLimitedAccess::new(gpu)),
-        Err(_) => {
-            println!("{test_name}: no GPU device — skipping");
-            None
-        }
-    }
-}
 
 /// A stand-in for the engine's dispatch: a compute kernel build is held until
 /// the test lets it go, and the release of the kernel it registered — the GPU
@@ -169,6 +159,41 @@ fn a_stream_stopped_while_a_kernel_build_runs_frees_its_gpu_memory_before_its_te
     drop(helper_end);
 }
 
+/// A setup that failed while a kernel build runs on its bridge frees the
+/// build's GPU memory before the host lets go: a node whose setup failed is
+/// never torn down, so nothing else joins the bridge's threads.
+///
+/// Fail-without-fix: leave the threads its failed setup tore down unjoined,
+/// and the build, let go after, releases its kernel once the driver's teardown
+/// has begun.
+#[test]
+fn a_setup_that_failed_while_a_kernel_build_runs_frees_its_gpu_memory_before_it_returns() {
+    let Some(sandbox) = gpu_sandbox_or_skip(
+        "a_setup_that_failed_while_a_kernel_build_runs_frees_its_gpu_memory_before_it_returns",
+    ) else {
+        return;
+    };
+    let held = KernelBuildHeldUntilLetGo::new();
+    let (mut host, helper_end) = a_host_running_a_kernel_build_held_by(sandbox, &held);
+
+    let letting_the_build_go = held.let_the_build_go_after(A_BUILD_OUTLASTING_THE_STOP_BY);
+    host.take_the_helper_process_group_down();
+    host.join_the_threads_of_every_bridge_its_failed_setup_tore_down();
+    held.the_driver_teardown_began.store(true, Ordering::SeqCst);
+
+    let released_once_the_driver_teardown_began = held
+        .kernel_released_once_the_driver_teardown_began
+        .recv_timeout(LONGEST_A_BRIDGE_TAKES_TO_ROUTE_A_FRAME)
+        .expect("the build, finishing after its helper was given up on, releases its kernel");
+    assert!(
+        !released_once_the_driver_teardown_began,
+        "the failed setup returned while its bridge's kernel build still ran, and the build \
+         freed its kernel's GPU memory once the driver's teardown had begun"
+    );
+    letting_the_build_go.join().expect("the build is let go");
+    drop(helper_end);
+}
+
 /// A bridge thread still running past the host's bound is named in an error,
 /// with the node it served, and waited on all the same, so the host's thread
 /// is left for the engine to abandon rather than reporting a clean teardown.
@@ -189,7 +214,7 @@ fn a_bridge_thread_outliving_its_hosts_bound_is_named_and_still_waited_on() {
 
     let waiting_began = Instant::now();
     let letting_the_build_go = held.let_the_build_go_after(bound + A_BUILD_OUTLASTING_THE_STOP_BY);
-    let ((), errors) = CapturedTracingWarnings::errors_captured_while(|| {
+    let ((), errors) = CapturedTracingEvents::errors_captured_while(|| {
         host.join_the_threads_of_every_bridge_it_tore_down(bound)
     });
     let waited = waiting_began.elapsed();

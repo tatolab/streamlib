@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::core::test_support::CapturedTracingWarnings;
+use crate::core::test_support::CapturedTracingEvents;
 
 // =========================================================================
 // The audio window contract at the read seam, through real iceoryx2
@@ -203,7 +203,7 @@ fn a_bag_evicted_at_a_port_with_an_unsettled_contract_says_so_once_naming_the_po
         crate::iceoryx2::BundleMembersAtTheRead::default(),
     );
 
-    let ((), warnings) = CapturedTracingWarnings::captured_while(|| {
+    let ((), warnings) = CapturedTracingEvents::warnings_captured_while(|| {
         for _ in 0..FRAMES_PUBLISHED {
             publish_one_frame(&publisher, "mic_out", b"before-the-device-spoke");
             mailboxes.receive_pending();
@@ -265,7 +265,7 @@ fn a_settled_ports_evictions_are_not_reported_as_an_unsettled_contract() {
         )
         .expect("a device format settles the contract");
 
-    let ((), warnings) = CapturedTracingWarnings::captured_while(|| {
+    let ((), warnings) = CapturedTracingEvents::warnings_captured_while(|| {
         for _ in 0..FRAMES_PUBLISHED {
             publish_one_frame(&publisher, "mic_out", b"after-the-device-spoke");
             mailboxes.receive_pending();

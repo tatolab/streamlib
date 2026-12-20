@@ -40,13 +40,8 @@ impl NodeThreadJoinBudgets {
         native_node_thread_once_shutdown_is_forced: Duration::from_millis(250),
     };
 
-    /// How long a helper process host's thread is waited on before it is
-    /// abandoned.
-    pub(crate) fn helper_process_host_thread(&self) -> Duration {
-        self.helper_process_host_thread
-    }
-
-    fn budget_for(&self, kind: NodeThreadKind) -> Duration {
+    /// How long a thread of `kind` is waited on before it is abandoned.
+    pub(crate) const fn budget_for(&self, kind: NodeThreadKind) -> Duration {
         match kind {
             NodeThreadKind::NativeNode => self.native_node_thread,
             NodeThreadKind::HelperProcessHost => self.helper_process_host_thread,

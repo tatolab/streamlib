@@ -65,6 +65,19 @@ impl ThreadsOfTornDownSubprocessBridges {
     }
 }
 
+impl Drop for ThreadsOfTornDownSubprocessBridges {
+    fn drop(&mut self) {
+        self.join_each_thread_that_has_ended();
+        for thread in &self.threads_not_yet_joined {
+            tracing::error!(
+                "the subprocess bridge thread `{}` is still running as its owner lets go of \
+                 it unjoined",
+                name_of_a_bridge_thread(thread)
+            );
+        }
+    }
+}
+
 fn name_of_a_bridge_thread(thread: &JoinHandle<()>) -> String {
     thread.thread().name().unwrap_or("<unnamed>").to_string()
 }

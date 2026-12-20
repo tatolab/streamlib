@@ -316,7 +316,7 @@ fn a_stalled_windowed_consumers_next_window_is_told_what_its_ring_overwrote() {
     for block_index in 1..=WINDOWED_PORT_SUBSCRIBER_RING_DEPTH + BAGS_PAST_THE_RING {
         write_block(block_index);
     }
-    let (losses_told_after_the_overrun, _) = CapturedTracingWarnings::captured_while(|| {
+    let (losses_told_after_the_overrun, _) = CapturedTracingEvents::warnings_captured_while(|| {
         std::iter::from_fn(|| link.dest_input.read_raw("audio").unwrap())
             .map(|window| window.lost_since_last_read)
             .collect::<Vec<_>>()
@@ -362,7 +362,7 @@ fn a_gap_flush_at_a_windowed_destination_renders_its_discarded_samples_under_its
     );
     write_a_mono_16k_audio_block_on_out1(&link.source_output, 300, 1_000_000_000)
         .expect("the source publishes");
-    let (_, warnings) = CapturedTracingWarnings::captured_while(|| {
+    let (_, warnings) = CapturedTracingEvents::warnings_captured_while(|| {
         link.dest_input
             .read_raw("audio")
             .expect("the read succeeds")
