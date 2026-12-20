@@ -177,8 +177,11 @@ fn a_setup_that_failed_while_a_kernel_build_runs_frees_its_gpu_memory_before_it_
     let (mut host, helper_end) = a_host_running_a_kernel_build_held_by(sandbox, &held);
 
     let letting_the_build_go = held.let_the_build_go_after(A_BUILD_OUTLASTING_THE_STOP_BY);
-    host.take_the_helper_process_group_down();
-    host.join_the_threads_of_every_bridge_its_failed_setup_tore_down();
+    let set_up = host.set_up_holding_every_later_link_until_the_setup_command_goes_out(|host| {
+        host.take_the_helper_process_group_down();
+        Err(Error::Runtime("its helper refused its setup".to_string()))
+    });
+    assert!(set_up.is_err(), "the stand-in setup fails");
     held.the_driver_teardown_began.store(true, Ordering::SeqCst);
 
     let released_once_the_driver_teardown_began = held
