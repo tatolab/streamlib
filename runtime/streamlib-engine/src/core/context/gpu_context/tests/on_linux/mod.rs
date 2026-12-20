@@ -7,6 +7,7 @@ use super::*;
 
 use crate::core::test_support::wait_for_every_gpu_submission_made_so_far;
 
+mod a_copy_its_consumer_has_not_released;
 mod access_tiers_and_escalation;
 mod cross_process_leases;
 mod freed_pool_entries;
