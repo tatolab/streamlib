@@ -138,7 +138,7 @@ impl<Resource: LeaseAwarePoolSlotResource> NodeOutputSurfacePool<Resource> {
             rotation_depth + kept.queued_in_their_mailboxes + kept.borrowed_past_their_mailboxes;
         // Past the reserve, room for what the readers hold: each frame lent
         // past a mailbox, and each version a reader's frames in flight still
-        // read once its CPU let it go. 16 is the floor, not the ceiling.
+        // read once its CPU let it go. The default capacity is the floor.
         self.slot_capacity = NODE_OUTPUT_SURFACE_POOL_CAPACITY.max(
             unheld_slot_reserve
                 + kept.borrowed_past_their_mailboxes

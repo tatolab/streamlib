@@ -10,6 +10,7 @@
 use std::time::{Duration, Instant};
 
 use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
+use super::a_retained_program_across_frames_tests::{a_texture_the_helper_acquires, release};
 use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_runs};
 use super::retained_frame_program_under_test::{
     GREEN, HelperDeclaringPrograms, RED, a_camera_frame_painted, a_delta_of, a_draw, a_draw_pass,
@@ -302,5 +303,53 @@ fn a_torn_down_helper_lets_go_of_the_version_its_reader_named() {
         SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&frame_id),
         ClaimsOfOneFrame { taken: 1, held: 0 },
         "the torn-down helper's lease is let go"
+    );
+}
+
+/// A program invalidated, a texture it draws into released by its helper,
+/// lets go of the version its reader last named: it runs no more, so it names
+/// none, and the producer may hand the slot out again.
+///
+/// Red with the leases kept by an invalidated program: the version stays
+/// leased for as long as the helper keeps the program.
+#[test]
+fn an_invalidated_program_lets_go_of_the_version_its_reader_named() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "invalidated_reader",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let drawn_into = a_texture_the_helper_acquires(&helper, SIDE);
+    let reader = helper.declare_ok(a_program(
+        "invalidated reader",
+        vec![an_imported_texture("rgba8_unorm"), a_surface(&drawn_into)],
+        vec![a_draw_pass(a_draw(
+            &helper.invert,
+            1,
+            Some(0),
+            None,
+            a_fixed_square(SIDE),
+        ))],
+        Vec::new(),
+    ));
+    let frame = a_camera_frame_painted(&helper, RED);
+    let frame_id = surface_id_of(&helper, &frame);
+    helper.tick_ran(&naming(&reader, 1, &frame));
+    read_until_no_list_runs(&helper);
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&frame_id),
+        ClaimsOfOneFrame { taken: 1, held: 1 }
+    );
+
+    release(&helper, &drawn_into);
+    assert_eq!(
+        helper.tick(&naming(&reader, 2, &frame)).outcome(),
+        Some(FrameProgramTickOutcome::Invalidated)
+    );
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&frame_id),
+        ClaimsOfOneFrame { taken: 1, held: 0 },
+        "an invalidated program's lease is let go"
     );
 }

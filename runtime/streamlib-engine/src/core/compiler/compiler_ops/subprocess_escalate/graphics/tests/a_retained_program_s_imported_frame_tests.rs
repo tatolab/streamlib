@@ -25,7 +25,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseFrameProgramRetained, EscalateResponseGpuPoolSlotFrame,
 };
-use crate::core::context::SurfaceClaimedAgainstProducerReuse;
+use crate::core::context::{ClaimsOfOneFrame, SurfaceClaimedAgainstProducerReuse};
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::iceoryx2::{
     FrameProgramDelta, FrameProgramTickOutcome, FrameProgramTickRefusal,
@@ -357,11 +357,23 @@ fn an_imported_frame_is_claimed_until_the_tick_reading_it_completes() {
     delta.imported[0] = importing(&next, generation_of(&next));
     helper.tick_ran(&delta);
     read_until_no_list_runs(&helper);
+    let surface_id_of = |frame: &EscalateResponseGpuPoolSlotFrame| {
+        helper
+            .sandbox
+            .host_inner()
+            .published_frame_id_of_the_gpu_pool_slot_frame(&body_of(frame))
+            .expect("a frame of a pool this process holds")
+    };
     assert_eq!(
-        SurfaceClaimedAgainstProducerReuse::held_in_this_process(),
-        claims_before + 1,
+        SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&surface_id_of(&first)),
+        ClaimsOfOneFrame { taken: 1, held: 0 },
         "the first frame's claim is let go once its reader names the next and the tick \
-         reading that completes; only the next is held"
+         reading that completes"
+    );
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&surface_id_of(&next)),
+        ClaimsOfOneFrame { taken: 1, held: 1 },
+        "the frame the reader names now is held"
     );
 }
 

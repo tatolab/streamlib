@@ -31,7 +31,7 @@ pub(super) type ImportedVersionLease = Arc<SurfaceClaimedAgainstProducerReuse>;
 
 /// The version one imported slot named, its surface id and its lease.
 #[derive(Clone)]
-pub(super) struct ImportedVersionLeased {
+pub(super) struct ImportedVersionNamedByOneSlot {
     named: FrameProgramDeltaImportedSlot,
     pub(super) surface_id: String,
     pub(super) lease: ImportedVersionLease,
@@ -41,11 +41,11 @@ pub(super) struct ImportedVersionLeased {
 /// named, by the import's place among the program's imports, each leased
 /// while its reader names it.
 #[derive(Default)]
-pub(super) struct ImportedVersionsLeased {
-    by_import: Vec<Option<ImportedVersionLeased>>,
+pub(super) struct ImportedVersionsLeasedByEachSlot {
+    by_import: Vec<Option<ImportedVersionNamedByOneSlot>>,
 }
 
-impl ImportedVersionsLeased {
+impl ImportedVersionsLeasedByEachSlot {
     /// The version the import at `import` reads this tick, named `named` and
     /// checked to be what `expected` names: the one the slot already leases
     /// where it names the same version, its lease shared and its generation
@@ -57,19 +57,27 @@ impl ImportedVersionsLeased {
         import: usize,
         named: FrameProgramDeltaImportedSlot,
         expected: &ResourceKnownAtDeclaration,
-    ) -> Result<ImportedVersionLeased, FrameProgramTickRefusal> {
+    ) -> Result<ImportedVersionNamedByOneSlot, FrameProgramTickRefusal> {
         if let Some(Some(leased)) = self.by_import.get(import)
             && leased.named == named
         {
-            frame_id_still_published(sandbox, named)?;
+            if frame_id_still_published(sandbox, named)? != leased.surface_id {
+                return Err(FrameProgramTickRefusal::ImportedFrameRetired);
+            }
             return Ok(leased.clone());
         }
         let (surface_id, claim) = imported_frame_claimed(sandbox, named, expected)?;
-        Ok(ImportedVersionLeased {
+        Ok(ImportedVersionNamedByOneSlot {
             named,
             surface_id,
             lease: Arc::new(claim),
         })
+    }
+
+    /// Let go of every version leased, as a program that runs no more names
+    /// none; each is held on only by the submissions still reading it.
+    pub(super) fn let_go_of_every_version(&mut self) {
+        self.by_import.clear();
     }
 
     /// Lease `named_this_tick`, the version each import named in a tick
@@ -79,7 +87,7 @@ impl ImportedVersionsLeased {
     /// of its frame keeps nothing from its producer, so it is not kept.
     pub(super) fn lease_the_versions_named(
         &mut self,
-        named_this_tick: Vec<Option<ImportedVersionLeased>>,
+        named_this_tick: Vec<Option<ImportedVersionNamedByOneSlot>>,
     ) {
         self.by_import = named_this_tick
             .into_iter()
