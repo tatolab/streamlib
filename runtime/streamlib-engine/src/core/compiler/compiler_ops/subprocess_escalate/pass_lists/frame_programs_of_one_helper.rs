@@ -522,8 +522,11 @@ pub(crate) fn refused_naming_no_program(delta: &FrameProgramDelta) -> FrameProgr
 /// it, from then on; and refused as [`tick_of_the_delta`] refuses a delta,
 /// leaving the program as it was apart from installing the declaration the
 /// delta's epoch names. A tick refused as it runs names the pass that
-/// refused it. The answer names the frame each export
-/// published, the CPU's timings, and the GPU time of each pass of the
+/// refused it. The program leases the version each imported slot names only
+/// once the tick runs: a tick refused or dropped leaves it leasing the
+/// versions the last tick that ran named, and a version the tick claimed is
+/// held on only by its submission, where one was queued before the refusal.
+/// The answer names the frame each export published, the CPU's timings, and the GPU time of each pass of the
 /// program's earlier ticks found complete since its last answer that
 /// carried them, by tick and pass. The answer to a tick that ran also names
 /// how many of the node's frames are on the GPU, and how long the engine
@@ -632,16 +635,11 @@ fn the_tick_answered(
     let decode_started = std::time::Instant::now();
     let read_from_the_delta = tick_of_the_delta(sandbox, current, delta);
     let decode_ns = nanoseconds_of(decode_started.elapsed());
-    let tick = match read_from_the_delta {
+    let (tick, version_each_slot_named) = match read_from_the_delta {
         Ok(TickOfTheDelta {
             tick,
             version_each_slot_named,
-        }) => {
-            current
-                .imported_versions_leased
-                .lease_the_versions_named(version_each_slot_named);
-            tick
-        }
+        }) => (tick, version_each_slot_named),
         Err(refusal) => {
             tracing::debug!(
                 program = name.as_str(),
@@ -656,6 +654,9 @@ fn the_tick_answered(
     };
     let mut answered = match run_one_tick(sandbox, registry, &mut current.resolved, tick) {
         Ok(OneTickAnswered::Run(run)) => {
+            current
+                .imported_versions_leased
+                .lease_the_versions_named(version_each_slot_named);
             let answered = answer_of_a_run(delta, &run);
             ticks_awaiting_their_gpu_times.push_back(TickAwaitingItsGpuTimes {
                 batch_number: run.batch_number,
@@ -735,7 +736,7 @@ fn the_tick_answered(
 /// to follow. Each imported frame is held against its producer's reuse by
 /// the one lease on its version, taken by the first tick naming it, and the
 /// tick answers the version each import named, for the program to lease in
-/// place of those it leased before once the tick is accepted; an imported
+/// place of those it leased before once the tick runs; an imported
 /// slot that is all zero names no frame, and the tick imports nothing for it.
 fn tick_of_the_delta<'delta>(
     sandbox: &GpuContextLimitedAccess,
@@ -828,7 +829,7 @@ fn tick_of_the_delta<'delta>(
 
 /// A tick read from its delta, and the version each imported slot named,
 /// by the slot's place among the program's imports, for the program to
-/// lease once the tick is accepted.
+/// lease once the tick runs.
 struct TickOfTheDelta<'delta> {
     tick: FrameProgramTick<'delta>,
     version_each_slot_named: Vec<Option<ImportedVersionNamedByOneSlot>>,

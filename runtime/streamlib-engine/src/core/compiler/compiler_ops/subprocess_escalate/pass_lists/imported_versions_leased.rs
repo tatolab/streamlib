@@ -81,7 +81,7 @@ impl ImportedVersionsLeasedByEachSlot {
     }
 
     /// Lease `named_this_tick`, the version each import named in a tick
-    /// that was accepted, by the import's place, in place of those leased
+    /// that ran, by the import's place, in place of those leased
     /// before: a version an import no longer names is let go here, and held
     /// on only by the submissions still reading it. A claim holding no share
     /// of its frame keeps nothing from its producer, so it is not kept.

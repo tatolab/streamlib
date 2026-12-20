@@ -14,18 +14,24 @@ use super::a_retained_program_across_frames_tests::{a_texture_the_helper_acquire
 use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_runs};
 use super::retained_frame_program_under_test::{
     GREEN, HelperDeclaringPrograms, RED, a_camera_frame_painted, a_delta_of, a_draw, a_draw_pass,
-    a_fixed_square, a_program, a_registered_texture, a_surface, an_imported_texture, generation_of,
-    importing,
+    a_fixed_square, a_program, a_registered_texture, a_surface, an_imported_texture, enabled_by,
+    generation_of, importing, refusal_of,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu;
 use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::release_everything_a_torn_down_helper_held;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+    EscalateRequestExportedTexture, EscalateRequestFrameProgramResource,
+    EscalateRequestTextureShapeDeclared,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseFrameProgramRetained, EscalateResponseGpuPoolSlotFrame,
 };
 use crate::core::context::{ClaimsOfOneFrame, SurfaceClaimedAgainstProducerReuse};
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
-use crate::iceoryx2::{FrameProgramDelta, FrameProgramTickOutcome};
+use crate::iceoryx2::{
+    FrameProgramDelta, FrameProgramPassEnableBits, FrameProgramTickOutcome, FrameProgramTickRefusal,
+};
 
 const SIDE: u32 = 64;
 
@@ -352,4 +358,190 @@ fn an_invalidated_program_lets_go_of_the_version_its_reader_named() {
         ClaimsOfOneFrame { taken: 1, held: 0 },
         "an invalidated program's lease is let go"
     );
+}
+
+/// A program of two imports drawn into `seen`: pass 0 inverts import 0, and
+/// pass 1, run by enable bit 0, inverts import 1 over it.
+fn a_reader_of_two_imports_into(
+    helper: &HelperDeclaringPrograms,
+    seen: &str,
+) -> EscalateResponseFrameProgramRetained {
+    helper.declare_ok(a_program(
+        "two-import reader",
+        vec![
+            an_imported_texture("rgba8_unorm"),
+            an_imported_texture("rgba8_unorm"),
+            a_surface(seen),
+        ],
+        vec![
+            a_draw_pass(a_draw(
+                &helper.invert,
+                2,
+                Some(0),
+                None,
+                a_fixed_square(SIDE),
+            )),
+            a_draw_pass(enabled_by(
+                a_draw(&helper.invert, 2, Some(1), None, a_fixed_square(SIDE)),
+                0,
+            )),
+        ],
+        Vec::new(),
+    ))
+}
+
+/// A tick refused as it runs leaves its program leasing the versions the
+/// last tick that ran named, and lets go of the version it claimed: a tick
+/// naming a new version for one import, and no frame for another import a
+/// pass it runs reads, is refused, the version named before still leased and
+/// the new one claimed only for the refused tick.
+///
+/// Red with the versions leased as the delta is read, before the tick runs:
+/// the version named before is let go, and the new one stays leased by a
+/// program no tick of which read it.
+#[test]
+fn a_refused_tick_keeps_the_versions_leased_before_and_lets_go_of_its_own() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "refused_reader",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let _seen = a_registered_texture(&helper.sandbox, "refused-reader-seen", SIDE);
+    let reader = a_reader_of_two_imports_into(&helper, "refused-reader-seen");
+    let leased = a_camera_frame_painted(&helper, RED);
+    let mut ran = naming(&reader, 1, &leased);
+    ran.pass_enabled = FrameProgramPassEnableBits::default();
+    helper.tick_ran(&ran);
+    read_until_no_list_runs(&helper);
+    let candidate = a_camera_frame_painted(&helper, GREEN);
+    let (leased_id, candidate_id) = (
+        surface_id_of(&helper, &leased),
+        surface_id_of(&helper, &candidate),
+    );
+
+    let refused = helper.tick(&naming(&reader, 2, &candidate));
+    read_until_no_list_runs(&helper);
+
+    assert_eq!(
+        (
+            refused.outcome(),
+            refusal_of(&refused),
+            refused.refused_pass,
+            refused.refused_subject
+        ),
+        (
+            Some(FrameProgramTickOutcome::Refused),
+            Some(FrameProgramTickRefusal::ImportedSlotNamesNoFrame),
+            1,
+            1
+        ),
+        "the pass reading the import named no frame refuses the tick"
+    );
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&leased_id),
+        ClaimsOfOneFrame { taken: 1, held: 1 },
+        "the version the last tick that ran named stays leased"
+    );
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&candidate_id),
+        ClaimsOfOneFrame { taken: 1, held: 0 },
+        "the version only the refused tick named is let go"
+    );
+}
+
+/// A tick dropped before anything of it is submitted, every slot of the pool
+/// it exports through held, leaves its program leasing the versions the last
+/// tick that ran named, and lets go of the version it claimed.
+///
+/// Red with the versions leased as the delta is read, before the tick runs:
+/// the version named before is let go, and the new one stays leased by a
+/// program no tick of which read it.
+#[test]
+fn a_dropped_tick_keeps_the_versions_leased_before_and_lets_go_of_its_own() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "dropped_reader",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let reader = helper.declare_ok(a_program(
+        "dropped reader",
+        vec![
+            an_imported_texture("rgba8_unorm"),
+            EscalateRequestFrameProgramResource::Export(EscalateRequestExportedTexture {
+                output_pool_key: "dropped-reader-out".to_string(),
+                rotation_depth: 1,
+                shape: EscalateRequestTextureShapeDeclared {
+                    extent_rule: a_fixed_square(SIDE),
+                    format: "rgba8_unorm".to_string(),
+                    usage: vec![
+                        "render_attachment".to_string(),
+                        "texture_binding".to_string(),
+                    ],
+                },
+            }),
+        ],
+        vec![a_draw_pass(a_draw(
+            &helper.invert,
+            1,
+            Some(0),
+            None,
+            a_fixed_square(SIDE),
+        ))],
+        Vec::new(),
+    ));
+    let leased = a_camera_frame_painted(&helper, RED);
+    let host = helper.sandbox.host_inner();
+    let mut exports_held = Vec::new();
+    let mut tick = 0;
+    loop {
+        tick += 1;
+        assert!(tick <= 64, "the export's pool never ran out of slots");
+        let answered = helper.tick(&naming(&reader, tick, &leased));
+        match answered.outcome() {
+            Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed) => {
+                let exported = answered
+                    .exported_frames()
+                    .first()
+                    .copied()
+                    .expect("the tick names the frame it exported");
+                let frame_id = host
+                    .published_frame_id_of_the_gpu_pool_slot_frame(&exported.gpu_pool_slot_frame())
+                    .expect("a frame of a pool this process holds");
+                exports_held.push(
+                    helper
+                        .sandbox
+                        .claim_surface_against_producer_reuse(&frame_id)
+                        .expect("a frame just published is claimed"),
+                );
+            }
+            Some(FrameProgramTickOutcome::EveryOutputSlotHeld) => break,
+            other => panic!("tick {tick} was answered {other:?}"),
+        }
+    }
+    let candidate = a_camera_frame_painted(&helper, GREEN);
+    let (leased_id, candidate_id) = (
+        surface_id_of(&helper, &leased),
+        surface_id_of(&helper, &candidate),
+    );
+
+    let dropped = helper.tick(&naming(&reader, tick + 1, &candidate));
+    read_until_no_list_runs(&helper);
+
+    assert_eq!(
+        dropped.outcome(),
+        Some(FrameProgramTickOutcome::EveryOutputSlotHeld)
+    );
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&leased_id),
+        ClaimsOfOneFrame { taken: 1, held: 1 },
+        "the version the last tick that ran named stays leased"
+    );
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&candidate_id),
+        ClaimsOfOneFrame { taken: 1, held: 0 },
+        "the version only the dropped tick named is let go"
+    );
+    drop(exports_held);
 }
