@@ -14,6 +14,7 @@ use crate::core::graph::{
     NodeRunId, PendingDeletionComponent, WhyTheNodeLeaves,
 };
 use crate::core::logging::carrying_this_threads_project_log_route_entry;
+use crate::core::runtime::tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock;
 use crate::core::{Error, Result};
 
 pub(super) async fn commit_live_graph_change(
@@ -27,19 +28,45 @@ pub(super) async fn commit_live_graph_change(
         return Ok(());
     };
     let compiler = Arc::clone(compiler);
-    compile_on_a_blocking_thread(move || compiler.commit(&runtime_ctx)).await?
+    run_on_a_blocking_thread(move || compiler.commit(&runtime_ctx)).await?
 }
 
-/// Run `compile` on one of the engine's blocking threads, carrying this thread's project log
+/// Tell each reactive node of `compiler`'s graph its beat inbound links again, on one of the
+/// engine's blocking threads, once a failed commit's edits were taken back: its compile told
+/// them off the graph it proposed, and they follow the graph the take-back left.
+pub(super) async fn tell_the_reactive_nodes_their_beat_inbound_links_after_a_take_back(
+    compiler: &Arc<Compiler>,
+    live: LiveCommitContext,
+) {
+    let Some(runtime_ctx) = live else {
+        return;
+    };
+    let compiler = Arc::clone(compiler);
+    let told = run_on_a_blocking_thread(move || {
+        tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
+            compiler.graph_lock(),
+            compiler.the_turn_of_each_telling_of_the_places_on_the_beat(),
+            &runtime_ctx.project_clock,
+        );
+    })
+    .await;
+    if let Err(refusal) = told {
+        tracing::warn!(
+            "the reactive nodes were not told their beat inbound links again: {refusal}"
+        );
+    }
+}
+
+/// Run `work` on one of the engine's blocking threads, carrying this thread's project log
 /// route; refused when its task does not finish.
-async fn compile_on_a_blocking_thread<T: Send + 'static>(
-    compile: impl FnOnce() -> T + Send + 'static,
+async fn run_on_a_blocking_thread<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T> {
-    tokio::task::spawn_blocking(carrying_this_threads_project_log_route_entry(compile))
+    tokio::task::spawn_blocking(carrying_this_threads_project_log_route_entry(work))
         .await
         .map_err(|join_failure| {
             Error::Runtime(format!(
-                "the graph change's compile task did not finish: {join_failure}"
+                "the graph change's task on a blocking thread did not finish: {join_failure}"
             ))
         })
 }
@@ -65,7 +92,7 @@ pub(super) async fn commit_the_graph_edits_held_for_one_commit(
             });
     };
     let compiler = Arc::clone(compiler);
-    compile_on_a_blocking_thread(move || {
+    run_on_a_blocking_thread(move || {
         compiler.commit_releasing_the_hold_for_one_commit(&runtime_ctx)
     })
     .await
