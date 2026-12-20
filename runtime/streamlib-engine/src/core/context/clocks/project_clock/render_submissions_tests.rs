@@ -64,6 +64,27 @@ fn a_submission_the_engine_waited_for_has_freed_the_gpu_by_its_answer() {
     assert_eq!(published.gpu_free_of_the_renders_at_machine_ns, 100_000_000);
 }
 
+/// The engine waited for this submission, and one queue runs the renders' work in order, so
+/// the GPU is free of every submission before it too.
+///
+/// Fail-without-fix: the GPU stays expected busy until an earlier submission's estimate, past
+/// the answer, and a helper waits for, or skips a frame over, work already done.
+#[test]
+fn a_submission_the_engine_waited_for_frees_the_gpu_of_the_estimates_before_it() {
+    let behind = render_submissions_after_one_more(
+        ProjectRenderSubmissionsBoardEntry::default(),
+        a_submission_at(100_000_000, 30_000_000),
+    );
+    let published = render_submissions_after_one_more(
+        behind,
+        RenderSubmission {
+            completed_before_its_answer: true,
+            ..a_submission_at(116_000_000, 6_000_000)
+        },
+    );
+    assert_eq!(published.gpu_free_of_the_renders_at_machine_ns, 116_000_000);
+}
+
 #[test]
 fn a_helper_reads_each_render_submission_its_engine_published_beside_the_clock() {
     use crate::core::context::{ProjectClockSpec, machine_monotonic_now_ns};

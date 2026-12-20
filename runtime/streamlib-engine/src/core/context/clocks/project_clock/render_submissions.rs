@@ -28,7 +28,7 @@ pub(crate) struct RenderSubmission {
 ///
 /// The GPU takes a submission's expected time from when it went to the queue, or from when the
 /// ones before it are expected to finish where that is later, as one queue runs them in order;
-/// one the engine waited for has finished by its answer.
+/// one the engine waited for has finished by its answer, and every one before it with it.
 pub(crate) fn render_submissions_after_one_more(
     before: ProjectRenderSubmissionsBoardEntry,
     submission: RenderSubmission,
@@ -37,7 +37,7 @@ pub(crate) fn render_submissions_after_one_more(
         .gpu_free_of_the_renders_at_machine_ns
         .max(submission.submitted_at_machine_ns);
     let gpu_free_of_the_renders_at_machine_ns = if submission.completed_before_its_answer {
-        gpu_starts_on_it_at_machine_ns
+        submission.submitted_at_machine_ns
     } else {
         gpu_starts_on_it_at_machine_ns.saturating_add(submission.gpu_execution_ns.max(0))
     };
