@@ -760,6 +760,7 @@ pub(crate) fn spawn_host_for_graph_node(
                 .output_frames_kept_by_its_output_links(),
             store_of_the_node: None,
             device_frames_on_the_projects_beat: None,
+            render_submissions_of_the_node: None,
             frame_program_epochs: Arc::new(FrameProgramEpochsOfOneNode::of_the_node(
                 Some(project_tag.get()),
                 node.id.to_string(),

@@ -29,6 +29,7 @@ use super::{
 use crate::core::descriptors::PortStreamFacts;
 use crate::core::error::{Error, Result};
 use crate::core::execution::continuous_schedule::beat_tick_a_run_reads_up_to;
+use crate::core::execution::reactive_runs_on_the_beat::BeatTicksALinkBrought;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::execution::readable_wake_descriptor::ReadableWakeDescriptor;
 use crate::core::graph::cast_exposed_name_to_url_safe;
@@ -173,8 +174,8 @@ struct PortBoundSubscriber {
     /// The samples this link holds, queued or with its reader, held to its
     /// port's mailbox depth plus borrow quota.
     samples_this_link_holds: SamplesOneInboundLinkHolds,
-    /// The newest tick of the project's beat a message on this link was written on.
-    newest_beat_tick_brought: Option<i64>,
+    /// The ticks of the project's beat the messages on this link were written on.
+    beat_ticks_brought: Option<BeatTicksALinkBrought>,
 }
 
 /// A destination's channel subscribers and its notify-service [`Listener`],

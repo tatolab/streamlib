@@ -20,6 +20,10 @@ mod device_frames_driving_the_beat;
 #[cfg(test)]
 mod device_frames_driving_the_beat_tests;
 pub use device_frames_driving_the_beat::{DeviceFrameReport, DeviceFrameWritesHeldOff};
+mod render_submissions;
+#[cfg(test)]
+mod render_submissions_tests;
+pub(crate) use render_submissions::RenderSubmission;
 
 use super::notes_counted_for_waiters::NotesCountedForWaiters;
 

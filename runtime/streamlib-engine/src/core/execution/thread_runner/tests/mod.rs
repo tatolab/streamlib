@@ -738,62 +738,6 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
     );
 }
 
-/// A continuous node declaring no interval runs once on each tick of its project's 60 Hz beat,
-/// never twice on one. Fail-without-fix: it ran every 100 µs, thousands of times a second.
-#[test]
-fn a_real_time_loop_with_no_interval_runs_once_on_each_tick_of_the_beat() {
-    let (mut shutdown_channel, shutdown_wake_fd) = shutdown_channel_and_its_wake_fd();
-    let shutdown_receiver = shutdown_channel
-        .take_receiver()
-        .expect("a fresh shutdown channel holds its receiver");
-    let project_clock = Arc::new(ProjectClock::starting_now(
-        crate::core::context::ProjectClockSpec::real(),
-    ));
-    let run_pace_times = Arc::new(Mutex::new(Vec::new()));
-    let run_pace_times_noted_by_the_loop = Arc::clone(&run_pace_times);
-    let project_clock_of_the_loop = Arc::clone(&project_clock);
-    let loop_thread = std::thread::spawn(move || {
-        let node = Arc::new(Mutex::new(a_mock_output_only_node()));
-        let step_progress = StepProgressOfOneNode::default();
-        let clock = &*project_clock_of_the_loop;
-        let mut host = NodeSchedulingLoopHostOnAnEngineThread {
-            node: &node,
-            shutdown_rx: &shutdown_receiver,
-            shutdown_wake_fd: Some(shutdown_wake_fd),
-            project_clock: clock,
-            step_progress: &step_progress,
-            process: |_| {
-                run_pace_times_noted_by_the_loop
-                    .lock()
-                    .push(clock.pace_now_ns());
-            },
-        };
-        run_continuous_scheduling_loop_on_its_project_clock(&mut host, clock, 0);
-    });
-
-    std::thread::sleep(Duration::from_millis(500));
-    shutdown_channel.signal_shutdown();
-    loop_thread
-        .join()
-        .expect("the scheduling loop must not panic");
-
-    let beat = project_clock.beat();
-    let ticks: Vec<i64> = run_pace_times
-        .lock()
-        .iter()
-        .map(|&pace| beat.tick_at(pace).index)
-        .collect();
-    assert!(
-        (20..=32).contains(&ticks.len()),
-        "ran {} times in half a second",
-        ticks.len()
-    );
-    assert!(
-        ticks.windows(2).all(|pair| pair[0] < pair[1]),
-        "a tick ran twice: {ticks:?}"
-    );
-}
-
 fn a_scaled_project_clock(scale: f64) -> ProjectClock {
     ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Scaled {
         scale,

@@ -3,7 +3,7 @@
 
 use super::{InputMailboxesInner, InstalledInputPortAudioWindowing, PortConfig};
 use crate::core::execution::reactive_runs_on_the_beat::{
-    NewestBeatTicksOfTheLiveLinks, newest_beat_ticks_of_the_live_links,
+    BeatTicksTheLiveLinksBrought, beat_ticks_the_live_links_brought,
 };
 use crate::iceoryx2::ReadMode;
 
@@ -13,19 +13,19 @@ impl InputMailboxesInner {
     /// live while its newest tick is `oldest_live_tick` or later. `None` when
     /// none is. A tick counts once its message arrives, whether a read has
     /// taken it yet or not.
-    pub(crate) fn newest_beat_ticks_of_the_live_links_among(
+    pub(crate) fn beat_ticks_the_live_links_brought_among(
         &self,
         link_ids: &[String],
         oldest_live_tick: i64,
-    ) -> Option<NewestBeatTicksOfTheLiveLinks> {
+    ) -> Option<BeatTicksTheLiveLinksBrought> {
         self.receive_pending();
         let subscribers_and_listener = self.inbound_link_subscribers_and_listener.lock();
-        newest_beat_ticks_of_the_live_links(
+        beat_ticks_the_live_links_brought(
             subscribers_and_listener
                 .subscribers
                 .iter()
                 .filter(|bound| link_ids.contains(&bound.link_id))
-                .map(|bound| bound.newest_beat_tick_brought),
+                .map(|bound| bound.beat_ticks_brought),
             oldest_live_tick,
         )
     }

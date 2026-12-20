@@ -8,6 +8,9 @@ pub(crate) mod escalate_gate;
 mod gpu_context;
 pub(crate) mod held_until_queue_submissions_complete;
 pub(crate) mod isolation;
+mod render_submissions_of_one_node;
+#[cfg(test)]
+mod render_submissions_of_one_node_tests;
 mod runtime_context;
 mod store_scoped_to_this_node;
 pub(crate) mod surfaces_and_their_stores;
@@ -73,6 +76,7 @@ pub use gpu_context::{
 pub use gpu_context::{StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency};
 pub(crate) use isolation::FullAccessGrant;
 pub use isolation::IsolationTier;
+pub(crate) use render_submissions_of_one_node::RenderSubmissionsOfOneNode;
 pub(crate) use runtime_context::{
     LoadedProjectARuntimeContextBelongsTo, StoreOfOneNodeOpenedOnFirstUse,
 };
@@ -110,6 +114,8 @@ pub use clocks::project_beat_driven_by_its_source::{
     PERIODS_A_SILENT_BEAT_SOURCE_IS_WAITED_FOR, ProjectBeatAsItIsDriven, ProjectBeatEpoch,
     WhoseFramesTheAnchorCounts, the_tick_a_device_frame_is_written_on,
 };
+#[cfg(test)]
+pub(crate) use clocks::project_clock::assert_project_time_never_steps_back_while;
 pub(crate) use clocks::project_clock::project_time_now_ns_on;
 pub use clocks::project_clock::{
     AnchoredProjectBeat, DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectBeat, ProjectBeatAnchor,
@@ -120,10 +126,7 @@ pub use clocks::project_clock::{
     step_open_to_depth_on_a_published_clock, ticks_passed_over_between,
 };
 pub use clocks::project_clock::{DeviceFrameReport, DeviceFrameWritesHeldOff};
-#[cfg(test)]
-pub(crate) use clocks::project_clock::{
-    assert_project_time_never_steps_back_while, machine_monotonic_now_ns,
-};
+pub(crate) use clocks::project_clock::{RenderSubmission, machine_monotonic_now_ns};
 pub(crate) use clocks::video_capture_instant_resolver::{
     DeviceReportedCaptureStamp, VideoCaptureInstantResolver,
 };

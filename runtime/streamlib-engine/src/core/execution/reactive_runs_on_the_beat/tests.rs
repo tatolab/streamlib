@@ -5,16 +5,55 @@ use super::*;
 
 const SILENT_AFTER: i64 = TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR;
 
-/// What a node runs on next, its links having brought
-/// `newest_beat_tick_of_each_link` while the beat is at `current_beat_tick`.
+/// The ticks a link that brought `ticks`, in order, brought; `None` for none.
+fn a_link_that_brought(ticks: &[i64]) -> Option<BeatTicksALinkBrought> {
+    ticks.iter().fold(None, |brought, &tick| {
+        Some(BeatTicksALinkBrought::brought_so_far_and_tick(
+            brought, tick,
+        ))
+    })
+}
+
+/// What a node runs on next, its links having brought the ticks of
+/// `beat_ticks_each_link_brought` while the beat is at `current_beat_tick`.
+fn runs_on_next_after_ticks(
+    beat_ticks_each_link_brought: &[&[i64]],
+    current_beat_tick: i64,
+    last_tick_run: Option<i64>,
+) -> WhatAFollowerRunsOnNext {
+    runs_on_next_after(
+        beat_ticks_each_link_brought
+            .iter()
+            .map(|ticks| a_link_that_brought(ticks)),
+        current_beat_tick,
+        last_tick_run,
+    )
+}
+
+/// What a node runs on next, its links having brought only their newest ticks,
+/// `newest_beat_tick_of_each_link`, while the beat is at `current_beat_tick`.
 fn runs_on_next(
     newest_beat_tick_of_each_link: impl IntoIterator<Item = Option<i64>>,
     current_beat_tick: i64,
     last_tick_run: Option<i64>,
 ) -> WhatAFollowerRunsOnNext {
+    runs_on_next_after(
+        newest_beat_tick_of_each_link
+            .into_iter()
+            .map(|newest| newest.map(BeatTicksALinkBrought::only)),
+        current_beat_tick,
+        last_tick_run,
+    )
+}
+
+fn runs_on_next_after(
+    beat_ticks_each_link_brought: impl IntoIterator<Item = Option<BeatTicksALinkBrought>>,
+    current_beat_tick: i64,
+    last_tick_run: Option<i64>,
+) -> WhatAFollowerRunsOnNext {
     what_a_follower_runs_on_next(
-        newest_beat_ticks_of_the_live_links(
-            newest_beat_tick_of_each_link,
+        beat_ticks_the_live_links_brought(
+            beat_ticks_each_link_brought,
             the_oldest_live_beat_tick(current_beat_tick),
         ),
         last_tick_run,
@@ -104,19 +143,96 @@ fn a_link_that_brought_nothing_yet_waits_on_no_one() {
     );
 }
 
+/// Fail-without-fix: the quicker upstream has brought tick 8 and the slower,
+/// which skipped 8, brought 9 first, so the node ran on 8, a tick the slower
+/// never brought.
 #[test]
-fn the_live_links_fold_to_the_tick_every_one_brought_and_the_newest_any_did() {
+fn a_tick_one_link_passed_over_is_skipped_while_another_is_behind() {
     assert_eq!(
-        newest_beat_ticks_of_the_live_links([Some(9), None, Some(7), Some(2)], 5),
-        Some(NewestBeatTicksOfTheLiveLinks {
-            every_live_link_brought: 7,
+        runs_on_next_after_ticks(&[&[7, 8], &[7, 9]], 9, Some(7)),
+        WhatAFollowerRunsOnNext::NothingYet {
+            a_link_brought_a_newer_tick: true
+        }
+    );
+    assert_eq!(
+        runs_on_next_after_ticks(&[&[7, 8, 9], &[7, 9]], 9, Some(7)),
+        WhatAFollowerRunsOnNext::TheTick(9)
+    );
+}
+
+/// Of the ticks since its last run, the node runs on the newest every live link
+/// brought, past one the link ahead passed over.
+#[test]
+fn a_node_runs_on_the_newest_tick_every_live_link_brought() {
+    assert_eq!(
+        runs_on_next_after_ticks(&[&[5, 6, 7, 8], &[5, 6, 7, 9]], 9, Some(5)),
+        WhatAFollowerRunsOnNext::TheTick(7)
+    );
+}
+
+/// Links that share no tick hold the node no longer than a silent link does.
+#[test]
+fn links_that_share_no_tick_hold_the_node_no_longer_than_the_bound() {
+    let evens: &[i64] = &[4, 6, 8, 10];
+    let odds: &[i64] = &[5, 7, 9];
+    assert_eq!(
+        runs_on_next_after_ticks(&[evens, odds], 10, Some(4 + SILENT_AFTER)),
+        WhatAFollowerRunsOnNext::NothingYet {
+            a_link_brought_a_newer_tick: true
+        }
+    );
+    assert_eq!(
+        runs_on_next_after_ticks(&[evens, odds], 10, Some(4)),
+        WhatAFollowerRunsOnNext::TheTick(9)
+    );
+}
+
+#[test]
+fn the_live_links_join_to_the_ticks_every_one_brought_and_the_newest_any_did() {
+    assert_eq!(
+        beat_ticks_the_live_links_brought(
+            [
+                a_link_that_brought(&[6, 7, 9]),
+                None,
+                a_link_that_brought(&[5, 6, 7]),
+                a_link_that_brought(&[2]),
+            ],
+            5
+        ),
+        Some(BeatTicksTheLiveLinksBrought {
+            every_live_link_brought: BeatTicksALinkBrought::only(6).with_tick(7),
             newest_any_brought: 9,
         })
     );
     assert_eq!(
-        newest_beat_ticks_of_the_live_links([Some(2), None], 5),
+        beat_ticks_the_live_links_brought([a_link_that_brought(&[2]), None], 5),
         None
     );
+}
+
+/// A link keeps which of the 63 ticks before its newest it brought, whatever
+/// order they arrive in, and forgets those further back.
+#[test]
+fn a_link_keeps_the_ticks_it_brought_back_from_its_newest() {
+    assert_eq!(
+        a_link_that_brought(&[3, 5, 4]),
+        a_link_that_brought(&[3, 4, 5])
+    );
+    assert_eq!(a_link_that_brought(&[1, 100]), a_link_that_brought(&[100]));
+}
+
+/// A node that last ran on the newest tick its links brought, or a later one,
+/// has no tick of theirs since that run to run on.
+///
+/// Mental-revert: without the check a run on a later tick than every link's
+/// newest finds that newest tick again, one the node already ran past.
+#[test]
+fn no_tick_is_brought_since_a_run_on_the_newest_or_a_later_one() {
+    let brought = BeatTicksALinkBrought::only(4).with_tick(5).with_tick(6);
+    assert_eq!(brought.newest_brought_since_the_last_run(0), None);
+    assert_eq!(brought.newest_brought_since_the_last_run(-2), None);
+    assert_eq!(brought.newest_brought_since_the_last_run(1), Some(6));
+    assert_eq!(brought.newest_brought_since_the_last_run(i64::MAX), Some(6));
 }
 
 #[test]

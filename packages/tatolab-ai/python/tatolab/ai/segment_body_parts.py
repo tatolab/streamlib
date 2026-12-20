@@ -37,6 +37,7 @@ from tatolab.sdk import (
 )
 
 from .each_inference_recorded import RECORD_EACH_INFERENCE_DESCRIPTION, each_inference_recorded
+from .inference_paced_around_the_render import InferencePacedAroundTheRender
 from .background_seen import BackgroundSeen
 from .body_part_values import (
     BODY_PARTS_MODEL_INPUT_SIDE,
@@ -195,7 +196,8 @@ def SegmentBodyParts(
     ],
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Hands on the four masks for each frame it reads, each soft at the part's edge."""
+    """Hands on the four masks for each frame it reads, each soft at the part's edge, each
+    inference paced around the project's renders, a frame skipped while they run behind."""
     segmenter = computed(loaded_body_parts_segmenter)
     model_input_kernel = body_parts_model_input_kernel(ctx)
     mask_outputs = (person, hair, skin, clothes)
@@ -219,9 +221,15 @@ def SegmentBodyParts(
             )
         return color_scaling[device]
 
+    inferences = InferencePacedAroundTheRender("segment body parts")
+
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
         if frame is None:
+            return
+        if not inferences.wait_for_the_turn_of_an_inference(
+            frame_ctx, record_each_inference.get()
+        ):
             return
         with each_inference_recorded("segment body parts", record_each_inference.get()):
             segment_and_hand_on_the_masks(frame_ctx, frame)

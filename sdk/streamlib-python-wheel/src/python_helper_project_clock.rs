@@ -20,7 +20,9 @@ use streamlib::sdk::context::{
 };
 use streamlib::sdk::execution::continuous_schedule::{TickOfARun, tick_of_the_run_in_progress};
 use streamlib::sdk::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
-use streamlib::sdk::iceoryx2::{ProjectClockBoardEntry, ProjectClockBoardReader};
+use streamlib::sdk::iceoryx2::{
+    ProjectClockBoardEntry, ProjectClockBoardReader, ProjectRenderSubmissionsBoardEntry,
+};
 
 use crate::python_logging::monotonic_clock_now_ns;
 
@@ -303,5 +305,64 @@ impl PythonTickOfARun {
     #[getter]
     fn ticks_skipped(&self) -> u64 {
         self.tick.ticks_skipped
+    }
+}
+
+/// The GPU submissions of the project's renders as its engine last published them on the board
+/// this helper adopted, as `ctx.render_submissions` reads them.
+#[pyclass(name = "RenderSubmissionsReading", module = "tatolab.sdk", frozen)]
+pub(crate) struct PythonRenderSubmissionsReading {
+    published: ProjectRenderSubmissionsBoardEntry,
+}
+
+impl PythonRenderSubmissionsReading {
+    /// The render submissions as they stand now, or `None` before this helper adopts a board.
+    pub(crate) fn now() -> Option<Self> {
+        PROJECT_CLOCK_BOARD_THIS_HELPER_READS
+            .get()
+            .map(|board| Self {
+                published: board.read_the_render_submissions(),
+            })
+    }
+}
+
+#[pymethods]
+impl PythonRenderSubmissionsReading {
+    /// How many render submissions the engine published; 0 before the first.
+    #[getter]
+    fn submissions_published(&self) -> u64 {
+        self.published.submissions_published
+    }
+
+    /// When the newest went to the GPU's queue, on the clock `monotonic_now_ns` reads.
+    #[getter]
+    fn newest_submitted_at_ns(&self) -> i64 {
+        self.published.newest_submitted_at_machine_ns
+    }
+
+    /// How long after the same render's submission before it the newest went; 0 for a render's
+    /// first.
+    #[getter]
+    fn newest_render_cadence_ns(&self) -> i64 {
+        self.published.newest_render_cadence_ns
+    }
+
+    /// How long the GPU is expected to take on the newest; 0 before the render's times came back.
+    #[getter]
+    fn newest_gpu_execution_ns(&self) -> i64 {
+        self.published.newest_gpu_execution_ns
+    }
+
+    /// When the GPU is expected to have finished every render submission published, on the clock
+    /// `monotonic_now_ns` reads.
+    #[getter]
+    fn gpu_free_of_the_renders_at_ns(&self) -> i64 {
+        self.published.gpu_free_of_the_renders_at_machine_ns
+    }
+
+    /// The frames of the newest's render still on the GPU when it went, the newest included.
+    #[getter]
+    fn frames_in_flight_at_the_newest(&self) -> u32 {
+        self.published.frames_in_flight_at_the_newest
     }
 }

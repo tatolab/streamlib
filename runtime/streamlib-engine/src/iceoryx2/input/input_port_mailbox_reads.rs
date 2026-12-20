@@ -5,6 +5,7 @@ use serde::de::DeserializeOwned;
 
 use crate::core::error::{Error, Result};
 use crate::core::execution::continuous_schedule::beat_tick_a_run_reads_up_to;
+use crate::core::execution::reactive_runs_on_the_beat::BeatTicksALinkBrought;
 use crate::iceoryx2::channel_name::InboundLinkName;
 use crate::iceoryx2::input_port_message_payload::{BorrowedChannelSample, InputPortMessagePayload};
 use crate::iceoryx2::loss_counters::InboundLinkDroppedBagCounter;
@@ -70,9 +71,13 @@ impl InputMailboxesInner {
                     }
                 };
                 let mut channel_user_header = *sample.user_header();
-                bound.newest_beat_tick_brought = bound
-                    .newest_beat_tick_brought
-                    .max(channel_user_header.beat_tick());
+                if let Some(beat_tick) = channel_user_header.beat_tick() {
+                    bound.beat_ticks_brought =
+                        Some(BeatTicksALinkBrought::brought_so_far_and_tick(
+                            bound.beat_ticks_brought,
+                            beat_tick,
+                        ));
+                }
                 if bound.bags_the_ring_overwrote.is_the_last_number_received(
                     sample.origin(),
                     channel_user_header.sequence_number,

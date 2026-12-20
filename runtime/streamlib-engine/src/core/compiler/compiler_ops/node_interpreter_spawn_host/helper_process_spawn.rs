@@ -436,6 +436,11 @@ impl NodeInterpreterSpawnHost {
                 ),
                 store_of_the_node: Some(ctx.host_base().store_of_this_node_opened_on_first_use()),
                 device_frames_on_the_projects_beat: Some(ctx.device_frames_on_the_projects_beat()),
+                render_submissions_of_the_node: Some(
+                    crate::core::context::RenderSubmissionsOfOneNode::of_a_node_on(Arc::clone(
+                        &ctx.host_base().project_clock,
+                    )),
+                ),
                 ..self.what_the_node_reaches.clone()
             },
             Some(ctx.host_base().iceoryx2_node().clone()),

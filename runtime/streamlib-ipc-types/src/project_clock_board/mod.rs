@@ -3,7 +3,7 @@
 
 use iceoryx2::prelude::*;
 
-/// The key of the one entry on a project's clock blackboard.
+/// The key of an entry on a project's clock blackboard.
 ///
 /// Pinned under its own iceoryx2 type name: the engine creates the board and
 /// every helper of the project opens it, and both must present the same key type.
@@ -15,8 +15,10 @@ pub struct ProjectClockBoardKey {
 }
 
 impl ProjectClockBoardKey {
-    /// The key of the board's one entry, the project clock.
+    /// The key of the board's entry holding the project clock.
     pub const PROJECT_CLOCK: Self = Self { entry_index: 0 };
+    /// The key of the board's entry holding the project's render submissions.
+    pub const RENDER_SUBMISSIONS: Self = Self { entry_index: 1 };
 }
 
 /// [`ProjectClockBoardEntry::mode`] for a project on the machine's monotonic clock.
@@ -161,6 +163,40 @@ impl ProjectClockBoardEntry {
     pub fn is_about_to_be_replaced(&self) -> bool {
         self.about_to_be_replaced != 0
     }
+}
+
+/// The GPU submissions of a project's renders, the frame program ticks its nodes run, as its
+/// engine last wrote them, copied whole by every reader; all zero before the first. Every time
+/// is a reading of the machine's monotonic clock, in nanoseconds.
+///
+/// A node that also runs work on the GPU outside the engine's queues reads it to run that work
+/// while the GPU is free of the renders: from `gpu_free_of_the_renders_at_machine_ns` until about
+/// `newest_submitted_at_machine_ns + newest_render_cadence_ns`, when the next is due.
+///
+/// Pinned under a type name of its own, so a helper and an engine that disagree about its bytes
+/// are refused the entry rather than share it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
+#[type_name("ProjectRenderSubmissionsBoardEntry")]
+#[repr(C)]
+pub struct ProjectRenderSubmissionsBoardEntry {
+    /// How many render submissions the engine published.
+    pub submissions_published: u64,
+    /// When the newest went to the GPU's queue.
+    pub newest_submitted_at_machine_ns: i64,
+    /// How long after the same render's submission before it the newest went; zero for a
+    /// render's first.
+    pub newest_render_cadence_ns: i64,
+    /// How long the GPU is expected to take on the newest: the GPU's time on the latest
+    /// submission of the same render whose times came back, zero before any did.
+    pub newest_gpu_execution_ns: i64,
+    /// When the GPU is expected to have finished every render submission published: each
+    /// taking its expected time from when it went to the queue, or from when the one before it
+    /// was expected to finish where that is later.
+    pub gpu_free_of_the_renders_at_machine_ns: i64,
+    /// The frames of the newest's render still on the GPU when it went, the newest included.
+    pub frames_in_flight_at_the_newest: u32,
+    /// Zero; keeps the entry free of padding.
+    pub reserved: u32,
 }
 
 #[cfg(test)]

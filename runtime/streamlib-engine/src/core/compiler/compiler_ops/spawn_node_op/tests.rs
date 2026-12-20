@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+use crate::core::graph::HowItRunsOnTheBeat;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -183,4 +184,34 @@ fn rust_node_setup_phase_does_not_hold_gate_against_concurrent_escalate() {
             .map_err(|e| Error::Runtime(format!("{TEST}: inner escalate failed: {e}")))
     });
     result.unwrap_or_else(|e| panic!("{TEST}: {e}"));
+}
+
+/// A node whose compile is abandoned after it noted how it runs, before its wiring completed,
+/// holds no step and runs on no tick of the beat.
+///
+/// Mental-revert: without the noting the abandoned continuous node holds every step open.
+#[test]
+fn a_node_whose_compile_is_abandoned_before_its_wiring_holds_no_step_and_runs_on_no_tick() {
+    let (mut barrier, compilers_handle) = NodeReadyBarrierComponent::new();
+    let step_progress = Arc::new(StepProgressOfOneNode::default());
+    note_how_the_node_runs(
+        &step_progress,
+        false,
+        &ProcessExecution::Continuous { interval_ms: 0 },
+    );
+    assert!(!step_progress.reading().lets_the_step_close(0));
+    drop(compilers_handle);
+
+    let continued = signal_ready_and_wait_for_continue(
+        &mut barrier,
+        &step_progress,
+        &NodeRunId::from("Pabandoned"),
+    );
+
+    assert!(!continued);
+    assert!(step_progress.reading().lets_the_step_close(0));
+    assert_eq!(
+        step_progress.reading().how_it_runs_on_the_beat,
+        HowItRunsOnTheBeat::OffIt
+    );
 }

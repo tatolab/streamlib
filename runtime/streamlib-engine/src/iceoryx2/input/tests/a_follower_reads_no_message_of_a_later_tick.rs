@@ -9,6 +9,9 @@ use super::*;
 use crate::core::execution::continuous_schedule::{
     TicksOfANodesRuns, WhatTheTickCounts, run_on_a_tick,
 };
+use crate::core::execution::reactive_runs_on_the_beat::{
+    BeatTicksALinkBrought, BeatTicksTheLiveLinksBrought,
+};
 
 const PERIOD_NS: i64 = 50_000_000;
 
@@ -46,13 +49,11 @@ fn a_followers_run_on_a_tick_reads_no_message_written_on_a_later_one() {
     }
 
     assert_eq!(
-        mailboxes.newest_beat_ticks_of_the_live_links_among(&["L-declared".to_string()], 0),
-        Some(
-            crate::core::execution::reactive_runs_on_the_beat::NewestBeatTicksOfTheLiveLinks {
-                every_live_link_brought: 6,
-                newest_any_brought: 6,
-            }
-        ),
+        mailboxes.beat_ticks_the_live_links_brought_among(&["L-declared".to_string()], 0),
+        Some(BeatTicksTheLiveLinksBrought {
+            every_live_link_brought: BeatTicksALinkBrought::only(4).with_tick(5).with_tick(6),
+            newest_any_brought: 6,
+        }),
         "a tick counts once its message arrives, before any read takes it"
     );
     assert_eq!(

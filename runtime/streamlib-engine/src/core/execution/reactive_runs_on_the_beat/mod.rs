@@ -52,13 +52,123 @@ mod tests;
 /// upstream that stopped writing delays one run only briefly.
 pub(crate) const TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR: i64 = 4;
 
-/// The oldest and the newest of the newest ticks the live beat inbound links
-/// of a node brought: the tick every live link has brought, and the newest any
-/// has.
+/// The ticks of the beat one inbound link, or every one of several, brought:
+/// the newest, and which of the 63 before it were brought too. A link brings
+/// its ticks in order, so one it passed over is one its upstream skipped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct NewestBeatTicksOfTheLiveLinks {
-    pub(crate) every_live_link_brought: i64,
+pub(crate) struct BeatTicksALinkBrought {
+    newest: i64,
+    /// Bit `k` set when tick `newest - k` was brought.
+    brought_back_from_the_newest: u64,
+}
+
+impl BeatTicksALinkBrought {
+    /// Tick `tick` alone.
+    pub(crate) fn only(tick: i64) -> Self {
+        Self {
+            newest: tick,
+            brought_back_from_the_newest: 1,
+        }
+    }
+
+    /// The ticks `brought_so_far`, none when `None`, and `tick`.
+    pub(crate) fn brought_so_far_and_tick(brought_so_far: Option<Self>, tick: i64) -> Self {
+        brought_so_far.map_or(Self::only(tick), |brought| brought.with_tick(tick))
+    }
+
+    /// These ticks and `tick`.
+    pub(crate) fn with_tick(self, tick: i64) -> Self {
+        if tick > self.newest {
+            return Self {
+                newest: tick,
+                brought_back_from_the_newest: shifted_left(
+                    self.brought_back_from_the_newest,
+                    tick.saturating_sub(self.newest),
+                ) | 1,
+            };
+        }
+        Self {
+            brought_back_from_the_newest: self.brought_back_from_the_newest
+                | shifted_left(1, self.newest.saturating_sub(tick)),
+            ..self
+        }
+    }
+
+    /// The ticks both these and `other` brought, up to the older of their
+    /// newest ticks, which both reached.
+    fn brought_by_both(self, other: Self) -> Self {
+        let reached = self.newest.min(other.newest);
+        let back_from_the_tick_reached = |brought: Self| {
+            shifted_right(
+                brought.brought_back_from_the_newest,
+                brought.newest.saturating_sub(reached),
+            )
+        };
+        Self {
+            newest: reached,
+            brought_back_from_the_newest: back_from_the_tick_reached(self)
+                & back_from_the_tick_reached(other),
+        }
+    }
+
+    /// The newest of these ticks among the `ticks_since_the_last_run` newest,
+    /// those later than the tick the node last ran on, if any; `None` when
+    /// that run was on the newest of these ticks or a later one.
+    fn newest_brought_since_the_last_run(self, ticks_since_the_last_run: i64) -> Option<i64> {
+        if ticks_since_the_last_run <= 0 {
+            return None;
+        }
+        let brought_after_the_last_run =
+            self.brought_back_from_the_newest & !shifted_left(u64::MAX, ticks_since_the_last_run);
+        (brought_after_the_last_run != 0).then(|| {
+            self.newest
+                .saturating_sub(i64::from(brought_after_the_last_run.trailing_zeros()))
+        })
+    }
+}
+
+/// `bits` moved `by` places toward the high end, none left past 64.
+fn shifted_left(bits: u64, by: i64) -> u64 {
+    u32::try_from(by)
+        .ok()
+        .and_then(|by| bits.checked_shl(by))
+        .unwrap_or(0)
+}
+
+/// `bits` moved `by` places toward the low end, none left past 64.
+fn shifted_right(bits: u64, by: i64) -> u64 {
+    u32::try_from(by)
+        .ok()
+        .and_then(|by| bits.checked_shr(by))
+        .unwrap_or(0)
+}
+
+/// What the live beat inbound links of a node brought: the ticks every one
+/// brought, up to the oldest of their newest ticks, and the newest any brought.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BeatTicksTheLiveLinksBrought {
+    pub(crate) every_live_link_brought: BeatTicksALinkBrought,
     pub(crate) newest_any_brought: i64,
+}
+
+impl BeatTicksTheLiveLinksBrought {
+    fn joined(self, other: Self) -> Self {
+        Self {
+            every_live_link_brought: self
+                .every_live_link_brought
+                .brought_by_both(other.every_live_link_brought),
+            newest_any_brought: self.newest_any_brought.max(other.newest_any_brought),
+        }
+    }
+}
+
+impl From<BeatTicksALinkBrought> for BeatTicksTheLiveLinksBrought {
+    fn from(brought: BeatTicksALinkBrought) -> Self {
+        Self {
+            every_live_link_brought: brought,
+            newest_any_brought: brought.newest,
+        }
+    }
 }
 
 /// The oldest live tick of the beat at `current_beat_tick`: a link whose
@@ -67,40 +177,29 @@ pub(crate) fn the_oldest_live_beat_tick(current_beat_tick: i64) -> i64 {
     current_beat_tick.saturating_sub(TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR)
 }
 
-/// Fold the newest tick each beat inbound link brought (`None` for one that
-/// brought none yet) into [`NewestBeatTicksOfTheLiveLinks`] over the links whose
-/// newest tick is `oldest_live_tick` or later; `None` when no link is live.
-pub(crate) fn newest_beat_ticks_of_the_live_links(
-    newest_beat_tick_of_each_link: impl IntoIterator<Item = Option<i64>>,
+/// Join the ticks each beat inbound link brought (`None` for one that brought
+/// none yet) into [`BeatTicksTheLiveLinksBrought`] over the links whose newest
+/// tick is `oldest_live_tick` or later; `None` when no link is live.
+pub(crate) fn beat_ticks_the_live_links_brought(
+    beat_ticks_each_link_brought: impl IntoIterator<Item = Option<BeatTicksALinkBrought>>,
     oldest_live_tick: i64,
-) -> Option<NewestBeatTicksOfTheLiveLinks> {
-    newest_beat_tick_of_each_link
+) -> Option<BeatTicksTheLiveLinksBrought> {
+    beat_ticks_each_link_brought
         .into_iter()
         .flatten()
-        .filter(|newest| *newest >= oldest_live_tick)
-        .fold(None, |folded, newest| {
-            Some(match folded {
-                None => NewestBeatTicksOfTheLiveLinks {
-                    every_live_link_brought: newest,
-                    newest_any_brought: newest,
-                },
-                Some(NewestBeatTicksOfTheLiveLinks {
-                    every_live_link_brought,
-                    newest_any_brought,
-                }) => NewestBeatTicksOfTheLiveLinks {
-                    every_live_link_brought: every_live_link_brought.min(newest),
-                    newest_any_brought: newest_any_brought.max(newest),
-                },
-            })
-        })
+        .filter(|brought| brought.newest >= oldest_live_tick)
+        .map(BeatTicksTheLiveLinksBrought::from)
+        .reduce(BeatTicksTheLiveLinksBrought::joined)
 }
 
-/// What a node that follows the beat runs next, judged from the newest tick
-/// its live beat inbound links brought.
+/// What a node that follows the beat runs next, judged from the ticks its
+/// live beat inbound links brought.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WhatAFollowerRunsOnNext {
-    /// Every live beat inbound link brought this tick or a later one, and the
-    /// node has not run on it or a later one yet.
+    /// Every live beat inbound link brought this tick, and the node has not
+    /// run on it or a later one yet; once the links have shared no tick for
+    /// longer than a silent link is waited on, the newest tick every live link
+    /// reached, which not every link brought.
     TheTick(i64),
     /// A live beat inbound link has not brought the tick the node would run on
     /// next; `a_link_brought_a_newer_tick` while another brought one, so the
@@ -111,25 +210,40 @@ pub(crate) enum WhatAFollowerRunsOnNext {
 }
 
 /// What a node that last ran on `last_tick_run` runs next, its live beat
-/// inbound links having brought `live` (`None` when none is live).
+/// inbound links having brought `live` (`None` when none is live): the newest
+/// tick since that run every live link brought. A tick one link passed over is
+/// one its upstream skipped, so the node skips it too and waits for the links
+/// behind. Once its links have shared no tick since its last run for longer
+/// than a silent link is waited on, or on its first run on the beat, it runs on
+/// the newest tick every one reached.
 pub(crate) fn what_a_follower_runs_on_next(
-    live: Option<NewestBeatTicksOfTheLiveLinks>,
+    live: Option<BeatTicksTheLiveLinksBrought>,
     last_tick_run: Option<i64>,
 ) -> WhatAFollowerRunsOnNext {
-    let Some(NewestBeatTicksOfTheLiveLinks {
+    let Some(BeatTicksTheLiveLinksBrought {
         every_live_link_brought,
         newest_any_brought,
     }) = live
     else {
         return WhatAFollowerRunsOnNext::WhateverArrives;
     };
-    let not_run_yet = |tick: i64| last_tick_run.is_none_or(|last| tick > last);
-    if not_run_yet(every_live_link_brought) {
-        WhatAFollowerRunsOnNext::TheTick(every_live_link_brought)
-    } else {
-        WhatAFollowerRunsOnNext::NothingYet {
-            a_link_brought_a_newer_tick: not_run_yet(newest_any_brought),
+    let every_live_link_reached = every_live_link_brought.newest;
+    let ticks_since_the_last_run = last_tick_run.map_or(i64::MAX, |last| {
+        every_live_link_reached.saturating_sub(last)
+    });
+    if ticks_since_the_last_run <= 0 {
+        return WhatAFollowerRunsOnNext::NothingYet {
+            a_link_brought_a_newer_tick: last_tick_run.is_none_or(|last| newest_any_brought > last),
+        };
+    }
+    match every_live_link_brought.newest_brought_since_the_last_run(ticks_since_the_last_run) {
+        Some(tick) => WhatAFollowerRunsOnNext::TheTick(tick),
+        None if ticks_since_the_last_run > TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR => {
+            WhatAFollowerRunsOnNext::TheTick(every_live_link_reached)
         }
+        None => WhatAFollowerRunsOnNext::NothingYet {
+            a_link_brought_a_newer_tick: true,
+        },
     }
 }
 
@@ -223,7 +337,7 @@ impl ReactiveRunsOnTheBeat {
         };
         let driven = clock.beat_as_it_is_driven();
         let current_beat_tick = driven.current_tick_index(clock.pace_now_ns());
-        let live = mailboxes.newest_beat_ticks_of_the_live_links_among(
+        let live = mailboxes.beat_ticks_the_live_links_brought_among(
             &beat_inbound_link_ids,
             the_oldest_live_beat_tick(current_beat_tick),
         );

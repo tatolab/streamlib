@@ -18,7 +18,10 @@ use crate::core::compiler::compiler_ops::subprocess_bridge::{
     FrameProgramWorkerUnderTest, LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
     the_engines_frame_program_tick, the_helpers_side_of,
 };
-use crate::iceoryx2::FrameProgramTickOutcome;
+use crate::core::context::{
+    ProjectClock, ProjectClockSpec, RenderSubmissionsOfOneNode, machine_monotonic_now_ns,
+};
+use crate::iceoryx2::{FrameProgramTickOutcome, Iceoryx2Node};
 
 const SIDE: u32 = 16;
 
@@ -28,11 +31,24 @@ const SIDE: u32 = 16;
 fn a_helper_and_its_frame_program_worker(
     node: &str,
 ) -> (HelperDeclaringPrograms, FrameProgramWorkerUnderTest) {
+    a_helper_and_its_frame_program_worker_publishing_its_ticks_through(node, None)
+}
+
+/// [`a_helper_and_its_frame_program_worker`], each tick that runs published
+/// through `render_submissions`.
+fn a_helper_and_its_frame_program_worker_publishing_its_ticks_through(
+    node: &str,
+    render_submissions: Option<RenderSubmissionsOfOneNode>,
+) -> (HelperDeclaringPrograms, FrameProgramWorkerUnderTest) {
     let sandbox = a_gpu_sandbox();
     let registry = EscalateHandleRegistry::new();
     let worker = FrameProgramWorkerUnderTest::of_the_registry_ticking_through(
         Arc::clone(&registry),
-        the_engines_frame_program_tick(sandbox.clone(), Arc::downgrade(&registry)),
+        the_engines_frame_program_tick(
+            sandbox.clone(),
+            Arc::downgrade(&registry),
+            render_submissions,
+        ),
     );
     (
         HelperDeclaringPrograms::of_the_node_keeping_its_handles_in(node, sandbox, registry),
@@ -116,4 +132,85 @@ fn a_retained_program_ticked_over_its_channel_draws_what_each_delta_carries() {
         "a stale delta draws nothing",
     );
     worker.assert_the_helpers_socket_carried_nothing();
+}
+
+/// Each tick the render's program runs reaches its project's helpers as a
+/// render submission, sent no earlier than the tick's delta and answered by
+/// the time its answer arrives; a stale tick submits nothing.
+///
+/// Fail-without-fix: the worker publishes no tick, and a helper reads no
+/// render submission at all.
+#[test]
+fn each_tick_a_retained_program_runs_reaches_the_projects_helpers_as_a_render_submission() {
+    let service_name = format!(
+        "streamlib-test/project-clock/{}",
+        crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix()
+    );
+    let clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let board = Iceoryx2Node::for_this_test_process()
+        .create_project_clock_board(&service_name, clock.published())
+        .expect("the engine creates its project's clock board");
+    let clock = Arc::new(clock.published_on(board));
+    let helpers_reader = Iceoryx2Node::for_this_test_process()
+        .open_project_clock_board_reader(&service_name)
+        .expect("a helper opens the board its engine named");
+    let (helper, _worker) = a_helper_and_its_frame_program_worker_publishing_its_ticks_through(
+        "rendering_node",
+        Some(RenderSubmissionsOfOneNode::of_a_node_on(Arc::clone(&clock))),
+    );
+    let _target = a_registered_texture(&helper.sandbox, "a-render-submitting", SIDE);
+    let retained = helper.declare_ok(a_program(
+        "scene",
+        vec![a_surface("a-render-submitting")],
+        vec![a_draw_pass(a_draw(
+            &helper.paint,
+            0,
+            None,
+            Some(RED),
+            a_fixed_square(SIDE),
+        ))],
+        Vec::new(),
+    ));
+    let channel = the_helpers_side_of(
+        retained
+            .channel
+            .clone()
+            .expect("a retained program's reply names its channel"),
+    );
+
+    for tick in 1..=3u64 {
+        let sent_at = machine_monotonic_now_ns();
+        channel
+            .send_a_delta_and_wait_for_its_answer(
+                |delta| *delta = *a_delta_of(&retained, tick),
+                LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
+            )
+            .expect("the worker answers the tick");
+        let answered_by = machine_monotonic_now_ns();
+        let read = helpers_reader.read_the_render_submissions();
+        assert_eq!(read.submissions_published, tick);
+        assert!(
+            (sent_at..=answered_by).contains(&read.newest_submitted_at_machine_ns),
+            "tick {tick} went between its delta and its answer: {read:?}"
+        );
+        assert!(read.gpu_free_of_the_renders_at_machine_ns >= read.newest_submitted_at_machine_ns);
+        assert!(read.frames_in_flight_at_the_newest <= 2, "{read:?}");
+    }
+
+    channel
+        .send_a_delta_and_wait_for_its_answer(
+            |delta| {
+                *delta = *a_delta_of(&retained, 4);
+                delta.epoch = retained.epoch + 1;
+            },
+            LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
+        )
+        .expect("the worker answers the stale tick");
+    assert_eq!(
+        helpers_reader
+            .read_the_render_submissions()
+            .submissions_published,
+        3,
+        "a stale tick submits nothing"
+    );
 }

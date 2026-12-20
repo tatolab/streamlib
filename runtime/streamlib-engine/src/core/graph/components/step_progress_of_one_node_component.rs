@@ -144,6 +144,14 @@ impl StepProgressOfOneNode {
             .store(how_it_runs_on_the_beat as u8, Ordering::Release);
     }
 
+    /// Note that this node will never run, its thread having ended before it
+    /// set up, so it holds no step and runs on no tick of the beat.
+    pub fn note_it_never_runs(&self) {
+        self.finishes_every_step.store(false, Ordering::Release);
+        self.how_it_runs_on_the_beat
+            .store(HowItRunsOnTheBeat::OffIt as u8, Ordering::Release);
+    }
+
     /// Note whether this reactive node follows the steps of the continuous
     /// nodes feeding it, so each step waits for it to finish, as it does for
     /// a continuous node.
@@ -314,6 +322,22 @@ mod tests {
         );
         assert!(returned.lets_the_step_close(2));
         assert!(!returned.lets_the_step_close(3));
+    }
+
+    #[test]
+    fn a_node_that_will_never_run_holds_no_step_and_runs_on_no_tick() {
+        let progress = StepProgressOfOneNode::default();
+        progress.note_it_finishes_every_step();
+        progress.note_how_it_runs(&ProcessExecution::Continuous { interval_ms: 0 });
+        assert!(!progress.reading().lets_the_step_close(0));
+        assert!(progress.reading().runs_on_the_projects_beat());
+
+        progress.note_it_never_runs();
+        assert!(progress.reading().lets_the_step_close(0));
+        assert_eq!(
+            progress.reading().how_it_runs_on_the_beat,
+            HowItRunsOnTheBeat::OffIt
+        );
     }
 
     #[test]
