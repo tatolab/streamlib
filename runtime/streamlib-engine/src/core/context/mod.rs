@@ -8,7 +8,7 @@ pub(crate) mod escalate_gate;
 mod gpu_context;
 pub(crate) mod held_until_queue_submissions_complete;
 #[cfg(any(target_os = "macos", test))]
-mod helper_signaled_value_watch;
+pub(crate) mod helper_signaled_value_watch;
 pub(crate) mod isolation;
 mod render_submissions_of_one_node;
 #[cfg(test)]
@@ -76,9 +76,9 @@ pub use gpu_context::{
 };
 #[cfg(target_os = "linux")]
 pub use gpu_context::{StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency};
-#[cfg(target_os = "macos")]
-pub(crate) use helper_signaled_value_watch::HelperSignaledValueSettled;
-#[cfg(any(target_os = "macos", test))]
+// The watch's one public path is `apple_surface_share`; a Linux test build
+// has no such path, so the watch is reached here only there.
+#[cfg(all(test, not(target_os = "macos")))]
 pub use helper_signaled_value_watch::{
     CROSS_PROCESS_TIMELINE_WAIT_BOUND, HelperSignaledValueWatch,
 };

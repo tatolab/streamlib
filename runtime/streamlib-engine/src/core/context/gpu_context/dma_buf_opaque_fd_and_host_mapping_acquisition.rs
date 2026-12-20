@@ -196,8 +196,7 @@ impl GpuContext {
     /// entire CUDA device-binding contract on multi-GPU rigs (a
     /// CUDA adapter matches the CUDA device whose `cudaDeviceProp::uuid`
     /// equals this value, never a silent fall-through to CUDA device 0).
-    /// Backs [`GpuContextFullAccess::export_storage_buffer_opaque_fd`]
-    ///.
+    /// Backs [`GpuContextFullAccess::export_storage_buffer_opaque_fd`].
     pub fn export_storage_buffer_opaque_fd(
         &self,
         buffer: &crate::core::rhi::Buffer,
@@ -220,8 +219,7 @@ impl GpuContext {
     /// `PixelBuffer` sharing the same `Arc<HostVulkanBuffer>`, so the flat
     /// CUDA buffer can register through the existing
     /// `SurfaceStore::register_pixel_buffer_with_timeline` path. Backs
-    /// [`GpuContextFullAccess::wrap_storage_buffer_as_pixel_buffer`]
-    ///.
+    /// [`GpuContextFullAccess::wrap_storage_buffer_as_pixel_buffer`].
     pub fn wrap_storage_buffer_as_pixel_buffer(
         &self,
         storage_buffer: &crate::core::rhi::Buffer,

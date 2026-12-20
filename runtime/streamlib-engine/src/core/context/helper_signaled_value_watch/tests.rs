@@ -230,3 +230,45 @@ fn dropping_the_watch_stops_its_thread_and_drops_what_it_held_unrun() {
         "a value held at the drop is never settled"
     );
 }
+
+#[test]
+fn a_hand_off_that_drops_the_watch_stops_it_from_the_watch_thread_itself() {
+    let watch = HelperSignaledValueWatch::start("watch-self-drop").expect("the watch starts");
+    let timeline = Arc::new(TimelineATestSignals::default());
+    let still_held = Arc::new(TimelineATestSignals::default());
+    let unsettled = hold(&watch, &still_held, 1, Duration::from_secs(60));
+    let watch_slot = Arc::new(parking_lot::Mutex::new(Some(watch)));
+    let (dropped, dropped_report) = mpsc::channel();
+    {
+        let watch_slot = Arc::clone(&watch_slot);
+        let watch = watch_slot.lock();
+        watch
+            .as_ref()
+            .expect("the watch is in its slot")
+            .settle_once_reached_or_past_the_bound(
+                Arc::clone(&timeline),
+                1,
+                Duration::from_secs(2),
+                {
+                    let watch_slot = Arc::clone(&watch_slot);
+                    move |_| {
+                        let last_owner = watch_slot.lock().take();
+                        drop(last_owner);
+                        let _ = dropped.send(());
+                    }
+                },
+            );
+    }
+    timeline.signal(1);
+
+    dropped_report
+        .recv_timeout(Duration::from_secs(1))
+        .expect("a hand-off dropping the watch returns from the drop");
+    assert!(
+        matches!(
+            unsettled.recv_timeout(Duration::from_secs(1)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ),
+        "a value held when the watch was dropped is released unsettled"
+    );
+}

@@ -85,9 +85,13 @@ struct SharedWithTheWatchThread {
     a_value_was_added_or_the_watch_stops: Condvar,
 }
 
-/// The watch's thread and the values it holds. Dropping it stops the thread;
-/// a value still held then is never settled, and what it would have run is
-/// dropped unrun.
+/// The watch's thread and the values it holds; drop it before the device
+/// whose timelines it holds, since each held value keeps its timeline alive.
+///
+/// Dropping it stops the thread and releases every value still held, never
+/// settled, with what it would have run dropped unrun. A settled hand-off may
+/// drop the watch from the watch's own thread, which then stops once that
+/// hand-off returns.
 pub struct HelperSignaledValueWatch {
     shared: Arc<SharedWithTheWatchThread>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -144,11 +148,18 @@ impl Drop for HelperSignaledValueWatch {
         self.shared
             .a_value_was_added_or_the_watch_stops
             .notify_one();
-        if let Some(thread) = self.thread.take()
-            && thread.join().is_err()
-        {
-            tracing::error!("the helper-signaled value watch's thread panicked");
+        if let Some(thread) = self.thread.take() {
+            // Dropped by one of its own hand-offs, the thread cannot join
+            // itself; it stops once that hand-off returns.
+            let dropped_on_the_watch_thread = thread.thread().id() == std::thread::current().id();
+            if !dropped_on_the_watch_thread && thread.join().is_err() {
+                tracing::error!("the helper-signaled value watch's thread panicked");
+            }
         }
+        // Released here rather than whenever the last reference to what the
+        // thread shares goes, so no held timeline outlives the watch.
+        let released_unsettled = std::mem::take(&mut self.shared.values.lock().held);
+        drop(released_unsettled);
     }
 }
 

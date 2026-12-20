@@ -23,8 +23,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use parking_lot::{Mutex, RwLock};
 use streamlib_surface_client::OwnedMachSendRight;
 
-pub use crate::core::context::CROSS_PROCESS_TIMELINE_WAIT_BOUND;
-use crate::core::context::{HelperSignaledValueSettled, HelperSignaledValueWatch};
+pub use crate::core::context::helper_signaled_value_watch::CROSS_PROCESS_TIMELINE_WAIT_BOUND;
+use crate::core::context::helper_signaled_value_watch::{
+    HelperSignaledValueSettled, HelperSignaledValueWatch,
+};
 use crate::core::rhi::pool_slot_key_of_surface_id;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
