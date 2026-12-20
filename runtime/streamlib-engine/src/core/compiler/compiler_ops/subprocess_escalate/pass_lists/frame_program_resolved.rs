@@ -20,14 +20,13 @@ use super::frame_program_declared::{
 use super::frame_program_delta_layout::{
     PassTakingValues, PerFrameValueOfAPass, PerFrameValueToLayOut,
 };
+use super::imported_versions_leased::ImportedVersionLease;
 use super::resources_of_a_list::{ResourceDeclared, ResourceKnownAtDeclaration};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassDraw, EscalateRequestExtent,
     EscalateRequestExtentRule, EscalateRequestSelectorChooses, PerFrameValueNumber,
 };
-use crate::core::context::{
-    GpuContextLimitedAccess, OneOffRegistration, SurfaceClaimedAgainstProducerReuse,
-};
+use crate::core::context::{GpuContextLimitedAccess, OneOffRegistration};
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{ScissorRect, TextureFormat, TextureUsages, Viewport};
 use crate::iceoryx2::{FrameProgramDrawCounts, FrameProgramPassEnableBits};
@@ -437,9 +436,9 @@ pub(in super::super) struct FrameProgramTick<'values> {
     /// The surface id of the frame each imported slot reads this tick, by
     /// the place of its resource in the program.
     pub(in super::super) imported_surface_ids: Vec<(u32, String)>,
-    /// The claim on each imported frame against its producer's reuse, held
-    /// until the tick's submission completes.
-    pub(in super::super) imported_frames_claimed: Vec<SurfaceClaimedAgainstProducerReuse>,
+    /// The lease on the version of each imported frame the tick reads, held
+    /// against its producer's reuse until the tick's submission completes.
+    pub(in super::super) imported_frames_claimed: Vec<ImportedVersionLease>,
     /// The extent the tick follows, which the program follows back where
     /// the tick is not submitted; `None` for a program following none.
     pub(in super::super) extent_to_follow: Option<EscalateRequestExtent>,

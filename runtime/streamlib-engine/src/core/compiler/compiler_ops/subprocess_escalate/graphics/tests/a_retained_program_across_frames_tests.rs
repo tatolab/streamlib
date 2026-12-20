@@ -288,7 +288,7 @@ fn a_redeclare_after_a_resize_draws_correctly() {
 
 /// A texture the helper acquires, `side`² rgba8, drawn into and sampled;
 /// answered with its handle id.
-fn a_texture_the_helper_acquires(helper: &HelperDeclaringPrograms, side: u32) -> String {
+pub(super) fn a_texture_the_helper_acquires(helper: &HelperDeclaringPrograms, side: u32) -> String {
     let acquired = answered(
         &helper.sandbox,
         &helper.registry,
@@ -316,7 +316,7 @@ fn a_texture_the_helper_acquires(helper: &HelperDeclaringPrograms, side: u32) ->
 }
 
 /// Release `handle_id` as the helper does.
-fn release(helper: &HelperDeclaringPrograms, handle_id: &str) {
+pub(super) fn release(helper: &HelperDeclaringPrograms, handle_id: &str) {
     let released = answered(
         &helper.sandbox,
         &helper.registry,

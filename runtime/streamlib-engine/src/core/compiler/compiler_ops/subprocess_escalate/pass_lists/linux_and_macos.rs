@@ -19,6 +19,7 @@ use super::frame_program_resolved::{
 use super::frame_programs_of_one_helper::{
     declare_a_retained_frame_program, refuse_a_name_a_retained_program_holds,
 };
+use super::imported_versions_leased::ImportedVersionLease;
 use super::resources_of_a_list::{ResourcesOfAListResolved, resolve_the_resources_of_a_list};
 use super::tick_in_flight::TickInFlight;
 use super::what_a_runs_reply_names::{
@@ -38,7 +39,6 @@ use crate::core::context::surfaces_and_their_stores::surface_backing_resolution:
 use crate::core::context::{
     A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, BoundResource,
     GpuContextLimitedAccess, LoweredPassNamed, PassListBoundForOneSubmission, PassListHandedOff,
-    SurfaceClaimedAgainstProducerReuse,
 };
 use crate::core::error::{Error, Result};
 
@@ -271,7 +271,7 @@ struct WhatAPassListReads {
     textures_resolved: TexturesResolvedOnce,
     /// The imported frames the list reads, each held against its producer's
     /// reuse.
-    imported_frames_claimed: Vec<SurfaceClaimedAgainstProducerReuse>,
+    imported_frames_claimed: Vec<ImportedVersionLease>,
 }
 
 /// Run one tick of `resolved`, each pass with `tick`'s values for it in place

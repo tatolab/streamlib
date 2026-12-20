@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
+use crate::core::context::GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT;
 
 /// A slot resource whose in-process hold the test flips by hand.
 struct SlotResourceHeldOnlyWhenTheTestSays {
@@ -460,6 +461,7 @@ fn kept(
     OutputFramesKeptByOutputLinks {
         queued_in_their_mailboxes,
         borrowed_past_their_mailboxes,
+        read_by_their_readers_frames_in_flight: 0,
     }
 }
 
@@ -537,8 +539,63 @@ fn what_each_output_link_keeps_is_summed_and_an_unwired_link_is_forgotten() {
     kept_by_the_links.note_a_wired_output_link("link-a", 4, 2);
     kept_by_the_links.note_a_wired_output_link("link-b", 1, 8);
     kept_by_the_links.note_a_wired_output_link("link-b", 1, 3);
-    assert_eq!(kept_by_the_links.kept_by_every_output_link(), kept(5, 5));
+    assert_eq!(
+        kept_by_the_links.kept_by_every_output_link(),
+        OutputFramesKeptByOutputLinks {
+            read_by_their_readers_frames_in_flight: 2
+                * GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT,
+            ..kept(5, 5)
+        }
+    );
 
     kept_by_the_links.forget_an_unwired_output_link("link-a");
-    assert_eq!(kept_by_the_links.kept_by_every_output_link(), kept(1, 3));
+    assert_eq!(
+        kept_by_the_links.kept_by_every_output_link(),
+        OutputFramesKeptByOutputLinks {
+            read_by_their_readers_frames_in_flight: GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT,
+            ..kept(1, 3)
+        }
+    );
+}
+
+/// A pool is sized for its rotation depth, each link's mailbox, twice each
+/// link's borrow quota (frames lent stay held while the reserve rotates) and
+/// the frames each link's reader still has on the GPU after its CPU let them
+/// go: at the largest borrow quota a `newest` link may declare that passes the
+/// default capacity of 16, so the pool grows to it, and only past it does the
+/// producer drop its own frame.
+///
+/// Red with the frames in flight left out of the capacity: the pool refuses
+/// two frames early, while a reader's GPU still holds versions its CPU let go.
+#[test]
+fn the_frames_a_reader_has_on_the_gpu_raise_the_pools_capacity() {
+    const ROTATION_DEPTH: usize = 3;
+    let newest_mailbox_depth = crate::iceoryx2::DeliveryProfile::NEWEST_DEPTH;
+    let largest_borrow_quota = streamlib_node_schema::MAX_INPUT_PORT_BORROW_QUOTA;
+    let kept_by_the_links = OutputFramesKeptByTheOutputLinksOfOneNode::default();
+    kept_by_the_links.note_a_wired_output_link(
+        "reader",
+        newest_mailbox_depth,
+        largest_borrow_quota,
+    );
+    let mut pool = PoolUnderTest::new();
+    pool.pool
+        .keep_room_for_what_its_output_links_keep(kept_by_the_links.kept_by_every_output_link());
+    let capacity = ROTATION_DEPTH
+        + newest_mailbox_depth
+        + 2 * largest_borrow_quota
+        + GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT;
+    assert_eq!(capacity, 25);
+    assert!(capacity > NODE_OUTPUT_SURFACE_POOL_CAPACITY);
+
+    for _ in 0..capacity {
+        let frame = pool.next_frame(ROTATION_DEPTH).unwrap();
+        pool.check_out(&frame);
+    }
+    assert_eq!(pool.pool.slot_count(), capacity);
+    assert!(matches!(
+        pool.next_frame(ROTATION_DEPTH),
+        Err(Error::EverySlotInTheNodeOutputPoolIsInUse { pool_capacity, .. })
+            if pool_capacity == capacity
+    ));
 }

@@ -22,10 +22,12 @@ use super::frame_program_resolved::{
     FrameProgramResolved, FrameProgramTick, PassKindResolvedOnce, PassValuesForOneTick,
     RegistrationReleased, resolve_a_frame_program,
 };
+use super::imported_versions_leased::{
+    ImportedVersionNamedByOneSlot, ImportedVersionsLeasedByEachSlot,
+};
 use super::linux_and_macos::{
     OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, WhatRefusedATick, run_one_tick,
 };
-use super::resources_of_a_list::ResourceKnownAtDeclaration;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestExtent,
@@ -33,15 +35,12 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseFrameProgramRetained, EscalateResponseOk,
 };
-use crate::core::context::{
-    FrameOfAGpuPoolSlotNotRead, GpuContextLimitedAccess, SurfaceClaimedAgainstProducerReuse,
-};
+use crate::core::context::GpuContextLimitedAccess;
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
     FrameProgramAnsweredExportedFrame, FrameProgramAnsweredGpuTime,
     FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramDeltaImportedSlot,
     FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal,
-    GpuPoolSlotFrameDescriptorBody,
 };
 
 /// The frame programs one helper declared under a name, by id, and the
@@ -73,6 +72,7 @@ struct FrameProgramOfOneEpoch {
     declared_as: EscalateRequestDeclareFrameProgram,
     resolved: FrameProgramResolved,
     layout: FrameProgramDeltaLayout,
+    imported_versions_leased: ImportedVersionsLeasedByEachSlot,
 }
 
 /// A tick that ran, by the batch it submitted, the tick's number and the
@@ -344,6 +344,7 @@ fn retain_a_declaration(
         declared_as,
         resolved,
         layout,
+        imported_versions_leased: ImportedVersionsLeasedByEachSlot::default(),
     };
     let reply = reply_naming(numbered.program_id, &declaration, channel);
     match kept {
@@ -521,8 +522,11 @@ pub(crate) fn refused_naming_no_program(delta: &FrameProgramDelta) -> FrameProgr
 /// it, from then on; and refused as [`tick_of_the_delta`] refuses a delta,
 /// leaving the program as it was apart from installing the declaration the
 /// delta's epoch names. A tick refused as it runs names the pass that
-/// refused it. The answer names the frame each export
-/// published, the CPU's timings, and the GPU time of each pass of the
+/// refused it. The program leases the version each imported slot names only
+/// once the tick runs: a tick refused or dropped leaves it leasing the
+/// versions the last tick that ran named, and a version the tick claimed is
+/// held on only by its submission, where one was queued before the refusal.
+/// The answer names the frame each export published, the CPU's timings, and the GPU time of each pass of the
 /// program's earlier ticks found complete since its last answer that
 /// carried them, by tick and pass. The answer to a tick that ran also names
 /// how many of the node's frames are on the GPU, and how long the engine
@@ -609,6 +613,9 @@ fn the_tick_answered(
             ?released,
             "a frame program runs no more: a registration it was resolved against was released"
         );
+        // A program that runs no more names no version: what it leased is
+        // held on only by the submissions still reading it.
+        current.imported_versions_leased.let_go_of_every_version();
         *invalidated = Some(match released {
             RegistrationReleased::ComputeKernel { pass, .. } => {
                 DeltaRefused::naming_the_pass(FrameProgramTickRefusal::KernelReleased, Some(pass))
@@ -628,8 +635,11 @@ fn the_tick_answered(
     let decode_started = std::time::Instant::now();
     let read_from_the_delta = tick_of_the_delta(sandbox, current, delta);
     let decode_ns = nanoseconds_of(decode_started.elapsed());
-    let tick = match read_from_the_delta {
-        Ok(tick) => tick,
+    let (tick, version_each_slot_named) = match read_from_the_delta {
+        Ok(TickOfTheDelta {
+            tick,
+            version_each_slot_named,
+        }) => (tick, version_each_slot_named),
         Err(refusal) => {
             tracing::debug!(
                 program = name.as_str(),
@@ -644,6 +654,9 @@ fn the_tick_answered(
     };
     let mut answered = match run_one_tick(sandbox, registry, &mut current.resolved, tick) {
         Ok(OneTickAnswered::Run(run)) => {
+            current
+                .imported_versions_leased
+                .lease_the_versions_named(version_each_slot_named);
             let answered = answer_of_a_run(delta, &run);
             ticks_awaiting_their_gpu_times.push_back(TickAwaitingItsGpuTimes {
                 batch_number: run.batch_number,
@@ -720,14 +733,16 @@ fn the_tick_answered(
 /// publishes, one retired since, one its producer has since rehanded, or
 /// one of a kind, format or usage other than its slot's; and for an extent
 /// the program cannot follow, which the tick carries for [`run_one_tick`]
-/// to follow. Each imported frame is claimed against its producer's reuse
-/// for the tick; an imported slot that is all zero names no frame, and the
-/// tick imports nothing for it.
+/// to follow. Each imported frame is held against its producer's reuse by
+/// the one lease on its version, taken by the first tick naming it, and the
+/// tick answers the version each import named, for the program to lease in
+/// place of those it leased before once the tick runs; an imported
+/// slot that is all zero names no frame, and the tick imports nothing for it.
 fn tick_of_the_delta<'delta>(
     sandbox: &GpuContextLimitedAccess,
     current: &FrameProgramOfOneEpoch,
     delta: &'delta FrameProgramDelta,
-) -> std::result::Result<FrameProgramTick<'delta>, DeltaRefused> {
+) -> std::result::Result<TickOfTheDelta<'delta>, DeltaRefused> {
     let not_the_layout =
         DeltaRefused::naming_nothing(FrameProgramTickRefusal::LayoutNotTheProgramsLayout);
     let layout = &current.layout;
@@ -766,26 +781,37 @@ fn tick_of_the_delta<'delta>(
         }
     }
     refuse_a_viewport_or_scissor_of_the_tick(resolved, &values_by_pass)?;
-    let mut imported_surface_ids = Vec::with_capacity(resolved.imports.len());
-    let mut imported_frames_claimed = Vec::with_capacity(resolved.imports.len());
-    for (import, ((place, expected), slot)) in
-        resolved.imports.iter().zip(&delta.imported).enumerate()
+    let mut version_each_slot_named = Vec::with_capacity(resolved.imports.len());
+    for (import, ((_, expected), slot)) in resolved.imports.iter().zip(&delta.imported).enumerate()
     {
-        if *slot == FrameProgramDeltaImportedSlot::NONE {
-            continue;
-        }
-        let (surface_id, claimed) = imported_frame_claimed(sandbox, *slot, expected)
-            .map_err(|refusal| DeltaRefused::naming_the_subject(refusal, import))?;
-        imported_surface_ids.push((*place, surface_id));
-        imported_frames_claimed.push(claimed);
+        version_each_slot_named.push(if *slot == FrameProgramDeltaImportedSlot::NONE {
+            None
+        } else {
+            Some(
+                current
+                    .imported_versions_leased
+                    .version_named(sandbox, import, *slot, expected)
+                    .map_err(|refusal| DeltaRefused::naming_the_subject(refusal, import))?,
+            )
+        });
     }
+    let (imported_surface_ids, imported_frames_claimed) = resolved
+        .imports
+        .iter()
+        .zip(&version_each_slot_named)
+        .filter_map(|((place, _), named)| {
+            named
+                .as_ref()
+                .map(|named| ((*place, named.surface_id.clone()), Arc::clone(&named.lease)))
+        })
+        .unzip();
     let extent_to_follow = follows_an_extent.then_some(EscalateRequestExtent { width, height });
     if extent_to_follow.is_some_and(|extent| !current.resolved.can_follow_the_extent(extent)) {
         return Err(DeltaRefused::naming_nothing(
             FrameProgramTickRefusal::ExtentRefused,
         ));
     }
-    Ok(FrameProgramTick {
+    let tick = FrameProgramTick {
         frame_number: (delta.frame_number != 0).then_some(delta.frame_number),
         values_by_pass,
         enable_bits: Some(delta.pass_enabled),
@@ -794,7 +820,19 @@ fn tick_of_the_delta<'delta>(
         imported_surface_ids,
         imported_frames_claimed,
         extent_to_follow,
+    };
+    Ok(TickOfTheDelta {
+        tick,
+        version_each_slot_named,
     })
+}
+
+/// A tick read from its delta, and the version each imported slot named,
+/// by the slot's place among the program's imports, for the program to
+/// lease once the tick runs.
+struct TickOfTheDelta<'delta> {
+    tick: FrameProgramTick<'delta>,
+    version_each_slot_named: Vec<Option<ImportedVersionNamedByOneSlot>>,
 }
 
 /// Refuse a viewport and scissor among `values_by_pass` that
@@ -827,63 +865,6 @@ fn refuse_a_viewport_or_scissor_of_the_tick(
         }
     }
     Ok(())
-}
-
-/// The surface id of the frame `slot` names, claimed against its producer's
-/// reuse, while its pool slot still publishes it, as the claim table here
-/// reads it, checked to be what `expected` names: a texture of its format
-/// created for at least its usage, a pixel buffer of its format, or a tensor
-/// storage buffer of its layout. A frame its producer rehanded between the
-/// table's reading and the claim is refused as retired.
-fn imported_frame_claimed(
-    sandbox: &GpuContextLimitedAccess,
-    slot: FrameProgramDeltaImportedSlot,
-    expected: &ResourceKnownAtDeclaration,
-) -> std::result::Result<(String, SurfaceClaimedAgainstProducerReuse), FrameProgramTickRefusal> {
-    let host_gpu_context = sandbox.host_inner();
-    let surface_id = host_gpu_context
-        .frame_id_of_a_gpu_pool_slot_frame_still_published(&GpuPoolSlotFrameDescriptorBody {
-            pool: slot.pool,
-            slot: slot.slot,
-            generation: slot.generation,
-            timeline_value: 0,
-            image_layout: 0,
-        })
-        .map_err(|not_read| {
-            tracing::debug!(?not_read, "an imported frame is refused");
-            match not_read {
-                FrameOfAGpuPoolSlotNotRead::NotPublished(_) => {
-                    FrameProgramTickRefusal::ImportedFrameNotPublished
-                }
-                FrameOfAGpuPoolSlotNotRead::Retired(_) => {
-                    FrameProgramTickRefusal::ImportedFrameRetired
-                }
-            }
-        })?;
-    let claimed = sandbox
-        .claim_surface_against_producer_reuse(&surface_id)
-        .map_err(|refusal| {
-            tracing::debug!(%refusal, surface_id, "an imported frame's claim is refused");
-            FrameProgramTickRefusal::ImportedFrameRetired
-        })?;
-    let of_its_shape = match expected {
-        ResourceKnownAtDeclaration::Texture { format, usage } => host_gpu_context
-            .resolve_texture_registration_by_surface_id(&surface_id, None, 0, 0)
-            .is_ok_and(|registration| {
-                registration.texture().format() == *format
-                    && registration.texture().was_created_for(*usage)
-            }),
-        ResourceKnownAtDeclaration::PixelBuffer { format } => host_gpu_context
-            .get_pixel_buffer(&surface_id)
-            .is_ok_and(|buffer| buffer.format() == *format),
-        ResourceKnownAtDeclaration::StorageBuffer(layout) => {
-            host_gpu_context.the_buffer_in_the_parent_wide_map_has_the_layout(&surface_id, layout)
-        }
-    };
-    if !of_its_shape {
-        return Err(FrameProgramTickRefusal::ImportedFrameOfAnotherShape);
-    }
-    Ok((surface_id, claimed))
 }
 
 /// The answer to the tick `delta` names, which ran as `run`.

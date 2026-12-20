@@ -1,10 +1,12 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::core::context::SurfaceCheckOutLeaseRegistry;
 use crate::core::context::texture_pools_and_rings::lease_aware_pool_slot_ring::{
     ANY_ONE_UNHELD_SLOT_IS_REUSABLE, LeaseAwarePoolMintedFrameGenerations, LeaseAwarePoolSlot,
     LeaseAwarePoolSlotResource, LeaseAwarePoolSlotRing,
+};
+use crate::core::context::{
+    GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT, SurfaceCheckOutLeaseRegistry,
 };
 use std::collections::HashMap;
 
@@ -18,6 +20,9 @@ pub(crate) const NODE_OUTPUT_SURFACE_POOL_CAPACITY: usize = 16;
 pub(crate) struct OutputFramesKeptByOutputLinks {
     pub(crate) queued_in_their_mailboxes: usize,
     pub(crate) borrowed_past_their_mailboxes: usize,
+    /// The frames each link's reader may still read on the GPU once its CPU
+    /// has let them go: one version for each of its frames in flight.
+    pub(crate) read_by_their_readers_frames_in_flight: usize,
 }
 
 #[derive(Debug, Default)]
@@ -27,8 +32,9 @@ pub(crate) struct OutputFramesKeptByTheOutputLinksOfOneNode {
 
 impl OutputFramesKeptByTheOutputLinksOfOneNode {
     /// Record a wired link whose reader's mailbox holds `mailbox_depth` frames
-    /// and who may borrow `borrow_quota` past it; rewiring it replaces what it
-    /// kept.
+    /// and who may borrow `borrow_quota` past it, and whose reader may have
+    /// its budget of frames in flight still reading versions it let go;
+    /// rewiring it replaces what it kept.
     pub(crate) fn note_a_wired_output_link(
         &self,
         link_id: &str,
@@ -40,6 +46,8 @@ impl OutputFramesKeptByTheOutputLinksOfOneNode {
             OutputFramesKeptByOutputLinks {
                 queued_in_their_mailboxes: mailbox_depth,
                 borrowed_past_their_mailboxes: borrow_quota,
+                read_by_their_readers_frames_in_flight:
+                    GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT,
             },
         );
     }
@@ -57,6 +65,8 @@ impl OutputFramesKeptByTheOutputLinksOfOneNode {
                     + kept.queued_in_their_mailboxes,
                 borrowed_past_their_mailboxes: sum.borrowed_past_their_mailboxes
                     + kept.borrowed_past_their_mailboxes,
+                read_by_their_readers_frames_in_flight: sum.read_by_their_readers_frames_in_flight
+                    + kept.read_by_their_readers_frames_in_flight,
             },
         )
     }
@@ -123,11 +133,17 @@ impl<Resource: LeaseAwarePoolSlotResource> NodeOutputSurfacePool<Resource> {
                 self.pool_key
             )));
         }
-        let unheld_slot_reserve = rotation_depth
-            + self.kept_by_its_output_links.queued_in_their_mailboxes
-            + self.kept_by_its_output_links.borrowed_past_their_mailboxes;
-        self.slot_capacity = NODE_OUTPUT_SURFACE_POOL_CAPACITY
-            .max(unheld_slot_reserve + self.kept_by_its_output_links.borrowed_past_their_mailboxes);
+        let kept = self.kept_by_its_output_links;
+        let unheld_slot_reserve =
+            rotation_depth + kept.queued_in_their_mailboxes + kept.borrowed_past_their_mailboxes;
+        // Past the reserve, room for what the readers hold: each frame lent
+        // past a mailbox, and each version a reader's frames in flight still
+        // read once its CPU let it go. The default capacity is the floor.
+        self.slot_capacity = NODE_OUTPUT_SURFACE_POOL_CAPACITY.max(
+            unheld_slot_reserve
+                + kept.borrowed_past_their_mailboxes
+                + kept.read_by_their_readers_frames_in_flight,
+        );
         let slot_count = self.ring.slot_count();
         let pool_is_at_its_cap = slot_count >= self.slot_capacity;
         let unheld_slots_a_reuse_needs = if pool_is_at_its_cap {

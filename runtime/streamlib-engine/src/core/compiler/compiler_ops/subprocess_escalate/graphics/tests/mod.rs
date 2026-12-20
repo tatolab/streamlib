@@ -71,6 +71,8 @@ mod a_dispatch_writing_a_tensor_answered_at_its_submit_tests;
 mod a_frame_past_the_budget_tests;
 mod a_frame_program_declared_tests;
 #[cfg(target_os = "linux")]
+mod a_frame_read_across_rates_tests;
+#[cfg(target_os = "linux")]
 mod a_helper_torn_down_while_its_batch_runs_tests;
 #[cfg(target_os = "linux")]
 mod a_list_of_draws_dispatches_and_copies_tests;

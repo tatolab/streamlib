@@ -467,6 +467,8 @@ fn a_wired_output_link_keeps_room_in_its_helpers_pools_until_it_is_disconnected(
         crate::core::context::texture_pools_and_rings::node_output_surface_pool::OutputFramesKeptByOutputLinks {
             queued_in_their_mailboxes: newest_delivery.depth,
             borrowed_past_their_mailboxes: newest_delivery.borrow_quota,
+            read_by_their_readers_frames_in_flight:
+                crate::core::context::GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT,
         }
     );
 
