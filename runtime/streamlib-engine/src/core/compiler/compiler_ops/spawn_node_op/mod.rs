@@ -171,9 +171,11 @@ fn spawn_dedicated_thread(
 
     let isolation_tier = IsolationTier::TrustedInstalled;
 
-    let thread = std::thread::Builder::new()
-        .stack_size(8 * 1024 * 1024)
-        .spawn(move || {
+    let its_step_progress_if_its_thread_never_starts = Arc::clone(&step_progress);
+    let thread = start_the_nodes_thread(
+        std::thread::Builder::new().stack_size(8 * 1024 * 1024),
+        &its_step_progress_if_its_thread_never_starts,
+        move || {
             let _entered_the_projects_log_route = runtime_ctx_clone
                 .this_projects_log_route()
                 .enter_on_this_thread();
@@ -442,8 +444,8 @@ fn spawn_dedicated_thread(
                     );
                 },
             );
-        })
-        .map_err(|e| Error::Runtime(format!("Failed to spawn thread: {}", e)))?;
+        },
+    )?;
 
     // Attach thread handle
     {
@@ -460,6 +462,20 @@ fn spawn_dedicated_thread(
     }
 
     Ok(())
+}
+
+/// Start the node's thread with `builder`, running `the_nodes_thread`. A node whose thread
+/// cannot start never runs, so it is noted so on `step_progress`, which declared how it runs
+/// before the thread was asked for, and holds no step.
+fn start_the_nodes_thread(
+    builder: std::thread::Builder,
+    step_progress: &StepProgressOfOneNode,
+    the_nodes_thread: impl FnOnce() + Send + 'static,
+) -> Result<std::thread::JoinHandle<()>> {
+    builder.spawn(the_nodes_thread).map_err(|spawn_failure| {
+        step_progress.note_it_never_runs();
+        Error::Runtime(format!("Failed to spawn thread: {spawn_failure}"))
+    })
 }
 
 /// A node of the graph built, with how it runs declared, for its thread to run.
