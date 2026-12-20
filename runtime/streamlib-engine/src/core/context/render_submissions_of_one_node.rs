@@ -48,41 +48,40 @@ impl RenderSubmissionsOfOneNode {
 
     /// Publish the tick `answered` answers as the project's newest render submission, answered at
     /// machine monotonic `answered_at_machine_ns`, when it ran; a tick dropped or refused submits
-    /// nothing. The GPU's time on the node's latest tick whose times the answer carries is what
-    /// this one is expected to take.
+    /// nothing, though the GPU times its answer carries are kept. The GPU's time on the node's
+    /// latest tick whose times came back is what this one is expected to take.
     pub(crate) fn publish_the_tick_answered(
         &self,
         answered: &FrameProgramTickAnswered,
         answered_at_machine_ns: i64,
     ) {
+        let mut so_far = self.its_submissions_so_far.lock();
+        if let Some(gpu_execution_ns) = answered
+            .gpu_times_carried()
+            .iter()
+            .rev()
+            .find(|carried| carried.is_of_the_whole_tick())
+            .map(|whole_tick| i64::try_from(whole_tick.gpu_ns).unwrap_or(i64::MAX))
+        {
+            so_far.latest_gpu_execution_ns = gpu_execution_ns;
+        }
         let completed_before_its_answer = match answered.outcome() {
             Some(FrameProgramTickOutcome::Submitted) => false,
             Some(FrameProgramTickOutcome::Completed) => true,
             _ => return,
         };
-        let submission = {
-            let mut so_far = self.its_submissions_so_far.lock();
-            if let Some(gpu_execution_ns) = answered
-                .gpu_times_carried()
-                .iter()
-                .rev()
-                .find(|carried| carried.is_of_the_whole_tick())
-                .map(|whole_tick| i64::try_from(whole_tick.gpu_ns).unwrap_or(i64::MAX))
-            {
-                so_far.latest_gpu_execution_ns = gpu_execution_ns;
-            }
-            let render_cadence_ns = so_far.newest_submitted_at_machine_ns.map_or(0, |before| {
-                answered_at_machine_ns.saturating_sub(before).max(0)
-            });
-            so_far.newest_submitted_at_machine_ns = Some(answered_at_machine_ns);
-            RenderSubmission {
-                submitted_at_machine_ns: answered_at_machine_ns,
-                render_cadence_ns,
-                gpu_execution_ns: so_far.latest_gpu_execution_ns,
-                frames_in_flight: answered.frames_in_flight,
-                completed_before_its_answer,
-            }
+        let render_cadence_ns = so_far.newest_submitted_at_machine_ns.map_or(0, |before| {
+            answered_at_machine_ns.saturating_sub(before).max(0)
+        });
+        so_far.newest_submitted_at_machine_ns = Some(answered_at_machine_ns);
+        let submission = RenderSubmission {
+            submitted_at_machine_ns: answered_at_machine_ns,
+            render_cadence_ns,
+            gpu_execution_ns: so_far.latest_gpu_execution_ns,
+            frames_in_flight: answered.frames_in_flight,
+            completed_before_its_answer,
         };
+        drop(so_far);
         self.project_clock.publish_a_render_submission(submission);
     }
 }

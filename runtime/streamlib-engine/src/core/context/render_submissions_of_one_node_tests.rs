@@ -112,3 +112,38 @@ fn a_render_keeps_the_gpu_time_last_carried_until_another_comes_back() {
     assert_eq!(read.newest_gpu_execution_ns, 6_000_000);
     assert_eq!(read.gpu_free_of_the_renders_at_machine_ns, 206_000_000);
 }
+
+/// A tick the engine drops still carries the GPU's time on a tick of the render's before it.
+///
+/// Fail-without-fix: the dropped tick's answer is set aside whole, the GPU time it carried is
+/// lost, and the render's next submission is expected to take no GPU time at all.
+#[test]
+fn a_tick_dropped_keeps_the_gpu_time_its_answer_carried_for_the_next_submission() {
+    let (node, reader, _clock) = a_node_rendering_on_a_board_a_helper_reads();
+
+    node.publish_the_tick_answered(
+        &a_tick_answered(1, FrameProgramTickOutcome::Submitted, None),
+        100_000_000,
+    );
+    node.publish_the_tick_answered(
+        &a_tick_answered(
+            2,
+            FrameProgramTickOutcome::EveryOutputSlotHeld,
+            Some(6_000_000),
+        ),
+        116_000_000,
+    );
+    node.publish_the_tick_answered(
+        &a_tick_answered(3, FrameProgramTickOutcome::Submitted, None),
+        132_000_000,
+    );
+
+    let read = reader.read_the_render_submissions();
+    assert_eq!(
+        read.submissions_published, 2,
+        "the dropped tick submits nothing"
+    );
+    assert_eq!(read.newest_render_cadence_ns, 32_000_000);
+    assert_eq!(read.newest_gpu_execution_ns, 6_000_000);
+    assert_eq!(read.gpu_free_of_the_renders_at_machine_ns, 138_000_000);
+}
