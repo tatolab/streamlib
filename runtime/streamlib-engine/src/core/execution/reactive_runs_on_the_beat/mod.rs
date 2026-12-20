@@ -197,7 +197,9 @@ pub(crate) fn beat_ticks_the_live_links_brought(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WhatAFollowerRunsOnNext {
     /// Every live beat inbound link brought this tick, and the node has not
-    /// run on it or a later one yet.
+    /// run on it or a later one yet; once the links have shared no tick for
+    /// longer than a silent link is waited on, the newest tick every live link
+    /// reached, which not every link brought.
     TheTick(i64),
     /// A live beat inbound link has not brought the tick the node would run on
     /// next; `a_link_brought_a_newer_tick` while another brought one, so the
