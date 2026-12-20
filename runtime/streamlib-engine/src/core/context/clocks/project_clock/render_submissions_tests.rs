@@ -7,6 +7,7 @@ use streamlib_ipc_types::ProjectRenderSubmissionsBoardEntry;
 
 fn a_submission_at(submitted_at_machine_ns: i64, gpu_execution_ns: i64) -> RenderSubmission {
     RenderSubmission {
+        tick_began_at_machine_ns: submitted_at_machine_ns,
         submitted_at_machine_ns,
         render_cadence_ns: 16_000_000,
         gpu_execution_ns,
@@ -78,11 +79,35 @@ fn a_submission_the_engine_waited_for_frees_the_gpu_of_the_estimates_before_it()
     let published = render_submissions_after_one_more(
         behind,
         RenderSubmission {
+            tick_began_at_machine_ns: 105_000_000,
             completed_before_its_answer: true,
             ..a_submission_at(116_000_000, 6_000_000)
         },
     );
     assert_eq!(published.gpu_free_of_the_renders_at_machine_ns, 116_000_000);
+}
+
+/// Another render's submission went while the engine waited for this one, so it may have gone
+/// to the queue after this one and still be on the GPU at this one's answer.
+///
+/// Fail-without-fix: the answer frees the GPU of the other render's work too, and a helper
+/// starts its work while the GPU still runs it.
+#[test]
+fn a_submission_the_engine_waited_for_keeps_the_work_of_one_that_went_after_its_tick_began() {
+    let went_after = render_submissions_after_one_more(
+        ProjectRenderSubmissionsBoardEntry::default(),
+        a_submission_at(116_000_000, 30_000_000),
+    );
+    let published = render_submissions_after_one_more(
+        went_after,
+        RenderSubmission {
+            tick_began_at_machine_ns: 90_000_000,
+            completed_before_its_answer: true,
+            ..a_submission_at(120_000_000, 6_000_000)
+        },
+    );
+    assert_eq!(published.gpu_free_of_the_renders_at_machine_ns, 146_000_000);
+    assert_eq!(published.newest_submitted_at_machine_ns, 120_000_000);
 }
 
 /// Two renders' threads read the time before they publish, so an older submission can reach

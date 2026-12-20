@@ -12,6 +12,9 @@ use super::ProjectClock;
 /// One render submission: a frame program tick a node ran, as the engine answered it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RenderSubmission {
+    /// When the engine began the tick, before it went to the GPU's queue, on the machine's
+    /// monotonic clock, in nanoseconds.
+    pub(crate) tick_began_at_machine_ns: i64,
     /// When it went to the GPU's queue, on the machine's monotonic clock, in nanoseconds.
     pub(crate) submitted_at_machine_ns: i64,
     /// How long after the same render's submission before it this one went; zero for its first.
@@ -28,7 +31,9 @@ pub(crate) struct RenderSubmission {
 ///
 /// The GPU takes a submission's expected time from when it went to the queue, or from when the
 /// ones before it are expected to finish where that is later, as one queue runs them in order;
-/// one the engine waited for has finished by its answer, and every one before it with it.
+/// one the engine waited for has finished by its answer, and every one before it with it. Only
+/// the submissions published as going before its tick began are known to be before it: when
+/// another went later, the work expected of it is kept.
 ///
 /// Each render's thread reads the time before it publishes, so a submission older than the
 /// newest can arrive after it: it is counted and its work queued, and the newest stays the
@@ -42,14 +47,18 @@ pub(crate) fn render_submissions_after_one_more(
     let gpu_starts_on_it_at_machine_ns = before
         .gpu_free_of_the_renders_at_machine_ns
         .max(submission.submitted_at_machine_ns);
-    let gpu_free_of_the_renders_at_machine_ns =
-        match (submission.completed_before_its_answer, it_is_the_newest) {
-            (true, true) => submission.submitted_at_machine_ns,
-            (true, false) => gpu_starts_on_it_at_machine_ns,
-            (false, _) => {
-                gpu_starts_on_it_at_machine_ns.saturating_add(submission.gpu_execution_ns.max(0))
-            }
-        };
+    let every_one_published_went_before_its_tick_began =
+        before.newest_submitted_at_machine_ns <= submission.tick_began_at_machine_ns;
+    let gpu_free_of_the_renders_at_machine_ns = match (
+        submission.completed_before_its_answer,
+        every_one_published_went_before_its_tick_began,
+    ) {
+        (true, true) => submission.submitted_at_machine_ns,
+        (true, false) => gpu_starts_on_it_at_machine_ns,
+        (false, _) => {
+            gpu_starts_on_it_at_machine_ns.saturating_add(submission.gpu_execution_ns.max(0))
+        }
+    };
     let submissions_published = before.submissions_published.saturating_add(1);
     if !it_is_the_newest {
         return ProjectRenderSubmissionsBoardEntry {

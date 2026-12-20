@@ -62,9 +62,11 @@ fn each_tick_a_render_submits_reaches_the_helpers_with_when_the_gpu_is_free_of_i
     node.publish_the_tick_answered(
         &a_tick_answered(1, FrameProgramTickOutcome::Submitted, None),
         100_000_000,
+        100_000_000,
     );
     node.publish_the_tick_answered(
         &a_tick_answered(2, FrameProgramTickOutcome::Submitted, Some(6_000_000)),
+        116_000_000,
         116_000_000,
     );
 
@@ -86,7 +88,7 @@ fn a_tick_dropped_or_refused_submits_nothing() {
         FrameProgramTickOutcome::Refused,
         FrameProgramTickOutcome::StaleEpoch,
     ] {
-        node.publish_the_tick_answered(&a_tick_answered(1, outcome, Some(6_000_000)), 100);
+        node.publish_the_tick_answered(&a_tick_answered(1, outcome, Some(6_000_000)), 100, 100);
     }
 
     assert_eq!(
@@ -102,9 +104,11 @@ fn a_render_keeps_the_gpu_time_last_carried_until_another_comes_back() {
     node.publish_the_tick_answered(
         &a_tick_answered(2, FrameProgramTickOutcome::Submitted, Some(6_000_000)),
         100_000_000,
+        100_000_000,
     );
     node.publish_the_tick_answered(
         &a_tick_answered(3, FrameProgramTickOutcome::Submitted, None),
+        200_000_000,
         200_000_000,
     );
 
@@ -124,6 +128,7 @@ fn a_tick_dropped_keeps_the_gpu_time_its_answer_carried_for_the_next_submission(
     node.publish_the_tick_answered(
         &a_tick_answered(1, FrameProgramTickOutcome::Submitted, None),
         100_000_000,
+        100_000_000,
     );
     node.publish_the_tick_answered(
         &a_tick_answered(
@@ -132,9 +137,11 @@ fn a_tick_dropped_keeps_the_gpu_time_its_answer_carried_for_the_next_submission(
             Some(6_000_000),
         ),
         116_000_000,
+        116_000_000,
     );
     node.publish_the_tick_answered(
         &a_tick_answered(3, FrameProgramTickOutcome::Submitted, None),
+        132_000_000,
         132_000_000,
     );
 

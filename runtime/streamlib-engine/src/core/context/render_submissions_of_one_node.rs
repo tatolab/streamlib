@@ -46,13 +46,15 @@ impl RenderSubmissionsOfOneNode {
         }
     }
 
-    /// Publish the tick `answered` answers as the project's newest render submission, answered at
-    /// machine monotonic `answered_at_machine_ns`, when it ran; a tick dropped or refused submits
-    /// nothing, though the GPU times its answer carries are kept. The GPU's time on the node's
-    /// latest tick whose times came back is what this one is expected to take.
+    /// Publish the tick `answered` answers as the project's newest render submission, begun at
+    /// machine monotonic `tick_began_at_machine_ns` and answered at `answered_at_machine_ns`, when
+    /// it ran; a tick dropped or refused submits nothing, though the GPU times its answer carries
+    /// are kept. The GPU's time on the node's latest tick whose times came back is what this one
+    /// is expected to take.
     pub(crate) fn publish_the_tick_answered(
         &self,
         answered: &FrameProgramTickAnswered,
+        tick_began_at_machine_ns: i64,
         answered_at_machine_ns: i64,
     ) {
         let mut so_far = self.its_submissions_so_far.lock();
@@ -75,6 +77,7 @@ impl RenderSubmissionsOfOneNode {
         });
         so_far.newest_submitted_at_machine_ns = Some(answered_at_machine_ns);
         let submission = RenderSubmission {
+            tick_began_at_machine_ns,
             submitted_at_machine_ns: answered_at_machine_ns,
             render_cadence_ns,
             gpu_execution_ns: so_far.latest_gpu_execution_ns,

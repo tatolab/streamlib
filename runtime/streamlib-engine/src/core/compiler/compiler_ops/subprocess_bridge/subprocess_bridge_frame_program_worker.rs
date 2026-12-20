@@ -78,9 +78,14 @@ pub(crate) fn the_engines_frame_program_tick(
 ) -> FrameProgramTickDispatch {
     Arc::new(move |delta| match registry.upgrade() {
         Some(registry) => {
+            let tick_began_at_machine_ns = machine_monotonic_now_ns();
             let answered = run_a_frame_program_tick(&sandbox, &registry, delta);
             if let Some(render_submissions) = &render_submissions {
-                render_submissions.publish_the_tick_answered(&answered, machine_monotonic_now_ns());
+                render_submissions.publish_the_tick_answered(
+                    &answered,
+                    tick_began_at_machine_ns,
+                    machine_monotonic_now_ns(),
+                );
             }
             answered
         }
