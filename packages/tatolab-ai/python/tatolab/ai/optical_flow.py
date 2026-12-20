@@ -130,7 +130,8 @@ def OpticalFlow(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Hands on one motion texture for each frame it reads, measured against the frame read
     before it, each inference paced around the project's renders, a frame skipped while they run
-    behind; the first frame shows no motion."""
+    behind, its motion not measured but the next measured from it; the first frame shows no
+    motion."""
     loaded_model = computed(loaded_flow_model)
     model_input_kernel = flow_model_input_kernel(ctx)
     motion_textures = NodeOutputTextureRing(
@@ -144,8 +145,7 @@ def OpticalFlow(
         frame = video.read()
         if frame is None:
             return
-        if not inferences.wait_for_the_turn_of_an_inference(frame_ctx, False):
-            return
+        runs_on_the_frame = inferences.wait_for_the_turn_of_an_inference(frame_ctx, False)
         import torch
 
         flow_model_now = loaded_model.get()
@@ -160,6 +160,10 @@ def OpticalFlow(
                     .to(flow_model_now.device)
                     .clone()
                 )
+            if not runs_on_the_frame:
+                # A frame skipped is still the frame the next motion is measured from.
+                previous_pixels[:] = [pixels]
+                return
             if previous_pixels:
                 flow = flow_model_now.model(
                     previous_pixels[0], pixels, num_flow_updates=RAFT_FLOW_UPDATES
