@@ -186,7 +186,7 @@ fn rust_node_setup_phase_does_not_hold_gate_against_concurrent_escalate() {
     result.unwrap_or_else(|e| panic!("{TEST}: {e}"));
 }
 
-/// A node whose compile is abandoned after it noted how it runs, before its wiring completed,
+/// A node whose compile is abandoned after it declared how it runs, before its wiring completed,
 /// holds no step and runs on no tick of the beat.
 ///
 /// Mental-revert: without the noting the abandoned continuous node holds every step open.
@@ -194,7 +194,7 @@ fn rust_node_setup_phase_does_not_hold_gate_against_concurrent_escalate() {
 fn a_node_whose_compile_is_abandoned_before_its_wiring_holds_no_step_and_runs_on_no_tick() {
     let (mut barrier, compilers_handle) = NodeReadyBarrierComponent::new();
     let step_progress = Arc::new(StepProgressOfOneNode::default());
-    note_how_the_node_runs(
+    declare_how_the_node_runs(
         &step_progress,
         false,
         &ProcessExecution::Continuous { interval_ms: 0 },

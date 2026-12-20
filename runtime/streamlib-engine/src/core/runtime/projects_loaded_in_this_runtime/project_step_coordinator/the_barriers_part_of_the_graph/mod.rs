@@ -12,6 +12,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use parking_lot::{Mutex, RwLock};
+
 use crate::core::context::BeatSourceNameCast;
 use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
@@ -292,6 +294,31 @@ impl TheBarriersPartOfTheGraph {
             }
         }
         by_how_they_run
+    }
+}
+
+/// The turn each telling of a project's nodes their places on the beat takes,
+/// from its reading of the graph to the last node it tells: a compile's and
+/// the step coordinator's, so no telling read off an older graph lands after
+/// one read off a newer.
+///
+/// Lock order: this turn first, then the graph's read lock, which is let go
+/// before any node is told. No telling waits on a node in its turn, and none
+/// is begun holding the graph's lock.
+#[derive(Default)]
+pub(crate) struct OneTellingOfThePlacesOnTheBeatAtATime(Mutex<()>);
+
+impl OneTellingOfThePlacesOnTheBeatAtATime {
+    /// Read the part of `graph` inside the step barrier, then `tell` its
+    /// nodes their places from it, in this telling's turn.
+    pub(crate) fn read_off_and_tell<R>(
+        &self,
+        graph: &RwLock<Graph>,
+        tell: impl FnOnce(TheBarriersPartOfTheGraph) -> R,
+    ) -> R {
+        let _turn = self.0.lock();
+        let the_barriers_part = TheBarriersPartOfTheGraph::read_off(&graph.read());
+        tell(the_barriers_part)
     }
 }
 

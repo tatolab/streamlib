@@ -15,6 +15,8 @@ use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use parking_lot::RwLock;
+
 use crate::core::context::{GpuContext, ProjectClock};
 use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
@@ -37,7 +39,9 @@ use beat_inbound_links::{
     beat_inbound_links_to_tell_the_reactive_nodes, tell_the_reactive_nodes_their_beat_inbound_links,
 };
 use following_the_beat_source::FollowingTheBeatSource;
-pub(crate) use the_barriers_part_of_the_graph::{BeatSourceResolution, TheBarriersPartOfTheGraph};
+pub(crate) use the_barriers_part_of_the_graph::{
+    BeatSourceResolution, OneTellingOfThePlacesOnTheBeatAtATime,
+};
 use the_barriers_part_of_the_graph::{
     HowTheProjectsClockRuns, beat_inbound_link_ids_told_to_a_node, step_progress_of_a_node,
 };
@@ -336,41 +340,47 @@ impl StepLedgerLinkBaselines {
     }
 }
 
-/// Tell each node of `project` that runs in each step its depth, and each
+/// Tell each node of `graph` that runs in each step its depth, and each
 /// reactive node which of its inbound links come from nodes that run in each
-/// step: the depth first, so a node that follows the steps from here on waits
-/// at the wave it was told.
-fn tell_the_nodes_their_places_in_each_step(project: &LoadedProjectInThisRuntime) {
-    let the_barriers_part = project.the_barriers_part_of_its_graph();
-    let by_how_they_run = the_barriers_part
-        .its_nodes_by_how_they_run(HowTheProjectsClockRuns::SteppingBehindTheBarrier);
-    let beat_inbound_links =
-        by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
-    tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
-        &by_how_they_run,
-        &beat_inbound_links,
-        &the_barriers_part.links,
-    ));
-    tell_the_reactive_nodes_their_beat_inbound_links(
-        beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
-    );
+/// step, in `turn`: the depth first, so a node that follows the steps from
+/// here on waits at the wave it was told.
+fn tell_the_nodes_their_places_in_each_step(
+    graph: &RwLock<Graph>,
+    turn: &OneTellingOfThePlacesOnTheBeatAtATime,
+) {
+    turn.read_off_and_tell(graph, |the_barriers_part| {
+        let by_how_they_run = the_barriers_part
+            .its_nodes_by_how_they_run(HowTheProjectsClockRuns::SteppingBehindTheBarrier);
+        let beat_inbound_links =
+            by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
+        tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
+            &by_how_they_run,
+            &beat_inbound_links,
+            &the_barriers_part.links,
+        ));
+        tell_the_reactive_nodes_their_beat_inbound_links(
+            beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+        );
+    });
 }
 
-/// Tell each reactive node of `project`, whose clock runs free of the step
-/// barrier, which of its inbound links come from nodes on the beat; the node
-/// its clock's beat source names, as the graph holds it now.
-fn tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
-    project: &LoadedProjectInThisRuntime,
+/// Tell each reactive node of `graph`, whose project's clock runs free of the
+/// step barrier, which of its inbound links come from nodes on the beat, in
+/// `turn`; the node its clock's beat source names, as the graph holds it now.
+pub(crate) fn tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
+    graph: &RwLock<Graph>,
+    turn: &OneTellingOfThePlacesOnTheBeatAtATime,
 ) -> BeatSourceResolution {
-    let the_barriers_part = project.the_barriers_part_of_its_graph();
-    let by_how_they_run =
-        the_barriers_part.its_nodes_by_how_they_run(HowTheProjectsClockRuns::RunningFree);
-    let beat_inbound_links =
-        by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
-    tell_the_reactive_nodes_their_beat_inbound_links(
-        beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
-    );
-    the_barriers_part.beat_source
+    turn.read_off_and_tell(graph, |the_barriers_part| {
+        let by_how_they_run =
+            the_barriers_part.its_nodes_by_how_they_run(HowTheProjectsClockRuns::RunningFree);
+        let beat_inbound_links =
+            by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
+        tell_the_reactive_nodes_their_beat_inbound_links(
+            beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+        );
+        the_barriers_part.beat_source
+    })
 }
 
 /// Note on `project_clock` the node its beat source names now, as `resolved`,
@@ -572,8 +582,12 @@ fn run_the_step_barrier(
                     last_told_at.elapsed() >= STEP_COORDINATOR_CLOCK_RECHECK
                 })
             {
-                let resolved =
-                    tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(&project_now);
+                let resolved = tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
+                    project_now.compiler.graph_lock(),
+                    project_now
+                        .compiler
+                        .the_turn_of_each_telling_of_the_places_on_the_beat(),
+                );
                 note_the_node_the_beat_source_names(
                     project_clock,
                     resolved,
@@ -608,7 +622,12 @@ fn run_the_step_barrier(
                     .observable_graph_readiness()
                     .wait_until_every_node_has_finished_setup(STEP_COORDINATOR_START_RECHECK);
             if the_project_runs {
-                tell_the_nodes_their_places_in_each_step(&project_now);
+                tell_the_nodes_their_places_in_each_step(
+                    project_now.compiler.graph_lock(),
+                    project_now
+                        .compiler
+                        .the_turn_of_each_telling_of_the_places_on_the_beat(),
+                );
                 baselines.follow_the_links_in(&project_now.step_ledger_reading());
                 drop(project_now);
                 match open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
@@ -637,7 +656,12 @@ fn run_the_step_barrier(
             }
             continue;
         };
-        tell_the_nodes_their_places_in_each_step(&project_now);
+        tell_the_nodes_their_places_in_each_step(
+            project_now.compiler.graph_lock(),
+            project_now
+                .compiler
+                .the_turn_of_each_telling_of_the_places_on_the_beat(),
+        );
         drop(project_now);
 
         match watch_the_open_step_until_it_closes(

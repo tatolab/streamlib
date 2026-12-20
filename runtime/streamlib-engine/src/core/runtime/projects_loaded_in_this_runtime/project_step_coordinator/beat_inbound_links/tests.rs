@@ -386,3 +386,102 @@ mod told_to_a_helper_process {
         );
     }
 }
+
+mod declared_by_the_compiler {
+    use parking_lot::RwLock;
+
+    use super::*;
+    use crate::core::compiler::compiler_ops::build_the_node_declaring_how_it_runs;
+    use crate::core::compiler::compiler_ops::function_node_island::tests::{
+        a_graph_resolving_these_function_node_types, add_a_node, link,
+    };
+    use crate::core::graph::{
+        Graph, GraphNodeWithComponents, NodeRunId, StepProgressOfOneNode,
+        StepProgressOfOneNodeComponent,
+    };
+    use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::the_barriers_part_of_the_graph::OneTellingOfThePlacesOnTheBeatAtATime;
+    use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::{
+        tell_the_nodes_their_places_in_each_step,
+        tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock,
+    };
+    use crate::core::test_support::{
+        MockContinuousOutputOnlyNode, MockReactiveInputOnlyNode, ensure_test_mocks_registered,
+    };
+
+    /// A node of `import_path` added to `graph` and prepared, as a compile
+    /// prepares it, with a step progress of its own and no thread.
+    fn a_prepared_node(
+        graph: &mut Graph,
+        import_path: &str,
+    ) -> (NodeRunId, Arc<StepProgressOfOneNode>) {
+        let node_run_id = add_a_node(graph, import_path, serde_json::Value::Null);
+        let step_progress = Arc::new(StepProgressOfOneNode::default());
+        graph
+            .traversal_mut()
+            .v(&node_run_id)
+            .first_mut()
+            .expect("the node was added")
+            .insert_component_without_rendering_it(StepProgressOfOneNodeComponent(Arc::clone(
+                &step_progress,
+            )));
+        (node_run_id, step_progress)
+    }
+
+    /// A scene render on the beat feeding a grade, both built by the compiler
+    /// and neither thread started, and the link between them.
+    fn a_scene_render_feeding_a_grade_built_with_no_thread_started()
+    -> (Graph, Arc<StepProgressOfOneNode>, String) {
+        ensure_test_mocks_registered();
+        let mut graph = a_graph_resolving_these_function_node_types([]);
+        let (scene_render, _) = a_prepared_node(
+            &mut graph,
+            MockContinuousOutputOnlyNode::node_class_import_path().as_str(),
+        );
+        let (grade, grades_step_progress) = a_prepared_node(
+            &mut graph,
+            MockReactiveInputOnlyNode::node_class_import_path().as_str(),
+        );
+        let the_link = link(&mut graph, (&scene_render, "out1"), (&grade, "in1")).to_string();
+        for node_run_id in [&scene_render, &grade] {
+            build_the_node_declaring_how_it_runs(&graph, node_run_id)
+                .expect("the compiler builds the node");
+        }
+        (graph, grades_step_progress, the_link)
+    }
+
+    /// A follower's first telling holds every link from a node on the beat,
+    /// though no node's thread has started: how each runs is declared on the
+    /// graph as the compiler builds it.
+    ///
+    /// Fail-without-fix: with each node's thread noting how it runs, a scene
+    /// render built and not yet started reads as off the beat, so the grade is
+    /// first told no beat inbound link.
+    #[test]
+    fn an_upstream_whose_thread_noted_nothing_yet_is_still_told_as_a_beat_link() {
+        let (graph, grade, the_link) =
+            a_scene_render_feeding_a_grade_built_with_no_thread_started();
+
+        tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
+            &RwLock::new(graph),
+            &OneTellingOfThePlacesOnTheBeatAtATime::default(),
+        );
+
+        assert_eq!(grade.beat_inbound_link_ids(), Some(Arc::from([the_link])));
+    }
+
+    /// Behind the step barrier the first telling is whole too: the grade waits
+    /// below the scene render it follows.
+    #[test]
+    fn behind_the_barrier_an_upstream_whose_thread_noted_nothing_yet_places_its_follower() {
+        let (graph, grade, the_link) =
+            a_scene_render_feeding_a_grade_built_with_no_thread_started();
+
+        tell_the_nodes_their_places_in_each_step(
+            &RwLock::new(graph),
+            &OneTellingOfThePlacesOnTheBeatAtATime::default(),
+        );
+
+        assert_eq!(grade.depth_in_each_step(), 1);
+        assert_eq!(grade.beat_inbound_link_ids(), Some(Arc::from([the_link])));
+    }
+}

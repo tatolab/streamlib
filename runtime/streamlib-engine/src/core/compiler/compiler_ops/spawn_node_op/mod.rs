@@ -15,7 +15,7 @@ use crate::core::compiler::compiler_ops::open_iceoryx2_service_op::{
 use crate::core::compiler::scheduling::{SchedulingStrategy, scheduling_strategy_for_node};
 
 use crate::core::context::{GpuContext, IsolationTier, RuntimeContext, RuntimeContextFullAccess};
-use crate::core::descriptors::NodeRuntime;
+use crate::core::descriptors::{NodeClassImportPath, NodeRuntime};
 use crate::core::error::{Error, Result};
 use crate::core::execution::thread_runner::full_access_grant_or_fail_the_node_as_untrusted;
 use crate::core::execution::{ProcessExecution, run_node_loop};
@@ -137,21 +137,12 @@ fn spawn_dedicated_thread(
     let runtime_ctx_clone = Arc::clone(runtime_ctx);
     let proc_id_clone = node_run_id.clone();
 
-    let (node_to_attach, node_type) = {
-        let graph = graph_arc.read();
-        let node = graph
-            .traversal()
-            .v(&node_run_id)
-            .first()
-            .ok_or_else(|| Error::NodeNotFound(format!("Node '{}' not found", node_run_id)))?;
-        let node_type = node.node_type().clone();
-        (
-            NodeInstanceWithItsOutOfProcessLinkWiring::from(
-                graph.node_types_this_project_resolves().create(node)?,
-            ),
-            node_type,
-        )
-    };
+    let ANodeBuiltForItsThread {
+        node_to_attach,
+        node_type,
+        execution_the_node_runs_in,
+        step_progress,
+    } = build_the_node_declaring_how_it_runs(&graph_arc.read(), &node_run_id)?;
 
     if let Some(output_writer_inner) = node_to_attach
         .node_instance
@@ -247,20 +238,11 @@ fn spawn_dedicated_thread(
                 "[{}] Attaching NodeInstanceComponent to graph",
                 proc_id_clone
             );
-            let (paced_by_real_time, out_of_process_link_wiring, exec_config) = {
+            let (out_of_process_link_wiring, exec_config) = {
                 let node = node_arc_clone.lock();
-                (
-                    node.is_paced_by_real_time(),
-                    node.out_of_process_link_wiring(),
-                    node.execution_config(),
-                )
+                (node.out_of_process_link_wiring(), node.execution_config())
             };
-            let execution_the_node_runs_in = out_of_process_link_wiring
-                .as_ref()
-                .map_or(exec_config.execution, |wiring| {
-                    wiring.far_side_process_execution()
-                });
-            let (node_timings_reported_in_this_process, its_step_progress) = {
+            let node_timings_reported_in_this_process = {
                 let mut graph = graph_arc_clone.write();
                 let node_timings_reported_in_this_process = match out_of_process_link_wiring {
                     Some(out_of_process_link_wiring) => {
@@ -278,26 +260,12 @@ fn spawn_dedicated_thread(
                         &proc_id_clone,
                     ),
                 };
-                let mut its_step_progress = None;
                 if let Some(node) = graph.traversal_mut().v(&proc_id_clone).first_mut() {
-                    // Noted before the node signals ready: the compile that spawned it returns
-                    // only once each of its nodes is ready, and the project's step coordinator
-                    // tells each reactive node its beat inbound links only after that, so it
-                    // tells them once every node has noted how it runs.
-                    if let Some(step_progress) = node.get::<StepProgressOfOneNodeComponent>() {
-                        note_how_the_node_runs(
-                            &step_progress.0,
-                            paced_by_real_time,
-                            &execution_the_node_runs_in,
-                        );
-                        its_step_progress = Some(Arc::clone(&step_progress.0));
-                    }
                     node_to_attach.attach_to(node);
                 }
-                (node_timings_reported_in_this_process, its_step_progress)
+                node_timings_reported_in_this_process
             };
             tracing::trace!("[{}] NodeInstanceComponent attached", proc_id_clone);
-            let step_progress = its_step_progress.unwrap_or_default();
 
             // === PHASE 2: Signal ready, wait for wiring ===
             if !signal_ready_and_wait_for_continue(&mut barrier, &step_progress, &proc_id_clone) {
@@ -494,10 +462,62 @@ fn spawn_dedicated_thread(
     Ok(())
 }
 
-/// Note on `step_progress` how its node runs: outside the step barrier when it
-/// is `paced_by_real_time`, finishing every step when it is continuous inside
-/// it, and on the project's beat as `execution` says.
-fn note_how_the_node_runs(
+/// A node of the graph built, with how it runs declared, for its thread to run.
+pub(crate) struct ANodeBuiltForItsThread {
+    pub(crate) node_to_attach: NodeInstanceWithItsOutOfProcessLinkWiring,
+    pub(crate) node_type: NodeClassImportPath,
+    /// How it runs: as its far side does, for a node run in a helper process.
+    pub(crate) execution_the_node_runs_in: ProcessExecution,
+    /// Its step progress, on its graph node, or a detached one for a node the
+    /// graph holds none for.
+    pub(crate) step_progress: Arc<StepProgressOfOneNode>,
+}
+
+/// Build the node `node_run_id` of `graph` and declare on its step progress
+/// how it runs, as its instance says, before any thread of it starts: so every
+/// telling of the nodes their places on the beat reads that off the graph.
+pub(crate) fn build_the_node_declaring_how_it_runs(
+    graph: &Graph,
+    node_run_id: &NodeRunId,
+) -> Result<ANodeBuiltForItsThread> {
+    let node = graph
+        .traversal()
+        .v(node_run_id)
+        .first()
+        .ok_or_else(|| Error::NodeNotFound(format!("Node '{}' not found", node_run_id)))?;
+    let node_to_attach = NodeInstanceWithItsOutOfProcessLinkWiring::from(
+        graph.node_types_this_project_resolves().create(node)?,
+    );
+    let (paced_by_real_time, execution_the_node_runs_in) = {
+        let instance = node_to_attach.node_instance.lock();
+        let execution = instance
+            .out_of_process_link_wiring()
+            .map_or(instance.execution_config().execution, |wiring| {
+                wiring.far_side_process_execution()
+            });
+        (instance.is_paced_by_real_time(), execution)
+    };
+    let step_progress = node
+        .get::<StepProgressOfOneNodeComponent>()
+        .map(|step_progress| Arc::clone(&step_progress.0))
+        .unwrap_or_default();
+    declare_how_the_node_runs(
+        &step_progress,
+        paced_by_real_time,
+        &execution_the_node_runs_in,
+    );
+    Ok(ANodeBuiltForItsThread {
+        node_to_attach,
+        node_type: node.node_type().clone(),
+        execution_the_node_runs_in,
+        step_progress,
+    })
+}
+
+/// Declare on `step_progress` how its node runs: outside the step barrier when
+/// it is `paced_by_real_time`, finishing every step when it is continuous
+/// inside it, and on the project's beat as `execution` says.
+fn declare_how_the_node_runs(
     step_progress: &StepProgressOfOneNode,
     paced_by_real_time: bool,
     execution: &ProcessExecution,
