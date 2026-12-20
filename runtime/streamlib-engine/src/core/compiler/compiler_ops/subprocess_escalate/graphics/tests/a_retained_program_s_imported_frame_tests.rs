@@ -6,13 +6,13 @@
 //! claim-table row publishes: a frame its slot has published past or is
 //! retiring is refused as retired, one past what it publishes as not
 //! published, and one of a format or usage other than the slot declares as
-//! such. A frame read is claimed against its producer's reuse until the tick
-//! reading it completes.
+//! such. A frame read is claimed against its producer's reuse while its
+//! reader names it, and until the last tick reading it completes.
 
 use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
 use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_runs};
 use super::retained_frame_program_under_test::{
-    CYAN_RGBA, GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_camera_frame_painted,
+    BLUE, CYAN_RGBA, GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_camera_frame_painted,
     a_delta_of, a_draw, a_draw_pass, a_fixed_square, a_program, a_registered_texture, a_surface,
     an_imported_texture, an_imported_texture_created_for, generation_of, importing, refusal_of,
 };
@@ -100,6 +100,15 @@ fn an_import_s_generation_is_rechecked_and_a_retired_frame_is_refused() {
     assert_eq!(kept.imports, vec![0]);
     helper.tick_ran(&with_the_frame(1, &first, generation_of(&first)));
     helper.assert_every_pixel_of_is("imported-seen", CYAN_RGBA, "the camera's red, inverted");
+    // The reader leases the first frame while it names it; once it names
+    // another and its ticks complete, the camera may hand the slot out again.
+    let moved_on_to = a_camera_frame_painted(&helper, BLUE);
+    helper.tick_ran(&with_the_frame(
+        2,
+        &moved_on_to,
+        generation_of(&moved_on_to),
+    ));
+    read_until_no_list_runs(&helper);
 
     let republished = (0..16)
         .map(|_| a_camera_frame_painted(&helper, GREEN))
@@ -107,19 +116,19 @@ fn an_import_s_generation_is_rechecked_and_a_retired_frame_is_refused() {
         .expect("the camera's pool hands its first slot out again");
     assert!(generation_of(&republished) > generation_of(&first));
 
-    let retired = helper.tick(&with_the_frame(2, &first, generation_of(&first)));
+    let retired = helper.tick(&with_the_frame(3, &first, generation_of(&first)));
     assert_eq!(retired.outcome(), Some(FrameProgramTickOutcome::Refused));
     assert_eq!(
         (refusal_of(&retired), retired.refused_subject),
         (Some(FrameProgramTickRefusal::ImportedFrameRetired), 0)
     );
-    let not_yet = helper.tick(&with_the_frame(3, &first, generation_of(&republished) + 1));
+    let not_yet = helper.tick(&with_the_frame(4, &first, generation_of(&republished) + 1));
     assert_eq!(
         (refusal_of(&not_yet), not_yet.refused_subject),
         (Some(FrameProgramTickRefusal::ImportedFrameNotPublished), 0)
     );
     helper.tick_ran(&with_the_frame(
-        4,
+        5,
         &republished,
         generation_of(&republished),
     ));
@@ -131,7 +140,7 @@ fn an_import_s_generation_is_rechecked_and_a_retired_frame_is_refused() {
 
     let of_another_format =
         a_reader_of_a_camera_frame_in(&helper, "half floats", "rgba16_float", "imported-seen");
-    let mut delta = a_delta_of(&of_another_format, 5);
+    let mut delta = a_delta_of(&of_another_format, 6);
     delta.imported[0] = importing(&republished, generation_of(&republished));
     let refused = helper.tick(&delta);
     assert_eq!(
@@ -298,7 +307,9 @@ fn body_of(frame: &EscalateResponseGpuPoolSlotFrame) -> GpuPoolSlotFrameDescript
 /// A frame a tick imports is claimed against its producer's reuse before
 /// the tick resolves it, and the claim is held with what the tick's
 /// submission reads: while the GPU is held back from the tick the claim
-/// lives, and once the submission completes it is let go of.
+/// lives, it stays while its reader still names the frame, and once the
+/// reader names another frame and the tick reading it completes, it is let
+/// go of.
 ///
 /// Red with the claim not taken: no claim is held while the tick's
 /// submission reads the frame, so its producer may hand the slot out again
@@ -337,8 +348,20 @@ fn an_imported_frame_is_claimed_until_the_tick_reading_it_completes() {
     read_until_no_list_runs(&helper);
     assert_eq!(
         SurfaceClaimedAgainstProducerReuse::held_in_this_process(),
-        claims_before,
-        "the claim is let go of once the tick's submission completes"
+        claims_before + 1,
+        "the frame stays leased while its reader names it"
+    );
+
+    let next = a_camera_frame_painted(&helper, GREEN);
+    let mut delta = a_delta_of(&kept, 2);
+    delta.imported[0] = importing(&next, generation_of(&next));
+    helper.tick_ran(&delta);
+    read_until_no_list_runs(&helper);
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::held_in_this_process(),
+        claims_before + 1,
+        "the first frame's claim is let go once its reader names the next and the tick \
+         reading that completes; only the next is held"
     );
 }
 

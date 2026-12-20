@@ -149,6 +149,8 @@ pub use surfaces_and_their_stores::rgba_or_bgra_image_frame_to_pooled_rgba_conve
 pub use surfaces_and_their_stores::surface_check_out_lease_registry::{
     SurfaceCheckOutLeaseHandOff, SurfaceCheckOutLeaseHolderId, SurfaceCheckOutLeaseRegistry,
 };
+#[cfg(test)]
+pub(crate) use surfaces_and_their_stores::surface_claimed_against_producer_reuse::ClaimsOfOneFrame;
 pub(crate) use surfaces_and_their_stores::surface_claimed_against_producer_reuse::FrameOfAGpuPoolSlotNotRead;
 pub use surfaces_and_their_stores::surface_claimed_against_producer_reuse::SurfaceClaimedAgainstProducerReuse;
 pub(crate) use surfaces_and_their_stores::surface_share_wire_verbs::SurfaceShareRegistrationsByRuntime;
