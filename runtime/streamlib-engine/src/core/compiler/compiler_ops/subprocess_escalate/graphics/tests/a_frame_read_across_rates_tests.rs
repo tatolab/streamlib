@@ -120,8 +120,8 @@ struct VersionReadAcrossTicks {
 /// the newest version published before its tick, as its mailbox delivers it
 /// a tick late, so it names each version for four ticks, the last of them
 /// while its producer has already published the next. Each version is
-/// claimed once across its four ticks, and every tick draws the version it
-/// named, never the newer one its producer published meanwhile.
+/// claimed once across its four ticks, and every tick draws exactly the
+/// version it named, never the newer one its producer published meanwhile.
 ///
 /// Red with a claim taken per tick: each version is claimed four times.
 /// Red with the lease not holding the producer off the version's slot: the
@@ -162,6 +162,10 @@ fn a_fast_reader_claims_each_version_of_a_slow_producer_once_and_reads_no_newer(
             let version = &mut versions[named];
             version.ticks_naming_it.push(tick);
             version.newest_version_seen = version.newest_version_seen.max(seen);
+            assert_eq!(
+                seen, version.version,
+                "tick {tick} draws the version it names, neither an older nor a newer one"
+            );
         }
         named = Some(frames_published.len() - 1);
         let next_tick_at = run_started + A_READER_TICK * u32::try_from(tick + 1).unwrap();
@@ -196,12 +200,12 @@ fn a_fast_reader_claims_each_version_of_a_slow_producer_once_and_reads_no_newer(
              its ticks completed",
             version.version
         );
-        assert_eq!(
-            version.newest_version_seen, version.version,
-            "no tick naming version {} draws a newer one",
-            version.version
-        );
     }
+    assert_eq!(
+        last.ticks_naming_it.len() as u64,
+        READER_TICKS_TO_EACH_PRODUCED_FRAME - 1,
+        "the last version is named on every tick after it is delivered"
+    );
     assert_eq!(
         SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&last.surface_id),
         ClaimsOfOneFrame { taken: 1, held: 1 },
