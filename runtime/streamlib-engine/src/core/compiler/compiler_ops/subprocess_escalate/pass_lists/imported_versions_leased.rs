@@ -14,6 +14,12 @@
 //! A tick reads exactly the version it names: while the claim is held its
 //! producer cannot hand the slot out again, so the id never names newer
 //! pixels.
+//!
+//! A program a released registration invalidates lets go of its leases
+//! lazily: at its next delta, which finds it invalidated or installs the
+//! declaration replacing it, or as its helper is torn down. The release alone
+//! does not reach the program, so until one of those the version each import
+//! last named stays leased, keeping that one slot from its producer.
 
 use std::sync::Arc;
 
@@ -75,7 +81,9 @@ impl ImportedVersionsLeasedByEachSlot {
     }
 
     /// Let go of every version leased, as a program that runs no more names
-    /// none; each is held on only by the submissions still reading it.
+    /// none; each is held on only by the submissions still reading it. Called
+    /// by the first delta finding the program invalidated, not by the release
+    /// that invalidated it.
     pub(super) fn let_go_of_every_version(&mut self) {
         self.by_import.clear();
     }
