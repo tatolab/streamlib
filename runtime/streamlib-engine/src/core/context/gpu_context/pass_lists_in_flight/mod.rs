@@ -179,6 +179,8 @@ impl SurfacesAPassListWrites {
                 }
                 LoweredPass::MipChainFill(fill) => written_textures.push(&fill.registration),
                 LoweredPass::Clear(clear) => written_textures.push(&clear.registration),
+                // Every export it barriers was written by a pass before it.
+                LoweredPass::ExportsLeftForTheirReaders(_) => {}
                 // A copy's destination that is no texture is a pixel buffer:
                 // a copy refuses a storage buffer on either side when it is
                 // resolved. A source pixel buffer is only read.

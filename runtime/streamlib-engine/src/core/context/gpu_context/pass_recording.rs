@@ -7,8 +7,9 @@ use super::*;
 use std::collections::HashSet;
 
 use super::pass_lowering::{
-    LoweredComputePass, LoweredPass, LoweredPassNamed, LoweredRasterPass, LoweredTarget,
-    LoweredTargetStart,
+    LoweredComputePass, LoweredExportsLeftForTheirReaders, LoweredPass, LoweredPassNamed,
+    LoweredRasterPass, LoweredTarget, LoweredTargetStart,
+    the_layout_a_texture_rests_in_for_its_readers,
 };
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::core::context::texture_pools_and_rings::texture_registration::TextureLayoutSettledByThisCopy;
@@ -67,6 +68,12 @@ impl PassRecorder {
                     recorded.forget_what_compute_passes_touched_last();
                     recorded
                         .record_one_clear(recorder, clear)
+                        .map_err(in_this_pass)?;
+                }
+                (LoweredPass::ExportsLeftForTheirReaders(exports), _) => {
+                    recorded.forget_what_compute_passes_touched_last();
+                    recorded
+                        .record_the_exports_left_for_their_readers(recorder, exports)
                         .map_err(in_this_pass)?;
                 }
                 (LoweredPass::Compute(compute), Some(set)) => recorded
@@ -233,15 +240,44 @@ impl PassRecorder {
                 fill.surface_id
             )));
         }
-        let layout_at_rest = if texture.supports_sampled_read() {
-            VulkanLayout::SHADER_READ_ONLY_OPTIMAL
-        } else {
-            VulkanLayout::GENERAL
-        };
+        let layout_at_rest = the_layout_a_texture_rests_in_for_its_readers(texture);
         recorder.record_mip_chain_from_its_first_level(texture, layout_now, layout_at_rest)?;
         self.layout_each_image_landed_in
             .insert(image, layout_at_rest);
         self.images_written.insert(image);
+        Ok(())
+    }
+
+    /// Record the barrier leaving each of `exports` in the layout its readers
+    /// read it in, from wherever the passes before it left its image: every
+    /// earlier stage's writes are made visible to every later stage, so a
+    /// reader finding the layout it reads in records no barrier of its own.
+    fn record_the_exports_left_for_their_readers(
+        &mut self,
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        exports: &LoweredExportsLeftForTheirReaders,
+    ) -> Result<()> {
+        use crate::vulkan::rhi::{VulkanAccess, VulkanStage};
+        for registration in &exports.registrations {
+            let texture = registration.texture();
+            let Some((image, layout_so_far)) =
+                self.layout_so_far(registration, || registration.current_layout())
+            else {
+                continue;
+            };
+            let layout_for_its_readers = the_layout_a_texture_rests_in_for_its_readers(texture);
+            recorder.record_image_barrier(
+                texture,
+                layout_so_far,
+                layout_for_its_readers,
+                VulkanStage::ALL_COMMANDS,
+                VulkanStage::ALL_COMMANDS,
+                VulkanAccess::MEMORY_WRITE,
+                VulkanAccess::MEMORY_READ | VulkanAccess::MEMORY_WRITE,
+            )?;
+            self.layout_each_image_landed_in
+                .insert(image, layout_for_its_readers);
+        }
         Ok(())
     }
 

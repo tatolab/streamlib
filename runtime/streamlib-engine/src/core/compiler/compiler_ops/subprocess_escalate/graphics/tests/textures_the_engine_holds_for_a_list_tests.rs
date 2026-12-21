@@ -24,7 +24,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 
 /// `request` with each resource named by a stand-in of `held` named instead as
 /// the resource the stand-in stands for.
-fn with_the_engine_holding(
+pub(super) fn with_the_engine_holding(
     request: EscalateRequest,
     held: &[(&str, EscalateRequestFrameProgramResource)],
 ) -> EscalateRequest {
@@ -73,7 +73,7 @@ fn a_drawn_and_sampled_texture(name: &str) -> EscalateRequestTextureHeldByTheEng
     }
 }
 
-fn an_export_through(output_pool_key: &str) -> EscalateRequestFrameProgramResource {
+pub(super) fn an_export_through(output_pool_key: &str) -> EscalateRequestFrameProgramResource {
     EscalateRequestFrameProgramResource::Export(EscalateRequestExportedTexture {
         output_pool_key: output_pool_key.to_string(),
         rotation_depth: 2,
@@ -94,7 +94,7 @@ fn the_history_view(
 }
 
 /// Run `request`, answered Ok.
-fn run_ok(
+pub(super) fn run_ok(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     request: EscalateRequest,
@@ -106,19 +106,19 @@ fn run_ok(
 }
 
 /// An inverting kernel, a seeded source and a target the tests read back.
-struct InvertingSetUp {
-    sandbox: GpuContextLimitedAccess,
-    registry: std::sync::Arc<EscalateHandleRegistry>,
-    inverting: String,
-    source_id: String,
-    target_id: String,
+pub(super) struct InvertingSetUp {
+    pub(super) sandbox: GpuContextLimitedAccess,
+    pub(super) registry: std::sync::Arc<EscalateHandleRegistry>,
+    pub(super) inverting: String,
+    pub(super) source_id: String,
+    pub(super) target_id: String,
     held: (
         crate::core::context::PooledTextureHandle,
         crate::core::context::PooledTextureHandle,
     ),
 }
 
-fn inverting_set_up(prefix: &str) -> Option<InvertingSetUp> {
+pub(super) fn inverting_set_up(prefix: &str) -> Option<InvertingSetUp> {
     let sandbox = make_gpu_sandbox_if_available()?;
     let registry = EscalateHandleRegistry::new();
     let inverting = register_graphics_kernel_or_panic(
@@ -146,7 +146,7 @@ fn inverting_set_up(prefix: &str) -> Option<InvertingSetUp> {
 
 impl InvertingSetUp {
     /// The target's pixels, each asserted to be the seed inverted twice.
-    fn assert_the_target_holds_the_seed(&self, why: &str) {
+    pub(super) fn assert_the_target_holds_the_seed(&self, why: &str) {
         let pixels = every_pixel_of(&self.sandbox, self.held.1.texture(), 64);
         for (pixel_index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
             for (channel, (got, want)) in pixel.iter().zip(SEED_RGBA).enumerate() {

@@ -9,9 +9,10 @@ use super::*;
 impl LoweredPass {
     /// Whether the recording marks this pass's GPU time as its own: every
     /// pass but a clear, which the engine records ahead of the passes a list
-    /// declares, its time counted in the pass after it.
+    /// declares, its time counted in the pass after it, and the closing
+    /// barrier of a list's exports, counted in the time of the whole list.
     pub(crate) fn is_timed_on_its_own(&self) -> bool {
-        !matches!(self, Self::Clear(_))
+        !matches!(self, Self::Clear(_) | Self::ExportsLeftForTheirReaders(_))
     }
 
     /// Every texture this pass names, bound, drawn into or copied, each of
@@ -54,6 +55,7 @@ impl LoweredPass {
                 .collect(),
             Self::MipChainFill(fill) => vec![&fill.registration],
             Self::Clear(clear) => vec![&clear.registration],
+            Self::ExportsLeftForTheirReaders(exports) => exports.registrations.iter().collect(),
         }
     }
 
@@ -75,7 +77,10 @@ impl LoweredPass {
                     crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS as u32,
                 ))
             }
-            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => None,
+            Self::Copy(_)
+            | Self::MipChainFill(_)
+            | Self::Clear(_)
+            | Self::ExportsLeftForTheirReaders(_) => None,
         }
     }
 
@@ -92,7 +97,10 @@ impl LoweredPass {
         ) = match self {
             Self::Raster(raster) => (&raster.bound_storage_buffers, &[]),
             Self::Compute(compute) => (&[], &compute.bindings),
-            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => (&[], &[]),
+            Self::Copy(_)
+            | Self::MipChainFill(_)
+            | Self::Clear(_)
+            | Self::ExportsLeftForTheirReaders(_) => (&[], &[]),
         };
         raster_bound
             .iter()

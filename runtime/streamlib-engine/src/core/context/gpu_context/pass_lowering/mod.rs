@@ -16,10 +16,15 @@ use crate::core::context::surfaces_and_their_stores::surface_backing_resolution:
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::vulkan::rhi::{OffscreenDraw, StagedKernelBindings};
 
+mod exports_left_for_their_readers;
 mod mip_chain_fill;
 mod what_a_lowered_pass_touches;
 mod whole_texture_clear;
 
+use exports_left_for_their_readers::the_exports_left_for_their_readers;
+pub(crate) use exports_left_for_their_readers::{
+    LoweredExportsLeftForTheirReaders, the_layout_a_texture_rests_in_for_its_readers,
+};
 pub(crate) use mip_chain_fill::LoweredMipChainFill;
 use mip_chain_fill::lower_a_mip_chain_fill;
 pub(crate) use whole_texture_clear::LoweredClear;
@@ -457,6 +462,7 @@ pub(crate) enum LoweredPass {
     Copy(ResolvedSurfaceCopy),
     MipChainFill(LoweredMipChainFill),
     Clear(LoweredClear),
+    ExportsLeftForTheirReaders(LoweredExportsLeftForTheirReaders),
 }
 
 /// One binding of a lowered compute pass, and whether the pass writes it.
@@ -499,12 +505,14 @@ fn refused_in_the_pass_named(name: &str, refusal: Error) -> Error {
 
 impl GpuContext {
     /// Lower every pass of `bound`'s list against the resources it binds, in
-    /// order; a refusal names the pass it came from.
+    /// order, closing with the pass that leaves each export the list writes
+    /// in the layout its readers read it in; a refusal names the pass it came
+    /// from.
     pub(crate) fn lower_the_pass_list(
         &self,
         bound: &PassListBoundForOneSubmission,
     ) -> Result<Vec<LoweredPassNamed>> {
-        bound
+        let mut lowered = bound
             .list()
             .passes()
             .iter()
@@ -516,7 +524,9 @@ impl GpuContext {
                     })
                     .map_err(|refusal| refused_in_the_pass_named(&pass.name, refusal))
             })
-            .collect()
+            .collect::<Result<Vec<_>>>()?;
+        lowered.extend(the_exports_left_for_their_readers(bound));
+        Ok(lowered)
     }
 
     fn lower_one_pass(
