@@ -138,11 +138,13 @@ impl<Resource: LeaseAwarePoolSlotResource> NodeOutputSurfacePool<Resource> {
             rotation_depth + kept.queued_in_their_mailboxes + kept.borrowed_past_their_mailboxes;
         // Past the reserve, room for what the readers hold: each frame lent
         // past a mailbox, and each version a reader's frames in flight still
-        // read once its CPU let it go. The default capacity is the floor.
+        // read once its CPU let it go; and for the frames the producer's own
+        // ticks still write on the GPU. The default capacity is the floor.
         self.slot_capacity = NODE_OUTPUT_SURFACE_POOL_CAPACITY.max(
             unheld_slot_reserve
                 + kept.borrowed_past_their_mailboxes
-                + kept.read_by_their_readers_frames_in_flight,
+                + kept.read_by_their_readers_frames_in_flight
+                + GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT,
         );
         let slot_count = self.ring.slot_count();
         let pool_is_at_its_cap = slot_count >= self.slot_capacity;

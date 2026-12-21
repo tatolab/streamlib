@@ -496,7 +496,9 @@ fn the_output_links_borrow_quotas_raise_the_pools_capacity_past_its_default() {
     let unheld_slot_reserve = 2
         + kept_by_the_links.queued_in_their_mailboxes
         + kept_by_the_links.borrowed_past_their_mailboxes;
-    let capacity = unheld_slot_reserve + kept_by_the_links.borrowed_past_their_mailboxes;
+    let capacity = unheld_slot_reserve
+        + kept_by_the_links.borrowed_past_their_mailboxes
+        + GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT;
     assert!(capacity > NODE_OUTPUT_SURFACE_POOL_CAPACITY);
 
     for _ in 0..capacity {
@@ -559,16 +561,18 @@ fn what_each_output_link_keeps_is_summed_and_an_unwired_link_is_forgotten() {
 }
 
 /// A pool is sized for its rotation depth, each link's mailbox, twice each
-/// link's borrow quota (frames lent stay held while the reserve rotates) and
-/// the frames each link's reader still has on the GPU after its CPU let them
-/// go: at the largest borrow quota a `newest` link may declare that passes the
-/// default capacity of 16, so the pool grows to it, and only past it does the
+/// link's borrow quota (frames lent stay held while the reserve rotates), the
+/// frames each link's reader still has on the GPU after its CPU let them go,
+/// and the frames the producer's own ticks still write on the GPU: at the
+/// largest borrow quota a `newest` link may declare that passes the default
+/// capacity of 16, so the pool grows to it, and only past it does the
 /// producer drop its own frame.
 ///
-/// Red with the frames in flight left out of the capacity: the pool refuses
-/// two frames early, while a reader's GPU still holds versions its CPU let go.
+/// Red with either side's frames in flight left out of the capacity: the
+/// pool refuses two frames early, while a reader's GPU still holds versions
+/// its CPU let go, or the producer's GPU still writes its own.
 #[test]
-fn the_frames_a_reader_has_on_the_gpu_raise_the_pools_capacity() {
+fn the_frames_a_reader_and_the_producer_have_on_the_gpu_raise_the_pools_capacity() {
     const ROTATION_DEPTH: usize = 3;
     let newest_mailbox_depth = crate::iceoryx2::DeliveryProfile::NEWEST_DEPTH;
     let largest_borrow_quota = streamlib_node_schema::MAX_INPUT_PORT_BORROW_QUOTA;
@@ -584,8 +588,8 @@ fn the_frames_a_reader_has_on_the_gpu_raise_the_pools_capacity() {
     let capacity = ROTATION_DEPTH
         + newest_mailbox_depth
         + 2 * largest_borrow_quota
-        + GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT;
-    assert_eq!(capacity, 25);
+        + 2 * GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT;
+    assert_eq!(capacity, 27);
     assert!(capacity > NODE_OUTPUT_SURFACE_POOL_CAPACITY);
 
     for _ in 0..capacity {
