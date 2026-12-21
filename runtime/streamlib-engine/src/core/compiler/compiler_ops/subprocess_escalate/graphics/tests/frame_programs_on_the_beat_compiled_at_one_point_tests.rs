@@ -342,14 +342,16 @@ fn members_on_the_beat_are_compiled_at_the_clocks_compile_point() {
     );
 }
 
-/// A member whose helper was killed sends no tick: the live member's first
-/// tick alone is compiled at its cutoff rather than waiting on it, and once
-/// the killed member's bridge is torn down, as it is when its helper dies,
-/// the live member's ticks no longer wait on it at all. Each tick is
-/// answered within the helper's own wait for an answer.
+/// A member whose helper stalls sends no tick: the live member's tick alone
+/// is compiled at its cutoff rather than waiting on it. Once the member,
+/// having ticked again, is killed and its bridge torn down, as it is when
+/// its helper dies, the live member's ticks no longer wait on it at all.
+/// Each tick is answered within the helper's own wait for an answer.
 ///
 /// Red without the cutoff: the live member's tick waits for the killed one
-/// until its own wait for an answer runs out.
+/// until its own wait for an answer runs out. Red without the teardown
+/// taking the member off the compile point: the live member's next tick,
+/// still expecting it, compiles at its cutoff.
 #[test]
 fn a_killed_member_helper_delays_no_tick_past_its_cutoff() {
     let project_clock = a_free_clock_with_on_its_beat(&[("killed", 0), ("live", 0)]);
@@ -359,11 +361,17 @@ fn a_killed_member_helper_delays_no_tick_past_its_cutoff() {
     let live = MemberOnTheBeat::of("live", &project_clock);
     each_ticks_twice_together(&project_clock, &[&killed, &live]);
 
-    // The killed member's helper sends nothing from here on.
+    // The killed member's helper stalls for a tick.
     let before_the_first_tick_alone = compile_point.counted();
     assert_it_ran(&live.tick_on_its_thread(3, GREEN).join().unwrap().1);
     let after_the_first_tick_alone = compile_point.counted();
-    assert_it_ran(&live.tick_on_its_thread(4, GREEN).join().unwrap().1);
+    // It ticks once more, so it is still expected as it is killed.
+    for ticking in [
+        killed.tick_on_its_thread(4, GREEN),
+        live.tick_on_its_thread(4, GREEN),
+    ] {
+        assert_it_ran(&ticking.join().unwrap().1);
+    }
     killed.worker.tear_the_bridge_down();
     let before_once_it_left = compile_point.counted();
     assert_it_ran(&live.tick_on_its_thread(5, GREEN).join().unwrap().1);
