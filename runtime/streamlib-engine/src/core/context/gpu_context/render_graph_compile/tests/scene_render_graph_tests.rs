@@ -11,12 +11,12 @@ use streamlib_consumer_rhi::VulkanLayout;
 
 use super::super::super::pass_declaration::tests::scene_render_pass_list_fixture::scene_render_pass_list;
 use super::super::super::pass_declaration::{
-    DeclaredResource, HistoryView, PassList, ResourceIndex,
+    DeclaredResource, HistoryView, PassList, ResourceAccess, ResourceIndex,
 };
 use super::super::{
-    AfterTheGraph, GraphResource, GraphResourceKey, RenderGraphOfOneCompile, SubresourceState,
-    compile_the_render_graph, dependencies_between_the_passes, keeps_every_dependency,
-    passes_of_a_list,
+    AfterTheGraph, GraphAccess, GraphPassKind, GraphResource, GraphResourceKey, PassOfTheGraph,
+    RenderGraphOfOneCompile, SubresourceState, compile_the_render_graph,
+    dependencies_between_the_passes, keeps_every_dependency, kind_of_the_access, shader_stages_of,
 };
 use super::reference_checker::check_against_the_reference;
 use crate::core::rhi::TextureFormat;
@@ -110,6 +110,36 @@ fn scene_render_graph() -> RenderGraphOfOneCompile {
     }
     let passes = passes_of_a_list(&list, |access| place_of[&(access.resource, access.history)]);
     RenderGraphOfOneCompile { resources, passes }
+}
+
+/// Every pass of `list` as passes of the graph, each access naming the
+/// resource `resource_of` places it at among the graph's.
+fn passes_of_a_list(
+    list: &PassList,
+    resource_of: impl Fn(&ResourceAccess) -> usize,
+) -> Vec<PassOfTheGraph> {
+    list.passes()
+        .iter()
+        .map(|pass| {
+            let kind = GraphPassKind::of_the_declared(&pass.kind);
+            PassOfTheGraph {
+                name: pass.name.clone(),
+                kind,
+                accesses: pass
+                    .accesses
+                    .iter()
+                    .map(|access| GraphAccess {
+                        resource: resource_of(access),
+                        kind: kind_of_the_access(access, kind),
+                        shader_stages: shader_stages_of(access.stages),
+                        levels: access.subresources.mip_levels.clone(),
+                        layers: access.subresources.array_layers.clone(),
+                        leaves_texels_alone: false,
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
 }
 
 #[test]

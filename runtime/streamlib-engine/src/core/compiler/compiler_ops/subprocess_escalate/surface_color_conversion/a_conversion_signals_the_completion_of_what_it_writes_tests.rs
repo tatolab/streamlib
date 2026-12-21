@@ -21,8 +21,10 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::{
     EscalateRequest, EscalateResponse,
 };
+use crate::core::context::TextureAccessLeft;
+use crate::core::context::gpu_context::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
 use crate::core::context::{GpuContext, GpuContextLimitedAccess};
-use crate::core::rhi::{TextureDescriptor, TextureFormat, VulkanLayout};
+use crate::core::rhi::{Texture, TextureDescriptor, TextureFormat, TextureUsages, VulkanLayout};
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::core::test_support::rig_only_capability_skip::{
     RigOnlyCapability, skip_because_this_machine_lacks_naming_the_refusal,
@@ -50,6 +52,34 @@ fn a_destination_carrying_a_completion_timeline(gpu: &GpuContext, surface_id: &s
         destination,
         Some(completion_timeline),
     );
+}
+
+/// An RGBA texture holding the test pattern, registered with the surface-share
+/// service as another process registers one, with the id it is registered
+/// under; `None` on a machine whose driver offers no DRM modifier for it.
+fn an_rgba_texture_another_process_registered(gpu: &GpuContext) -> Option<(String, Texture)> {
+    let source = match gpu.acquire_render_target_dma_buf_image(
+        PIXEL_WIDTH,
+        PIXEL_HEIGHT,
+        TextureFormat::Rgba8Unorm,
+    ) {
+        Ok(source) => source,
+        Err(refusal) if refusal.to_string().contains("no RT-capable DRM modifier") => {
+            skip_because_this_machine_lacks_naming_the_refusal(
+                RigOnlyCapability::DmaBufModifiers,
+                format!("the driver offers no render-target DRM modifier: {refusal}"),
+            );
+            return None;
+        }
+        Err(refusal) => panic!("a render-target DMA-BUF image: {refusal}"),
+    };
+    fill_texture_with(gpu, &source, &rgba_test_pattern());
+    let source_id = uuid::Uuid::new_v4().to_string();
+    gpu.surface_store()
+        .expect("the service's store is installed")
+        .host_register_texture(&source_id, &source, None, None, VulkanLayout::GENERAL)
+        .expect("the service registers the source texture");
+    Some((source_id, source))
 }
 
 /// A pooled YUYV frame converted into an RGBA texture whose writes signal a
@@ -122,29 +152,10 @@ fn an_rgba_conversion_signals_the_completion_timeline_of_the_texture_it_writes()
         return;
     };
     let service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
-    let source = match gpu.acquire_render_target_dma_buf_image(
-        PIXEL_WIDTH,
-        PIXEL_HEIGHT,
-        TextureFormat::Rgba8Unorm,
-    ) {
-        Ok(source) => source,
-        Err(refusal) if refusal.to_string().contains("no RT-capable DRM modifier") => {
-            skip_because_this_machine_lacks_naming_the_refusal(
-                RigOnlyCapability::DmaBufModifiers,
-                format!("the driver offers no render-target DRM modifier: {refusal}"),
-            );
-            service.stop();
-            return;
-        }
-        Err(refusal) => panic!("a render-target DMA-BUF image: {refusal}"),
+    let Some((source_id, _source)) = an_rgba_texture_another_process_registered(&gpu) else {
+        service.stop();
+        return;
     };
-    let rgba = rgba_test_pattern();
-    fill_texture_with(&gpu, &source, &rgba);
-    let source_id = uuid::Uuid::new_v4().to_string();
-    gpu.surface_store()
-        .expect("the service's store is installed")
-        .host_register_texture(&source_id, &source, None, None, VulkanLayout::GENERAL)
-        .expect("the service registers the source texture");
     const RGBA_DESTINATION_SURFACE_ID: &str =
         "an-rgba-texture-converted-into-a-texture-carrying-a-completion-timeline";
     a_destination_carrying_a_completion_timeline(&gpu, RGBA_DESTINATION_SURFACE_ID);
@@ -181,9 +192,67 @@ fn an_rgba_conversion_signals_the_completion_timeline_of_the_texture_it_writes()
     );
     assert_eq!(
         read_registered_texture(&gpu, RGBA_DESTINATION_SURFACE_ID),
-        rgba,
+        rgba_test_pattern(),
         "the conversion copies every texel"
     );
+    service.stop();
+}
+
+/// An RGBA texture another process registered, converted into a texture a
+/// pass list samples before anything waited for the conversion: the list
+/// draws every texel of the source. A list sampling the source as this process
+/// imports it draws them too, from the layout the import acquired it in.
+///
+/// Fail-without-fix: leave the destination's registration as it was before
+/// the conversion, and the list's barrier names the layout the clear before
+/// it left.
+#[test]
+fn a_pass_list_samples_what_an_rgba_conversion_writes() {
+    let Some(gpu) = gpu_or_skip("a_pass_list_samples_what_an_rgba_conversion_writes") else {
+        return;
+    };
+    let service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let Some((source_id, _source)) = an_rgba_texture_another_process_registered(&gpu) else {
+        service.stop();
+        return;
+    };
+    const SAMPLED_DESTINATION_SURFACE_ID: &str = "an-rgba-texture-converted-and-sampled";
+    let destination = gpu
+        .device()
+        .create_texture_local(
+            &TextureDescriptor::new(PIXEL_WIDTH, PIXEL_HEIGHT, TextureFormat::Rgba8Unorm)
+                .with_usage(storage_and_copy_usage() | TextureUsages::COPY_DST),
+        )
+        .expect("a texture whose memory cannot leave the process");
+    gpu.register_texture(SAMPLED_DESTINATION_SURFACE_ID, destination);
+    let clear = OnePassOverASurface::clearing(&gpu, SAMPLED_DESTINATION_SURFACE_ID, [0.0; 4]);
+    clear.finish(clear.submit());
+    let registry = EscalateHandleRegistry::new();
+    let sampling = OnePassOverASurface::sampling(&gpu, SAMPLED_DESTINATION_SURFACE_ID);
+    sampling
+        .run_behind_a_write_nothing_waited_for(0, || {
+            convert_through_the_escalate_op(
+                &gpu,
+                &registry,
+                &source_id,
+                SAMPLED_DESTINATION_SURFACE_ID,
+                bt709_limited(),
+            )
+        })
+        .expect("the conversion runs");
+    assert_eq!(sampling.sampled_texels(), rgba_test_pattern());
+
+    let imported = gpu
+        .resolve_texture_registration_by_surface_id(&source_id, None, PIXEL_WIDTH, PIXEL_HEIGHT)
+        .expect("the source is imported");
+    assert_eq!(
+        imported.access_left(),
+        TextureAccessLeft::visible_to_every_later_command(VulkanLayout::GENERAL)
+    );
+    let sampling =
+        OnePassOverASurface::sampling_the_texture_registered_as(&gpu, &source_id, imported);
+    sampling.finish(sampling.submit());
+    assert_eq!(sampling.sampled_texels(), rgba_test_pattern());
     service.stop();
 }
 

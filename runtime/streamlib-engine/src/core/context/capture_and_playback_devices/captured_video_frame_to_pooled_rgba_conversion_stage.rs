@@ -223,8 +223,8 @@ impl CapturedVideoFrameToPooledRgbaConversionStage {
             )
             .map_err(|e| Error::GpuError(format!("copy image to pixel buffer: {e}")))?;
         recorder
-            .record_buffer_barrier_before_a_host_read(&pooled_pixel_buffer)
-            .map_err(|e| Error::GpuError(format!("pixel-buffer host-read barrier: {e}")))?;
+            .record_buffer_barrier_publishing_a_transfer_write(&pooled_pixel_buffer)
+            .map_err(|e| Error::GpuError(format!("pixel-buffer publishing barrier: {e}")))?;
 
         // A timeline value must never be signaled twice, and this one is in
         // flight the moment the submit lands — even if the wait below times

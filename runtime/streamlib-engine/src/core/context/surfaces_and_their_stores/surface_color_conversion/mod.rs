@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use crate::core::color::{ColorSpaceKind, H273ColorVui};
+use crate::core::context::TextureAccessLeft;
 use crate::core::context::{CompletionsOfAWrite, GpuContext, TextureRegistration};
 use crate::core::rhi::{
     PixelBuffer, PixelFormat, PixelPlanesWithinOneAllocation, RhiColorConverter, VulkanLayout,
@@ -353,7 +354,11 @@ impl SurfaceColorConversionSession {
                     VulkanAccess::MEMORY_READ,
                 )
             },
-            || destination.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL),
+            || {
+                destination.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+                    VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+                ))
+            },
         )?;
         Ok(TextureSettledByAConversion::written(
             destination_surface_id,

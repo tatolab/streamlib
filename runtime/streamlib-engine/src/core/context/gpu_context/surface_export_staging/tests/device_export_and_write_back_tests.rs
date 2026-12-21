@@ -4,6 +4,7 @@
 //! Device exports reading the published frame, and write-backs into pooled backings and textures with their refusals.
 
 use super::*;
+use crate::core::context::TextureAccessLeft;
 
 /// Ground truth, not view-identity: once the producer has come back
 /// around to the ring slot, a device export refilled for the bag's
@@ -145,10 +146,10 @@ fn a_write_back_refuses_once_a_producer_registers_a_texture_over_the_slot() {
         .expect("refill the device export");
     stamp_every_byte_of_device_export_staging(&gpu, &staging, CONSUMER_EDIT_STAMP);
 
-    gpu.register_texture_with_layout(
+    gpu.register_texture_left_as(
         &surface_id,
         create_producer_owned_texture(&gpu),
-        VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+        TextureAccessLeft::visible_to_every_later_command(VulkanLayout::SHADER_READ_ONLY_OPTIMAL),
     );
 
     let refusal = gpu
@@ -176,10 +177,10 @@ fn a_surface_with_no_pooled_backing_still_exports_its_registered_texture() {
     };
     let surface_id = uuid::Uuid::new_v4().to_string();
     let kernel_output_texture = create_producer_owned_texture(&gpu);
-    gpu.register_texture_with_layout(
+    gpu.register_texture_left_as(
         &surface_id,
         kernel_output_texture.clone(),
-        VulkanLayout::UNDEFINED,
+        TextureAccessLeft::never_written(),
     );
 
     let (_, upload_source) = gpu
@@ -224,10 +225,10 @@ fn a_texture_backed_export_publishes_its_edit_back_into_the_texture() {
     };
     let surface_id = uuid::Uuid::new_v4().to_string();
     let kernel_output_texture = create_producer_owned_texture(&gpu);
-    gpu.register_texture_with_layout(
+    gpu.register_texture_left_as(
         &surface_id,
         kernel_output_texture.clone(),
-        VulkanLayout::UNDEFINED,
+        TextureAccessLeft::never_written(),
     );
     let (_, upload_source) = gpu
         .acquire_pixel_buffer(SURFACE_WIDTH, SURFACE_HEIGHT, PixelFormat::Rgba32)
@@ -273,10 +274,10 @@ fn a_texture_backed_write_back_of_a_never_filled_staging_is_refused() {
         return;
     };
     let surface_id = uuid::Uuid::new_v4().to_string();
-    gpu.register_texture_with_layout(
+    gpu.register_texture_left_as(
         &surface_id,
         create_producer_owned_texture(&gpu),
-        VulkanLayout::UNDEFINED,
+        TextureAccessLeft::never_written(),
     );
     let staging = gpu
         .surface_export_staging(&surface_id, SurfaceExportStagingResidency::DeviceLocal)
@@ -299,10 +300,10 @@ fn a_whole_staging_upload_replaces_every_pixel_of_a_never_read_texture() {
         return;
     };
     let surface_id = uuid::Uuid::new_v4().to_string();
-    gpu.register_texture_with_layout(
+    gpu.register_texture_left_as(
         &surface_id,
         create_producer_owned_texture(&gpu),
-        VulkanLayout::UNDEFINED,
+        TextureAccessLeft::never_written(),
     );
     let staging = gpu
         .surface_export_staging(&surface_id, SurfaceExportStagingResidency::DeviceLocal)
@@ -342,7 +343,11 @@ fn a_float_format_edit_round_trips_through_the_texture() {
         .device()
         .create_texture(&descriptor)
         .expect("rgba16_float kernel output texture");
-    gpu.register_texture_with_layout(&surface_id, float_texture, VulkanLayout::UNDEFINED);
+    gpu.register_texture_left_as(
+        &surface_id,
+        float_texture,
+        TextureAccessLeft::never_written(),
+    );
     let staging = gpu
         .surface_export_staging(&surface_id, SurfaceExportStagingResidency::DeviceLocal)
         .expect("a float texture's export staging");
@@ -372,10 +377,10 @@ fn a_re_registration_with_a_different_shape_is_refused_at_the_copy() {
         return;
     };
     let surface_id = uuid::Uuid::new_v4().to_string();
-    gpu.register_texture_with_layout(
+    gpu.register_texture_left_as(
         &surface_id,
         create_producer_owned_texture(&gpu),
-        VulkanLayout::UNDEFINED,
+        TextureAccessLeft::never_written(),
     );
     let staging = gpu
         .surface_export_staging(&surface_id, SurfaceExportStagingResidency::DeviceLocal)
@@ -386,12 +391,12 @@ fn a_re_registration_with_a_different_shape_is_refused_at_the_copy() {
     let bgra_descriptor =
         TextureDescriptor::new(SURFACE_WIDTH, SURFACE_HEIGHT, TextureFormat::Bgra8Unorm)
             .with_usage(TextureUsages::COPY_SRC | TextureUsages::COPY_DST);
-    gpu.register_texture_with_layout(
+    gpu.register_texture_left_as(
         &surface_id,
         gpu.device()
             .create_texture(&bgra_descriptor)
             .expect("the re-registered bgra texture"),
-        VulkanLayout::UNDEFINED,
+        TextureAccessLeft::never_written(),
     );
     let format_refusal = gpu
         .refill_surface_export_staging(&staging, &surface_id)
@@ -408,12 +413,12 @@ fn a_re_registration_with_a_different_shape_is_refused_at_the_copy() {
         TextureFormat::Rgba8Unorm,
     )
     .with_usage(TextureUsages::COPY_SRC | TextureUsages::COPY_DST);
-    gpu.register_texture_with_layout(
+    gpu.register_texture_left_as(
         &surface_id,
         gpu.device()
             .create_texture(&smaller_descriptor)
             .expect("the re-registered smaller texture"),
-        VulkanLayout::UNDEFINED,
+        TextureAccessLeft::never_written(),
     );
     let geometry_refusal = gpu
         .refill_surface_export_staging(&staging, &surface_id)
@@ -441,7 +446,11 @@ fn a_refill_of_a_texture_without_copy_src_usage_is_refused() {
         .device()
         .create_texture(&descriptor)
         .expect("sampled-only texture");
-    gpu.register_texture_with_layout(&surface_id, sampled_only_texture, VulkanLayout::UNDEFINED);
+    gpu.register_texture_left_as(
+        &surface_id,
+        sampled_only_texture,
+        TextureAccessLeft::never_written(),
+    );
     let staging = gpu
         .surface_export_staging(&surface_id, SurfaceExportStagingResidency::DeviceLocal)
         .expect("the staging mints from format and geometry alone");
@@ -470,7 +479,11 @@ fn a_write_back_into_a_texture_without_copy_dst_usage_is_refused() {
         .device()
         .create_texture(&descriptor)
         .expect("readable-only texture");
-    gpu.register_texture_with_layout(&surface_id, readable_only_texture, VulkanLayout::UNDEFINED);
+    gpu.register_texture_left_as(
+        &surface_id,
+        readable_only_texture,
+        TextureAccessLeft::never_written(),
+    );
     let staging = gpu
         .surface_export_staging(&surface_id, SurfaceExportStagingResidency::DeviceLocal)
         .expect("device-export staging for the readable-only texture");
@@ -507,7 +520,11 @@ fn a_float_format_texture_sizes_its_staging_by_its_own_pixel_width() {
         .device()
         .create_texture(&descriptor)
         .expect("rgba16_float kernel output texture");
-    gpu.register_texture_with_layout(&surface_id, float_texture, VulkanLayout::UNDEFINED);
+    gpu.register_texture_left_as(
+        &surface_id,
+        float_texture,
+        TextureAccessLeft::never_written(),
+    );
 
     let staging = gpu
         .surface_export_staging(&surface_id, SurfaceExportStagingResidency::DeviceLocal)
@@ -583,7 +600,7 @@ fn a_one_or_two_channel_texture_a_node_writes_is_read_back_value_for_value() {
             .device()
             .create_texture(&descriptor)
             .unwrap_or_else(|refusal| panic!("a {format:?} texture: {refusal}"));
-        gpu.register_texture_with_layout(&surface_id, texture, VulkanLayout::UNDEFINED);
+        gpu.register_texture_left_as(&surface_id, texture, TextureAccessLeft::never_written());
 
         let writer_staging = gpu
             .surface_export_staging(&surface_id, SurfaceExportStagingResidency::DeviceLocal)

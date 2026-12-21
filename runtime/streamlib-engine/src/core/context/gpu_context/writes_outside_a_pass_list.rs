@@ -51,13 +51,14 @@ impl GpuContext {
     /// under the lock every batch of passes submits under, so each completion
     /// value the submission signals rises in the queue's order with the
     /// batches'; then, still under it, `publish_the_layouts_the_writes_leave`,
-    /// handed what was noted and what was submitted, and only after that record each value as the latest write of its
-    /// surface. A reader of the latest write of a surface the submission
-    /// writes is held back from its submit until both are recorded, so it
-    /// never pairs the write with the value or layout before it. `submit` is
-    /// handed `extra_signal` first among the timeline values it signals, and
-    /// submits them once whenever it answers `Ok`, with what it submitted. A
-    /// refused noting or submit records no value.
+    /// handed what was noted and what was submitted, and only after that
+    /// record each value as the latest write of its surface. A reader of the
+    /// latest write of a surface the submission writes is held back from its
+    /// submit until both are recorded, so it never pairs the write with the
+    /// value or layout before it. `submit` is handed `extra_signal` first
+    /// among the timeline values it signals, and submits them once whenever it
+    /// answers `Ok`, with what it submitted. A refused noting or submit
+    /// records no value.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn submit_a_write_outside_a_pass_list<Submitter, Noted, Submitted>(
         &self,
@@ -67,6 +68,12 @@ impl GpuContext {
         submit: impl FnOnce(&mut Submitter, &Noted, WaitAndSignalsOfAWrite<'_>) -> Result<Submitted>,
         publish_the_layouts_the_writes_leave: impl FnOnce(&Noted, &Submitted),
     ) -> Result<(Noted, Submitted, SurfacesAPassListWrites)> {
+        #[cfg(all(test, target_os = "linux"))]
+        let thread_held = self.hold_of_the_write_about_to_be_submitted();
+        #[cfg(all(test, target_os = "linux"))]
+        if let Some(thread_held) = &thread_held {
+            thread_held.hold_this_thread();
+        }
         let every_batch_submits_under = self.latest_submission_per_kernel_descriptor_set.lock();
         #[cfg(all(test, target_os = "linux"))]
         if self
@@ -111,6 +118,10 @@ impl GpuContext {
         });
         drop(signals);
         drop(every_batch_submits_under);
+        #[cfg(all(test, target_os = "linux"))]
+        if let Some(thread_held) = &thread_held {
+            thread_held.hold_this_thread();
+        }
         Ok((noted, submitted, writes))
     }
 
@@ -119,9 +130,9 @@ impl GpuContext {
     /// signaling what it is handed — once, whenever it answers `Ok`, or a
     /// reader would wait for a value nothing signals — and answers what it
     /// submitted; `publish_the_layouts_the_write_leaves`, handed that, updates
-    /// the layout of each texture it transitions. A texture carrying no completion timeline
-    /// is signaled nothing; the caller waits for the submission before
-    /// anything reads after it.
+    /// the layout of each texture it transitions. A texture carrying no
+    /// completion timeline is signaled nothing; the caller waits for the
+    /// submission before anything reads after it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn submit_a_write_of_registered_textures<Submitted>(
         &self,
@@ -171,5 +182,50 @@ impl GpuContext {
     ) {
         *self.write_outside_a_pass_list_held_back_until.lock() =
             Some(BatchHeldBackUntil { timeline, value });
+    }
+
+    /// Hold the thread making the submission after the next
+    /// `submissions_ahead` writing registered surfaces outside a pass list,
+    /// just before it is made and once it is, before anything waits for it.
+    /// Each time, the receiver answers as the thread is held, and it goes on
+    /// once the sender sends, or drops.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn hold_the_thread_of_a_write_outside_a_pass_list(
+        &self,
+        submissions_ahead: usize,
+    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (held, once_held) = std::sync::mpsc::channel();
+        let (go_on, told_to_go_on) = std::sync::mpsc::channel();
+        *self.write_outside_a_pass_list_whose_thread_is_held.lock() =
+            Some(WriteWhoseThreadIsHeld {
+                submissions_ahead,
+                held,
+                told_to_go_on,
+            });
+        (once_held, go_on)
+    }
+
+    /// The hold [`Self::hold_the_thread_of_a_write_outside_a_pass_list`] asked
+    /// for, where the submission about to be made is the one it names.
+    #[cfg(all(test, target_os = "linux"))]
+    fn hold_of_the_write_about_to_be_submitted(&self) -> Option<WriteWhoseThreadIsHeld> {
+        let mut asked = self.write_outside_a_pass_list_whose_thread_is_held.lock();
+        if let Some(asked) = asked.as_mut()
+            && asked.submissions_ahead > 0
+        {
+            asked.submissions_ahead -= 1;
+            return None;
+        }
+        asked.take()
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+impl WriteWhoseThreadIsHeld {
+    /// Hold this thread until the test tells it to go on.
+    fn hold_this_thread(&self) {
+        // Either end gone is a test that failed: nothing is left to hold for.
+        let _ = self.held.send(());
+        let _ = self.told_to_go_on.recv();
     }
 }

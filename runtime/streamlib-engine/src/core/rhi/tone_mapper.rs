@@ -115,7 +115,7 @@ pub const TONE_MAPPER_PUSH_CONSTANT_SIZE: u32 =
 /// textures in — `SHADER_READ_ONLY_OPTIMAL` for a sampled-capable image,
 /// `GENERAL` otherwise. Callers holding a
 /// [`crate::core::context::TextureRegistration`] write these back via
-/// `update_layout`.
+/// `note_the_access_left`.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use = "the terminal layouts must reach the textures' registrations — discarding them leaves a registration claiming a stale layout"]
@@ -221,8 +221,8 @@ impl RhiToneMapper {
     ///   choice satisfies).
     /// - This helper does **not** read or write
     ///   [`crate::core::context::TextureRegistration`]. The caller is
-    ///   responsible for `update_layout`ing any associated registration
-    ///   with the returned terminal layouts after the call.
+    ///   responsible for noting the returned terminal layouts on any
+    ///   associated registration after the call.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn apply_with_layouts(
         &self,

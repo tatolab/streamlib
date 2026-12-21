@@ -12,12 +12,13 @@ use super::concurrent_helper_draw_batch_tests::{
     SIDE, red_of_every_pixel, shade_of, the_shaded_kernel,
 };
 use super::*;
+use crate::core::context::TextureAccessLeft;
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
     RasterDraw, RasterPass, ResourceAccess, UniformBufferFill,
 };
 use crate::core::context::{BoundKernel, BoundResource, PassListBoundForOneSubmission};
-use crate::core::rhi::{DrawCall, VulkanLayout};
+use crate::core::rhi::DrawCall;
 
 /// Two helpers register the one shaded kernel, then one batch draws it twice
 /// for each, every slot of each helper's ring: it is submitted without a
@@ -69,10 +70,10 @@ fn two_helpers_drawing_one_kernel_through_every_slot_of_their_rings_share_one_ba
                     &TexturePoolDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
                         .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
                 )?;
-                full.register_texture_with_layout(
+                full.register_texture_left_as(
                     surface_id,
                     target.texture().clone(),
-                    VulkanLayout::UNDEFINED,
+                    TextureAccessLeft::never_written(),
                 );
                 let registration =
                     full.resolve_texture_registration_by_surface_id(surface_id, None, 0, 0)?;

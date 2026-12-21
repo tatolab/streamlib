@@ -8,10 +8,10 @@
 use super::super::pass_declaration::{
     DependencyOver, PassIndex, SubresourceTouched, dependency_edges_over,
 };
-use super::{GraphResourceKey, RenderGraphOfOneCompile, scope_of_an_access::scope_of};
+use super::RenderGraphOfOneCompile;
 
 /// One subresource of the graph: a resource by its place among the graph's,
-/// and a level of a layer of it.
+/// a layer of it and a level of that layer.
 type GraphSubresource = (usize, u32, u32);
 
 /// Every dependency between the graph's passes, by the place of each among
@@ -27,22 +27,16 @@ pub(crate) fn dependencies_between_the_passes(
                 .iter()
                 .flat_map(|access| {
                     let resource = &graph.resources[access.resource];
-                    let is_an_image = matches!(resource.key, GraphResourceKey::Image(_));
-                    let scope = scope_of(access.kind, access.shader_stages, is_an_image);
+                    let scope = access.scope_over(resource);
                     let reads = !scope.reads.is_nothing();
                     let writes = scope.writes_anything();
-                    let (levels, layers) = if is_an_image {
-                        (access.levels.clone(), access.layers.clone())
-                    } else {
-                        (0..1, 0..1)
-                    };
-                    layers.flat_map(move |layer| {
-                        levels.clone().map(move |level| SubresourceTouched {
-                            subresource: (access.resource, level, layer),
+                    access
+                        .subresources_of(resource)
+                        .map(move |(layer, level)| SubresourceTouched {
+                            subresource: (access.resource, layer, level),
                             reads,
                             writes,
                         })
-                    })
                 })
                 .collect()
         })

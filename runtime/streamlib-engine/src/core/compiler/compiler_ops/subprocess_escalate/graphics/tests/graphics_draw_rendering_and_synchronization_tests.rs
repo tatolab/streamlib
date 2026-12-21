@@ -5,6 +5,7 @@
 //! read back pixel by pixel, the escalate gate a draw every frame never
 //! enters, and the barriers its bindings get.
 
+use crate::core::context::TextureAccessLeft;
 use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
 use super::*;
 
@@ -84,7 +85,9 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
             )?;
             recorder.submit_and_wait()?;
             full.resolve_texture_registration_by_surface_id("draw-source", None, 64, 64)?
-                .update_layout(crate::core::rhi::VulkanLayout::GENERAL);
+                .note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+                    crate::core::rhi::VulkanLayout::GENERAL,
+                ));
             Ok((source, target))
         })
         .expect("a seeded source and a color target");
@@ -432,7 +435,7 @@ fn a_draw_waits_while_another_holder_stages_bindings_on_its_kernel() {
 #[test]
 fn a_storage_image_already_in_its_layout_is_still_barriered_and_a_settled_sampled_texture_is_not() {
     use super::super::super::surface_bound_kernel_binding::{
-        ResolvedSurfaceBoundKernelBinding, bound_textures_a_run_must_barrier,
+        ResolvedSurfaceBoundKernelBinding, bound_textures_of_a_run,
     };
     use crate::core::context::SurfaceBoundKernelBindingResource;
     use crate::core::rhi::VulkanLayout;
@@ -447,15 +450,17 @@ fn a_storage_image_already_in_its_layout_is_still_barriered_and_a_settled_sample
                 .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING);
             let storage = full.host_inner().acquire_texture(&descriptor)?;
             let sampled = full.host_inner().acquire_texture(&descriptor)?;
-            full.register_texture_with_layout(
+            full.register_texture_left_as(
                 "settled-storage-image",
                 storage.texture().clone(),
-                VulkanLayout::GENERAL,
+                TextureAccessLeft::visible_to_every_later_command(VulkanLayout::GENERAL),
             );
-            full.register_texture_with_layout(
+            full.register_texture_left_as(
                 "settled-sampled-texture",
                 sampled.texture().clone(),
-                VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+                TextureAccessLeft::visible_to_every_later_command(
+                    VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+                ),
             );
             Ok((
                 full.resolve_texture_registration_by_surface_id(
@@ -493,10 +498,14 @@ fn a_storage_image_already_in_its_layout_is_still_barriered_and_a_settled_sample
             ),
         },
     ];
-    let barriered_layouts: Vec<VulkanLayout> = bound_textures_a_run_must_barrier(&bound_inputs)
-        .into_iter()
-        .map(|(_, required_layout)| required_layout)
-        .collect();
+    let barriered_layouts: Vec<VulkanLayout> = bound_textures_of_a_run(
+        &bound_inputs,
+        crate::vulkan::rhi::VulkanStage::FRAGMENT_SHADER,
+    )
+    .into_iter()
+    .filter_map(|bound| bound.barrier?.layouts)
+    .map(|(_, required_layout)| required_layout)
+    .collect();
     assert_eq!(
         barriered_layouts,
         vec![VulkanLayout::GENERAL],

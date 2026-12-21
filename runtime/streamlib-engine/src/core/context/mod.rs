@@ -5,7 +5,7 @@ pub(crate) mod capture_and_playback_devices;
 mod clocks;
 mod device_frames_on_the_projects_beat;
 pub(crate) mod escalate_gate;
-mod gpu_context;
+pub(crate) mod gpu_context;
 pub(crate) mod held_until_queue_submissions_complete;
 #[cfg(any(target_os = "macos", test))]
 pub(crate) mod helper_signaled_value_watch;
@@ -165,6 +165,8 @@ pub use texture_pools_and_rings::gpu_pool_claim_table::{
     GpuPoolClaimTable, GpuPoolClaimTableRowLease, GpuPoolClaimTables, GpuPoolClaimTablesOfOnePool,
     GpuPoolClaimantProcessId,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use texture_pools_and_rings::texture_access_left::TextureAccessLeft;
 pub use texture_pools_and_rings::texture_pool::{
     PoolSlotId, PooledTextureHandle, TextureCrossProcessImportability, TexturePool,
     TexturePoolDescriptor, TexturePoolKey, TexturePoolStats,

@@ -16,11 +16,14 @@ use crate::core::context::surfaces_and_their_stores::surface_backing_resolution:
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::vulkan::rhi::{OffscreenDraw, StagedKernelBindings};
 
+mod accesses_of_a_lowered_pass;
 mod exports_left_for_their_readers;
 mod mip_chain_fill;
 mod what_a_lowered_pass_touches;
 mod whole_texture_clear;
 
+pub(crate) use accesses_of_a_lowered_pass::LoweredAccess;
+use accesses_of_a_lowered_pass::the_accesses_of;
 use exports_left_for_their_readers::the_exports_left_for_their_readers;
 pub(crate) use exports_left_for_their_readers::{
     LoweredExportsLeftForTheirReaders, the_layout_a_texture_rests_in_for_its_readers,
@@ -48,6 +51,24 @@ impl BoundResource {
             Self::StorageBuffer(_) => DeclaredResourceKind::StorageBuffer,
             Self::GeometryBuffer(_) => DeclaredResourceKind::GeometryBuffer,
             Self::PixelBuffer(_) => DeclaredResourceKind::PixelBuffer,
+        }
+    }
+
+    /// The registration of the texture this names; `None` for a buffer.
+    pub(crate) fn texture_registration(&self) -> Option<&TextureRegistration> {
+        match self {
+            Self::Texture(registration) => Some(registration),
+            Self::StorageBuffer(_) | Self::GeometryBuffer(_) | Self::PixelBuffer(_) => None,
+        }
+    }
+
+    /// The Vulkan buffer this names; `None` for a texture.
+    pub(crate) fn vulkan_buffer(&self) -> Option<vulkanalia::vk::Buffer> {
+        use crate::vulkan::rhi::VulkanBufferLike as _;
+        match self {
+            Self::Texture(_) => None,
+            Self::StorageBuffer(buffer) | Self::GeometryBuffer(buffer) => Some(buffer.vk_buffer()),
+            Self::PixelBuffer(pixel_buffer) => Some(pixel_buffer.vk_buffer()),
         }
     }
 
@@ -413,11 +434,9 @@ pub(crate) struct LoweredTarget<V> {
     pub(crate) start: LoweredTargetStart<V>,
 }
 
-/// A texture a lowered raster pass binds, in the layout its descriptor
-/// requires.
+/// A texture a lowered raster pass binds.
 pub(crate) struct LoweredBoundTexture {
     pub(crate) registration: TextureRegistration,
-    pub(crate) required_layout: VulkanLayout,
     /// Whether the pass writes it, through a storage image.
     pub(crate) written: bool,
 }
@@ -455,7 +474,7 @@ pub(crate) struct LoweredRasterPass {
     pub(crate) draw: OffscreenDraw,
 }
 
-/// One pass lowered, recorded by [`super::pass_recording::PassRecorder`].
+/// One pass lowered, recorded by [`super::pass_recording::RecordedPassList`].
 pub(crate) enum LoweredPass {
     Raster(Box<LoweredRasterPass>),
     Compute(Box<LoweredComputePass>),
@@ -485,6 +504,9 @@ pub(crate) struct LoweredComputePass {
 pub(crate) struct LoweredPassNamed {
     pub(crate) name: String,
     pub(crate) pass: LoweredPass,
+    /// Every access the pass makes, which its barriers are planned from: a
+    /// raster pass's targets last, the color ones in the order it draws them.
+    pub(crate) accesses: Vec<LoweredAccess>,
 }
 
 impl LoweredPassNamed {
@@ -518,9 +540,12 @@ impl GpuContext {
             .iter()
             .map(|pass| {
                 self.lower_one_pass(bound, pass)
-                    .map(|lowered| LoweredPassNamed {
-                        name: pass.name.clone(),
-                        pass: lowered,
+                    .and_then(|lowered| {
+                        Ok(LoweredPassNamed {
+                            name: pass.name.clone(),
+                            pass: lowered,
+                            accesses: the_accesses_of(bound, pass)?,
+                        })
                     })
                     .map_err(|refusal| refused_in_the_pass_named(&pass.name, refusal))
             })
@@ -586,8 +611,6 @@ impl GpuContext {
                     )?;
                     bound_textures.push(LoweredBoundTexture {
                         registration: registration.clone(),
-                        required_layout:
-                            SurfaceBoundKernelBindingResource::SAMPLED_TEXTURE_REQUIRED_LAYOUT,
                         written: false,
                     });
                 }
@@ -598,8 +621,6 @@ impl GpuContext {
                     draw_bindings.set_storage_image(binding, registration.texture())?;
                     bound_textures.push(LoweredBoundTexture {
                         registration: registration.clone(),
-                        required_layout:
-                            SurfaceBoundKernelBindingResource::STORAGE_IMAGE_REQUIRED_LAYOUT,
                         written: access.usage.writes(),
                     });
                 }
@@ -853,8 +874,8 @@ fn lower_a_compute_pass(
 /// bindings of one image are let through: both hold it in the one general
 /// layout, and which invocation's write a read sees is the shader's own, as
 /// for one image bound at two storage bindings. Two passes naming one image
-/// under two resources need no refusal: the recording tracks each image's
-/// layout, whatever resource names it, and barriers every access.
+/// under two resources need no refusal: the render graph tracks each
+/// image's state, whatever resource names it.
 ///
 /// A helper process's list never reaches this with such a pass: declaring
 /// it, the escalate refuses a draw binding or targeting an image it draws

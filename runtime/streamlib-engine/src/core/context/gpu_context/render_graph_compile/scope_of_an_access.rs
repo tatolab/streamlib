@@ -62,6 +62,13 @@ pub(crate) enum GraphAccessKind {
     },
 }
 
+impl GraphAccessKind {
+    /// Whether the access writes what it names.
+    pub(crate) fn writes(self) -> bool {
+        scope_of(self, VulkanStage::NONE, true).writes_anything()
+    }
+}
+
 /// What one access needs of each subresource it names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AccessScope {
@@ -78,6 +85,29 @@ pub(crate) struct AccessScope {
 }
 
 impl AccessScope {
+    /// Only read, by `readers`: an image in `layout`, or a buffer in none.
+    pub(crate) fn only_reading(readers: StagesAndAccesses, layout: Option<VulkanLayout>) -> Self {
+        Self {
+            reads: readers,
+            writes: StagesAndAccesses::NOTHING,
+            waits_in: readers,
+            layout,
+            discards: false,
+        }
+    }
+
+    /// What this and `other`, two accesses one pass makes of one subresource
+    /// in one layout, need together.
+    pub(crate) fn together_with(self, other: Self) -> Self {
+        Self {
+            reads: self.reads.and(other.reads),
+            writes: self.writes.and(other.writes),
+            waits_in: self.waits_in.and(other.waits_in),
+            layout: self.layout,
+            discards: self.discards && other.discards,
+        }
+    }
+
     pub(crate) fn writes_anything(self) -> bool {
         self.writes.accesses.0 != 0
     }
@@ -88,61 +118,51 @@ pub(crate) const FRAGMENT_TESTS: VulkanStage =
     VulkanStage(VulkanStage::EARLY_FRAGMENT_TESTS.0 | VulkanStage::LATE_FRAGMENT_TESTS.0);
 
 /// What `kind` needs, made by a shader in `shader_stages` where it is a
-/// binding; `is_an_image` tells a buffer, which has no layout, from an image.
+/// binding. A layout is named where the access is of an image: by its kind, or
+/// for a transfer, which may be of either, by `is_an_image`.
 pub(crate) fn scope_of(
     kind: GraphAccessKind,
     shader_stages: VulkanStage,
     is_an_image: bool,
 ) -> AccessScope {
-    let only_reads = |stages, accesses, layout| AccessScope {
-        reads: StagesAndAccesses::of(stages, accesses),
-        writes: StagesAndAccesses::NOTHING,
-        waits_in: StagesAndAccesses::of(stages, accesses),
-        layout,
-        discards: false,
+    let only_reads = |stages, accesses, layout| {
+        AccessScope::only_reading(StagesAndAccesses::of(stages, accesses), layout)
     };
-    let image_layout = |layout| is_an_image.then_some(layout);
-    let read_and_written = |stages,
-                            read: Option<VulkanAccess>,
-                            written: Option<VulkanAccess>,
-                            waits_with: VulkanAccess,
-                            layout,
-                            discards| {
-        let reads = read.map_or(StagesAndAccesses::NOTHING, |accesses| {
-            StagesAndAccesses::of(stages, accesses)
-        });
-        let writes = written.map_or(StagesAndAccesses::NOTHING, |accesses| {
-            StagesAndAccesses::of(stages, accesses)
-        });
-        AccessScope {
-            reads,
-            writes,
-            waits_in: StagesAndAccesses::of(stages, waits_with),
+    let transfer_layout = |layout| is_an_image.then_some(layout);
+    // Waits where it reads and writes.
+    let read_and_written =
+        |stages, read: Option<VulkanAccess>, written: Option<VulkanAccess>, layout| {
+            let made = |accesses: Option<VulkanAccess>| {
+                accesses.map_or(StagesAndAccesses::NOTHING, |accesses| {
+                    StagesAndAccesses::of(stages, accesses)
+                })
+            };
+            AccessScope {
+                reads: made(read),
+                writes: made(written),
+                waits_in: made(read).and(made(written)),
+                layout,
+                discards: false,
+            }
+        };
+    let storage = |reads: bool, writes: bool, layout| {
+        read_and_written(
+            shader_stages,
+            reads.then_some(VulkanAccess::SHADER_STORAGE_READ),
+            writes.then_some(VulkanAccess::SHADER_STORAGE_WRITE),
             layout,
-            discards,
-        }
+        )
     };
     match kind {
         GraphAccessKind::SampledRead => only_reads(
             shader_stages,
             VulkanAccess::SHADER_SAMPLED_READ,
-            image_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL),
+            Some(VulkanLayout::SHADER_READ_ONLY_OPTIMAL),
         ),
-        GraphAccessKind::StorageImage { reads, writes }
-        | GraphAccessKind::StorageBuffer { reads, writes } => {
-            let read = reads.then_some(VulkanAccess::SHADER_STORAGE_READ);
-            let written = writes.then_some(VulkanAccess::SHADER_STORAGE_WRITE);
-            let waits_with =
-                read.unwrap_or(VulkanAccess::NONE) | written.unwrap_or(VulkanAccess::NONE);
-            read_and_written(
-                shader_stages,
-                read,
-                written,
-                waits_with,
-                image_layout(VulkanLayout::GENERAL),
-                false,
-            )
+        GraphAccessKind::StorageImage { reads, writes } => {
+            storage(reads, writes, Some(VulkanLayout::GENERAL))
         }
+        GraphAccessKind::StorageBuffer { reads, writes } => storage(reads, writes, None),
         GraphAccessKind::VertexBuffer => only_reads(
             VulkanStage::VERTEX_INPUT,
             VulkanAccess::VERTEX_ATTRIBUTE_READ,
@@ -151,44 +171,47 @@ pub(crate) fn scope_of(
         GraphAccessKind::IndexBuffer => {
             only_reads(VulkanStage::VERTEX_INPUT, VulkanAccess::INDEX_READ, None)
         }
-        GraphAccessKind::ColorTarget { load } => {
-            let read = load
-                .reads_what_it_held()
-                .then_some(VulkanAccess::COLOR_ATTACHMENT_READ);
-            read_and_written(
+        GraphAccessKind::ColorTarget { load } => AccessScope {
+            discards: !load.reads_what_it_held(),
+            ..read_and_written(
                 VulkanStage::COLOR_ATTACHMENT_OUTPUT,
-                read,
+                load.reads_what_it_held()
+                    .then_some(VulkanAccess::COLOR_ATTACHMENT_READ),
                 Some(VulkanAccess::COLOR_ATTACHMENT_WRITE),
-                read.unwrap_or(VulkanAccess::NONE) | VulkanAccess::COLOR_ATTACHMENT_WRITE,
-                image_layout(VulkanLayout::COLOR_ATTACHMENT_OPTIMAL),
-                !load.reads_what_it_held(),
+                Some(VulkanLayout::COLOR_ATTACHMENT_OPTIMAL),
             )
-        }
-        // The depth test reads the attachment however it starts, so its
-        // barrier always makes earlier writes visible to the read.
-        GraphAccessKind::DepthTarget { load } => read_and_written(
-            FRAGMENT_TESTS,
-            load.reads_what_it_held()
-                .then_some(VulkanAccess::DEPTH_STENCIL_ATTACHMENT_READ),
-            Some(VulkanAccess::DEPTH_STENCIL_ATTACHMENT_WRITE),
-            VulkanAccess::DEPTH_STENCIL_ATTACHMENT_READ
-                | VulkanAccess::DEPTH_STENCIL_ATTACHMENT_WRITE,
-            image_layout(VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL),
-            !load.reads_what_it_held(),
-        ),
+        },
+        GraphAccessKind::DepthTarget { load } => AccessScope {
+            // The depth test reads the attachment however it starts, so its
+            // barrier always makes earlier writes visible to the read.
+            waits_in: StagesAndAccesses::of(
+                FRAGMENT_TESTS,
+                VulkanAccess::DEPTH_STENCIL_ATTACHMENT_READ
+                    | VulkanAccess::DEPTH_STENCIL_ATTACHMENT_WRITE,
+            ),
+            discards: !load.reads_what_it_held(),
+            ..read_and_written(
+                FRAGMENT_TESTS,
+                load.reads_what_it_held()
+                    .then_some(VulkanAccess::DEPTH_STENCIL_ATTACHMENT_READ),
+                Some(VulkanAccess::DEPTH_STENCIL_ATTACHMENT_WRITE),
+                Some(VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL),
+            )
+        },
         GraphAccessKind::TransferSource => only_reads(
             VulkanStage::ALL_TRANSFER,
             VulkanAccess::TRANSFER_READ,
-            image_layout(VulkanLayout::TRANSFER_SRC_OPTIMAL),
+            transfer_layout(VulkanLayout::TRANSFER_SRC_OPTIMAL),
         ),
-        GraphAccessKind::TransferDestination { discards } => read_and_written(
-            VulkanStage::ALL_TRANSFER,
-            None,
-            Some(VulkanAccess::TRANSFER_WRITE),
-            VulkanAccess::TRANSFER_WRITE,
-            image_layout(VulkanLayout::TRANSFER_DST_OPTIMAL),
+        GraphAccessKind::TransferDestination { discards } => AccessScope {
             discards,
-        ),
+            ..read_and_written(
+                VulkanStage::ALL_TRANSFER,
+                None,
+                Some(VulkanAccess::TRANSFER_WRITE),
+                transfer_layout(VulkanLayout::TRANSFER_DST_OPTIMAL),
+            )
+        },
     }
 }
 

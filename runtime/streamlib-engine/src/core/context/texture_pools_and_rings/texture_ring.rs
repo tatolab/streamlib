@@ -9,6 +9,8 @@
 //! texture cache); per-frame rotation via [`TextureRing::acquire_next`]
 //! is Limited-safe and never escalates.
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::core::context::TextureAccessLeft;
 use std::ffi::c_void;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -289,8 +291,10 @@ impl TextureRingInner {
                 height,
             )
         }?;
-        self.gpu
-            .update_texture_registration_layout(slot.surface_id(), upload.final_texture_layout);
+        self.gpu.note_the_access_left_on_a_registered_texture(
+            slot.surface_id(),
+            TextureAccessLeft::visible_to_every_later_command(upload.final_texture_layout),
+        );
         Ok(())
     }
 
@@ -717,6 +721,53 @@ mod tests {
         assert_ne!(slot1.surface_id(), slot0.surface_id(), "ring should rotate");
         ring.copy_pixel_buffer_to_slot(&slot1, &pixel_buffer, 32, 32)
             .expect("amortized copy on second slot must succeed");
+    }
+
+    /// A pass list samples what an upload into a slot wrote, and the next
+    /// upload into the slot lands after the list, each finding the slot's
+    /// texture where the other left it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pass_list_samples_what_an_upload_into_a_slot_wrote() {
+        use crate::core::context::gpu_context::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
+        use crate::core::rhi::{PixelFormat, VulkanLayout};
+
+        let Some((gpu, full)) = fresh_full_access() else {
+            println!("Skipping - no GPU device available");
+            return;
+        };
+        let ring = full
+            .create_texture_ring(
+                32,
+                32,
+                TextureFormat::Rgba8Unorm,
+                TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING,
+                1,
+            )
+            .expect("a ring of one slot");
+        let slot = ring.acquire_next();
+        let (_pool_id, pixel_buffer) = gpu
+            .acquire_pixel_buffer(32, 32, PixelFormat::Rgba32)
+            .expect("a pixel buffer");
+        let sampling = OnePassOverASurface::sampling(&gpu, slot.surface_id());
+        for shade in [0xA5_u8, 0x3C] {
+            let uploaded = vec![shade; 32 * 32 * 4];
+            pixel_buffer
+                .write_this_plane_from(0, &uploaded)
+                .expect("the pixel buffer is written");
+            ring.copy_pixel_buffer_to_slot(&slot, &pixel_buffer, 32, 32)
+                .expect("the upload");
+            let left =
+                gpu.resolve_texture_registration_by_surface_id(slot.surface_id(), None, 32, 32);
+            assert_eq!(
+                left.expect("the slot's texture").access_left(),
+                TextureAccessLeft::visible_to_every_later_command(
+                    VulkanLayout::SHADER_READ_ONLY_OPTIMAL
+                ),
+            );
+            sampling.finish(sampling.submit());
+            assert_eq!(sampling.sampled_texels(), uploaded);
+        }
     }
 
     /// Microbench: amortized `copy_pixel_buffer_to_slot` vs. the generic

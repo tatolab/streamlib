@@ -99,6 +99,13 @@ impl SubresourceState {
         }
     }
 
+    /// A subresource in `layout` that may have been written by another device
+    /// or the host, in no command of this queue: nothing here can be waited
+    /// on, and the first access takes a barrier making the write visible.
+    pub(crate) const fn written_outside_every_queue(layout: VulkanLayout) -> Self {
+        Self::written_in(layout, StagesAndAccesses::NOTHING)
+    }
+
     /// Whether nothing has written the subresource.
     pub(crate) fn was_never_written(&self) -> bool {
         self.layout == VulkanLayout::UNDEFINED && self.last_write == LastWrite::Nothing

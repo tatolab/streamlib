@@ -15,9 +15,10 @@ use super::super::scope_of_an_access::{
     AccessScope, scope_of, where_a_later_reader_reads_a_buffer,
     where_a_later_reader_reads_an_image_in,
 };
+use super::super::subresource_states::LastWrite;
 use super::super::{
-    AfterTheGraph, CompiledRenderGraph, GraphPassKind, GraphResourceKey, LastWrite,
-    RenderGraphOfOneCompile, SubresourceState,
+    AfterTheGraph, CompiledRenderGraph, GraphPassKind, GraphResourceKey, RenderGraphOfOneCompile,
+    SubresourceState,
 };
 use crate::vulkan::rhi::{BarrierBatch, StagesAndAccesses, VulkanAccess, VulkanStage};
 
@@ -62,6 +63,19 @@ impl EarlierAccess {
             ordered_before: readers.stages.0,
             available: true,
             visible_to: vec![(readers.stages.0, readers.accesses.0)],
+        }
+    }
+
+    /// A write in no command of any queue here, over before the graph was
+    /// submitted: nothing is left to wait on, and no access here sees it until
+    /// a barrier names where.
+    fn written_outside_every_queue() -> Self {
+        Self {
+            stages: VulkanStage::NONE.0,
+            written: VulkanAccess::MEMORY_WRITE.0,
+            ordered_before: u64::MAX,
+            available: true,
+            visible_to: Vec::new(),
         }
     }
 
@@ -112,7 +126,12 @@ fn subresources_named(
 ) -> (AccessScope, Vec<SubresourceKey>) {
     let resource = &graph.resources[access.resource];
     let is_an_image = matches!(resource.key, GraphResourceKey::Image(_));
-    let scope = scope_of(access.kind, access.shader_stages, is_an_image);
+    let mut scope = scope_of(access.kind, access.shader_stages, is_an_image);
+    // What a pass does not reach keeps what it holds, whatever the pass
+    // does with the texels it does reach.
+    if access.leaves_texels_alone {
+        scope.discards = false;
+    }
     let (levels, layers) = if is_an_image {
         (access.levels.clone(), access.layers.clone())
     } else {
@@ -259,6 +278,9 @@ fn run_the_compiled_graph(
 fn entering(entry: SubresourceState) -> ReferenceSubresource {
     let latest_write = match entry.last_write {
         LastWrite::Nothing | LastWrite::VisibleToEveryLaterCommand => None,
+        LastWrite::In(written) if written.is_nothing() && entry.visible_to.is_nothing() => {
+            Some(EarlierAccess::written_outside_every_queue())
+        }
         LastWrite::In(written) if written.accesses.0 == 0 => {
             Some(EarlierAccess::visible_to(entry.visible_to))
         }
@@ -340,7 +362,8 @@ fn run_one_barrier(
     let carry = |earlier: &mut EarlierAccess| {
         let directly = earlier.stages != 0 && earlier.stages & !src.stages.0 == 0;
         let chained = earlier.ordered_before & src.stages.0 != 0;
-        if !(directly || chained) {
+        let nothing_to_wait_on = earlier.stages == VulkanStage::NONE.0;
+        if !(directly || chained || nothing_to_wait_on) {
             return false;
         }
         earlier.ordered_before |= dst.stages.0;

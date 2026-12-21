@@ -9,6 +9,7 @@ mod cpu_readback_residency_and_display_importable_tests;
 mod device_export_and_write_back_tests;
 mod storage_buffer_cpu_readback_tests;
 
+use crate::core::context::TextureAccessLeft;
 use crate::core::rhi::{PixelBuffer, TextureDescriptor, TextureUsages};
 use crate::host_rhi::{VulkanAccess, VulkanStage};
 use streamlib_surface_client::ViewedFrameReadBy;
@@ -191,10 +192,12 @@ impl RotatingProducerPublishedFrame {
         let (_, ring_upload_source) = gpu
             .acquire_pixel_buffer(SURFACE_WIDTH, SURFACE_HEIGHT, PixelFormat::Rgba32)
             .expect("acquire the ring's upload source");
-        gpu.register_texture_with_layout(
+        gpu.register_texture_left_as(
             &surface_id,
             producer_ring_texture.clone(),
-            VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+            TextureAccessLeft::visible_to_every_later_command(
+                VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+            ),
         );
 
         let published = Self {

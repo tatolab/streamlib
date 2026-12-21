@@ -10,6 +10,7 @@ use std::ops::Range;
 use streamlib_consumer_rhi::VulkanLayout;
 
 use super::vulkan_pipeline_flags::{VulkanAccess, VulkanStage};
+use crate::core::rhi::TextureFormat;
 
 /// Stages, and the accesses made in them, as one barrier side names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -59,14 +60,18 @@ impl StagesAndAccesses {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum ImageAspect {
     Color,
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "a pass list names it once it records the planned barriers"
-        )
-    )]
     Depth,
+}
+
+impl ImageAspect {
+    /// The aspect an image of `format` has.
+    pub(crate) fn of_the_format(format: TextureFormat) -> Self {
+        if format.is_depth() {
+            Self::Depth
+        } else {
+            Self::Color
+        }
+    }
 }
 
 /// One image barrier of a batch, over `levels` of `layers`.

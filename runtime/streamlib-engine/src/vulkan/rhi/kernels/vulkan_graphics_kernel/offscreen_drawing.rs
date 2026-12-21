@@ -27,8 +27,24 @@ impl VulkanGraphicsKernelInner {
     /// attachment the pipeline declares, using slot 0 of the descriptor ring.
     /// Owns its own command buffer and fence; submits, waits, and returns.
     /// Convenience for unit tests and one-shot renderers; a caller drawing
-    /// several passes records each with [`Self::record_offscreen_pass`] into
-    /// one command buffer instead, and waits once.
+    /// several passes records each with
+    /// [`Self::record_offscreen_pass_behind_its_barriers`] into one command
+    /// buffer instead, and waits once.
+    ///
+    /// Each attachment enters behind a barrier on every prior stage and
+    /// write. A cleared attachment enters from UNDEFINED, discarding what it
+    /// held; a kept one enters from the layout its start names, and the draw
+    /// goes over its pixels. The targets are left in
+    /// `COLOR_ATTACHMENT_OPTIMAL` and `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`,
+    /// which the caller tracks.
+    ///
+    /// A color target draws into one mip level, its `mip_level`, but the entry
+    /// barrier covers every level, so the one layout the caller tracks stays
+    /// true of each. That is why a texture with a mip chain is refused
+    /// [`OffscreenAttachmentStart::ClearTo`], whose UNDEFINED entry would
+    /// discard the levels the draw leaves alone, and clears its drawn level
+    /// with [`OffscreenAttachmentStart::ClearLevelTo`], which names the layout
+    /// every level is in now.
     pub(crate) fn offscreen_render(
         &self,
         frame_index: u32,
@@ -136,34 +152,22 @@ impl VulkanGraphicsKernelInner {
     }
 
     /// Record one offscreen pass into `command_buffer`, which the caller has
-    /// begun and submits: each attachment's entry barrier, the rendering scope,
-    /// and the bind and draw through slot `frame_index` of the descriptor ring.
-    ///
-    /// Each attachment enters behind a barrier on every prior stage and
-    /// write, so a pass recorded after another in the same command buffer
-    /// starts once the earlier one is done with its targets. A cleared
-    /// attachment enters from UNDEFINED, discarding what it held; a kept one
-    /// enters from the layout its start names, and the pass draws over its
-    /// pixels. The targets are left in `COLOR_ATTACHMENT_OPTIMAL` and
-    /// `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`, which the caller tracks.
-    ///
-    /// A color target draws into one mip level, its `mip_level`, through a
-    /// view of that level alone, but a texture keeps one layout across all
-    /// its levels: the entry barrier covers every level, and every level
-    /// leaves the pass in the attachment layout, so the one layout the caller
-    /// tracks stays true of each level. The levels the pass does not draw
-    /// keep their contents, because the barrier leaves the layout they are
-    /// in without discarding them. That is why a texture with a mip chain is
-    /// refused [`OffscreenAttachmentStart::ClearTo`], which enters from
-    /// UNDEFINED and would discard them, and clears its drawn level with
-    /// [`OffscreenAttachmentStart::ClearLevelTo`], which names the layout
-    /// every level is in now. A one-level texture takes any start.
+    /// begun and submits: whatever `record_its_barriers` records, which
+    /// leaves each target's drawn level in its attachment layout with its
+    /// earlier accesses waited on, then the rendering scope, and the bind and
+    /// draw through slot `frame_index` of the descriptor ring. The layout each
+    /// start names is not read, and each drawn level is left in its attachment
+    /// layout.
     ///
     /// The targets and the staged state are checked before anything is
     /// recorded, so a refused pass leaves the command buffer as it found it:
     /// the color targets [`Self::resolve_the_color_targets`] takes and the
     /// depth target [`Self::depth_attachment_of`] takes.
-    pub(crate) fn record_offscreen_pass(
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the pass's command buffer, ring slot, staged state, targets, extent, draw and barriers"
+    )]
+    pub(crate) fn record_offscreen_pass_behind_its_barriers(
         &self,
         command_buffer: vk::CommandBuffer,
         frame_index: u32,
@@ -172,18 +176,23 @@ impl VulkanGraphicsKernelInner {
         depth_target: Option<OffscreenDepthTarget<'_>>,
         extent: (u32, u32),
         draw: OffscreenDraw,
+        record_its_barriers: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
         let color_attachments = self.resolve_the_color_targets(color_targets, extent)?;
         let depth_attachment = self.depth_attachment_of(depth_target.as_ref(), extent)?;
-        self.record_resolved_offscreen_pass(
+        let offscreen_draw = Self::draw_over_the_whole_extent(draw, extent);
+        let pending = self.check_the_staged_state_for(frame_index, staged, &offscreen_draw)?;
+        record_its_barriers()?;
+        self.record_the_rendering_scope(
             command_buffer,
             frame_index,
-            staged,
+            &pending,
             &color_attachments,
             depth_attachment.as_ref(),
             extent,
-            draw,
-        )
+            offscreen_draw,
+        );
+        Ok(())
     }
 
     /// `draw`, its viewport and scissor the whole of `extent` where it names
@@ -206,8 +215,9 @@ impl VulkanGraphicsKernelInner {
         }
     }
 
-    /// [`Self::record_offscreen_pass`] of attachments already resolved and
-    /// checked, refusing only staged state the draw is missing.
+    /// Record the pass of [`Self::offscreen_render`], its attachments already
+    /// resolved and checked: each one's entry barrier, then the rendering
+    /// scope, refusing only staged state the draw is missing.
     fn record_resolved_offscreen_pass(
         &self,
         command_buffer: vk::CommandBuffer,

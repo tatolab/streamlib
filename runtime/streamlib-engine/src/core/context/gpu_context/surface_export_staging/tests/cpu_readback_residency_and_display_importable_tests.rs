@@ -4,6 +4,7 @@
 //! CPU-readback stagings, one allocation per residency, refill and write-back refusals, timeline edges, and display-importable images a viewer reads.
 
 use super::*;
+use crate::core::context::TextureAccessLeft;
 
 /// The bytes of a host-visible staging, read the way its consumer
 /// does: straight off the mapping, with no device-to-host hop. That
@@ -34,10 +35,10 @@ fn a_cpu_readback_of_a_texture_backed_surface_lands_its_pixels_on_the_mapping() 
     };
     let surface_id = uuid::Uuid::new_v4().to_string();
     let kernel_output_texture = create_producer_owned_texture(&gpu);
-    gpu.register_texture_with_layout(
+    gpu.register_texture_left_as(
         &surface_id,
         kernel_output_texture.clone(),
-        VulkanLayout::UNDEFINED,
+        TextureAccessLeft::never_written(),
     );
 
     let (_, upload_source) = gpu
@@ -704,7 +705,11 @@ fn a_viewed_texture_frame_is_copied_into_a_tiled_dma_buf_image_holding_its_pixel
         crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let surface_id = uuid::Uuid::new_v4().to_string();
     let viewed_texture = create_producer_owned_texture(&gpu);
-    gpu.register_texture_with_layout(&surface_id, viewed_texture.clone(), VulkanLayout::UNDEFINED);
+    gpu.register_texture_left_as(
+        &surface_id,
+        viewed_texture.clone(),
+        TextureAccessLeft::never_written(),
+    );
     let (_, upload_source) = gpu
         .acquire_pixel_buffer(SURFACE_WIDTH, SURFACE_HEIGHT, PixelFormat::Rgba32)
         .expect("acquire the frame's upload source");
@@ -765,7 +770,11 @@ fn a_viewed_texture_frame_read_by_cpu_is_copied_into_a_cpu_readback_staging() {
         crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let surface_id = uuid::Uuid::new_v4().to_string();
     let viewed_texture = create_producer_owned_texture(&gpu);
-    gpu.register_texture_with_layout(&surface_id, viewed_texture.clone(), VulkanLayout::UNDEFINED);
+    gpu.register_texture_left_as(
+        &surface_id,
+        viewed_texture.clone(),
+        TextureAccessLeft::never_written(),
+    );
     let (_, upload_source) = gpu
         .acquire_pixel_buffer(SURFACE_WIDTH, SURFACE_HEIGHT, PixelFormat::Rgba32)
         .expect("acquire the frame's upload source");
@@ -891,7 +900,11 @@ fn a_viewed_frame_already_in_a_tiled_dma_buf_image_answers_its_own_slot() {
         return;
     };
     let surface_id = uuid::Uuid::new_v4().to_string();
-    gpu.register_texture_with_layout(&surface_id, render_target, VulkanLayout::GENERAL);
+    gpu.register_texture_left_as(
+        &surface_id,
+        render_target,
+        TextureAccessLeft::visible_to_every_later_command(VulkanLayout::GENERAL),
+    );
 
     assert_eq!(
         gpu.surface_share_id_a_viewer_reads_the_frame_through(

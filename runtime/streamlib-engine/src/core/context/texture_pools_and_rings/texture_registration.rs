@@ -7,28 +7,23 @@ use std::sync::Arc;
 use crate::core::rhi::Texture;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use std::sync::atomic::{AtomicI32, Ordering};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use streamlib_consumer_rhi::VulkanLayout;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::surface_completion_timeline::SurfaceCompletionTimeline;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::texture_access_left::TextureAccessLeft;
 
 /// Rich data backing a [`TextureRegistration`], reached through the
 /// registration's opaque handle.
 pub(crate) struct TextureRegistrationInner {
     pub(crate) texture: Texture,
-    /// Last-known Vulkan image layout. Producers update after their
-    /// final layout transition; consumers read before issuing their
-    /// own barrier and update after.
-    ///
-    /// Multi-consumer races are tolerated: Vulkan barriers are
-    /// serialized by the queue mutex, so the GPU work each consumer
-    /// submits is correct regardless of which one wins the atomic
-    /// update; the field tracks "best-known stable layout for the
-    /// next reader."
+    /// What the latest submission touching the texture left it in: its
+    /// layout, and the stages and accesses the next access waits on. Noted
+    /// once the submission is made, under the lock pass lists submit under
+    /// where the writer takes it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) current_layout: AtomicI32,
+    access_left: parking_lot::Mutex<TextureAccessLeft>,
     /// The timeline the texture's writes signal as they complete, for a
     /// texture another process imports with one; `None` for every other.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -52,45 +47,46 @@ pub struct TextureRegistration {
 
 // SAFETY: `handle` points at an `Arc<TextureRegistrationInner>` whose
 // interior is Send+Sync (Texture is Send+Sync per its own unsafe
-// impls; AtomicI32 is Send+Sync by definition).
+// impls; the access left is plain data behind a mutex).
 unsafe impl Send for TextureRegistration {}
 unsafe impl Sync for TextureRegistration {}
 
 impl TextureRegistration {
-    /// Construct a registration with an initial layout.
+    /// Construct a registration of a texture left as `access_left` names.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn new(texture: Texture, initial_layout: VulkanLayout) -> Self {
-        Self::with_completion_timeline(texture, initial_layout, None)
+    pub fn new(texture: Texture, access_left: TextureAccessLeft) -> Self {
+        Self::with_completion_timeline(texture, access_left, None)
     }
 
-    /// Construct a registration with an initial layout whose writes signal
-    /// `completion_timeline`, where it has one, as they complete.
+    /// Construct a registration of a texture left as `access_left` names,
+    /// whose writes signal `completion_timeline`, where it has one, as they
+    /// complete.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn with_completion_timeline(
         texture: Texture,
-        initial_layout: VulkanLayout,
+        access_left: TextureAccessLeft,
         completion_timeline: Option<Arc<SurfaceCompletionTimeline>>,
     ) -> Self {
         let inner = TextureRegistrationInner {
             texture,
-            current_layout: AtomicI32::new(initial_layout.0),
+            access_left: parking_lot::Mutex::new(access_left),
             completion_timeline,
             stays_in_the_allocating_process: false,
         };
         Self::from_arc_into_raw(Arc::new(inner))
     }
 
-    /// Construct a registration with an initial layout of a texture allocated
-    /// to stay in this process, which no other process imports and whose
+    /// Construct a registration, left as `access_left` names, of a texture
+    /// allocated to stay in this process, which no other process imports and whose
     /// writes signal no completion timeline.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn of_a_texture_staying_in_the_allocating_process(
         texture: Texture,
-        initial_layout: VulkanLayout,
+        access_left: TextureAccessLeft,
     ) -> Self {
         let inner = TextureRegistrationInner {
             texture,
-            current_layout: AtomicI32::new(initial_layout.0),
+            access_left: parking_lot::Mutex::new(access_left),
             completion_timeline: None,
             stays_in_the_allocating_process: true,
         };
@@ -170,10 +166,16 @@ impl TextureRegistration {
     /// Last-known `VkImageLayout` the texture is in.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn current_layout(&self) -> VulkanLayout {
+        self.access_left().layout()
+    }
+
+    /// What the latest submission touching the texture left it in.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub fn access_left(&self) -> TextureAccessLeft {
         if self.handle.is_null() {
-            return VulkanLayout::UNDEFINED;
+            return TextureAccessLeft::never_written();
         }
-        VulkanLayout(self.host_inner().current_layout.load(Ordering::Acquire))
+        *self.host_inner().access_left.lock()
     }
 
     /// The layout a reader barriers the texture from: the last-known one,
@@ -195,15 +197,14 @@ impl TextureRegistration {
         }
     }
 
-    /// Record a new last-known layout.
+    /// Note what a submission touching the texture outside a pass list left
+    /// it in, or what a pass list did.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn update_layout(&self, new_layout: VulkanLayout) {
+    pub fn note_the_access_left(&self, access_left: TextureAccessLeft) {
         if self.handle.is_null() {
             return;
         }
-        self.host_inner()
-            .current_layout
-            .store(new_layout.0, Ordering::Release);
+        *self.host_inner().access_left.lock() = access_left;
     }
 }
 
@@ -285,7 +286,7 @@ mod tests {
         let registration_of = |desc: TextureDescriptor<'_>| {
             TextureRegistration::new(
                 gpu.device().create_texture(&desc).expect("a texture"),
-                VulkanLayout::UNDEFINED,
+                TextureAccessLeft::never_written(),
             )
         };
         let flat = registration_of(
@@ -304,8 +305,10 @@ mod tests {
                 .with_mip_level_count(4),
             )
             .expect("a mip chain");
-        let mip_chain =
-            TextureRegistration::new(mip_chain_held.texture().clone(), VulkanLayout::UNDEFINED);
+        let mip_chain = TextureRegistration::new(
+            mip_chain_held.texture().clone(),
+            TextureAccessLeft::never_written(),
+        );
         let depth = registration_of(
             TextureDescriptor::new(64, 64, TextureFormat::Depth32Float)
                 .with_usage(TextureUsages::DEPTH_ATTACHMENT),
@@ -330,7 +333,7 @@ mod tests {
                             .with_usage(TextureUsages::TEXTURE_BINDING),
                     )
                     .expect("a flat color texture staying in this process"),
-                VulkanLayout::UNDEFINED,
+                TextureAccessLeft::never_written(),
             );
         assert!(
             !flat_staying_in_this_process.may_cross_a_process(),
@@ -344,11 +347,15 @@ mod tests {
             println!("Skipping - no GPU device available");
             return;
         };
-        let reg = TextureRegistration::new(texture, VulkanLayout::UNDEFINED);
+        let reg = TextureRegistration::new(texture, TextureAccessLeft::never_written());
         assert_eq!(reg.current_layout(), VulkanLayout::UNDEFINED);
-        reg.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
+        reg.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+            VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+        ));
         assert_eq!(reg.current_layout(), VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
-        reg.update_layout(VulkanLayout::GENERAL);
+        reg.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+            VulkanLayout::GENERAL,
+        ));
         assert_eq!(reg.current_layout(), VulkanLayout::GENERAL);
     }
 
@@ -359,7 +366,7 @@ mod tests {
             println!("Skipping - no GPU device available");
             return;
         };
-        let reg = TextureRegistration::new(texture, VulkanLayout::UNDEFINED);
+        let reg = TextureRegistration::new(texture, TextureAccessLeft::never_written());
         let expected_for_an_untracked_texture = if cfg!(target_os = "macos") {
             VulkanLayout::GENERAL
         } else {
@@ -369,7 +376,9 @@ mod tests {
             reg.layout_a_reader_barriers_from(),
             expected_for_an_untracked_texture
         );
-        reg.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
+        reg.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+            VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+        ));
         assert_eq!(
             reg.layout_a_reader_barriers_from(),
             VulkanLayout::SHADER_READ_ONLY_OPTIMAL
@@ -382,7 +391,7 @@ mod tests {
             println!("Skipping - no GPU device available");
             return;
         };
-        let reg = TextureRegistration::new(texture, VulkanLayout::UNDEFINED);
+        let reg = TextureRegistration::new(texture, TextureAccessLeft::never_written());
         let layouts = [
             VulkanLayout::GENERAL,
             VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -396,7 +405,9 @@ mod tests {
                 let reg = reg.clone();
                 thread::spawn(move || {
                     for _ in 0..1000 {
-                        reg.update_layout(layout);
+                        reg.note_the_access_left(
+                            TextureAccessLeft::visible_to_every_later_command(layout),
+                        );
                     }
                 })
             })

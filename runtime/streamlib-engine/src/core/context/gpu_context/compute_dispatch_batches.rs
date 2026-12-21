@@ -12,7 +12,7 @@ use super::*;
 /// one.
 /// Owned rather than borrowing: a kernel and a registration are both opaque
 /// `Arc` handles whose clone is a refcount bump, and a cloned registration
-/// shares the very layout cell `update_layout` writes — so owning them costs a
+/// shares the very state `note_the_access_left` writes — so owning them costs a
 /// few increments and spares the caller a second set of vectors to borrow from.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub struct BatchedComputeKernelDispatch {

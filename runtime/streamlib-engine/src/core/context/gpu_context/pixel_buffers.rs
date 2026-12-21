@@ -253,7 +253,7 @@ impl GpuContext {
         }?;
         Ok(TextureRegistration::new(
             texture,
-            upload.final_texture_layout,
+            TextureAccessLeft::visible_to_every_later_command(upload.final_texture_layout),
         ))
     }
 
@@ -320,7 +320,11 @@ impl GpuContext {
             )
         }?;
 
-        self.register_texture_with_layout(surface_id, texture, upload.final_texture_layout);
+        self.register_texture_left_as(
+            surface_id,
+            texture,
+            TextureAccessLeft::visible_to_every_later_command(upload.final_texture_layout),
+        );
         Ok(())
     }
 
@@ -377,7 +381,11 @@ impl GpuContext {
                 },
                 |(upload, _upload_in_flight)| {
                     for registration in &written {
-                        registration.update_layout(upload.final_texture_layout);
+                        registration.note_the_access_left(
+                            TextureAccessLeft::visible_to_every_later_command(
+                                upload.final_texture_layout,
+                            ),
+                        );
                     }
                 },
             )?;

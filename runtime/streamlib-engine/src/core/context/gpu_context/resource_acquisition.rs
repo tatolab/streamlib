@@ -169,10 +169,10 @@ impl GpuContext {
             // SHADER_READ_ONLY_OPTIMAL and updates the registration
             // to match, so after the first per-frame copy the claim
             // and reality agree.
-            self.register_texture_with_layout(
+            self.register_texture_left_as(
                 &surface_id,
                 texture.clone(),
-                VulkanLayout::UNDEFINED,
+                TextureAccessLeft::never_written(),
             );
             slots.push(TextureRingSlot::new(
                 texture,

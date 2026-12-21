@@ -7,6 +7,7 @@
 
 use streamlib_ipc_types::ImageFrameDescriptorBody;
 
+use crate::core::context::TextureAccessLeft;
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::surfaces_and_their_stores::texture_layouts_published_to_the_surface_store::publish_the_layouts_a_dispatch_left_its_bound_textures_in;
 use crate::core::context::{
@@ -216,7 +217,11 @@ impl RgbaOrBgraImageFrameToPooledRgbaConversionStage {
         // belongs to the GPU, and a failed wait must not leave the tracked or the published
         // layout behind it.
         if let ResolvedSurfaceBacking::RegisteredTexture(registration) = source_backing {
-            registration.update_layout(LAYOUT_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_IN);
+            registration.note_the_access_left(TextureAccessLeft::read_in(
+                LAYOUT_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_IN,
+                VulkanStage::COMPUTE_SHADER,
+                VulkanAccess::SHADER_SAMPLED_READ,
+            ));
             publish_the_layouts_a_dispatch_left_its_bound_textures_in(
                 gpu,
                 &[(source_surface_id, registration)],

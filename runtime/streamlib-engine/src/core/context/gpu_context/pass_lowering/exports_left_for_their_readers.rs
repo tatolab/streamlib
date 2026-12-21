@@ -74,5 +74,6 @@ pub(super) fn the_exports_left_for_their_readers(
         pass: LoweredPass::ExportsLeftForTheirReaders(LoweredExportsLeftForTheirReaders {
             registrations,
         }),
+        accesses: Vec::new(),
     })
 }

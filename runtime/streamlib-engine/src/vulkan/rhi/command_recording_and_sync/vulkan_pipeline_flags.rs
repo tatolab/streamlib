@@ -28,6 +28,9 @@ impl VulkanStage {
     pub const COPY: Self = Self(vk::PipelineStageFlags2::COPY.bits());
     pub const BLIT: Self = Self(vk::PipelineStageFlags2::BLIT.bits());
     pub const COMPUTE_SHADER: Self = Self(vk::PipelineStageFlags2::COMPUTE_SHADER.bits());
+    /// Named only on a device whose ray tracing pipeline feature is on.
+    pub const RAY_TRACING_SHADER: Self =
+        Self(vk::PipelineStageFlags2::RAY_TRACING_SHADER_KHR.bits());
     pub const VERTEX_INPUT: Self = Self(vk::PipelineStageFlags2::VERTEX_INPUT.bits());
     pub const VERTEX_SHADER: Self = Self(vk::PipelineStageFlags2::VERTEX_SHADER.bits());
     pub const FRAGMENT_SHADER: Self = Self(vk::PipelineStageFlags2::FRAGMENT_SHADER.bits());

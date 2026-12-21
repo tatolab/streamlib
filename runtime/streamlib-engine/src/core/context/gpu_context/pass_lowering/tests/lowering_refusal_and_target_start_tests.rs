@@ -5,6 +5,8 @@
 //! how a color target starts.
 
 use super::*;
+use crate::core::context::TextureAccessLeft;
+use crate::core::rhi::TextureDescriptor;
 
 /// A texture of one level holds no chain below it to fill.
 ///
@@ -79,6 +81,62 @@ fn a_color_target_whose_contents_do_not_matter_starts_cleared() {
         matches!(target.start, LoweredTargetStart::ClearTo(value) if value == [0.0; 4]),
         "a target whose contents do not matter starts cleared to transparent black, never kept"
     );
+}
+
+/// Whether the one color target a full-screen draw over [`SIDE`]² clears is
+/// lowered as leaving texels of its level alone, drawn into `target`.
+fn a_clearing_draw_leaves_texels_alone(gpu: &GpuContext, target: &TextureDescriptor) -> bool {
+    let texture = gpu
+        .device()
+        .create_texture_local(target)
+        .expect("a color target");
+    let registration = TextureRegistration::new(texture, TextureAccessLeft::never_written());
+    let kernel_id = red_full_screen_kernel(gpu);
+    let mut bound = PassListBoundForOneSubmission::default();
+    let kernel_id = bind_the_graphics_kernel(gpu, &mut bound, &kernel_id);
+    let picture = bound_texture(&mut bound, "picture", &registration);
+    bound
+        .push(full_screen_raster_pass(
+            "paint",
+            &kernel_id,
+            vec![ResourceAccess::target(
+                picture,
+                AccessUsage::ColorTarget { location: 0 },
+                LoadOp::Clear(ClearValue::Color([0.0; 4])),
+            )],
+        ))
+        .expect("the raster pass declares");
+    let lowered = gpu.lower_the_pass_list(&bound).expect("the list lowers");
+    let [paint] = lowered.as_slice() else {
+        panic!("one pass lowered into {}", lowered.len());
+    };
+    let [target] = paint.accesses.as_slice() else {
+        panic!("the draw makes {} accesses", paint.accesses.len());
+    };
+    target.leaves_texels_alone
+}
+
+/// A draw clears only the slice of a volume, and only the part of a level,
+/// it covers, so its target's barrier may not forget the rest.
+///
+/// Fail-without-fix: answer that no draw leaves texels alone, and painting a
+/// volume's second slice lets the driver discard its first.
+#[test]
+fn a_draw_over_one_slice_or_part_of_a_level_leaves_the_rest_alone() {
+    let Some(gpu) = a_device() else {
+        println!("a_draw_over_one_slice_or_part_of_a_level: no GPU, skipping");
+        return;
+    };
+    let target = |side| {
+        TextureDescriptor::new(side, side, TextureFormat::Rgba8Unorm)
+            .with_usage(TextureUsages::RENDER_ATTACHMENT)
+    };
+    let leaves_texels_alone = |target| a_clearing_draw_leaves_texels_alone(&gpu, &target);
+
+    assert!(!leaves_texels_alone(target(SIDE)));
+    assert!(!leaves_texels_alone(target(SIDE).with_volume_depth(1)));
+    assert!(leaves_texels_alone(target(SIDE).with_volume_depth(2)));
+    assert!(leaves_texels_alone(target(SIDE * 2)));
 }
 
 #[test]
@@ -267,7 +325,7 @@ fn a_dispatch_sampling_one_texture_while_it_writes_it_under_another_resource_is_
     };
     let (held, registration) = a_color_target(&gpu);
     let under_a_second_registration =
-        TextureRegistration::new(held.texture().clone(), VulkanLayout::UNDEFINED);
+        TextureRegistration::new(held.texture().clone(), TextureAccessLeft::never_written());
     let mut bound = PassListBoundForOneSubmission::default();
     let sampled = bound_texture(&mut bound, "sampled-registration", &registration);
     let written = bound_texture(

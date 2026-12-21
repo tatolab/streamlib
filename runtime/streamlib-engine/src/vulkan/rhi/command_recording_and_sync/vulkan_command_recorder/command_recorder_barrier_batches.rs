@@ -7,10 +7,10 @@
 use super::*;
 use crate::vulkan::rhi::{BarrierBatch, ImageAspect, ImageBarrierOfABatch, StagesAndAccesses};
 
-/// One barrier over every level of every layer of `texture`, of its color
-/// aspect: what a barrier that tracks no subresource of its own names.
-/// Refused for a texture with no image.
-pub(super) fn one_barrier_over_the_whole_of(
+/// One barrier over every level of every layer of `texture`: what a barrier
+/// that tracks no subresource of its own names. `None` for a texture with no
+/// image.
+pub(crate) fn one_barrier_over_the_whole_of(
     texture: &Texture,
     src: StagesAndAccesses,
     dst: StagesAndAccesses,
@@ -20,7 +20,7 @@ pub(super) fn one_barrier_over_the_whole_of(
     let host_texture = texture.vulkan_inner();
     Some(ImageBarrierOfABatch {
         image: host_texture.image()?.as_raw(),
-        aspect: ImageAspect::Color,
+        aspect: ImageAspect::of_the_format(texture.format()),
         levels: 0..host_texture.mip_level_count(),
         layers: 0..host_texture.array_layer_count(),
         src,

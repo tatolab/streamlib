@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::context::TextureAccessLeft;
 
 // =====================================================================
 // The pool's cross-process taken-until-released test
@@ -235,10 +236,10 @@ fn a_retired_id_is_refused_even_with_no_lease_registry() {
         .device()
         .create_texture(&desc)
         .expect("texture creation");
-    gpu.register_texture_with_layout(
+    gpu.register_texture_left_as(
         &first_published,
         producer_texture,
-        VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+        TextureAccessLeft::visible_to_every_later_command(VulkanLayout::SHADER_READ_ONLY_OPTIMAL),
     );
     gpu.resolve_texture_registration_by_surface_id(
         &first_published,

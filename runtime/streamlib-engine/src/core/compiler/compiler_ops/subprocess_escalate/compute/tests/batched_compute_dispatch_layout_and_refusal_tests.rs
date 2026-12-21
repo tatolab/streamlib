@@ -5,6 +5,7 @@
 //! with the recorder still usable.
 
 use super::*;
+use crate::core::context::TextureAccessLeft;
 
 /// Both slots name one image, at one kind — aliasing the resolver
 /// permits, since only differing kinds clash.
@@ -39,11 +40,11 @@ fn every_registration_cell_naming_one_image_learns_the_landed_layout() {
             let held = full.acquire_texture(&desc)?;
             let cell_a = TextureRegistration::new(
                 held.texture().clone(),
-                streamlib_consumer_rhi::VulkanLayout::UNDEFINED,
+                TextureAccessLeft::never_written(),
             );
             let cell_b = TextureRegistration::new(
                 held.texture().clone(),
-                streamlib_consumer_rhi::VulkanLayout::UNDEFINED,
+                TextureAccessLeft::never_written(),
             );
             let recording = [BatchedComputeKernelDispatch {
                 kernel,

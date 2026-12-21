@@ -8,9 +8,13 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateResponseKernelBinding, EscalateResponseTextureLayoutAfterTheRun,
 };
 use crate::core::context::surfaces_and_their_stores::texture_layouts_published_to_the_surface_store::publish_the_layouts_these_textures_rest_in;
+use crate::core::context::gpu_context::render_graph_compile::{
+    BarrierNeeded, GraphAccessKind, SubresourceState, scope_of,
+};
 use crate::core::context::{SurfaceBoundKernelBindingResource, TextureRegistration};
 use crate::core::rhi::{Buffer, SurfaceBoundKernelBindingKind};
 use crate::host_rhi::HostTextureExt as _;
+use crate::vulkan::rhi::{BarrierBatch, VulkanStage, one_barrier_over_the_whole_of};
 
 /// Publish each bound surface's post-dispatch layout to the surface-share
 /// service, so a cross-process consumer's checkout names the layout the
@@ -412,8 +416,9 @@ pub(super) fn refuse_one_image_bound_as_two_kinds(
 }
 
 /// Barrier every bound input for the run: each texture into the layout its
-/// descriptor requires, each storage buffer for the shader's reads and writes —
-/// and publish the layout each texture landed in.
+/// descriptor requires, behind just what its registration was left as, each
+/// storage buffer for the shader's reads and writes — and publish what the
+/// run leaves each texture in.
 ///
 /// Neither `VulkanGraphicsKernel::offscreen_render` nor
 /// `VulkanRayTracingKernel::trace_rays` barriers a bound input — the draw
@@ -421,12 +426,13 @@ pub(super) fn refuse_one_image_bound_as_two_kinds(
 /// arriving in the wrong layout would be read or written through a
 /// descriptor its layout does not satisfy, and its registration
 /// would keep claiming a layout the run has left behind. A run whose sampled
-/// textures already sit in the right layout and that binds no storage image
-/// and no buffer records nothing. The recorder is the family's own, built on
-/// first use, so a run creates no command pool or fence.
+/// textures already sit in the right layout, visible to `consuming_stage`,
+/// and that binds no storage image and no buffer submits nothing. The
+/// recorder is the family's own, built on first use, so a run creates no
+/// command pool or fence.
 ///
-/// The barriers are submitted as a write of each storage image they
-/// transition, under the lock every batch of passes submits under, signaling
+/// The barriers are decided and submitted as a write of each storage image,
+/// under the lock every batch of passes submits under, signaling
 /// the completion timeline each carries, and every layout is published before
 /// those values are recorded, so a reader of the image waits for the barrier
 /// as it does for the run's own write. A sampled texture's layout change is
@@ -435,138 +441,180 @@ pub(super) fn transition_bound_kernel_inputs_into_descriptor_layouts(
     host_gpu_context: &crate::core::context::GpuContext,
     input_transition_recorder_slot: &mut Option<crate::vulkan::rhi::RhiCommandRecorder>,
     recorder_label: &str,
-    consuming_stage: crate::vulkan::rhi::VulkanStage,
+    consuming_stage: VulkanStage,
     bound_inputs: &[ResolvedSurfaceBoundKernelBinding<'_>],
 ) -> crate::core::error::Result<()> {
-    let textures_to_barrier = bound_textures_a_run_must_barrier(bound_inputs);
     let bound_storage_buffers: Vec<&Buffer> = bound_inputs
         .iter()
         .filter_map(|binding| binding.surface_bound_resource.storage_buffer())
         .collect();
-    if textures_to_barrier.is_empty() && bound_storage_buffers.is_empty() {
-        return Ok(());
-    }
-
-    let recorder = match input_transition_recorder_slot.as_mut() {
-        Some(recorder) => recorder,
-        None => input_transition_recorder_slot
-            .insert(host_gpu_context.create_command_recorder(recorder_label)?),
-    };
-    let storage_images_transitioned: Vec<&TextureRegistration> = bound_inputs
+    let storage_images: Vec<&TextureRegistration> = bound_inputs
         .iter()
         .filter_map(|binding| match &binding.surface_bound_resource {
             SurfaceBoundKernelBindingResource::StorageImage(registration) => Some(registration),
             SurfaceBoundKernelBindingResource::SampledTexture(_)
             | SurfaceBoundKernelBindingResource::StorageBuffer(_) => None,
         })
-        .filter(|registration| {
-            textures_to_barrier
-                .iter()
-                .any(|(barriered, _)| std::ptr::eq(*barriered, *registration))
-        })
         .collect();
+
+    let recorder = match input_transition_recorder_slot.as_mut() {
+        Some(recorder) => recorder,
+        None => input_transition_recorder_slot
+            .insert(host_gpu_context.create_command_recorder(recorder_label)?),
+    };
     // Begun before the lock every batch submits under is taken: beginning
     // waits for the recorder's previous submission.
     recorder.begin()?;
-    let ((), _completions) = host_gpu_context
+    let (barriers_before_the_run, _completions) = host_gpu_context
         .submit_a_write_of_registered_textures(
-            &storage_images_transitioned,
+            &storage_images,
             |wait_and_signals| {
-                record_bound_input_barriers(
-                    recorder,
-                    &textures_to_barrier,
-                    &bound_storage_buffers,
-                    consuming_stage,
-                )?;
-                recorder
-                    .host_inner_mut()
-                    .submit_waiting_and_signaling_timelines(
-                        wait_and_signals.wait,
-                        wait_and_signals.signals,
-                    )
+                // Read under the lock, so no other submission touches a
+                // texture between its state being read and its barrier.
+                let bound_textures = bound_textures_of_a_run(bound_inputs, consuming_stage);
+                let barriers_of_the_textures = barriers_a_run_needs(&bound_textures);
+                let submitted = !barriers_of_the_textures.images.is_empty()
+                    || !bound_storage_buffers.is_empty()
+                    || !storage_images.is_empty();
+                if submitted {
+                    record_bound_input_barriers(
+                        recorder,
+                        &barriers_of_the_textures,
+                        &bound_storage_buffers,
+                        consuming_stage,
+                    )?;
+                    recorder
+                        .host_inner_mut()
+                        .submit_waiting_and_signaling_timelines(
+                            wait_and_signals.wait,
+                            wait_and_signals.signals,
+                        )?;
+                }
+                Ok(BarriersBeforeARun {
+                    bound_textures,
+                    submitted,
+                })
             },
-            |()| {
+            |barriers_before_the_run| {
                 // Published for every binding, not just the ones that were
                 // barriered: a cross-process import synthesizes a fresh
                 // registration per resolve, so two slots naming one surface
-                // hold two layout cells for the one image.
-                for (registration, required_layout) in bound_inputs.iter().filter_map(|binding| {
-                    binding.surface_bound_resource.texture_and_required_layout()
-                }) {
-                    registration.update_layout(required_layout);
+                // hold two notes of the one image.
+                for bound in &barriers_before_the_run.bound_textures {
+                    bound
+                        .registration
+                        .note_the_access_left(bound.left_by_the_run.into());
                 }
             },
         )
         .inspect_err(|_| recorder.abort_recording())?;
+    if !barriers_before_the_run.submitted {
+        recorder.abort_recording();
+        return Ok(());
+    }
     recorder.wait_for_completion()
 }
 
-/// The bound textures a run barriers before it starts: each one not already in
-/// the layout its descriptor requires, and every storage image, once per image.
-pub(super) fn bound_textures_a_run_must_barrier<'binding>(
-    bound_inputs: &'binding [ResolvedSurfaceBoundKernelBinding<'_>],
-) -> Vec<(
-    &'binding TextureRegistration,
-    crate::core::rhi::VulkanLayout,
-)> {
-    let mut images_already_barriered = Vec::new();
-    let mut textures_to_barrier = Vec::new();
-    for binding in bound_inputs {
-        let Some((registration, required_layout)) =
-            binding.surface_bound_resource.texture_and_required_layout()
-        else {
-            continue;
-        };
-        // A storage image is written by the run, and nothing drains the device
-        // between runs, so its barrier is what orders the write after the
-        // image's earlier readers on the queue — even with no layout to change.
-        let written_by_the_run = matches!(
-            binding.surface_bound_resource,
-            SurfaceBoundKernelBindingResource::StorageImage(_)
-        );
-        if registration.current_layout() == required_layout && !written_by_the_run {
-            continue;
-        }
-        // One texture bound at two slots is one image and one barrier — a
-        // second would name an oldLayout the first has already left, and the
-        // two slots agree on the layout anyway or the kind clash would have
-        // been refused already.
-        let image = registration.texture().vulkan_inner().image();
-        if images_already_barriered.contains(&image) {
-            continue;
-        }
-        images_already_barriered.push(image);
-        textures_to_barrier.push((registration, required_layout));
-    }
-    textures_to_barrier
+/// What barriering a run's bound inputs did.
+struct BarriersBeforeARun<'binding> {
+    bound_textures: Vec<BoundTextureOfARun<'binding>>,
+    /// Whether anything was submitted, for the run to wait for.
+    submitted: bool,
 }
 
-/// Record the pre-run barriers: each texture from its tracked layout into the
-/// one its descriptor requires, and every bound storage buffer.
+/// One texture a run binds, with the barrier its image needs before the run
+/// and the state the run leaves it in.
+pub(super) struct BoundTextureOfARun<'binding> {
+    registration: &'binding TextureRegistration,
+    /// `None` where the image is already in its descriptor's layout with its
+    /// last write visible to the run, and for every binding after the first
+    /// of one image, which that one's barrier covers.
+    pub(super) barrier: Option<BarrierNeeded>,
+    left_by_the_run: SubresourceState,
+}
+
+/// Every texture `bound_inputs` bind, read and written in `consuming_stage`,
+/// each image found as the registration that first names it was left.
+pub(super) fn bound_textures_of_a_run<'binding>(
+    bound_inputs: &'binding [ResolvedSurfaceBoundKernelBinding<'_>],
+    consuming_stage: VulkanStage,
+) -> Vec<BoundTextureOfARun<'binding>> {
+    let mut bound_textures: Vec<BoundTextureOfARun<'binding>> = Vec::new();
+    for binding in bound_inputs {
+        let (registration, kind) = match &binding.surface_bound_resource {
+            SurfaceBoundKernelBindingResource::SampledTexture(registration) => {
+                (registration, GraphAccessKind::SampledRead)
+            }
+            SurfaceBoundKernelBindingResource::StorageImage(registration) => (
+                registration,
+                GraphAccessKind::StorageImage {
+                    reads: true,
+                    writes: true,
+                },
+            ),
+            SurfaceBoundKernelBindingResource::StorageBuffer(_) => continue,
+        };
+        let image = registration.texture().vulkan_inner().image();
+        // One texture bound at two slots is one image and one barrier: the
+        // two agree on the layout, or the kind clash would have been refused
+        // already.
+        let earlier_of_the_image = bound_textures
+            .iter()
+            .find(|earlier| earlier.registration.texture().vulkan_inner().image() == image);
+        let (barrier, left_by_the_run) = match earlier_of_the_image {
+            Some(earlier) => (None, earlier.left_by_the_run),
+            None => {
+                let access = scope_of(kind, consuming_stage, true);
+                let mut state = registration.access_left().state();
+                let barrier = state.barrier_before(&access);
+                state.after(&access, barrier.as_ref());
+                (barrier, state)
+            }
+        };
+        bound_textures.push(BoundTextureOfARun {
+            registration,
+            barrier,
+            left_by_the_run,
+        });
+    }
+    bound_textures
+}
+
+/// The barriers `bound_textures` need, each over the whole of its image.
+fn barriers_a_run_needs(bound_textures: &[BoundTextureOfARun<'_>]) -> BarrierBatch {
+    BarrierBatch {
+        images: bound_textures
+            .iter()
+            .filter_map(|bound| {
+                let barrier = bound.barrier.as_ref()?;
+                one_barrier_over_the_whole_of(
+                    bound.registration.texture(),
+                    barrier.src,
+                    barrier.dst,
+                    barrier.layouts?,
+                )
+            })
+            .collect(),
+        buffers: Vec::new(),
+    }
+}
+
+/// Record the pre-run barriers: `barriers_of_the_textures`, and every bound
+/// storage buffer.
 ///
-/// Whatever wrote these surfaces before the run is not this run's to know — a
-/// transfer upload, a camera, another node, CUDA — so the source scope is the
-/// wide one every other entry-from-an-unknown-producer barrier in the engine
-/// uses.
+/// Whatever wrote a buffer before the run is not this run's to know — a
+/// transfer upload, another node, CUDA — so its source scope is the wide one.
 fn record_bound_input_barriers(
     recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
-    textures_to_barrier: &[(&TextureRegistration, crate::core::rhi::VulkanLayout)],
+    barriers_of_the_textures: &BarrierBatch,
     bound_storage_buffers: &[&Buffer],
-    consuming_stage: crate::vulkan::rhi::VulkanStage,
+    consuming_stage: VulkanStage,
 ) -> crate::core::error::Result<()> {
-    use crate::vulkan::rhi::{VulkanAccess, VulkanStage};
+    use crate::vulkan::rhi::VulkanAccess;
 
-    for (registration, required_layout) in textures_to_barrier {
-        recorder.record_image_barrier(
-            registration.texture(),
-            registration.current_layout(),
-            *required_layout,
-            VulkanStage::ALL_COMMANDS,
-            consuming_stage,
-            VulkanAccess::MEMORY_WRITE,
-            VulkanAccess::SHADER_READ | VulkanAccess::SHADER_WRITE,
-        )?;
-    }
+    recorder
+        .host_inner_mut()
+        .record_barrier_batch(barriers_of_the_textures)?;
     // A buffer has no layout to compare, so it is barriered on every run: the
     // barrier is the memory dependency itself.
     for &buffer in bound_storage_buffers {

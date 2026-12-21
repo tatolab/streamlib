@@ -8,8 +8,9 @@
 use streamlib_consumer_rhi::VulkanLayout;
 
 use super::super::{
-    AfterTheGraph, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource, GraphResourceKey,
-    RenderGraphOfOneCompile, SubresourceState, TargetLoad, compile_the_render_graph,
+    AfterTheGraph, AttachmentStart, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource,
+    GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad,
+    compile_the_render_graph,
 };
 use super::reference_checker::check_against_the_reference;
 use super::{
@@ -69,6 +70,49 @@ fn a_draw_over_what_it_keeps_reads_it_back_as_a_color_target() {
         [
             "before draw over: image 1 levels 0..1 layers 0..1 in COLOR: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> COLOR_ATTACHMENT_OUTPUT:COLOR_READ|COLOR_WRITE",
             "before draw over again: image 1 levels 0..1 layers 0..1 in COLOR: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> COLOR_ATTACHMENT_OUTPUT:COLOR_READ|COLOR_WRITE",
+        ]
+    );
+}
+
+/// A cleared target's barrier forgets what the image held, except where the
+/// draw does not reach all of it: a volume's other slices are of the one
+/// layer its image has, so they keep what they hold only if it moves from the
+/// layout it is in.
+#[test]
+fn a_cleared_target_a_draw_reaches_only_part_of_keeps_the_rest() {
+    let clear_a_slice = |name| {
+        let mut draw = draw(name, &[], 0, TargetLoad::Clear);
+        draw.accesses[0].leaves_texels_alone = true;
+        draw
+    };
+    let graph = RenderGraphOfOneCompile {
+        resources: vec![
+            color_image(
+                1,
+                "volume",
+                SubresourceState::never_written(),
+                AfterTheGraph::KeptAsLeft,
+            ),
+            color_image(
+                2,
+                "picture",
+                SubresourceState::never_written(),
+                AfterTheGraph::KeptAsLeft,
+            ),
+        ],
+        passes: vec![
+            clear_a_slice("paint a slice"),
+            draw("sample the volume", &[0], 1, TargetLoad::Clear),
+            clear_a_slice("paint another"),
+        ],
+    };
+    assert_eq!(
+        barriers_of(&graph),
+        [
+            "before paint a slice: image 1 levels 0..1 layers 0..1 UNDEFINED -> COLOR: NONE:NONE -> COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE",
+            "before sample the volume: image 1 levels 0..1 layers 0..1 COLOR -> READ_ONLY: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> FRAGMENT_SHADER:SAMPLED_READ",
+            "before sample the volume: image 2 levels 0..1 layers 0..1 UNDEFINED -> COLOR: NONE:NONE -> COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE",
+            "before paint another: image 1 levels 0..1 layers 0..1 READ_ONLY -> COLOR: FRAGMENT_SHADER:NONE -> COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE",
         ]
     );
 }
@@ -233,6 +277,7 @@ fn a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout() {
         shader_stages: VulkanStage::FRAGMENT_SHADER,
         levels: 0..3,
         layers: 0..1,
+        leaves_texels_alone: false,
     };
     let graph = RenderGraphOfOneCompile {
         resources: vec![
@@ -350,5 +395,124 @@ fn a_copy_from_what_nothing_wrote_is_refused_with_the_surface_named() {
     assert_eq!(
         refused.why,
         "surface empty has never been written, so it holds no pixels to copy"
+    );
+}
+
+/// Fail-without-fix: give a layout only to what is an image, whatever the
+/// access, and a buffer sampled or drawn into compiles.
+#[test]
+fn a_resource_named_as_the_other_kind_is_refused_by_name() {
+    let never = SubresourceState::never_written();
+    let refusal_of = |resource: GraphResource, kind| {
+        let graph = RenderGraphOfOneCompile {
+            resources: vec![resource],
+            passes: vec![pass(
+                "dispatch",
+                GraphPassKind::Compute,
+                vec![access(0, kind, VulkanStage::COMPUTE_SHADER)],
+            )],
+        };
+        compile_the_render_graph(&graph)
+            .expect_err("the resource is of the other kind")
+            .why
+    };
+    let (reads, writes) = (true, false);
+    let load = TargetLoad::Clear;
+    for only_of_a_buffer in [
+        GraphAccessKind::StorageBuffer { reads, writes },
+        GraphAccessKind::VertexBuffer,
+        GraphAccessKind::IndexBuffer,
+    ] {
+        assert_eq!(
+            refusal_of(
+                color_image(1, "picture", never, AfterTheGraph::KeptAsLeft),
+                only_of_a_buffer,
+            ),
+            "\"picture\" is an image, and the pass names it as a buffer"
+        );
+    }
+    for only_of_an_image in [
+        GraphAccessKind::SampledRead,
+        GraphAccessKind::StorageImage { reads, writes },
+        GraphAccessKind::ColorTarget { load },
+        GraphAccessKind::DepthTarget { load },
+    ] {
+        assert_eq!(
+            refusal_of(
+                buffer(2, "values", never, AfterTheGraph::KeptAsLeft),
+                only_of_an_image,
+            ),
+            "\"values\" is a buffer, and the pass names it as an image"
+        );
+    }
+}
+
+/// Sampling an image nothing wrote moves its layout and writes nothing.
+///
+/// Fail-without-fix: read whether it holds pixels from its layout, and the
+/// copy runs and the kept target loads what no pass drew.
+#[test]
+fn an_image_only_sampled_so_far_is_still_one_nothing_wrote() {
+    let never = SubresourceState::never_written();
+    let graph_ending_with = |last: PassOfTheGraph| RenderGraphOfOneCompile {
+        resources: vec![
+            color_image(1, "sampled", never, AfterTheGraph::KeptAsLeft),
+            color_image(2, "drawn", never, AfterTheGraph::KeptAsLeft),
+        ],
+        passes: vec![draw("sample it", &[0], 1, TargetLoad::Clear), last],
+    };
+    let refused = compile_the_render_graph(&graph_ending_with(copy("copy it", 0, 1)))
+        .expect_err("a draw sampling the source writes nothing into it");
+    assert_eq!(refused.pass, 1);
+    let kept = compile_the_render_graph(&graph_ending_with(draw(
+        "draw over it",
+        &[],
+        0,
+        TargetLoad::Keep,
+    )))
+    .expect("the graph compiles");
+    assert_eq!(
+        kept.attachment_starts[1],
+        [AttachmentStart::ClearedAsNeverWritten]
+    );
+}
+
+/// A write of another device or of the host is in no command of this queue:
+/// its first reader waits on nothing, and still names a barrier, which makes
+/// the write visible to it.
+///
+/// Fail-without-fix: let the buffer enter as one visible to every later
+/// command, and the first read records no barrier.
+#[test]
+fn what_was_written_outside_every_queue_is_made_visible_waiting_on_nothing() {
+    let reads_the_buffer = |name: &str| {
+        pass(
+            name,
+            GraphPassKind::Compute,
+            vec![access(
+                0,
+                GraphAccessKind::StorageBuffer {
+                    reads: true,
+                    writes: false,
+                },
+                VulkanStage::COMPUTE_SHADER,
+            )],
+        )
+    };
+    let graph = RenderGraphOfOneCompile {
+        resources: vec![buffer(
+            1,
+            "written by another device",
+            SubresourceState::written_outside_every_queue(VulkanLayout::UNDEFINED),
+            AfterTheGraph::KeptAsLeft,
+        )],
+        passes: vec![
+            reads_the_buffer("first read"),
+            reads_the_buffer("second read"),
+        ],
+    };
+    assert_eq!(
+        barriers_of(&graph),
+        ["before first read: buffer 1: NONE:NONE -> COMPUTE_SHADER:STORAGE_READ"]
     );
 }

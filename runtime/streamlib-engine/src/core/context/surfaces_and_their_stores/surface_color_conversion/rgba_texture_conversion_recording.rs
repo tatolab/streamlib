@@ -3,6 +3,7 @@
 
 //! Recording the conversion of an RGBA or BGRA texture into an RGBA texture.
 
+use crate::core::context::TextureAccessLeft;
 use crate::core::context::{GpuContext, TextureRegistration};
 use crate::core::rhi::{VulkanLayout, the_image_to_image_kernel_samples_as_stored};
 use crate::core::{Error, Result};
@@ -58,7 +59,10 @@ impl SurfaceColorConversionSession {
         }
         self.rgba_or_bgra_texture_sources_by_surface_id.insert(
             source_surface_id.to_string(),
-            TextureRegistration::new(texture, layout_the_producer_left_it_in),
+            TextureRegistration::new(
+                texture,
+                TextureAccessLeft::visible_to_every_later_command(layout_the_producer_left_it_in),
+            ),
         );
         RgbaOrBgraTextureSourceLookup::Kept
     }
@@ -125,8 +129,16 @@ impl SurfaceColorConversionSession {
                 )
             },
             || {
-                source.update_layout(LAYOUT_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_IN);
-                destination.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
+                source.note_the_access_left(TextureAccessLeft::read_in(
+                    LAYOUT_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_IN,
+                    VulkanStage::COMPUTE_SHADER,
+                    VulkanAccess::SHADER_SAMPLED_READ,
+                ));
+                destination.note_the_access_left(
+                    TextureAccessLeft::visible_to_every_later_command(
+                        VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+                    ),
+                );
             },
         )?;
         Ok(TextureSettledByAConversion::written(

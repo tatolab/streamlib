@@ -58,6 +58,7 @@ fn access(resource: usize, kind: GraphAccessKind, shader_stages: VulkanStage) ->
         shader_stages,
         levels: 0..1,
         layers: 0..1,
+        leaves_texels_alone: false,
     }
 }
 

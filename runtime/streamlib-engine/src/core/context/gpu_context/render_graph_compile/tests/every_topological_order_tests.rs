@@ -147,6 +147,7 @@ fn whole(
         shader_stages: stages,
         levels: 0..resources[resource].mip_levels,
         layers: 0..resources[resource].array_layers,
+        leaves_texels_alone: false,
     }
 }
 
@@ -158,6 +159,7 @@ fn first(resource: usize, kind: GraphAccessKind, stages: VulkanStage) -> GraphAc
         shader_stages: stages,
         levels: 0..1,
         layers: 0..1,
+        leaves_texels_alone: false,
     }
 }
 
@@ -195,11 +197,14 @@ fn random_pass(
             let images = distinct_images(random, 2);
             let mut accesses = vec![
                 whole(images[0], resources, GraphAccessKind::SampledRead, fragment),
-                first(
-                    images[1],
-                    GraphAccessKind::ColorTarget { load: load(random) },
-                    VulkanStage::NONE,
-                ),
+                GraphAccess {
+                    leaves_texels_alone: random.one_in(2),
+                    ..first(
+                        images[1],
+                        GraphAccessKind::ColorTarget { load: load(random) },
+                        VulkanStage::NONE,
+                    )
+                },
             ];
             if random.one_in(2) {
                 accesses.push(first(
@@ -238,6 +243,7 @@ fn random_pass(
                     shader_stages: compute,
                     levels: 0..1,
                     layers: 0..written.array_layers,
+                    leaves_texels_alone: false,
                 },
             ];
             if random.one_in(2) {
@@ -287,6 +293,7 @@ fn random_pass(
                             shader_stages: VulkanStage::NONE,
                             levels: 0..1,
                             layers: layers.clone(),
+                            leaves_texels_alone: false,
                         },
                         GraphAccess {
                             resource: image,
@@ -294,6 +301,7 @@ fn random_pass(
                             shader_stages: VulkanStage::NONE,
                             levels: 1..resource.mip_levels,
                             layers,
+                            leaves_texels_alone: false,
                         },
                     ],
                 )

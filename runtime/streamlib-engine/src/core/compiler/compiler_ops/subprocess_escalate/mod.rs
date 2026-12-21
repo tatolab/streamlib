@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #[cfg(all(test, target_os = "linux"))]
+mod a_pass_list_waits_for_what_a_write_outside_it_left_tests;
+#[cfg(all(test, target_os = "linux"))]
 mod a_texture_acquired_back_signals_its_completion_tests;
 mod acquisition;
 #[cfg(all(test, target_os = "linux"))]

@@ -8,8 +8,9 @@
 //! its kernels' descriptor rings under the lock, records through them with
 //! the lock let go, and ends its recording. The lists are then submitted
 //! together under the lock, in node order, in one queue submission, one
-//! batch each. A list that found an image in a layout a list before it, or a
-//! submission since, moved it out of is recorded again first, under the lock.
+//! batch each. A list whose recorded barriers no longer hold, once
+//! a list before it or a submission since has touched an image it found, is
+//! recorded again first, under the lock.
 //! A list that found a slot it needs reserved by another list is recorded
 //! and submitted once the rest are, on its own.
 
@@ -19,12 +20,12 @@ use std::time::Instant;
 
 use super::batch_descriptor_sets::{LatestSubmissionPerBatchDescriptorSet, WhatABatchWaitsFor};
 use super::pass_list_submission::{
-    PassListSubmitted, SlotsOfTheRingsLookedOver, publish_the_layouts_the_passes_leave,
-    the_timelines_signaled,
+    PassListSubmitted, SlotsOfTheRingsLookedOver, the_timelines_signaled,
 };
 use super::pass_lists_in_flight::{PassListInFlight, SurfacesAPassListWrites};
 use super::pass_lowering::LoweredPassNamed;
-use super::pass_recording::PassRecorder;
+use super::pass_recording::RecordedPassList;
+use super::render_graph_of_the_lowered_passes::StatesTheListsBeforeLeave;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
 };
@@ -64,7 +65,7 @@ struct PassListRecorded {
     /// Each descriptor-ring slot it holds reserved, by its kernel's key,
     /// until it is submitted through it or lets go of it.
     reserved: Vec<(usize, usize)>,
-    recorded: PassRecorder,
+    recorded: RecordedPassList,
     /// The value its batch signals on the completion timeline of each
     /// surface it writes, once taken at the submit.
     writes: Option<SurfacesAPassListWrites>,
@@ -210,27 +211,22 @@ fn descriptor_sets_recorded_through(
 }
 
 /// Begin `recorder`, record `passes` through `slots`, each image found first
-/// in the layout `layouts_the_lists_before_it_leave` names for it where it
-/// names one, and end the recording to submit with others; a refused
+/// in the state `states_the_lists_before_leave` holds for it where it
+/// holds one, and end the recording to submit with others; a refused
 /// recording is abandoned.
 fn record_to_submit_with_others(
     recorder: &mut RhiCommandRecorder,
     passes: &[LoweredPassNamed],
     slots: &[Option<u32>],
-    layouts_the_lists_before_it_leave: &HashMap<vulkanalia::vk::Image, VulkanLayout>,
-) -> Result<PassRecorder> {
+    states_the_lists_before_leave: &StatesTheListsBeforeLeave,
+) -> Result<RecordedPassList> {
     recorder.begin()?;
-    PassRecorder::record_after_the_lists_before_it(
-        recorder,
-        passes,
-        slots,
-        layouts_the_lists_before_it_leave,
-    )
-    .and_then(|recorded| {
-        recorder.end_to_submit_with_others()?;
-        Ok(recorded)
-    })
-    .inspect_err(|_| recorder.abort_recording())
+    RecordedPassList::record(recorder, passes, slots, states_the_lists_before_leave)
+        .and_then(|recorded| {
+            recorder.end_to_submit_with_others()?;
+            Ok(recorded)
+        })
+        .inspect_err(|_| recorder.abort_recording())
 }
 
 impl GpuContext {
@@ -345,9 +341,9 @@ impl GpuContext {
     /// prepared on a context that submits under another lock lets go of what
     /// it reserved and is submitted once the rest are, on its own. Each
     /// surface's completion value rises through the lists in their order. A
-    /// list that found an image in another layout than the lists before it in
-    /// the submission, or a submission since, leave it in is then recorded
-    /// again. A list left until the rest are submitted is recorded and
+    /// list whose barriers no longer hold once the lists before it in the
+    /// submission, or a submission since, have touched an image it found is
+    /// then recorded again. A list left until the rest are submitted is recorded and
     /// submitted on its own once they are, and a submission the queue refuses
     /// refuses every list in it.
     pub(crate) fn submit_the_pass_lists_prepared_together(
@@ -361,7 +357,7 @@ impl GpuContext {
         }
         let mut locked = self.latest_submission_per_kernel_descriptor_set.lock();
         take_the_completion_values_of_each_list(&mut locked, &mut lists);
-        self.record_again_each_list_recorded_before_its_layouts_moved(&mut locked, &mut lists);
+        self.record_again_each_list_whose_barriers_no_longer_hold(&mut locked, &mut lists);
         let every_completion_signaled = each_completion_signaled_once(&lists);
         let submitting = Instant::now();
         let completions_being_submitted =
@@ -384,7 +380,7 @@ impl GpuContext {
                 completions_being_submitted.note_they_were_submitted_once(|| {
                     for list in &lists {
                         if let Some(recorded) = list.recorded() {
-                            publish_the_layouts_the_passes_leave(&list.passes, &recorded.recorded);
+                            recorded.recorded.publish_the_states_it_leaves();
                         }
                     }
                 });
@@ -408,23 +404,21 @@ impl GpuContext {
     }
 
     /// Record again, under the lock every pass list submits under, each
-    /// recorded list of `lists` that found an image in a layout it is no
-    /// longer in once the lists before it are submitted, found after them;
-    /// one refused then is refused.
-    fn record_again_each_list_recorded_before_its_layouts_moved(
+    /// recorded list of `lists` whose barriers no longer hold from the state
+    /// the lists before it leave its images in; one refused then is refused.
+    fn record_again_each_list_whose_barriers_no_longer_hold(
         &self,
         latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
         lists: &mut [PassListPrepared],
     ) {
-        let mut layouts_the_lists_before_leave: HashMap<vulkanalia::vk::Image, VulkanLayout> =
-            HashMap::new();
+        let mut states_the_lists_before_leave: StatesTheListsBeforeLeave = HashMap::new();
         for list in lists.iter_mut() {
             let Some((passes, recorded)) = list.passes_and_the_list_recorded() else {
                 continue;
             };
             if !recorded
                 .recorded
-                .found_each_image_as_it_is_now(&layouts_the_lists_before_leave)
+                .still_holds_after(&states_the_lists_before_leave)
             {
                 #[cfg(all(test, target_os = "linux"))]
                 self.pass_lists_recorded_again
@@ -433,7 +427,7 @@ impl GpuContext {
                     &mut recorded.recorder,
                     passes,
                     &recorded.slots,
-                    &layouts_the_lists_before_leave,
+                    &states_the_lists_before_leave,
                 ) {
                     Ok(recorded_again) => recorded.recorded = recorded_again,
                     Err(refusal) => {
@@ -442,13 +436,9 @@ impl GpuContext {
                     }
                 }
             }
-            layouts_the_lists_before_leave.extend(
-                recorded
-                    .recorded
-                    .layout_each_image_landed_in
-                    .iter()
-                    .map(|(image, layout)| (*image, *layout)),
-            );
+            recorded
+                .recorded
+                .note_the_states_it_leaves(&mut states_the_lists_before_leave);
         }
     }
 

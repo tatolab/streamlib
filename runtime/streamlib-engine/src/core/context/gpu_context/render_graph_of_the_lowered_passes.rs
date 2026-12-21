@@ -1,0 +1,318 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The render graph of one list's lowered passes: each image and buffer they
+//! name, the state it enters the list in, and each pass's accesses of it.
+
+use vulkanalia::vk::Handle as _;
+
+use super::*;
+
+use super::pass_lowering::{
+    LoweredAccess, LoweredPass, LoweredPassNamed, the_layout_a_texture_rests_in_for_its_readers,
+};
+use super::render_graph_compile::{
+    AfterTheGraph, GraphAccess, GraphPassKind, GraphResource, GraphResourceKey, PassOfTheGraph,
+    RenderGraphOfOneCompile, SubresourceState, where_a_later_reader_reads_a_buffer,
+    where_a_later_reader_reads_an_image_in,
+};
+use crate::core::rhi::BufferUsages;
+use crate::vulkan::rhi::{ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
+
+/// The state each image the lists submitted ahead of a list leave behind is
+/// in, by its raw handle.
+pub(super) type StatesTheListsBeforeLeave = HashMap<GraphResourceKey, SubresourceState>;
+
+/// One list's render graph, with the registrations naming each of its images.
+pub(super) struct RenderGraphOfAPassList {
+    pub(super) graph: RenderGraphOfOneCompile,
+    /// Every registration naming each resource's image, by the resource's
+    /// place among the graph's; none for a buffer. The first is the one whose
+    /// state the image enters the list in.
+    registrations_of_each_image: Vec<Vec<TextureRegistration>>,
+}
+
+impl RenderGraphOfAPassList {
+    /// The graph of `passes`, each image entering in the state
+    /// `states_the_lists_before_leave` holds for it, else as its registration
+    /// reads now. A pass naming a texture with no image is refused by name.
+    pub(super) fn of_the_lowered_passes(
+        passes: &[LoweredPassNamed],
+        states_the_lists_before_leave: &StatesTheListsBeforeLeave,
+    ) -> Result<Self> {
+        let mut built = Self {
+            graph: RenderGraphOfOneCompile::default(),
+            registrations_of_each_image: Vec::new(),
+        };
+        let mut place_of_each_resource: HashMap<GraphResourceKey, usize> = HashMap::new();
+        let mut touched_by_more_than_copies: Vec<bool> = Vec::new();
+        for named in passes {
+            let Some(kind) = named.pass.kind_to_the_graph() else {
+                continue;
+            };
+            let mut accesses = Vec::with_capacity(named.accesses.len());
+            for access in &named.accesses {
+                let resource = built
+                    .place_of_the_resource(&mut place_of_each_resource, access)
+                    .ok_or_else(|| {
+                        named.refusal_in_this_pass(refusal_of_a_texture_with_no_image(
+                            &named.pass,
+                            access,
+                        ))
+                    })?;
+                touched_by_more_than_copies.resize(built.graph.resources.len(), false);
+                touched_by_more_than_copies[resource] |= kind != GraphPassKind::Copy;
+                accesses.push(GraphAccess {
+                    resource,
+                    kind: access.kind,
+                    shader_stages: access.shader_stages,
+                    levels: access.levels.clone(),
+                    layers: access.layers.clone(),
+                    leaves_texels_alone: access.leaves_texels_alone,
+                });
+                if !built.graph.resources[resource].is_an_image() && access.kind.writes() {
+                    built.graph.resources[resource].after_the_graph =
+                        AfterTheGraph::LeftForLaterReaders;
+                }
+            }
+            built.graph.passes.push(PassOfTheGraph {
+                name: named.name.clone(),
+                kind,
+                accesses,
+            });
+        }
+        built.read_the_state_each_image_enters_in(states_the_lists_before_leave);
+        for (resource, touched_by_more_than_copies) in built
+            .graph
+            .resources
+            .iter_mut()
+            .zip(touched_by_more_than_copies)
+        {
+            if !touched_by_more_than_copies && resource.is_an_image() {
+                come_back_to_the_layout_it_entered_in(resource);
+            }
+        }
+        for registration in passes
+            .iter()
+            .filter_map(|named| match &named.pass {
+                LoweredPass::ExportsLeftForTheirReaders(exports) => Some(&exports.registrations),
+                _ => None,
+            })
+            .flatten()
+        {
+            let Some(key) = key_of_the_image_of(registration) else {
+                continue;
+            };
+            if let Some(place) = place_of_each_resource.get(&key) {
+                let resource = &mut built.graph.resources[*place];
+                resource.after_the_graph = AfterTheGraph::LeftForLaterReaders;
+                resource.rests_in =
+                    the_layout_a_texture_rests_in_for_its_readers(registration.texture());
+            }
+        }
+        Ok(built)
+    }
+
+    /// The place among the graph's of the resource `access` names, added
+    /// where no access before it named it; `None` for a texture with no
+    /// image.
+    fn place_of_the_resource(
+        &mut self,
+        place_of_each_resource: &mut HashMap<GraphResourceKey, usize>,
+        access: &LoweredAccess,
+    ) -> Option<usize> {
+        let registration = access.resource.texture_registration();
+        let key = match registration {
+            Some(registration) => key_of_the_image_of(registration)?,
+            None => GraphResourceKey::Buffer(access.resource.vulkan_buffer()?.as_raw()),
+        };
+        let place = *place_of_each_resource.entry(key).or_insert_with(|| {
+            self.graph.resources.push(match registration {
+                Some(registration) => an_image_of_the_graph(key, &access.surface_id, registration),
+                None => a_buffer_of_the_graph(key, access),
+            });
+            self.registrations_of_each_image.push(Vec::new());
+            self.graph.resources.len() - 1
+        });
+        if let Some(registration) = registration {
+            let registrations = &mut self.registrations_of_each_image[place];
+            if !registrations
+                .iter()
+                .any(|noted| noted.handle == registration.handle)
+            {
+                registrations.push(registration.clone());
+            }
+        }
+        Some(place)
+    }
+
+    /// Set the state each image enters the list in, read as
+    /// [`Self::of_the_lowered_passes`] reads it, answering whether any is
+    /// another than the graph held.
+    pub(super) fn read_the_state_each_image_enters_in(
+        &mut self,
+        states_the_lists_before_leave: &StatesTheListsBeforeLeave,
+    ) -> bool {
+        let mut any_moved = false;
+        for (resource, registrations) in self
+            .graph
+            .resources
+            .iter_mut()
+            .zip(&self.registrations_of_each_image)
+        {
+            let Some(registration) = registrations.first() else {
+                continue;
+            };
+            let entry = states_the_lists_before_leave
+                .get(&resource.key)
+                .copied()
+                .unwrap_or_else(|| registration.state_the_graph_finds_it_in());
+            any_moved |= resource.entry != entry;
+            resource.entry = entry;
+        }
+        any_moved
+    }
+
+    /// Each image of the graph, by its place among the graph's resources,
+    /// with every registration naming it.
+    pub(super) fn images_with_their_registrations(
+        &self,
+    ) -> impl Iterator<Item = (usize, GraphResourceKey, &[TextureRegistration])> {
+        self.graph
+            .resources
+            .iter()
+            .zip(&self.registrations_of_each_image)
+            .enumerate()
+            .filter(|(_, (_, registrations))| !registrations.is_empty())
+            .map(|(place, (resource, registrations))| {
+                (place, resource.key, registrations.as_slice())
+            })
+    }
+}
+
+fn key_of_the_image_of(registration: &TextureRegistration) -> Option<GraphResourceKey> {
+    let image = registration.texture().vulkan_inner().image()?;
+    Some(GraphResourceKey::Image(image.as_raw()))
+}
+
+/// `registration`'s image as a resource of the graph, resolved for
+/// `surface_id`; its entry is read once every pass is named.
+fn an_image_of_the_graph(
+    key: GraphResourceKey,
+    surface_id: &str,
+    registration: &TextureRegistration,
+) -> GraphResource {
+    let texture = registration.texture();
+    let host_texture = texture.vulkan_inner();
+    GraphResource {
+        key,
+        name: surface_id.to_owned(),
+        mip_levels: host_texture.mip_level_count(),
+        array_layers: host_texture.array_layer_count(),
+        aspect: ImageAspect::of_the_format(texture.format()),
+        entry: SubresourceState::never_written(),
+        rests_in: the_layout_a_texture_rests_in_for_its_readers(texture),
+        after_the_graph: AfterTheGraph::KeptAsLeft,
+    }
+}
+
+/// The buffer `access` names as a resource of the graph.
+///
+/// Nothing keeps what a buffer was last left in, so each enters as the
+/// writers it can have leave it. A list, a trace and a write of a geometry
+/// buffer all close behind a barrier its later readers read through, and
+/// what the host wrote, submitting makes visible. A dispatch or a copy
+/// recorded outside a list closes behind none, so the first access of a
+/// buffer either can write waits for them, and makes visible what another
+/// process wrote.
+fn a_buffer_of_the_graph(key: GraphResourceKey, access: &LoweredAccess) -> GraphResource {
+    let written_by_dispatches_or_copies = match &access.resource {
+        BoundResource::StorageBuffer(buffer) | BoundResource::GeometryBuffer(buffer) => {
+            buffer.usages().contains(BufferUsages::STORAGE)
+        }
+        BoundResource::PixelBuffer(_) | BoundResource::Texture(_) => true,
+    };
+    let entry = if written_by_dispatches_or_copies {
+        SubresourceState::written_in(
+            VulkanLayout::UNDEFINED,
+            StagesAndAccesses::of(
+                VulkanStage::VERTEX_SHADER
+                    | VulkanStage::FRAGMENT_SHADER
+                    | VulkanStage::COMPUTE_SHADER
+                    | VulkanStage::ALL_TRANSFER,
+                VulkanAccess::SHADER_STORAGE_WRITE | VulkanAccess::TRANSFER_WRITE,
+            ),
+        )
+    } else {
+        SubresourceState::visible_to_every_later_command(VulkanLayout::UNDEFINED)
+    };
+    GraphResource {
+        key,
+        name: access.surface_id.clone(),
+        mip_levels: 1,
+        array_layers: 1,
+        aspect: ImageAspect::Color,
+        entry: SubresourceState {
+            reads: where_a_later_reader_reads_a_buffer(),
+            ..entry
+        },
+        rests_in: VulkanLayout::UNDEFINED,
+        after_the_graph: AfterTheGraph::KeptAsLeft,
+    }
+}
+
+/// Leave `resource`, an image only copies touch, in the layout it entered
+/// in, or `GENERAL` where nothing had written it.
+fn come_back_to_the_layout_it_entered_in(resource: &mut GraphResource) {
+    resource.after_the_graph = AfterTheGraph::LeftForLaterReaders;
+    resource.rests_in = if resource.entry.layout == VulkanLayout::UNDEFINED {
+        VulkanLayout::GENERAL
+    } else {
+        resource.entry.layout
+    };
+}
+
+/// Why `pass` cannot run with `access`, whose texture has no image.
+fn refusal_of_a_texture_with_no_image(pass: &LoweredPass, access: &LoweredAccess) -> Error {
+    let surface_id = &access.surface_id;
+    Error::GpuError(match pass {
+        LoweredPass::MipChainFill(_) => {
+            format!(
+                "surface {surface_id} names a texture with no image, which has no chain to fill"
+            )
+        }
+        LoweredPass::Clear(_) => {
+            format!(
+                "surface {surface_id} names a texture with no image, which has nothing to clear"
+            )
+        }
+        LoweredPass::Raster(_) | LoweredPass::Compute(_) => format!(
+            "surface {surface_id} names a texture with no image, which a pass can neither bind \
+             nor draw into"
+        ),
+        LoweredPass::Copy(_) | LoweredPass::ExportsLeftForTheirReaders(_) => {
+            format!("surface {surface_id} names a texture with no image, which holds no pixels")
+        }
+    })
+}
+
+impl TextureRegistration {
+    /// The state a pass list finds the texture in, where no list ahead of it
+    /// in the submission moved it.
+    ///
+    /// A macOS texture another process may hold is an IOSurface, which a CPU
+    /// lock or a Metal write fills without Vulkan, so its registration can
+    /// still name nothing written while it holds pixels. The IOSurface's
+    /// memory has no layout of its own, and MoltenVK keeps what it holds
+    /// across a barrier from `GENERAL`, so it enters in that.
+    fn state_the_graph_finds_it_in(&self) -> SubresourceState {
+        let state = self.access_left().state();
+        if cfg!(target_os = "macos") && state.was_never_written() && self.may_cross_a_process() {
+            return SubresourceState {
+                reads: where_a_later_reader_reads_an_image_in(VulkanLayout::GENERAL),
+                ..SubresourceState::written_outside_every_queue(VulkanLayout::GENERAL)
+            };
+        }
+        state
+    }
+}

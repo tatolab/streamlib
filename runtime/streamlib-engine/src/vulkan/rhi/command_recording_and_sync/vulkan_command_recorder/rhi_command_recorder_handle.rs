@@ -290,19 +290,6 @@ impl RhiCommandRecorder {
         Ok(resting_layout)
     }
 
-    /// Clear every level and layer of `texture`, in `layout_now`, to `value`,
-    /// answering the layout it leaves the texture in. See
-    /// [`RhiCommandRecorderInner::record_clear_of_a_whole_texture`].
-    pub(crate) fn record_clear_of_a_whole_texture(
-        &mut self,
-        texture: &Texture,
-        layout_now: VulkanLayout,
-        value: WholeTextureClearedTo,
-    ) -> Result<VulkanLayout> {
-        self.host_inner_mut()
-            .record_clear_of_a_whole_texture(texture, layout_now, value)
-    }
-
     /// Fill every mip level of `texture` below level 0 from level 0 on the
     /// GPU, each a linear-filtered blit of the one before. Every level is in
     /// `layout_now` when this is recorded and leaves in `layout_at_rest`. See
@@ -376,9 +363,9 @@ impl RhiCommandRecorder {
         self.record_buffer_barrier(
             buffer,
             VulkanStage::ALL_TRANSFER,
-            VulkanStage::ALL_COMMANDS,
+            VulkanStage::ALL_COMMANDS | VulkanStage::HOST,
             VulkanAccess::TRANSFER_WRITE,
-            VulkanAccess::MEMORY_READ | VulkanAccess::MEMORY_WRITE,
+            VulkanAccess::MEMORY_READ | VulkanAccess::MEMORY_WRITE | VulkanAccess::HOST_READ,
         )
     }
 
@@ -415,8 +402,9 @@ impl RhiCommandRecorder {
 
     /// Record one offscreen pass of the draw `draw_bindings` stages, through
     /// slot `slot` of its kernel's descriptor ring: its uniform buffers
-    /// filled for that slot, its attachments' entry barriers, its rendering
-    /// scope and its draw. A refused pass records nothing.
+    /// filled for that slot, then `barriers`, which
+    /// leave each target's drawn level in its attachment layout, its
+    /// rendering scope and its draw. A refused pass records nothing.
     pub(crate) fn record_offscreen_graphics_pass(
         &mut self,
         draw_bindings: &crate::vulkan::rhi::StagedKernelBindings,
@@ -425,6 +413,7 @@ impl RhiCommandRecorder {
         depth_target: Option<crate::vulkan::rhi::OffscreenDepthTarget<'_>>,
         extent: (u32, u32),
         draw: crate::vulkan::rhi::OffscreenDraw,
+        barriers: &crate::vulkan::rhi::BarrierBatch,
     ) -> Result<()> {
         self.host_inner_mut().record_offscreen_graphics_pass(
             draw_bindings,
@@ -433,6 +422,7 @@ impl RhiCommandRecorder {
             depth_target,
             extent,
             draw,
+            barriers,
         )
     }
 

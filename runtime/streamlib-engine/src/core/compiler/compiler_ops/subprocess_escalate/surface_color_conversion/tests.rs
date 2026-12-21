@@ -6,6 +6,7 @@
 //! states a padded plane layout, and each refusal. GPU-gated: each skips when
 //! no device is present.
 
+use crate::core::context::TextureAccessLeft;
 use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::bytes_of_a_registered_texture;
 use super::super::handle_escalate_op;
 use super::super::handle_lifecycle::EscalateHandleRegistry;
@@ -99,7 +100,7 @@ fn a_storage_texture(gpu: &GpuContext, width: u32, usage: TextureUsages) -> Stri
         )
         .expect("create a texture");
     let surface_id = uuid::Uuid::new_v4().to_string();
-    gpu.register_texture_with_layout(&surface_id, texture, VulkanLayout::UNDEFINED);
+    gpu.register_texture_left_as(&surface_id, texture, TextureAccessLeft::never_written());
     surface_id
 }
 

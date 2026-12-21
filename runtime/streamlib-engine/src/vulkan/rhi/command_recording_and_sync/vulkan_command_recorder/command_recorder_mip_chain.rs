@@ -131,24 +131,9 @@ impl RhiCommandRecorderInner {
             );
         }
 
-        let layer_count = host_texture.array_layer_count();
-        let raw_image = image.as_raw();
-        let levels_of_the_chain =
-            |levels: std::ops::Range<u32>,
-             src: StagesAndAccesses,
-             dst: StagesAndAccesses,
-             layouts: (VulkanLayout, VulkanLayout)| {
-                ImageBarrierOfABatch {
-                    image: raw_image,
-                    aspect: ImageAspect::Color,
-                    levels,
-                    layers: 0..layer_count,
-                    src,
-                    dst,
-                    old_layout: layouts.0,
-                    new_layout: layouts.1,
-                }
-            };
+        let levels_of_the_chain = |levels, src, dst, layouts| {
+            a_barrier_over_levels_of_every_layer(texture, image, levels, src, dst, layouts)
+        };
         let transfer_read =
             StagesAndAccesses::of(VulkanStage::ALL_TRANSFER, VulkanAccess::TRANSFER_READ);
         let transfer_write =
@@ -178,7 +163,7 @@ impl RhiCommandRecorderInner {
             ],
             buffers: Vec::new(),
         })?;
-        self.record_mip_chain_blits_between_its_levels(texture, image);
+        self.record_mip_chain_blits_between_its_levels(texture, image)?;
         // Every level but the last is the source of the blit below it now,
         // and the last the destination of its own, so two barriers hand the
         // whole chain back in one layout.
@@ -206,6 +191,29 @@ impl RhiCommandRecorderInner {
         })
     }
 
+    /// Record `barriers`, which leave level 0 of every layer of `texture` in
+    /// `TRANSFER_SRC_OPTIMAL` and every level below it in
+    /// `TRANSFER_DST_OPTIMAL`, then fill each level below level 0 from the one
+    /// above it. Each level but the last is left in `TRANSFER_SRC_OPTIMAL`,
+    /// read by the blit below it, and the last in `TRANSFER_DST_OPTIMAL`.
+    /// Refused before anything is recorded as
+    /// [`Self::record_mip_chain_from_its_first_level`] refuses.
+    #[tracing::instrument(level = "trace", skip(self, texture, barriers), fields(label = %self.label))]
+    pub(crate) fn record_mip_chain_fill_behind_its_barriers(
+        &mut self,
+        texture: &Texture,
+        barriers: &BarrierBatch,
+    ) -> Result<()> {
+        self.expect_recording("record_mip_chain_fill_behind_its_barriers")?;
+        let image = self.refuse_a_mip_fill_it_cannot_record(
+            texture,
+            VulkanLayout::TRANSFER_SRC_OPTIMAL,
+            VulkanLayout::TRANSFER_DST_OPTIMAL,
+        )?;
+        self.record_barrier_batch(barriers)?;
+        self.record_mip_chain_blits_between_its_levels(texture, image)
+    }
+
     /// Blit each level of `texture`'s `image` below level 0 from the one
     /// above it, with linear filtering, every layer at once. Level 0 is in
     /// `TRANSFER_SRC_OPTIMAL` and every level below it in
@@ -214,12 +222,14 @@ impl RhiCommandRecorderInner {
     /// `TRANSFER_SRC_OPTIMAL` once written, behind a transfer-to-transfer
     /// barrier, to be the next blit's source, and the last stays in
     /// `TRANSFER_DST_OPTIMAL`.
-    fn record_mip_chain_blits_between_its_levels(&self, texture: &Texture, image: vk::Image) {
+    fn record_mip_chain_blits_between_its_levels(
+        &mut self,
+        texture: &Texture,
+        image: vk::Image,
+    ) -> Result<()> {
         use crate::host_rhi::HostTextureExt;
         let host_texture = texture.vulkan_inner();
         let level_count = host_texture.mip_level_count();
-        let device = &self.device;
-        let command_buffer = self.command_buffer;
         for level in 1..level_count {
             let (source_width, source_height) = host_texture.mip_level_extent(level - 1);
             let (width, height) = host_texture.mip_level_extent(level);
@@ -254,8 +264,8 @@ impl RhiCommandRecorderInner {
             // SAFETY: level - 1 is in TRANSFER_SRC_OPTIMAL and level in
             // TRANSFER_DST_OPTIMAL, each behind the barrier recorded before.
             unsafe {
-                device.cmd_blit_image(
-                    command_buffer,
+                self.device.cmd_blit_image(
+                    self.command_buffer,
                     image,
                     vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
                     image,
@@ -268,32 +278,44 @@ impl RhiCommandRecorderInner {
                 continue;
             }
             // The level just written is the next blit's source.
-            let written_to_read = [vk::ImageMemoryBarrier2::builder()
-                .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
-                .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-                .dst_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
-                .dst_access_mask(vk::AccessFlags2::TRANSFER_READ)
-                .old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
-                .new_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
-                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image(image)
-                .subresource_range(
-                    vk::ImageSubresourceRange::builder()
-                        .aspect_mask(vk::ImageAspectFlags::COLOR)
-                        .base_mip_level(level)
-                        .level_count(1)
-                        .base_array_layer(0)
-                        .layer_count(vk::REMAINING_ARRAY_LAYERS)
-                        .build(),
-                )
-                .build()];
-            let dependency = vk::DependencyInfo::builder()
-                .image_memory_barriers(&written_to_read)
-                .build();
-            // SAFETY: the command buffer is recording and the barrier names
-            // this texture's live image.
-            unsafe { device.cmd_pipeline_barrier2(command_buffer, &dependency) };
+            self.record_barrier_batch(&BarrierBatch {
+                images: vec![a_barrier_over_levels_of_every_layer(
+                    texture,
+                    image,
+                    level..level + 1,
+                    StagesAndAccesses::of(VulkanStage::ALL_TRANSFER, VulkanAccess::TRANSFER_WRITE),
+                    StagesAndAccesses::of(VulkanStage::ALL_TRANSFER, VulkanAccess::TRANSFER_READ),
+                    (
+                        VulkanLayout::TRANSFER_DST_OPTIMAL,
+                        VulkanLayout::TRANSFER_SRC_OPTIMAL,
+                    ),
+                )],
+                buffers: Vec::new(),
+            })?;
         }
+        Ok(())
+    }
+}
+
+/// The barrier moving `levels` of every layer of `texture`'s `image` between
+/// `layouts`.
+fn a_barrier_over_levels_of_every_layer(
+    texture: &Texture,
+    image: vk::Image,
+    levels: std::ops::Range<u32>,
+    src: StagesAndAccesses,
+    dst: StagesAndAccesses,
+    (old_layout, new_layout): (VulkanLayout, VulkanLayout),
+) -> ImageBarrierOfABatch {
+    use crate::host_rhi::HostTextureExt;
+    ImageBarrierOfABatch {
+        image: image.as_raw(),
+        aspect: ImageAspect::Color,
+        levels,
+        layers: 0..texture.vulkan_inner().array_layer_count(),
+        src,
+        dst,
+        old_layout,
+        new_layout,
     }
 }
