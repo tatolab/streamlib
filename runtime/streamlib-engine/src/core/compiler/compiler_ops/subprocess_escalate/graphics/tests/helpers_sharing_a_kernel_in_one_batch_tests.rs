@@ -22,9 +22,12 @@ use crate::core::rhi::{DrawCall, VulkanLayout};
 /// Two helpers register the one shaded kernel, then one batch draws it twice
 /// for each, every slot of each helper's ring: it is submitted without a
 /// refusal and without waiting for a free slot, and each target holds the
-/// shade staged on its own draw's slot. A batch drawing both helpers' draws
-/// through one shared ring would run the kernel in four passes against two
-/// slots and be refused.
+/// shade staged on its own draw's slot. Both helpers' kernels are bound under
+/// the one kernel id.
+///
+/// Red with a list binding one kernel per kernel id: the second helper's
+/// draws run through the first helper's ring, four passes against two slots,
+/// and the batch is refused.
 #[test]
 fn two_helpers_drawing_one_kernel_through_every_slot_of_their_rings_share_one_batch() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -57,13 +60,9 @@ fn two_helpers_drawing_one_kernel_through_every_slot_of_their_rings_share_one_ba
                     .graphics_kernel_the_helper_draws(host, kernel_id)
                     .expect("a helper draws the kernel it registered")
             });
-            let bound_kernel_id_of =
-                |helper: usize| format!("{kernel_id} as helper {helper} draws it");
-            for (helper, kernel) in helpers_kernels.iter().enumerate() {
-                bound.bind_the_kernel(&bound_kernel_id_of(helper), || {
-                    BoundKernel::Graphics(Arc::clone(kernel))
-                });
-            }
+            let bound_kernel_ids = helpers_kernels.each_ref().map(|kernel| {
+                bound.bind_the_kernel(kernel_id, BoundKernel::Graphics(Arc::clone(kernel)))
+            });
             let mut targets = Vec::with_capacity(draws.len());
             for (helper, surface_id, red) in draws {
                 let target = full.acquire_texture(
@@ -83,7 +82,7 @@ fn two_helpers_drawing_one_kernel_through_every_slot_of_their_rings_share_one_ba
                     name: surface_id.to_owned(),
                     kind: PassKind::Raster(RasterPass {
                         kernel: DeclaredKernel {
-                            kernel_id: bound_kernel_id_of(helper),
+                            kernel_id: bound_kernel_ids[helper].clone(),
                             interface: Arc::new(KernelInterface::of_graphics_kernel_bindings(
                                 &helpers_kernels[helper].bindings(),
                             )),

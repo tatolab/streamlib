@@ -143,6 +143,17 @@ pub(crate) enum BoundKernel {
     Compute(Arc<crate::vulkan::rhi::VulkanComputeKernel>),
 }
 
+impl BoundKernel {
+    /// The handle of the kernel, one per descriptor ring: each registrant's
+    /// own kernel over a shared pipeline has its own.
+    fn handle_of_its_descriptor_ring(&self) -> usize {
+        match self {
+            Self::Graphics(kernel) => kernel.handle as usize,
+            Self::Compute(kernel) => kernel.handle as usize,
+        }
+    }
+}
+
 impl PassListBoundForOneSubmission {
     /// What the list's accesses name `resource`, resolved for the surface
     /// `surface_id`, by: an index declared as imported the first time the
@@ -278,16 +289,21 @@ impl PassListBoundForOneSubmission {
         }
     }
 
-    /// Bind `kernel` to `kernel_id` for this submission, for every pass that
-    /// names the id; an id bound again keeps the kernel it was first bound to.
-    pub(crate) fn bind_the_kernel(
-        &mut self,
-        kernel_id: &str,
-        kernel: impl FnOnce() -> BoundKernel,
-    ) {
-        if !self.kernels.contains_key(kernel_id) {
-            self.kernels.insert(kernel_id.to_owned(), kernel());
-        }
+    /// Bind `kernel`, registered as `kernel_id`, for this submission,
+    /// answering the id every pass running it names it by: the kernel id
+    /// together with the descriptor ring `kernel` records through. Each
+    /// helper's own kernel over a shared pipeline has a ring of its own, so
+    /// two helpers' kernels of one id are bound apart, and each one's passes
+    /// take the slots of its own ring.
+    pub(crate) fn bind_the_kernel(&mut self, kernel_id: &str, kernel: BoundKernel) -> String {
+        let bound_kernel_id = format!(
+            "{kernel_id} through the descriptor ring of kernel {:#x}",
+            kernel.handle_of_its_descriptor_ring()
+        );
+        self.kernels
+            .entry(bound_kernel_id.clone())
+            .or_insert(kernel);
+        bound_kernel_id
     }
 
     /// The kernel `kernel_id` is bound to; refused by name for one bound to

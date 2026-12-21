@@ -719,9 +719,10 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     let resolved = &*resolved;
     let geometry = &resolved.geometry_checked.geometry;
     let kernel = &resolved.kernel;
-    bound.bind_the_kernel(&resolved.kernel_id, || {
-        BoundKernel::Graphics(Arc::clone(kernel))
-    });
+    let bound_kernel_id = bound.bind_the_kernel(
+        &resolved.kernel_id,
+        BoundKernel::Graphics(Arc::clone(kernel)),
+    );
     let push_constants = values
         .and_then(|values| values.push_constants)
         .map_or_else(|| resolved.push_constants.clone(), <[u8]>::to_vec);
@@ -948,7 +949,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
         name: name.to_owned(),
         kind: PassKind::Raster(RasterPass {
             kernel: DeclaredKernel {
-                kernel_id: resolved.kernel_id.clone(),
+                kernel_id: bound_kernel_id,
                 interface: Arc::clone(&resolved.interface),
             },
             draw: raster_draw,

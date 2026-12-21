@@ -146,16 +146,16 @@ fn full_screen_raster_pass(
 }
 
 /// The graphics kernel `kernel_id`, registered on `gpu`, bound for the
-/// submission `bound` lowers.
+/// submission `bound` lowers, answering the id its passes name it by.
 fn bind_the_graphics_kernel(
     gpu: &GpuContext,
     bound: &mut PassListBoundForOneSubmission,
     kernel_id: &str,
-) {
+) -> String {
     let kernel = gpu
         .graphics_kernel_by_id(kernel_id)
         .expect("the test kernel is registered");
-    bound.bind_the_kernel(kernel_id, || BoundKernel::Graphics(kernel));
+    bound.bind_the_kernel(kernel_id, BoundKernel::Graphics(kernel))
 }
 
 /// `registration` bound as the surface `surface_id` of `bound`.

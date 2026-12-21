@@ -40,9 +40,12 @@ fn the_shaded_kernel_registered_by(
 /// Two helpers register the one shaded kernel, then one batch dispatches it
 /// twice for each, every batch descriptor set of each helper's kernel: it is
 /// submitted without a refusal and without waiting for a free set, and each
-/// texture holds the shade its own dispatch pushed. A batch dispatching both
-/// helpers' work through one kernel's sets would run it in four passes against
-/// two sets and be refused.
+/// texture holds the shade its own dispatch pushed. Both helpers' kernels are
+/// bound under the one kernel id.
+///
+/// Red with a list binding one kernel per kernel id: the second helper's
+/// dispatches run through the first helper's sets, four passes against two,
+/// and the batch is refused.
 #[test]
 fn two_helpers_dispatching_one_kernel_through_every_set_of_their_own_share_one_batch() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -77,13 +80,9 @@ fn two_helpers_dispatching_one_kernel_through_every_set_of_their_own_share_one_b
                     .compute_kernel_the_helper_dispatches(host, kernel_id)
                     .expect("a helper dispatches the kernel it registered")
             });
-            let bound_kernel_id_of =
-                |helper: usize| format!("{kernel_id} as helper {helper} dispatches it");
-            for (helper, kernel) in helpers_kernels.iter().enumerate() {
-                bound.bind_the_kernel(&bound_kernel_id_of(helper), || {
-                    BoundKernel::Compute(Arc::clone(kernel))
-                });
-            }
+            let bound_kernel_ids = helpers_kernels.each_ref().map(|kernel| {
+                bound.bind_the_kernel(kernel_id, BoundKernel::Compute(Arc::clone(kernel)))
+            });
             for (helper, texture_id, shade) in dispatches {
                 let registration =
                     full.resolve_texture_registration_by_surface_id(texture_id, None, 0, 0)?;
@@ -93,7 +92,7 @@ fn two_helpers_dispatching_one_kernel_through_every_set_of_their_own_share_one_b
                     name: texture_id.to_owned(),
                     kind: PassKind::Compute(ComputePass {
                         kernel: DeclaredKernel {
-                            kernel_id: bound_kernel_id_of(helper),
+                            kernel_id: bound_kernel_ids[helper].clone(),
                             interface: Arc::new(KernelInterface::of_compute_kernel_bindings(
                                 helpers_kernels[helper].host_inner().bindings(),
                             )),

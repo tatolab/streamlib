@@ -495,9 +495,10 @@ pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
     };
 
     let kernel = &resolved.kernel;
-    bound.bind_the_kernel(&resolved.kernel_id, || {
-        BoundKernel::Compute(Arc::clone(kernel))
-    });
+    let bound_kernel_id = bound.bind_the_kernel(
+        &resolved.kernel_id,
+        BoundKernel::Compute(Arc::clone(kernel)),
+    );
     let planned: Vec<_> = resolved
         .bindings
         .iter()
@@ -577,7 +578,7 @@ pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
         name: name.to_owned(),
         kind: PassKind::Compute(ComputePass {
             kernel: DeclaredKernel {
-                kernel_id: resolved.kernel_id.clone(),
+                kernel_id: bound_kernel_id,
                 interface: Arc::clone(&resolved.interface),
             },
             group_count: values

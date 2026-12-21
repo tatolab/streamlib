@@ -245,10 +245,10 @@ impl GpuContext {
             } else {
                 format!("dispatch {index} of this batch")
             };
-            let kernel_id = format!("compute kernel {:#x}", dispatch.kernel.handle as usize);
-            bound.bind_the_kernel(&kernel_id, || {
-                BoundKernel::Compute(Arc::clone(&dispatch.kernel))
-            });
+            let kernel_id = bound.bind_the_kernel(
+                "a batched compute kernel",
+                BoundKernel::Compute(Arc::clone(&dispatch.kernel)),
+            );
             let accesses = dispatch
                 .bindings
                 .iter()
