@@ -20,6 +20,14 @@ mod device_frames_driving_the_beat;
 #[cfg(test)]
 mod device_frames_driving_the_beat_tests;
 pub use device_frames_driving_the_beat::{DeviceFrameReport, DeviceFrameWritesHeldOff};
+mod frame_program_compile_point;
+#[cfg(test)]
+mod frame_program_compile_point_tests;
+#[cfg(test)]
+pub(crate) use frame_program_compile_point::HowACollectionCompiles;
+pub(crate) use frame_program_compile_point::{
+    FrameProgramCompilePoint, FrameProgramTickAtTheCompilePoint, FrameProgramTickRun,
+};
 mod render_submissions;
 #[cfg(test)]
 mod render_submissions_tests;
@@ -228,6 +236,7 @@ pub struct ProjectClock {
     step_progress_notes: NotesCountedForWaiters,
     device_frames_driving_the_beat:
         device_frames_driving_the_beat::DeviceFramesDrivingTheBeatOfAProjectClock,
+    frame_program_compile_point: FrameProgramCompilePoint,
 }
 
 /// Where a clock stands behind the step barrier, as its runners wait on it.
@@ -328,6 +337,7 @@ impl ProjectClock {
             a_step_opened: Condvar::new(),
             step_progress_notes: NotesCountedForWaiters::default(),
             device_frames_driving_the_beat: Default::default(),
+            frame_program_compile_point: FrameProgramCompilePoint::default(),
         }
     }
 

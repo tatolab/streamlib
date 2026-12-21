@@ -46,6 +46,23 @@ impl FrameProgramWorkerUnderTest {
         registry: Arc<EscalateHandleRegistry>,
         tick_dispatch: FrameProgramTickDispatch,
     ) -> Self {
+        Self::of_the_registry_ticking_through_for(
+            registry,
+            tick_dispatch,
+            FrameProgramTicksOfOneNode {
+                node_run_id: "p-frame-program-worker-test".to_string(),
+                project_clock: None,
+            },
+        )
+    }
+
+    /// [`Self::of_the_registry_ticking_through`], the node `ticks_of_the_node`
+    /// names leaving its project's compile point at its teardown.
+    pub(crate) fn of_the_registry_ticking_through_for(
+        registry: Arc<EscalateHandleRegistry>,
+        tick_dispatch: FrameProgramTickDispatch,
+        ticks_of_the_node: FrameProgramTicksOfOneNode,
+    ) -> Self {
         let (parent_end, helper_end) = UnixStream::pair().expect("socketpair");
         let parent_side = Arc::new(
             ParentSideOfOneSubprocessBridgeSharedByItsThreads::over(
@@ -60,6 +77,7 @@ impl FrameProgramWorkerUnderTest {
             Iceoryx2Node::for_this_test_process(),
             &parent_side,
             tick_dispatch,
+            ticks_of_the_node,
             &worker,
         );
         Self {

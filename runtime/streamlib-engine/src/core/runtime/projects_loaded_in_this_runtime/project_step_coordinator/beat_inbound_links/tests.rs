@@ -191,7 +191,8 @@ mod told_to_a_helper_process {
     use crate::core::nodes::OutOfProcessLinkWiringEnvelope;
     use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::the_barriers_part_of_the_graph::OneNodeInsideTheBarrier;
     use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::waves::{
-        depths_to_tell_the_nodes_in_each_step, tell_the_nodes_their_depths_in_each_step,
+        depths_of_the_continuous_nodes_and_their_followers, depths_to_tell_the_nodes_in_each_step,
+        tell_the_nodes_their_depths_in_each_step,
     };
     use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::the_barriers_part_of_the_graph::{
         BeatSourceResolution, HowTheProjectsClockRuns, TheBarriersPartOfTheGraph,
@@ -211,8 +212,11 @@ mod told_to_a_helper_process {
         if how_the_clock_runs == HowTheProjectsClockRuns::SteppingBehindTheBarrier {
             tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
                 &by_how_they_run,
-                &beat_inbound_links,
-                &the_barriers_part.links,
+                &depths_of_the_continuous_nodes_and_their_followers(
+                    &by_how_they_run.roots_of_the_beat,
+                    &beat_inbound_links,
+                    &the_barriers_part.links,
+                ),
             ));
         }
         tell_the_reactive_nodes_their_beat_inbound_links(
@@ -516,13 +520,25 @@ mod declared_by_the_compiler {
         let (graph, grade, the_link) =
             a_scene_render_feeding_a_grade_built_with_no_thread_started();
 
+        let project_clock = a_clock_running_free();
         tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
             &RwLock::new(graph),
             &OneTellingOfThePlacesOnTheBeatAtATime::default(),
-            &a_clock_running_free(),
+            &project_clock,
         );
 
         assert_eq!(grade.beat_inbound_link_ids(), Some(Arc::from([the_link])));
+        let mut depths: Vec<u32> = project_clock
+            .frame_program_compile_point()
+            .depths_on_the_beat()
+            .into_values()
+            .collect();
+        depths.sort_unstable();
+        assert_eq!(
+            depths,
+            [0, 1],
+            "the compile point is told the scene render and the grade it feeds, one deeper"
+        );
     }
 
     /// Behind the step barrier the first telling is whole too: the grade waits
@@ -532,13 +548,21 @@ mod declared_by_the_compiler {
         let (graph, grade, the_link) =
             a_scene_render_feeding_a_grade_built_with_no_thread_started();
 
+        let project_clock = a_clock_stepping_behind_the_barrier();
         tell_the_nodes_their_places_in_each_step(
             &RwLock::new(graph),
             &OneTellingOfThePlacesOnTheBeatAtATime::default(),
-            &a_clock_stepping_behind_the_barrier(),
+            &project_clock,
         );
 
         assert_eq!(grade.depth_in_each_step(), 1);
+        let mut depths: Vec<u32> = project_clock
+            .frame_program_compile_point()
+            .depths_on_the_beat()
+            .into_values()
+            .collect();
+        depths.sort_unstable();
+        assert_eq!(depths, [0, 1], "the compile point follows the waves");
         assert_eq!(grade.beat_inbound_link_ids(), Some(Arc::from([the_link])));
     }
 

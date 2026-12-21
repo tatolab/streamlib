@@ -443,6 +443,7 @@ impl NodeInterpreterSpawnHost {
                         &ctx.host_base().project_clock,
                     )),
                 ),
+                project_clock_of_the_node: Some(Arc::clone(&ctx.host_base().project_clock)),
                 ..self.what_the_node_reaches.clone()
             },
             Some(ctx.host_base().iceoryx2_node().clone()),

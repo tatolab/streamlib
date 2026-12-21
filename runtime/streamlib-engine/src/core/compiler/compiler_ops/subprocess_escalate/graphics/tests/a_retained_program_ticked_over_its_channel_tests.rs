@@ -15,7 +15,7 @@ use super::retained_frame_program_under_test::{
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_bridge::{
-    FrameProgramWorkerUnderTest, LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
+    FrameProgramTicksOfOneNode, FrameProgramWorkerUnderTest, LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
     the_engines_frame_program_tick, the_helpers_side_of,
 };
 use crate::core::context::{
@@ -48,6 +48,10 @@ fn a_helper_and_its_frame_program_worker_publishing_its_ticks_through(
             sandbox.clone(),
             Arc::downgrade(&registry),
             render_submissions,
+            FrameProgramTicksOfOneNode {
+                node_run_id: node.to_string(),
+                project_clock: None,
+            },
         ),
     );
     (
