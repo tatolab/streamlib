@@ -29,7 +29,6 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 
-use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::VulkanKernelSamplers;
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, SampledImageReadLayout,
     VulkanBufferLike,
@@ -50,9 +49,10 @@ pub(crate) struct VulkanComputeKernelInner {
     queue: vk::Queue,
     bindings: Vec<ComputeBindingSpec>,
     push_constant_size: u32,
-    pipeline: vk::Pipeline,
-    pipeline_layout: vk::PipelineLayout,
-    descriptor_set_layout: vk::DescriptorSetLayout,
+    /// The pipeline, its layouts, shader module and samplers, shared with
+    /// every kernel built over it with descriptor sets of its own.
+    shared_pipeline: Arc<KernelPipelineSharedByItsDescriptorRings>,
+    /// The pool this kernel's descriptor sets are allocated from, its own.
     descriptor_pool: vk::DescriptorPool,
     /// The descriptor set [`Self::record`] writes, apart from every dispatch
     /// slot's.
@@ -61,14 +61,10 @@ pub(crate) struct VulkanComputeKernelInner {
     /// this kernel a batch may still have in flight; the batch picks a set
     /// whose last submission has retired.
     batch_descriptor_sets: [vk::DescriptorSet; COMPUTE_BATCH_DESCRIPTOR_SETS],
-    shader_module: vk::ShaderModule,
     /// What one in-flight dispatch owns; a dispatch takes the next free one.
     dispatch_slots: Vec<Mutex<ComputeDispatchSlot>>,
     /// The slot the next dispatch tries first.
     next_dispatch_slot: AtomicUsize,
-    /// The samplers [`ComputeBindingKind::SampledTexture`] bindings read
-    /// through, created when a binding is first set.
-    samplers: VulkanKernelSamplers,
     /// Binding indices that were declared with `pImmutableSamplers` at
     /// descriptor-set-layout creation time. Callers binding such a slot
     /// must use [`Self::set_combined_image_sampler_view`] (view-only) —
@@ -79,7 +75,8 @@ pub(crate) struct VulkanComputeKernelInner {
     pending: Mutex<PendingState>,
     /// Every submission that recorded this kernel's pipeline or descriptor
     /// sets: its own dispatches', and those of each command recorder that
-    /// recorded it. Its drop waits for these alone.
+    /// recorded it. Its drop waits for these alone, and lets go of the shared
+    /// pipeline only then.
     submissions_using_it: HostVulkanQueueSubmissionsUsingAResource,
 }
 
@@ -135,12 +132,14 @@ enum BindingResource {
     },
 }
 
+mod descriptor_sets_of_its_own;
 mod dispatch_and_recording;
 mod kernel_construction;
 mod one_dispatch;
 mod pipeline_creation;
 mod spirv_validation;
 
+use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
 pub use one_dispatch::ComputeKernelDispatch;
 use pipeline_creation::{vk_image_view_for, vk_image_view_of_level_for};
 
@@ -237,7 +236,7 @@ impl VulkanComputeKernelInner {
             .iter()
             .find(|spec| spec.binding == binding)
             .and_then(|spec| spec.sampler);
-        let sampler = self.samplers.sampler_for(declared)?;
+        let sampler = self.shared_pipeline.samplers.sampler_for(declared)?;
         staged
             .bindings
             .insert(binding, BindingResource::SampledImage { view, sampler });
@@ -388,10 +387,12 @@ impl Drop for VulkanComputeKernelInner {
             format_args!("Compute kernel '{}'", self.label),
             (),
         ) else {
+            // Work that may still read the pipeline is pending, so the shared
+            // pipeline is leaked with this kernel's own objects.
+            std::mem::forget(Arc::clone(&self.shared_pipeline));
             return;
         };
         unsafe {
-            self.samplers.destroy();
             for slot in self.dispatch_slots.drain(..) {
                 let slot = slot.into_inner();
                 self.device.destroy_fence(slot.fence, None);
@@ -399,12 +400,6 @@ impl Drop for VulkanComputeKernelInner {
             }
             self.device
                 .destroy_descriptor_pool(self.descriptor_pool, None);
-            self.device.destroy_pipeline(self.pipeline, None);
-            self.device
-                .destroy_pipeline_layout(self.pipeline_layout, None);
-            self.device
-                .destroy_descriptor_set_layout(self.descriptor_set_layout, None);
-            self.device.destroy_shader_module(self.shader_module, None);
         }
     }
 }
