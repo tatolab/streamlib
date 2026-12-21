@@ -449,6 +449,8 @@ fn behind_the_barrier_a_collection_waits_for_the_ledger_and_takes_no_cutoff() {
     let before = compile_point.counted();
 
     let in_tick = hand_in(&compile_point, "in", 2, behind_the_barrier, &ran);
+    wait_until_a_tick_of_the_worker_is_collected(&compile_point, "in", THE_FIRST_WORKER);
+    // Long enough for a cutoff to pass, were one taken behind the barrier.
     std::thread::sleep(CUTOFF * 2);
     compile_point.compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| false);
     assert!(!in_tick.is_finished(), "nothing compiles before the ledger");
@@ -457,7 +459,7 @@ fn behind_the_barrier_a_collection_waits_for_the_ledger_and_takes_no_cutoff() {
     });
 
     assert_eq!(
-        in_tick.join().unwrap().map(|answered| answered.tick),
+        answered_within(in_tick, A_TURN_COMES_WITHIN).map(|answered| answered.tick),
         Some(2)
     );
     let counted = compile_point.counted();
