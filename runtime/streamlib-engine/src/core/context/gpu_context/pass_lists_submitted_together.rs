@@ -105,6 +105,11 @@ impl PassListPrepared {
         latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
         refusal: Error,
     ) {
+        // A list left to be submitted on its own, of nothing, or already
+        // refused keeps its own answer.
+        if !matches!(self.prepared, HowAPassListWasPrepared::Recorded(_)) {
+            return;
+        }
         let HowAPassListWasPrepared::Recorded(recorded) = std::mem::replace(
             &mut self.prepared,
             HowAPassListWasPrepared::Refused(refusal),
@@ -122,6 +127,10 @@ impl PassListPrepared {
     /// its own once the rest are: what it reserved is let go of, and its
     /// recorder goes back to the pool of the context it was prepared on.
     fn leave_until_the_rest_are_submitted(&mut self) {
+        // A list of nothing or already refused keeps its own answer.
+        if !matches!(self.prepared, HowAPassListWasPrepared::Recorded(_)) {
+            return;
+        }
         let HowAPassListWasPrepared::Recorded(recorded) = std::mem::replace(
             &mut self.prepared,
             HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted,
