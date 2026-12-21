@@ -124,6 +124,7 @@ mod a_tick_answered_while_the_escalate_worker_is_held_tests;
 mod a_tick_refused_for_its_values_tests;
 #[cfg(target_os = "linux")]
 mod a_write_being_submitted_is_read_with_its_layout_tests;
+mod an_export_left_in_the_layout_its_readers_read_it_in_tests;
 mod binding_planner_tests;
 #[cfg(target_os = "linux")]
 mod concurrent_helper_draw_batch_tests;
@@ -147,6 +148,8 @@ mod mip_chain_draw_fill_and_sampler_tests;
 #[cfg(target_os = "linux")]
 mod one_surface_backed_by_a_pool_frame_and_a_texture_tests;
 mod pass_list_under_test;
+#[cfg(target_os = "linux")]
+mod pass_lists_of_one_compile_submitted_together_tests;
 mod retained_frame_program_under_test;
 mod texture_array_draw_tests;
 mod textures_the_engine_holds_for_a_list_tests;

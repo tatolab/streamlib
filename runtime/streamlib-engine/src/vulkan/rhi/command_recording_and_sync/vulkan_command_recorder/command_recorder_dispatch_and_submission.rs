@@ -84,28 +84,7 @@ impl RhiCommandRecorderInner {
         waits: &[vk::SemaphoreSubmitInfo],
         signals: &[vk::SemaphoreSubmitInfo],
     ) -> Result<()> {
-        {
-            let mut state = self.state.lock();
-            if *state != RecorderState::Recording {
-                return Err(Error::GpuError(format!(
-                    "RhiCommandRecorder '{}': submit_with_semaphores called without an active recording",
-                    self.label
-                )));
-            }
-            *state = RecorderState::Idle;
-        }
-
-        self.record_the_closing_gpu_timestamp();
-        unsafe {
-            self.device
-                .end_command_buffer(self.command_buffer)
-                .map_err(|e| {
-                    Error::GpuError(format!(
-                        "RhiCommandRecorder '{}': end_command_buffer: {e}",
-                        self.label
-                    ))
-                })?;
-        }
+        self.end_the_open_recording("submit_with_semaphores", RecorderState::Idle)?;
 
         let cmd_info = vk::CommandBufferSubmitInfo::builder()
             .command_buffer(self.command_buffer)
@@ -118,7 +97,7 @@ impl RhiCommandRecorderInner {
             .signal_semaphore_infos(signals)
             .build();
 
-        self.latest_submission = unsafe {
+        let submitted = unsafe {
             self.vulkan_device
                 .submit_to_queue_naming_its_completion(self.queue, &[submit], self.completion_fence)
                 .map_err(|e| {
@@ -128,10 +107,7 @@ impl RhiCommandRecorderInner {
                     ))
                 })?
         };
-
-        self.submission_in_flight = true;
-        self.note_the_submission_on_the_kernels_it_recorded();
-        self.note_the_submission_wrote_its_gpu_timestamps();
+        self.note_the_submission_in_flight(submitted, SubmissionInFlight::SignalingTheFence);
 
         Ok(())
     }
@@ -222,7 +198,7 @@ impl RhiCommandRecorderInner {
     /// signal before the timeline value or the timeline value first, so
     /// neither alone answers it.
     pub(super) fn the_latest_submission_has_completed(&self) -> bool {
-        if !self.submission_in_flight {
+        if self.submission_in_flight == SubmissionInFlight::None {
             return true;
         }
         let fence_signaled = unsafe { self.device.get_fence_status(self.completion_fence) }
@@ -242,10 +218,19 @@ impl RhiCommandRecorderInner {
     /// two: without it the fence stays marked in flight, and the next
     /// `begin()` blocks a second time on a fence that is already signaled.
     fn drain_completion_fence(&mut self, waited_in: &'static str) -> Result<()> {
-        if !self.submission_in_flight {
-            self.kernels_kept_until_the_submission_in_flight_completes
-                .clear();
-            return Ok(());
+        match self.submission_in_flight {
+            SubmissionInFlight::None => {
+                self.kernels_kept_until_the_submission_in_flight_completes
+                    .clear();
+                return Ok(());
+            }
+            SubmissionInFlight::WaitedOutOnTheQueueCompletionTimeline => {
+                self.wait_out_a_submission_made_with_others(format_args!("in {waited_in}"))?;
+                self.kernels_kept_until_the_submission_in_flight_completes
+                    .clear();
+                return Ok(());
+            }
+            SubmissionInFlight::SignalingTheFence => {}
         }
         self.vulkan_device.wait_for_fences_blocking_counted(
             &[self.completion_fence],
@@ -261,7 +246,7 @@ impl RhiCommandRecorderInner {
                     ))
                 })?;
         }
-        self.submission_in_flight = false;
+        self.submission_in_flight = SubmissionInFlight::None;
         self.kernels_kept_until_the_submission_in_flight_completes
             .clear();
         Ok(())
@@ -278,28 +263,7 @@ impl RhiCommandRecorderInner {
     }
 
     fn submit_inner(&mut self, timeline_signal: Option<(vk::Semaphore, u64)>) -> Result<()> {
-        {
-            let mut state = self.state.lock();
-            if *state != RecorderState::Recording {
-                return Err(Error::GpuError(format!(
-                    "RhiCommandRecorder '{}': submit called without an active recording",
-                    self.label
-                )));
-            }
-            *state = RecorderState::Idle;
-        }
-
-        self.record_the_closing_gpu_timestamp();
-        unsafe {
-            self.device
-                .end_command_buffer(self.command_buffer)
-                .map_err(|e| {
-                    Error::GpuError(format!(
-                        "RhiCommandRecorder '{}': end_command_buffer: {e}",
-                        self.label
-                    ))
-                })?;
-        }
+        self.end_the_open_recording("submit", RecorderState::Idle)?;
 
         let cmd_info = vk::CommandBufferSubmitInfo::builder()
             .command_buffer(self.command_buffer)
@@ -325,7 +289,7 @@ impl RhiCommandRecorderInner {
                 .build(),
         };
 
-        self.latest_submission = unsafe {
+        let submitted = unsafe {
             self.vulkan_device
                 .submit_to_queue_naming_its_completion(self.queue, &[submit], self.completion_fence)
                 .map_err(|e| {
@@ -337,13 +301,79 @@ impl RhiCommandRecorderInner {
         };
 
         // Only mark in-flight AFTER the queue accepted the submission.
-        // If submit failed (or any earlier step did), the flag stays
-        // `false` and the next `begin()` skips the fence wait — which
-        // would otherwise deadlock on an unsignaled fence.
-        self.submission_in_flight = true;
+        // If submit failed (or any earlier step did), nothing is in flight
+        // and the next `begin()` skips the fence wait — which would
+        // otherwise deadlock on an unsignaled fence.
+        self.note_the_submission_in_flight(submitted, SubmissionInFlight::SignalingTheFence);
+
+        Ok(())
+    }
+
+    /// End the open recording, its GPU timestamps closed, leaving the
+    /// recorder `ended_as`; refused, naming `called_as`, without one.
+    pub(super) fn end_the_open_recording(
+        &mut self,
+        called_as: &str,
+        ended_as: RecorderState,
+    ) -> Result<()> {
+        {
+            let mut state = self.state.lock();
+            if *state != RecorderState::Recording {
+                return Err(Error::GpuError(format!(
+                    "RhiCommandRecorder '{}': {called_as} called without an active recording",
+                    self.label
+                )));
+            }
+            // Whatever ending the command buffer answers, the recording is over.
+            *state = ended_as;
+        }
+        self.record_the_closing_gpu_timestamp();
+        unsafe { self.device.end_command_buffer(self.command_buffer) }.map_err(|e| {
+            Error::GpuError(format!(
+                "RhiCommandRecorder '{}': end_command_buffer: {e}",
+                self.label
+            ))
+        })
+    }
+
+    /// Note `submitted`, made as `how` says, as the recorder's latest
+    /// submission in flight, once the queue took it.
+    pub(super) fn note_the_submission_in_flight(
+        &mut self,
+        submitted: HostVulkanQueueSubmissionsSnapshot,
+        how: SubmissionInFlight,
+    ) {
+        self.latest_submission = submitted;
+        self.submission_in_flight = how;
         self.note_the_submission_on_the_kernels_it_recorded();
         self.note_the_submission_wrote_its_gpu_timestamps();
+    }
 
+    /// Wait out the latest submission, made with others' and signaling no
+    /// fence, on the queue completion timeline; a stall is counted only
+    /// where it has not completed yet. Noted as waited out once it has.
+    pub(super) fn wait_out_a_submission_made_with_others(
+        &mut self,
+        waited_in: std::fmt::Arguments<'_>,
+    ) -> Result<()> {
+        let completed = self
+            .vulkan_device
+            .every_queue_submission_in_snapshot_has_completed(&self.latest_submission)?
+            || self
+                .vulkan_device
+                .wait_for_queue_submissions_blocking_counted_at_most(
+                    &self.latest_submission,
+                    std::time::Duration::MAX,
+                    format_args!("RhiCommandRecorder '{}' {waited_in}", self.label),
+                )?;
+        if !completed {
+            return Err(Error::GpuError(format!(
+                "RhiCommandRecorder '{}' {waited_in}: its submission made with others never \
+                 completed",
+                self.label
+            )));
+        }
+        self.submission_in_flight = SubmissionInFlight::None;
         Ok(())
     }
 

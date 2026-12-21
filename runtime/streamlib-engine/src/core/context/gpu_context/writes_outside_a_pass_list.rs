@@ -41,7 +41,7 @@ impl CompletionsOfAWrite {
         let completion_timeline = registration.completion_timeline()?;
         self.completions_signaled
             .iter()
-            .find(|signaled| Arc::ptr_eq(&signaled.completion_timeline, completion_timeline))
+            .find(|signaled| signaled.is_on(completion_timeline))
             .map(|signaled| signaled.value)
     }
 }

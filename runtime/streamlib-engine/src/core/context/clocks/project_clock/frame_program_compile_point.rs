@@ -17,12 +17,15 @@
 //! A compile hands each tick collected its turn to submit, in node order.
 //! Each member then runs its own tick on its own worker's thread, all of
 //! them at once, so each prepares its work while the others prepare theirs,
-//! and each submits once every tick before it in node order has submitted
-//! or was answered without submitting. No thread is started for it, and
-//! nothing here waits on a value a helper signals.
+//! and the work of every tick that hands any in is submitted together, in
+//! node order, once none is still preparing. No thread is started for it,
+//! and nothing here waits on a value a helper signals.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+
+pub(crate) use super::frame_program_ticks_submitted_together::FrameProgramTickTurnToSubmit;
+use super::frame_program_ticks_submitted_together::TurnsOfOneCompile;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -101,74 +104,6 @@ struct FrameProgramTickCollected {
     program_id: u64,
 }
 
-/// Which ticks of one compile have let go of their turn to submit, by their
-/// place in node order.
-struct TurnsOfOneCompile {
-    let_go: Mutex<Vec<bool>>,
-    a_turn_was_let_go: Condvar,
-    #[cfg(test)]
-    ticks_that_found_their_turn_closed: Arc<AtomicU64>,
-}
-
-/// A tick's turn to submit its work to the GPU: open to a tick run alone,
-/// and at its compile once every tick before it in node order has let go of
-/// its own. Let go of once dropped, whether the tick submitted, was answered
-/// without submitting, or panicked, so the ticks after it submit either way.
-pub(crate) struct FrameProgramTickTurnToSubmit {
-    place_in_its_compile: Option<(Arc<TurnsOfOneCompile>, usize)>,
-}
-
-impl FrameProgramTickTurnToSubmit {
-    /// The turn of a tick run alone, which is always open.
-    pub(crate) fn of_a_tick_run_alone() -> Self {
-        Self {
-            place_in_its_compile: None,
-        }
-    }
-
-    /// Run `submit` once every tick before this one in its compile has let
-    /// go of its turn, then let go of this one.
-    pub(crate) fn submitting_in_it<Submitted>(
-        self,
-        submit: impl FnOnce() -> Submitted,
-    ) -> Submitted {
-        self.wait_for_it();
-        submit()
-    }
-
-    /// Wait until every tick before this one in its compile has let go of
-    /// its turn.
-    fn wait_for_it(&self) {
-        let Some((turns, place)) = &self.place_in_its_compile else {
-            return;
-        };
-        let every_tick_before_let_go = |let_go: &[bool]| {
-            let_go[..*place]
-                .iter()
-                .all(|its_turn_let_go| *its_turn_let_go)
-        };
-        let mut let_go = turns.let_go.lock();
-        #[cfg(test)]
-        if !every_tick_before_let_go(&let_go) {
-            turns
-                .ticks_that_found_their_turn_closed
-                .fetch_add(1, Ordering::Relaxed);
-        }
-        while !every_tick_before_let_go(&let_go) {
-            turns.a_turn_was_let_go.wait(&mut let_go);
-        }
-    }
-}
-
-impl Drop for FrameProgramTickTurnToSubmit {
-    fn drop(&mut self) {
-        if let Some((turns, place)) = self.place_in_its_compile.take() {
-            turns.let_go.lock()[place] = true;
-            turns.a_turn_was_let_go.notify_all();
-        }
-    }
-}
-
 /// The ticks handed in at one depth since its last compile.
 struct FrameProgramTicksCollectedAtOneDepth {
     opened_at: Instant,
@@ -204,7 +139,7 @@ struct WhatTheCompilePointHolds {
     next_ticket: u64,
     counted: FrameProgramCompilesCounted,
     #[cfg(test)]
-    ticks_that_found_their_turn_closed: Arc<AtomicU64>,
+    ticks_that_waited_for_the_rest_of_their_compile: Arc<AtomicU64>,
 }
 
 /// A member free of the barrier is expected in a collection when it had a tick
@@ -364,20 +299,18 @@ impl WhatTheCompilePointHolds {
             counted = ?self.counted,
             "a collection of frame program ticks compiles"
         );
-        let turns = Arc::new(TurnsOfOneCompile {
-            let_go: Mutex::new(vec![false; ticks.len()]),
-            a_turn_was_let_go: Condvar::new(),
+        let turns = TurnsOfOneCompile::of_ticks(
+            ticks.len(),
             #[cfg(test)]
-            ticks_that_found_their_turn_closed: Arc::clone(
-                &self.ticks_that_found_their_turn_closed,
-            ),
-        });
+            Arc::clone(&self.ticks_that_waited_for_the_rest_of_their_compile),
+        );
         for (place, tick) in ticks.iter().enumerate() {
             self.what_became_of_each_ticket.insert(
                 tick.ticket,
-                WhatBecameOfATick::ItsTurn(FrameProgramTickTurnToSubmit {
-                    place_in_its_compile: Some((Arc::clone(&turns), place)),
-                }),
+                WhatBecameOfATick::ItsTurn(FrameProgramTickTurnToSubmit::in_its_compile(
+                    Arc::clone(&turns),
+                    place,
+                )),
             );
         }
     }
@@ -437,13 +370,13 @@ impl FrameProgramCompilePoint {
             .any(|tick| tick.node_run_id == node_run_id && tick.worker_number == worker_number)
     }
 
-    /// How many ticks have found their turn to submit closed, a tick before
-    /// them in node order not yet let go of its own, and waited for it.
+    /// How many ticks have handed their work in with another tick of their
+    /// compile still preparing its own, and waited for the rest.
     #[cfg(test)]
-    pub(crate) fn ticks_that_found_their_turn_closed(&self) -> u64 {
+    pub(crate) fn ticks_that_waited_for_the_rest_of_their_compile(&self) -> u64 {
         self.holds
             .lock()
-            .ticks_that_found_their_turn_closed
+            .ticks_that_waited_for_the_rest_of_their_compile
             .load(Ordering::Relaxed)
     }
 

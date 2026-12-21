@@ -123,19 +123,20 @@ fn a_raster_pass_reads_a_storage_image_an_earlier_compute_pass_wrote() {
                 &drawn_surface_id,
                 BoundResource::Texture(drawn_registration.clone()),
             );
-            let compute_kernel_id = "fill the storage image";
-            bound.bind_the_kernel(compute_kernel_id, || {
-                BoundKernel::Compute(Arc::clone(&compute_kernel))
-            });
-            bound.bind_the_kernel(&graphics_kernel_id, || {
-                BoundKernel::Graphics(Arc::clone(&graphics_kernel))
-            });
+            let compute_kernel_id = bound.bind_the_kernel(
+                "fill the storage image",
+                BoundKernel::Compute(Arc::clone(&compute_kernel)),
+            );
+            let graphics_kernel_id = bound.bind_the_kernel(
+                &graphics_kernel_id,
+                BoundKernel::Graphics(Arc::clone(&graphics_kernel)),
+            );
             let level_0_of_layer_0 = SubresourceRange::level_of_layer(0, 0);
             bound.push(PassDeclaration {
                 name: "fill".to_owned(),
                 kind: PassKind::Compute(ComputePass {
                     kernel: DeclaredKernel {
-                        kernel_id: compute_kernel_id.to_owned(),
+                        kernel_id: compute_kernel_id.clone(),
                         interface: Arc::new(KernelInterface::of_compute_kernel_bindings(
                             compute_kernel.host_inner().bindings(),
                         )),
@@ -324,18 +325,19 @@ fn the_first_raster_pass_fetches_vertices_an_earlier_compute_pass_wrote() {
                 &drawn_surface_id,
                 BoundResource::Texture(drawn_registration.clone()),
             );
-            let compute_kernel_id = "write the left half triangles";
-            bound.bind_the_kernel(compute_kernel_id, || {
-                BoundKernel::Compute(Arc::clone(&compute_kernel))
-            });
-            bound.bind_the_kernel(&graphics_kernel_id, || {
-                BoundKernel::Graphics(Arc::clone(&graphics_kernel))
-            });
+            let compute_kernel_id = bound.bind_the_kernel(
+                "write the left half triangles",
+                BoundKernel::Compute(Arc::clone(&compute_kernel)),
+            );
+            let graphics_kernel_id = bound.bind_the_kernel(
+                &graphics_kernel_id,
+                BoundKernel::Graphics(Arc::clone(&graphics_kernel)),
+            );
             bound.push(PassDeclaration {
                 name: "write the vertices".to_owned(),
                 kind: PassKind::Compute(ComputePass {
                     kernel: DeclaredKernel {
-                        kernel_id: compute_kernel_id.to_owned(),
+                        kernel_id: compute_kernel_id.clone(),
                         interface: Arc::new(KernelInterface::of_compute_kernel_bindings(
                             compute_kernel.host_inner().bindings(),
                         )),

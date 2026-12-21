@@ -45,6 +45,13 @@ impl RhiCommandRecorder {
         Self { handle }
     }
 
+    /// Engine-internal borrow of the host-owned `RhiCommandRecorderInner`.
+    pub(crate) fn host_inner(&self) -> &RhiCommandRecorderInner {
+        // SAFETY: `self.handle` is `Box::into_raw(Box<RhiCommandRecorderInner>)`
+        // and lives as long as `self`.
+        unsafe { &*(self.handle as *const RhiCommandRecorderInner) }
+    }
+
     /// Engine-internal mutable borrow of the host-owned
     /// `RhiCommandRecorderInner`.
     pub(crate) fn host_inner_mut(&mut self) -> &mut RhiCommandRecorderInner {
@@ -62,6 +69,12 @@ impl RhiCommandRecorder {
     /// Begin a new recording. See [`RhiCommandRecorderInner::begin`].
     pub fn begin(&mut self) -> Result<()> {
         self.host_inner_mut().begin()
+    }
+
+    /// End the open recording to be submitted with others. See
+    /// [`RhiCommandRecorderInner::end_to_submit_with_others`].
+    pub(crate) fn end_to_submit_with_others(&mut self) -> Result<()> {
+        self.host_inner_mut().end_to_submit_with_others()
     }
 
     /// Record an image layout transition. See

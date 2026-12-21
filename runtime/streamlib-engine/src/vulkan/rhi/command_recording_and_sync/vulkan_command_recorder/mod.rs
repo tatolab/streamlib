@@ -26,11 +26,17 @@ mod command_recorder_copies;
 mod command_recorder_dispatch_and_submission;
 mod command_recorder_gpu_timing;
 mod command_recorder_mip_chain;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod command_recorder_submission_with_others;
 mod rhi_command_recorder_handle;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use command_recorder_clears::WholeTextureClearedTo;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use command_recorder_submission_with_others::{
+    ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
+};
 pub use rhi_command_recorder_handle::RhiCommandRecorder;
 
 /// A kernel a recording recorded, kept by the recorder until the recording's
@@ -141,6 +147,20 @@ fn layout_an_image_rests_in_after_a_transfer(known_layout: VulkanLayout) -> Vulk
     }
 }
 
+/// The latest submission a recorder made that it has not yet waited out,
+/// and what it is waited out on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SubmissionInFlight {
+    /// None: the recorder never submitted, its latest submission was waited
+    /// out, or a submit failed before the queue took it.
+    None,
+    /// One that signals the recorder's completion fence.
+    SignalingTheFence,
+    /// One submitted with others', which signals no fence and is waited out
+    /// on the queue completion timeline.
+    WaitedOutOnTheQueueCompletionTimeline,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RecorderState {
     /// No active recording. `begin()` is permitted; `record_*` and
@@ -149,6 +169,10 @@ enum RecorderState {
     /// A recording is in progress. `record_*` and `submit_*` are
     /// permitted; `begin()` is a typed error.
     Recording,
+    /// The recording is ended, to be submitted with others' in one queue
+    /// submission. `begin()` discards it and starts another; `record_*` and
+    /// `submit_*` are typed errors.
+    EndedToSubmitWithOthers,
 }
 
 /// Engine-owned multi-step command-buffer recorder.
@@ -183,17 +207,16 @@ pub(crate) struct RhiCommandRecorderInner {
     /// a failed submit (fence stays unsignaled) doesn't deadlock the
     /// next `begin()`'s wait.
     completion_fence: vk::Fence,
-    /// `true` between a successful `submit_to_queue` and the next
-    /// `begin()`'s wait/reset. Initialized `false` (no prior submit).
-    /// A submit call sets this only AFTER `vkQueueSubmit2` returns
-    /// success — if any earlier step (or the submit itself) fails,
-    /// `submission_in_flight` stays `false` and the next `begin()`
-    /// skips the fence wait. This is the defensive path for the
-    /// fail-then-deadlock failure mode that the bare fence pattern
+    /// Set between a successful `submit_to_queue` and the next `begin()`'s
+    /// wait/reset. Initialized to none (no prior submit). A submit call
+    /// sets this only AFTER `vkQueueSubmit2` returns success — if any
+    /// earlier step (or the submit itself) fails, it stays none and the
+    /// next `begin()` skips the fence wait. This is the defensive path for
+    /// the fail-then-deadlock failure mode that the bare fence pattern
     /// (`VulkanComputeKernel` / `VulkanGraphicsKernel`) inherits from
     /// raw Vulkan — `DEVICE_LOST` / `OUT_OF_DEVICE_MEMORY` on
     /// `vkQueueSubmit` leaves the fence unsignaled forever.
-    submission_in_flight: bool,
+    submission_in_flight: SubmissionInFlight,
     /// The queue completion timeline value the latest accepted submission
     /// signals.
     latest_submission: HostVulkanQueueSubmissionsSnapshot,
@@ -242,8 +265,8 @@ impl RhiCommandRecorderInner {
         };
         let command_buffer = buffers[0];
 
-        // Starts unsignaled — first `begin()` sees
-        // `submission_in_flight = false` and skips the fence wait.
+        // Starts unsignaled — first `begin()` sees no submission in
+        // flight and skips the fence wait.
         let fence_info = vk::FenceCreateInfo::builder()
             .flags(vk::FenceCreateFlags::empty())
             .build();
@@ -267,7 +290,7 @@ impl RhiCommandRecorderInner {
             command_pool,
             command_buffer,
             completion_fence,
-            submission_in_flight: false,
+            submission_in_flight: SubmissionInFlight::None,
             latest_submission: HostVulkanQueueSubmissionsSnapshot::default(),
             kernels_recorded_since_begin: Vec::new(),
             kernels_kept_until_the_submission_in_flight_completes: Vec::new(),
@@ -286,16 +309,19 @@ impl RhiCommandRecorderInner {
     /// typed error until a `submit_*` closes the recording.
     #[tracing::instrument(level = "trace", skip(self), fields(label = %self.label))]
     pub(crate) fn begin(&mut self) -> Result<()> {
-        let mut state = self.state.lock();
-        if *state == RecorderState::Recording {
+        if *self.state.lock() == RecorderState::Recording {
             return Err(Error::GpuError(format!(
                 "RhiCommandRecorder '{}': begin() called while a recording is already in progress",
                 self.label
             )));
         }
+        if self.submission_in_flight == SubmissionInFlight::WaitedOutOnTheQueueCompletionTimeline {
+            self.wait_out_a_submission_made_with_others(format_args!("at begin()"))?;
+        }
 
+        let mut state = self.state.lock();
         unsafe {
-            if self.submission_in_flight {
+            if self.submission_in_flight == SubmissionInFlight::SignalingTheFence {
                 // Once the submission's completion timeline value is reached its
                 // work has retired, and the fence signal that may trail it is no
                 // stall on GPU work, so that wait is timed and not counted.
@@ -332,7 +358,7 @@ impl RhiCommandRecorderInner {
                             self.label
                         ))
                     })?;
-                self.submission_in_flight = false;
+                self.submission_in_flight = SubmissionInFlight::None;
             }
             self.device
                 .reset_command_buffer(self.command_buffer, vk::CommandBufferResetFlags::empty())
@@ -406,10 +432,21 @@ impl Drop for RhiCommandRecorderInner {
             // the recorder either never submitted (no fence to wait on)
             // or has already waited at `begin()` / `submit_and_wait()`
             // time, and the fence is signaled.
-            if self.submission_in_flight {
-                let _ = self
-                    .device
-                    .wait_for_every_fence_timed(&[self.completion_fence], u64::MAX);
+            match self.submission_in_flight {
+                SubmissionInFlight::None => {}
+                SubmissionInFlight::SignalingTheFence => {
+                    let _ = self
+                        .device
+                        .wait_for_every_fence_timed(&[self.completion_fence], u64::MAX);
+                }
+                SubmissionInFlight::WaitedOutOnTheQueueCompletionTimeline => {
+                    let _ = self
+                        .vulkan_device
+                        .wait_for_every_queue_submission_in_snapshot(
+                            &self.latest_submission,
+                            std::time::Duration::MAX,
+                        );
+                }
             }
             self.device.destroy_fence(self.completion_fence, None);
             self.device.destroy_command_pool(self.command_pool, None);

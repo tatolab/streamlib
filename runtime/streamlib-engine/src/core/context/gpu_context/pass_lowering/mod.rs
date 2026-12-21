@@ -16,9 +16,15 @@ use crate::core::context::surfaces_and_their_stores::surface_backing_resolution:
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::vulkan::rhi::{OffscreenDraw, StagedKernelBindings};
 
+mod exports_left_for_their_readers;
 mod mip_chain_fill;
+mod what_a_lowered_pass_touches;
 mod whole_texture_clear;
 
+use exports_left_for_their_readers::the_exports_left_for_their_readers;
+pub(crate) use exports_left_for_their_readers::{
+    LoweredExportsLeftForTheirReaders, the_layout_a_texture_rests_in_for_its_readers,
+};
 pub(crate) use mip_chain_fill::LoweredMipChainFill;
 use mip_chain_fill::lower_a_mip_chain_fill;
 pub(crate) use whole_texture_clear::LoweredClear;
@@ -140,6 +146,17 @@ pub(crate) enum SurfaceHeldByTheEngine {
 pub(crate) enum BoundKernel {
     Graphics(Arc<crate::vulkan::rhi::VulkanGraphicsKernel>),
     Compute(Arc<crate::vulkan::rhi::VulkanComputeKernel>),
+}
+
+impl BoundKernel {
+    /// The handle of the kernel, one per descriptor ring: each registrant's
+    /// own kernel over a shared pipeline has its own.
+    fn handle_of_its_descriptor_ring(&self) -> usize {
+        match self {
+            Self::Graphics(kernel) => kernel.handle as usize,
+            Self::Compute(kernel) => kernel.handle as usize,
+        }
+    }
 }
 
 impl PassListBoundForOneSubmission {
@@ -277,16 +294,21 @@ impl PassListBoundForOneSubmission {
         }
     }
 
-    /// Bind `kernel` to `kernel_id` for this submission, for every pass that
-    /// names the id; an id bound again keeps the kernel it was first bound to.
-    pub(crate) fn bind_the_kernel(
-        &mut self,
-        kernel_id: &str,
-        kernel: impl FnOnce() -> BoundKernel,
-    ) {
-        if !self.kernels.contains_key(kernel_id) {
-            self.kernels.insert(kernel_id.to_owned(), kernel());
-        }
+    /// Bind `kernel`, registered as `kernel_id`, for this submission,
+    /// answering the id every pass running it names it by: the kernel id
+    /// together with the descriptor ring `kernel` records through. Each
+    /// helper's own kernel over a shared pipeline has a ring of its own, so
+    /// two helpers' kernels of one id are bound apart, and each one's passes
+    /// take the slots of its own ring.
+    pub(crate) fn bind_the_kernel(&mut self, kernel_id: &str, kernel: BoundKernel) -> String {
+        let bound_kernel_id = format!(
+            "{kernel_id} through the descriptor ring of kernel {:#x}",
+            kernel.handle_of_its_descriptor_ring()
+        );
+        self.kernels
+            .entry(bound_kernel_id.clone())
+            .or_insert(kernel);
+        bound_kernel_id
     }
 
     /// The kernel `kernel_id` is bound to; refused by name for one bound to
@@ -440,6 +462,7 @@ pub(crate) enum LoweredPass {
     Copy(ResolvedSurfaceCopy),
     MipChainFill(LoweredMipChainFill),
     Clear(LoweredClear),
+    ExportsLeftForTheirReaders(LoweredExportsLeftForTheirReaders),
 }
 
 /// One binding of a lowered compute pass, and whether the pass writes it.
@@ -480,121 +503,16 @@ fn refused_in_the_pass_named(name: &str, refusal: Error) -> Error {
     }
 }
 
-impl LoweredPass {
-    /// Whether the recording marks this pass's GPU time as its own: every
-    /// pass but a clear, which the engine records ahead of the passes a list
-    /// declares, its time counted in the pass after it.
-    pub(crate) fn is_timed_on_its_own(&self) -> bool {
-        !matches!(self, Self::Clear(_))
-    }
-
-    /// Every texture this pass names, bound, drawn into or copied, each of
-    /// which learns the layout its image ends the recording in.
-    pub(crate) fn texture_registrations(&self) -> Vec<&TextureRegistration> {
-        match self {
-            Self::Raster(raster) => raster
-                .bound_textures
-                .iter()
-                .map(|bound| &bound.registration)
-                .chain(
-                    raster
-                        .color_targets
-                        .iter()
-                        .map(|target| &target.registration),
-                )
-                .chain(
-                    raster
-                        .depth_target
-                        .iter()
-                        .map(|target| &target.registration),
-                )
-                .collect(),
-            Self::Compute(compute) => compute
-                .bindings
-                .iter()
-                .filter_map(|bound| {
-                    bound
-                        .dispatch_binding
-                        .surface_bound_resource
-                        .texture_and_required_layout()
-                        .map(|(registration, _)| registration)
-                })
-                .collect(),
-            Self::Copy(copy) => copy
-                .source_texture()
-                .into_iter()
-                .chain(copy.destination_texture())
-                .map(|(_, registration)| registration)
-                .collect(),
-            Self::MipChainFill(fill) => vec![&fill.registration],
-            Self::Clear(clear) => vec![&clear.registration],
-        }
-    }
-
-    /// The key of the kernel this pass runs and how many slots of its
-    /// descriptor ring a batch may record it through; `None` for a copy.
-    pub(crate) fn kernel_and_its_ring(&self) -> Option<(usize, u32)> {
-        match self {
-            Self::Raster(raster) => {
-                let kernel = raster.draw_bindings.kernel();
-                Some((kernel.handle as usize, kernel.descriptor_sets_in_flight()))
-            }
-            Self::Compute(compute) => {
-                const _: () = assert!(
-                    crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS > 0
-                        && crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS <= u32::MAX as usize
-                );
-                Some((
-                    compute.kernel.handle as usize,
-                    crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS as u32,
-                ))
-            }
-            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => None,
-        }
-    }
-
-    /// Whether this pass pulls vertices or indices from a geometry buffer.
-    pub(crate) fn reads_geometry_buffers(&self) -> bool {
-        matches!(self, Self::Raster(raster) if !raster.geometry_buffers.is_empty())
-    }
-
-    /// Every storage buffer this pass binds.
-    pub(crate) fn storage_buffers_bound(&self) -> impl Iterator<Item = &crate::core::rhi::Buffer> {
-        let (raster_bound, compute_bound): (
-            &[LoweredBoundStorageBuffer],
-            &[LoweredComputeBinding],
-        ) = match self {
-            Self::Raster(raster) => (&raster.bound_storage_buffers, &[]),
-            Self::Compute(compute) => (&[], &compute.bindings),
-            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => (&[], &[]),
-        };
-        raster_bound
-            .iter()
-            .map(|bound| &bound.buffer)
-            .chain(compute_bound.iter().filter_map(|bound| {
-                match &bound.dispatch_binding.surface_bound_resource {
-                    SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => Some(buffer),
-                    SurfaceBoundKernelBindingResource::StorageImage(_)
-                    | SurfaceBoundKernelBindingResource::SampledTexture(_) => None,
-                }
-            }))
-    }
-
-    /// Whether this pass binds a storage buffer another process may import.
-    pub(crate) fn binds_a_storage_buffer_that_may_cross_a_process(&self) -> bool {
-        self.storage_buffers_bound()
-            .any(crate::core::rhi::Buffer::may_cross_a_process)
-    }
-}
-
 impl GpuContext {
     /// Lower every pass of `bound`'s list against the resources it binds, in
-    /// order; a refusal names the pass it came from.
+    /// order, closing with the pass that leaves each export the list writes
+    /// in the layout its readers read it in; a refusal names the pass it came
+    /// from.
     pub(crate) fn lower_the_pass_list(
         &self,
         bound: &PassListBoundForOneSubmission,
     ) -> Result<Vec<LoweredPassNamed>> {
-        bound
+        let mut lowered = bound
             .list()
             .passes()
             .iter()
@@ -606,7 +524,9 @@ impl GpuContext {
                     })
                     .map_err(|refusal| refused_in_the_pass_named(&pass.name, refusal))
             })
-            .collect()
+            .collect::<Result<Vec<_>>>()?;
+        lowered.extend(the_exports_left_for_their_readers(bound));
+        Ok(lowered)
     }
 
     fn lower_one_pass(

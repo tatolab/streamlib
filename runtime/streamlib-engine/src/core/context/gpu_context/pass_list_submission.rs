@@ -74,7 +74,14 @@ impl GpuContext {
             .lock_once_the_batchs_descriptor_sets_are_free(
                 &self.latest_submission_per_kernel_descriptor_set,
                 "a batch of passes waiting for a free slot of a kernel it runs",
-                |latest_submissions| self.free_slot_for_each_pass(latest_submissions, passes),
+                |latest_submissions| {
+                    Ok(
+                        match self.free_slot_for_each_pass(latest_submissions, passes)? {
+                            SlotsOfTheRingsLookedOver::Free(slots) => Ok(slots),
+                            SlotsOfTheRingsLookedOver::InUse(waits_for) => Err(waits_for),
+                        },
+                    )
+                },
             )
             .and_then(|(locked, slots)| {
                 let recorded = PassRecorder::record(recorder, passes, &slots)?;
@@ -101,7 +108,8 @@ impl GpuContext {
         let this_submission = recorder.latest_submission();
         for (named, slot) in passes.iter().zip(&slots) {
             if let (Some((kernel_key, _)), Some(slot)) = (named.pass.kernel_and_its_ring(), slot) {
-                latest_submissions.insert((kernel_key, *slot as usize), this_submission);
+                latest_submissions
+                    .note_a_submission_through((kernel_key, *slot as usize), this_submission);
             }
         }
         // Published between the submit and the wait: once the queue has taken
@@ -110,39 +118,21 @@ impl GpuContext {
         // has already left. Per registration, so every layout cell naming one
         // image learns where it landed.
         completions_being_submitted.note_they_were_submitted_once(|| {
-            for settled in &recorded.copied_layouts {
-                settled.registration.update_layout(settled.settled_layout);
-            }
-            for registration in passes
-                .iter()
-                .flat_map(|named| named.pass.texture_registrations())
-            {
-                let Some(image) = registration.texture().vulkan_inner().image() else {
-                    continue;
-                };
-                if let Some(layout_landed_in) = recorded.layout_each_image_landed_in.get(&image) {
-                    registration.update_layout(*layout_landed_in);
-                }
-            }
+            publish_the_layouts_the_passes_leave(passes, &recorded)
         });
         Ok(PassListSubmitted { submitting, writes })
     }
 
     /// A slot of each raster or compute pass's kernel's ring for each such
     /// pass of `passes`, in its order, `None` for a copy: one no running
-    /// submission records through and no earlier pass took. When a pass finds
-    /// none, the running submission of a slot it looked at, to wait for.
+    /// submission records through, no batch reserved and no earlier pass
+    /// took. When a pass finds none, what to wait for before looking again.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn free_slot_for_each_pass(
+    pub(super) fn free_slot_for_each_pass(
         &self,
         latest_submissions: &super::batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet,
         passes: &[LoweredPassNamed],
-    ) -> Result<
-        std::result::Result<
-            Vec<Option<u32>>,
-            crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot,
-        >,
-    > {
+    ) -> Result<SlotsOfTheRingsLookedOver> {
         use super::batch_descriptor_sets::DescriptorSetsLookedOver;
         let mut slots: Vec<Option<u32>> = Vec::with_capacity(passes.len());
         let mut taken: Vec<(usize, u32)> = Vec::new();
@@ -164,11 +154,11 @@ impl GpuContext {
                     taken.push((kernel_key, slot));
                     slots.push(Some(slot));
                 }
-                DescriptorSetsLookedOver::EveryOneRunning(running) => {
+                DescriptorSetsLookedOver::EveryOneInUse(waits_for) => {
                     #[cfg(all(test, target_os = "linux"))]
                     self.batches_waiting_for_a_free_slot
                         .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    return Ok(Err(running));
+                    return Ok(SlotsOfTheRingsLookedOver::InUse(waits_for));
                 }
                 DescriptorSetsLookedOver::NoneLookedAt => {
                     return Err(named.refusal_in_this_pass(Error::GpuError(format!(
@@ -178,7 +168,7 @@ impl GpuContext {
                 }
             }
         }
-        Ok(Ok(slots))
+        Ok(SlotsOfTheRingsLookedOver::Free(slots))
     }
 
     /// Submit a recorded batch of passes, signaling each of
@@ -191,39 +181,9 @@ impl GpuContext {
         passes: &[LoweredPassNamed],
         completions_signaled: &[SurfaceCompletionSignaled],
     ) -> Result<()> {
-        #[cfg(all(test, target_os = "linux"))]
-        let runs_a_compute_pass = passes
-            .iter()
-            .any(|named| matches!(named.pass, super::pass_lowering::LoweredPass::Compute(_)));
-        #[cfg(not(all(test, target_os = "linux")))]
-        let _ = passes;
-        let signals: Vec<_> = completions_signaled
-            .iter()
-            .map(|signaled| {
-                (
-                    signaled.completion_timeline.timeline().as_ref(),
-                    signaled.value,
-                )
-            })
-            .collect();
-        // A batch running a compute pass is held back only while a test holds
-        // every compute batch back; any other, only behind the next graphics
-        // hold.
-        #[cfg(all(test, target_os = "linux"))]
-        let held_back = match self.compute_batches_held_back_until.lock().as_ref() {
-            Some(held_back) if runs_a_compute_pass => Some(super::BatchHeldBackUntil {
-                timeline: Arc::clone(&held_back.timeline),
-                value: held_back.value,
-            }),
-            _ if runs_a_compute_pass => None,
-            _ => self.pass_list_held_back_until.lock().take(),
-        };
-        #[cfg(all(test, target_os = "linux"))]
-        let wait = held_back
-            .as_ref()
-            .map(|held_back| (held_back.timeline.as_ref(), held_back.value));
-        #[cfg(not(all(test, target_os = "linux")))]
-        let wait: Option<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)> = None;
+        let signals = the_timelines_signaled(completions_signaled);
+        let held_back = self.the_hold_a_pass_list_is_submitted_behind(passes);
+        let wait = held_back.wait();
         let submitted = if wait.is_none() && signals.is_empty() {
             recorder.submit()
         } else {
@@ -231,16 +191,55 @@ impl GpuContext {
                 .host_inner_mut()
                 .submit_waiting_and_signaling_timelines(wait, &signals)
         };
-        #[cfg(all(test, target_os = "linux"))]
         if submitted.is_ok() {
-            let submitted_count = if runs_a_compute_pass {
+            self.count_a_pass_list_submitted(passes);
+        }
+        submitted
+    }
+
+    /// What a test holds the pass list of `passes` back behind on the GPU: a
+    /// list running a compute pass only while a test holds every compute
+    /// batch back, any other only behind the next graphics hold. Nothing
+    /// outside the engine's own tests.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(super) fn the_hold_a_pass_list_is_submitted_behind(
+        &self,
+        passes: &[LoweredPassNamed],
+    ) -> PassListHeldBack {
+        #[cfg(all(test, target_os = "linux"))]
+        {
+            let held_back = match self.compute_batches_held_back_until.lock().as_ref() {
+                Some(held_back) if runs_a_compute_pass(passes) => Some(super::BatchHeldBackUntil {
+                    timeline: Arc::clone(&held_back.timeline),
+                    value: held_back.value,
+                }),
+                _ if runs_a_compute_pass(passes) => None,
+                _ => self.pass_list_held_back_until.lock().take(),
+            };
+            PassListHeldBack(held_back)
+        }
+        #[cfg(not(all(test, target_os = "linux")))]
+        {
+            let _ = passes;
+            PassListHeldBack(())
+        }
+    }
+
+    /// Count the pass list of `passes` submitted, by whether it runs a
+    /// compute pass, in the engine's own tests.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(super) fn count_a_pass_list_submitted(&self, passes: &[LoweredPassNamed]) {
+        #[cfg(all(test, target_os = "linux"))]
+        {
+            let submitted_count = if runs_a_compute_pass(passes) {
                 &self.compute_batches_submitted
             } else {
                 &self.graphics_batches_submitted
             };
             submitted_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
-        submitted
+        #[cfg(not(all(test, target_os = "linux")))]
+        let _ = passes;
     }
 
     /// How many pass lists running no compute pass this context has
@@ -256,6 +255,14 @@ impl GpuContext {
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn batches_waiting_for_a_free_slot(&self) -> usize {
         self.batches_waiting_for_a_free_slot
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// How many pass lists of a compile were recorded again at their submit,
+    /// having found an image in a layout it was no longer in.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn pass_lists_recorded_again(&self) -> usize {
+        self.pass_lists_recorded_again
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
@@ -278,12 +285,98 @@ impl GpuContext {
     #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     pub(crate) fn hold_the_lock_every_pass_list_submits_under(
         &self,
-    ) -> parking_lot::MutexGuard<
-        '_,
-        super::batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet,
-    > {
+    ) -> super::batch_descriptor_sets::LockedLatestSubmissions<'_> {
         self.latest_submission_per_kernel_descriptor_set.lock()
     }
+}
+
+/// Whether a pass of `passes` is a compute pass.
+#[cfg(all(test, target_os = "linux"))]
+fn runs_a_compute_pass(passes: &[LoweredPassNamed]) -> bool {
+    passes
+        .iter()
+        .any(|named| matches!(named.pass, super::pass_lowering::LoweredPass::Compute(_)))
+}
+
+/// The timeline of each of `completions_signaled`, with the value a
+/// submission signals on it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn the_timelines_signaled(
+    completions_signaled: &[SurfaceCompletionSignaled],
+) -> Vec<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)> {
+    completions_signaled
+        .iter()
+        .map(|signaled| {
+            (
+                signaled.completion_timeline.timeline().as_ref(),
+                signaled.value,
+            )
+        })
+        .collect()
+}
+
+/// Publish, on each texture registration `passes` touch, the layout
+/// `recorded` left its image in, and on each a copy settled, the layout it
+/// settled in.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn publish_the_layouts_the_passes_leave(
+    passes: &[LoweredPassNamed],
+    recorded: &PassRecorder,
+) {
+    for settled in &recorded.copied_layouts {
+        settled.registration.update_layout(settled.settled_layout);
+    }
+    for registration in passes
+        .iter()
+        .flat_map(|named| named.pass.texture_registrations())
+    {
+        let Some(image) = registration.texture().vulkan_inner().image() else {
+            continue;
+        };
+        if let Some(layout_landed_in) = recorded.layout_each_image_landed_in.get(&image) {
+            registration.update_layout(*layout_landed_in);
+        }
+    }
+}
+
+/// What a test holds a pass list back behind on the GPU, from
+/// [`GpuContext::the_hold_a_pass_list_is_submitted_behind`].
+#[cfg(all(test, target_os = "linux"))]
+pub(super) struct PassListHeldBack(Option<super::BatchHeldBackUntil>);
+/// Nothing holds a pass list back outside the engine's own tests.
+#[cfg(all(
+    any(target_os = "linux", target_os = "macos"),
+    not(all(test, target_os = "linux"))
+))]
+pub(super) struct PassListHeldBack(());
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+impl PassListHeldBack {
+    /// The timeline the list waits on, with the value it waits for.
+    pub(super) fn wait(&self) -> Option<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)> {
+        #[cfg(all(test, target_os = "linux"))]
+        {
+            self.0
+                .as_ref()
+                .map(|held_back| (held_back.timeline.as_ref(), held_back.value))
+        }
+        #[cfg(not(all(test, target_os = "linux")))]
+        {
+            None
+        }
+    }
+}
+
+/// What looking for a slot of its kernel's ring for each pass of a batch
+/// found.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) enum SlotsOfTheRingsLookedOver {
+    /// A free slot for each raster or compute pass, in its order, `None` for
+    /// any other.
+    Free(Vec<Option<u32>>),
+    /// A pass found every slot of its kernel's ring in use, and what the
+    /// batch waits for before looking again.
+    InUse(super::batch_descriptor_sets::WhatABatchWaitsFor),
 }
 
 /// When a pass list was handed to the queue, and what it writes.

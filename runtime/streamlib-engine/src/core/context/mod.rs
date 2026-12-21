@@ -55,7 +55,7 @@ pub(crate) use gpu_context::pass_declaration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_context::{
     A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, PassListCompletionRead,
-    PassListGpuTimes, PassListHandedOff, PassListInFlight,
+    PassListGpuTimes, PassListHandedOff, PassListInFlight, PassListSubmittedWithOthers,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_context::{

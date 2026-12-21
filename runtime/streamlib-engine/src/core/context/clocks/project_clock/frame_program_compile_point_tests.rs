@@ -24,17 +24,24 @@ fn the_depths(depths: &[(&str, u32)]) -> BTreeMap<String, u32> {
         .collect()
 }
 
-/// The order ticks submitted in, by node.
+/// Each submission ticks made, the ticks in it by node, in its order.
 #[derive(Clone, Default)]
-struct TicksRun(Arc<Mutex<Vec<String>>>);
+struct TicksRun(Arc<Mutex<Vec<Vec<String>>>>);
 
 impl TicksRun {
+    /// Every tick submitted, by node, in the order submitted.
     fn taken(&self) -> Vec<String> {
+        self.submissions_taken().concat()
+    }
+
+    /// Each submission made, the ticks in it by node.
+    fn submissions_taken(&self) -> Vec<Vec<String>> {
         std::mem::take(&mut self.0.lock())
     }
 
     /// The tick `tick` of `node`'s program `program_id`: it prepares as
-    /// `preparing` does, then submits in its turn, noted here.
+    /// `preparing` does, then submits with the rest of its compile, noted
+    /// here.
     fn submitting(
         &self,
         node: &str,
@@ -47,7 +54,11 @@ impl TicksRun {
         let node = node.to_owned();
         move |turn| {
             preparing();
-            turn.submitting_in_it(|| ran.0.lock().push(node));
+            turn.submitting_with_the_rest_of_its_compile(node, |nodes: Vec<String>| {
+                let submitted_together = nodes.iter().map(|_| ()).collect();
+                ran.0.lock().push(nodes);
+                submitted_together
+            });
             FrameProgramTickAnswered::of(program_id, 1, tick, FrameProgramTickOutcome::Submitted)
         }
     }
@@ -553,15 +564,14 @@ impl TicksPreparing {
 }
 
 /// The members of one compile each prepare their tick on their own thread,
-/// all at once, and submit in node order, whichever finished preparing
-/// first.
+/// all at once, and are submitted together, in one submission in node
+/// order, whichever finished preparing first.
 ///
 /// Red with the ticks of a compile run one after another: no tick finds the
-/// others preparing with it. Red with each tick submitting as soon as it is
-/// prepared: the member last in node order, quickest to prepare, submits
-/// first.
+/// others preparing with it. Red with each tick submitting on its own once
+/// it is prepared: three submissions, not one.
 #[test]
-fn members_of_one_compile_prepare_at_once_and_submit_in_node_order() {
+fn members_of_one_compile_prepare_at_once_and_submit_together_in_node_order() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
     let nodes = ["a_render", "b_grade", "c_mix"];
     compile_point.tell_the_depths_on_the_beat(the_depths(&nodes.map(|node| (node, 0))));
@@ -589,14 +599,14 @@ fn members_of_one_compile_prepare_at_once_and_submit_in_node_order() {
     }
 
     assert_eq!(*prepared_at_once.lock(), [true; 3]);
-    assert_eq!(ran.taken(), nodes);
+    assert_eq!(ran.submissions_taken(), [nodes.map(str::to_owned).to_vec()]);
 }
 
 /// A member whose tick is refused before it submits, or panics, lets go of
-/// its turn: the members after it in node order still submit, in node order.
+/// its turn: the rest of its compile still submit together, in node order.
 ///
 /// Red without the turn let go of as a tick ends without submitting: the
-/// member after it waits for its turn for good.
+/// rest wait for it for good.
 #[test]
 fn a_tick_refused_or_panicking_before_its_turn_holds_back_no_member_after_it() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());

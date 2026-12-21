@@ -39,7 +39,7 @@ use crate::core::context::surfaces_and_their_stores::surface_backing_resolution:
 use crate::core::context::{
     A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, BoundResource,
     FrameProgramTickTurnToSubmit, GpuContextLimitedAccess, LoweredPassNamed,
-    PassListBoundForOneSubmission, PassListHandedOff,
+    PassListBoundForOneSubmission, PassListHandedOff, PassListSubmittedWithOthers,
 };
 use crate::core::error::{Error, Result};
 
@@ -602,8 +602,19 @@ pub(super) fn run_one_tick(
                 .iter()
                 .any(|surface_id| held.is_a_pixel_buffer_handed_out_as_a_raw_handle(surface_id))
         });
-    let in_flight =
-        turn.submitting_in_it(|| host_gpu_context.submit_the_lowered_passes(&passes))?;
+    // A tick of a compile records its passes on this thread while the rest
+    // of its compile record theirs, and is submitted with them.
+    let (passes, in_flight) = if turn.submits_with_the_rest_of_its_compile() {
+        let prepared = host_gpu_context.prepare_the_lowered_passes_to_submit_with_others(passes);
+        let PassListSubmittedWithOthers { passes, in_flight } = turn
+            .submitting_with_the_rest_of_its_compile(prepared, |prepared| {
+                host_gpu_context.submit_the_pass_lists_prepared_together(prepared)
+            });
+        (passes, in_flight?)
+    } else {
+        let in_flight = host_gpu_context.submit_the_lowered_passes(&passes)?;
+        (passes, in_flight)
+    };
     if let Some(submission) = in_flight.submission() {
         if let Some(frame_reservation) = frame_reservation {
             frame_reservation

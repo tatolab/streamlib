@@ -67,6 +67,8 @@ mod pass_list_submission;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lists_in_flight;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod pass_lists_submitted_together;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lowering;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_recording;
@@ -112,6 +114,8 @@ pub(crate) use pass_lists_in_flight::{
     A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, PassListCompletionRead,
     PassListGpuTimes, PassListHandedOff, PassListInFlight,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use pass_lists_submitted_together::PassListSubmittedWithOthers;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pass_lowering::{
     BoundKernel, BoundResource, LoweredPassNamed, PassListBoundForOneSubmission,
@@ -334,10 +338,11 @@ pub struct GpuContext {
     /// before it waits on its work. A batch records through a set whose
     /// submission named here has retired, picking another of the kernel's
     /// sets when one still runs, since a set is rewritten for the next pass
-    /// through it.
+    /// through it. The pass lists of a compile reserve their sets under it,
+    /// record outside it, and take it again to submit together.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     latest_submission_per_kernel_descriptor_set:
-        Arc<parking_lot::Mutex<batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet>>,
+        Arc<batch_descriptor_sets::BatchDescriptorSetsInUse>,
     /// The pool slots whose registered texture a resolver is acquiring back
     /// after a checkout holder released it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -372,6 +377,10 @@ pub struct GpuContext {
     /// with no free slot and went to wait for one, for a test that holds a kernel's every slot.
     #[cfg(all(test, target_os = "linux"))]
     batches_waiting_for_a_free_slot: Arc<std::sync::atomic::AtomicUsize>,
+    /// The pass lists of a compile recorded again at their submit, having
+    /// found an image in a layout it was no longer in.
+    #[cfg(all(test, target_os = "linux"))]
+    pass_lists_recorded_again: Arc<std::sync::atomic::AtomicUsize>,
     /// What a test has the next read of whether a batch completed find.
     #[cfg(all(test, target_os = "linux"))]
     the_next_batch_completion_read: Arc<
@@ -474,9 +483,7 @@ impl GpuContext {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             idle_pass_list_recorders: Arc::new(parking_lot::Mutex::new(Vec::new())),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            latest_submission_per_kernel_descriptor_set: Arc::new(parking_lot::Mutex::new(
-                HashMap::new(),
-            )),
+            latest_submission_per_kernel_descriptor_set: Arc::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             textures_acquired_back_in_flight: Arc::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -495,6 +502,8 @@ impl GpuContext {
             graphics_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]
             batches_waiting_for_a_free_slot: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(all(test, target_os = "linux"))]
+            pass_lists_recorded_again: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]
             the_next_batch_completion_read: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]

@@ -53,7 +53,7 @@ fn a_color_target_whose_contents_do_not_matter_starts_cleared() {
     let kernel_id = red_full_screen_kernel(&gpu);
     let (_held, registration) = a_color_target(&gpu);
     let mut bound = PassListBoundForOneSubmission::default();
-    bind_the_graphics_kernel(&gpu, &mut bound, &kernel_id);
+    let kernel_id = bind_the_graphics_kernel(&gpu, &mut bound, &kernel_id);
     let picture = bound_texture(&mut bound, "picture", &registration);
     bound
         .push(full_screen_raster_pass(
@@ -91,7 +91,7 @@ fn color_targets_that_skip_a_location_are_refused() {
     let (_first_held, first) = a_color_target(&gpu);
     let (_third_held, third) = a_color_target(&gpu);
     let mut bound = PassListBoundForOneSubmission::default();
-    bind_the_graphics_kernel(&gpu, &mut bound, &kernel_id);
+    let kernel_id = bind_the_graphics_kernel(&gpu, &mut bound, &kernel_id);
     let first = bound_texture(&mut bound, "first", &first);
     let third = bound_texture(&mut bound, "third", &third);
     let cleared = LoadOp::Clear(ClearValue::Color([0.0; 4]));
@@ -223,7 +223,7 @@ fn a_compute_pass_of_a_graphics_kernel_is_refused_naming_the_pass() {
     };
     let kernel_id = red_full_screen_kernel(&gpu);
     let mut bound = PassListBoundForOneSubmission::default();
-    bind_the_graphics_kernel(&gpu, &mut bound, &kernel_id);
+    let kernel_id = bind_the_graphics_kernel(&gpu, &mut bound, &kernel_id);
     bound
         .push(pass_of(
             "blur",

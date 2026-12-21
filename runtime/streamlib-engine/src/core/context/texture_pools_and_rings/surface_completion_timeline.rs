@@ -139,6 +139,13 @@ pub(crate) struct SurfaceCompletionSignaled {
     pub(crate) value: u64,
 }
 
+impl SurfaceCompletionSignaled {
+    /// Whether the value is signaled on `completion_timeline`.
+    pub(crate) fn is_on(&self, completion_timeline: &Arc<SurfaceCompletionTimeline>) -> bool {
+        Arc::ptr_eq(&self.completion_timeline, completion_timeline)
+    }
+}
+
 /// Whether any of `completions_signaled` has been reached on its surface's
 /// completion timeline, read without blocking.
 pub(crate) fn a_value_signaled_is_reached(
