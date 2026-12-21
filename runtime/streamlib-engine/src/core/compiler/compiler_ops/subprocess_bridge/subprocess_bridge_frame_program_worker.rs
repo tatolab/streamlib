@@ -20,8 +20,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::{
     nanoseconds_of, refused_naming_no_program, run_a_frame_program_tick,
 };
 use crate::core::context::{
-    FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit, GpuContextLimitedAccess,
-    ProjectClock, RenderSubmissionsOfOneNode, machine_monotonic_now_ns,
+    FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit, FrameProgramWorkerNumber,
+    GpuContextLimitedAccess, ProjectClock, RenderSubmissionsOfOneNode, machine_monotonic_now_ns,
 };
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
@@ -66,8 +66,9 @@ pub(super) fn tear_the_frame_program_worker_down(
         if let Some(wake) = &started.wake {
             wake.wake();
         }
-        // A tick waiting in its collection is taken back, so the wait below
-        // never waits on another member.
+        // A tick waiting in its collection is taken back, and one the worker
+        // is about to hand in is refused, so the wait below never waits on
+        // another member.
         if let Some(ticks_of_the_node) = &started.ticks_of_the_node {
             ticks_of_the_node.leave();
         }
@@ -76,22 +77,43 @@ pub(super) fn tear_the_frame_program_worker_down(
     drop(tick_running.lock());
 }
 
-/// Whose frame program ticks a worker answers, and where they are compiled:
-/// at the compile point of its project's clock while it is on the beat.
+/// Whose frame program ticks one worker answers, and where they are
+/// compiled: at the compile point of its project's clock while it is on the
+/// beat, as the worker numbered there.
 #[derive(Clone)]
 pub(crate) struct FrameProgramTicksOfOneNode {
-    pub(crate) node_run_id: String,
-    /// The clock of the node's project; none for a node run outside one.
-    pub(crate) project_clock: Option<Arc<ProjectClock>>,
+    node_run_id: String,
+    /// The clock of the node's project, and the number its compile point
+    /// gave the worker; none for a node run outside one.
+    at_the_compile_point: Option<(Arc<ProjectClock>, FrameProgramWorkerNumber)>,
 }
 
 impl FrameProgramTicksOfOneNode {
-    /// The node hands its project's compile point no more ticks.
+    /// The ticks of the node `node_run_id` a new worker answers, numbered at
+    /// the compile point of `project_clock`, its project's clock.
+    pub(crate) fn of_a_new_worker(
+        node_run_id: String,
+        project_clock: Option<Arc<ProjectClock>>,
+    ) -> Self {
+        let at_the_compile_point = project_clock.map(|project_clock| {
+            let worker_number = project_clock
+                .frame_program_compile_point()
+                .number_a_new_worker();
+            (project_clock, worker_number)
+        });
+        Self {
+            node_run_id,
+            at_the_compile_point,
+        }
+    }
+
+    /// The worker hands its project's compile point no more ticks, even one
+    /// it is about to hand in.
     fn leave(&self) {
-        if let Some(project_clock) = &self.project_clock {
+        if let Some((project_clock, worker_number)) = &self.at_the_compile_point {
             project_clock
                 .frame_program_compile_point()
-                .a_member_leaves(&self.node_run_id);
+                .a_member_leaves(&self.node_run_id, *worker_number);
         }
     }
 }
@@ -146,7 +168,7 @@ pub(crate) fn the_engines_frame_program_tick(
 ) -> FrameProgramTickDispatch {
     let FrameProgramTicksOfOneNode {
         node_run_id,
-        project_clock,
+        at_the_compile_point,
     } = ticks_of_the_node;
     let run_against = WhatANodesFrameProgramTicksRunAgainst {
         sandbox,
@@ -157,7 +179,7 @@ pub(crate) fn the_engines_frame_program_tick(
         let Some(registry) = registry.upgrade() else {
             return refused_naming_no_program(delta);
         };
-        let Some(project_clock) = &project_clock else {
+        let Some((project_clock, worker_number)) = &at_the_compile_point else {
             return run_against.run_the_tick(
                 &registry,
                 delta,
@@ -168,6 +190,7 @@ pub(crate) fn the_engines_frame_program_tick(
             .frame_program_compile_point()
             .run_in_its_compile(
                 &run_against.node_run_id,
+                *worker_number,
                 delta.program_id,
                 || project_clock.how_a_collection_of_frame_program_ticks_compiles(),
                 |turn| run_against.run_the_tick(&registry, delta, turn),
@@ -178,8 +201,8 @@ pub(crate) fn the_engines_frame_program_tick(
                 delta,
                 FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
             ),
-            // Its helper was given up on, so the worker publishes no answer
-            // to it.
+            // Its worker left as its helper was given up on, so the worker
+            // publishes no answer to it.
             FrameProgramTickAtTheCompilePoint::Withdrawn => refused_naming_no_program(delta),
         }
     })

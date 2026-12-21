@@ -137,8 +137,8 @@ pub use clocks::project_clock::{
 };
 pub use clocks::project_clock::{DeviceFrameReport, DeviceFrameWritesHeldOff};
 pub(crate) use clocks::project_clock::{
-    FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit, RenderSubmission,
-    machine_monotonic_now_ns,
+    FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit, FrameProgramWorkerNumber,
+    RenderSubmission, machine_monotonic_now_ns,
 };
 pub(crate) use clocks::video_capture_instant_resolver::{
     DeviceReportedCaptureStamp, VideoCaptureInstantResolver,

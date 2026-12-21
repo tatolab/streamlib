@@ -48,10 +48,7 @@ fn a_helper_and_its_frame_program_worker_publishing_its_ticks_through(
             sandbox.clone(),
             Arc::downgrade(&registry),
             render_submissions,
-            FrameProgramTicksOfOneNode {
-                node_run_id: node.to_string(),
-                project_clock: None,
-            },
+            FrameProgramTicksOfOneNode::of_a_new_worker(node.to_string(), None),
         ),
     );
     (

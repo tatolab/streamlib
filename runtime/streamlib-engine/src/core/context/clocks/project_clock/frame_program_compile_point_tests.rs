@@ -11,7 +11,7 @@ use streamlib_ipc_types::{FrameProgramTickAnswered, FrameProgramTickOutcome};
 
 use super::frame_program_compile_point::{
     FrameProgramCompilePoint, FrameProgramCompilesCounted, FrameProgramTickAtTheCompilePoint,
-    FrameProgramTickTurnToSubmit, HowACollectionCompiles,
+    FrameProgramTickTurnToSubmit, FrameProgramWorkerNumber, HowACollectionCompiles,
 };
 
 const CUTOFF: Duration = Duration::from_millis(150);
@@ -84,6 +84,11 @@ fn hand_in_a_tick_of_the_program(
     )
 }
 
+/// The worker each node hands its ticks in from, unless a test starts another.
+fn the_first_worker() -> FrameProgramWorkerNumber {
+    FrameProgramWorkerNumber::numbered(0)
+}
+
 /// Hand in a tick of `node`'s program `program_id` on a thread of its own,
 /// compiling as `how` says, which runs as `the_tick` does once compiled; the
 /// thread answers what became of it.
@@ -94,10 +99,35 @@ fn hand_in_running(
     how: HowACollectionCompiles,
     the_tick: impl FnOnce(FrameProgramTickTurnToSubmit) -> FrameProgramTickAnswered + Send + 'static,
 ) -> JoinHandle<Option<FrameProgramTickAnswered>> {
+    hand_in_from_the_worker(
+        compile_point,
+        node,
+        the_first_worker(),
+        program_id,
+        how,
+        the_tick,
+    )
+}
+
+/// [`hand_in_running`] from the worker `worker_number` of `node`.
+fn hand_in_from_the_worker(
+    compile_point: &Arc<FrameProgramCompilePoint>,
+    node: &str,
+    worker_number: FrameProgramWorkerNumber,
+    program_id: u64,
+    how: HowACollectionCompiles,
+    the_tick: impl FnOnce(FrameProgramTickTurnToSubmit) -> FrameProgramTickAnswered + Send + 'static,
+) -> JoinHandle<Option<FrameProgramTickAnswered>> {
     let compile_point = Arc::clone(compile_point);
     let node = node.to_owned();
     std::thread::spawn(move || {
-        match compile_point.run_in_its_compile(&node, program_id, move || how, the_tick) {
+        match compile_point.run_in_its_compile(
+            &node,
+            worker_number,
+            program_id,
+            move || how,
+            the_tick,
+        ) {
             FrameProgramTickAtTheCompilePoint::Answered(answered) => Some(*answered),
             FrameProgramTickAtTheCompilePoint::NotAMember
             | FrameProgramTickAtTheCompilePoint::Withdrawn => None,
@@ -154,6 +184,7 @@ fn a_tick_of_a_node_not_on_the_beat_is_left_to_its_caller() {
 
     let left_to_its_caller = compile_point.run_in_its_compile(
         "off_the_beat",
+        the_first_worker(),
         1,
         || FREE_OF_THE_BARRIER,
         |_| panic!("the tick of a node off the beat is never run"),
@@ -295,17 +326,19 @@ fn a_member_leaving_releases_the_collection_and_takes_its_tick_back() {
     let staying = hand_in(&compile_point, "staying", 2, behind_the_barrier, &ran);
     std::thread::sleep(Duration::from_millis(50));
     assert!(!staying.is_finished(), "it waits for the leaving member");
-    compile_point.a_member_leaves("leaving");
+    compile_point.a_member_leaves("leaving", the_first_worker());
     assert_eq!(
         staying.join().unwrap().map(|answered| answered.tick),
         Some(2)
     );
 
+    let started_again = FrameProgramWorkerNumber::numbered(1);
     let leaving = {
         let compile_point = Arc::clone(&compile_point);
         std::thread::spawn(move || {
             compile_point.run_in_its_compile(
                 "leaving",
+                started_again,
                 1,
                 || HowACollectionCompiles::ByTheLedger,
                 |_turn| panic!("a tick taken back never runs"),
@@ -314,7 +347,7 @@ fn a_member_leaving_releases_the_collection_and_takes_its_tick_back() {
     };
     std::thread::sleep(Duration::from_millis(50));
     assert!(!leaving.is_finished(), "it waits for the staying member");
-    compile_point.a_member_leaves("leaving");
+    compile_point.a_member_leaves("leaving", started_again);
 
     assert!(matches!(
         leaving.join().unwrap(),
@@ -322,6 +355,66 @@ fn a_member_leaving_releases_the_collection_and_takes_its_tick_back() {
     ));
     assert_eq!(compile_point.counted().ticks_withdrawn, 1);
     assert_eq!(ran.taken(), ["staying"]);
+}
+
+/// A worker that left before it handed its tick in, as a worker past its
+/// look at its helper does while its bridge's teardown runs, has the tick
+/// withdrawn at once rather than waiting on another member, and a worker
+/// started again for the node hands its ticks in as before, untouched by the
+/// first worker leaving again.
+///
+/// Red without the check for a worker gone: the tick handed in after its
+/// worker left waits for the staying member for good. Red with a leave
+/// taking back every tick of the node: the replacement's tick is withdrawn.
+#[test]
+fn a_worker_that_left_hands_no_tick_in_while_its_replacement_does() {
+    let compile_point = Arc::new(FrameProgramCompilePoint::default());
+    compile_point.tell_the_depths_on_the_beat(the_depths(&[("leaving", 0), ("staying", 0)]));
+    let ran = TicksRun::default();
+    let behind_the_barrier = HowACollectionCompiles::ByTheLedger;
+    each_ticks_lately(&compile_point, &["leaving", "staying"], &ran);
+    let first_worker = the_first_worker();
+    let replacement = FrameProgramWorkerNumber::numbered(1);
+
+    compile_point.a_member_leaves("leaving", first_worker);
+    let handed_in_after_it_left = hand_in_from_the_worker(
+        &compile_point,
+        "leaving",
+        first_worker,
+        1,
+        behind_the_barrier,
+        |_turn| panic!("a tick of a worker that left never runs"),
+    );
+    assert!(
+        answered_within(handed_in_after_it_left, A_TURN_COMES_WITHIN).is_none(),
+        "its tick is withdrawn"
+    );
+
+    let ticks_withdrawn_before = compile_point.counted().ticks_withdrawn;
+    let replaced = hand_in_from_the_worker(
+        &compile_point,
+        "leaving",
+        replacement,
+        1,
+        behind_the_barrier,
+        ran.submitting("leaving", 1, 2, || {}),
+    );
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!replaced.is_finished(), "it waits for the staying member");
+    compile_point.a_member_leaves("leaving", first_worker);
+    let staying = hand_in(&compile_point, "staying", 2, behind_the_barrier, &ran);
+
+    for handed_in in [replaced, staying] {
+        assert_eq!(
+            answered_within(handed_in, A_TURN_COMES_WITHIN).map(|answered| answered.tick),
+            Some(2)
+        );
+    }
+    assert_eq!(ran.taken(), ["leaving", "staying"]);
+    assert_eq!(
+        compile_point.counted().ticks_withdrawn,
+        ticks_withdrawn_before
+    );
 }
 
 /// Behind the step barrier a collection never compiles at a cutoff: it waits

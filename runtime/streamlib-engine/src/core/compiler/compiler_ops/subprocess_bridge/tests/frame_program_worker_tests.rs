@@ -49,10 +49,10 @@ impl FrameProgramWorkerUnderTest {
         Self::of_the_registry_ticking_through_for(
             registry,
             tick_dispatch,
-            FrameProgramTicksOfOneNode {
-                node_run_id: "p-frame-program-worker-test".to_string(),
-                project_clock: None,
-            },
+            FrameProgramTicksOfOneNode::of_a_new_worker(
+                "p-frame-program-worker-test".to_string(),
+                None,
+            ),
         )
     }
 

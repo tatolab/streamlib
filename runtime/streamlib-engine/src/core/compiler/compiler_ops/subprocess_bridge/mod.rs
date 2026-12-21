@@ -596,10 +596,10 @@ impl SubprocessBridge {
         let render_submissions_of_the_node =
             what_the_node_reaches.render_submissions_of_the_node.clone();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let ticks_of_the_node = FrameProgramTicksOfOneNode {
-            node_run_id: node_run_id.clone(),
-            project_clock: what_the_node_reaches.project_clock_of_the_node.clone(),
-        };
+        let ticks_of_the_node = FrameProgramTicksOfOneNode::of_a_new_worker(
+            node_run_id.clone(),
+            what_the_node_reaches.project_clock_of_the_node.clone(),
+        );
         let read_half = stream.try_clone().map_err(|e| {
             Error::Runtime(format!(
                 "failed to clone escalate socketpair for reader: {e}"

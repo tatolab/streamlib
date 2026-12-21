@@ -21,7 +21,7 @@
 //! or was answered without submitting. No thread is started for it, and
 //! nothing here waits on a value a helper signals.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -61,6 +61,8 @@ pub(crate) struct FrameProgramCompilesCounted {
     pub(crate) ticks_compiled: u64,
     /// Ticks taken back from their collection by their member leaving.
     pub(crate) ticks_withdrawn: u64,
+    /// Workers that left, each taking back its own ticks still collected.
+    pub(crate) workers_left: u64,
 }
 
 /// What became of a tick handed to the compile point.
@@ -69,8 +71,23 @@ pub(crate) enum FrameProgramTickAtTheCompilePoint {
     Answered(Box<FrameProgramTickAnswered>),
     /// Its node is not a member, so it was not taken: the caller runs it.
     NotAMember,
-    /// Its member left before its collection compiled, so it never ran.
+    /// Its worker left before it was handed in or before its collection
+    /// compiled, so it never ran.
     Withdrawn,
+}
+
+/// The number the compile point gave one worker handing a node's ticks in:
+/// a worker started again for the node is numbered after it, so the ticks of
+/// a worker that left are refused while its replacement's are taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct FrameProgramWorkerNumber(u64);
+
+#[cfg(test)]
+impl FrameProgramWorkerNumber {
+    /// The worker numbered `number`, for a test handing ticks in itself.
+    pub(crate) fn numbered(number: u64) -> Self {
+        Self(number)
+    }
 }
 
 /// A member's tick, by its node and program, kept until its collection
@@ -78,6 +95,7 @@ pub(crate) enum FrameProgramTickAtTheCompilePoint {
 struct FrameProgramTickCollected {
     ticket: u64,
     node_run_id: String,
+    worker_number: FrameProgramWorkerNumber,
     program_id: u64,
 }
 
@@ -153,8 +171,13 @@ enum WhatBecameOfATick {
 struct WhatTheCompilePointHolds {
     /// Each node on the beat by its depth, as the step coordinator told it.
     depth_on_the_beat_of_each_node: BTreeMap<String, u32>,
-    /// Each node that has handed a tick in since it last left.
-    members_handing_ticks_in: BTreeSet<String>,
+    /// Each node that has handed a tick in since it last left, by the worker
+    /// that handed in its latest.
+    members_handing_ticks_in: BTreeMap<String, FrameProgramWorkerNumber>,
+    /// The latest worker of each node to leave; it and every worker of the
+    /// node numbered before it hand no tick in.
+    latest_worker_gone_of_each_node: HashMap<String, FrameProgramWorkerNumber>,
+    next_worker_number: u64,
     collecting_by_depth: BTreeMap<u32, FrameProgramTicksCollectedAtOneDepth>,
     /// How many collections have compiled at each depth; the one open is
     /// numbered so.
@@ -175,9 +198,15 @@ const COLLECTIONS_A_MEMBER_IS_EXPECTED_IN_AFTER_ITS_LATEST: u64 = 2;
 impl WhatTheCompilePointHolds {
     fn members_at(&self, depth: u32) -> impl Iterator<Item = &str> {
         self.members_handing_ticks_in
-            .iter()
+            .keys()
             .map(String::as_str)
             .filter(move |node| self.depth_on_the_beat_of_each_node.get(*node) == Some(&depth))
+    }
+
+    fn has_left(&self, node_run_id: &str, worker_number: FrameProgramWorkerNumber) -> bool {
+        self.latest_worker_gone_of_each_node
+            .get(node_run_id)
+            .is_some_and(|latest_gone| *latest_gone >= worker_number)
     }
 
     fn holds_a_tick_of(
@@ -348,23 +377,34 @@ impl FrameProgramCompilePoint {
         self.holds.lock().depth_on_the_beat_of_each_node.clone()
     }
 
+    /// Number a new worker handing ticks in, after every worker numbered
+    /// before it.
+    pub(crate) fn number_a_new_worker(&self) -> FrameProgramWorkerNumber {
+        let mut holds = self.holds.lock();
+        let worker_number = FrameProgramWorkerNumber(holds.next_worker_number);
+        holds.next_worker_number += 1;
+        worker_number
+    }
+
     /// What the compile point has done since it began.
     #[cfg(test)]
     pub(crate) fn counted(&self) -> FrameProgramCompilesCounted {
         self.holds.lock().counted
     }
 
-    /// Hand in a tick of the program `program_id` of the node `node_run_id`,
-    /// compiling as `how_it_compiles_now` says each time it is read, and once
-    /// its collection compiles run `the_tick` on this thread with the turn to
-    /// submit its compile handed it, answering what it answers. A node the
-    /// step coordinator has not placed on the beat is no member: `the_tick`
-    /// is never run, and the caller runs the tick itself. A tick that panics
-    /// panics here, on its own node's thread, and lets go of its turn as it
-    /// unwinds.
+    /// Hand in a tick of the program `program_id` of the node `node_run_id`
+    /// from its worker `worker_number`, compiling as `how_it_compiles_now`
+    /// says each time it is read, and once its collection compiles run
+    /// `the_tick` on this thread with the turn to submit its compile handed
+    /// it, answering what it answers. A node the step coordinator has not
+    /// placed on the beat is no member: `the_tick` is never run, and the
+    /// caller runs the tick itself. A worker that has left hands no tick in:
+    /// its tick is withdrawn at once. A tick that panics panics here, on its
+    /// own node's thread, and lets go of its turn as it unwinds.
     pub(crate) fn run_in_its_compile(
         &self,
         node_run_id: &str,
+        worker_number: FrameProgramWorkerNumber,
         program_id: u64,
         how_it_compiles_now: impl Fn() -> HowACollectionCompiles,
         the_tick: impl FnOnce(FrameProgramTickTurnToSubmit) -> FrameProgramTickAnswered,
@@ -380,9 +420,12 @@ impl FrameProgramCompilePoint {
         else {
             return FrameProgramTickAtTheCompilePoint::NotAMember;
         };
+        if holds.has_left(node_run_id, worker_number) {
+            return FrameProgramTickAtTheCompilePoint::Withdrawn;
+        }
         holds
             .members_handing_ticks_in
-            .insert(node_run_id.to_owned());
+            .insert(node_run_id.to_owned(), worker_number);
         let ticket = holds.next_ticket;
         holds.next_ticket += 1;
         holds
@@ -396,6 +439,7 @@ impl FrameProgramCompilePoint {
             .push(FrameProgramTickCollected {
                 ticket,
                 node_run_id: node_run_id.to_owned(),
+                worker_number,
                 program_id,
             });
         self.a_collection_changed.notify_all();
@@ -466,20 +510,35 @@ impl FrameProgramCompilePoint {
         }
     }
 
-    /// The node `node_run_id` hands no more ticks in: it is expected in no
-    /// collection from now on, and each tick of it still collected is taken
-    /// back unrun. A tick of it already compiled runs on its own thread and
-    /// is answered as usual.
-    pub(crate) fn a_member_leaves(&self, node_run_id: &str) {
+    /// The worker `worker_number` of the node `node_run_id` hands no more
+    /// ticks in, from now on or once it reads this: the node is expected in no
+    /// collection until a worker numbered after it hands a tick in, and each
+    /// tick of the worker still collected is taken back unrun. A tick of it
+    /// already compiled runs on its own thread and is answered as usual.
+    pub(crate) fn a_member_leaves(
+        &self,
+        node_run_id: &str,
+        worker_number: FrameProgramWorkerNumber,
+    ) {
         let mut holds = self.holds.lock();
-        holds.members_handing_ticks_in.remove(node_run_id);
-        holds.latest_collection_of_each_member.remove(node_run_id);
+        let latest_gone = holds
+            .latest_worker_gone_of_each_node
+            .entry(node_run_id.to_owned())
+            .or_insert(worker_number);
+        *latest_gone = (*latest_gone).max(worker_number);
+        if holds.members_handing_ticks_in.get(node_run_id) == Some(&worker_number) {
+            holds.members_handing_ticks_in.remove(node_run_id);
+            holds.latest_collection_of_each_member.remove(node_run_id);
+        }
+        holds.counted.workers_left += 1;
         let mut withdrawn = Vec::new();
         for collection in holds.collecting_by_depth.values_mut() {
             withdrawn.extend(
                 collection
                     .ticks
-                    .extract_if(.., |tick| tick.node_run_id == node_run_id)
+                    .extract_if(.., |tick| {
+                        tick.node_run_id == node_run_id && tick.worker_number == worker_number
+                    })
                     .map(|tick| tick.ticket),
             );
         }
