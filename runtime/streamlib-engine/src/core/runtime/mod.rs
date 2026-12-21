@@ -36,6 +36,10 @@ pub(crate) use projects_loaded_in_this_runtime::project_step_coordinator::{
     NextStepOpening, StepLedgerReading, open_the_step_after_once_no_node_is_at_its_graphics_budget,
     open_the_waiting_step_once_no_node_is_at_its_graphics_budget,
 };
+pub(crate) use projects_loaded_in_this_runtime::project_step_coordinator::{
+    OneTellingOfThePlacesOnTheBeatAtATime,
+    tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock,
+};
 mod machine_state_and_process_end;
 mod node_interpreters;
 mod projects_and_their_venv;

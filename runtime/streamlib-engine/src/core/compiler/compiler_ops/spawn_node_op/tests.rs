@@ -186,7 +186,7 @@ fn rust_node_setup_phase_does_not_hold_gate_against_concurrent_escalate() {
     result.unwrap_or_else(|e| panic!("{TEST}: {e}"));
 }
 
-/// A node whose compile is abandoned after it noted how it runs, before its wiring completed,
+/// A node whose compile is abandoned after it declared how it runs, before its wiring completed,
 /// holds no step and runs on no tick of the beat.
 ///
 /// Mental-revert: without the noting the abandoned continuous node holds every step open.
@@ -194,7 +194,7 @@ fn rust_node_setup_phase_does_not_hold_gate_against_concurrent_escalate() {
 fn a_node_whose_compile_is_abandoned_before_its_wiring_holds_no_step_and_runs_on_no_tick() {
     let (mut barrier, compilers_handle) = NodeReadyBarrierComponent::new();
     let step_progress = Arc::new(StepProgressOfOneNode::default());
-    note_how_the_node_runs(
+    declare_how_the_node_runs(
         &step_progress,
         false,
         &ProcessExecution::Continuous { interval_ms: 0 },
@@ -209,6 +209,39 @@ fn a_node_whose_compile_is_abandoned_before_its_wiring_holds_no_step_and_runs_on
     );
 
     assert!(!continued);
+    assert!(step_progress.reading().lets_the_step_close(0));
+    assert_eq!(
+        step_progress.reading().how_it_runs_on_the_beat,
+        HowItRunsOnTheBeat::OffIt
+    );
+}
+
+/// A continuous node whose thread cannot start, declared as finishing every step before its
+/// thread was asked for, holds no step and runs on no tick of the beat.
+///
+/// Fail-without-fix: with the refusal of the thread only answered, the declaration stays, and
+/// the step ledger waits on a step no thread of the node will ever finish.
+#[test]
+fn a_node_whose_thread_cannot_start_holds_no_step_and_runs_on_no_tick() {
+    let step_progress = Arc::new(StepProgressOfOneNode::default());
+    declare_how_the_node_runs(
+        &step_progress,
+        false,
+        &ProcessExecution::Continuous { interval_ms: 0 },
+    );
+    assert!(!step_progress.reading().lets_the_step_close(0));
+    let a_stack_no_machine_maps = 1 << 62;
+
+    let started = start_the_nodes_thread(
+        thread::Builder::new().stack_size(a_stack_no_machine_maps),
+        &step_progress,
+        || {},
+    );
+
+    assert!(
+        started.is_err(),
+        "no thread starts on a stack no machine maps"
+    );
     assert!(step_progress.reading().lets_the_step_close(0));
     assert_eq!(
         step_progress.reading().how_it_runs_on_the_beat,

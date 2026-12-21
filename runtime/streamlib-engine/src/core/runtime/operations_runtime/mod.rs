@@ -37,6 +37,7 @@ mod live_graph_change_committed;
 mod live_graph_change_committed_tests;
 use live_graph_change_committed::{
     commit_live_graph_change, commit_the_graph_edits_held_for_one_commit,
+    tell_the_reactive_nodes_their_beat_inbound_links_after_a_take_back,
 };
 mod link_disconnected;
 pub(in crate::core::runtime) use link_disconnected::disconnect_impl;

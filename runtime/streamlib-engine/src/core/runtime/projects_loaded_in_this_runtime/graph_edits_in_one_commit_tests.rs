@@ -14,7 +14,9 @@ use streamlib_project_repository::{CompGraphDocument, CompGraphDocumentLink, Com
 use uuid::Uuid;
 
 use crate::core::graph::graph_snapshot::GraphSnapshot;
-use crate::core::graph::{GraphNodeWithComponents, NodeInstanceComponent};
+use crate::core::graph::{
+    GraphNodeWithComponents, NodeInstanceComponent, StepProgressOfOneNodeComponent,
+};
 use crate::core::context::RuntimeContextLimitedAccess;
 use crate::core::error::Result;
 use crate::core::nodes::NODE_REGISTRY;
@@ -27,7 +29,8 @@ use crate::core::runtime::{
     RuntimeOperations, RuntimeStatus,
 };
 use crate::core::test_support::{
-    MockChannelsSourceNode, MockOutputOnlyNode, MockWindowedAudioConsumerNode,
+    MockChannelsSourceNode, MockContinuousOutputOnlyNode, MockOutputOnlyNode,
+    MockReactiveInputOnlyNode, MockWindowedAudioConsumerNode,
     a_temporary_directory_at_owner_only_mode, ensure_test_mocks_registered,
 };
 
@@ -489,6 +492,105 @@ fn a_batch_whose_commit_fails_after_a_removal_says_it_was_not_taken_back_whole()
     );
     assert!(project.the_node_named("idle").is_err(), "the removal ran");
     assert_eq!(project.status(), RuntimeStatus::Started);
+    project.stop().expect("the project stops");
+}
+
+/// The beat inbound links the follower named `name` of `project` holds; `None` until told.
+fn the_beat_inbound_links_held_by(
+    project: &LoadedProjectInThisRuntime,
+    name: &str,
+) -> Option<Vec<String>> {
+    let node = project
+        .the_node_named(name)
+        .expect("the follower is in the graph");
+    project.compiler.scope_reading(|graph| {
+        graph
+            .traversal()
+            .v(&node.node_run_id)
+            .first()
+            .and_then(|node| node.get::<StepProgressOfOneNodeComponent>())
+            .and_then(|step_progress| step_progress.0.beat_inbound_link_ids())
+            .map(|link_ids| link_ids.to_vec())
+    })
+}
+
+/// A batch whose commit fails in its wiring, after its compile told a follower the link the
+/// batch adds from a node on the beat, leaves the follower holding the links of the graph the
+/// take-back leaves, without that one. The step coordinator's own tellings are held off, so
+/// what the follower holds is what a compile, or the take-back, told it.
+///
+/// Fail-without-fix: the follower holds the link taken back, which the graph no longer has.
+#[test]
+#[serial]
+fn a_batch_whose_wiring_fails_leaves_a_follower_told_the_links_that_stand() {
+    let (source, plain, windowed) = (
+        a_channels_source(),
+        a_plain_consumer(),
+        a_windowed_consumer(),
+    );
+    let (on_the_beat, follower) = (
+        MockContinuousOutputOnlyNode::node_class_import_path()
+            .as_str()
+            .to_owned(),
+        MockReactiveInputOnlyNode::node_class_import_path()
+            .as_str()
+            .to_owned(),
+    );
+    let (_runner, project, _project_directory) = a_project_holding(
+        &[
+            ("source", &source),
+            ("plain", &plain),
+            ("windowed", &windowed),
+            ("on_the_beat", &on_the_beat),
+            ("follower", &follower),
+        ],
+        &[(("source", AUDIO), ("plain", AUDIO))],
+    );
+    project
+        .compiler
+        .the_turn_of_each_telling_of_the_places_on_the_beat()
+        .hold_off_the_step_coordinators_tellings_on_a_free_clock();
+    play(&project);
+    assert_eq!(
+        the_beat_inbound_links_held_by(&project, "follower"),
+        Some(Vec::new()),
+        "the start's compile told the follower it follows no link"
+    );
+    let async_runtime = an_async_runtime();
+
+    let batch = a_graph_edit_batch_of(&project);
+    apply_each(
+        &async_runtime,
+        batch.as_ref(),
+        [
+            CompGraphOperation::Connect {
+                link: a_document_link(("source", AUDIO), ("windowed", AUDIO)),
+            },
+            CompGraphOperation::Connect {
+                link: a_document_link(("on_the_beat", "out1"), ("follower", "in1")),
+            },
+        ],
+    )
+    .expect("each edit waits for the close");
+    let refused = batch
+        .close()
+        .expect_err("the windowed port cannot read through the channel's shallow ring");
+
+    assert!(
+        refused.to_string().contains("bags deep"),
+        "{}",
+        refused.refusal
+    );
+    assert_eq!(
+        the_links_standing(&project),
+        vec!["source -> plain".to_owned()],
+        "the take-back left the link to the follower out"
+    );
+    assert_eq!(
+        the_beat_inbound_links_held_by(&project, "follower"),
+        Some(Vec::new()),
+        "the follower holds the links of the graph the take-back left"
+    );
     project.stop().expect("the project stops");
 }
 

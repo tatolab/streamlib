@@ -15,7 +15,10 @@ use streamlib_project_repository::{CompDocumentsAnEditStaged, CompGraphOperation
 
 use tokio::sync::OwnedMutexGuard;
 
-use super::{BoxFuture, LiveGraphChangeOnOneComp, commit_the_graph_edits_held_for_one_commit};
+use super::{
+    BoxFuture, LiveGraphChangeOnOneComp, commit_the_graph_edits_held_for_one_commit,
+    tell_the_reactive_nodes_their_beat_inbound_links_after_a_take_back,
+};
 use crate::core::compiler::WhatTheHeldCommitFound;
 use crate::core::graph::graph_snapshot::GraphOnlyNodesAsDrawn;
 use crate::core::graph::{LinkUniqueId, NodeRunId};
@@ -240,16 +243,17 @@ impl LoadedProjectInThisRuntime {
                 WhatTheHeldCommitFound::TheHoldTakenBack
             }
         } else {
-            match commit_the_graph_edits_held_for_one_commit(
-                &self.compiler,
-                self.live_commit_context(),
-            )
-            .await
-            {
+            let live = self.live_commit_context();
+            match commit_the_graph_edits_held_for_one_commit(&self.compiler, live.clone()).await {
                 Ok(found) => found,
                 Err(failed) => {
                     self.compiler
                         .take_back_what_operations_did_to_the_graph(&logged);
+                    tell_the_reactive_nodes_their_beat_inbound_links_after_a_take_back(
+                        &self.compiler,
+                        live,
+                    )
+                    .await;
                     let events_held = std::mem::take(&mut *held.events_held.lock());
                     self.restore_what_was_drawn_and_drop_the_events(held);
                     if failed.after_changing_what_runs {

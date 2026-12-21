@@ -37,6 +37,16 @@ pub(crate) fn mock_node() {}
 )]
 pub(crate) fn mock_output_only_node() {}
 
+/// Mock source on the project's beat: continuous, declaring no interval.
+#[crate::node(
+    execution = continuous,
+    output("out1", pin_type = String, flow = Stream),
+)]
+pub(crate) fn mock_continuous_output_only_node()
+-> impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()> {
+    |_ctx| Ok(())
+}
+
 /// Mock source with one Channels output, written to by a test.
 #[crate::node(execution = manual, output("audio", pin_type = Audio))]
 pub(crate) fn mock_channels_source_node() {}
@@ -220,6 +230,7 @@ pub(crate) fn ensure_test_mocks_registered() {
     REGISTER.call_once(|| {
         NODE_REGISTRY.register::<MockNode::Node>();
         NODE_REGISTRY.register::<MockOutputOnlyNode::Node>();
+        NODE_REGISTRY.register::<MockContinuousOutputOnlyNode::Node>();
         NODE_REGISTRY.register::<MockChannelsSourceNode::Node>();
         NODE_REGISTRY.register::<MockWindowedAudioConsumerNode::Node>();
         NODE_REGISTRY.register::<MockDeviceMatchedAudioConsumerNode::Node>();

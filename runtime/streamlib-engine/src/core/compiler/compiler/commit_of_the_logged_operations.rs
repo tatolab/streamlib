@@ -94,6 +94,7 @@ impl Compiler {
             operations,
             runtime_ctx,
             &self.abandoned_node_threads,
+            &self.the_turn_of_each_telling_of_the_places_on_the_beat,
         );
         compiled.map(|()| WhatTheHeldCommitFound::TheHold)
     }

@@ -11,8 +11,12 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::core::context::BeatSourceNameCast;
+use parking_lot::{Mutex, RwLock};
+
+use crate::core::context::{BeatSourceNameCast, ProjectClock};
 use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
 };
@@ -295,6 +299,79 @@ impl TheBarriersPartOfTheGraph {
     }
 }
 
+/// The turn each telling of a project's nodes their places on the beat takes,
+/// from its look at how the project's clock runs and its reading of the graph
+/// to the last node it tells: a compile's and the step coordinator's, so no
+/// telling read off an older graph lands after one read off a newer; and the
+/// turn a change of how the clock runs takes, so no telling of the way it ran
+/// before lands after it.
+///
+/// Lock order: this turn first, then the project clock's locks, then the
+/// graph's read lock, which is let go before any node is told. No telling
+/// waits on a node in its turn, and none is begun holding the graph's lock or
+/// the clock's.
+#[derive(Default)]
+pub(crate) struct OneTellingOfThePlacesOnTheBeatAtATime {
+    turn: Mutex<()>,
+    #[cfg(test)]
+    the_step_coordinators_tellings_on_a_free_clock_held: AtomicBool,
+}
+
+impl OneTellingOfThePlacesOnTheBeatAtATime {
+    /// Read the part of `graph` inside the step barrier and its nodes by how
+    /// they run on a clock that runs as `how_the_clock_runs`, then `tell` its
+    /// nodes their places from them, in this telling's turn, when
+    /// `project_clock` runs so in it; `None`, telling nothing, when it runs
+    /// the other way.
+    pub(super) fn read_off_and_tell_while_the_clock_runs<R>(
+        &self,
+        project_clock: &ProjectClock,
+        how_the_clock_runs: HowTheProjectsClockRuns,
+        graph: &RwLock<Graph>,
+        tell: impl FnOnce(&TheBarriersPartOfTheGraph, TheBarriersNodesByHowTheyRun<'_>) -> R,
+    ) -> Option<R> {
+        let _turn = self.turn.lock();
+        if HowTheProjectsClockRuns::now_on(project_clock) != how_the_clock_runs {
+            return None;
+        }
+        let the_barriers_part = TheBarriersPartOfTheGraph::read_off(&graph.read());
+        let by_how_they_run = the_barriers_part.its_nodes_by_how_they_run(how_the_clock_runs);
+        Some(tell(&the_barriers_part, by_how_they_run))
+    }
+
+    /// Run `change`, which may move the project's clock behind the step
+    /// barrier or out of it, in this telling's turn.
+    pub(crate) fn change_how_the_clock_runs<R>(&self, change: impl FnOnce() -> R) -> R {
+        let _turn = self.turn.lock();
+        change()
+    }
+
+    /// Whether the step coordinator tells the reactive nodes their beat
+    /// inbound links while the project's clock runs free: always, but in a
+    /// test that holds its tellings off to watch a compile's alone.
+    pub(super) fn lets_the_step_coordinator_tell_on_a_free_clock(&self) -> bool {
+        #[cfg(test)]
+        {
+            !self
+                .the_step_coordinators_tellings_on_a_free_clock_held
+                .load(Ordering::Relaxed)
+        }
+        #[cfg(not(test))]
+        {
+            true
+        }
+    }
+
+    /// Hold off the step coordinator's tellings on a free clock from here on,
+    /// so a test watches what a compile tells alone; the coordinator notes on
+    /// the clock no node its beat source names meanwhile either.
+    #[cfg(test)]
+    pub(crate) fn hold_off_the_step_coordinators_tellings_on_a_free_clock(&self) {
+        self.the_step_coordinators_tellings_on_a_free_clock_held
+            .store(true, Ordering::Relaxed);
+    }
+}
+
 /// How a project's clock runs, which decides the nodes a reactive node follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HowTheProjectsClockRuns {
@@ -307,6 +384,15 @@ pub(super) enum HowTheProjectsClockRuns {
 }
 
 impl HowTheProjectsClockRuns {
+    /// How `project_clock` runs now.
+    fn now_on(project_clock: &ProjectClock) -> Self {
+        if project_clock.runs_behind_the_step_barrier() {
+            Self::SteppingBehindTheBarrier
+        } else {
+            Self::RunningFree
+        }
+    }
+
     /// Whether a node of `step_progress` is one a reactive node fed by it
     /// follows on a clock that runs so: behind the step barrier, a continuous
     /// node; free of it, a continuous node that declares no interval.

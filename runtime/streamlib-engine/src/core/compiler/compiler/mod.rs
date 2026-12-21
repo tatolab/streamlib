@@ -56,6 +56,10 @@ use crate::core::graph::{
 };
 use crate::core::nodes::{NodeState, NodeTypesOneProjectResolves};
 use crate::core::pubsub::{LoadedProjectIdentity, RuntimeEvent};
+use crate::core::runtime::{
+    OneTellingOfThePlacesOnTheBeatAtATime,
+    tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock,
+};
 use crate::iceoryx2::Iceoryx2Node;
 use nodes_set_up_after_the_sources_of_their_wired_settings::{
     build_each_with_what_the_wires_into_its_settings_carried,
@@ -84,6 +88,9 @@ pub(crate) struct Compiler {
     /// for meanwhile compiles nothing, so the operations logged under the hold are compiled
     /// together, as one commit, once it is released.
     transaction_held_for_one_commit: Mutex<Option<usize>>,
+    /// The turn each telling of the graph's nodes their places on the beat
+    /// takes, a compile's and the step coordinator's alike.
+    the_turn_of_each_telling_of_the_places_on_the_beat: OneTellingOfThePlacesOnTheBeatAtATime,
 }
 
 impl Default for Compiler {
@@ -116,6 +123,7 @@ impl Compiler {
             one_commit_at_a_time: Mutex::new(()),
             abandoned_node_threads: Mutex::new(Vec::new()),
             transaction_held_for_one_commit: Mutex::new(None),
+            the_turn_of_each_telling_of_the_places_on_the_beat: Default::default(),
         }
     }
 
@@ -159,6 +167,13 @@ impl Compiler {
         &self.graph
     }
 
+    /// The turn each telling of the graph's nodes their places on the beat takes.
+    pub(crate) fn the_turn_of_each_telling_of_the_places_on_the_beat(
+        &self,
+    ) -> &OneTellingOfThePlacesOnTheBeatAtATime {
+        &self.the_turn_of_each_telling_of_the_places_on_the_beat
+    }
+
     /// Read the graph under its read lock, logging nothing.
     pub(crate) fn scope_reading<F, R>(&self, f: F) -> R
     where
@@ -184,6 +199,7 @@ impl Compiler {
         operations: Vec<PendingOperation>,
         runtime_ctx: &Arc<RuntimeContext>,
         abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
+        turn_of_each_telling: &OneTellingOfThePlacesOnTheBeatAtATime,
     ) -> std::result::Result<(), ACommitFailed> {
         let readers_awaiting_a_promotion: Vec<NodeRunId> = operations
             .iter()
@@ -201,6 +217,7 @@ impl Compiler {
             operations,
             runtime_ctx,
             abandoned_node_threads,
+            turn_of_each_telling,
             &mut result,
         );
         if !readers_awaiting_a_promotion.is_empty() {
@@ -233,6 +250,7 @@ impl Compiler {
         operations: Vec<PendingOperation>,
         runtime_ctx: &Arc<RuntimeContext>,
         abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
+        turn_of_each_telling: &OneTellingOfThePlacesOnTheBeatAtATime,
         result: &mut CompileResult,
     ) -> Result<()> {
         let the_project_the_compile_belongs_to = runtime_ctx.loaded_project_identity();
@@ -477,6 +495,16 @@ impl Compiler {
                 tracing::warn!("[{}] Node failed during instance creation", proc_id);
             }
         }
+
+        // Every node this compile built declared how it runs as it was spawned, so on a free
+        // clock each reactive node learns its beat inbound links here, whole, before a link of
+        // this compile is wired or a node it built sets up. Behind the barrier the step
+        // coordinator tells them as each step opens.
+        tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
+            &graph_arc,
+            turn_of_each_telling,
+            &runtime_ctx.project_clock,
+        );
 
         // =====================================================================
         // 6. Phase 3: WIRE - Create ring buffers and connect ports

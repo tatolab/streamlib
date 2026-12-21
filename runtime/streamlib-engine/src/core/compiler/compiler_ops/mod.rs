@@ -41,4 +41,6 @@ pub(crate) use open_iceoryx2_service_op::{
     open_the_source_side_for_a_reader_on_the_reserved_slot, refuse_a_link_a_channel_cannot_carry,
 };
 pub(crate) use prepare_node_op::prepare_node;
+#[cfg(test)]
+pub(crate) use spawn_node_op::build_the_node_declaring_how_it_runs;
 pub(crate) use spawn_node_op::spawn_node;
