@@ -449,3 +449,135 @@ fn a_kernel_a_helper_releases_while_another_streams_work_runs_waits_for_none_of_
         "{released:?}"
     );
 }
+
+/// The kernel `helper` dispatches `kernel_id` through, over a descriptor ring
+/// of its own while it holds a registration of it, held weakly.
+#[cfg(target_os = "linux")]
+fn the_helpers_own_kernel_held_weakly(
+    sandbox: &GpuContextLimitedAccess,
+    helper: &EscalateHandleRegistry,
+    kernel_id: &str,
+) -> Weak<crate::vulkan::rhi::VulkanComputeKernel> {
+    let kernel = helper
+        .compute_kernel_the_helper_dispatches(sandbox.host_inner(), kernel_id)
+        .expect("a helper dispatches the kernel it registered");
+    Arc::downgrade(&kernel)
+}
+
+/// A helper holding two registrations of one kernel dispatches it through a
+/// kernel of its own, apart from the one the cache holds, and keeps it past its
+/// first release. Its last release, while its own batch dispatching that
+/// kernel is held back on the GPU, is answered at once and does not free the
+/// helper's own kernel under the batch: it goes once the batch has run.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_helpers_own_kernel_goes_at_its_last_release_once_the_batch_using_it_ran() {
+    use super::concurrent_project_dispatch_tests::{
+        hold_every_compute_dispatch_back, single_storage_image_dispatch,
+        wait_for_the_submission_count_to_reach,
+    };
+    use super::dispatch_under_test::run_one_dispatch_of_the_helper;
+    use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
+
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a helper's own kernel at its last release: no GPU — skipping");
+        return;
+    };
+    let helper = EscalateHandleRegistry::default();
+    let source = fill_kernel_of_workgroup_width(6);
+    let kernel_id = register_through_the_escalate_op(&sandbox, &helper, &source);
+    assert_eq!(
+        register_through_the_escalate_op(&sandbox, &helper, &source),
+        kernel_id,
+        "one shader is one kernel id"
+    );
+    let own_kernel = the_helpers_own_kernel_held_weakly(&sandbox, &helper, &kernel_id);
+    let cached_kernel =
+        the_cached_kernel_held_weakly(&sandbox, &kernel_id).expect("a registered kernel is cached");
+    assert!(
+        !Weak::ptr_eq(&own_kernel, &cached_kernel),
+        "the helper dispatches through the kernel the cache shares, not one of its own"
+    );
+    let held = seeded_chain_textures(&sandbox, ["own-kernel-released-while-dispatched"]);
+    let dispatch = || {
+        single_storage_image_dispatch(
+            &kernel_id,
+            "filled_image",
+            "own-kernel-released-while-dispatched",
+            1,
+        )
+    };
+    // Bound once first; see the warm-up in `concurrent_project_dispatch_tests`.
+    let warm_up =
+        run_one_dispatch_of_the_helper(&sandbox, &helper, "warm-up".to_string(), dispatch());
+    assert!(matches!(warm_up, EscalateResponse::Ok(_)), "{warm_up:?}");
+
+    let first_release = release_through_the_escalate_op(&sandbox, &helper, &kernel_id);
+    assert!(
+        matches!(first_release, EscalateResponse::Ok(_)),
+        "{first_release:?}"
+    );
+    assert!(
+        Weak::ptr_eq(
+            &the_helpers_own_kernel_held_weakly(&sandbox, &helper, &kernel_id),
+            &own_kernel
+        ),
+        "the helper's own kernel was let go of while it still holds a registration"
+    );
+
+    let (device, gate) = hold_every_compute_dispatch_back(&sandbox);
+    let submissions_before = sandbox.host_inner().compute_batches_submitted();
+    let (last_release, answered_while_the_batch_was_held, alive_while_the_batch_was_held) =
+        std::thread::scope(|scope| {
+            // Dropped before the scope joins the threads, a panic included.
+            let gpu = GpuLetGoOnDrop::holding_back(&device, &gate);
+            let dispatching = scope.spawn(|| {
+                run_one_dispatch_of_the_helper(&sandbox, &helper, "held".to_string(), dispatch())
+            });
+            wait_for_the_submission_count_to_reach(
+                &sandbox,
+                submissions_before + 1,
+                "the helper's batch never reached the queue",
+            );
+            let releasing =
+                scope.spawn(|| release_through_the_escalate_op(&sandbox, &helper, &kernel_id));
+            let releasing_since = std::time::Instant::now();
+            while !releasing.is_finished() && releasing_since.elapsed() < A_RELEASE_ANSWERS_WITHIN {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let answered_while_the_batch_was_held = releasing.is_finished();
+            let alive_while_the_batch_was_held = own_kernel.upgrade().is_some();
+            gpu.let_go();
+            let dispatched = dispatching.join().expect("the dispatch's thread");
+            assert!(
+                matches!(dispatched, EscalateResponse::Ok(_)),
+                "{dispatched:?}"
+            );
+            (
+                releasing.join().expect("the release's thread"),
+                answered_while_the_batch_was_held,
+                alive_while_the_batch_was_held,
+            )
+        });
+    let_go_of_the_holds_once_the_gpu_work_so_far_completes(&sandbox);
+
+    assert!(
+        matches!(last_release, EscalateResponse::Ok(_)),
+        "{last_release:?}"
+    );
+    assert!(
+        answered_while_the_batch_was_held,
+        "the helper's last release waited for the GPU to run its batch"
+    );
+    assert!(
+        alive_while_the_batch_was_held,
+        "the helper's own kernel was freed while its batch dispatching it was still held on the \
+         GPU"
+    );
+    assert!(
+        own_kernel.upgrade().is_none(),
+        "the helper's own kernel outlived the batch that used it, after its last registration \
+         went"
+    );
+    drop(held);
+}

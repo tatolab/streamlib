@@ -129,6 +129,16 @@ pub(super) fn run_one_dispatch(
     rid: String,
     dispatch: OneDispatchUnderTest,
 ) -> EscalateResponse {
+    run_one_dispatch_of_the_helper(sandbox, &EscalateHandleRegistry::new(), rid, dispatch)
+}
+
+/// Run `dispatch` alone, as `helper`'s `kernel.dispatch()` sends it.
+pub(super) fn run_one_dispatch_of_the_helper(
+    sandbox: &GpuContextLimitedAccess,
+    helper: &EscalateHandleRegistry,
+    rid: String,
+    dispatch: OneDispatchUnderTest,
+) -> EscalateResponse {
     let OneDispatchUnderTest {
         bindings,
         group_count_x,
@@ -140,7 +150,7 @@ pub(super) fn run_one_dispatch(
     } = dispatch;
     handle_declare_frame_program(
         sandbox,
-        &EscalateHandleRegistry::new(),
+        helper,
         &FrameProgramEpochsOfOneNode::default(),
         rid,
         frame_program_of(

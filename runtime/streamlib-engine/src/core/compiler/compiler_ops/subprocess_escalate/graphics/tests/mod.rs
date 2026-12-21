@@ -140,6 +140,8 @@ mod gpu_times_in_submit_order_tests;
 mod graphics_draw_batch_tests;
 mod graphics_draw_rendering_and_synchronization_tests;
 mod graphics_kernel_registration_and_refusal_tests;
+#[cfg(target_os = "linux")]
+mod helpers_sharing_a_kernel_in_one_batch_tests;
 mod kept_and_several_color_target_tests;
 mod mip_chain_draw_fill_and_sampler_tests;
 #[cfg(target_os = "linux")]

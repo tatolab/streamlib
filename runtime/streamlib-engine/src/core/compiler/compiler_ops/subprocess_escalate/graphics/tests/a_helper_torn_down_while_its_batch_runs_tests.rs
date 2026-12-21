@@ -253,3 +253,53 @@ fn a_batch_still_running_at_its_helpers_teardown_that_completes_is_let_go_withou
         "a batch that completed after its helper's teardown failed its node"
     );
 }
+
+/// A helper torn down while its batch drawing a kernel it registered is held
+/// back on the GPU lets go of the kernel it drew through, over a descriptor
+/// ring of its own, without waiting on the GPU: the kernel is kept while the
+/// batch may still read its ring, and goes once the batch has run.
+#[test]
+fn a_torn_down_helpers_own_ring_is_kept_while_its_batch_runs_then_let_go() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let kernel_id = kernels_drawing_frames(&sandbox, &registry, &[1]).remove(0);
+    let own_kernel = {
+        let own_kernel = registry
+            .graphics_kernel_the_helper_draws(sandbox.host_inner(), &kernel_id)
+            .expect("a helper draws the kernel it registered");
+        let cached_kernel = sandbox
+            .host_inner()
+            .graphics_kernel_by_id(&kernel_id)
+            .expect("a registered kernel is cached");
+        assert!(
+            !Arc::ptr_eq(&own_kernel, &cached_kernel),
+            "the helper draws through the kernel the cache shares, not one of its own"
+        );
+        Arc::downgrade(&own_kernel)
+    };
+    let (ended_while_held, _, alive_while_held) = torn_down_while_its_batch_is_held_back(
+        &sandbox,
+        &registry,
+        Some(A_SUBMISSION_IS_TAKEN_FOR_HUNG_AFTER),
+        || own_kernel.upgrade().is_some(),
+    );
+    sandbox
+        .host_inner()
+        .let_go_of_pass_list_holds_whose_submission_completed();
+    assert!(
+        ended_while_held,
+        "the teardown of a helper drawing through a ring of its own waited on the GPU held back \
+         from its batch"
+    );
+    assert!(
+        alive_while_held,
+        "the helper's own kernel was freed while its held-back batch may still read its ring"
+    );
+    assert!(
+        own_kernel.upgrade().is_none(),
+        "the torn-down helper's own kernel outlived the batch that used it"
+    );
+}
