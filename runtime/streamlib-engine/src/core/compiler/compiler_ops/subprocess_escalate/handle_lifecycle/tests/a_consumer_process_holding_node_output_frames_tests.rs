@@ -9,6 +9,7 @@
 //! the frames out over the surface-share socket and then holds them until it
 //! is killed.
 
+use std::collections::HashSet;
 use std::io::{BufRead as _, Write as _};
 use std::process::Child;
 use std::sync::mpsc;
@@ -18,6 +19,7 @@ use uuid::Uuid;
 
 use super::super::release_everything_a_torn_down_helper_held;
 use super::*;
+use crate::core::context::texture_pools_and_rings::node_output_surface_pool::NODE_OUTPUT_SURFACE_POOL_CAPACITY;
 use crate::core::context::{
     CROSS_PROCESS_TIMELINE_WAIT_BOUND, GpuContext, GpuContextLimitedAccess,
 };
@@ -40,6 +42,16 @@ const A_HAND_OFF_THAT_WAITED_ON_NO_CONSUMER: Duration = Duration::from_millis(10
 
 /// How long the stalled consumer holds its frame.
 const STALL: Duration = Duration::from_secs(3);
+
+/// A run of hand-offs as long as the pool is deep that adds no slot: the pool
+/// has grown to what its rotation needs.
+const HAND_OFFS_IN_A_ROW_THAT_ADD_NO_SLOT_TO_A_SETTLED_POOL: usize =
+    NODE_OUTPUT_SURFACE_POOL_CAPACITY;
+
+/// Each slot the pool can add, followed by a run that adds none: a pool still
+/// growing past this never settles.
+const HAND_OFFS_A_POOL_MAY_TAKE_TO_SETTLE: usize =
+    NODE_OUTPUT_SURFACE_POOL_CAPACITY * (HAND_OFFS_IN_A_ROW_THAT_ADD_NO_SLOT_TO_A_SETTLED_POOL + 1);
 
 /// A node output pool's producer, handing off frames over the real escalate
 /// op, and the surface-share service a consumer process checks them out from.
@@ -73,6 +85,38 @@ impl NodeOutputPoolProducer {
             &self.pool_key,
             rotation_depth,
         )
+    }
+
+    /// Hand off a frame each 60 Hz tick until the pool settles, adding each
+    /// slot handed out to `slots_handed_out`; returns how many hand-offs that
+    /// took.
+    fn hand_off_until_the_pool_stops_growing(
+        &self,
+        rotation_depth: u32,
+        slots_handed_out: &mut HashSet<String>,
+    ) -> usize {
+        let mut hand_offs_in_a_row_that_added_no_slot = 0;
+        for hand_offs_taken in 1..=HAND_OFFS_A_POOL_MAY_TAKE_TO_SETTLE {
+            let frame = self
+                .next_frame(rotation_depth)
+                .expect("a frame is handed off while the pool grows");
+            if slots_handed_out.insert(pool_slot_key_of_surface_id(&frame).to_string()) {
+                hand_offs_in_a_row_that_added_no_slot = 0;
+            } else {
+                hand_offs_in_a_row_that_added_no_slot += 1;
+            }
+            if hand_offs_in_a_row_that_added_no_slot
+                == HAND_OFFS_IN_A_ROW_THAT_ADD_NO_SLOT_TO_A_SETTLED_POOL
+            {
+                return hand_offs_taken;
+            }
+            std::thread::sleep(FRAME_INTERVAL);
+        }
+        panic!(
+            "the pool still grew after {HAND_OFFS_A_POOL_MAY_TAKE_TO_SETTLE} hand-offs; \
+             it handed out {} slots",
+            slots_handed_out.len()
+        );
     }
 
     /// How many check-outs of `frame` the service holds.
@@ -193,9 +237,10 @@ fn hold_the_named_frames_until_killed_when_run_as_the_consumer() {
     }
 }
 
-/// A consumer process holding a frame stalls for 3 s while its producer hands
-/// off a frame each 60 Hz tick: no hand-off waits on the consumer, none is
-/// refused, and none rewrites the slot the consumer holds.
+/// A consumer process holding a frame stalls for 3 s while its producer, its
+/// pool grown to what the rotation needs, hands off a frame each 60 Hz tick:
+/// no hand-off waits on the consumer, grows the pool, is refused, or rewrites
+/// the slot the consumer holds.
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -213,6 +258,10 @@ fn a_consumer_process_stalled_for_three_seconds_delays_no_frame_its_producer_han
         std::slice::from_ref(&held_frame),
     );
     assert_eq!(producer.check_outs_of(&held_frame), 1);
+    let mut slots_handed_out_before_the_stall =
+        HashSet::from([pool_slot_key_of_surface_id(&held_frame).to_string()]);
+    let hand_offs_the_pool_took_to_settle =
+        producer.hand_off_until_the_pool_stops_growing(2, &mut slots_handed_out_before_the_stall);
 
     let stall_began = Instant::now();
     let mut frames_handed_off = 0_u32;
@@ -230,10 +279,17 @@ fn a_consumer_process_stalled_for_three_seconds_delays_no_frame_its_producer_han
             pool_slot_key_of_surface_id(&held_frame),
             "the producer was handed the slot the stalled consumer holds"
         );
+        assert!(
+            slots_handed_out_before_the_stall.contains(pool_slot_key_of_surface_id(&frame)),
+            "hand-off {frames_handed_off} inside the stall window grew the pool with the fresh \
+             slot of {frame}, after {hand_off_took:?}"
+        );
         std::thread::sleep(FRAME_INTERVAL.saturating_sub(hand_off_took));
     }
     println!(
-        "frames_handed_off={frames_handed_off} stall_ms={} longest_hand_off_us={}",
+        "pool_settled_after_hand_offs={hand_offs_the_pool_took_to_settle} slots={} \
+         frames_handed_off={frames_handed_off} stall_ms={} longest_hand_off_us={}",
+        slots_handed_out_before_the_stall.len(),
         stall_began.elapsed().as_millis(),
         longest_hand_off.as_micros()
     );
