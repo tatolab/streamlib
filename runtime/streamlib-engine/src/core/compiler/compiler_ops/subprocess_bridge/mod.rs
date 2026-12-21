@@ -755,6 +755,9 @@ impl SubprocessBridge {
     /// join: each ends once the teardown has shut its socket down and any
     /// request it is executing returns.
     fn tear_down_handing_back_its_threads(mut self) -> Vec<JoinHandle<()>> {
+        // Given up on first, so a frame program worker spawned from here on is
+        // refused rather than started after its thread was taken.
+        self.mark_dead();
         let threads = self.take_every_thread();
         drop(self);
         threads
