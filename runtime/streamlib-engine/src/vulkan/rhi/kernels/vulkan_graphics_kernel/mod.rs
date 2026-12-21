@@ -32,7 +32,6 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 
-use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::VulkanKernelSamplers;
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, VulkanBufferLike,
 };
@@ -54,18 +53,16 @@ pub(crate) struct VulkanGraphicsKernelInner {
     push_constant_stages: vk::ShaderStageFlags,
     pipeline_state: GraphicsPipelineState,
     descriptor_sets_in_flight: u32,
-    pipeline: vk::Pipeline,
-    pipeline_layout: vk::PipelineLayout,
-    descriptor_set_layout: vk::DescriptorSetLayout,
+    /// The pipeline, its layouts and samplers, shared with every kernel built
+    /// over it with a descriptor ring of its own.
+    shared_pipeline: Arc<KernelPipelineSharedByItsDescriptorRings>,
+    /// The pool this kernel's descriptor ring is allocated from, its own.
     descriptor_pool: vk::DescriptorPool,
     /// Ring of descriptor sets, one per `descriptor_sets_in_flight` slot.
     descriptor_sets: Vec<vk::DescriptorSet>,
     /// Per-slot pending state for staged setters; a draw flushes
     /// for the slot it's targeting.
     pending: Mutex<Vec<PendingState>>,
-    /// The samplers [`GraphicsBindingKind::SampledTexture`] bindings read
-    /// through, created when a binding is first set.
-    samplers: VulkanKernelSamplers,
     /// Lazy offscreen scaffolding (cmd pool/buffer/fence) used by
     /// [`Self::offscreen_render`]; not allocated until first call.
     offscreen: Mutex<Option<OffscreenScaffold>>,
@@ -77,7 +74,8 @@ pub(crate) struct VulkanGraphicsKernelInner {
     uniform_buffers_filled: Mutex<HashMap<(u32, u32), crate::core::rhi::Buffer>>,
     /// Every submission that recorded this kernel's pipeline or descriptor
     /// sets: its own offscreen renders', and those of each command recorder
-    /// that recorded a pass of it. Its drop waits for these alone.
+    /// that recorded a pass of it. Its drop waits for these alone, and lets
+    /// go of the shared pipeline only then.
     submissions_using_it: HostVulkanQueueSubmissionsUsingAResource,
 }
 
@@ -192,6 +190,7 @@ pub enum OffscreenDraw {
     DrawIndexed(DrawIndexedCall),
 }
 
+mod descriptor_ring_of_its_own;
 mod kernel_construction;
 mod offscreen_attachment_entry;
 mod offscreen_drawing;
@@ -200,6 +199,7 @@ mod pipeline_state_conversions;
 mod spirv_validation;
 mod staged_kernel_bindings;
 
+use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
 pub(crate) use staged_kernel_bindings::StagedKernelBindings;
 
 impl VulkanGraphicsKernelInner {
@@ -270,7 +270,7 @@ impl VulkanGraphicsKernelInner {
         }
         use crate::host_rhi::HostTextureExt;
         let view = texture.vulkan_inner().image_view()?;
-        let sampler = self.samplers.sampler_for(spec.sampler)?;
+        let sampler = self.shared_pipeline.samplers.sampler_for(spec.sampler)?;
         staged.bindings.insert(
             (binding, element),
             BindingResource::SampledImage { view, sampler },
@@ -646,6 +646,9 @@ impl Drop for VulkanGraphicsKernelInner {
             format_args!("Graphics kernel '{}'", self.label),
             std::mem::take(self.uniform_buffers_filled.get_mut()),
         ) else {
+            // Work that may still read the pipeline is pending, so the shared
+            // pipeline is leaked with this kernel's own objects.
+            std::mem::forget(Arc::clone(&self.shared_pipeline));
             return;
         };
         unsafe {
@@ -654,14 +657,8 @@ impl Drop for VulkanGraphicsKernelInner {
                 self.device
                     .destroy_command_pool(scaffold.command_pool, None);
             }
-            self.samplers.destroy();
             self.device
                 .destroy_descriptor_pool(self.descriptor_pool, None);
-            self.device.destroy_pipeline(self.pipeline, None);
-            self.device
-                .destroy_pipeline_layout(self.pipeline_layout, None);
-            self.device
-                .destroy_descriptor_set_layout(self.descriptor_set_layout, None);
         }
         drop(uniform_buffers_filled);
     }
@@ -669,8 +666,7 @@ impl Drop for VulkanGraphicsKernelInner {
 
 // Vulkan handles in this struct are protected at the granularity the API
 // promises:
-//   - `pipeline` / `pipeline_layout` / `descriptor_set_layout` are immutable
-//     after construction.
+//   - the shared pipeline's handles are immutable after construction.
 //   - `descriptor_pool` is only updated through `update_descriptor_sets`,
 //     which the spec permits as long as the set being updated isn't being
 //     used by an in-flight command buffer (caller's responsibility — that's

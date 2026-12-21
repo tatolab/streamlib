@@ -669,7 +669,7 @@ pub(in super::super) fn resolve_a_frame_program(
                 }
                 PassKindDeclared::Dispatch(mut dispatch) => {
                     let slots = std::mem::take(&mut dispatch.slots);
-                    let dispatch = resolve_one_dispatch(host_gpu_context, dispatch)?;
+                    let dispatch = resolve_one_dispatch(host_gpu_context, registry, dispatch)?;
                     let slots = dispatch.per_frame_slots_of(slots)?;
                     Ok((
                         PassKindResolvedOnce::Dispatch(dispatch),

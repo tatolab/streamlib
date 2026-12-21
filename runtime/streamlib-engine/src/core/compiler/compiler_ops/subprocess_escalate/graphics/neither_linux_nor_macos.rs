@@ -13,6 +13,7 @@ use crate::core::context::GpuContextLimitedAccess;
 
 pub(in super::super) fn handle_register_graphics_kernel(
     _sandbox: &GpuContextLimitedAccess,
+    _registry: &EscalateHandleRegistry,
     request_id: String,
     _request: EscalateRequestRegisterGraphicsKernel,
 ) -> EscalateResponse {

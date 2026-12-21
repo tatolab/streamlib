@@ -44,4 +44,17 @@ impl GpuContext {
             released,
         );
     }
+
+    /// Let go of `kernel`, a kernel over a descriptor ring of one registrant's
+    /// own, once the submissions that recorded it complete, without waiting
+    /// on the GPU.
+    pub(crate) fn let_go_of_a_kernel_once_its_submissions_complete<Kernel>(
+        &self,
+        kernel: Arc<Kernel>,
+    ) where
+        Kernel: crate::vulkan::rhi::KernelOverASharedPipeline,
+    {
+        let submissions_using_it = kernel.every_submission_using_it();
+        self.let_go_once_the_submissions_using_it_complete(submissions_using_it, Box::new(kernel));
+    }
 }

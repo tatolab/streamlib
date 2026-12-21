@@ -16,13 +16,14 @@ use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::{
     SamplerOfABinding, VulkanKernelSamplers, refuse_samplers_the_kernel_cannot_take,
 };
 
+use super::descriptor_sets_of_its_own::ComputeKernelDescriptorSets;
 use super::pipeline_creation::{
-    allocate_descriptor_sets, create_compute_pipeline_with_cache, create_descriptor_pool,
-    create_descriptor_set_layout, create_dispatch_slots, create_pipeline_layout,
+    create_compute_pipeline_with_cache, create_descriptor_set_layout, create_pipeline_layout,
     create_shader_module,
 };
 use super::spirv_validation::validate_against_spirv;
-use super::{PendingState, RECORDING_DESCRIPTOR_SETS, VulkanComputeKernelInner};
+use super::{PendingState, VulkanComputeKernelInner};
+use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
 
 impl VulkanComputeKernelInner {
     /// Create a new compute kernel from a SPIR-V shader and a binding declaration.
@@ -197,58 +198,29 @@ impl VulkanComputeKernelInner {
             }
         };
 
-        let descriptor_pool = match create_descriptor_pool(device, descriptor.bindings) {
-            Ok(p) => p,
-            Err(e) => {
-                unsafe {
-                    device.destroy_pipeline(pipeline, None);
-                    device.destroy_pipeline_layout(pipeline_layout, None);
-                    device.destroy_descriptor_set_layout(descriptor_set_layout, None);
-                    device.destroy_shader_module(shader_module, None);
-                }
-                return Err(e);
-            }
-        };
-
-        // One set for `record`, then one per batched recording in flight.
-        let recording_descriptor_sets = match allocate_descriptor_sets::<RECORDING_DESCRIPTOR_SETS>(
-            device,
-            descriptor_pool,
+        // From here every error drops the shared pipeline, which destroys it.
+        let shared_pipeline = Arc::new(KernelPipelineSharedByItsDescriptorRings {
+            device: Arc::clone(vulkan_device),
+            pipeline,
+            pipeline_layout,
             descriptor_set_layout,
-        ) {
-            Ok(s) => s,
-            Err(e) => {
-                unsafe {
-                    device.destroy_descriptor_pool(descriptor_pool, None);
-                    device.destroy_pipeline(pipeline, None);
-                    device.destroy_pipeline_layout(pipeline_layout, None);
-                    device.destroy_descriptor_set_layout(descriptor_set_layout, None);
-                    device.destroy_shader_module(shader_module, None);
-                }
-                return Err(e);
-            }
-        };
-
-        let [record_descriptor_set, batch_descriptor_sets @ ..] = recording_descriptor_sets;
-
-        let dispatch_slots = match create_dispatch_slots(
-            device,
+            shader_module: Some(shader_module),
+            samplers: VulkanKernelSamplers::new(
+                device.clone(),
+                format!("Compute kernel '{}'", descriptor.label),
+            ),
+        });
+        let ComputeKernelDescriptorSets {
             descriptor_pool,
+            record_descriptor_set,
+            batch_descriptor_sets,
+            dispatch_slots,
+        } = ComputeKernelDescriptorSets::allocate(
+            device,
+            descriptor.bindings,
             descriptor_set_layout,
             queue_family_index,
-        ) {
-            Ok(slots) => slots,
-            Err(e) => {
-                unsafe {
-                    device.destroy_descriptor_pool(descriptor_pool, None);
-                    device.destroy_pipeline(pipeline, None);
-                    device.destroy_pipeline_layout(pipeline_layout, None);
-                    device.destroy_descriptor_set_layout(descriptor_set_layout, None);
-                    device.destroy_shader_module(shader_module, None);
-                }
-                return Err(e);
-            }
-        };
+        )?;
 
         Ok(Self {
             label: descriptor.label.to_string(),
@@ -257,19 +229,12 @@ impl VulkanComputeKernelInner {
             queue,
             bindings: reconciled_bindings,
             push_constant_size: descriptor.push_constant_size,
-            pipeline,
-            pipeline_layout,
-            descriptor_set_layout,
+            shared_pipeline,
             descriptor_pool,
             record_descriptor_set,
             batch_descriptor_sets,
-            shader_module,
             dispatch_slots: dispatch_slots.into_iter().map(Mutex::new).collect(),
             next_dispatch_slot: AtomicUsize::new(0),
-            samplers: VulkanKernelSamplers::new(
-                device.clone(),
-                format!("Compute kernel '{}'", descriptor.label),
-            ),
             immutable_sampler_bindings: immutable_samplers.iter().map(|(b, _)| *b).collect(),
             pending: Mutex::new(PendingState::default()),
             submissions_using_it: Default::default(),

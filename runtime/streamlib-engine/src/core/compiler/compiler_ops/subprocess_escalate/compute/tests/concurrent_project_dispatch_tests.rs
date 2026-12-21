@@ -26,7 +26,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 /// A kernel that writes the shade its push constant names, so each project's
 /// dispatch of the one kernel leaves its own mark.
 #[cfg(target_os = "linux")]
-const WRITE_A_PUSHED_SHADE_SLANG: &str = "\
+pub(super) const WRITE_A_PUSHED_SHADE_SLANG: &str = "\
 struct Shade { uint shade; };
 [[vk::push_constant]] ConstantBuffer<Shade> pushed;
 [[vk::binding(0, 0)]] [format(\"rgba8\")] RWTexture2D<float4> shaded_image;
@@ -72,7 +72,7 @@ fn shaded_dispatch(kernel_id: &str, texture_id: &str, shade: u8) -> OneDispatchU
 }
 
 #[cfg(target_os = "linux")]
-fn assert_each_holds_its_own_shade(
+pub(super) fn assert_each_holds_its_own_shade(
     sandbox: &GpuContextLimitedAccess,
     shade_of_each: &[(&str, u8)],
     held: &[crate::core::context::PooledTextureHandle],

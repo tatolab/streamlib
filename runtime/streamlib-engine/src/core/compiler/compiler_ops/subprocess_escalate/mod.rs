@@ -308,9 +308,9 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::RegisterComputeKernel(req) => Some(
             compute::handle_register_compute_kernel(sandbox, registry, rid, req),
         ),
-        EscalateRequest::RegisterGraphicsKernel(req) => {
-            Some(graphics::handle_register_graphics_kernel(sandbox, rid, req))
-        }
+        EscalateRequest::RegisterGraphicsKernel(req) => Some(
+            graphics::handle_register_graphics_kernel(sandbox, registry, rid, req),
+        ),
         EscalateRequest::DeclareFrameProgram(req) => {
             Some(pass_lists::handle_declare_frame_program(
                 sandbox,

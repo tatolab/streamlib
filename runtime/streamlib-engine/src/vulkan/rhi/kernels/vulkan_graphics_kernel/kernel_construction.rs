@@ -15,12 +15,13 @@ use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::{
     SamplerOfABinding, VulkanKernelSamplers, refuse_samplers_the_kernel_cannot_take,
 };
 
-use super::{PendingState, VulkanGraphicsKernelInner};
+use super::VulkanGraphicsKernelInner;
+use super::descriptor_ring_of_its_own::GraphicsKernelDescriptorRing;
+use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
 
 use super::pipeline_creation::{
-    allocate_descriptor_sets, create_descriptor_pool, create_descriptor_set_layout,
-    create_graphics_pipeline_with_cache, create_pipeline_layout, create_shader_modules,
-    destroy_shader_modules,
+    create_descriptor_set_layout, create_graphics_pipeline_with_cache, create_pipeline_layout,
+    create_shader_modules, destroy_shader_modules,
 };
 use super::pipeline_state_conversions::shader_stage_flags_to_vk;
 use super::spirv_validation::{
@@ -163,40 +164,18 @@ impl VulkanGraphicsKernelInner {
 
         // Shader modules are no longer needed after pipeline creation.
         destroy_shader_modules(device, &shader_modules);
-
-        let descriptor_pool = match create_descriptor_pool(
-            device,
-            descriptor.bindings,
-            descriptor.descriptor_sets_in_flight,
-        ) {
-            Ok(p) => p,
-            Err(e) => {
-                unsafe {
-                    device.destroy_pipeline(pipeline, None);
-                    device.destroy_pipeline_layout(pipeline_layout, None);
-                    device.destroy_descriptor_set_layout(descriptor_set_layout, None);
-                }
-                return Err(e);
-            }
-        };
-
-        let descriptor_sets = match allocate_descriptor_sets(
-            device,
-            descriptor_pool,
+        // From here every error drops the shared pipeline, which destroys it.
+        let shared_pipeline = Arc::new(KernelPipelineSharedByItsDescriptorRings {
+            device: Arc::clone(vulkan_device),
+            pipeline,
+            pipeline_layout,
             descriptor_set_layout,
-            descriptor.descriptor_sets_in_flight,
-        ) {
-            Ok(s) => s,
-            Err(e) => {
-                unsafe {
-                    device.destroy_descriptor_pool(descriptor_pool, None);
-                    device.destroy_pipeline(pipeline, None);
-                    device.destroy_pipeline_layout(pipeline_layout, None);
-                    device.destroy_descriptor_set_layout(descriptor_set_layout, None);
-                }
-                return Err(e);
-            }
-        };
+            shader_module: None,
+            samplers: VulkanKernelSamplers::new(
+                device.clone(),
+                format!("Graphics kernel '{}'", descriptor.label),
+            ),
+        });
 
         let mut uniform_block_sizes = BTreeMap::new();
         for stage in descriptor.stages {
@@ -207,9 +186,16 @@ impl VulkanGraphicsKernelInner {
                 *held = size.max(*held);
             }
         }
-        let pending: Vec<PendingState> = (0..descriptor.descriptor_sets_in_flight)
-            .map(|_| PendingState::new())
-            .collect();
+        let GraphicsKernelDescriptorRing {
+            descriptor_pool,
+            descriptor_sets,
+            pending,
+        } = GraphicsKernelDescriptorRing::allocate(
+            device,
+            descriptor.bindings,
+            descriptor_set_layout,
+            descriptor.descriptor_sets_in_flight,
+        )?;
 
         Ok(Self {
             label: descriptor.label.to_string(),
@@ -222,16 +208,10 @@ impl VulkanGraphicsKernelInner {
             push_constant_stages: shader_stage_flags_to_vk(descriptor.push_constants.stages),
             pipeline_state: descriptor.pipeline_state.clone(),
             descriptor_sets_in_flight: descriptor.descriptor_sets_in_flight,
-            pipeline,
-            pipeline_layout,
-            descriptor_set_layout,
+            shared_pipeline,
             descriptor_pool,
             descriptor_sets,
             pending: Mutex::new(pending),
-            samplers: VulkanKernelSamplers::new(
-                device.clone(),
-                format!("Graphics kernel '{}'", descriptor.label),
-            ),
             offscreen: Mutex::new(None),
             uniform_block_sizes,
             uniform_buffers_filled: Mutex::new(HashMap::new()),

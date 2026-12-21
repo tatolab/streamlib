@@ -222,13 +222,13 @@ impl VulkanComputeKernelInner {
             self.device.cmd_bind_pipeline(
                 command_buffer,
                 vk::PipelineBindPoint::COMPUTE,
-                self.pipeline,
+                self.shared_pipeline.pipeline,
             );
 
             self.device.cmd_bind_descriptor_sets(
                 command_buffer,
                 vk::PipelineBindPoint::COMPUTE,
-                self.pipeline_layout,
+                self.shared_pipeline.pipeline_layout,
                 0,
                 &[descriptor_set],
                 &[],
@@ -237,7 +237,7 @@ impl VulkanComputeKernelInner {
             if self.push_constant_size > 0 {
                 self.device.cmd_push_constants(
                     command_buffer,
-                    self.pipeline_layout,
+                    self.shared_pipeline.pipeline_layout,
                     vk::ShaderStageFlags::COMPUTE,
                     0,
                     &pending.push_constants,
