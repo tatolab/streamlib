@@ -273,7 +273,8 @@ impl NodeInterpreterSpawnHost {
     /// Hold every link recorded from now on behind the setup command, run
     /// `start_the_helper_process`, and give the helper up if that fails — so a
     /// link held behind a setup command that never went out is refused rather
-    /// than pending for good.
+    /// than pending for good — joining the threads of every bridge the failure
+    /// tore down.
     pub(super) fn set_up_holding_every_later_link_until_the_setup_command_goes_out(
         &mut self,
         start_the_helper_process: impl FnOnce(&mut Self) -> Result<()>,
@@ -283,6 +284,7 @@ impl NodeInterpreterSpawnHost {
         let set_up = start_the_helper_process(self);
         if set_up.is_err() {
             self.give_up_on_the_helper_process();
+            self.join_the_threads_of_every_bridge_its_failed_setup_tore_down();
         }
         set_up
     }

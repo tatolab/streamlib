@@ -20,7 +20,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::{
     ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL, WhatAHelperPlacedNodeReaches,
 };
 
-use crate::core::context::GpuContext;
+use crate::core::test_support::{gpu_or_skip, gpu_sandbox_or_skip};
 
 /// The routing decision, taken on the rpc tag alone and testable without a
 /// device: `SubprocessBridge` needs a GPU capability to construct, so the
@@ -190,7 +190,7 @@ mod link_delivery_to_a_subprocess_past_its_setup_command {
     use super::*;
     use crate::core::execution::ProcessExecution;
     use crate::core::nodes::OutOfProcessLinkWiringEnvelope;
-    use crate::core::test_support::CapturedTracingWarnings;
+    use crate::core::test_support::CapturedTracingEvents;
 
     struct LinkDeliveryWithTheSubprocessEndInHand {
         delivery: SubprocessBridgeLinkDelivery,
@@ -521,7 +521,7 @@ mod link_delivery_to_a_subprocess_past_its_setup_command {
             read_frame(&mut subprocess_end_reader).is_err(),
             "a helper given up on is told nothing"
         );
-        let ((), warnings) = CapturedTracingWarnings::captured_while(|| {
+        let ((), warnings) = CapturedTracingEvents::warnings_captured_while(|| {
             parent_side.give_up_on_the_subprocess("is gone")
         });
         assert!(
@@ -539,50 +539,27 @@ fn escalate_request_awaiting_an_answer(op: &str, request_id: &str) -> serde_json
     })
 }
 
-fn gpu_or_skip(test_name: &str) -> Option<GpuContext> {
-    match GpuContext::init_for_platform_sync() {
-        Ok(gpu) => Some(gpu),
-        Err(e) => {
-            println!("{test_name}: no GPU device ({e}) — skipping");
-            None
-        }
-    }
-}
+/// Longest a torn-down bridge's threads may take to end once its sockets are shut down.
+const A_TORN_DOWN_BRIDGES_THREADS_END_WITHIN: Duration = Duration::from_secs(30);
 
-fn gpu_sandbox_or_skip(test_name: &str) -> Option<GpuContextLimitedAccess> {
-    gpu_or_skip(test_name).map(GpuContextLimitedAccess::new)
-}
-
-/// Longest a dropped bridge's threads may take to end once its sockets are shut down.
-const A_DROPPED_BRIDGES_THREADS_END_WITHIN: Duration = Duration::from_secs(30);
-
-/// Drop `bridge` and wait for each of its threads to end. A bridge leaves its threads running
-/// when dropped, and the last of them to end may hold the last reference to the GPU context,
-/// releasing its device and memory as it ends; a test that returned first would race that release
-/// against the process's exit tearing the driver and the validation layer down.
-fn drop_the_bridge_and_wait_for_its_threads(mut bridge: SubprocessBridge) {
-    let threads = [
-        bridge.frame_demultiplexing_reader_thread.take(),
-        bridge.escalate_worker_thread.take(),
-        bridge.kernel_build_worker_thread.take(),
-        bridge.native_escalate_worker_thread.take(),
-        bridge.frame_program_worker.lock().thread.take(),
-    ];
-    drop(bridge);
-    let gave_up_at = std::time::Instant::now() + A_DROPPED_BRIDGES_THREADS_END_WITHIN;
-    for thread in threads.into_iter().flatten() {
-        while !thread.is_finished() {
-            assert!(
-                std::time::Instant::now() < gave_up_at,
-                "a dropped bridge's thread did not end within \
-                 {A_DROPPED_BRIDGES_THREADS_END_WITHIN:?} of its sockets being shut down"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        thread
-            .join()
-            .expect("a bridge thread ended without panicking");
-    }
+/// Tear `bridge` down and join each of its threads, as its host does, so none
+/// is left to release the GPU context it may hold the last reference to while
+/// the process's exit tears the driver and the validation layer down.
+fn tear_the_bridge_down_and_join_its_threads(bridge: SubprocessBridge) {
+    let mut threads = ThreadsOfTornDownSubprocessBridges::default();
+    threads.tear_down_keeping_its_threads(bridge);
+    let still_running =
+        threads.join_each_thread_ending_within(A_TORN_DOWN_BRIDGES_THREADS_END_WITHIN);
+    assert!(
+        still_running.is_empty(),
+        "the bridge threads {still_running:?} did not end within \
+         {A_TORN_DOWN_BRIDGES_THREADS_END_WITHIN:?} of their sockets being shut down"
+    );
+    let panicked = threads.names_of_threads_that_ended_by_panicking();
+    assert!(
+        panicked.is_empty(),
+        "the bridge threads {panicked:?} ended by panicking"
+    );
 }
 
 fn log_frame() -> serde_json::Value {
@@ -651,7 +628,7 @@ fn log_frame_does_not_leak_to_lifecycle_channel() {
 
     // Hold the child side open until the assertion completes.
     drop(child_writer);
-    drop_the_bridge_and_wait_for_its_threads(bridge);
+    tear_the_bridge_down_and_join_its_threads(bridge);
 }
 
 // Positive control: a genuine lifecycle frame MUST arrive on
@@ -690,7 +667,7 @@ fn lifecycle_frame_still_routes_to_lifecycle_channel() {
         .await_the_reply_to(setup_sent, Duration::from_millis(500))
         .expect("lifecycle frame must route through");
     assert_eq!(got.get("rpc").and_then(|v| v.as_str()), Some("ready"));
-    drop_the_bridge_and_wait_for_its_threads(bridge);
+    tear_the_bridge_down_and_join_its_threads(bridge);
 }
 
 /// The native socket answers an escalate on its own, against the same
@@ -758,7 +735,7 @@ fn the_native_escalate_socket_answers_escalates_and_refuses_everything_else() {
     let refused = read_frame(&mut native_reader).expect("refusal");
     assert_eq!(refused["request_id"], "r-not-an-escalate", "{refused}");
     assert_eq!(refused["result"], "err", "{refused}");
-    drop_the_bridge_and_wait_for_its_threads(bridge);
+    tear_the_bridge_down_and_join_its_threads(bridge);
 }
 
 #[test]
@@ -892,7 +869,7 @@ fn bridge_drop_releases_a_crashed_helpers_surface_share_registrations() {
         // teardown is everything that runs.
         drop(child_writer);
         drop(child_reader);
-        drop_the_bridge_and_wait_for_its_threads(bridge);
+        tear_the_bridge_down_and_join_its_threads(bridge);
 
         let mut expected_after_teardown = registered_after_acquire.clone();
         expected_after_teardown.remove(&pixel_buffer_handle_id);

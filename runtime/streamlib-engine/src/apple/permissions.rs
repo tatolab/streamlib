@@ -397,7 +397,7 @@ fn asked_for_a_hardware_test_naming(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::test_support::CapturedTracingWarnings;
+    use crate::core::test_support::CapturedTracingEvents;
     use std::sync::atomic::AtomicUsize;
     use std::sync::{Mutex, mpsc};
 
@@ -533,7 +533,7 @@ mod tests {
         ask_the_microphone_user(&user, &reminders, &Arc::default());
 
         let ((), warnings) =
-            CapturedTracingWarnings::captured_while(|| reminders.bring_every_reminder_due());
+            CapturedTracingEvents::warnings_captured_while(|| reminders.bring_every_reminder_due());
 
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         let responsible_application = responsible_application_for_the_user();
@@ -561,7 +561,7 @@ mod tests {
 
         user.answer_every_request(true);
         let ((), warnings) =
-            CapturedTracingWarnings::captured_while(|| reminders.bring_every_reminder_due());
+            CapturedTracingEvents::warnings_captured_while(|| reminders.bring_every_reminder_due());
 
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(*answers_received.lock().expect("unpoisoned"), [true]);

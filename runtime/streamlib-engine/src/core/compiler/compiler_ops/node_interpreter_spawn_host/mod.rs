@@ -21,7 +21,8 @@ use super::node_interpreter_shutdown_ladder::{
 };
 use super::subprocess_bridge::{
     ENGINE_BUILD_ID, ENGINE_BUILD_ID_ENVIRONMENT_VARIABLE, HelperProcessShutdownCommand,
-    LifecycleReplyNotReceived, ShutdownCommandsSent, SubprocessBridge, spawn_fd_line_reader,
+    LifecycleReplyNotReceived, ShutdownCommandsSent, SubprocessBridge,
+    ThreadsOfTornDownSubprocessBridges, spawn_fd_line_reader,
 };
 use super::subprocess_escalate::{FrameProgramEpochsOfOneNode, WhatAHelperPlacedNodeReaches};
 use crate::core::descriptors::NodeDescriptor;
@@ -204,6 +205,9 @@ pub(crate) struct NodeInterpreterSpawnHost {
     iceoryx2_domain_root: Option<PathBuf>,
     child_standard_error_tail: Option<ChildStandardStreamRecording>,
     bridge: Option<SubprocessBridge>,
+    /// The threads of each bridge this host tore down, joined before its
+    /// teardown returns.
+    threads_of_its_torn_down_bridges: ThreadsOfTornDownSubprocessBridges,
     child_is_gone: bool,
     /// Why the helper died on its own — its exit and the end of its standard
     /// error — once the engine noticed and took its group down.
@@ -738,6 +742,7 @@ pub(crate) fn spawn_host_for_graph_node(
         iceoryx2_domain_root: None,
         child_standard_error_tail: None,
         bridge: None,
+        threads_of_its_torn_down_bridges: ThreadsOfTornDownSubprocessBridges::default(),
         child_is_gone: false,
         why_the_helper_process_died_on_its_own: None,
         function_node_call_that_lost_the_helper: None,

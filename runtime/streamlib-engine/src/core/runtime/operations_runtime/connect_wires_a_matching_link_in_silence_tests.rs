@@ -25,7 +25,7 @@ use crate::core::graph::{
 };
 use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
 use crate::core::pubsub::{Event, LoadedProjectIdentity, PUBSUB, RuntimeEvent};
-use crate::core::test_support::CapturedTracingWarnings;
+use crate::core::test_support::CapturedTracingEvents;
 use crate::core::{Error, Result};
 
 /// The project every fixture compiler's events publish under.
@@ -141,7 +141,7 @@ fn compiler_holding_a_producer_and_consumer_node()
 fn connect_wires_a_producer_to_a_consumer_without_warning() {
     register_producer_and_consumer_descriptors();
     let (compiler, from, to) = compiler_holding_a_producer_and_consumer_node();
-    let (result, captured) = CapturedTracingWarnings::captured_while(|| {
+    let (result, captured) = CapturedTracingEvents::warnings_captured_while(|| {
         tokio::runtime::Builder::new_current_thread()
             .build()
             .expect("current-thread runtime")

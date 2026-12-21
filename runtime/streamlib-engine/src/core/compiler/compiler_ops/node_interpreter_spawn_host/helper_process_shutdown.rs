@@ -1,18 +1,27 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::time::{Duration, Instant};
+
+use crate::core::compiler::NodeThreadKind;
 use crate::core::compiler::compiler_ops::node_interpreter_shutdown_ladder::{
     HelperProcessShutdownLadder, HelperProcessShutdownOutcome, LifecycleReplyAwaited,
 };
 use crate::core::compiler::compiler_ops::subprocess_bridge::{
     ShutdownCommandsSent, refusal_of_a_link_into_a_helper_process_that_failed,
 };
+use crate::core::compiler::node_thread_shutdown::NodeThreadJoinBudgets;
 use crate::core::nodes::{
     FunctionNodeCallUnderWayInTheFarSide, FunctionNodeThatOverranItsFarSidesFrameInterval,
 };
 use streamlib_ipc_types::FUNCTION_NODE_CALLS_OVERRUNNING_THE_FRAME_INTERVAL_BEFORE_IT_IS_NAMED;
 
 use super::{NodeInterpreterSpawnHost, await_the_reply_to};
+
+/// How long the engine waits on a helper process host's thread before it
+/// abandons it, which bounds the host's wait on its bridges' threads.
+const HOW_LONG_THE_ENGINE_WAITS_ON_A_HOSTS_THREAD: Duration =
+    NodeThreadJoinBudgets::ENGINE_CHOSEN.budget_for(NodeThreadKind::HelperProcessHost);
 
 impl NodeInterpreterSpawnHost {
     /// Stop treating the child as reachable: no lifecycle command is exchanged
@@ -71,8 +80,10 @@ impl NodeInterpreterSpawnHost {
 
     /// Walk the shutdown ladder: a callback that outran its budget interrupted,
     /// `teardown()` given its five seconds, then the helper's whole process
-    /// group down and the child reaped.
+    /// group down and the child reaped, and the threads of every bridge this
+    /// host tore down joined.
     pub(super) fn stop_the_helper_process_on_the_shutdown_ladder(&mut self) {
+        let ladder_began = Instant::now();
         self.ask_the_helper_to_stop_and_tear_down();
         let outcome = self.child.take().map(|child| {
             let bridge = self.bridge.as_ref();
@@ -97,6 +108,53 @@ impl NodeInterpreterSpawnHost {
             })
         });
         self.close_the_engines_end_of_the_helper_process(outcome);
+        self.join_the_threads_of_every_bridge_it_tore_down(
+            HOW_LONG_THE_ENGINE_WAITS_ON_A_HOSTS_THREAD.saturating_sub(ladder_began.elapsed()),
+        );
+    }
+
+    /// Join the threads of every bridge torn down while this host's setup
+    /// failed: a node whose setup failed is never torn down, so nothing else
+    /// joins them.
+    pub(super) fn join_the_threads_of_every_bridge_its_failed_setup_tore_down(&mut self) {
+        self.join_the_threads_of_every_bridge_it_tore_down(
+            HOW_LONG_THE_ENGINE_WAITS_ON_A_HOSTS_THREAD,
+        );
+    }
+
+    /// Join the threads of every bridge this host tore down. One still running
+    /// past `bound` is named in an error and waited on all the same, so this
+    /// host's thread outlives it and the engine abandons that thread, leaving
+    /// the GPU device alive beneath the bridge thread rather than tearing the
+    /// driver down while it can still free GPU memory.
+    pub(super) fn join_the_threads_of_every_bridge_it_tore_down(&mut self, bound: Duration) {
+        let still_running = self
+            .threads_of_its_torn_down_bridges
+            .join_each_thread_ending_within(bound);
+        if still_running.is_empty() {
+            return;
+        }
+        tracing::error!(
+            "[{}] ({}) its subprocess bridge thread(s) {} did not end within {}s of its \
+             teardown; its host thread keeps waiting on them",
+            self.node_display_name,
+            self.node_run_id,
+            still_running
+                .iter()
+                .map(|thread_name| format!("`{thread_name}`"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            bound.as_secs_f64(),
+        );
+        self.threads_of_its_torn_down_bridges.join_every_thread();
+    }
+
+    /// Tear this host's bridge down, if it has one, keeping its threads to join.
+    pub(super) fn tear_its_bridge_down(&mut self) {
+        if let Some(bridge) = self.bridge.take() {
+            self.threads_of_its_torn_down_bridges
+                .tear_down_keeping_its_threads(bridge);
+        }
     }
 
     /// End a helper that named a function node for overrunning its frame
@@ -164,7 +222,7 @@ impl NodeInterpreterSpawnHost {
 
     /// Let go of everything this end held for the helper, whichever way it went.
     ///
-    /// Dropping the bridge shuts the engine's end of the escalate socket, so a
+    /// Tearing the bridge down shuts the engine's end of the escalate socket, so a
     /// descendant that outlived the group kill can issue no privileged
     /// operation. The standard-output and standard-error readers are left
     /// running rather than closed: they are detached threads, so nothing waits
@@ -175,7 +233,7 @@ impl NodeInterpreterSpawnHost {
         outcome: Option<HelperProcessShutdownOutcome>,
     ) {
         self.give_up_on_the_helper_process();
-        self.bridge.take();
+        self.tear_its_bridge_down();
         self.link_wiring
             .keep_every_function_node_state_its_far_side_wrote();
         self.link_wiring

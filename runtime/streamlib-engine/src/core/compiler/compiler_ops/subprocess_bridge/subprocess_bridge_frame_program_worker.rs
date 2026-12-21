@@ -119,6 +119,11 @@ pub(crate) fn start_the_frame_program_worker_at_the_first_retained_declaration(
             iceoryx2_node,
             parent_side.node_run_id.clone(),
             Box::new(move |channel| {
+                // Given up on is checked, and the worker spawned and kept, under
+                // one hold: a teardown gives the helper up before it takes the
+                // worker's thread under this hold, so either it takes the
+                // thread spawned here or this sees the give-up and spawns none.
+                let mut started = frame_program_worker.lock();
                 if parent_side.the_subprocess_was_given_up_on() {
                     return Err(Error::Runtime(format!(
                         "the helper process hosting '{}' was given up on",
@@ -128,10 +133,6 @@ pub(crate) fn start_the_frame_program_worker_at_the_first_retained_declaration(
                 let wake = channel.a_wake_of_its_worker()?;
                 #[cfg(test)]
                 let its_next_wait = channel.its_next_wait();
-                // Spawned and kept under one hold, so a teardown that finds no
-                // wake here finds the helper given up on in the worker's first
-                // look.
-                let mut started = frame_program_worker.lock();
                 let tick_running = Arc::clone(&started.tick_running);
                 started.thread = Some(spawn_the_frame_program_worker(
                     channel,

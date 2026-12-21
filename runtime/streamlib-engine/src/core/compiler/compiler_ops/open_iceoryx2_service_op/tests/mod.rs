@@ -31,7 +31,7 @@ use crate::core::graph::NodeInstanceWithItsOutOfProcessLinkWiring;
 use crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix;
 use crate::core::nodes::{DynGeneratedNode, NodeSpec, OutOfProcessLinkWireOutcome};
 use crate::core::test_support::{
-    CapturedTracingWarnings, ReclaimedLink, RecordingOutOfProcessFarSideLinkDelivery,
+    CapturedTracingEvents, ReclaimedLink, RecordingOutOfProcessFarSideLinkDelivery,
     add_mock_input_only, add_mock_output_only,
 };
 use crate::core::{NodeDescriptor, RuntimeContextFullAccess, RuntimeContextLimitedAccess};

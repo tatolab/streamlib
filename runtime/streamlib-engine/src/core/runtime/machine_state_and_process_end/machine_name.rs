@@ -170,7 +170,7 @@ fn this_hosts_name() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::test_support::CapturedTracingWarnings;
+    use crate::core::test_support::CapturedTracingEvents;
 
     /// A usable hostname names the machine, cast, said once at info.
     #[test]
@@ -224,7 +224,7 @@ mod tests {
             (None, "reports no hostname"),
             (Some("!!!"), "its hostname names nothing"),
         ] {
-            let (machine_name, warnings) = CapturedTracingWarnings::captured_while(|| {
+            let (machine_name, warnings) = CapturedTracingEvents::warnings_captured_while(|| {
                 resolve_the_machine_name(host_name.map(str::to_string))
                     .say_once_how_this_machine_was_named()
             });
@@ -242,7 +242,7 @@ mod tests {
             );
         }
 
-        let (_, warnings) = CapturedTracingWarnings::captured_while(|| {
+        let (_, warnings) = CapturedTracingEvents::warnings_captured_while(|| {
             resolve_the_machine_name(Some("rig".to_string())).say_once_how_this_machine_was_named()
         });
         assert!(warnings.is_empty(), "{warnings:?}");
