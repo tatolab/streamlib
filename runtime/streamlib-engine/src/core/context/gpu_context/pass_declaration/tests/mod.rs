@@ -10,7 +10,7 @@ mod declare_time_uniform_fill_refusal_tests;
 mod dependency_edge_tests;
 mod refusal_test_list;
 mod scene_render_pass_list_dependency_edges_tests;
-mod scene_render_pass_list_fixture;
+pub(in crate::core::context::gpu_context) mod scene_render_pass_list_fixture;
 
 use std::sync::Arc;
 

@@ -78,6 +78,16 @@ mod pixel_buffers;
 mod ray_tracing;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod released_kernels_and_structures;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        unused_imports,
+        reason = "only the module's own tests compile a render graph until pass lists record from one"
+    )
+)]
+mod render_graph_compile;
 mod resource_acquisition;
 #[cfg(not(target_os = "macos"))]
 mod surface_check_in_and_out_refused_off_macos;

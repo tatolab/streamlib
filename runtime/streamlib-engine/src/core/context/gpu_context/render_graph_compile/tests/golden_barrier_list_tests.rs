@@ -1,0 +1,354 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Small graphs and every barrier each compiles to, written out whole: each
+//! waits on the stages and accesses that wrote or read what it orders, and
+//! makes them visible only where the next access reads.
+
+use streamlib_consumer_rhi::VulkanLayout;
+
+use super::super::{
+    AfterTheGraph, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource, GraphResourceKey,
+    RenderGraphOfOneCompile, SubresourceState, TargetLoad, compile_the_render_graph,
+};
+use super::reference_checker::check_against_the_reference;
+use super::{
+    access, buffer, color_image, copy, dispatch, draw, golden_lines_of, imported_and_sampled, pass,
+};
+use crate::vulkan::rhi::{ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
+
+/// `graph`'s barriers, after checking it against the reference.
+fn barriers_of(graph: &RenderGraphOfOneCompile) -> Vec<String> {
+    let compiled = compile_the_render_graph(graph).expect("the graph compiles");
+    check_against_the_reference(graph, &compiled).expect("the reference finds it sound");
+    golden_lines_of(graph)
+}
+
+#[test]
+fn a_target_drawn_then_sampled_waits_only_on_its_color_writes() {
+    let never = SubresourceState::never_written();
+    let graph = RenderGraphOfOneCompile {
+        resources: vec![
+            color_image(1, "first", never, AfterTheGraph::KeptAsLeft),
+            color_image(2, "second", never, AfterTheGraph::LeftForLaterReaders),
+        ],
+        passes: vec![
+            draw("draw first", &[], 0, TargetLoad::Clear),
+            draw("draw second", &[0], 1, TargetLoad::Clear),
+        ],
+    };
+    assert_eq!(
+        barriers_of(&graph),
+        [
+            "before draw first: image 1 levels 0..1 layers 0..1 UNDEFINED -> COLOR: NONE:NONE -> COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE",
+            "before draw second: image 1 levels 0..1 layers 0..1 COLOR -> READ_ONLY: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> FRAGMENT_SHADER:SAMPLED_READ",
+            "before draw second: image 2 levels 0..1 layers 0..1 UNDEFINED -> COLOR: NONE:NONE -> COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE",
+            "closing: image 2 levels 0..1 layers 0..1 COLOR -> READ_ONLY: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> VERTEX_SHADER|FRAGMENT_SHADER|COMPUTE_SHADER:SAMPLED_READ",
+        ]
+    );
+}
+
+#[test]
+fn a_draw_over_what_it_keeps_reads_it_back_as_a_color_target() {
+    let drawn = SubresourceState::written_in(
+        VulkanLayout::COLOR_ATTACHMENT_OPTIMAL,
+        StagesAndAccesses::of(
+            VulkanStage::COLOR_ATTACHMENT_OUTPUT,
+            VulkanAccess::COLOR_ATTACHMENT_WRITE,
+        ),
+    );
+    let graph = RenderGraphOfOneCompile {
+        resources: vec![color_image(1, "kept", drawn, AfterTheGraph::KeptAsLeft)],
+        passes: vec![
+            draw("draw over", &[], 0, TargetLoad::Keep),
+            draw("draw over again", &[], 0, TargetLoad::Keep),
+        ],
+    };
+    assert_eq!(
+        barriers_of(&graph),
+        [
+            "before draw over: image 1 levels 0..1 layers 0..1 in COLOR: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> COLOR_ATTACHMENT_OUTPUT:COLOR_READ|COLOR_WRITE",
+            "before draw over again: image 1 levels 0..1 layers 0..1 in COLOR: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> COLOR_ATTACHMENT_OUTPUT:COLOR_READ|COLOR_WRITE",
+        ]
+    );
+}
+
+#[test]
+fn passes_reading_what_arrived_ready_need_no_barrier() {
+    let graph = RenderGraphOfOneCompile {
+        resources: vec![
+            color_image(
+                1,
+                "arrived",
+                imported_and_sampled(),
+                AfterTheGraph::KeptAsLeft,
+            ),
+            color_image(
+                2,
+                "also arrived",
+                imported_and_sampled(),
+                AfterTheGraph::KeptAsLeft,
+            ),
+        ],
+        passes: vec![
+            pass(
+                "sample in a fragment shader",
+                GraphPassKind::Raster,
+                vec![
+                    access(
+                        0,
+                        GraphAccessKind::SampledRead,
+                        VulkanStage::FRAGMENT_SHADER,
+                    ),
+                    access(
+                        1,
+                        GraphAccessKind::SampledRead,
+                        VulkanStage::FRAGMENT_SHADER,
+                    ),
+                ],
+            ),
+            pass(
+                "sample in a compute shader",
+                GraphPassKind::Compute,
+                vec![access(
+                    0,
+                    GraphAccessKind::SampledRead,
+                    VulkanStage::COMPUTE_SHADER,
+                )],
+            ),
+        ],
+    };
+    assert_eq!(barriers_of(&graph), Vec::<String>::new());
+}
+
+#[test]
+fn a_storage_image_written_twice_then_sampled_waits_on_compute_alone() {
+    let never = SubresourceState::never_written();
+    let graph = RenderGraphOfOneCompile {
+        resources: vec![
+            color_image(1, "scanned", never, AfterTheGraph::KeptAsLeft),
+            color_image(2, "blurred", never, AfterTheGraph::KeptAsLeft),
+            color_image(
+                3,
+                "arrived",
+                imported_and_sampled(),
+                AfterTheGraph::KeptAsLeft,
+            ),
+        ],
+        passes: vec![
+            dispatch("scan", &[2], 0),
+            dispatch("blur", &[0], 1),
+            dispatch("scan again", &[2], 0),
+        ],
+    };
+    assert_eq!(
+        barriers_of(&graph),
+        [
+            "before scan: image 1 levels 0..1 layers 0..1 UNDEFINED -> GENERAL: NONE:NONE -> COMPUTE_SHADER:STORAGE_WRITE",
+            "before blur: image 1 levels 0..1 layers 0..1 GENERAL -> READ_ONLY: COMPUTE_SHADER:STORAGE_WRITE -> COMPUTE_SHADER:SAMPLED_READ",
+            "before blur: image 2 levels 0..1 layers 0..1 UNDEFINED -> GENERAL: NONE:NONE -> COMPUTE_SHADER:STORAGE_WRITE",
+            "before scan again: image 1 levels 0..1 layers 0..1 READ_ONLY -> GENERAL: COMPUTE_SHADER:NONE -> COMPUTE_SHADER:STORAGE_WRITE",
+        ]
+    );
+}
+
+#[test]
+fn a_copy_into_an_export_and_a_written_buffer_close_on_their_later_readers() {
+    let written = SubresourceState::written_in(
+        VulkanLayout::COLOR_ATTACHMENT_OPTIMAL,
+        StagesAndAccesses::of(
+            VulkanStage::COLOR_ATTACHMENT_OUTPUT,
+            VulkanAccess::COLOR_ATTACHMENT_WRITE,
+        ),
+    );
+    let graph = RenderGraphOfOneCompile {
+        resources: vec![
+            color_image(1, "drawn", written, AfterTheGraph::KeptAsLeft),
+            color_image(
+                2,
+                "export",
+                SubresourceState::never_written(),
+                AfterTheGraph::LeftForLaterReaders,
+            ),
+            buffer(
+                3,
+                "counts",
+                SubresourceState::visible_to_every_later_command(VulkanLayout::UNDEFINED),
+                AfterTheGraph::LeftForLaterReaders,
+            ),
+        ],
+        passes: vec![
+            copy("copy out", 0, 1),
+            pass(
+                "count",
+                GraphPassKind::Compute,
+                vec![
+                    access(1, GraphAccessKind::SampledRead, VulkanStage::COMPUTE_SHADER),
+                    access(
+                        2,
+                        GraphAccessKind::StorageBuffer {
+                            reads: true,
+                            writes: true,
+                        },
+                        VulkanStage::COMPUTE_SHADER,
+                    ),
+                ],
+            ),
+        ],
+    };
+    assert_eq!(
+        barriers_of(&graph),
+        [
+            "before copy out: image 1 levels 0..1 layers 0..1 COLOR -> TRANSFER_SRC: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> ALL_TRANSFER:TRANSFER_READ",
+            "before copy out: image 2 levels 0..1 layers 0..1 UNDEFINED -> TRANSFER_DST: NONE:NONE -> ALL_TRANSFER:TRANSFER_WRITE",
+            "before count: image 2 levels 0..1 layers 0..1 TRANSFER_DST -> READ_ONLY: ALL_TRANSFER:TRANSFER_WRITE -> COMPUTE_SHADER:SAMPLED_READ",
+            "closing: image 2 levels 0..1 layers 0..1 in READ_ONLY: COMPUTE_SHADER:NONE -> VERTEX_SHADER|FRAGMENT_SHADER|COMPUTE_SHADER:SAMPLED_READ",
+            "closing: buffer 3: COMPUTE_SHADER:STORAGE_WRITE -> VERTEX_INPUT|VERTEX_SHADER|FRAGMENT_SHADER|COMPUTE_SHADER|ALL_TRANSFER|HOST:STORAGE_READ|VERTEX_ATTRIBUTE_READ|INDEX_READ|TRANSFER_READ|HOST_READ",
+        ]
+    );
+}
+
+#[test]
+fn a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout() {
+    let drawn = SubresourceState::written_in(
+        VulkanLayout::COLOR_ATTACHMENT_OPTIMAL,
+        StagesAndAccesses::of(
+            VulkanStage::COLOR_ATTACHMENT_OUTPUT,
+            VulkanAccess::COLOR_ATTACHMENT_WRITE,
+        ),
+    );
+    let chain = GraphResource {
+        key: GraphResourceKey::Image(1),
+        name: "chain".to_owned(),
+        mip_levels: 3,
+        array_layers: 1,
+        aspect: ImageAspect::Color,
+        entry: drawn,
+        rests_in: VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+        after_the_graph: AfterTheGraph::KeptAsLeft,
+    };
+    let whole_chain = |kind| GraphAccess {
+        resource: 0,
+        kind,
+        shader_stages: VulkanStage::FRAGMENT_SHADER,
+        levels: 0..3,
+        layers: 0..1,
+    };
+    let graph = RenderGraphOfOneCompile {
+        resources: vec![
+            chain,
+            color_image(
+                2,
+                "target",
+                SubresourceState::never_written(),
+                AfterTheGraph::KeptAsLeft,
+            ),
+        ],
+        passes: vec![
+            pass(
+                "fill",
+                GraphPassKind::MipChainFill,
+                vec![
+                    GraphAccess {
+                        levels: 0..1,
+                        ..whole_chain(GraphAccessKind::TransferSource)
+                    },
+                    GraphAccess {
+                        levels: 1..3,
+                        ..whole_chain(GraphAccessKind::TransferDestination { discards: true })
+                    },
+                ],
+            ),
+            pass(
+                "sample the chain",
+                GraphPassKind::Raster,
+                vec![
+                    whole_chain(GraphAccessKind::SampledRead),
+                    access(
+                        1,
+                        GraphAccessKind::ColorTarget {
+                            load: TargetLoad::DontCare,
+                        },
+                        VulkanStage::NONE,
+                    ),
+                ],
+            ),
+        ],
+    };
+    assert_eq!(
+        barriers_of(&graph),
+        [
+            "before fill: image 1 levels 0..1 layers 0..1 COLOR -> TRANSFER_SRC: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> ALL_TRANSFER:TRANSFER_READ",
+            "before fill: image 1 levels 1..3 layers 0..1 UNDEFINED -> TRANSFER_DST: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> ALL_TRANSFER:TRANSFER_WRITE",
+            "before sample the chain: image 1 levels 0..2 layers 0..1 TRANSFER_SRC -> READ_ONLY: ALL_TRANSFER:NONE -> FRAGMENT_SHADER:SAMPLED_READ",
+            "before sample the chain: image 1 levels 2..3 layers 0..1 TRANSFER_DST -> READ_ONLY: ALL_TRANSFER:TRANSFER_WRITE -> FRAGMENT_SHADER:SAMPLED_READ",
+            "before sample the chain: image 2 levels 0..1 layers 0..1 UNDEFINED -> COLOR: NONE:NONE -> COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE",
+        ]
+    );
+}
+
+#[test]
+fn a_depth_target_kept_across_draws_waits_in_the_fragment_tests() {
+    let depth = GraphResource {
+        key: GraphResourceKey::Image(1),
+        name: "depth".to_owned(),
+        mip_levels: 1,
+        array_layers: 1,
+        aspect: ImageAspect::Depth,
+        entry: SubresourceState::never_written(),
+        rests_in: VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+        after_the_graph: AfterTheGraph::KeptAsLeft,
+    };
+    let graph = RenderGraphOfOneCompile {
+        resources: vec![depth],
+        passes: vec![
+            pass(
+                "clear and draw",
+                GraphPassKind::Raster,
+                vec![access(
+                    0,
+                    GraphAccessKind::DepthTarget {
+                        load: TargetLoad::Clear,
+                    },
+                    VulkanStage::NONE,
+                )],
+            ),
+            pass(
+                "draw over",
+                GraphPassKind::Raster,
+                vec![access(
+                    0,
+                    GraphAccessKind::DepthTarget {
+                        load: TargetLoad::Keep,
+                    },
+                    VulkanStage::NONE,
+                )],
+            ),
+        ],
+    };
+    assert_eq!(
+        barriers_of(&graph),
+        [
+            "before clear and draw: image 1 levels 0..1 layers 0..1 UNDEFINED -> DEPTH: NONE:NONE -> EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_READ|DEPTH_WRITE",
+            "before draw over: image 1 levels 0..1 layers 0..1 in DEPTH: EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_WRITE -> EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_READ|DEPTH_WRITE",
+        ]
+    );
+}
+
+#[test]
+fn a_copy_from_what_nothing_wrote_is_refused_with_the_surface_named() {
+    let never = SubresourceState::never_written();
+    let graph = RenderGraphOfOneCompile {
+        resources: vec![
+            color_image(1, "empty", never, AfterTheGraph::KeptAsLeft),
+            color_image(2, "landing", never, AfterTheGraph::KeptAsLeft),
+        ],
+        passes: vec![copy("copy in", 0, 1)],
+    };
+    let refused = compile_the_render_graph(&graph).expect_err("nothing wrote the source");
+    assert_eq!(refused.pass, 0);
+    assert_eq!(
+        refused.why,
+        "surface empty has never been written, so it holds no pixels to copy"
+    );
+}

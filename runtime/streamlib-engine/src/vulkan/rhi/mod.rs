@@ -64,6 +64,9 @@ pub use memory_and_buffers::vulkan_buffer::HostVulkanBuffer;
 
 pub use memory_and_buffers::vulkan_buffer_binding::VulkanBufferLike;
 
+pub(crate) use command_recording_and_sync::barrier_batch::{
+    BarrierBatch, BufferBarrierOfABatch, ImageAspect, ImageBarrierOfABatch, StagesAndAccesses,
+};
 pub use command_recording_and_sync::vulkan_pipeline_flags::{VulkanAccess, VulkanStage};
 
 pub(crate) use device::vulkan_validation_messenger::VulkanValidationMessageCounts;
