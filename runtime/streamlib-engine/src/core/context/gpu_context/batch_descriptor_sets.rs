@@ -6,7 +6,7 @@
 //! with it: a set, and what is staged on it, is rewritten for the next recording through it.
 //! Every wait a batch makes on a submission is bounded, here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::GpuContext;
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
@@ -22,22 +22,81 @@ pub(crate) const LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION: std::time::Duration =
     streamlib_consumer_rhi::LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE;
 
 /// The latest queue submission that recorded through each descriptor set of each kernel a
-/// batch records through, keyed by the kernel's handle and the set's index.
-pub(super) type LatestSubmissionPerBatchDescriptorSet =
-    HashMap<(usize, usize), HostVulkanQueueSubmissionsSnapshot>;
+/// batch records through, keyed by the kernel's handle and the set's index, and each set a
+/// batch recording outside the lock reserved, until it is submitted or let go of.
+#[derive(Default)]
+pub(crate) struct LatestSubmissionPerBatchDescriptorSet {
+    latest: HashMap<(usize, usize), HostVulkanQueueSubmissionsSnapshot>,
+    reserved: HashSet<(usize, usize)>,
+}
 
-/// The lock over a [`LatestSubmissionPerBatchDescriptorSet`], held while a batch records and
-/// submits through the sets it picked.
-pub(super) type LockedLatestSubmissions<'lock> =
+impl LatestSubmissionPerBatchDescriptorSet {
+    /// Note `submission` as the latest to record through `descriptor_set`, which a
+    /// reservation of it then no longer holds.
+    pub(super) fn note_a_submission_through(
+        &mut self,
+        descriptor_set: (usize, usize),
+        submission: HostVulkanQueueSubmissionsSnapshot,
+    ) {
+        self.latest.insert(descriptor_set, submission);
+        self.reserved.remove(&descriptor_set);
+    }
+
+    /// Reserve `descriptor_set` for a batch recording through it outside the lock.
+    pub(super) fn reserve(&mut self, descriptor_set: (usize, usize)) {
+        self.reserved.insert(descriptor_set);
+    }
+
+    /// Let go of the reservation of `descriptor_set`, whose batch was never submitted.
+    pub(super) fn let_go_of_the_reservation_of(&mut self, descriptor_set: (usize, usize)) {
+        self.reserved.remove(&descriptor_set);
+    }
+}
+
+/// Every batch descriptor set in use: the lock a batch picks its sets under, and the wake of a
+/// batch waiting for a set another batch reserved.
+#[derive(Default)]
+pub(super) struct BatchDescriptorSetsInUse {
+    latest_submissions: parking_lot::Mutex<LatestSubmissionPerBatchDescriptorSet>,
+    a_reservation_was_let_go: parking_lot::Condvar,
+}
+
+impl BatchDescriptorSetsInUse {
+    /// The lock every batch picks its sets, and submits through them, under.
+    pub(super) fn lock(&self) -> LockedLatestSubmissions<'_> {
+        self.latest_submissions.lock()
+    }
+
+    /// Wake every batch waiting for a reserved set, once a reservation was submitted or let
+    /// go of.
+    pub(super) fn tell_a_reservation_was_let_go(&self) {
+        self.a_reservation_was_let_go.notify_all();
+    }
+}
+
+/// The lock over a [`LatestSubmissionPerBatchDescriptorSet`], held while a batch picks its
+/// sets and while it submits through them.
+pub(crate) type LockedLatestSubmissions<'lock> =
     parking_lot::MutexGuard<'lock, LatestSubmissionPerBatchDescriptorSet>;
+
+/// What a batch that found no free set waits for before it looks again.
+pub(super) enum WhatABatchWaitsFor {
+    /// The running submission that completes first among those recording through the sets
+    /// it looked at.
+    ARunningSubmission(HostVulkanQueueSubmissionsSnapshot),
+    /// A set reserved by a batch recording through it outside the lock, to be submitted or
+    /// let go of.
+    AReservedSet,
+}
 
 /// What looking over some of a kernel's descriptor sets found.
 pub(super) enum DescriptorSetsLookedOver {
-    /// The first set looked at that no running submission records through.
+    /// The first set looked at that no running submission records through and no batch
+    /// reserved.
     Free(usize),
-    /// Every set looked at is in use: the running submission that completes
-    /// first.
-    EveryOneRunning(HostVulkanQueueSubmissionsSnapshot),
+    /// Every set looked at is in use: the running submission that completes first, where
+    /// one runs, else a reservation.
+    EveryOneInUse(WhatABatchWaitsFor),
     /// No set was looked at.
     NoneLookedAt,
 }
@@ -49,7 +108,7 @@ impl GpuContext {
         latest_submissions: &LatestSubmissionPerBatchDescriptorSet,
         descriptor_set: (usize, usize),
     ) -> Result<Option<HostVulkanQueueSubmissionsSnapshot>> {
-        match latest_submissions.get(&descriptor_set) {
+        match latest_submissions.latest.get(&descriptor_set) {
             Some(latest)
                 if !self
                     .device
@@ -62,29 +121,41 @@ impl GpuContext {
         }
     }
 
-    /// The first of `kernel_key`'s `descriptor_sets` no running submission records through, or,
-    /// with every one running, the running submission that completes first.
+    /// The first of `kernel_key`'s `descriptor_sets` no running submission records through and
+    /// no batch reserved, or, with every one in use, what to wait for: the running submission
+    /// that completes first, where one runs, else a reservation.
     pub(super) fn first_free_descriptor_set(
         &self,
         latest_submissions: &LatestSubmissionPerBatchDescriptorSet,
         kernel_key: usize,
         descriptor_sets: impl IntoIterator<Item = usize>,
     ) -> Result<DescriptorSetsLookedOver> {
-        let mut looked_over = DescriptorSetsLookedOver::NoneLookedAt;
+        let mut running_first: Option<HostVulkanQueueSubmissionsSnapshot> = None;
+        let mut a_set_is_reserved = false;
         for set in descriptor_sets {
+            if latest_submissions.reserved.contains(&(kernel_key, set)) {
+                a_set_is_reserved = true;
+                continue;
+            }
             match self.running_submission_through(latest_submissions, (kernel_key, set))? {
                 Some(running) => {
-                    looked_over = DescriptorSetsLookedOver::EveryOneRunning(match looked_over {
-                        DescriptorSetsLookedOver::EveryOneRunning(running_before) => {
-                            running_before.the_one_completing_first(&running)
-                        }
-                        _ => running,
-                    })
+                    running_first = Some(match running_first {
+                        Some(running_before) => running_before.the_one_completing_first(&running),
+                        None => running,
+                    });
                 }
                 None => return Ok(DescriptorSetsLookedOver::Free(set)),
             }
         }
-        Ok(looked_over)
+        Ok(match running_first {
+            Some(running) => DescriptorSetsLookedOver::EveryOneInUse(
+                WhatABatchWaitsFor::ARunningSubmission(running),
+            ),
+            None if a_set_is_reserved => {
+                DescriptorSetsLookedOver::EveryOneInUse(WhatABatchWaitsFor::AReservedSet)
+            }
+            None => DescriptorSetsLookedOver::NoneLookedAt,
+        })
     }
 
     /// The longest a wait on a batch's submission lasts:
@@ -139,31 +210,45 @@ impl GpuContext {
         )))
     }
 
-    /// Lock `latest_submissions` once `pick` finds the sets a batch records through free,
-    /// handing back what it picked. When `pick` names a running submission instead, wait for
-    /// it with the lock let go, counted as `waiting_for`, and pick again; every wait together
+    /// Lock `sets_in_use` once `pick` finds the sets a batch records through free, handing
+    /// back what it picked. When `pick` names a running submission instead, wait for it with
+    /// the lock let go, counted as `waiting_for`, and pick again; when it names a reserved set,
+    /// wait until a reservation is submitted or let go of, and pick again. Every wait together
     /// lasts at most [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`].
     pub(super) fn lock_once_the_batchs_descriptor_sets_are_free<'lock, Picked>(
         &self,
-        latest_submissions: &'lock parking_lot::Mutex<LatestSubmissionPerBatchDescriptorSet>,
+        sets_in_use: &'lock BatchDescriptorSetsInUse,
         waiting_for: &str,
         mut pick: impl FnMut(
             &LatestSubmissionPerBatchDescriptorSet,
-        )
-            -> Result<std::result::Result<Picked, HostVulkanQueueSubmissionsSnapshot>>,
+        ) -> Result<std::result::Result<Picked, WhatABatchWaitsFor>>,
     ) -> Result<(LockedLatestSubmissions<'lock>, Picked)> {
         let waiting_since = std::time::Instant::now();
+        let mut locked = sets_in_use.lock();
         loop {
-            let locked = latest_submissions.lock();
             match pick(&locked)? {
                 Ok(picked) => return Ok((locked, picked)),
-                Err(running) => {
+                Err(WhatABatchWaitsFor::ARunningSubmission(running)) => {
                     drop(locked);
                     self.wait_for_a_batchs_submission_before(
                         &GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(running),
                         waiting_for,
                         waiting_since,
                     )?;
+                    locked = sets_in_use.lock();
+                }
+                Err(WhatABatchWaitsFor::AReservedSet) => {
+                    let longest_wait = self.longest_a_wait_on_a_batchs_submission();
+                    if sets_in_use
+                        .a_reservation_was_let_go
+                        .wait_until(&mut locked, waiting_since + longest_wait)
+                        .timed_out()
+                    {
+                        return Err(Error::GpuError(format!(
+                            "{waiting_for} waited {longest_wait:?} for a descriptor set another \
+                             batch reserved, which it neither submitted nor let go of by then"
+                        )));
+                    }
                 }
             }
         }

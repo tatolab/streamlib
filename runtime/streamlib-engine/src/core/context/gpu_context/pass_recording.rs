@@ -35,6 +35,59 @@ pub(super) struct PassRecorder {
     /// compute to compute, rather than every earlier stage and write.
     images_compute_passes_touched_last: HashSet<vulkanalia::vk::Image>,
     buffers_compute_passes_touched_last: HashSet<vulkanalia::vk::Buffer>,
+    /// The layout the recording found each image in before any pass of it
+    /// moved it, read from the image's registration as it found it then: a
+    /// recording made outside the lock its list submits under is still good
+    /// at its submit only while each image is still in the layout found.
+    pub(super) found_before_the_recording:
+        HashMap<vulkanalia::vk::Image, LayoutFoundBeforeTheRecording>,
+}
+
+/// How a recording reads the layout an image is in before it moves it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HowALayoutIsReadBeforeTheRecording {
+    /// The layout its registration last recorded.
+    AsRegistered,
+    /// The layout a reader barriers from, which on macOS names an IOSurface
+    /// never yet transitioned `GENERAL`, the layout its memory holds.
+    AsAReaderBarriersFrom,
+}
+
+impl HowALayoutIsReadBeforeTheRecording {
+    /// `registration`'s layout, read this way.
+    pub(super) fn read(self, registration: &TextureRegistration) -> VulkanLayout {
+        match self {
+            Self::AsRegistered => registration.current_layout(),
+            Self::AsAReaderBarriersFrom => registration.layout_a_reader_barriers_from(),
+        }
+    }
+}
+
+/// The layout a recording found one image in before it moved it, the
+/// registration it read it from, and how it read it.
+pub(super) struct LayoutFoundBeforeTheRecording {
+    pub(super) registration: TextureRegistration,
+    pub(super) read: HowALayoutIsReadBeforeTheRecording,
+    pub(super) layout: VulkanLayout,
+}
+
+/// The layout `image`, `registration`'s, was found in before the recording,
+/// as read `read`, noted in `found_before_the_recording` the first time it is
+/// asked for.
+fn note_the_layout_found_before_the_recording_of(
+    found_before_the_recording: &mut HashMap<vulkanalia::vk::Image, LayoutFoundBeforeTheRecording>,
+    image: vulkanalia::vk::Image,
+    registration: &TextureRegistration,
+    read: HowALayoutIsReadBeforeTheRecording,
+) -> VulkanLayout {
+    found_before_the_recording
+        .entry(image)
+        .or_insert_with(|| LayoutFoundBeforeTheRecording {
+            registration: registration.clone(),
+            read,
+            layout: read.read(registration),
+        })
+        .layout
 }
 
 impl PassRecorder {
@@ -48,7 +101,52 @@ impl PassRecorder {
         passes: &[LoweredPassNamed],
         slots: &[Option<u32>],
     ) -> Result<Self> {
-        let mut recorded = Self::default();
+        Self::default().record_the_passes(recorder, passes, slots)
+    }
+
+    /// Record `passes` as [`Self::record`] does, each image found first in
+    /// the layout `layouts_the_lists_before_it_leave` names for it, where it
+    /// names one: the lists submitted ahead of this one in the same queue
+    /// submission leave it there.
+    pub(super) fn record_after_the_lists_before_it(
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        passes: &[LoweredPassNamed],
+        slots: &[Option<u32>],
+        layouts_the_lists_before_it_leave: &HashMap<vulkanalia::vk::Image, VulkanLayout>,
+    ) -> Result<Self> {
+        Self {
+            layout_each_image_landed_in: layouts_the_lists_before_it_leave.clone(),
+            ..Self::default()
+        }
+        .record_the_passes(recorder, passes, slots)
+    }
+
+    /// Whether every image the recording found before it moved it is in that
+    /// layout still: where `layouts_the_lists_before_it_leave` names one,
+    /// that the lists submitted ahead of it leave it in, else as its
+    /// registration reads now.
+    pub(super) fn found_each_image_as_it_is_now(
+        &self,
+        layouts_the_lists_before_it_leave: &HashMap<vulkanalia::vk::Image, VulkanLayout>,
+    ) -> bool {
+        self.found_before_the_recording
+            .iter()
+            .all(|(image, found)| {
+                let layout_now = layouts_the_lists_before_it_leave
+                    .get(image)
+                    .copied()
+                    .unwrap_or_else(|| found.read.read(&found.registration));
+                layout_now == found.layout
+            })
+    }
+
+    fn record_the_passes(
+        mut self,
+        recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
+        passes: &[LoweredPassNamed],
+        slots: &[Option<u32>],
+    ) -> Result<Self> {
+        let recorded = &mut self;
         for (named, slot) in passes.iter().zip(slots) {
             let in_this_pass = |refusal| named.refusal_in_this_pass(refusal);
             match (&named.pass, slot) {
@@ -95,22 +193,52 @@ impl PassRecorder {
                 recorder.record_a_gpu_timestamp_mark();
             }
         }
-        Ok(recorded)
+        Ok(self)
     }
 
     /// The layout `registration`'s image is in so far: where the recording
-    /// left it, else `before_the_recording`.
+    /// left it, else as read before the recording, noted as found then.
     fn layout_so_far(
         &mut self,
         registration: &TextureRegistration,
-        before_the_recording: impl FnOnce() -> VulkanLayout,
+        read: HowALayoutIsReadBeforeTheRecording,
     ) -> Option<(vulkanalia::vk::Image, VulkanLayout)> {
         let image = registration.texture().vulkan_inner().image()?;
+        let found_before_the_recording = &mut self.found_before_the_recording;
         let layout = *self
             .layout_each_image_landed_in
             .entry(image)
-            .or_insert_with(before_the_recording);
+            .or_insert_with(|| {
+                note_the_layout_found_before_the_recording_of(
+                    found_before_the_recording,
+                    image,
+                    registration,
+                    read,
+                )
+            });
         Some((image, layout))
+    }
+
+    /// Note the layout `registration`'s image is in before the recording, as
+    /// read `read`, where no pass of the recording has moved it yet: what a
+    /// copy, which reads it itself, finds it in.
+    fn note_the_layout_found_before_the_recording(
+        &mut self,
+        registration: &TextureRegistration,
+        read: HowALayoutIsReadBeforeTheRecording,
+    ) {
+        let Some(image) = registration.texture().vulkan_inner().image() else {
+            return;
+        };
+        if self.layout_each_image_landed_in.contains_key(&image) {
+            return;
+        }
+        note_the_layout_found_before_the_recording_of(
+            &mut self.found_before_the_recording,
+            image,
+            registration,
+            read,
+        );
     }
 
     /// Forget which images and buffers compute passes touched last, as a pass
@@ -166,7 +294,10 @@ impl PassRecorder {
                 continue;
             };
             let (image, layout_so_far) = self
-                .layout_so_far(registration, || registration.current_layout())
+                .layout_so_far(
+                    registration,
+                    HowALayoutIsReadBeforeTheRecording::AsRegistered,
+                )
                 .ok_or_else(|| {
                     Error::GpuError(format!(
                         "binding {} names a texture with no image, which a descriptor cannot be \
@@ -226,7 +357,10 @@ impl PassRecorder {
     ) -> Result<()> {
         let texture = fill.registration.texture();
         let (image, layout_now) = self
-            .layout_so_far(&fill.registration, || fill.registration.current_layout())
+            .layout_so_far(
+                &fill.registration,
+                HowALayoutIsReadBeforeTheRecording::AsRegistered,
+            )
             .ok_or_else(|| {
                 Error::GpuError(format!(
                     "surface {} names a texture with no image, which has no chain to fill",
@@ -260,9 +394,10 @@ impl PassRecorder {
         use crate::vulkan::rhi::{VulkanAccess, VulkanStage};
         for registration in &exports.registrations {
             let texture = registration.texture();
-            let Some((image, layout_so_far)) =
-                self.layout_so_far(registration, || registration.current_layout())
-            else {
+            let Some((image, layout_so_far)) = self.layout_so_far(
+                registration,
+                HowALayoutIsReadBeforeTheRecording::AsRegistered,
+            ) else {
                 continue;
             };
             let layout_for_its_readers = the_layout_a_texture_rests_in_for_its_readers(texture);
@@ -291,7 +426,10 @@ impl PassRecorder {
         clear: &super::pass_lowering::LoweredClear,
     ) -> Result<()> {
         let (image, layout_now) = self
-            .layout_so_far(&clear.registration, || clear.registration.current_layout())
+            .layout_so_far(
+                &clear.registration,
+                HowALayoutIsReadBeforeTheRecording::AsRegistered,
+            )
             .ok_or_else(|| {
                 Error::GpuError(format!(
                     "surface {} names a texture with no image, which has nothing to clear",
@@ -316,6 +454,18 @@ impl PassRecorder {
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         copy: &ResolvedSurfaceCopy,
     ) -> Result<()> {
+        if let Some((_, source)) = copy.source_texture() {
+            self.note_the_layout_found_before_the_recording(
+                source,
+                HowALayoutIsReadBeforeTheRecording::AsAReaderBarriersFrom,
+            );
+        }
+        if let Some((_, destination)) = copy.destination_texture() {
+            self.note_the_layout_found_before_the_recording(
+                destination,
+                HowALayoutIsReadBeforeTheRecording::AsRegistered,
+            );
+        }
         let layouts = &self.layout_each_image_landed_in;
         let written = &self.images_written;
         let settled = copy.record_in_a_pass_list(
@@ -368,7 +518,10 @@ impl PassRecorder {
         let mut images_barriered_for_this_pass = Vec::new();
         for bound in &raster.bound_textures {
             let (image, layout_so_far) = self
-                .layout_so_far(&bound.registration, || bound.registration.current_layout())
+                .layout_so_far(
+                    &bound.registration,
+                    HowALayoutIsReadBeforeTheRecording::AsRegistered,
+                )
                 .ok_or_else(|| {
                     Error::GpuError(
                         "a binding names a texture with no image, which a descriptor cannot be \
@@ -490,16 +643,14 @@ impl PassRecorder {
         let texture = target.registration.texture();
         let has_images_the_draw_leaves_alone =
             texture.mip_level_count() > 1 || !texture.shape().is_flat();
-        let layout_at_the_start = || {
-            if has_images_the_draw_leaves_alone {
-                target.registration.current_layout()
-            } else {
-                target.registration.layout_a_reader_barriers_from()
-            }
+        let read_at_the_start = if has_images_the_draw_leaves_alone {
+            HowALayoutIsReadBeforeTheRecording::AsRegistered
+        } else {
+            HowALayoutIsReadBeforeTheRecording::AsAReaderBarriersFrom
         };
-        let layout_now = match self.layout_so_far(&target.registration, layout_at_the_start) {
+        let layout_now = match self.layout_so_far(&target.registration, read_at_the_start) {
             Some((_, layout)) => layout,
-            None => layout_at_the_start(),
+            None => read_at_the_start.read(&target.registration),
         };
         let clear_value = match target.start {
             LoweredTargetStart::Keep { .. } if layout_now != VulkanLayout::UNDEFINED => {

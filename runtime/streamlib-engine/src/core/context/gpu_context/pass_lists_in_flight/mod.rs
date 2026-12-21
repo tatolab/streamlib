@@ -313,7 +313,7 @@ impl SurfacesAPassListWrites {
         let already_signaled = self
             .completions_signaled
             .iter()
-            .any(|signaled| Arc::ptr_eq(&signaled.completion_timeline, completion_timeline));
+            .any(|signaled| signaled.is_on(completion_timeline));
         if !already_signaled {
             self.completions_signaled.push(SurfaceCompletionSignaled {
                 completion_timeline: Arc::clone(completion_timeline),
@@ -360,7 +360,7 @@ fn completion_value_among(
 ) -> Option<u64> {
     completions_signaled
         .iter()
-        .find(|signaled| Arc::ptr_eq(&signaled.completion_timeline, completion_timeline))
+        .find(|signaled| signaled.is_on(completion_timeline))
         .map(|signaled| signaled.value)
 }
 
@@ -578,47 +578,74 @@ impl GpuContext {
     ) -> Result<PassListInFlight> {
         self.let_go_of_pass_list_holds_whose_submission_completed();
         let started = Instant::now();
-        let names_of_the_timed_passes: Vec<String> = passes
-            .iter()
-            .filter(|named| named.pass.is_timed_on_its_own())
-            .map(|named| named.name.clone())
-            .collect();
-        let in_flight = |submitted_through| PassListInFlight {
-            submitted_through,
-            started,
-            names_of_the_timed_passes: names_of_the_timed_passes.clone(),
-            holds: Arc::clone(&self.pass_list_holds),
-        };
         if passes.is_empty() {
-            return Ok(in_flight(None));
+            return Ok(self.pass_list_in_flight(passes, started, None));
         }
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
 
-        let idle_recorder = self.idle_pass_list_recorders.lock().pop();
-        let mut recorder = match idle_recorder {
-            Some(recorder) => recorder,
-            None => {
-                let mut recorder = self.create_command_recorder("pass_list")?;
-                recorder.time_each_recording_on_the_gpu()?;
-                recorder
-            }
-        };
+        let mut recorder = self.an_idle_pass_list_recorder()?;
         match self.record_and_submit_the_passes(&mut recorder, passes) {
             Ok(submitted) => {
-                let submission = GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
-                    recorder.latest_submission(),
-                );
-                Ok(in_flight(Some(PassListSubmittedThroughARecorder {
-                    recorder,
-                    submission,
-                    submitted,
-                })))
+                Ok(self.pass_list_in_flight(passes, started, Some((recorder, submitted))))
             }
             // Nothing was submitted, so the recorder is free for the next batch.
             Err(refusal) => {
                 self.idle_pass_list_recorders.lock().push(recorder);
                 Err(refusal)
             }
+        }
+    }
+
+    /// A pass list recorder whose submission has completed, from the pool, or
+    /// a new one timing each recording on the GPU.
+    pub(super) fn an_idle_pass_list_recorder(&self) -> Result<RhiCommandRecorder> {
+        let idle_recorder = self.idle_pass_list_recorders.lock().pop();
+        match idle_recorder {
+            Some(recorder) => Ok(recorder),
+            None => {
+                let mut recorder = self.create_command_recorder("pass_list")?;
+                recorder.time_each_recording_on_the_gpu()?;
+                Ok(recorder)
+            }
+        }
+    }
+
+    /// Hand `recorder`, which submitted nothing since its last submission
+    /// completed, back to the pool.
+    pub(super) fn hand_a_pass_list_recorder_that_submitted_nothing_back(
+        &self,
+        recorder: RhiCommandRecorder,
+    ) {
+        self.idle_pass_list_recorders.lock().push(recorder);
+    }
+
+    /// The list of `passes`, started at `started`, in flight: submitted
+    /// through `submitted_through`'s recorder, as it says, or a list of
+    /// nothing where it is `None`.
+    pub(super) fn pass_list_in_flight(
+        &self,
+        passes: &[LoweredPassNamed],
+        started: Instant,
+        submitted_through: Option<(RhiCommandRecorder, PassListSubmitted)>,
+    ) -> PassListInFlight {
+        PassListInFlight {
+            submitted_through: submitted_through.map(|(mut recorder, submitted)| {
+                let submission = GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
+                    recorder.latest_submission(),
+                );
+                PassListSubmittedThroughARecorder {
+                    recorder,
+                    submission,
+                    submitted,
+                }
+            }),
+            started,
+            names_of_the_timed_passes: passes
+                .iter()
+                .filter(|named| named.pass.is_timed_on_its_own())
+                .map(|named| named.name.clone())
+                .collect(),
+            holds: Arc::clone(&self.pass_list_holds),
         }
     }
 

@@ -23,6 +23,7 @@ pub use device_frames_driving_the_beat::{DeviceFrameReport, DeviceFrameWritesHel
 mod frame_program_compile_point;
 #[cfg(test)]
 mod frame_program_compile_point_tests;
+mod frame_program_ticks_submitted_together;
 #[cfg(test)]
 pub(crate) use frame_program_compile_point::HowACollectionCompiles;
 pub(crate) use frame_program_compile_point::{
