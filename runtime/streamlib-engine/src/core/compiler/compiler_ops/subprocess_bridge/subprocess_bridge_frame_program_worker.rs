@@ -20,11 +20,10 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::{
     nanoseconds_of, refused_naming_no_program, run_a_frame_program_tick,
 };
 use crate::core::context::{
-    FrameProgramTickAtTheCompilePoint, FrameProgramTickRun, GpuContextLimitedAccess, ProjectClock,
-    RenderSubmissionsOfOneNode, machine_monotonic_now_ns,
+    FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit, GpuContextLimitedAccess,
+    ProjectClock, RenderSubmissionsOfOneNode, machine_monotonic_now_ns,
 };
 use crate::core::error::{Error, Result};
-use crate::core::logging::carrying_this_threads_project_log_route_entry;
 use crate::iceoryx2::{
     FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, FrameProgramDelta,
     FrameProgramTickAnswered, Iceoryx2Node,
@@ -106,16 +105,17 @@ struct WhatANodesFrameProgramTicksRunAgainst {
 
 impl WhatANodesFrameProgramTicksRunAgainst {
     /// Run the tick `delta` asks of the program it names, on this thread,
-    /// publishing it as one of the project's render submissions and logging
-    /// how long it blocked on the GPU.
+    /// submitting its work in `turn`, publishing it as one of the project's
+    /// render submissions and logging how long it blocked on the GPU.
     fn run_the_tick(
         &self,
         registry: &Arc<EscalateHandleRegistry>,
         delta: &FrameProgramDelta,
+        turn: FrameProgramTickTurnToSubmit,
     ) -> FrameProgramTickAnswered {
         let waited_before = this_threads_host_waits_on_gpu_work();
         let tick_began_at_machine_ns = machine_monotonic_now_ns();
-        let answered = run_a_frame_program_tick(&self.sandbox, registry, delta);
+        let answered = run_a_frame_program_tick(&self.sandbox, registry, delta, turn);
         if let Some(render_submissions) = &self.render_submissions {
             render_submissions.publish_the_tick_answered(
                 &answered,
@@ -129,22 +129,6 @@ impl WhatANodesFrameProgramTicksRunAgainst {
             this_threads_host_waits_on_gpu_work() - waited_before,
         );
         answered
-    }
-
-    /// The tick `delta` asks, kept for its compile, which may run it on
-    /// another member's thread or the step coordinator's: it carries this
-    /// thread's project log route there.
-    fn the_tick_to_compile(
-        self: &Arc<Self>,
-        registry: &Arc<EscalateHandleRegistry>,
-        delta: &FrameProgramDelta,
-    ) -> FrameProgramTickRun {
-        let this = Arc::clone(self);
-        let registry = Arc::clone(registry);
-        let delta = *delta;
-        Box::new(carrying_this_threads_project_log_route_entry(move || {
-            this.run_the_tick(&registry, &delta)
-        }))
     }
 }
 
@@ -164,17 +148,21 @@ pub(crate) fn the_engines_frame_program_tick(
         node_run_id,
         project_clock,
     } = ticks_of_the_node;
-    let run_against = Arc::new(WhatANodesFrameProgramTicksRunAgainst {
+    let run_against = WhatANodesFrameProgramTicksRunAgainst {
         sandbox,
         render_submissions,
         node_run_id,
-    });
+    };
     Arc::new(move |delta| {
         let Some(registry) = registry.upgrade() else {
             return refused_naming_no_program(delta);
         };
         let Some(project_clock) = &project_clock else {
-            return run_against.run_the_tick(&registry, delta);
+            return run_against.run_the_tick(
+                &registry,
+                delta,
+                FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+            );
         };
         match project_clock
             .frame_program_compile_point()
@@ -182,12 +170,14 @@ pub(crate) fn the_engines_frame_program_tick(
                 &run_against.node_run_id,
                 delta.program_id,
                 || project_clock.how_a_collection_of_frame_program_ticks_compiles(),
-                || run_against.the_tick_to_compile(&registry, delta),
+                |turn| run_against.run_the_tick(&registry, delta, turn),
             ) {
             FrameProgramTickAtTheCompilePoint::Answered(answered) => *answered,
-            FrameProgramTickAtTheCompilePoint::NotAMember => {
-                run_against.run_the_tick(&registry, delta)
-            }
+            FrameProgramTickAtTheCompilePoint::NotAMember => run_against.run_the_tick(
+                &registry,
+                delta,
+                FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+            ),
             // Its helper was given up on, so the worker publishes no answer
             // to it.
             FrameProgramTickAtTheCompilePoint::Withdrawn => refused_naming_no_program(delta),

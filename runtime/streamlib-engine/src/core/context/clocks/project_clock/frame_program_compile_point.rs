@@ -14,21 +14,19 @@
 //! step coordinator compiles a collection once each expected member absent
 //! from it has finished the step, and there is no cutoff.
 //!
-//! A compile runs each tick collected in node order, on the thread that
-//! completed the collection, or reached its cutoff first, or on the step
-//! coordinator's. No thread is started for it, and nothing here waits on a
-//! value a helper signals.
+//! A compile hands each tick collected its turn to submit, in node order.
+//! Each member then runs its own tick on its own worker's thread, all of
+//! them at once, so each prepares its work while the others prepare theirs,
+//! and each submits once every tick before it in node order has submitted
+//! or was answered without submitting. No thread is started for it, and
+//! nothing here waits on a value a helper signals.
 
-use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::panic::AssertUnwindSafe;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex, MutexGuard};
 use streamlib_ipc_types::FrameProgramTickAnswered;
-
-/// One member's tick, run when its collection compiles.
-pub(crate) type FrameProgramTickRun = Box<dyn FnOnce() -> FrameProgramTickAnswered + Send>;
 
 /// Longest a tick waits behind the step barrier before it reads again how its
 /// clock runs: a clock that comes to run free of the barrier compiles at a
@@ -67,7 +65,7 @@ pub(crate) struct FrameProgramCompilesCounted {
 
 /// What became of a tick handed to the compile point.
 pub(crate) enum FrameProgramTickAtTheCompilePoint {
-    /// Its compile ran it.
+    /// Its compile handed it its turn, and its own thread ran it.
     Answered(Box<FrameProgramTickAnswered>),
     /// Its node is not a member, so it was not taken: the caller runs it.
     NotAMember,
@@ -81,7 +79,61 @@ struct FrameProgramTickCollected {
     ticket: u64,
     node_run_id: String,
     program_id: u64,
-    run: FrameProgramTickRun,
+}
+
+/// Which ticks of one compile have let go of their turn to submit, by their
+/// place in node order.
+struct TurnsOfOneCompile {
+    let_go: Mutex<Vec<bool>>,
+    a_turn_was_let_go: Condvar,
+}
+
+/// A tick's turn to submit its work to the GPU: open to a tick run alone,
+/// and at its compile once every tick before it in node order has let go of
+/// its own. Let go of once dropped, whether the tick submitted, was answered
+/// without submitting, or panicked, so the ticks after it submit either way.
+pub(crate) struct FrameProgramTickTurnToSubmit {
+    place_in_its_compile: Option<(Arc<TurnsOfOneCompile>, usize)>,
+}
+
+impl FrameProgramTickTurnToSubmit {
+    /// The turn of a tick run alone, which is always open.
+    pub(crate) fn of_a_tick_run_alone() -> Self {
+        Self {
+            place_in_its_compile: None,
+        }
+    }
+
+    /// Run `submit` once every tick before this one in its compile has let
+    /// go of its turn, then let go of this one.
+    pub(crate) fn submitting_in_it<Submitted>(
+        self,
+        submit: impl FnOnce() -> Submitted,
+    ) -> Submitted {
+        self.wait_for_it();
+        submit()
+    }
+
+    /// Wait until every tick before this one in its compile has let go of
+    /// its turn.
+    fn wait_for_it(&self) {
+        let Some((turns, place)) = &self.place_in_its_compile else {
+            return;
+        };
+        let mut let_go = turns.let_go.lock();
+        while !let_go[..*place].iter().all(|let_go| *let_go) {
+            turns.a_turn_was_let_go.wait(&mut let_go);
+        }
+    }
+}
+
+impl Drop for FrameProgramTickTurnToSubmit {
+    fn drop(&mut self) {
+        if let Some((turns, place)) = self.place_in_its_compile.take() {
+            turns.let_go.lock()[place] = true;
+            turns.a_turn_was_let_go.notify_all();
+        }
+    }
 }
 
 /// The ticks handed in at one depth since its last compile.
@@ -90,11 +142,10 @@ struct FrameProgramTicksCollectedAtOneDepth {
     ticks: Vec<FrameProgramTickCollected>,
 }
 
-/// What a compile made of one tick it ran, or what became of a tick taken
-/// back, kept until the tick's own thread reads it.
-enum FrameProgramTickOutcomeAtItsCompile {
-    Answered(Box<FrameProgramTickAnswered>),
-    Panicked(Box<dyn Any + Send>),
+/// The turn a compile handed a tick, or that the tick was taken back, kept
+/// until the tick's own thread reads it.
+enum WhatBecameOfATick {
+    ItsTurn(FrameProgramTickTurnToSubmit),
     Withdrawn,
 }
 
@@ -111,7 +162,7 @@ struct WhatTheCompilePointHolds {
     /// The depth and the number of the latest collection each member had a
     /// tick compiled in.
     latest_collection_of_each_member: HashMap<String, (u32, u64)>,
-    outcomes_by_ticket: HashMap<u64, FrameProgramTickOutcomeAtItsCompile>,
+    what_became_of_each_ticket: HashMap<u64, WhatBecameOfATick>,
     next_ticket: u64,
     counted: FrameProgramCompilesCounted,
 }
@@ -222,15 +273,12 @@ impl WhatTheCompilePointHolds {
             .map(|(depth, collection)| (*depth, collection.opened_at))
     }
 
-    /// Take the collection open at `depth` to compile, in node order, counting
-    /// the collection compiled and noting each program in it as compiled in it.
-    fn take_the_collection(
-        &mut self,
-        depth: u32,
-        why: WhyACollectionCompiled,
-    ) -> Vec<FrameProgramTickCollected> {
+    /// Compile the collection open at `depth`: hand each tick in it its turn
+    /// to submit, in node order, for its own thread to read, counting the
+    /// collection compiled and noting each program in it as compiled in it.
+    fn compile_the_collection(&mut self, depth: u32, why: WhyACollectionCompiled) {
         let Some(collection) = self.collecting_by_depth.remove(&depth) else {
-            return Vec::new();
+            return;
         };
         let compiled = self.collections_compiled_by_depth.entry(depth).or_insert(0);
         let number = *compiled;
@@ -262,7 +310,18 @@ impl WhatTheCompilePointHolds {
             counted = ?self.counted,
             "a collection of frame program ticks compiles"
         );
-        ticks
+        let turns = Arc::new(TurnsOfOneCompile {
+            let_go: Mutex::new(vec![false; ticks.len()]),
+            a_turn_was_let_go: Condvar::new(),
+        });
+        for (place, tick) in ticks.iter().enumerate() {
+            self.what_became_of_each_ticket.insert(
+                tick.ticket,
+                WhatBecameOfATick::ItsTurn(FrameProgramTickTurnToSubmit {
+                    place_in_its_compile: Some((Arc::clone(&turns), place)),
+                }),
+            );
+        }
     }
 }
 
@@ -270,8 +329,8 @@ impl WhatTheCompilePointHolds {
 #[derive(Default)]
 pub(crate) struct FrameProgramCompilePoint {
     holds: Mutex<WhatTheCompilePointHolds>,
-    /// Notified whenever a compile answers its ticks, a member leaves, or a
-    /// tick is collected.
+    /// Notified whenever a compile hands its ticks their turns, a member
+    /// leaves, or a tick is collected.
     a_collection_changed: Condvar,
 }
 
@@ -295,19 +354,20 @@ impl FrameProgramCompilePoint {
         self.holds.lock().counted
     }
 
-    /// Hand in the tick `the_tick` makes of the program `program_id` of the
-    /// node `node_run_id`, compiling as `how_it_compiles_now` says each time it
-    /// is read, and wait for its collection's compile to answer it. A node the
-    /// step coordinator has not placed on the beat is no member: `the_tick` is
-    /// never made, and the caller runs the tick itself. `the_tick` is made
-    /// under the compile point's hold, so it must take no lock. A tick whose
-    /// compile panics panics here, on its own node's thread.
+    /// Hand in a tick of the program `program_id` of the node `node_run_id`,
+    /// compiling as `how_it_compiles_now` says each time it is read, and once
+    /// its collection compiles run `the_tick` on this thread with the turn to
+    /// submit its compile handed it, answering what it answers. A node the
+    /// step coordinator has not placed on the beat is no member: `the_tick`
+    /// is never run, and the caller runs the tick itself. A tick that panics
+    /// panics here, on its own node's thread, and lets go of its turn as it
+    /// unwinds.
     pub(crate) fn run_in_its_compile(
         &self,
         node_run_id: &str,
         program_id: u64,
         how_it_compiles_now: impl Fn() -> HowACollectionCompiles,
-        the_tick: impl FnOnce() -> FrameProgramTickRun,
+        the_tick: impl FnOnce(FrameProgramTickTurnToSubmit) -> FrameProgramTickAnswered,
     ) -> FrameProgramTickAtTheCompilePoint {
         // Read with the compile point's hold released, so no lock is taken
         // under it.
@@ -337,82 +397,79 @@ impl FrameProgramCompilePoint {
                 ticket,
                 node_run_id: node_run_id.to_owned(),
                 program_id,
-                run: the_tick(),
             });
         self.a_collection_changed.notify_all();
         loop {
-            if let Some(outcome) = holds.outcomes_by_ticket.remove(&ticket) {
+            if let Some(what_became_of_it) = holds.what_became_of_each_ticket.remove(&ticket) {
                 drop(holds);
-                return match outcome {
-                    FrameProgramTickOutcomeAtItsCompile::Answered(answered) => {
-                        FrameProgramTickAtTheCompilePoint::Answered(answered)
+                return match what_became_of_it {
+                    WhatBecameOfATick::ItsTurn(turn) => {
+                        FrameProgramTickAtTheCompilePoint::Answered(Box::new(the_tick(turn)))
                     }
-                    FrameProgramTickOutcomeAtItsCompile::Withdrawn => {
-                        FrameProgramTickAtTheCompilePoint::Withdrawn
-                    }
-                    FrameProgramTickOutcomeAtItsCompile::Panicked(panic) => {
-                        std::panic::resume_unwind(panic)
-                    }
+                    WhatBecameOfATick::Withdrawn => FrameProgramTickAtTheCompilePoint::Withdrawn,
                 };
             }
-            match holds.the_collection_holding(ticket) {
-                // Taken by a compile running now, which answers it.
-                None => self.a_collection_changed.wait(&mut holds),
-                Some((depth_now, opened_at)) => {
-                    if let Some(why) =
-                        holds.why_the_collection_compiles_now(depth_now, how, Instant::now())
-                    {
-                        let ticks = holds.take_the_collection(depth_now, why);
-                        MutexGuard::unlocked(&mut holds, || self.compile(ticks));
-                        continue;
-                    }
-                    let wait_until = match how {
-                        HowACollectionCompiles::ByItsCutoff(cutoff) => opened_at + cutoff,
-                        HowACollectionCompiles::ByTheLedger => {
-                            Instant::now() + READ_HOW_THE_CLOCK_RUNS_AGAIN_EVERY
-                        }
-                    };
-                    self.a_collection_changed.wait_until(&mut holds, wait_until);
-                }
+            // A ticket in no collection has been compiled or withdrawn, under
+            // this hold, so what became of it was read above.
+            let (depth_now, opened_at) = holds
+                .the_collection_holding(ticket)
+                .expect("a tick not yet compiled or withdrawn is in its collection");
+            if let Some(why) = holds.why_the_collection_compiles_now(depth_now, how, Instant::now())
+            {
+                holds.compile_the_collection(depth_now, why);
+                self.a_collection_changed.notify_all();
+                continue;
             }
+            let wait_until = match how {
+                HowACollectionCompiles::ByItsCutoff(cutoff) => opened_at + cutoff,
+                HowACollectionCompiles::ByTheLedger => {
+                    Instant::now() + READ_HOW_THE_CLOCK_RUNS_AGAIN_EVERY
+                }
+            };
+            self.a_collection_changed.wait_until(&mut holds, wait_until);
             how = MutexGuard::unlocked(&mut holds, &how_it_compiles_now);
         }
     }
 
-    /// Behind the step barrier, compile on this thread each collection whose
-    /// members expected in it and absent from it have all finished the step,
-    /// as `has_finished_the_step` reads each by its node run id.
+    /// Behind the step barrier, compile each collection whose members
+    /// expected in it and absent from it have all finished the step, as
+    /// `has_finished_the_step` reads each by its node run id; each tick in
+    /// it runs on its own member's thread.
     pub(crate) fn compile_each_collection_the_rest_of_whose_members_finished_the_step(
         &self,
         has_finished_the_step: impl Fn(&str) -> bool,
     ) {
+        let mut holds = self.holds.lock();
+        let mut compiled_any = false;
         loop {
-            let ticks = {
-                let mut holds = self.holds.lock();
-                let ready = holds
-                    .collecting_by_depth
-                    .iter()
-                    .find_map(|(depth, collection)| {
-                        holds
-                            .why_the_ledger_compiles_the_collection(
-                                *depth,
-                                collection,
-                                &has_finished_the_step,
-                            )
-                            .map(|why| (*depth, why))
-                    });
-                let Some((depth, why)) = ready else {
-                    return;
-                };
-                holds.take_the_collection(depth, why)
+            let ready = holds
+                .collecting_by_depth
+                .iter()
+                .find_map(|(depth, collection)| {
+                    holds
+                        .why_the_ledger_compiles_the_collection(
+                            *depth,
+                            collection,
+                            &has_finished_the_step,
+                        )
+                        .map(|why| (*depth, why))
+                });
+            let Some((depth, why)) = ready else {
+                break;
             };
-            self.compile(ticks);
+            holds.compile_the_collection(depth, why);
+            compiled_any = true;
+        }
+        drop(holds);
+        if compiled_any {
+            self.a_collection_changed.notify_all();
         }
     }
 
     /// The node `node_run_id` hands no more ticks in: it is expected in no
     /// collection from now on, and each tick of it still collected is taken
-    /// back unrun. A tick of it a compile already runs is answered as usual.
+    /// back unrun. A tick of it already compiled runs on its own thread and
+    /// is answered as usual.
     pub(crate) fn a_member_leaves(&self, node_run_id: &str) {
         let mut holds = self.holds.lock();
         holds.members_handing_ticks_in.remove(node_run_id);
@@ -432,27 +489,11 @@ impl FrameProgramCompilePoint {
         holds.counted.ticks_withdrawn += withdrawn.len() as u64;
         for ticket in withdrawn {
             holds
-                .outcomes_by_ticket
-                .insert(ticket, FrameProgramTickOutcomeAtItsCompile::Withdrawn);
+                .what_became_of_each_ticket
+                .insert(ticket, WhatBecameOfATick::Withdrawn);
         }
         drop(holds);
         self.a_collection_changed.notify_all();
-    }
-
-    /// Run `ticks` in their order, each on its own, and answer each as soon
-    /// as it has run, so no member waits on the ticks after its own.
-    fn compile(&self, ticks: Vec<FrameProgramTickCollected>) {
-        for tick in ticks {
-            let outcome = match std::panic::catch_unwind(AssertUnwindSafe(tick.run)) {
-                Ok(answered) => FrameProgramTickOutcomeAtItsCompile::Answered(Box::new(answered)),
-                Err(panic) => FrameProgramTickOutcomeAtItsCompile::Panicked(panic),
-            };
-            self.holds
-                .lock()
-                .outcomes_by_ticket
-                .insert(tick.ticket, outcome);
-            self.a_collection_changed.notify_all();
-        }
     }
 }
 

@@ -11,6 +11,7 @@ use super::super::super::pass_lists::run_a_frame_program_tick;
 use super::a_resolved_list_runs_ticks_with_new_values_tests::bytes_of_the_color;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::FrameProgramEpochsOfOneNode;
+use crate::core::context::FrameProgramTickTurnToSubmit;
 use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::bytes_of_a_registered_texture;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram, EscalateRequestDrawPass,
@@ -143,7 +144,12 @@ impl HelperDeclaringPrograms {
 
     /// Run the tick `delta` hands over.
     pub(super) fn tick(&self, delta: &FrameProgramDelta) -> FrameProgramTickAnswered {
-        run_a_frame_program_tick(&self.sandbox, &self.registry, delta)
+        run_a_frame_program_tick(
+            &self.sandbox,
+            &self.registry,
+            delta,
+            FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+        )
     }
 
     /// Run the tick `delta` hands over, which must run.

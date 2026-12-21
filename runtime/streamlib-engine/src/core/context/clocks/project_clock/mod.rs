@@ -26,7 +26,7 @@ mod frame_program_compile_point_tests;
 #[cfg(test)]
 pub(crate) use frame_program_compile_point::HowACollectionCompiles;
 pub(crate) use frame_program_compile_point::{
-    FrameProgramCompilePoint, FrameProgramTickAtTheCompilePoint, FrameProgramTickRun,
+    FrameProgramCompilePoint, FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit,
 };
 mod render_submissions;
 #[cfg(test)]

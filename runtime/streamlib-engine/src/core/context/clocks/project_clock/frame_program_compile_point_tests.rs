@@ -11,7 +11,7 @@ use streamlib_ipc_types::{FrameProgramTickAnswered, FrameProgramTickOutcome};
 
 use super::frame_program_compile_point::{
     FrameProgramCompilePoint, FrameProgramCompilesCounted, FrameProgramTickAtTheCompilePoint,
-    HowACollectionCompiles,
+    FrameProgramTickTurnToSubmit, HowACollectionCompiles,
 };
 
 const CUTOFF: Duration = Duration::from_millis(150);
@@ -24,7 +24,7 @@ fn the_depths(depths: &[(&str, u32)]) -> BTreeMap<String, u32> {
         .collect()
 }
 
-/// The order ticks ran in, by node.
+/// The order ticks submitted in, by node.
 #[derive(Clone, Default)]
 struct TicksRun(Arc<Mutex<Vec<String>>>);
 
@@ -32,10 +32,30 @@ impl TicksRun {
     fn taken(&self) -> Vec<String> {
         std::mem::take(&mut self.0.lock())
     }
+
+    /// The tick `tick` of `node`'s program `program_id`: it prepares as
+    /// `preparing` does, then submits in its turn, noted here.
+    fn submitting(
+        &self,
+        node: &str,
+        program_id: u64,
+        tick: u64,
+        preparing: impl FnOnce() + Send + 'static,
+    ) -> impl FnOnce(FrameProgramTickTurnToSubmit) -> FrameProgramTickAnswered + Send + 'static
+    {
+        let ran = self.clone();
+        let node = node.to_owned();
+        move |turn| {
+            preparing();
+            turn.submitting_in_it(|| ran.0.lock().push(node));
+            FrameProgramTickAnswered::of(program_id, 1, tick, FrameProgramTickOutcome::Submitted)
+        }
+    }
 }
 
 /// Hand in a tick of `node`'s program 1, numbered `tick`, on a thread of its
-/// own, compiling as `how` says; the thread answers what became of it.
+/// own, compiling as `how` says, which submits in its turn; the thread
+/// answers what became of it.
 fn hand_in(
     compile_point: &Arc<FrameProgramCompilePoint>,
     node: &str,
@@ -55,33 +75,53 @@ fn hand_in_a_tick_of_the_program(
     how: HowACollectionCompiles,
     ran: &TicksRun,
 ) -> JoinHandle<Option<FrameProgramTickAnswered>> {
+    hand_in_running(
+        compile_point,
+        node,
+        program_id,
+        how,
+        ran.submitting(node, program_id, tick, || {}),
+    )
+}
+
+/// Hand in a tick of `node`'s program `program_id` on a thread of its own,
+/// compiling as `how` says, which runs as `the_tick` does once compiled; the
+/// thread answers what became of it.
+fn hand_in_running(
+    compile_point: &Arc<FrameProgramCompilePoint>,
+    node: &str,
+    program_id: u64,
+    how: HowACollectionCompiles,
+    the_tick: impl FnOnce(FrameProgramTickTurnToSubmit) -> FrameProgramTickAnswered + Send + 'static,
+) -> JoinHandle<Option<FrameProgramTickAnswered>> {
     let compile_point = Arc::clone(compile_point);
     let node = node.to_owned();
-    let ran = ran.clone();
     std::thread::spawn(move || {
-        let node_of_the_run = node.clone();
-        match compile_point.run_in_its_compile(
-            &node,
-            program_id,
-            move || how,
-            move || {
-                Box::new(move || {
-                    ran.0.lock().push(node_of_the_run);
-                    FrameProgramTickAnswered::of(
-                        program_id,
-                        1,
-                        tick,
-                        FrameProgramTickOutcome::Submitted,
-                    )
-                })
-            },
-        ) {
+        match compile_point.run_in_its_compile(&node, program_id, move || how, the_tick) {
             FrameProgramTickAtTheCompilePoint::Answered(answered) => Some(*answered),
             FrameProgramTickAtTheCompilePoint::NotAMember
             | FrameProgramTickAtTheCompilePoint::Withdrawn => None,
         }
     })
 }
+
+/// What `handed_in` answered, once it has, within `within`.
+fn answered_within(
+    handed_in: JoinHandle<Option<FrameProgramTickAnswered>>,
+    within: Duration,
+) -> Option<FrameProgramTickAnswered> {
+    let until = Instant::now() + within;
+    while !handed_in.is_finished() {
+        assert!(
+            Instant::now() < until,
+            "a tick waits for its turn past {within:?}"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    handed_in.join().unwrap()
+}
+
+const A_TURN_COMES_WITHIN: Duration = Duration::from_secs(2);
 
 /// Have each of `nodes` tick twice, together, free of the barrier: the
 /// first ticks may compile apart, as no member is expected yet, and the
@@ -104,7 +144,7 @@ fn each_ticks_lately(
 }
 
 /// A node the step coordinator did not place on the beat is no member: its
-/// tick is never made, and is left to its caller to run.
+/// tick is never run, and is left to its caller to run.
 ///
 /// Red without the check: the tick waits in a collection no one compiles.
 #[test]
@@ -116,7 +156,7 @@ fn a_tick_of_a_node_not_on_the_beat_is_left_to_its_caller() {
         "off_the_beat",
         1,
         || FREE_OF_THE_BARRIER,
-        || panic!("the tick of a node off the beat is never made"),
+        |_| panic!("the tick of a node off the beat is never run"),
     );
 
     assert!(matches!(
@@ -268,7 +308,7 @@ fn a_member_leaving_releases_the_collection_and_takes_its_tick_back() {
                 "leaving",
                 1,
                 || HowACollectionCompiles::ByTheLedger,
-                || Box::new(|| panic!("a tick taken back never runs")),
+                |_turn| panic!("a tick taken back never runs"),
             )
         })
     };
@@ -341,11 +381,11 @@ fn each_depth_collects_its_own_ticks() {
     assert!(handed_in_at.elapsed() < CUTOFF);
 }
 
-/// A tick that panics in a compile run on another member's thread panics on
-/// its own node's thread, and every other tick of the compile is answered.
+/// A tick that panics panics on its own node's thread, and every other tick
+/// of the compile, after it in node order, still submits and is answered.
 ///
-/// Red without the catch: the compiling thread dies and every other tick of
-/// the collection waits for good.
+/// Red without the turn let go of as the panic unwinds: the tick after it
+/// waits for its turn for good.
 #[test]
 fn a_tick_that_panics_panics_on_its_own_nodes_thread_only() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
@@ -353,23 +393,146 @@ fn a_tick_that_panics_panics_on_its_own_nodes_thread_only() {
     let ran = TicksRun::default();
     each_ticks_lately(&compile_point, &["a_panicking", "b_sound"], &ran);
 
-    let panicking = {
-        let compile_point = Arc::clone(&compile_point);
-        std::thread::spawn(move || {
-            compile_point.run_in_its_compile(
-                "a_panicking",
-                1,
-                || FREE_OF_THE_BARRIER,
-                || Box::new(|| panic!("the tick fails")),
-            );
-        })
-    };
+    let panicking = hand_in_running(
+        &compile_point,
+        "a_panicking",
+        1,
+        FREE_OF_THE_BARRIER,
+        |_turn| panic!("the tick fails"),
+    );
     std::thread::sleep(Duration::from_millis(20));
     let sound = hand_in(&compile_point, "b_sound", 2, FREE_OF_THE_BARRIER, &ran);
 
-    assert_eq!(sound.join().unwrap().map(|answered| answered.tick), Some(2));
+    assert_eq!(
+        answered_within(sound, A_TURN_COMES_WITHIN).map(|answered| answered.tick),
+        Some(2)
+    );
     let panic = panicking
         .join()
         .expect_err("the panicking tick panics on its own thread");
     assert_eq!(panic.downcast_ref::<&str>(), Some(&"the tick fails"));
+}
+
+/// How many ticks are preparing at once, and whether every one of a compile
+/// was at some point.
+#[derive(Default)]
+struct TicksPreparing {
+    preparing: Mutex<usize>,
+    one_more_preparing: parking_lot::Condvar,
+}
+
+impl TicksPreparing {
+    /// Count this tick preparing, and wait, at most `within`, until `every`
+    /// tick is: whether they all were.
+    fn every_one_prepares_at_once(&self, every: usize, within: Duration) -> bool {
+        let mut preparing = self.preparing.lock();
+        *preparing += 1;
+        self.one_more_preparing.notify_all();
+        let until = Instant::now() + within;
+        while *preparing < every {
+            if self
+                .one_more_preparing
+                .wait_until(&mut preparing, until)
+                .timed_out()
+            {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// The members of one compile each prepare their tick on their own thread,
+/// all at once, and submit in node order, whichever finished preparing
+/// first.
+///
+/// Red with the ticks of a compile run one after another: no tick finds the
+/// others preparing with it. Red with each tick submitting as soon as it is
+/// prepared: the member last in node order, quickest to prepare, submits
+/// first.
+#[test]
+fn members_of_one_compile_prepare_at_once_and_submit_in_node_order() {
+    let compile_point = Arc::new(FrameProgramCompilePoint::default());
+    let nodes = ["a_render", "b_grade", "c_mix"];
+    compile_point.tell_the_depths_on_the_beat(the_depths(&nodes.map(|node| (node, 0))));
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &nodes, &ran);
+    let preparing = Arc::new(TicksPreparing::default());
+    let prepared_at_once = Arc::new(Mutex::new(Vec::new()));
+
+    let handed_in: Vec<_> = nodes
+        .iter()
+        .zip([40, 20, 0])
+        .map(|(node, preparing_for_ms)| {
+            let preparing = Arc::clone(&preparing);
+            let prepared_at_once = Arc::clone(&prepared_at_once);
+            let the_tick = ran.submitting(node, 1, 2, move || {
+                let at_once = preparing.every_one_prepares_at_once(nodes.len(), CUTOFF);
+                prepared_at_once.lock().push(at_once);
+                std::thread::sleep(Duration::from_millis(preparing_for_ms));
+            });
+            hand_in_running(&compile_point, node, 1, FREE_OF_THE_BARRIER, the_tick)
+        })
+        .collect();
+    for handed_in in handed_in {
+        assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    }
+
+    assert_eq!(*prepared_at_once.lock(), [true; 3]);
+    assert_eq!(ran.taken(), nodes);
+}
+
+/// A member whose tick is refused before it submits, or panics, lets go of
+/// its turn: the members after it in node order still submit, in node order.
+///
+/// Red without the turn let go of as a tick ends without submitting: the
+/// member after it waits for its turn for good.
+#[test]
+fn a_tick_refused_or_panicking_before_its_turn_holds_back_no_member_after_it() {
+    let compile_point = Arc::new(FrameProgramCompilePoint::default());
+    let nodes = ["a_render", "b_refused", "c_panicking", "d_mix"];
+    compile_point.tell_the_depths_on_the_beat(the_depths(&nodes.map(|node| (node, 0))));
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &nodes, &ran);
+
+    let free = FREE_OF_THE_BARRIER;
+    let render = hand_in_running(
+        &compile_point,
+        "a_render",
+        1,
+        free,
+        ran.submitting("a_render", 1, 2, || {
+            std::thread::sleep(Duration::from_millis(30))
+        }),
+    );
+    let refused = hand_in_running(&compile_point, "b_refused", 1, free, |_turn| {
+        FrameProgramTickAnswered::of(1, 1, 2, FrameProgramTickOutcome::Refused)
+    });
+    let panicking = hand_in_running(&compile_point, "c_panicking", 1, free, |_turn| {
+        panic!("the tick fails as it prepares")
+    });
+    let mix = hand_in_running(
+        &compile_point,
+        "d_mix",
+        1,
+        free,
+        ran.submitting("d_mix", 1, 2, || {}),
+    );
+
+    for (submitted, tick) in [(render, "a_render"), (mix, "d_mix")] {
+        assert_eq!(
+            answered_within(submitted, A_TURN_COMES_WITHIN).map(|answered| answered.outcome()),
+            Some(Some(FrameProgramTickOutcome::Submitted)),
+            "{tick} submits"
+        );
+    }
+    assert_eq!(
+        answered_within(refused, A_TURN_COMES_WITHIN).map(|answered| answered.outcome()),
+        Some(Some(FrameProgramTickOutcome::Refused))
+    );
+    assert!(
+        panicking.join().is_err(),
+        "the panic stays on its own thread"
+    );
+    assert_eq!(ran.taken(), ["a_render", "d_mix"]);
 }
