@@ -134,10 +134,7 @@ fn hand_in_from_the_worker(
 }
 
 /// What `handed_in` answered, once it has, within `within`.
-fn answered_within(
-    handed_in: JoinHandle<Option<FrameProgramTickAnswered>>,
-    within: Duration,
-) -> Option<FrameProgramTickAnswered> {
+fn answered_within<Answer>(handed_in: JoinHandle<Answer>, within: Duration) -> Answer {
     let until = Instant::now() + within;
     while !handed_in.is_finished() {
         assert!(
@@ -150,6 +147,26 @@ fn answered_within(
 }
 
 const A_TURN_COMES_WITHIN: Duration = Duration::from_secs(2);
+
+const A_TICK_HANDED_IN_IS_COLLECTED_WITHIN: Duration = Duration::from_secs(2);
+
+/// Wait, at most [`A_TICK_HANDED_IN_IS_COLLECTED_WITHIN`], until a tick the
+/// worker `worker_number` of `node` handed in waits in a collection.
+fn wait_until_a_tick_of_the_worker_is_collected(
+    compile_point: &FrameProgramCompilePoint,
+    node: &str,
+    worker_number: FrameProgramWorkerNumber,
+) {
+    let until = Instant::now() + A_TICK_HANDED_IN_IS_COLLECTED_WITHIN;
+    while !compile_point.a_tick_of_the_worker_waits_in_a_collection(node, worker_number) {
+        assert!(
+            Instant::now() < until,
+            "no tick of {node}'s worker {worker_number:?} is collected within \
+             {A_TICK_HANDED_IN_IS_COLLECTED_WITHIN:?}"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
 
 /// Have each of `nodes` tick twice, together, free of the barrier: the
 /// first ticks may compile apart, as no member is expected yet, and the
@@ -322,11 +339,11 @@ fn a_member_leaving_releases_the_collection_and_takes_its_tick_back() {
     each_ticks_lately(&compile_point, &["leaving", "staying"], &ran);
 
     let staying = hand_in(&compile_point, "staying", 2, behind_the_barrier, &ran);
-    std::thread::sleep(Duration::from_millis(50));
+    wait_until_a_tick_of_the_worker_is_collected(&compile_point, "staying", THE_FIRST_WORKER);
     assert!(!staying.is_finished(), "it waits for the leaving member");
     compile_point.a_member_leaves("leaving", THE_FIRST_WORKER);
     assert_eq!(
-        staying.join().unwrap().map(|answered| answered.tick),
+        answered_within(staying, A_TURN_COMES_WITHIN).map(|answered| answered.tick),
         Some(2)
     );
 
@@ -343,12 +360,12 @@ fn a_member_leaving_releases_the_collection_and_takes_its_tick_back() {
             )
         })
     };
-    std::thread::sleep(Duration::from_millis(50));
+    wait_until_a_tick_of_the_worker_is_collected(&compile_point, "leaving", started_again);
     assert!(!leaving.is_finished(), "it waits for the staying member");
     compile_point.a_member_leaves("leaving", started_again);
 
     assert!(matches!(
-        leaving.join().unwrap(),
+        answered_within(leaving, A_TURN_COMES_WITHIN),
         FrameProgramTickAtTheCompilePoint::Withdrawn
     ));
     assert_eq!(compile_point.counted().ticks_withdrawn, 1);
@@ -397,7 +414,7 @@ fn a_worker_that_left_hands_no_tick_in_while_its_replacement_does() {
         behind_the_barrier,
         ran.submitting("leaving", 1, 2, || {}),
     );
-    std::thread::sleep(Duration::from_millis(50));
+    wait_until_a_tick_of_the_worker_is_collected(&compile_point, "leaving", replacement);
     assert!(!replaced.is_finished(), "it waits for the staying member");
     compile_point.a_member_leaves("leaving", first_worker);
     let staying = hand_in(&compile_point, "staying", 2, behind_the_barrier, &ran);
@@ -432,6 +449,8 @@ fn behind_the_barrier_a_collection_waits_for_the_ledger_and_takes_no_cutoff() {
     let before = compile_point.counted();
 
     let in_tick = hand_in(&compile_point, "in", 2, behind_the_barrier, &ran);
+    wait_until_a_tick_of_the_worker_is_collected(&compile_point, "in", THE_FIRST_WORKER);
+    // Long enough for a cutoff to pass, were one taken behind the barrier.
     std::thread::sleep(CUTOFF * 2);
     compile_point.compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| false);
     assert!(!in_tick.is_finished(), "nothing compiles before the ledger");
@@ -440,7 +459,7 @@ fn behind_the_barrier_a_collection_waits_for_the_ledger_and_takes_no_cutoff() {
     });
 
     assert_eq!(
-        in_tick.join().unwrap().map(|answered| answered.tick),
+        answered_within(in_tick, A_TURN_COMES_WITHIN).map(|answered| answered.tick),
         Some(2)
     );
     let counted = compile_point.counted();

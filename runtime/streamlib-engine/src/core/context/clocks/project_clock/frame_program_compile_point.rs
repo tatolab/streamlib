@@ -421,6 +421,22 @@ impl FrameProgramCompilePoint {
         self.holds.lock().counted
     }
 
+    /// Whether a tick the worker `worker_number` of the node `node_run_id`
+    /// handed in waits in a collection, neither compiled nor withdrawn yet.
+    #[cfg(test)]
+    pub(crate) fn a_tick_of_the_worker_waits_in_a_collection(
+        &self,
+        node_run_id: &str,
+        worker_number: FrameProgramWorkerNumber,
+    ) -> bool {
+        self.holds
+            .lock()
+            .collecting_by_depth
+            .values()
+            .flat_map(|collection| &collection.ticks)
+            .any(|tick| tick.node_run_id == node_run_id && tick.worker_number == worker_number)
+    }
+
     /// How many ticks have found their turn to submit closed, a tick before
     /// them in node order not yet let go of its own, and waited for it.
     #[cfg(test)]
