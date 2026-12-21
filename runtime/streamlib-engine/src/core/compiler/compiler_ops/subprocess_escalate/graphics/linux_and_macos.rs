@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::kernel_sampler_choice::kernel_sampler_choices_from_wire;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::surface_bound_kernel_binding::reflected_kernel_binding_response;
@@ -169,6 +170,7 @@ pub(super) fn prepare_graphics_kernel_registration(
 /// 6. Push-constant size mismatch, or pipeline build failure.
 pub(in super::super) fn handle_register_graphics_kernel(
     sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
     rid: String,
     req: EscalateRequestRegisterGraphicsKernel,
 ) -> EscalateResponse {
@@ -199,7 +201,7 @@ pub(in super::super) fn handle_register_graphics_kernel(
 
     let registered = sandbox
         .escalate(|full| {
-            full.create_or_reuse_graphics_kernel(
+            let (kernel_id, kernel) = full.create_or_reuse_graphics_kernel(
                 &prepared.label,
                 &stages,
                 prepared.push_constants,
@@ -207,7 +209,12 @@ pub(in super::super) fn handle_register_graphics_kernel(
                 prepared.descriptor_sets_in_flight,
                 &prepared.declared_bindings,
                 &prepared.sampler_choices,
-            )
+            )?;
+            // The helper draws through a descriptor ring of its own, so its
+            // draws and another helper's of the same kernel never take each
+            // other's slots.
+            registry.hold_the_helpers_own_graphics_kernel_over(&kernel_id, &kernel)?;
+            Ok((kernel_id, kernel))
         })
         .and_then(|(kernel_id, kernel)| {
             // The caller draws by name and only the shaders know which kind

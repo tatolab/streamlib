@@ -4,16 +4,24 @@
 //! The descriptor sets a compute kernel dispatches through, its own over a
 //! pipeline it may share with other kernels.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+
+use parking_lot::Mutex;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::Result;
 use crate::core::rhi::ComputeBindingSpec;
+use crate::vulkan::rhi::{HostVulkanQueueSubmissionsSnapshot, KernelOverASharedPipeline};
 
 use super::pipeline_creation::{
     allocate_descriptor_sets, create_descriptor_pool, create_dispatch_slots,
 };
-use super::{COMPUTE_BATCH_DESCRIPTOR_SETS, ComputeDispatchSlot, RECORDING_DESCRIPTOR_SETS};
+use super::{
+    COMPUTE_BATCH_DESCRIPTOR_SETS, ComputeDispatchSlot, PendingState, RECORDING_DESCRIPTOR_SETS,
+    VulkanComputeKernel, VulkanComputeKernelInner,
+};
 
 /// The descriptor sets one compute kernel records and dispatches through, and
 /// the pool they are allocated from.
@@ -57,5 +65,56 @@ impl ComputeKernelDescriptorSets {
             batch_descriptor_sets,
             dispatch_slots,
         })
+    }
+}
+
+impl VulkanComputeKernelInner {
+    /// A kernel dispatching through this one's pipeline, with descriptor sets
+    /// and dispatch slots of its own: its own batch descriptor sets, and the
+    /// submissions that recorded it.
+    fn sharing_the_pipeline_with_a_descriptor_ring_of_its_own(&self) -> Result<Self> {
+        let ComputeKernelDescriptorSets {
+            descriptor_pool,
+            record_descriptor_set,
+            batch_descriptor_sets,
+            dispatch_slots,
+        } = ComputeKernelDescriptorSets::allocate(
+            &self.device,
+            &self.bindings,
+            self.shared_pipeline.descriptor_set_layout,
+            self.vulkan_device.queue_family_index(),
+        )?;
+        Ok(Self {
+            label: self.label.clone(),
+            vulkan_device: Arc::clone(&self.vulkan_device),
+            device: self.device.clone(),
+            queue: self.queue,
+            bindings: self.bindings.clone(),
+            push_constant_size: self.push_constant_size,
+            shared_pipeline: Arc::clone(&self.shared_pipeline),
+            descriptor_pool,
+            record_descriptor_set,
+            batch_descriptor_sets,
+            dispatch_slots: dispatch_slots.into_iter().map(Mutex::new).collect(),
+            next_dispatch_slot: AtomicUsize::new(0),
+            immutable_sampler_bindings: self.immutable_sampler_bindings.clone(),
+            pending: Mutex::new(PendingState::default()),
+            submissions_using_it: Default::default(),
+        })
+    }
+}
+
+impl KernelOverASharedPipeline for VulkanComputeKernel {
+    fn sharing_the_pipeline_with_a_descriptor_ring_of_its_own(&self) -> Result<Self> {
+        let inner = self
+            .host_inner()
+            .sharing_the_pipeline_with_a_descriptor_ring_of_its_own()?;
+        Ok(Self::from_arc_into_raw(Arc::new(inner)))
+    }
+
+    fn every_submission_using_it(&self) -> HostVulkanQueueSubmissionsSnapshot {
+        self.host_inner()
+            .submissions_using_it()
+            .every_submission_using_it()
     }
 }

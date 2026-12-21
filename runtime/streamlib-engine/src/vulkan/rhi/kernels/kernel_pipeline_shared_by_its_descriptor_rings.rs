@@ -7,6 +7,9 @@
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
+use crate::core::Result;
+use crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot;
+
 use super::vulkan_kernel_samplers::VulkanKernelSamplers;
 
 /// A pipeline, its layouts, the shader module a compute pipeline keeps and
@@ -47,3 +50,14 @@ const _: fn() = || {
     fn shared_across_threads<T: Send + Sync>() {}
     shared_across_threads::<KernelPipelineSharedByItsDescriptorRings>();
 };
+
+/// A kernel recording through a pipeline it may share with other kernels,
+/// each over a descriptor ring of its own.
+pub(crate) trait KernelOverASharedPipeline: Send + Sync + Sized + 'static {
+    /// A kernel recording through this one's pipeline with a descriptor ring
+    /// of its own, so a batch records as many of its passes as of this one's.
+    fn sharing_the_pipeline_with_a_descriptor_ring_of_its_own(&self) -> Result<Self>;
+
+    /// Every submission that has recorded this kernel so far.
+    fn every_submission_using_it(&self) -> HostVulkanQueueSubmissionsSnapshot;
+}

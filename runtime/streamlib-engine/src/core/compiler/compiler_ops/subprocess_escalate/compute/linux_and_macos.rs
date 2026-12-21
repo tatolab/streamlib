@@ -190,7 +190,15 @@ pub(in super::super) fn handle_register_compute_kernel(
                 return Err(e);
             }
         };
-        registry.hold_compute_kernel_registration_for_the_helper(&kernel_id);
+        // The helper dispatches through descriptor sets of its own, so its
+        // dispatches and another helper's of the same kernel never take each
+        // other's sets.
+        if let Err(e) = registry
+            .hold_a_compute_kernel_registration_over_the_helpers_own_kernel(&kernel_id, &kernel)
+        {
+            full.release_compute_kernel(&kernel_id);
+            return Err(e);
+        }
         registered = Some((kernel_id, bindings));
         Ok(())
     });
@@ -422,6 +430,7 @@ impl DispatchResolvedOnce {
 /// its push constants decoded.
 pub(in super::super) fn resolve_one_dispatch(
     host_gpu_context: &crate::core::context::GpuContext,
+    registry: &EscalateHandleRegistry,
     request: EscalateRequestDispatchPass,
 ) -> crate::core::error::Result<DispatchResolvedOnce> {
     use crate::core::context::pass_declaration::KernelInterface;
@@ -440,8 +449,8 @@ pub(in super::super) fn resolve_one_dispatch(
     } = request;
     let push_constants = decode_hex(&push_constants_hex)
         .map_err(|refusal| Error::GpuError(format!("push_constants_hex decode: {refusal}")))?;
-    let kernel = host_gpu_context
-        .compute_kernel_by_id(&kernel_id)
+    let kernel = registry
+        .compute_kernel_the_helper_dispatches(host_gpu_context, &kernel_id)
         .ok_or_else(|| Error::GpuError(format!("no kernel registered under id {kernel_id:?}")))?;
     let supplied = bindings
         .into_iter()

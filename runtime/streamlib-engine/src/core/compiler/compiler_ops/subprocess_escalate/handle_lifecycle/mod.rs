@@ -10,6 +10,8 @@ mod failures_a_test_injects;
 mod helper_buffers_read_or_written;
 mod host_waits_on_gpu_work_of_one_helper;
 mod index_bytes_kept_on_the_host;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod kernels_over_the_helpers_own_descriptor_rings;
 mod node_output_pool_slots_kept_until_unheld;
 mod node_output_pools_of_one_helper;
 mod one_off_acquisition_count_reservation;
@@ -290,6 +292,14 @@ pub(crate) struct EscalateHandleRegistry {
     /// every helper's registrations, so this is how a torn-down helper's are
     /// let go of.
     compute_kernel_registrations_held_for_the_helper: Mutex<ComputeKernelRegistrationsOfOneHelper>,
+    /// The helper's own kernel over each graphics kernel it registered and
+    /// each compute kernel it holds a registration of: the pipeline the cache
+    /// shares, with a descriptor ring of the helper's own. Taken before
+    /// `compute_kernel_registrations_held_for_the_helper`, never after it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    kernels_over_the_helpers_own_descriptor_rings: Mutex<
+        kernels_over_the_helpers_own_descriptor_rings::KernelsOverTheHelpersOwnDescriptorRings,
+    >,
     /// Held by a batch of draws from its geometry check through its submit,
     /// by a refill, and by a rewrite of a storage buffer another process may
     /// import once no submission reads one.
@@ -577,6 +587,7 @@ impl EscalateHandleRegistry {
     /// Hold one more registration of the compute kernel `kernel_id` for the
     /// helper, so its teardown releases the registration when the helper never
     /// did.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn hold_compute_kernel_registration_for_the_helper(&self, kernel_id: &str) {
         self.locked_compute_kernel_registrations_held_for_the_helper()
             .hold_one_more(kernel_id);
@@ -738,8 +749,16 @@ fn release_a_compute_kernel_registration_the_helper_holds(
     registry: &EscalateHandleRegistry,
     kernel_id: &str,
 ) -> bool {
-    registry.forget_compute_kernel_registration_the_helper_released(kernel_id)
-        && release_compute_kernel_registration(sandbox, kernel_id)
+    let released = registry.forget_compute_kernel_registration_the_helper_released(kernel_id)
+        && release_compute_kernel_registration(sandbox, kernel_id);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if released {
+        registry.let_go_of_the_helpers_own_compute_kernel_once_unregistered(
+            sandbox.host_inner(),
+            kernel_id,
+        );
+    }
+    released
 }
 
 /// Drop `GpuContext`'s strong reference to an acceleration structure, answering
@@ -884,10 +903,10 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
         .let_go_of_pass_list_holds_whose_submission_completed();
 }
 
-/// Release the acceleration structures and compute kernel registrations a
-/// torn-down helper held, without waiting on the GPU: each one that GPU work
-/// still running may use is kept until the submissions that used it complete,
-/// and let go of then.
+/// Release the acceleration structures, the kernels over its own descriptor
+/// rings and the compute kernel registrations a torn-down helper held, without
+/// waiting on the GPU: each one that GPU work still running may use is kept
+/// until the submissions that used it complete, and let go of then.
 fn release_the_kernels_and_structures_a_torn_down_helper_held(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -895,6 +914,8 @@ fn release_the_kernels_and_structures_a_torn_down_helper_held(
     for acceleration_structure_id in registry.take_acceleration_structures_built_for_the_helper() {
         release_acceleration_structure(sandbox, &acceleration_structure_id);
     }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    registry.let_go_of_every_kernel_over_the_helpers_own_descriptor_rings(sandbox.host_inner());
     let kernel_registrations = registry.take_compute_kernel_registrations_held_for_the_helper();
     release_compute_kernel_registrations(
         sandbox,

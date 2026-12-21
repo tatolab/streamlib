@@ -87,6 +87,7 @@ pub(crate) use memory_and_buffers::vulkan_pixel_buffer_pool::VulkanPixelBufferPo
 
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use kernels::a_release_while_gpu_work_is_held_back_test_fixture;
+pub(crate) use kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelOverASharedPipeline;
 pub(crate) use kernels::vulkan_compute_kernel::COMPUTE_BATCH_DESCRIPTOR_SETS;
 pub use kernels::vulkan_compute_kernel::{ComputeKernelDispatch, VulkanComputeKernel};
 pub(crate) use streamlib_consumer_rhi::SampledImageReadLayout;

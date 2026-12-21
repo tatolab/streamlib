@@ -443,8 +443,8 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
     } = request;
     let push_constants = decode_hex(&push_constants_hex)
         .map_err(|refusal| Error::GpuError(format!("push_constants_hex decode: {refusal}")))?;
-    let kernel = host_gpu_context
-        .graphics_kernel_by_id(&kernel_id)
+    let kernel = registry
+        .graphics_kernel_the_helper_draws(host_gpu_context, &kernel_id)
         .ok_or_else(|| Error::GpuError(format!("no kernel registered under id {kernel_id:?}")))?;
     let declared_specs = kernel.bindings();
     let uniform_buffers = uniform_buffers_of_one_draw(&kernel, &declared_specs, &uniform_buffers)?;
