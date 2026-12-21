@@ -231,7 +231,25 @@ def private_machine_directories() -> "Iterator[PrivateMachineDirectories]":
             loopback_http_port_on_macos=loopback_http_port_on_macos,
         )
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        try:
+            keep_the_service_logs_of(root)
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+
+def keep_the_service_logs_of(root: Path) -> None:
+    """Copy each service's CEF log out of `root`, into the directory
+    `TATOLAB_TEST_KEPT_SERVICE_LOGS` names, before the root is removed."""
+    kept = os.environ.get("TATOLAB_TEST_KEPT_SERVICE_LOGS")
+    if not kept:
+        return
+    for log in (root / "state" / "services").glob("*/cef/cef.log"):
+        destination = Path(kept) / root.name / log.relative_to(root)
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(log, destination)
+        except OSError as failure:
+            print(f"the CEF log {log} was not kept: {failure}", file=sys.stderr)
 
 
 def a_tcp_port_free_on_loopback() -> int:
