@@ -272,6 +272,8 @@ fn each_ticks_twice_together(project_clock: &ProjectClock, members: &[&MemberOnT
 
 const LONGEST_A_TEARDOWN_TAKES: Duration = Duration::from_secs(2);
 
+const LONGEST_A_TICK_TAKES_TO_REACH_ITS_TURN: Duration = Duration::from_secs(2);
+
 fn assert_it_runs_free_of_the_barrier(project_clock: &ProjectClock) {
     assert!(
         matches!(
@@ -379,39 +381,47 @@ fn a_killed_member_helper_delays_no_tick_past_its_cutoff() {
 }
 
 /// A member later in node order waits to submit until the member before it
-/// has: held back before it prepares, the earlier member keeps the later
-/// one's tick unanswered, and once let go both are answered.
+/// in its compile has: behind the barrier both ticks are collected in one
+/// compile, and the earlier member, held before it prepares, keeps the later
+/// one waiting at its turn to submit, unanswered; once let go both are
+/// answered.
 ///
-/// Red without a tick waiting for its turn: the later member, prepared at
-/// once, submits and is answered while the earlier one is still held.
+/// Red without a tick waiting for its turn: the later member never waits at
+/// its turn, and is answered while the earlier one is still held.
 #[test]
 fn a_member_submits_only_once_the_member_before_it_in_node_order_has() {
-    let project_clock = a_free_clock_with_on_its_beat(&[("a_held", 0), ("b_free", 0)]);
+    let project_clock = a_stepped_clock_with_on_its_beat(&[("a_held", 0), ("b_free", 0)]);
+    let compile_point = project_clock.frame_program_compile_point();
     let held = MemberOnTheBeat::of("a_held", &project_clock);
     let free = MemberOnTheBeat::of("b_free", &project_clock);
-    for tick in 1..=2 {
-        let both = [
-            held.tick_on_its_thread(tick, RED),
-            free.tick_on_its_thread(tick, RED),
-        ];
-        for ticking in both {
-            assert_it_ran(&ticking.join().unwrap().1);
-        }
-    }
+    each_ticks_twice_together(&project_clock, &[&held, &free]);
+    let compiled_before = compile_point.counted();
+    let closed_before = compile_point.ticks_that_found_their_turn_closed();
 
-    let held_for = Duration::from_millis(150);
-    let (held_tick, free_tick, free_answered_while_held) = held
+    let (held_tick, free_tick, free_waited_at_its_turn, free_answered_while_held) = held
         .helper
         .registry
         .frame_programs_of_the_helper()
         .while_the_program_is_held(held.retained.program_id, || {
             let held_tick = held.tick_on_its_thread(3, GREEN);
             let free_tick = free.tick_on_its_thread(3, GREEN);
-            std::thread::sleep(held_for);
+            let free_waited_at_its_turn =
+                comes_to_hold(LONGEST_A_TICK_TAKES_TO_REACH_ITS_TURN, || {
+                    compile_point.ticks_that_found_their_turn_closed() > closed_before
+                });
             let free_answered_while_held = free_tick.is_finished();
-            (held_tick, free_tick, free_answered_while_held)
+            (
+                held_tick,
+                free_tick,
+                free_waited_at_its_turn,
+                free_answered_while_held,
+            )
         });
 
+    assert!(
+        free_waited_at_its_turn,
+        "the later member reaches its turn to submit and finds it closed"
+    );
     assert!(
         !free_answered_while_held,
         "the later member submits only once the earlier one has"
@@ -421,6 +431,15 @@ fn a_member_submits_only_once_the_member_before_it_in_node_order_has() {
         assert_it_ran(&answered);
         assert_eq!(answered.tick, 3);
     }
+    let compiled_after = compile_point.counted();
+    assert_eq!(
+        (
+            compiled_after.compiles - compiled_before.compiles,
+            compiled_after.ticks_compiled - compiled_before.ticks_compiled,
+        ),
+        (1, 2),
+        "both ticks are collected in one compile: {compiled_after:?}"
+    );
 }
 
 /// A worker past its look at whether its helper was given up on, as its

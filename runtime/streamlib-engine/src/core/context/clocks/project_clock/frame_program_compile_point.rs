@@ -23,6 +23,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex, MutexGuard};
@@ -104,6 +106,8 @@ struct FrameProgramTickCollected {
 struct TurnsOfOneCompile {
     let_go: Mutex<Vec<bool>>,
     a_turn_was_let_go: Condvar,
+    #[cfg(test)]
+    ticks_that_found_their_turn_closed: Arc<AtomicU64>,
 }
 
 /// A tick's turn to submit its work to the GPU: open to a tick run alone,
@@ -138,8 +142,19 @@ impl FrameProgramTickTurnToSubmit {
         let Some((turns, place)) = &self.place_in_its_compile else {
             return;
         };
+        let every_tick_before_let_go = |let_go: &[bool]| {
+            let_go[..*place]
+                .iter()
+                .all(|its_turn_let_go| *its_turn_let_go)
+        };
         let mut let_go = turns.let_go.lock();
-        while !let_go[..*place].iter().all(|let_go| *let_go) {
+        #[cfg(test)]
+        if !every_tick_before_let_go(&let_go) {
+            turns
+                .ticks_that_found_their_turn_closed
+                .fetch_add(1, Ordering::Relaxed);
+        }
+        while !every_tick_before_let_go(&let_go) {
             turns.a_turn_was_let_go.wait(&mut let_go);
         }
     }
@@ -188,6 +203,8 @@ struct WhatTheCompilePointHolds {
     what_became_of_each_ticket: HashMap<u64, WhatBecameOfATick>,
     next_ticket: u64,
     counted: FrameProgramCompilesCounted,
+    #[cfg(test)]
+    ticks_that_found_their_turn_closed: Arc<AtomicU64>,
 }
 
 /// A member free of the barrier is expected in a collection when it had a tick
@@ -342,6 +359,10 @@ impl WhatTheCompilePointHolds {
         let turns = Arc::new(TurnsOfOneCompile {
             let_go: Mutex::new(vec![false; ticks.len()]),
             a_turn_was_let_go: Condvar::new(),
+            #[cfg(test)]
+            ticks_that_found_their_turn_closed: Arc::clone(
+                &self.ticks_that_found_their_turn_closed,
+            ),
         });
         for (place, tick) in ticks.iter().enumerate() {
             self.what_became_of_each_ticket.insert(
@@ -390,6 +411,16 @@ impl FrameProgramCompilePoint {
     #[cfg(test)]
     pub(crate) fn counted(&self) -> FrameProgramCompilesCounted {
         self.holds.lock().counted
+    }
+
+    /// How many ticks have found their turn to submit closed, a tick before
+    /// them in node order not yet let go of its own, and waited for it.
+    #[cfg(test)]
+    pub(crate) fn ticks_that_found_their_turn_closed(&self) -> u64 {
+        self.holds
+            .lock()
+            .ticks_that_found_their_turn_closed
+            .load(Ordering::Relaxed)
     }
 
     /// Hand in a tick of the program `program_id` of the node `node_run_id`
