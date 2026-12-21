@@ -23,7 +23,7 @@ use crate::core::test_support::{CapturedTracingEvents, gpu_sandbox_or_skip};
 /// to release its kernel once let go.
 const LONGEST_A_BRIDGE_TAKES_TO_ROUTE_A_FRAME: Duration = Duration::from_secs(5);
 
-/// How long a held build runs on past the start of its stream's stop.
+/// How long a held build runs on past the start of its helper's stop.
 const A_BUILD_OUTLASTING_THE_STOP_BY: Duration = Duration::from_millis(400);
 
 /// A stand-in for the engine's dispatch: a compute kernel build is held until
@@ -125,7 +125,7 @@ fn a_host_running_a_kernel_build_held_by(
     (host, helper_end)
 }
 
-/// A stream stopped while a kernel build runs on its bridge frees the build's
+/// A helper stopped while a kernel build runs on its bridge frees the build's
 /// GPU memory before its host's teardown returns, so before the process can
 /// go on to tear the driver down.
 ///
@@ -133,9 +133,9 @@ fn a_host_running_a_kernel_build_held_by(
 /// teardown returns at once; the build, let go after, releases its kernel once
 /// the driver's teardown has begun.
 #[test]
-fn a_stream_stopped_while_a_kernel_build_runs_frees_its_gpu_memory_before_its_teardown_returns() {
+fn a_helper_stopped_while_a_kernel_build_runs_frees_its_gpu_memory_before_its_teardown_returns() {
     let Some(sandbox) = gpu_sandbox_or_skip(
-        "a_stream_stopped_while_a_kernel_build_runs_frees_its_gpu_memory_before_its_teardown_returns",
+        "a_helper_stopped_while_a_kernel_build_runs_frees_its_gpu_memory_before_its_teardown_returns",
     ) else {
         return;
     };
@@ -152,7 +152,7 @@ fn a_stream_stopped_while_a_kernel_build_runs_frees_its_gpu_memory_before_its_te
         .expect("the build, finishing after its helper was given up on, releases its kernel");
     assert!(
         !released_once_the_driver_teardown_began,
-        "the stream's teardown returned while its bridge's kernel build still ran, and the \
+        "the helper's teardown returned while its bridge's kernel build still ran, and the \
          build freed its kernel's GPU memory once the driver's teardown had begun"
     );
     letting_the_build_go.join().expect("the build is let go");
