@@ -555,6 +555,11 @@ fn tear_the_bridge_down_and_join_its_threads(bridge: SubprocessBridge) {
         "the bridge threads {still_running:?} did not end within \
          {A_TORN_DOWN_BRIDGES_THREADS_END_WITHIN:?} of their sockets being shut down"
     );
+    let panicked = threads.names_of_threads_that_ended_by_panicking();
+    assert!(
+        panicked.is_empty(),
+        "the bridge threads {panicked:?} ended by panicking"
+    );
 }
 
 fn log_frame() -> serde_json::Value {

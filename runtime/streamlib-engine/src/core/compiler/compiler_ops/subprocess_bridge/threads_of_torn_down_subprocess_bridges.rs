@@ -18,6 +18,7 @@ const BRIDGE_THREAD_JOIN_POLL_INTERVAL: Duration = Duration::from_millis(10);
 #[derive(Default)]
 pub(crate) struct ThreadsOfTornDownSubprocessBridges {
     threads_not_yet_joined: Vec<JoinHandle<()>>,
+    names_of_threads_that_ended_by_panicking: Vec<String>,
 }
 
 impl ThreadsOfTornDownSubprocessBridges {
@@ -48,9 +49,15 @@ impl ThreadsOfTornDownSubprocessBridges {
 
     /// Join every kept thread, however long each runs.
     pub(crate) fn join_every_thread(&mut self) {
-        for thread in self.threads_not_yet_joined.drain(..) {
-            join_a_bridge_thread(thread);
+        for thread in std::mem::take(&mut self.threads_not_yet_joined) {
+            self.join_a_bridge_thread(thread);
         }
+    }
+
+    /// The name of each joined thread that had ended by panicking.
+    #[cfg(test)]
+    pub(crate) fn names_of_threads_that_ended_by_panicking(&self) -> &[String] {
+        &self.names_of_threads_that_ended_by_panicking
     }
 
     fn join_each_thread_that_has_ended(&mut self) {
@@ -60,7 +67,16 @@ impl ThreadsOfTornDownSubprocessBridges {
                 .partition(JoinHandle::is_finished);
         self.threads_not_yet_joined = still_running;
         for thread in ended {
-            join_a_bridge_thread(thread);
+            self.join_a_bridge_thread(thread);
+        }
+    }
+
+    fn join_a_bridge_thread(&mut self, thread: JoinHandle<()>) {
+        let thread_name = name_of_a_bridge_thread(&thread);
+        if thread.join().is_err() {
+            tracing::error!("the subprocess bridge thread `{thread_name}` ended by panicking");
+            self.names_of_threads_that_ended_by_panicking
+                .push(thread_name);
         }
     }
 }
@@ -80,11 +96,4 @@ impl Drop for ThreadsOfTornDownSubprocessBridges {
 
 fn name_of_a_bridge_thread(thread: &JoinHandle<()>) -> String {
     thread.thread().name().unwrap_or("<unnamed>").to_string()
-}
-
-fn join_a_bridge_thread(thread: JoinHandle<()>) {
-    let thread_name = name_of_a_bridge_thread(&thread);
-    if thread.join().is_err() {
-        tracing::error!("the subprocess bridge thread `{thread_name}` ended by panicking");
-    }
 }

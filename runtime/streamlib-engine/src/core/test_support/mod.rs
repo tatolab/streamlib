@@ -284,27 +284,39 @@ fn add_a_mock_node(
 pub(crate) struct CapturedTracingEvents {
     level_captured: tracing::Level,
     events_captured: Arc<Mutex<Vec<String>>>,
+    told_of_each: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl CapturedTracingEvents {
     /// Run `raising_them` with this installed on the calling thread, handing
     /// back what it returned alongside the warnings it raised.
     pub(crate) fn warnings_captured_while<T>(raising_them: impl FnOnce() -> T) -> (T, Vec<String>) {
-        Self::captured_at_level_while(tracing::Level::WARN, raising_them)
+        Self::captured_at_level_while(tracing::Level::WARN, None, raising_them)
     }
 
-    /// [`Self::warnings_captured_while`] for the errors `raising_them` raised.
-    pub(crate) fn errors_captured_while<T>(raising_them: impl FnOnce() -> T) -> (T, Vec<String>) {
-        Self::captured_at_level_while(tracing::Level::ERROR, raising_them)
+    /// [`Self::warnings_captured_while`] for the errors `raising_them` raised,
+    /// calling `told_of_each` as each error is raised, while `raising_them`
+    /// still runs.
+    pub(crate) fn errors_captured_while_telling<T>(
+        told_of_each: impl Fn() + Send + Sync + 'static,
+        raising_them: impl FnOnce() -> T,
+    ) -> (T, Vec<String>) {
+        Self::captured_at_level_while(
+            tracing::Level::ERROR,
+            Some(Arc::new(told_of_each)),
+            raising_them,
+        )
     }
 
     fn captured_at_level_while<T>(
         level_captured: tracing::Level,
+        told_of_each: Option<Arc<dyn Fn() + Send + Sync>>,
         raising_them: impl FnOnce() -> T,
     ) -> (T, Vec<String>) {
         let captured = Self {
             level_captured,
             events_captured: Arc::default(),
+            told_of_each,
         };
         let subscriber = tracing_subscriber::registry().with(captured.clone());
         let returned = tracing::subscriber::with_default(subscriber, raising_them);
@@ -350,6 +362,9 @@ impl<S: tracing::Subscriber> Layer<S> for CapturedTracingEvents {
             .lock()
             .expect("no test panics holding this lock")
             .push(rendered);
+        if let Some(told_of_each) = &self.told_of_each {
+            told_of_each();
+        }
     }
 }
 

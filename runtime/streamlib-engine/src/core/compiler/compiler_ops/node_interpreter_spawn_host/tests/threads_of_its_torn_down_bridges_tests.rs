@@ -6,7 +6,7 @@
 
 use super::*;
 
-use std::io::BufWriter;
+use std::io::{BufWriter, Read};
 use std::os::unix::net::UnixStream;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,8 +23,12 @@ use crate::core::test_support::{CapturedTracingEvents, gpu_sandbox_or_skip};
 /// to release its kernel once let go.
 const LONGEST_A_BRIDGE_TAKES_TO_ROUTE_A_FRAME: Duration = Duration::from_secs(5);
 
-/// How long a held build runs on past the start of its helper's stop.
+/// How long a held build runs on past its bridge's teardown.
 const A_BUILD_OUTLASTING_THE_STOP_BY: Duration = Duration::from_millis(400);
+
+/// Longest a test waits for the step a held build is let go after: past it, the
+/// build is let go anyway so the test fails on its assertions, not by hanging.
+const LONGEST_A_TEST_WAITS_TO_LET_THE_BUILD_GO: Duration = Duration::from_secs(30);
 
 /// A stand-in for the engine's dispatch: a compute kernel build is held until
 /// the test lets it go, and the release of the kernel it registered — the GPU
@@ -76,13 +80,32 @@ impl KernelBuildHeldUntilLetGo {
         }
     }
 
-    /// Let the held build go `after` from now, on a thread of its own.
-    fn let_the_build_go_after(&self, after: Duration) -> std::thread::JoinHandle<()> {
+    /// Let the held build go [`A_BUILD_OUTLASTING_THE_STOP_BY`] after its
+    /// bridge's teardown shuts the socket to `helper_end` down, on a thread of
+    /// its own, so the build outlasts a teardown that has already begun.
+    fn let_the_build_go_once_its_bridge_is_torn_down(
+        &self,
+        helper_end: &UnixStream,
+    ) -> std::thread::JoinHandle<()> {
         let let_the_build_go = self.let_the_build_go.clone();
+        let mut helper_end = helper_end.try_clone().expect("clone the helper end");
+        helper_end
+            .set_read_timeout(Some(LONGEST_A_TEST_WAITS_TO_LET_THE_BUILD_GO))
+            .expect("a read timeout");
         std::thread::spawn(move || {
-            std::thread::sleep(after);
+            let mut read_into = [0_u8; 4096];
+            while matches!(helper_end.read(&mut read_into), Ok(read) if read > 0) {}
+            std::thread::sleep(A_BUILD_OUTLASTING_THE_STOP_BY);
             let _ = let_the_build_go.send(());
         })
+    }
+
+    /// Let the held build go, from whatever thread calls what this hands back.
+    fn a_way_to_let_the_build_go(&self) -> impl Fn() + Send + Sync + 'static {
+        let let_the_build_go = Mutex::new(self.let_the_build_go.clone());
+        move || {
+            let _ = let_the_build_go.lock().unwrap().send(());
+        }
     }
 }
 
@@ -142,7 +165,7 @@ fn a_helper_stopped_while_a_kernel_build_runs_frees_its_gpu_memory_before_its_te
     let held = KernelBuildHeldUntilLetGo::new();
     let (mut host, helper_end) = a_host_running_a_kernel_build_held_by(sandbox, &held);
 
-    let letting_the_build_go = held.let_the_build_go_after(A_BUILD_OUTLASTING_THE_STOP_BY);
+    let letting_the_build_go = held.let_the_build_go_once_its_bridge_is_torn_down(&helper_end);
     host.stop_the_helper_process_on_the_shutdown_ladder();
     held.the_driver_teardown_began.store(true, Ordering::SeqCst);
 
@@ -176,7 +199,7 @@ fn a_setup_that_failed_while_a_kernel_build_runs_frees_its_gpu_memory_before_it_
     let held = KernelBuildHeldUntilLetGo::new();
     let (mut host, helper_end) = a_host_running_a_kernel_build_held_by(sandbox, &held);
 
-    let letting_the_build_go = held.let_the_build_go_after(A_BUILD_OUTLASTING_THE_STOP_BY);
+    let letting_the_build_go = held.let_the_build_go_once_its_bridge_is_torn_down(&helper_end);
     let set_up = host.set_up_holding_every_later_link_until_the_setup_command_goes_out(|host| {
         host.take_the_helper_process_group_down();
         Err(Error::Runtime("its helper refused its setup".to_string()))
@@ -215,15 +238,17 @@ fn a_bridge_thread_outliving_its_hosts_bound_is_named_and_still_waited_on() {
     let bound = Duration::from_millis(200);
     host.tear_its_bridge_down();
 
+    // Let go only once the host reports the thread past its bound, so the
+    // build is still held for the whole bound however the test is scheduled.
     let waiting_began = Instant::now();
-    let letting_the_build_go = held.let_the_build_go_after(bound + A_BUILD_OUTLASTING_THE_STOP_BY);
-    let ((), errors) = CapturedTracingEvents::errors_captured_while(|| {
-        host.join_the_threads_of_every_bridge_it_tore_down(bound)
-    });
+    let ((), errors) = CapturedTracingEvents::errors_captured_while_telling(
+        held.a_way_to_let_the_build_go(),
+        || host.join_the_threads_of_every_bridge_it_tore_down(bound),
+    );
     let waited = waiting_began.elapsed();
 
     assert!(
-        waited >= bound + A_BUILD_OUTLASTING_THE_STOP_BY,
+        waited >= bound,
         "the host stopped waiting after {waited:?}, while its bridge's kernel build still ran"
     );
     let names_the_build_worker_and_its_node = |error: &&String| {
@@ -235,6 +260,7 @@ fn a_bridge_thread_outliving_its_hosts_bound_is_named_and_still_waited_on() {
             .any(|error| names_the_build_worker_and_its_node(&error)),
         "no error named the kernel build worker that outlived the bound and its node: {errors:?}"
     );
-    letting_the_build_go.join().expect("the build is let go");
+    // Let go in case no error told the build to go, so no worker is left held.
+    held.a_way_to_let_the_build_go()();
     drop(helper_end);
 }
