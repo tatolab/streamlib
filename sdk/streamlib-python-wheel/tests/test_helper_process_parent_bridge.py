@@ -315,6 +315,35 @@ def test_a_request_waited_on_with_no_deadline_fails_once_the_channel_closes(stan
     assert failures and "closed" in str(failures[0]), failures
 
 
+def test_a_frame_the_helper_cannot_read_fails_a_request_waited_on_with_no_deadline(
+    stand_in_parent,
+):
+    """Fail-without-fix: the reader dies on the frame it cannot decode without
+    waking anyone, so a caller with no deadline waits forever."""
+    bridge = ParentProcessBridge(stand_in_parent.child_end)
+    bridge.start_reading()
+    failures = []
+
+    def ask() -> None:
+        try:
+            bridge.request_from_parent({"op": "register_graphics_kernel"}, timeout_seconds=None)
+        except node_interpreter_bootstrap.EscalateRequestError as failure:
+            failures.append(failure)
+
+    asking = threading.Thread(target=ask)
+    asking.start()
+    assert stand_in_parent.receive() is not None
+    not_json = b"\xff not a frame"
+    stand_in_parent.parent_end.sendall(
+        parent_process_bridge.ParentProcessBridge._FRAME_LENGTH_PREFIX.pack(len(not_json))
+        + not_json
+    )
+    asking.join(timeout=5.0)
+    assert not asking.is_alive(), "an unreadable frame left the caller waiting"
+    assert failures, "the caller was not told the channel ended"
+    assert bridge.next_lifecycle_command() is None
+
+
 def receive_answering_how_its_builds_stand(stand_in_parent, timeout_seconds: float = 5.0):
     """The next frame that is not a log nor the helper telling how its node's computed values
     build, each of which is answered `ok`; `None` if none arrives inside the deadline."""
