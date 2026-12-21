@@ -249,10 +249,10 @@ fn comes_to_hold(within: Duration, holds: impl Fn() -> bool) -> bool {
     true
 }
 
-/// Have each of `members` tick twice, together, behind the barrier of
-/// `project_clock`, the ledger compiling each collection as it opens, so
-/// each is a member expected in every collection after.
-fn each_ticks_twice_behind_the_barrier(project_clock: &ProjectClock, members: &[&MemberOnTheBeat]) {
+/// Have each of `members` tick twice, together, on `project_clock`, the
+/// ledger compiling each collection as it opens rather than at a cutoff, so
+/// each is a member expected in the collections after.
+fn each_ticks_twice_together(project_clock: &ProjectClock, members: &[&MemberOnTheBeat]) {
     for tick in 1..=2 {
         let ticking: Vec<_> = members
             .iter()
@@ -272,11 +272,14 @@ fn each_ticks_twice_behind_the_barrier(project_clock: &ProjectClock, members: &[
 
 const LONGEST_A_TEARDOWN_TAKES: Duration = Duration::from_secs(2);
 
-fn the_cutoff_of(project_clock: &ProjectClock) -> Duration {
-    match project_clock.how_a_collection_of_frame_program_ticks_compiles() {
-        HowACollectionCompiles::ByItsCutoff(cutoff) => cutoff,
-        HowACollectionCompiles::ByTheLedger => panic!("a real clock runs free of the barrier"),
-    }
+fn assert_it_runs_free_of_the_barrier(project_clock: &ProjectClock) {
+    assert!(
+        matches!(
+            project_clock.how_a_collection_of_frame_program_ticks_compiles(),
+            HowACollectionCompiles::ByItsCutoff(_)
+        ),
+        "a real clock runs free of the barrier"
+    );
 }
 
 fn assert_it_ran(answered: &crate::iceoryx2::FrameProgramTickAnswered) {
@@ -327,60 +330,51 @@ fn members_on_the_beat_are_compiled_at_the_clocks_compile_point() {
     );
 }
 
-/// A member whose helper was killed sends no tick: the live member's ticks
-/// are each answered no later than the cutoff after they were sent, and once
+/// A member whose helper was killed sends no tick: the live member's first
+/// tick alone is compiled at its cutoff rather than waiting on it, and once
 /// the killed member's bridge is torn down, as it is when its helper dies,
-/// the live member's ticks no longer wait on it at all.
+/// the live member's ticks no longer wait on it at all. Each tick is
+/// answered within the helper's own wait for an answer.
 ///
 /// Red without the cutoff: the live member's tick waits for the killed one
 /// until its own wait for an answer runs out.
 #[test]
 fn a_killed_member_helper_delays_no_tick_past_its_cutoff() {
     let project_clock = a_free_clock_with_on_its_beat(&[("killed", 0), ("live", 0)]);
-    let cutoff = the_cutoff_of(&project_clock);
+    assert_it_runs_free_of_the_barrier(&project_clock);
+    let compile_point = project_clock.frame_program_compile_point();
     let killed = MemberOnTheBeat::of("killed", &project_clock);
     let live = MemberOnTheBeat::of("live", &project_clock);
-    for tick in 1..=2 {
-        let both = [
-            killed.tick_on_its_thread(tick, RED),
-            live.tick_on_its_thread(tick, RED),
-        ];
-        for ticking in both {
-            assert_it_ran(&ticking.join().unwrap().1);
-        }
-    }
+    each_ticks_twice_together(&project_clock, &[&killed, &live]);
 
     // The killed member's helper sends nothing from here on.
-    let slack = Duration::from_millis(60);
-    let mut waits = Vec::new();
-    for tick in 3..=4 {
-        let (waited, answered) = live.tick_on_its_thread(tick, GREEN).join().unwrap();
-        assert_it_ran(&answered);
-        waits.push(waited);
-    }
+    let before_the_first_tick_alone = compile_point.counted();
+    assert_it_ran(&live.tick_on_its_thread(3, GREEN).join().unwrap().1);
+    let after_the_first_tick_alone = compile_point.counted();
+    assert_it_ran(&live.tick_on_its_thread(4, GREEN).join().unwrap().1);
     killed.worker.tear_the_bridge_down();
-    let (waited_once_it_left, answered) = live.tick_on_its_thread(5, GREEN).join().unwrap();
-    assert_it_ran(&answered);
+    let before_once_it_left = compile_point.counted();
+    assert_it_ran(&live.tick_on_its_thread(5, GREEN).join().unwrap().1);
+    let once_it_left = compile_point.counted();
 
-    assert!(
-        waits.iter().all(|waited| *waited < cutoff + slack),
-        "no tick waits past its cutoff of {cutoff:?}: {waits:?}"
+    assert_eq!(
+        after_the_first_tick_alone.compiles_at_their_cutoff
+            - before_the_first_tick_alone.compiles_at_their_cutoff,
+        1,
+        "the first tick alone compiles at its cutoff: {after_the_first_tick_alone:?}"
     );
-    assert!(
-        waited_once_it_left < cutoff,
-        "a member that left is expected no more: {waited_once_it_left:?}"
+    assert_eq!(
+        (
+            once_it_left.compiles - before_once_it_left.compiles,
+            once_it_left.compiles_at_their_cutoff - before_once_it_left.compiles_at_their_cutoff,
+        ),
+        (1, 0),
+        "a member that left is expected no more: {once_it_left:?}"
     );
     live.helper.assert_every_pixel_of_is(
         &live.surface_id,
         GREEN_RGBA,
         "the live member draws every tick",
-    );
-    assert!(
-        project_clock
-            .frame_program_compile_point()
-            .counted()
-            .compiles_at_their_cutoff
-            >= 1
     );
 }
 
@@ -470,7 +464,7 @@ fn a_worker_whose_helper_was_given_up_on_as_it_ticked_holds_no_teardown() {
         },
     );
     let staying = MemberOnTheBeat::of("staying", &project_clock);
-    each_ticks_twice_behind_the_barrier(&project_clock, &[&leaving, &staying]);
+    each_ticks_twice_together(&project_clock, &[&leaving, &staying]);
     let compiled_before = project_clock.frame_program_compile_point().counted();
 
     the_next_tick_pauses.store(true, Ordering::Release);
