@@ -4,11 +4,13 @@
 //! The pipeline a graphics or compute kernel records through, shared by every
 //! kernel built over it, each with a descriptor ring of its own.
 
+use std::sync::Arc;
+
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::Result;
-use crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot;
+use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot};
 
 use super::vulkan_kernel_samplers::VulkanKernelSamplers;
 
@@ -18,7 +20,10 @@ use super::vulkan_kernel_samplers::VulkanKernelSamplers;
 /// for the submissions that recorded it before it lets go of this, so nothing
 /// still pending reads it then.
 pub(in crate::vulkan::rhi::kernels) struct KernelPipelineSharedByItsDescriptorRings {
-    pub(in crate::vulkan::rhi::kernels) device: vulkanalia::Device,
+    /// The device every handle here belongs to, held until they are all
+    /// destroyed: the last kernel over this pipeline may be the device's last
+    /// owner, and its own fields let go of the device before this.
+    pub(in crate::vulkan::rhi::kernels) device: Arc<HostVulkanDevice>,
     pub(in crate::vulkan::rhi::kernels) pipeline: vk::Pipeline,
     pub(in crate::vulkan::rhi::kernels) pipeline_layout: vk::PipelineLayout,
     pub(in crate::vulkan::rhi::kernels) descriptor_set_layout: vk::DescriptorSetLayout,
@@ -32,15 +37,14 @@ pub(in crate::vulkan::rhi::kernels) struct KernelPipelineSharedByItsDescriptorRi
 
 impl Drop for KernelPipelineSharedByItsDescriptorRings {
     fn drop(&mut self) {
+        let device = self.device.device();
         unsafe {
             self.samplers.destroy();
-            self.device.destroy_pipeline(self.pipeline, None);
-            self.device
-                .destroy_pipeline_layout(self.pipeline_layout, None);
-            self.device
-                .destroy_descriptor_set_layout(self.descriptor_set_layout, None);
+            device.destroy_pipeline(self.pipeline, None);
+            device.destroy_pipeline_layout(self.pipeline_layout, None);
+            device.destroy_descriptor_set_layout(self.descriptor_set_layout, None);
             if let Some(shader_module) = self.shader_module {
-                self.device.destroy_shader_module(shader_module, None);
+                device.destroy_shader_module(shader_module, None);
             }
         }
     }

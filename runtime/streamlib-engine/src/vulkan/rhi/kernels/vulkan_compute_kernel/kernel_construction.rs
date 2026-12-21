@@ -200,7 +200,7 @@ impl VulkanComputeKernelInner {
 
         // From here every error drops the shared pipeline, which destroys it.
         let shared_pipeline = Arc::new(KernelPipelineSharedByItsDescriptorRings {
-            device: device.clone(),
+            device: Arc::clone(vulkan_device),
             pipeline,
             pipeline_layout,
             descriptor_set_layout,
