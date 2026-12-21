@@ -59,6 +59,13 @@ impl StagesAndAccesses {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum ImageAspect {
     Color,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "a pass list names it once it records the planned barriers"
+        )
+    )]
     Depth,
 }
 
@@ -90,4 +97,10 @@ pub(crate) struct BufferBarrierOfABatch {
 pub(crate) struct BarrierBatch {
     pub(crate) images: Vec<ImageBarrierOfABatch>,
     pub(crate) buffers: Vec<BufferBarrierOfABatch>,
+}
+
+impl BarrierBatch {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.images.is_empty() && self.buffers.is_empty()
+    }
 }

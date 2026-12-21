@@ -20,6 +20,7 @@ use crate::vulkan::rhi::{
     VulkanGraphicsKernel, VulkanStage,
 };
 
+mod command_recorder_barrier_batches;
 mod command_recorder_barriers_and_layout_transitions;
 mod command_recorder_clears;
 mod command_recorder_copies;

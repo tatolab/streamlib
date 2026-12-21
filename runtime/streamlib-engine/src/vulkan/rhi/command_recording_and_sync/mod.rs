@@ -4,13 +4,6 @@
 //! Command buffers, queues, recorders and their barrier flags, submission completion and
 //! timeline semaphores.
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "only a render graph's tests plan a batch until the recorder records one"
-    )
-)]
 pub(super) mod barrier_batch;
 pub(super) mod timeline_submit_infos;
 pub(super) mod vulkan_command_buffer;

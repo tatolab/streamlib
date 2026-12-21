@@ -3,7 +3,9 @@
 
 //! Image and buffer barriers, image layout transitions, and the release of an image to the external queue family.
 
+use super::command_recorder_barrier_batches::one_barrier_over_the_whole_of;
 use super::*;
+use crate::vulkan::rhi::{BarrierBatch, BufferBarrierOfABatch, StagesAndAccesses};
 
 /// Every mip level of every array layer of an image, of `aspect_mask`.
 pub(super) fn every_subresource_of_aspect(
@@ -19,11 +21,11 @@ pub(super) fn every_subresource_of_aspect(
 }
 
 impl RhiCommandRecorderInner {
-    /// Image layout transition. Caller supplies `from_layout` (typically
+    /// Image layout transition over every level of every layer, of the
+    /// color aspect. Caller supplies `from_layout` (typically
     /// `registration.current_layout()` from `TextureRegistration`), the
     /// target `to_layout`, and the surrounding stage/access masks.
-    /// Records a single `cmd_pipeline_barrier2` with one image memory
-    /// barrier; updating any `TextureRegistration` after the barrier is
+    /// Records it as a batch of one; updating any `TextureRegistration` after the barrier is
     /// the caller's responsibility.
     #[tracing::instrument(level = "trace", skip(self, texture), fields(label = %self.label, from = ?from_layout, to = ?to_layout))]
     pub(crate) fn record_image_barrier(
@@ -37,38 +39,22 @@ impl RhiCommandRecorderInner {
         to_access: VulkanAccess,
     ) -> Result<()> {
         self.expect_recording("record_image_barrier")?;
-
-        use crate::host_rhi::HostTextureExt;
-        let image = texture.vulkan_inner().image().ok_or_else(|| {
+        let barrier = one_barrier_over_the_whole_of(
+            texture,
+            StagesAndAccesses::of(from_stage, from_access),
+            StagesAndAccesses::of(to_stage, to_access),
+            (from_layout, to_layout),
+        )
+        .ok_or_else(|| {
             Error::GpuError(format!(
                 "RhiCommandRecorder '{}': record_image_barrier: texture has no VkImage",
                 self.label
             ))
         })?;
-
-        let subresource = every_subresource_of_aspect(vk::ImageAspectFlags::COLOR);
-
-        let barrier = vk::ImageMemoryBarrier2::builder()
-            .src_stage_mask(from_stage.as_vk())
-            .src_access_mask(from_access.as_vk())
-            .dst_stage_mask(to_stage.as_vk())
-            .dst_access_mask(to_access.as_vk())
-            .old_layout(from_layout.as_vk())
-            .new_layout(to_layout.as_vk())
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(image)
-            .subresource_range(subresource)
-            .build();
-
-        let barriers = [barrier];
-        let dep = vk::DependencyInfo::builder()
-            .image_memory_barriers(&barriers)
-            .build();
-        unsafe {
-            self.device.cmd_pipeline_barrier2(self.command_buffer, &dep);
-        }
-        Ok(())
+        self.record_barrier_batch(&BarrierBatch {
+            images: vec![barrier],
+            buffers: Vec::new(),
+        })
     }
 
     /// Release `texture` to `VK_QUEUE_FAMILY_EXTERNAL` in `layout`, after
@@ -121,27 +107,13 @@ impl RhiCommandRecorderInner {
         from_access: VulkanAccess,
         to_access: VulkanAccess,
     ) -> Result<()> {
-        self.expect_recording("record_buffer_barrier")?;
-
-        let barrier = vk::BufferMemoryBarrier2::builder()
-            .src_stage_mask(from_stage.as_vk())
-            .src_access_mask(from_access.as_vk())
-            .dst_stage_mask(to_stage.as_vk())
-            .dst_access_mask(to_access.as_vk())
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .buffer(buffer.vk_buffer())
-            .offset(0)
-            .size(buffer.vk_buffer_size())
-            .build();
-
-        let barriers = [barrier];
-        let dep = vk::DependencyInfo::builder()
-            .buffer_memory_barriers(&barriers)
-            .build();
-        unsafe {
-            self.device.cmd_pipeline_barrier2(self.command_buffer, &dep);
-        }
-        Ok(())
+        self.record_barrier_batch(&BarrierBatch {
+            images: Vec::new(),
+            buffers: vec![BufferBarrierOfABatch {
+                buffer: buffer.vk_buffer().as_raw(),
+                src: StagesAndAccesses::of(from_stage, from_access),
+                dst: StagesAndAccesses::of(to_stage, to_access),
+            }],
+        })
     }
 }

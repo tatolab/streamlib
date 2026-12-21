@@ -186,6 +186,26 @@ impl VulkanGraphicsKernelInner {
         )
     }
 
+    /// `draw`, its viewport and scissor the whole of `extent` where it names
+    /// none.
+    fn draw_over_the_whole_extent(draw: OffscreenDraw, extent: (u32, u32)) -> DrawKind {
+        let (width, height) = extent;
+        let viewport = Viewport::full(width, height);
+        let scissor = ScissorRect::full(width, height);
+        match draw {
+            OffscreenDraw::Draw(d) => DrawKind::Draw(DrawCall {
+                viewport: d.viewport.or(Some(viewport)),
+                scissor: d.scissor.or(Some(scissor)),
+                ..d
+            }),
+            OffscreenDraw::DrawIndexed(d) => DrawKind::DrawIndexed(DrawIndexedCall {
+                viewport: d.viewport.or(Some(viewport)),
+                scissor: d.scissor.or(Some(scissor)),
+                ..d
+            }),
+        }
+    }
+
     /// [`Self::record_offscreen_pass`] of attachments already resolved and
     /// checked, refusing only staged state the draw is missing.
     fn record_resolved_offscreen_pass(
@@ -198,21 +218,7 @@ impl VulkanGraphicsKernelInner {
         extent: (u32, u32),
         draw: OffscreenDraw,
     ) -> Result<()> {
-        let (width, height) = extent;
-        let viewport = Viewport::full(width, height);
-        let scissor = ScissorRect::full(width, height);
-        let offscreen_draw = match draw {
-            OffscreenDraw::Draw(d) => DrawKind::Draw(DrawCall {
-                viewport: d.viewport.or(Some(viewport)),
-                scissor: d.scissor.or(Some(scissor)),
-                ..d
-            }),
-            OffscreenDraw::DrawIndexed(d) => DrawKind::DrawIndexed(DrawIndexedCall {
-                viewport: d.viewport.or(Some(viewport)),
-                scissor: d.scissor.or(Some(scissor)),
-                ..d
-            }),
-        };
+        let offscreen_draw = Self::draw_over_the_whole_extent(draw, extent);
         let pending = self.check_the_staged_state_for(frame_index, staged, &offscreen_draw)?;
 
         unsafe {
@@ -260,7 +266,41 @@ impl VulkanGraphicsKernelInner {
                 .image_memory_barriers(&barriers)
                 .build();
             self.device.cmd_pipeline_barrier2(command_buffer, &dep);
+        }
+        self.record_the_rendering_scope(
+            command_buffer,
+            frame_index,
+            &pending,
+            color_attachments_resolved,
+            depth_attachment,
+            extent,
+            offscreen_draw,
+        );
+        Ok(())
+    }
 
+    /// Begin rendering into the attachments, each cleared or loaded as its
+    /// start says and stored, record the draw, and end rendering: the
+    /// pass's rendering scope, each attachment already in its attachment
+    /// layout.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the pass's command buffer, ring slot, staged state, attachments, extent and draw"
+    )]
+    fn record_the_rendering_scope(
+        &self,
+        command_buffer: vk::CommandBuffer,
+        frame_index: u32,
+        pending: &PendingState,
+        color_attachments_resolved: &[ResolvedColorAttachment],
+        depth_attachment: Option<&ResolvedDepthAttachment>,
+        extent: (u32, u32),
+        offscreen_draw: DrawKind,
+    ) {
+        let (width, height) = extent;
+        // SAFETY: the command buffer is recording, and every view names a
+        // live image the recording holds until its submission completes.
+        unsafe {
             // Build dynamic-rendering color attachments.
             let color_attachments: Vec<vk::RenderingAttachmentInfo> = color_attachments_resolved
                 .iter()
@@ -325,14 +365,15 @@ impl VulkanGraphicsKernelInner {
         self.record_bind_and_draw_into_the_command_buffer(
             command_buffer,
             frame_index,
-            &pending,
+            pending,
             offscreen_draw,
         );
 
+        // SAFETY: the rendering scope begun above is open on this command
+        // buffer.
         unsafe {
             self.device.cmd_end_rendering(command_buffer);
         }
-        Ok(())
     }
 
     /// `staged`, refused when any of it this draw needs is missing, with its
