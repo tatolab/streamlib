@@ -38,7 +38,8 @@ use crate::core::context::pass_declaration::{
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::{
     A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, BoundResource,
-    GpuContextLimitedAccess, LoweredPassNamed, PassListBoundForOneSubmission, PassListHandedOff,
+    FrameProgramTickTurnToSubmit, GpuContextLimitedAccess, LoweredPassNamed,
+    PassListBoundForOneSubmission, PassListHandedOff,
 };
 use crate::core::error::{Error, Result};
 
@@ -91,9 +92,15 @@ pub(in super::super) fn handle_declare_frame_program(
     let answered = resolve_a_frame_program(sandbox, registry, request).and_then(|mut resolved| {
         refuse_a_name_a_retained_program_holds(registry, &resolved)?;
         let resolving_once = resolution_started.elapsed();
-        run_one_tick(sandbox, registry, &mut resolved, tick)
-            .map(|answered| answered.with_the_resolving_once_counted(resolving_once))
-            .map_err(|refused| refused.refusal)
+        run_one_tick(
+            sandbox,
+            registry,
+            &mut resolved,
+            tick,
+            FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+        )
+        .map(|answered| answered.with_the_resolving_once_counted(resolving_once))
+        .map_err(|refused| refused.refusal)
     });
     reply_to_one_tick(registry, request_id, answered)
 }
@@ -111,7 +118,14 @@ pub(in super::super) fn handle_one_tick(
     reply_to_one_tick(
         registry,
         request_id,
-        run_one_tick(sandbox, registry, resolved, tick).map_err(|refused| refused.refusal),
+        run_one_tick(
+            sandbox,
+            registry,
+            resolved,
+            tick,
+            FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+        )
+        .map_err(|refused| refused.refusal),
     )
 }
 
@@ -310,6 +324,12 @@ struct WhatAPassListReads {
 /// The GPU times of a retained program's submission are kept for the answer to
 /// a later tick of it, and any other's for the next reply.
 ///
+/// Everything up to the recording is the tick's own work; it records and
+/// submits in `turn`, waiting for it first and letting go of it once the
+/// queue has the submission, so ticks compiled together prepare at once and
+/// submit in node order. A tick that ends before it submits lets go of its
+/// turn as it ends.
+///
 /// The tick follows the extent it carries, and is held by a
 /// [`TickInFlight`] until its submission is queued: from there the extent
 /// and what it replaced for the node's lists stay as it left them, and a
@@ -329,6 +349,7 @@ pub(super) fn run_one_tick(
     registry: &EscalateHandleRegistry,
     resolved: &mut FrameProgramResolved,
     mut tick: FrameProgramTick<'_>,
+    turn: FrameProgramTickTurnToSubmit,
 ) -> std::result::Result<OneTickAnswered, OneTickRefused> {
     let mut tick_in_flight =
         TickInFlight::following(sandbox, registry, resolved, tick.extent_to_follow)?;
@@ -581,7 +602,8 @@ pub(super) fn run_one_tick(
                 .iter()
                 .any(|surface_id| held.is_a_pixel_buffer_handed_out_as_a_raw_handle(surface_id))
         });
-    let in_flight = host_gpu_context.submit_the_lowered_passes(&passes)?;
+    let in_flight =
+        turn.submitting_in_it(|| host_gpu_context.submit_the_lowered_passes(&passes))?;
     if let Some(submission) = in_flight.submission() {
         if let Some(frame_reservation) = frame_reservation {
             frame_reservation

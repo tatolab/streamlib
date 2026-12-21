@@ -54,6 +54,9 @@ pub(crate) struct WhatAHelperPlacedNodeReaches {
     /// render submissions; `None` for a helper no node's context spawned.
     pub(crate) render_submissions_of_the_node:
         Option<crate::core::context::RenderSubmissionsOfOneNode>,
+    /// The clock of the node's project, whose compile point compiles the node's frame program
+    /// ticks while the node is on its beat; `None` for a helper no node's context spawned.
+    pub(crate) project_clock_of_the_node: Option<Arc<crate::core::context::ProjectClock>>,
 }
 
 /// Replace the stream facts the helper's output port carries.

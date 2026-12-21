@@ -155,34 +155,27 @@ pub(crate) struct DepthToTellOneNode {
     told_at: WhereANodeIsTold,
 }
 
-/// The depth each node of `by_how_they_run` that runs in each step, and has a
-/// host or a helper process to tell, runs at in each step: each continuous
-/// node, and each reactive node `beat_inbound_links` gives a link from one, as
-/// [`TheBarriersNodesByHowTheyRun::beat_inbound_links_of_each_reactive_node`]
-/// found them among `links`.
+/// Each node of `by_how_they_run` among `depths` that has a host or a helper
+/// process to tell, with the depth `depths` gives it in each step, as
+/// [`depths_of_the_continuous_nodes_and_their_followers`] found them.
 pub(super) fn depths_to_tell_the_nodes_in_each_step(
     by_how_they_run: &TheBarriersNodesByHowTheyRun<'_>,
-    beat_inbound_links: &BTreeMap<String, Vec<String>>,
-    links: &[OneLinkOfTheGraph],
+    depths: &BTreeMap<String, u32>,
 ) -> Vec<DepthToTellOneNode> {
-    depths_of_the_continuous_nodes_and_their_followers(
-        &by_how_they_run.roots_of_the_beat,
-        beat_inbound_links,
-        links,
-    )
-    .into_iter()
-    .filter_map(|(node_run_id, depth)| {
-        let told = by_how_they_run
-            .where_each_is_told
-            .get(node_run_id.as_str())?;
-        Some(DepthToTellOneNode {
-            told_at: told.told_at.clone(),
-            waits_at_depth: told.waits_at_depth,
-            node_run_id,
-            depth,
+    depths
+        .iter()
+        .filter_map(|(node_run_id, depth)| {
+            let told = by_how_they_run
+                .where_each_is_told
+                .get(node_run_id.as_str())?;
+            Some(DepthToTellOneNode {
+                told_at: told.told_at.clone(),
+                waits_at_depth: told.waits_at_depth,
+                node_run_id: node_run_id.clone(),
+                depth: *depth,
+            })
         })
-    })
-    .collect()
+        .collect()
 }
 
 /// Tell each node in `depths` its depth in each step: a node on this

@@ -123,6 +123,8 @@ pub use clocks::project_beat_driven_by_its_source::{
     WhoseFramesTheAnchorCounts, the_tick_a_device_frame_is_written_on,
 };
 #[cfg(test)]
+pub(crate) use clocks::project_clock::HowACollectionCompiles;
+#[cfg(test)]
 pub(crate) use clocks::project_clock::assert_project_time_never_steps_back_while;
 pub(crate) use clocks::project_clock::project_time_now_ns_on;
 pub use clocks::project_clock::{
@@ -134,7 +136,10 @@ pub use clocks::project_clock::{
     step_open_to_depth_on_a_published_clock, ticks_passed_over_between,
 };
 pub use clocks::project_clock::{DeviceFrameReport, DeviceFrameWritesHeldOff};
-pub(crate) use clocks::project_clock::{RenderSubmission, machine_monotonic_now_ns};
+pub(crate) use clocks::project_clock::{
+    FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit, FrameProgramWorkerNumber,
+    RenderSubmission, machine_monotonic_now_ns,
+};
 pub(crate) use clocks::video_capture_instant_resolver::{
     DeviceReportedCaptureStamp, VideoCaptureInstantResolver,
 };

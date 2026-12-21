@@ -1,0 +1,514 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The frame programs of a project's GPU nodes on the beat, each ticked over
+//! its own helper's channel, compiled at the project clock's one compile
+//! point: ticks of members at one depth are compiled together, in node
+//! order, and a member whose helper is gone holds no other member's tick
+//! past its cutoff.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use super::a_picture_handed_off_at_its_submit_tests::a_square_picture_whose_writes_signal;
+use super::retained_frame_program_under_test::{
+    GREEN, GREEN_RGBA, HelperDeclaringPrograms, RED, a_delta_of, a_draw, a_draw_pass,
+    a_fixed_square, a_program, a_registered_texture, a_surface, taking_its_color_per_frame,
+    with_the_color,
+};
+use super::*;
+use crate::core::compiler::compiler_ops::subprocess_bridge::{
+    FrameProgramTickDispatch, FrameProgramTicksOfOneNode, FrameProgramWorkerUnderTest,
+    LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, the_engines_frame_program_tick, the_helpers_side_of,
+};
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
+use crate::core::context::{HowACollectionCompiles, ProjectClock, ProjectClockSpec};
+use crate::iceoryx2::{FrameProgramChannelServiceNames, FrameProgramTickOutcome};
+use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+
+const SIDE: u32 = 16;
+
+/// A member on the beat: its helper, the program it declared, drawing the
+/// color each delta carries into `surface_id`, and its frame program worker.
+pub(super) struct MemberOnTheBeat {
+    helper: HelperDeclaringPrograms,
+    pub(super) retained: EscalateResponseFrameProgramRetained,
+    pub(super) channel: FrameProgramChannelServiceNames,
+    surface_id: String,
+    _target: TargetOfAMember,
+    worker: FrameProgramWorkerUnderTest,
+}
+
+/// What a member draws each tick.
+pub(super) struct WhatAMemberDraws {
+    /// The side of the square target it draws into, in pixels.
+    pub(super) target_side: u32,
+    /// How many times each tick draws into the target.
+    pub(super) draws_each_tick: usize,
+    /// How many slots the descriptor ring of the kernel it draws through
+    /// holds.
+    pub(super) slots_of_its_kernel_ring: u32,
+    /// Whether the target's writes signal a completion timeline of its own,
+    /// so each tick is answered at its submit rather than once it completes.
+    pub(super) target_handed_off_at_its_submit: bool,
+}
+
+/// A member's target, held while the member draws into it, with the
+/// completion timeline its writes signal, where they signal one.
+struct TargetOfAMember {
+    _texture: crate::core::context::PooledTextureHandle,
+    _completion_timeline: Option<Arc<HostVulkanTimelineSemaphore>>,
+}
+
+impl MemberOnTheBeat {
+    /// The node `node`, drawing once into a small target, its ticks
+    /// compiled at `project_clock`'s compile point.
+    fn of(node: &str, project_clock: &Arc<ProjectClock>) -> Self {
+        Self::of_ticking_through(node, project_clock, |tick_dispatch| tick_dispatch)
+    }
+
+    /// [`Self::of`], its worker ticking through what `around` makes of the
+    /// engine's tick dispatch.
+    fn of_ticking_through(
+        node: &str,
+        project_clock: &Arc<ProjectClock>,
+        around: impl FnOnce(FrameProgramTickDispatch) -> FrameProgramTickDispatch,
+    ) -> Self {
+        Self::drawing_through(
+            node,
+            project_clock,
+            WhatAMemberDraws {
+                target_side: SIDE,
+                draws_each_tick: 1,
+                slots_of_its_kernel_ring: 2,
+                target_handed_off_at_its_submit: false,
+            },
+            around,
+        )
+    }
+
+    /// The node `node`, drawing `what` each tick, its ticks compiled at
+    /// `project_clock`'s compile point.
+    pub(super) fn drawing(
+        node: &str,
+        project_clock: &Arc<ProjectClock>,
+        what: WhatAMemberDraws,
+    ) -> Self {
+        Self::drawing_through(node, project_clock, what, |tick_dispatch| tick_dispatch)
+    }
+
+    /// [`Self::drawing`], its worker ticking through what `around` makes of
+    /// the engine's tick dispatch.
+    fn drawing_through(
+        node: &str,
+        project_clock: &Arc<ProjectClock>,
+        what: WhatAMemberDraws,
+        around: impl FnOnce(FrameProgramTickDispatch) -> FrameProgramTickDispatch,
+    ) -> Self {
+        let sandbox = a_gpu_sandbox();
+        let registry = EscalateHandleRegistry::new();
+        let ticks_of_the_node = FrameProgramTicksOfOneNode::of_a_new_worker(
+            node.to_string(),
+            Some(Arc::clone(project_clock)),
+        );
+        let worker = FrameProgramWorkerUnderTest::of_the_registry_ticking_through_for(
+            Arc::clone(&registry),
+            around(the_engines_frame_program_tick(
+                sandbox.clone(),
+                Arc::downgrade(&registry),
+                None,
+                ticks_of_the_node.clone(),
+            )),
+            ticks_of_the_node,
+        );
+        let helper = HelperDeclaringPrograms::of_the_node_keeping_its_handles_in(
+            node,
+            sandbox,
+            Arc::clone(&registry),
+        );
+        let paint = helper.a_paint_kernel_whose_ring_holds(what.slots_of_its_kernel_ring);
+        let surface_id = format!("{node}-target");
+        let target = if what.target_handed_off_at_its_submit {
+            let (target, completion_timeline) = a_square_picture_whose_writes_signal(
+                &helper.sandbox,
+                &surface_id,
+                what.target_side,
+            );
+            TargetOfAMember {
+                _texture: target,
+                _completion_timeline: Some(completion_timeline),
+            }
+        } else {
+            TargetOfAMember {
+                _texture: a_registered_texture(&helper.sandbox, &surface_id, what.target_side),
+                _completion_timeline: None,
+            }
+        };
+        let draw_passes = (0..what.draws_each_tick)
+            .map(|_| {
+                a_draw_pass(taking_its_color_per_frame(a_draw(
+                    &paint,
+                    0,
+                    None,
+                    Some(RED),
+                    a_fixed_square(what.target_side),
+                )))
+            })
+            .collect();
+        let retained = helper.declare_ok(a_program(
+            "scene",
+            vec![a_surface(&surface_id)],
+            draw_passes,
+            Vec::new(),
+        ));
+        let channel = retained
+            .channel
+            .clone()
+            .expect("a retained program's reply names its channel");
+        Self {
+            helper,
+            retained,
+            channel,
+            surface_id,
+            _target: target,
+            worker,
+        }
+    }
+
+    /// Have the helper tick `tick` in `color` on a thread of its own; the
+    /// thread answers how long it waited for the answer, and the answer.
+    fn tick_on_its_thread(
+        &self,
+        tick: u64,
+        color: [f32; 4],
+    ) -> std::thread::JoinHandle<(Duration, crate::iceoryx2::FrameProgramTickAnswered)> {
+        let channel = self.channel.clone();
+        let mut delta = *a_delta_of(&self.retained, tick);
+        with_the_color(&mut delta, &self.retained, 0, color);
+        std::thread::spawn(move || {
+            let channel = the_helpers_side_of(channel);
+            let sent_at = Instant::now();
+            let answered = channel
+                .send_a_delta_and_wait_for_its_answer(
+                    |sent| *sent = delta,
+                    LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
+                )
+                .expect("the worker answers the tick");
+            (sent_at.elapsed(), answered)
+        })
+    }
+
+    /// Have the helper send the tick `tick` on a thread of its own, which
+    /// waits for an answer that may never come.
+    fn send_a_tick_on_its_thread(&self, tick: u64) -> std::thread::JoinHandle<()> {
+        let channel = self.channel.clone();
+        let delta = *a_delta_of(&self.retained, tick);
+        std::thread::spawn(move || {
+            let _answered_or_not = the_helpers_side_of(channel)
+                .send_a_delta_and_wait_for_its_answer(
+                    |sent| *sent = delta,
+                    LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
+                );
+        })
+    }
+}
+
+/// A clock running free of the step barrier, with `depths` placed on its beat.
+pub(super) fn a_free_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<ProjectClock> {
+    a_clock_with_on_its_beat(ProjectClockSpec::real(), depths)
+}
+
+/// A clock stepping behind the step barrier, with `depths` placed on its
+/// beat: a collection compiles once every member is in, or by the ledger.
+fn a_stepped_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<ProjectClock> {
+    a_clock_with_on_its_beat(
+        ProjectClockSpec::Stepped {
+            step_ns: 16_666_667,
+            pace: None,
+            stop_after_steps: None,
+        },
+        depths,
+    )
+}
+
+/// A clock running as `spec` says, with `depths` placed on its beat.
+fn a_clock_with_on_its_beat(spec: ProjectClockSpec, depths: &[(&str, u32)]) -> Arc<ProjectClock> {
+    let project_clock = Arc::new(ProjectClock::starting_now(spec));
+    project_clock
+        .frame_program_compile_point()
+        .tell_the_depths_on_the_beat(
+            depths
+                .iter()
+                .map(|(node, depth)| ((*node).to_owned(), *depth))
+                .collect::<BTreeMap<_, _>>(),
+        );
+    project_clock
+}
+
+/// Wait, at most `within`, until `holds` is true: whether it came to be.
+fn comes_to_hold(within: Duration, holds: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + within;
+    while !holds() {
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    true
+}
+
+/// Have each of `members` tick twice, together, on `project_clock`, the
+/// ledger compiling each collection as it opens rather than at a cutoff, so
+/// each is a member expected in the collections after.
+fn each_ticks_twice_together(project_clock: &ProjectClock, members: &[&MemberOnTheBeat]) {
+    for tick in 1..=2 {
+        let ticking: Vec<_> = members
+            .iter()
+            .map(|member| member.tick_on_its_thread(tick, RED))
+            .collect();
+        while !ticking.iter().all(std::thread::JoinHandle::is_finished) {
+            project_clock
+                .frame_program_compile_point()
+                .compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| true);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        for ticking in ticking {
+            assert_it_ran(&ticking.join().unwrap().1);
+        }
+    }
+}
+
+const LONGEST_A_TEARDOWN_TAKES: Duration = Duration::from_secs(2);
+
+const LONGEST_A_TICK_TAKES_TO_REACH_ITS_TURN: Duration = Duration::from_secs(2);
+
+fn assert_it_runs_free_of_the_barrier(project_clock: &ProjectClock) {
+    assert!(
+        matches!(
+            project_clock.how_a_collection_of_frame_program_ticks_compiles(),
+            HowACollectionCompiles::ByItsCutoff(_)
+        ),
+        "a real clock runs free of the barrier"
+    );
+}
+
+fn assert_it_ran(answered: &crate::iceoryx2::FrameProgramTickAnswered) {
+    assert!(
+        matches!(
+            answered.outcome(),
+            Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed)
+        ),
+        "the tick ran: {answered:?}"
+    );
+}
+
+/// Two members at one depth tick together: once each is expected, a tick is
+/// compiled with the other's, both draw what their deltas carry, and the
+/// compile point counts every tick it compiled.
+///
+/// Red with each worker ticking on its own: the compile point counts nothing.
+#[test]
+fn members_on_the_beat_are_compiled_at_the_clocks_compile_point() {
+    let project_clock = a_free_clock_with_on_its_beat(&[("a_render", 0), ("b_grade", 0)]);
+    let render = MemberOnTheBeat::of("a_render", &project_clock);
+    let grade = MemberOnTheBeat::of("b_grade", &project_clock);
+
+    for (tick, color) in [(1, RED), (2, RED), (3, GREEN), (4, GREEN)] {
+        let both = [
+            render.tick_on_its_thread(tick, color),
+            grade.tick_on_its_thread(tick, color),
+        ];
+        for ticking in both {
+            let (_, answered) = ticking.join().unwrap();
+            assert_it_ran(&answered);
+            assert_eq!(answered.tick, tick);
+        }
+    }
+
+    for member in [&render, &grade] {
+        member.helper.assert_every_pixel_of_is(
+            &member.surface_id,
+            GREEN_RGBA,
+            "each member draws the color of its latest delta",
+        );
+    }
+    let counted = project_clock.frame_program_compile_point().counted();
+    assert_eq!(counted.ticks_compiled, 8, "{counted:?}");
+    assert!(
+        counted.compiles < counted.ticks_compiled,
+        "ticks of the two members are compiled together: {counted:?}"
+    );
+}
+
+/// A member whose helper was killed sends no tick: the live member's first
+/// tick alone is compiled at its cutoff rather than waiting on it, and once
+/// the killed member's bridge is torn down, as it is when its helper dies,
+/// the live member's ticks no longer wait on it at all. Each tick is
+/// answered within the helper's own wait for an answer.
+///
+/// Red without the cutoff: the live member's tick waits for the killed one
+/// until its own wait for an answer runs out.
+#[test]
+fn a_killed_member_helper_delays_no_tick_past_its_cutoff() {
+    let project_clock = a_free_clock_with_on_its_beat(&[("killed", 0), ("live", 0)]);
+    assert_it_runs_free_of_the_barrier(&project_clock);
+    let compile_point = project_clock.frame_program_compile_point();
+    let killed = MemberOnTheBeat::of("killed", &project_clock);
+    let live = MemberOnTheBeat::of("live", &project_clock);
+    each_ticks_twice_together(&project_clock, &[&killed, &live]);
+
+    // The killed member's helper sends nothing from here on.
+    let before_the_first_tick_alone = compile_point.counted();
+    assert_it_ran(&live.tick_on_its_thread(3, GREEN).join().unwrap().1);
+    let after_the_first_tick_alone = compile_point.counted();
+    assert_it_ran(&live.tick_on_its_thread(4, GREEN).join().unwrap().1);
+    killed.worker.tear_the_bridge_down();
+    let before_once_it_left = compile_point.counted();
+    assert_it_ran(&live.tick_on_its_thread(5, GREEN).join().unwrap().1);
+    let once_it_left = compile_point.counted();
+
+    assert_eq!(
+        after_the_first_tick_alone.compiles_at_their_cutoff
+            - before_the_first_tick_alone.compiles_at_their_cutoff,
+        1,
+        "the first tick alone compiles at its cutoff: {after_the_first_tick_alone:?}"
+    );
+    assert_eq!(
+        (
+            once_it_left.compiles - before_once_it_left.compiles,
+            once_it_left.compiles_at_their_cutoff - before_once_it_left.compiles_at_their_cutoff,
+        ),
+        (1, 0),
+        "a member that left is expected no more: {once_it_left:?}"
+    );
+    live.helper.assert_every_pixel_of_is(
+        &live.surface_id,
+        GREEN_RGBA,
+        "the live member draws every tick",
+    );
+}
+
+/// A member later in node order waits to submit until the member before it
+/// in its compile has: behind the barrier both ticks are collected in one
+/// compile, and the earlier member, held before it prepares, keeps the later
+/// one waiting at its turn to submit, unanswered; once let go both are
+/// answered.
+///
+/// Red without a tick waiting for its turn: the later member never waits at
+/// its turn, and is answered while the earlier one is still held.
+#[test]
+fn a_member_submits_only_once_the_member_before_it_in_node_order_has() {
+    let project_clock = a_stepped_clock_with_on_its_beat(&[("a_held", 0), ("b_free", 0)]);
+    let compile_point = project_clock.frame_program_compile_point();
+    let held = MemberOnTheBeat::of("a_held", &project_clock);
+    let free = MemberOnTheBeat::of("b_free", &project_clock);
+    each_ticks_twice_together(&project_clock, &[&held, &free]);
+    let compiled_before = compile_point.counted();
+    let closed_before = compile_point.ticks_that_found_their_turn_closed();
+
+    let (held_tick, free_tick, free_waited_at_its_turn, free_answered_while_held) = held
+        .helper
+        .registry
+        .frame_programs_of_the_helper()
+        .while_the_program_is_held(held.retained.program_id, || {
+            let held_tick = held.tick_on_its_thread(3, GREEN);
+            let free_tick = free.tick_on_its_thread(3, GREEN);
+            let free_waited_at_its_turn =
+                comes_to_hold(LONGEST_A_TICK_TAKES_TO_REACH_ITS_TURN, || {
+                    compile_point.ticks_that_found_their_turn_closed() > closed_before
+                });
+            let free_answered_while_held = free_tick.is_finished();
+            (
+                held_tick,
+                free_tick,
+                free_waited_at_its_turn,
+                free_answered_while_held,
+            )
+        });
+
+    assert!(
+        free_waited_at_its_turn,
+        "the later member reaches its turn to submit and finds it closed"
+    );
+    assert!(
+        !free_answered_while_held,
+        "the later member submits only once the earlier one has"
+    );
+    for ticking in [held_tick, free_tick] {
+        let (_, answered) = ticking.join().unwrap();
+        assert_it_ran(&answered);
+        assert_eq!(answered.tick, 3);
+    }
+    let compiled_after = compile_point.counted();
+    assert_eq!(
+        (
+            compiled_after.compiles - compiled_before.compiles,
+            compiled_after.ticks_compiled - compiled_before.ticks_compiled,
+        ),
+        (1, 2),
+        "both ticks are collected in one compile: {compiled_after:?}"
+    );
+}
+
+/// A worker past its look at whether its helper was given up on, as its
+/// bridge's teardown gives the helper up and takes its node off the compile
+/// point, hands its tick in only after: the tick is withdrawn, so the
+/// teardown, waiting out the worker's tick, never waits on the other member.
+///
+/// Red without the compile point refusing a worker that left: the tick waits
+/// behind the barrier for the staying member, and the teardown with it.
+#[test]
+fn a_worker_whose_helper_was_given_up_on_as_it_ticked_holds_no_teardown() {
+    let project_clock = a_stepped_clock_with_on_its_beat(&[("leaving", 0), ("staying", 0)]);
+    let paused_past_its_look = Arc::new(AtomicBool::new(false));
+    let the_next_tick_pauses = Arc::new(AtomicBool::new(false));
+    let leaving = MemberOnTheBeat::of_ticking_through("leaving", &project_clock, |tick_dispatch| {
+        let project_clock = Arc::clone(&project_clock);
+        let paused_past_its_look = Arc::clone(&paused_past_its_look);
+        let the_next_tick_pauses = Arc::clone(&the_next_tick_pauses);
+        Arc::new(move |delta| {
+            if the_next_tick_pauses.swap(false, Ordering::AcqRel) {
+                paused_past_its_look.store(true, Ordering::Release);
+                comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || {
+                    project_clock
+                        .frame_program_compile_point()
+                        .counted()
+                        .workers_left
+                        > 0
+                });
+            }
+            tick_dispatch(delta)
+        })
+    });
+    let staying = MemberOnTheBeat::of("staying", &project_clock);
+    each_ticks_twice_together(&project_clock, &[&leaving, &staying]);
+    let compiled_before = project_clock.frame_program_compile_point().counted();
+
+    the_next_tick_pauses.store(true, Ordering::Release);
+    let _left_unanswered = leaving.send_a_tick_on_its_thread(3);
+    assert!(comes_to_hold(LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, || {
+        paused_past_its_look.load(Ordering::Acquire)
+    }));
+    let torn_down_in_time = std::thread::scope(|scope| {
+        let tearing_down = scope.spawn(|| leaving.worker.tear_the_bridge_down());
+        let torn_down_in_time =
+            comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || tearing_down.is_finished());
+        // Let a tick that did get in compile, so the teardown ends either way.
+        project_clock
+            .frame_program_compile_point()
+            .compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| true);
+        torn_down_in_time
+    });
+
+    assert!(
+        torn_down_in_time,
+        "the teardown waits on a tick handed in after its worker left"
+    );
+    let compiled_after = project_clock.frame_program_compile_point().counted();
+    assert_eq!(
+        compiled_after.ticks_compiled,
+        compiled_before.ticks_compiled
+    );
+}

@@ -11,6 +11,7 @@ use super::super::super::pass_lists::run_a_frame_program_tick;
 use super::a_resolved_list_runs_ticks_with_new_values_tests::bytes_of_the_color;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::FrameProgramEpochsOfOneNode;
+use crate::core::context::FrameProgramTickTurnToSubmit;
 use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::bytes_of_a_registered_texture;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram, EscalateRequestDrawPass,
@@ -100,6 +101,17 @@ impl HelperDeclaringPrograms {
         Self::of_the_node_over(node, a_gpu_sandbox())
     }
 
+    /// A kernel painting its uniform buffer's color, as [`Self::paint`]
+    /// does, whose descriptor ring holds `slots` slots.
+    pub(super) fn a_paint_kernel_whose_ring_holds(&self, slots: u32) -> String {
+        let mut registration = register_from_slang(
+            "paint-uniform-color-of-a-ring",
+            super::a_resolved_list_runs_ticks_with_new_values_tests::PAINT_THE_UNIFORM_COLOR_FRAGMENT_SLANG,
+        );
+        registration.descriptor_sets_in_flight = slots;
+        register_graphics_kernel_or_panic(&self.sandbox, &self.registry, registration).handle_id
+    }
+
     /// Declare `request`, answered with the program it kept, or the
     /// refusal's message.
     pub(super) fn declare(
@@ -132,7 +144,12 @@ impl HelperDeclaringPrograms {
 
     /// Run the tick `delta` hands over.
     pub(super) fn tick(&self, delta: &FrameProgramDelta) -> FrameProgramTickAnswered {
-        run_a_frame_program_tick(&self.sandbox, &self.registry, delta)
+        run_a_frame_program_tick(
+            &self.sandbox,
+            &self.registry,
+            delta,
+            FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+        )
     }
 
     /// Run the tick `delta` hands over, which must run.

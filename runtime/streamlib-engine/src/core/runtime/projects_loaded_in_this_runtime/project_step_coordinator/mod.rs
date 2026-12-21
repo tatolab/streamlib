@@ -43,9 +43,13 @@ pub(crate) use the_barriers_part_of_the_graph::{
     BeatSourceResolution, OneTellingOfThePlacesOnTheBeatAtATime,
 };
 use the_barriers_part_of_the_graph::{
-    HowTheProjectsClockRuns, beat_inbound_link_ids_told_to_a_node, step_progress_of_a_node,
+    HowTheProjectsClockRuns, TheBarriersNodesByHowTheyRun, TheBarriersPartOfTheGraph,
+    beat_inbound_link_ids_told_to_a_node, step_progress_of_a_node,
 };
-use waves::{depths_to_tell_the_nodes_in_each_step, tell_the_nodes_their_depths_in_each_step};
+use waves::{
+    depths_of_the_continuous_nodes_and_their_followers, depths_to_tell_the_nodes_in_each_step,
+    tell_the_nodes_their_depths_in_each_step,
+};
 
 /// Longest the coordinator waits for a node to note progress before it reads
 /// the ledger again.
@@ -277,6 +281,19 @@ impl StepLedgerReading {
             .map(|node| node.display_name.as_str())
     }
 
+    /// Whether the node `node_run_id` will run no more in step `step_index`:
+    /// it finished it, ended, is restarting its helper, or is no longer on
+    /// the ledger.
+    pub(crate) fn has_finished_the_step(&self, node_run_id: &str, step_index: u64) -> bool {
+        self.nodes_by_node_run_id
+            .get(node_run_id)
+            .is_none_or(|node| {
+                node.has_ended()
+                    || node.is_restarting_its_helper_inside_the_barrier
+                    || node.step_progress.lets_the_step_close(step_index)
+            })
+    }
+
     /// Whether step `step_index` closes on this reading: no node inside the
     /// barrier restarting its helper, every node idle, every node that
     /// finishes every step finished it, and every link carries no bag beyond the ones `in_flight_before_the_ledger_saw_it` holds.
@@ -344,7 +361,8 @@ impl StepLedgerLinkBaselines {
 /// reactive node which of its inbound links come from nodes that run in each
 /// step, in `turn`, while `project_clock` runs behind the step barrier: the
 /// depth first, so a node that follows the steps from here on waits at the
-/// wave it was told.
+/// wave it was told. The clock's frame program compile point is told each
+/// node's depth too, as its collections follow the waves.
 fn tell_the_nodes_their_places_in_each_step(
     graph: &RwLock<Graph>,
     turn: &OneTellingOfThePlacesOnTheBeatAtATime,
@@ -355,13 +373,17 @@ fn tell_the_nodes_their_places_in_each_step(
         HowTheProjectsClockRuns::SteppingBehindTheBarrier,
         graph,
         |the_barriers_part, by_how_they_run| {
-            let beat_inbound_links =
-                by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
+            let ThePlacesOnTheBeat {
+                beat_inbound_links,
+                depths,
+            } = the_places_on_the_beat(the_barriers_part, &by_how_they_run);
             tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
                 &by_how_they_run,
-                &beat_inbound_links,
-                &the_barriers_part.links,
+                &depths,
             ));
+            project_clock
+                .frame_program_compile_point()
+                .tell_the_depths_on_the_beat(depths);
             tell_the_reactive_nodes_their_beat_inbound_links(
                 beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
             );
@@ -370,9 +392,11 @@ fn tell_the_nodes_their_places_in_each_step(
 }
 
 /// Tell each reactive node of `graph` which of its inbound links come from
-/// nodes on the beat, in `turn`, while `project_clock` runs free of the step
-/// barrier; the node its clock's beat source names, as the graph holds it
-/// now. `None`, telling nothing, while the clock runs behind the barrier.
+/// nodes on the beat, and the clock's frame program compile point the depth
+/// on the beat of each node on it, in `turn`, while `project_clock` runs free
+/// of the step barrier; the node its clock's beat source names, as the graph
+/// holds it now. `None`, telling nothing, while the clock runs behind the
+/// barrier.
 pub(crate) fn tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
     graph: &RwLock<Graph>,
     turn: &OneTellingOfThePlacesOnTheBeatAtATime,
@@ -383,14 +407,46 @@ pub(crate) fn tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
         HowTheProjectsClockRuns::RunningFree,
         graph,
         |the_barriers_part, by_how_they_run| {
-            let beat_inbound_links =
-                by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
+            let ThePlacesOnTheBeat {
+                beat_inbound_links,
+                depths,
+            } = the_places_on_the_beat(the_barriers_part, &by_how_they_run);
+            project_clock
+                .frame_program_compile_point()
+                .tell_the_depths_on_the_beat(depths);
             tell_the_reactive_nodes_their_beat_inbound_links(
                 beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
             );
             the_barriers_part.beat_source.clone()
         },
     )
+}
+
+/// Where the nodes of the barrier's part of the graph stand on the beat.
+struct ThePlacesOnTheBeat {
+    /// Each reactive node's inbound links from nodes on the beat.
+    beat_inbound_links: BTreeMap<String, Vec<String>>,
+    /// Each node on the beat by its depth on it.
+    depths: BTreeMap<String, u32>,
+}
+
+/// Where the nodes of `the_barriers_part` stand on the beat, by how they run
+/// as `by_how_they_run` sorts them.
+fn the_places_on_the_beat(
+    the_barriers_part: &TheBarriersPartOfTheGraph,
+    by_how_they_run: &TheBarriersNodesByHowTheyRun<'_>,
+) -> ThePlacesOnTheBeat {
+    let beat_inbound_links =
+        by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
+    let depths = depths_of_the_continuous_nodes_and_their_followers(
+        &by_how_they_run.roots_of_the_beat,
+        &beat_inbound_links,
+        &the_barriers_part.links,
+    );
+    ThePlacesOnTheBeat {
+        beat_inbound_links,
+        depths,
+    }
 }
 
 /// Note on `project_clock` the node its beat source names now, as `resolved`,
@@ -787,6 +843,11 @@ fn watch_the_open_step_until_it_closes(
         }
         drop(project);
         baselines.follow_the_links_in(&reading);
+        project_clock
+            .frame_program_compile_point()
+            .compile_each_collection_the_rest_of_whose_members_finished_the_step(|node_run_id| {
+                reading.has_finished_the_step(node_run_id, step_index)
+            });
         let closes = reading.lets_the_step_close(step_index, baselines);
         let wave_to_open = (!closes)
             .then(|| reading.wave_that_may_open(step_index, baselines))

@@ -35,7 +35,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseFrameProgramRetained, EscalateResponseOk,
 };
-use crate::core::context::GpuContextLimitedAccess;
+use crate::core::context::{FrameProgramTickTurnToSubmit, GpuContextLimitedAccess};
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
     FrameProgramAnsweredExportedFrame, FrameProgramAnsweredGpuTime,
@@ -156,6 +156,19 @@ impl FrameProgramsOfOneHelper {
     /// The program numbered `program_id`.
     fn program(&self, program_id: u64) -> Option<Arc<Mutex<FrameProgramRetained>>> {
         self.locked_by_program_id().get(&program_id).cloned()
+    }
+
+    /// Run `while_held` holding the program `program_id`, so a tick of it
+    /// waits until it returns.
+    #[cfg(test)]
+    pub(crate) fn while_the_program_is_held<Returned>(
+        &self,
+        program_id: u64,
+        while_held: impl FnOnce() -> Returned,
+    ) -> Returned {
+        let program = self.program(program_id).expect("the program is kept");
+        let _held = locked(&program);
+        while_held()
     }
 
     /// Let go of every program, as the helper's teardown does.
@@ -513,21 +526,22 @@ pub(crate) fn refused_naming_no_program(delta: &FrameProgramDelta) -> FrameProgr
 }
 
 /// Run one tick of the retained program the delta `delta` names, with the
-/// values its arena holds, as [`run_one_tick`] runs any program, and answer
-/// it. A delta naming the epoch of a declaration waiting to be installed
-/// installs it first. Answered, before anything is resolved: refused for a
-/// program the helper did not declare; stale for an epoch other than the
-/// one the program runs, naming its latest; invalidated for a program a
-/// registration it was resolved against has been released since, naming
-/// it, from then on; and refused as [`tick_of_the_delta`] refuses a delta,
-/// leaving the program as it was apart from installing the declaration the
-/// delta's epoch names. A tick refused as it runs names the pass that
-/// refused it. The program leases the version each imported slot names only
-/// once the tick runs: a tick refused or dropped leaves it leasing the
-/// versions the last tick that ran named, and a version the tick claimed is
-/// held on only by its submission, where one was queued before the refusal.
-/// The answer names the frame each export published, the CPU's timings, and the GPU time of each pass of the
-/// program's earlier ticks found complete since its last answer that
+/// values its arena holds, as [`run_one_tick`] runs any program, submitting
+/// in `turn`, and answer it. A delta naming the epoch of a declaration
+/// waiting to be installed installs it first. Answered, before anything is
+/// resolved: refused for a program the helper did not declare; stale for an
+/// epoch other than the one the program runs, naming its latest;
+/// invalidated for a program a registration it was resolved against has
+/// been released since, naming it, from then on; and refused as
+/// [`tick_of_the_delta`] refuses a delta, leaving the program as it was
+/// apart from installing the declaration the delta's epoch names. A tick
+/// refused as it runs names the pass that refused it. The program leases
+/// the version each imported slot names only once the tick runs: a tick
+/// refused or dropped leaves it leasing the versions the last tick that ran
+/// named, and a version the tick claimed is held on only by its submission,
+/// where one was queued before the refusal. The answer names the frame each
+/// export published, the CPU's timings, and the GPU time of each pass of
+/// the program's earlier ticks found complete since its last answer that
 /// carried them, by tick and pass. The answer to a tick that ran also names
 /// how many of the node's frames are on the GPU, and how long the engine
 /// blocked on the GPU's work for the helper since the one before it.
@@ -535,9 +549,10 @@ pub(crate) fn run_a_frame_program_tick(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     delta: &FrameProgramDelta,
+    turn: FrameProgramTickTurnToSubmit,
 ) -> FrameProgramTickAnswered {
     let mut answered = registry
-        .counting_its_host_waits_on_gpu_work(|| the_tick_answered(sandbox, registry, delta));
+        .counting_its_host_waits_on_gpu_work(|| the_tick_answered(sandbox, registry, delta, turn));
     if matches!(
         answered.outcome(),
         Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed)
@@ -561,6 +576,7 @@ fn the_tick_answered(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     delta: &FrameProgramDelta,
+    turn: FrameProgramTickTurnToSubmit,
 ) -> FrameProgramTickAnswered {
     let answer =
         |outcome| FrameProgramTickAnswered::of(delta.program_id, delta.epoch, delta.tick, outcome);
@@ -652,7 +668,7 @@ fn the_tick_answered(
             return with_the_latest_epoch(refused_for_its_delta);
         }
     };
-    let mut answered = match run_one_tick(sandbox, registry, &mut current.resolved, tick) {
+    let mut answered = match run_one_tick(sandbox, registry, &mut current.resolved, tick, turn) {
         Ok(OneTickAnswered::Run(run)) => {
             current
                 .imported_versions_leased

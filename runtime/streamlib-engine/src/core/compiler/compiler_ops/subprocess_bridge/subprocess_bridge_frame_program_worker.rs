@@ -20,12 +20,13 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::{
     nanoseconds_of, refused_naming_no_program, run_a_frame_program_tick,
 };
 use crate::core::context::{
-    GpuContextLimitedAccess, RenderSubmissionsOfOneNode, machine_monotonic_now_ns,
+    FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit, FrameProgramWorkerNumber,
+    GpuContextLimitedAccess, ProjectClock, RenderSubmissionsOfOneNode, machine_monotonic_now_ns,
 };
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
-    FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, FrameProgramTickAnswered,
-    Iceoryx2Node,
+    FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, FrameProgramDelta,
+    FrameProgramTickAnswered, Iceoryx2Node,
 };
 use crate::vulkan::rhi::this_threads_host_waits_on_gpu_work;
 
@@ -43,15 +44,18 @@ pub(crate) struct FrameProgramWorkerStarted {
     /// helper was given up on to its answer; the bridge's teardown takes it
     /// once the helper is given up on, so no tick runs past it.
     pub(super) tick_running: Arc<Mutex<()>>,
+    /// Whose ticks the worker answers, which leaves its project's compile
+    /// point at its bridge's teardown.
+    pub(super) ticks_of_the_node: Option<FrameProgramTicksOfOneNode>,
     /// How the worker's next wait on its channel ends, for a test.
     #[cfg(test)]
     pub(super) its_next_wait: Option<crate::iceoryx2::TheNextWaitForTests>,
 }
 
 /// Wake the frame program worker `frame_program_worker` holds, whose
-/// helper `parent_side` must already have given up on, and wait out the
-/// tick it runs, if it runs one: no tick runs once this returns, and it
-/// never joins the worker.
+/// helper `parent_side` must already have given up on, take its node off its
+/// project's compile point, and wait out the tick it runs, if it runs one: no
+/// tick runs once this returns, and it never joins the worker.
 pub(super) fn tear_the_frame_program_worker_down(
     parent_side: &ParentSideOfOneSubprocessBridgeSharedByItsThreads,
     frame_program_worker: &Mutex<FrameProgramWorkerStarted>,
@@ -62,47 +66,178 @@ pub(super) fn tear_the_frame_program_worker_down(
         if let Some(wake) = &started.wake {
             wake.wake();
         }
+        // A tick waiting in its collection is taken back, and one the worker
+        // is about to hand in is refused, so the wait below never waits on
+        // another member.
+        if let Some(ticks_of_the_node) = &started.ticks_of_the_node {
+            ticks_of_the_node.leave();
+        }
         Arc::clone(&started.tick_running)
     };
     drop(tick_running.lock());
 }
 
-/// The engine's tick of each delta, run against the registry `registry`
-/// points at, each tick that runs published through `render_submissions` as
-/// one of the project's render submissions; a registry gone with its bridge
-/// answers every delta refused for naming no program.
+/// Whose frame program ticks one worker answers, and where they are
+/// compiled: at the compile point of its project's clock while it is on the
+/// beat, as the worker numbered there.
+#[derive(Clone)]
+pub(crate) struct FrameProgramTicksOfOneNode {
+    node_run_id: String,
+    /// None for a node run outside a project.
+    at_the_compile_point: Option<FrameProgramWorkerAtTheCompilePoint>,
+}
+
+/// A worker at its project's compile point: the clock of the node's project,
+/// and the number its compile point gave the worker.
+#[derive(Clone)]
+struct FrameProgramWorkerAtTheCompilePoint {
+    project_clock: Arc<ProjectClock>,
+    worker_number: FrameProgramWorkerNumber,
+}
+
+impl FrameProgramTicksOfOneNode {
+    /// The ticks of the node `node_run_id` a new worker answers, numbered at
+    /// the compile point of `project_clock`, its project's clock.
+    pub(crate) fn of_a_new_worker(
+        node_run_id: String,
+        project_clock: Option<Arc<ProjectClock>>,
+    ) -> Self {
+        let at_the_compile_point = project_clock.map(|project_clock| {
+            let worker_number = project_clock
+                .frame_program_compile_point()
+                .number_a_new_worker();
+            FrameProgramWorkerAtTheCompilePoint {
+                project_clock,
+                worker_number,
+            }
+        });
+        Self {
+            node_run_id,
+            at_the_compile_point,
+        }
+    }
+
+    /// The worker hands its project's compile point no more ticks, even one
+    /// it is about to hand in.
+    fn leave(&self) {
+        if let Some(FrameProgramWorkerAtTheCompilePoint {
+            project_clock,
+            worker_number,
+        }) = &self.at_the_compile_point
+        {
+            project_clock
+                .frame_program_compile_point()
+                .a_member_leaves(&self.node_run_id, *worker_number);
+        }
+    }
+}
+
+/// What each tick of one node runs against, shared by every tick of it.
+struct WhatANodesFrameProgramTicksRunAgainst {
+    sandbox: GpuContextLimitedAccess,
+    render_submissions: Option<RenderSubmissionsOfOneNode>,
+    node_run_id: String,
+}
+
+impl WhatANodesFrameProgramTicksRunAgainst {
+    /// Run the tick `delta` asks of the program it names, on this thread,
+    /// submitting its work in `turn`, publishing it as one of the project's
+    /// render submissions and logging how long it blocked on the GPU.
+    fn run_the_tick(
+        &self,
+        registry: &Arc<EscalateHandleRegistry>,
+        delta: &FrameProgramDelta,
+        turn: FrameProgramTickTurnToSubmit,
+    ) -> FrameProgramTickAnswered {
+        let waited_before = this_threads_host_waits_on_gpu_work();
+        let tick_began_at_machine_ns = machine_monotonic_now_ns();
+        let answered = run_a_frame_program_tick(&self.sandbox, registry, delta, turn);
+        if let Some(render_submissions) = &self.render_submissions {
+            render_submissions.publish_the_tick_answered(
+                &answered,
+                tick_began_at_machine_ns,
+                machine_monotonic_now_ns(),
+            );
+        }
+        log_a_host_wait_on_the_gpu(
+            &self.node_run_id,
+            A_FRAME_PROGRAM_TICK,
+            this_threads_host_waits_on_gpu_work() - waited_before,
+        );
+        answered
+    }
+}
+
+/// The engine's tick of each delta of the node `ticks_of_the_node` names,
+/// run against the registry `registry` points at, each tick that runs
+/// published through `render_submissions` as one of the project's render
+/// submissions, and compiled at its project's compile point while the node
+/// is on its beat; a registry gone with its bridge, or a tick taken back as
+/// the node left, answers the delta refused for naming no program.
 pub(crate) fn the_engines_frame_program_tick(
     sandbox: GpuContextLimitedAccess,
     registry: Weak<EscalateHandleRegistry>,
     render_submissions: Option<RenderSubmissionsOfOneNode>,
+    ticks_of_the_node: FrameProgramTicksOfOneNode,
 ) -> FrameProgramTickDispatch {
-    Arc::new(move |delta| match registry.upgrade() {
-        Some(registry) => {
-            let tick_began_at_machine_ns = machine_monotonic_now_ns();
-            let answered = run_a_frame_program_tick(&sandbox, &registry, delta);
-            if let Some(render_submissions) = &render_submissions {
-                render_submissions.publish_the_tick_answered(
-                    &answered,
-                    tick_began_at_machine_ns,
-                    machine_monotonic_now_ns(),
-                );
-            }
-            answered
+    let FrameProgramTicksOfOneNode {
+        node_run_id,
+        at_the_compile_point,
+    } = ticks_of_the_node;
+    let run_against = WhatANodesFrameProgramTicksRunAgainst {
+        sandbox,
+        render_submissions,
+        node_run_id,
+    };
+    Arc::new(move |delta| {
+        let Some(registry) = registry.upgrade() else {
+            return refused_naming_no_program(delta);
+        };
+        let Some(FrameProgramWorkerAtTheCompilePoint {
+            project_clock,
+            worker_number,
+        }) = &at_the_compile_point
+        else {
+            return run_against.run_the_tick(
+                &registry,
+                delta,
+                FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+            );
+        };
+        match project_clock
+            .frame_program_compile_point()
+            .run_in_its_compile(
+                &run_against.node_run_id,
+                *worker_number,
+                delta.program_id,
+                || project_clock.how_a_collection_of_frame_program_ticks_compiles(),
+                |turn| run_against.run_the_tick(&registry, delta, turn),
+            ) {
+            FrameProgramTickAtTheCompilePoint::Answered(answered) => *answered,
+            FrameProgramTickAtTheCompilePoint::NotAMember => run_against.run_the_tick(
+                &registry,
+                delta,
+                FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+            ),
+            // Its worker left as its helper was given up on, so the worker
+            // publishes no answer to it.
+            FrameProgramTickAtTheCompilePoint::Withdrawn => refused_naming_no_program(delta),
         }
-        None => refused_naming_no_program(delta),
     })
 }
 
 /// Have the helper's first retained declaration, through `registry`, create
 /// its channel on `iceoryx2_node` and start its frame program worker,
 /// ticking through `frame_program_tick_dispatch`, kept in
-/// `frame_program_worker`. A worker that can answer no more fails the
+/// `frame_program_worker` with `ticks_of_the_node`, which its teardown
+/// leaves. A worker that can answer no more fails the
 /// helper's node through `registry`.
 pub(crate) fn start_the_frame_program_worker_at_the_first_retained_declaration(
     registry: &Arc<EscalateHandleRegistry>,
     iceoryx2_node: Iceoryx2Node,
     parent_side: &Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
     frame_program_tick_dispatch: FrameProgramTickDispatch,
+    ticks_of_the_node: FrameProgramTicksOfOneNode,
     frame_program_worker: &Arc<Mutex<FrameProgramWorkerStarted>>,
 ) {
     let failing_registry = Arc::downgrade(registry);
@@ -144,6 +279,7 @@ pub(crate) fn start_the_frame_program_worker_at_the_first_retained_declaration(
                     },
                 )?);
                 started.wake = Some(wake);
+                started.ticks_of_the_node = Some(ticks_of_the_node);
                 #[cfg(test)]
                 {
                     started.its_next_wait = Some(its_next_wait);
@@ -176,8 +312,8 @@ fn spawn_the_frame_program_worker(
 /// carrying the bytes the bridge has read from the helper's socket by then,
 /// in arrival order, waiting on the channel between them with no timeout,
 /// until the subprocess is given up on; its bridge's teardown wakes the
-/// wait. Each tick holds the tick-running lock, and a delta taken once the
-/// subprocess was given up on is left unanswered. A channel that fails the
+/// wait. Each tick holds the tick-running lock, and a delta taken or ticked
+/// once the subprocess was given up on is left unanswered. A channel that fails the
 /// worker, or a tick that panics, fails the node, saying so.
 fn frame_program_worker_loop(
     channel: &FrameProgramChannelOfTheEngine,
@@ -192,15 +328,12 @@ fn frame_program_worker_loop(
                 return None;
             }
             let handling_started = std::time::Instant::now();
-            let waited_before = this_threads_host_waits_on_gpu_work();
             let ticked = std::panic::catch_unwind(AssertUnwindSafe(|| {
                 (ticking.frame_program_tick_dispatch)(delta)
             }));
-            log_a_host_wait_on_the_gpu(
-                &parent_side.node_run_id,
-                A_FRAME_PROGRAM_TICK,
-                this_threads_host_waits_on_gpu_work() - waited_before,
-            );
+            if parent_side.the_subprocess_was_given_up_on() {
+                return None;
+            }
             match ticked {
                 Ok(answer) => Some(FrameProgramTickAnswered {
                     bytes_read_from_the_helpers_socket: parent_side

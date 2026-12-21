@@ -129,6 +129,10 @@ mod binding_planner_tests;
 mod concurrent_helper_draw_batch_tests;
 mod depth_tested_draw_tests;
 mod depth_tested_mesh_draw_tests;
+#[cfg(target_os = "linux")]
+mod frame_program_ticks_on_and_off_the_beat_measured_tests;
+#[cfg(target_os = "linux")]
+mod frame_programs_on_the_beat_compiled_at_one_point_tests;
 mod geometry_buffer_draw_tests;
 mod geometry_buffer_refill_failure_tests;
 #[cfg(target_os = "linux")]
