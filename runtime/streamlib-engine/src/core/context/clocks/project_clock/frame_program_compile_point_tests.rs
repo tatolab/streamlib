@@ -414,7 +414,7 @@ fn a_worker_that_left_hands_no_tick_in_while_its_replacement_does() {
         behind_the_barrier,
         ran.submitting("leaving", 1, 2, || {}),
     );
-    std::thread::sleep(Duration::from_millis(50));
+    wait_until_a_tick_of_the_worker_is_collected(&compile_point, "leaving", replacement);
     assert!(!replaced.is_finished(), "it waits for the staying member");
     compile_point.a_member_leaves("leaving", first_worker);
     let staying = hand_in(&compile_point, "staying", 2, behind_the_barrier, &ran);
