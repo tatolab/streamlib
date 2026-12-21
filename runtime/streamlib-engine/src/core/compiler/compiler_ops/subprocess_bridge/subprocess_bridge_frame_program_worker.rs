@@ -83,9 +83,16 @@ pub(super) fn tear_the_frame_program_worker_down(
 #[derive(Clone)]
 pub(crate) struct FrameProgramTicksOfOneNode {
     node_run_id: String,
-    /// The clock of the node's project, and the number its compile point
-    /// gave the worker; none for a node run outside one.
-    at_the_compile_point: Option<(Arc<ProjectClock>, FrameProgramWorkerNumber)>,
+    /// None for a node run outside a project.
+    at_the_compile_point: Option<FrameProgramWorkerAtTheCompilePoint>,
+}
+
+/// A worker at its project's compile point: the clock of the node's project,
+/// and the number its compile point gave the worker.
+#[derive(Clone)]
+struct FrameProgramWorkerAtTheCompilePoint {
+    project_clock: Arc<ProjectClock>,
+    worker_number: FrameProgramWorkerNumber,
 }
 
 impl FrameProgramTicksOfOneNode {
@@ -99,7 +106,10 @@ impl FrameProgramTicksOfOneNode {
             let worker_number = project_clock
                 .frame_program_compile_point()
                 .number_a_new_worker();
-            (project_clock, worker_number)
+            FrameProgramWorkerAtTheCompilePoint {
+                project_clock,
+                worker_number,
+            }
         });
         Self {
             node_run_id,
@@ -110,7 +120,11 @@ impl FrameProgramTicksOfOneNode {
     /// The worker hands its project's compile point no more ticks, even one
     /// it is about to hand in.
     fn leave(&self) {
-        if let Some((project_clock, worker_number)) = &self.at_the_compile_point {
+        if let Some(FrameProgramWorkerAtTheCompilePoint {
+            project_clock,
+            worker_number,
+        }) = &self.at_the_compile_point
+        {
             project_clock
                 .frame_program_compile_point()
                 .a_member_leaves(&self.node_run_id, *worker_number);
@@ -179,7 +193,11 @@ pub(crate) fn the_engines_frame_program_tick(
         let Some(registry) = registry.upgrade() else {
             return refused_naming_no_program(delta);
         };
-        let Some((project_clock, worker_number)) = &at_the_compile_point else {
+        let Some(FrameProgramWorkerAtTheCompilePoint {
+            project_clock,
+            worker_number,
+        }) = &at_the_compile_point
+        else {
             return run_against.run_the_tick(
                 &registry,
                 delta,

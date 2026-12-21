@@ -87,7 +87,7 @@ pub(crate) struct FrameProgramWorkerNumber(u64);
 #[cfg(test)]
 impl FrameProgramWorkerNumber {
     /// The worker numbered `number`, for a test handing ticks in itself.
-    pub(crate) fn numbered(number: u64) -> Self {
+    pub(crate) const fn numbered(number: u64) -> Self {
         Self(number)
     }
 }
@@ -224,6 +224,14 @@ impl WhatTheCompilePointHolds {
         self.latest_worker_gone_of_each_node
             .get(node_run_id)
             .is_some_and(|latest_gone| *latest_gone >= worker_number)
+    }
+
+    /// Whether the worker handing in the latest tick of the member
+    /// `node_run_id` has left.
+    fn the_latest_worker_of_the_member_has_left(&self, node_run_id: &str) -> bool {
+        self.members_handing_ticks_in
+            .get(node_run_id)
+            .is_some_and(|worker_number| self.has_left(node_run_id, *worker_number))
     }
 
     fn holds_a_tick_of(
@@ -552,12 +560,12 @@ impl FrameProgramCompilePoint {
         worker_number: FrameProgramWorkerNumber,
     ) {
         let mut holds = self.holds.lock();
-        let latest_gone = holds
+        holds
             .latest_worker_gone_of_each_node
             .entry(node_run_id.to_owned())
+            .and_modify(|latest_gone| *latest_gone = (*latest_gone).max(worker_number))
             .or_insert(worker_number);
-        *latest_gone = (*latest_gone).max(worker_number);
-        if holds.members_handing_ticks_in.get(node_run_id) == Some(&worker_number) {
+        if holds.the_latest_worker_of_the_member_has_left(node_run_id) {
             holds.members_handing_ticks_in.remove(node_run_id);
             holds.latest_collection_of_each_member.remove(node_run_id);
         }

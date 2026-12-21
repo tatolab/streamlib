@@ -85,9 +85,7 @@ fn hand_in_a_tick_of_the_program(
 }
 
 /// The worker each node hands its ticks in from, unless a test starts another.
-fn the_first_worker() -> FrameProgramWorkerNumber {
-    FrameProgramWorkerNumber::numbered(0)
-}
+const THE_FIRST_WORKER: FrameProgramWorkerNumber = FrameProgramWorkerNumber::numbered(0);
 
 /// Hand in a tick of `node`'s program `program_id` on a thread of its own,
 /// compiling as `how` says, which runs as `the_tick` does once compiled; the
@@ -102,7 +100,7 @@ fn hand_in_running(
     hand_in_from_the_worker(
         compile_point,
         node,
-        the_first_worker(),
+        THE_FIRST_WORKER,
         program_id,
         how,
         the_tick,
@@ -184,7 +182,7 @@ fn a_tick_of_a_node_not_on_the_beat_is_left_to_its_caller() {
 
     let left_to_its_caller = compile_point.run_in_its_compile(
         "off_the_beat",
-        the_first_worker(),
+        THE_FIRST_WORKER,
         1,
         || FREE_OF_THE_BARRIER,
         |_| panic!("the tick of a node off the beat is never run"),
@@ -326,7 +324,7 @@ fn a_member_leaving_releases_the_collection_and_takes_its_tick_back() {
     let staying = hand_in(&compile_point, "staying", 2, behind_the_barrier, &ran);
     std::thread::sleep(Duration::from_millis(50));
     assert!(!staying.is_finished(), "it waits for the leaving member");
-    compile_point.a_member_leaves("leaving", the_first_worker());
+    compile_point.a_member_leaves("leaving", THE_FIRST_WORKER);
     assert_eq!(
         staying.join().unwrap().map(|answered| answered.tick),
         Some(2)
@@ -373,7 +371,7 @@ fn a_worker_that_left_hands_no_tick_in_while_its_replacement_does() {
     let ran = TicksRun::default();
     let behind_the_barrier = HowACollectionCompiles::ByTheLedger;
     each_ticks_lately(&compile_point, &["leaving", "staying"], &ran);
-    let first_worker = the_first_worker();
+    let first_worker = THE_FIRST_WORKER;
     let replacement = FrameProgramWorkerNumber::numbered(1);
 
     compile_point.a_member_leaves("leaving", first_worker);

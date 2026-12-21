@@ -66,7 +66,17 @@ impl MemberOnTheBeat {
     /// The node `node`, drawing once into a small target, its ticks
     /// compiled at `project_clock`'s compile point.
     fn of(node: &str, project_clock: &Arc<ProjectClock>) -> Self {
-        Self::drawing(
+        Self::of_ticking_through(node, project_clock, |tick_dispatch| tick_dispatch)
+    }
+
+    /// [`Self::of`], its worker ticking through what `around` makes of the
+    /// engine's tick dispatch.
+    fn of_ticking_through(
+        node: &str,
+        project_clock: &Arc<ProjectClock>,
+        around: impl FnOnce(FrameProgramTickDispatch) -> FrameProgramTickDispatch,
+    ) -> Self {
+        Self::drawing_through(
             node,
             project_clock,
             WhatAMemberDraws {
@@ -75,6 +85,7 @@ impl MemberOnTheBeat {
                 slots_of_its_kernel_ring: 2,
                 target_handed_off_at_its_submit: false,
             },
+            around,
         )
     }
 
@@ -206,26 +217,25 @@ impl MemberOnTheBeat {
 
 /// A clock running free of the step barrier, with `depths` placed on its beat.
 pub(super) fn a_free_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<ProjectClock> {
-    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::real()));
-    project_clock
-        .frame_program_compile_point()
-        .tell_the_depths_on_the_beat(
-            depths
-                .iter()
-                .map(|(node, depth)| ((*node).to_owned(), *depth))
-                .collect::<BTreeMap<_, _>>(),
-        );
-    project_clock
+    a_clock_with_on_its_beat(ProjectClockSpec::real(), depths)
 }
 
 /// A clock stepping behind the step barrier, with `depths` placed on its
 /// beat: a collection compiles once every member is in, or by the ledger.
 fn a_stepped_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<ProjectClock> {
-    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::Stepped {
-        step_ns: 16_666_667,
-        pace: None,
-        stop_after_steps: None,
-    }));
+    a_clock_with_on_its_beat(
+        ProjectClockSpec::Stepped {
+            step_ns: 16_666_667,
+            pace: None,
+            stop_after_steps: None,
+        },
+        depths,
+    )
+}
+
+/// A clock running as `spec` says, with `depths` placed on its beat.
+fn a_clock_with_on_its_beat(spec: ProjectClockSpec, depths: &[(&str, u32)]) -> Arc<ProjectClock> {
+    let project_clock = Arc::new(ProjectClock::starting_now(spec));
     project_clock
         .frame_program_compile_point()
         .tell_the_depths_on_the_beat(
@@ -454,34 +464,24 @@ fn a_worker_whose_helper_was_given_up_on_as_it_ticked_holds_no_teardown() {
     let project_clock = a_stepped_clock_with_on_its_beat(&[("leaving", 0), ("staying", 0)]);
     let paused_past_its_look = Arc::new(AtomicBool::new(false));
     let the_next_tick_pauses = Arc::new(AtomicBool::new(false));
-    let leaving = MemberOnTheBeat::drawing_through(
-        "leaving",
-        &project_clock,
-        WhatAMemberDraws {
-            target_side: SIDE,
-            draws_each_tick: 1,
-            slots_of_its_kernel_ring: 2,
-            target_handed_off_at_its_submit: false,
-        },
-        |tick_dispatch| {
-            let project_clock = Arc::clone(&project_clock);
-            let paused_past_its_look = Arc::clone(&paused_past_its_look);
-            let the_next_tick_pauses = Arc::clone(&the_next_tick_pauses);
-            Arc::new(move |delta| {
-                if the_next_tick_pauses.swap(false, Ordering::AcqRel) {
-                    paused_past_its_look.store(true, Ordering::Release);
-                    comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || {
-                        project_clock
-                            .frame_program_compile_point()
-                            .counted()
-                            .workers_left
-                            > 0
-                    });
-                }
-                tick_dispatch(delta)
-            })
-        },
-    );
+    let leaving = MemberOnTheBeat::of_ticking_through("leaving", &project_clock, |tick_dispatch| {
+        let project_clock = Arc::clone(&project_clock);
+        let paused_past_its_look = Arc::clone(&paused_past_its_look);
+        let the_next_tick_pauses = Arc::clone(&the_next_tick_pauses);
+        Arc::new(move |delta| {
+            if the_next_tick_pauses.swap(false, Ordering::AcqRel) {
+                paused_past_its_look.store(true, Ordering::Release);
+                comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || {
+                    project_clock
+                        .frame_program_compile_point()
+                        .counted()
+                        .workers_left
+                        > 0
+                });
+            }
+            tick_dispatch(delta)
+        })
+    });
     let staying = MemberOnTheBeat::of("staying", &project_clock);
     each_ticks_twice_together(&project_clock, &[&leaving, &staying]);
     let compiled_before = project_clock.frame_program_compile_point().counted();
