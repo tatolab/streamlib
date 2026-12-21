@@ -195,7 +195,25 @@ jobs:
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           if [ -S "$XDG_RUNTIME_DIR/wayland-0" ]; then export WAYLAND_DISPLAY=wayland-0; fi
           export DISPLAY="${DISPLAY:-:0}"
+          # Xwayland refuses `:0` without the session's cookie, and a system service never has
+          # XAUTHORITY; its file is renamed at each login, so the user manager is asked for it.
+          session_xauthority="${XAUTHORITY:-$(systemctl --user show-environment 2>/dev/null | sed -n 's/^XAUTHORITY=//p')}" || true
+          if [ -n "$session_xauthority" ]; then
+            export XAUTHORITY="$session_xauthority"
+          else
+            echo "::warning::the session has no XAUTHORITY, so the browser host cannot open the X display"
+          fi
+          export TATOLAB_TEST_KEPT_SERVICE_LOGS="$RUNNER_TEMP/service-logs"
           .venv/bin/pytest -v -rfEs --basetemp="$RUNNER_TEMP/pytest" test_every_shipped_example_plays.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+
+      # Each test root's CEF log, copied out before the root is removed.
+      - name: Keep the browser host's CEF logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-host-cef-logs
+          path: ${{ runner.temp }}/service-logs
+          if-no-files-found: ignore
 
       # What the run ended with, as an annotation, which the checks API serves to anyone reading
       # the pull request without the run's log: each test's outcome and the summary on a pass, the
