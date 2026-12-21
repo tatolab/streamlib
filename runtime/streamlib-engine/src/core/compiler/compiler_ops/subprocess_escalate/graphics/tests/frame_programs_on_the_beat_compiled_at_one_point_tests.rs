@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::a_picture_handed_off_at_its_submit_tests::a_square_picture_whose_writes_signal;
 use super::retained_frame_program_under_test::{
     GREEN, GREEN_RGBA, HelperDeclaringPrograms, RED, a_delta_of, a_draw, a_draw_pass,
     a_fixed_square, a_program, a_registered_texture, a_surface, taking_its_color_per_frame,
@@ -24,6 +25,7 @@ use crate::core::compiler::compiler_ops::subprocess_bridge::{
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
 use crate::core::context::{HowACollectionCompiles, ProjectClock, ProjectClockSpec};
 use crate::iceoryx2::{FrameProgramChannelServiceNames, FrameProgramTickOutcome};
+use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 16;
 
@@ -34,24 +36,53 @@ pub(super) struct MemberOnTheBeat {
     pub(super) retained: EscalateResponseFrameProgramRetained,
     pub(super) channel: FrameProgramChannelServiceNames,
     surface_id: String,
-    _target: crate::core::context::PooledTextureHandle,
+    _target: TargetOfAMember,
     worker: FrameProgramWorkerUnderTest,
+}
+
+/// What a member draws each tick.
+pub(super) struct WhatAMemberDraws {
+    /// The side of the square target it draws into, in pixels.
+    pub(super) target_side: u32,
+    /// How many times each tick draws into the target.
+    pub(super) draws_each_tick: usize,
+    /// How many slots the descriptor ring of the kernel it draws through
+    /// holds.
+    pub(super) slots_of_its_kernel_ring: u32,
+    /// Whether the target's writes signal a completion timeline of its own,
+    /// so each tick is answered at its submit rather than once it completes.
+    pub(super) target_handed_off_at_its_submit: bool,
+}
+
+/// A member's target, held while the member draws into it, with the
+/// completion timeline its writes signal, where they signal one.
+struct TargetOfAMember {
+    _texture: crate::core::context::PooledTextureHandle,
+    _completion_timeline: Option<Arc<HostVulkanTimelineSemaphore>>,
 }
 
 impl MemberOnTheBeat {
     /// The node `node`, drawing once into a small target, its ticks
     /// compiled at `project_clock`'s compile point.
     fn of(node: &str, project_clock: &Arc<ProjectClock>) -> Self {
-        Self::drawing_into_a_square_target(node, project_clock, SIDE, 1)
+        Self::drawing(
+            node,
+            project_clock,
+            WhatAMemberDraws {
+                target_side: SIDE,
+                draws_each_tick: 1,
+                slots_of_its_kernel_ring: 2,
+                target_handed_off_at_its_submit: false,
+            },
+        )
     }
 
-    /// The node `node`, drawing `draws` times into a target `side` pixels
-    /// square, its ticks compiled at `project_clock`'s compile point.
-    pub(super) fn drawing_into_a_square_target(
+    /// The node `node`, drawing `what` each tick, its ticks compiled at
+    /// `project_clock`'s compile point.
+    pub(super) fn drawing(
         node: &str,
         project_clock: &Arc<ProjectClock>,
-        side: u32,
-        draws: usize,
+        what: WhatAMemberDraws,
     ) -> Self {
         let sandbox = a_gpu_sandbox();
         let registry = EscalateHandleRegistry::new();
@@ -74,16 +105,32 @@ impl MemberOnTheBeat {
             sandbox,
             Arc::clone(&registry),
         );
+        let paint = helper.a_paint_kernel_whose_ring_holds(what.slots_of_its_kernel_ring);
         let surface_id = format!("{node}-target");
-        let target = a_registered_texture(&helper.sandbox, &surface_id, side);
-        let draw_passes = (0..draws)
+        let target = if what.target_handed_off_at_its_submit {
+            let (target, completion_timeline) = a_square_picture_whose_writes_signal(
+                &helper.sandbox,
+                &surface_id,
+                what.target_side,
+            );
+            TargetOfAMember {
+                _texture: target,
+                _completion_timeline: Some(completion_timeline),
+            }
+        } else {
+            TargetOfAMember {
+                _texture: a_registered_texture(&helper.sandbox, &surface_id, what.target_side),
+                _completion_timeline: None,
+            }
+        };
+        let draw_passes = (0..what.draws_each_tick)
             .map(|_| {
                 a_draw_pass(taking_its_color_per_frame(a_draw(
-                    &helper.paint,
+                    &paint,
                     0,
                     None,
                     Some(RED),
-                    a_fixed_square(side),
+                    a_fixed_square(what.target_side),
                 )))
             })
             .collect();
@@ -132,7 +179,7 @@ impl MemberOnTheBeat {
 }
 
 /// A clock running free of the step barrier, with `depths` placed on its beat.
-fn a_free_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<ProjectClock> {
+pub(super) fn a_free_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<ProjectClock> {
     let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::real()));
     project_clock
         .frame_program_compile_point()

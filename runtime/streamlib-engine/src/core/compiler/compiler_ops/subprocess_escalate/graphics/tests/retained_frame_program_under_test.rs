@@ -100,6 +100,17 @@ impl HelperDeclaringPrograms {
         Self::of_the_node_over(node, a_gpu_sandbox())
     }
 
+    /// A kernel painting its uniform buffer's color, as [`Self::paint`]
+    /// does, whose descriptor ring holds `slots` slots.
+    pub(super) fn a_paint_kernel_whose_ring_holds(&self, slots: u32) -> String {
+        let mut registration = register_from_slang(
+            "paint-uniform-color-of-a-ring",
+            super::a_resolved_list_runs_ticks_with_new_values_tests::PAINT_THE_UNIFORM_COLOR_FRAGMENT_SLANG,
+        );
+        registration.descriptor_sets_in_flight = slots;
+        register_graphics_kernel_or_panic(&self.sandbox, &self.registry, registration).handle_id
+    }
+
     /// Declare `request`, answered with the program it kept, or the
     /// refusal's message.
     pub(super) fn declare(

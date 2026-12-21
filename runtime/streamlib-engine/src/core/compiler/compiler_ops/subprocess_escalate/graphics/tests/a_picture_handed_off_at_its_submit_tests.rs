@@ -49,10 +49,22 @@ pub(super) fn picture_whose_writes_signal(
     crate::core::context::PooledTextureHandle,
     Arc<HostVulkanTimelineSemaphore>,
 ) {
+    a_square_picture_whose_writes_signal(sandbox, surface_id, SIDE)
+}
+
+/// [`picture_whose_writes_signal`], `side` pixels square.
+pub(super) fn a_square_picture_whose_writes_signal(
+    sandbox: &GpuContextLimitedAccess,
+    surface_id: &str,
+    side: u32,
+) -> (
+    crate::core::context::PooledTextureHandle,
+    Arc<HostVulkanTimelineSemaphore>,
+) {
     sandbox
         .escalate(|full| {
             let picture = full.host_inner().acquire_texture(
-                &TexturePoolDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm).with_usage(
+                &TexturePoolDescriptor::new(side, side, TextureFormat::Rgba8Unorm).with_usage(
                     TextureUsages::RENDER_ATTACHMENT
                         | TextureUsages::TEXTURE_BINDING
                         | TextureUsages::COPY_SRC

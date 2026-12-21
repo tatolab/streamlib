@@ -7,14 +7,12 @@
 //! before the GPU ran the earlier one.
 
 use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
-use super::a_resolved_list_runs_ticks_with_new_values_tests::PAINT_THE_UNIFORM_COLOR_FRAGMENT_SLANG;
 use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_runs};
 use super::retained_frame_program_under_test::{
     BLUE, CYAN_RGBA, GREEN, GREEN_RGBA, HelperDeclaringPrograms, MAGENTA_RGBA, RED, WHITE_RGBA,
     YELLOW_RGBA, a_delta_of, a_draw, a_draw_pass, a_drawn_sampled_and_copied_shape, a_fixed_square,
     a_program, a_surface, enabled_by, taking_its_color_per_frame, with_the_color,
 };
-use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestFrameProgramResource, EscalateRequestHistoryView,
     EscalateRequestHistoryWhenNeverWritten, EscalateRequestPass,
@@ -44,20 +42,6 @@ fn the_trail(view: EscalateRequestHistoryView) -> EscalateRequestFrameProgramRes
         shape: a_drawn_sampled_and_copied_shape(a_fixed_square(SIDE)),
         view,
     })
-}
-
-/// A kernel painting its uniform buffer's color, with a descriptor set for
-/// each of its two draws of both ticks, so the later tick never waits for one
-/// the earlier still draws through.
-fn a_paint_kernel_with_a_slot_for_every_draw_of_both_ticks(
-    helper: &HelperDeclaringPrograms,
-) -> String {
-    let mut registration = register_from_slang(
-        "in-flight-paint-uniform-color",
-        PAINT_THE_UNIFORM_COLOR_FRAGMENT_SLANG,
-    );
-    registration.descriptor_sets_in_flight = 4;
-    register_graphics_kernel_or_panic(&helper.sandbox, &helper.registry, registration).handle_id
 }
 
 /// The trail's previous view painted inverted into `target`, run by
@@ -133,7 +117,9 @@ fn a_delta_taking_part(
 fn two_ticks_in_flight_each_draw_their_own_values_and_the_history_before_them() {
     let helper = {
         let mut helper = HelperDeclaringPrograms::of_the_node("two_in_flight");
-        helper.paint = a_paint_kernel_with_a_slot_for_every_draw_of_both_ticks(&helper);
+        // A slot for each of its two draws of both ticks, so the later tick
+        // never waits for one the earlier still draws through.
+        helper.paint = helper.a_paint_kernel_whose_ring_holds(4);
         helper
     };
     let _surfaces = [SEEN[0], SEEN[1], PATCHED[0], PATCHED[1]]
