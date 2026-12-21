@@ -410,9 +410,19 @@ fn the_v1_16_table_appends_the_ends_of_computed_values_after_every_v1_15_field()
     for (slot, offset) in pointer_slots_appended_at_minor_16.into_iter().enumerate() {
         assert_eq!(offset, 16 + (49 + slot) * POINTER, "minor 16 slot {slot}");
     }
-    assert_eq!(size_of::<ModuleHostTable>(), 16 + 52 * POINTER);
     assert_eq!(size_of::<ModuleHostTableComputedValueEndHandle>(), 8);
     assert_eq!(align_of::<ModuleHostTableComputedValueEndHandle>(), 8);
+}
+
+/// Minor 18 appends the write of a device frame on the project's beat after the minor 16 ends
+/// of computed values.
+#[test]
+fn the_v1_18_table_appends_the_device_frame_write_on_the_beat_after_every_v1_17_field() {
+    assert_eq!(
+        offset_of!(ModuleHostTable, device_frame_write_on_the_projects_beat),
+        16 + 52 * POINTER
+    );
+    assert_eq!(size_of::<ModuleHostTable>(), 16 + 53 * POINTER);
 }
 
 /// A payload descriptor lays out as the engine's 64-byte channel-sample

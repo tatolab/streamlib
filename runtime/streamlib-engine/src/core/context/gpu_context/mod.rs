@@ -74,15 +74,23 @@ mod pixel_buffer_pool_manager;
 mod pixel_buffer_pool_slot;
 mod pixel_buffers;
 mod ray_tracing;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod released_kernels_and_structures;
 mod resource_acquisition;
 #[cfg(not(target_os = "macos"))]
 mod surface_check_in_and_out_refused_off_macos;
 #[cfg(target_os = "linux")]
 mod surface_export_staging;
 mod surface_store_check_in_and_out;
+#[cfg(all(test, target_os = "linux"))]
+mod texture_acquired_back_by_two_resolvers_tests;
 mod texture_registration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod textures_acquired_back_in_flight;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod whether_a_batch_completed;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod writes_outside_a_pass_list;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use compute_dispatch_batches::{
@@ -115,11 +123,15 @@ pub(super) use pixel_buffer_pool_slot::{
     published_pixel_buffer_frame_id,
 };
 #[cfg(target_os = "linux")]
+pub(crate) use surface_export_staging::StagingCopyAnswered;
+#[cfg(target_os = "linux")]
 pub use surface_export_staging::{
     StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency,
 };
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use whether_a_batch_completed::NextBatchCompletionReadUnderTest;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use writes_outside_a_pass_list::CompletionsOfAWrite;
 
 /// Read-once GPU capability snapshot returned by
 /// [`GpuContext::gpu_capabilities`] /
@@ -326,23 +338,40 @@ pub struct GpuContext {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     latest_submission_per_kernel_descriptor_set:
         Arc<parking_lot::Mutex<batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet>>,
+    /// The pool slots whose registered texture a resolver is acquiring back
+    /// after a checkout holder released it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    textures_acquired_back_in_flight:
+        Arc<textures_acquired_back_in_flight::TexturesAcquiredBackInFlight>,
     /// What each batch of passes reads, held until its submission has
     /// completed.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pass_list_holds: Arc<pass_lists_in_flight::PassListHolds>,
+    /// Each batch handed off at its submit whose reader went away before
+    /// reading its completion, read at each sweep of the holds.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pass_lists_whose_readers_went_away: Arc<pass_lists_in_flight::PassListsWhoseReadersWentAway>,
     /// The timeline value the next batch of graphics draws waits on before the GPU runs it, set
     /// by a test that holds the GPU back to see who reads a batch's pictures before it has drawn
     /// them.
     #[cfg(all(test, target_os = "linux"))]
     pass_list_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
+    /// Whether a test refuses noting what the next write outside a pass list writes.
+    #[cfg(all(test, target_os = "linux"))]
+    the_next_write_outside_a_pass_list_is_refused_its_noting: Arc<std::sync::atomic::AtomicBool>,
+    /// The timeline value the next submission writing registered surfaces outside a pass list
+    /// waits on before the GPU runs it, set by a test that holds the GPU back to see who reads
+    /// the write before it has run.
+    #[cfg(all(test, target_os = "linux"))]
+    write_outside_a_pass_list_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
     /// The pass lists running no compute pass this context has submitted, for a test that
     /// watches its own lists reach the queue of a device other tests in its process share.
     #[cfg(all(test, target_os = "linux"))]
     graphics_batches_submitted: Arc<std::sync::atomic::AtomicUsize>,
-    /// The times a batch of graphics draws of this context found a kernel it draws with no free
-    /// slot and went to wait for one, for a test that holds a kernel's every slot.
+    /// The times a batch of passes of this context, of draws or dispatches, found a kernel it runs
+    /// with no free slot and went to wait for one, for a test that holds a kernel's every slot.
     #[cfg(all(test, target_os = "linux"))]
-    graphics_batches_waiting_for_a_free_slot: Arc<std::sync::atomic::AtomicUsize>,
+    batches_waiting_for_a_free_slot: Arc<std::sync::atomic::AtomicUsize>,
     /// What a test has the next read of whether a batch completed find.
     #[cfg(all(test, target_os = "linux"))]
     the_next_batch_completion_read: Arc<
@@ -449,15 +478,23 @@ impl GpuContext {
                 HashMap::new(),
             )),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
+            textures_acquired_back_in_flight: Arc::default(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             pass_list_holds,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            pass_lists_whose_readers_went_away: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             pass_list_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
+            the_next_write_outside_a_pass_list_is_refused_its_noting: Arc::new(
+                std::sync::atomic::AtomicBool::new(false),
+            ),
+            #[cfg(all(test, target_os = "linux"))]
+            write_outside_a_pass_list_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
+            #[cfg(all(test, target_os = "linux"))]
             graphics_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]
-            graphics_batches_waiting_for_a_free_slot: Arc::new(
-                std::sync::atomic::AtomicUsize::new(0),
-            ),
+            batches_waiting_for_a_free_slot: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]
             the_next_batch_completion_read: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]

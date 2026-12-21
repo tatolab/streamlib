@@ -28,15 +28,15 @@ const SIDE: u32 = 64;
 
 /// A pixel buffer and a picture with a completion timeline it fills, and a
 /// helper's request copying the one into the other.
-struct APictureFilledFromAPixelBuffer {
-    picture: crate::core::context::PooledTextureHandle,
-    pixel_buffer_surface_id: String,
-    pixel_buffer: crate::core::rhi::PixelBuffer,
-    registry: Arc<EscalateHandleRegistry>,
+pub(super) struct APictureFilledFromAPixelBuffer {
+    pub(super) picture: crate::core::context::PooledTextureHandle,
+    pub(super) pixel_buffer_surface_id: String,
+    pub(super) pixel_buffer: crate::core::rhi::PixelBuffer,
+    pub(super) registry: Arc<EscalateHandleRegistry>,
 }
 
 impl APictureFilledFromAPixelBuffer {
-    fn registered(sandbox: &GpuContextLimitedAccess, picture_surface_id: &str) -> Self {
+    pub(super) fn registered(sandbox: &GpuContextLimitedAccess, picture_surface_id: &str) -> Self {
         let (picture, _) = picture_whose_writes_signal(sandbox, picture_surface_id);
         let (pixel_buffer_frame_id, pixel_buffer) = sandbox
             .host_inner()
@@ -51,13 +51,12 @@ impl APictureFilledFromAPixelBuffer {
     }
 
     /// The list of a copy alone out of the pixel buffer into the picture.
-    fn filling(&self, request_id: &str, picture_surface_id: &str) -> EscalateRequest {
-        let mut batch = batch_under_test_of(request_id, Vec::new());
-        batch.copies_after_the_draws.push(CopyUnderTest {
-            source_surface_id: self.pixel_buffer_surface_id.clone(),
-            destination_surface_id: picture_surface_id.to_string(),
-        });
-        frame_program_of(batch)
+    pub(super) fn filling(&self, request_id: &str, picture_surface_id: &str) -> EscalateRequest {
+        a_list_copying_out_of(
+            request_id,
+            &self.pixel_buffer_surface_id,
+            picture_surface_id,
+        )
     }
 
     /// The wait for the GPU's reads of the pixel buffer a write of it sends.
@@ -78,6 +77,21 @@ impl APictureFilledFromAPixelBuffer {
     }
 }
 
+/// The list of a copy alone out of the pixel buffer `pixel_buffer_surface_id`
+/// names into the picture `picture_surface_id` names.
+pub(super) fn a_list_copying_out_of(
+    request_id: &str,
+    pixel_buffer_surface_id: &str,
+    picture_surface_id: &str,
+) -> EscalateRequest {
+    let mut batch = batch_under_test_of(request_id, Vec::new());
+    batch.copies_after_the_draws.push(CopyUnderTest {
+        source_surface_id: pixel_buffer_surface_id.to_string(),
+        destination_surface_id: picture_surface_id.to_string(),
+    });
+    frame_program_of(batch)
+}
+
 /// How long an answer is given to arrive once the GPU is let go.
 const ANSWERED_ONCE_LET_GO_WITHIN: Duration = Duration::from_secs(10);
 
@@ -93,11 +107,7 @@ pub(super) fn answered_while_held_back_or_once_let_go<Answer: Send>(
 ) -> (Option<Answer>, Option<Answer>) {
     std::thread::scope(|scope| {
         // Dropped before the scope joins the run's thread, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device,
-            timeline: gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(host_device, gate);
         before_it();
         let (answer_sent, answer) = std::sync::mpsc::channel();
         scope.spawn(move || {
@@ -139,11 +149,7 @@ fn a_list_of_a_copy_alone_out_of_a_pixel_buffer_is_answered_at_its_submit() {
     sandbox
         .host_inner()
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));

@@ -495,3 +495,110 @@ fn a_tensor_storage_buffers_cuda_import_refuses_on_a_software_device_naming_it()
         );
     }
 }
+
+/// A device export's copy back is not waited for: its reply names the layout
+/// it left the texture in and the value it signals on the texture's
+/// completion timeline, which the helper records on the descriptor of the
+/// frame it acquired, so a write of the frame carries them; and the helper
+/// returns while the staging's timeline stands short of the value the parent
+/// answered on it.
+///
+/// Fail-without-fix: wait for a copy back as for a refill, and the call waits
+/// out its bound for a value the staging's timeline never reaches and is
+/// refused; record no texture layout off a copy's reply, and the descriptor
+/// names the layout and value the acquire did.
+#[test]
+fn a_device_export_copy_back_is_not_waited_for_and_records_the_texture_it_leaves() {
+    const THE_FRAME: &str = "texture-written-back-slot#1";
+    const VALUE_ON_THE_TEXTURE: u64 = 7;
+    let Some(host_device) = host_device_or_skip() else {
+        return;
+    };
+    if !host_device.supports_semaphore_export() {
+        println!(
+            "hardware test skipped, needing timeline semaphore export: {} exports none",
+            host_device.name()
+        );
+        return;
+    }
+    let copy_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)
+        .expect("a device that exports a timeline mints one");
+    let share = SurfaceShareUnderTest::start("copy-back-not-waited-for");
+    let staging_share_id = "device-export-staging-written-back-under-test";
+    let (_staging, _held_registration) =
+        register_a_copied_staging(&share, &host_device, staging_share_id, Some(&copy_done));
+    Python::initialize();
+    let pool = [0x42_u8; 16];
+    let parent = Python::attach(|python| {
+        let answers = readback_answers(python, staging_share_id, &host_device, Some("1"));
+        let texture_after = PyDict::new(python);
+        texture_after.set_item("surface_id", THE_FRAME).unwrap();
+        texture_after
+            .set_item(
+                "image_layout",
+                streamlib_consumer_rhi::VulkanLayout::GENERAL.0,
+            )
+            .unwrap();
+        texture_after
+            .set_item("timeline_value", VALUE_ON_THE_TEXTURE.to_string())
+            .unwrap();
+        let copied_back = PyDict::new(python);
+        copied_back.set_item("handle_id", THE_FRAME).unwrap();
+        copied_back.set_item("timeline_value", "1").unwrap();
+        copied_back
+            .set_item("texture_layouts_after_the_run", vec![texture_after])
+            .unwrap();
+        answers
+            .set_item("copy_device_export_staging_back_to_surface", copied_back)
+            .unwrap();
+        recording_parent_answering(python, &answers)
+    });
+    let exchange_client = share.exchange_client_labeled_importing_on_answered_by(
+        "copy-back-not-waited-for",
+        Ok(host_device.physical_device_uuid()),
+        parent,
+    );
+
+    Python::attach(|python| {
+        let export = exchange_client
+            .open_cpu_readback_export(python, THE_FRAME)
+            .expect("a staging registered with its timeline checks out on two fds");
+        let acquired = PyDict::new(python);
+        acquired
+            .set_item(
+                "pool",
+                streamlib_surface_client::gpu_pool_uuid_wire_name(&pool),
+            )
+            .unwrap();
+        acquired.set_item("slot", 3_u32).unwrap();
+        acquired.set_item("generation", "1").unwrap();
+        exchange_client
+            .note_the_pooled_frame_an_acquire_answered(THE_FRAME, Some(acquired.as_any()))
+            .expect("the acquire's frame is noted");
+
+        exchange_client
+            .send_a_device_export_copy(
+                python,
+                DeviceExportCopy::CopyTheStagingBackIntoTheSurface,
+                THE_FRAME,
+                export.copy_done.as_ref(),
+            )
+            .expect("a copy back returns without waiting on the staging's timeline");
+        assert_eq!(
+            copy_done.current_value().expect("a timeline read"),
+            0,
+            "the staging's timeline never reached the value the copy back answered"
+        );
+        let descriptor = exchange_client
+            .descriptor_of_the_pooled_gpu_frame_named(THE_FRAME)
+            .expect("the helper knows the frame it acquired");
+        assert_eq!(
+            (descriptor.timeline_value, descriptor.image_layout),
+            (
+                VALUE_ON_THE_TEXTURE,
+                streamlib_consumer_rhi::VulkanLayout::GENERAL.0
+            ),
+            "a write of the frame carries the value and layout the copy back left it with"
+        );
+    });
+}

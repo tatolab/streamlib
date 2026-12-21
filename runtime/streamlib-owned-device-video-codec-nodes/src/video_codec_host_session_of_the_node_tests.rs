@@ -14,9 +14,11 @@ use crate::video_codec_host_session_of_the_node::{
     VideoCodecHostSessionOpening,
 };
 use crate::video_codec_retry_gate::VideoCodecRefusal;
-use crate::video_encode_on_a_device::{VideoFrameEncodeOutcome, VideoFrameToEncode};
+use crate::video_encode_on_a_device::{
+    VideoEncodeAnswer, VideoFrameEncodeOutcome, VideoFrameToEncode,
+};
 use crate::video_encoder_settings::VideoEncoderSettings;
-use crate::vulkan_video_encoder::the_frame_encoded_or_why_not;
+use crate::vulkan_video_encoder::why_the_frame_sent_was_not_encoded;
 use crate::{VideoCodecNodeIdentity, VideoFrameNotEncoded};
 
 const NODE: VideoCodecNodeIdentity = VideoCodecNodeIdentity::H264_ENCODER;
@@ -43,7 +45,20 @@ fn encode(
         as_a_sync_point: opened_again,
     };
     let (reply, _) = session.ask(&request, 0)?;
-    reply.into_the_encode()
+    reply
+        .into_the_encode()?
+        .the_frame_sent
+        .expect("an encode answers the frame sent")
+}
+
+/// The answer to a frame the host came to `outcome` for.
+fn answering(outcome: VideoFrameEncodeOutcome) -> VideoEncodeAnswer {
+    VideoEncodeAnswer {
+        the_frame_sent: Some(Ok(outcome)),
+        frames_encoded: Vec::new(),
+        frames_not_encoded: Vec::new(),
+        frames_in_flight: 0,
+    }
 }
 
 fn a_frame(timestamp_ns: i64) -> VideoFrameToEncode {
@@ -88,9 +103,9 @@ fn a_stand_in_video_codec_host(
                 };
                 frames_seen.send((session_number, as_a_sync_point)).unwrap();
                 connection
-                    .send(&VideoCodecHostReply::Encode(
+                    .send(&VideoCodecHostReply::Encode(answering(
                         VideoFrameEncodeOutcome::NotCheckedOut,
-                    ))
+                    )))
                     .unwrap();
             }
         }
@@ -241,17 +256,17 @@ fn a_frame_refused_for_its_format_fails_the_node_and_a_skipped_frame_does_not() 
         ] {
             let _: Option<VideoCodecHostRequest> = connection.receive().unwrap();
             connection
-                .send(&VideoCodecHostReply::Encode(outcome))
+                .send(&VideoCodecHostReply::Encode(answering(outcome)))
                 .unwrap();
         }
     });
     let mut session = VideoCodecHostSession::open(NODE, &endpoint, an_opening()).unwrap();
 
     let skipped = encode(&mut session, a_frame(1)).unwrap();
-    assert_eq!(the_frame_encoded_or_why_not(skipped), Ok(None));
+    assert_eq!(why_the_frame_sent_was_not_encoded(skipped), Ok(()));
     let refused = encode(&mut session, a_frame(2)).unwrap();
     assert_eq!(
-        the_frame_encoded_or_why_not(refused),
+        why_the_frame_sent_was_not_encoded(refused),
         Err(VideoFrameNotEncoded::EveryFrameOfItsProducer(
             refusal.to_string()
         ))

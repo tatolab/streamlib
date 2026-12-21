@@ -7,6 +7,7 @@ use crate::iceoryx2::audio_window::ResolvedAudioWindowContract;
 use crate::iceoryx2::channel_sample_test_support::TestChannelSample;
 use crate::iceoryx2::read_mode::ReadMode;
 
+mod a_follower_reads_no_message_of_a_later_tick;
 mod audio_window_contract_settling;
 mod audio_windowed_reads;
 mod frames_lost_before_the_read;
@@ -18,6 +19,7 @@ mod member_of_a_bundle_put_at_the_read;
 mod member_of_a_bundle_taken_at_the_read;
 mod reads_borrows_and_quotas;
 mod texture_member_held_claims_its_frame;
+mod the_ordered_messages_a_step_began_with;
 mod trigger_fires_queued_while_unlinked;
 
 fn unique_suffix(tag: &str) -> String {
@@ -46,12 +48,24 @@ impl TestChannelPublisherNumberingItsSends {
 
     /// Send `sample` carrying the next sequence number.
     fn send_numbered(&self, sample: &TestChannelSample) {
+        self.send_numbered_written_on_the_beat_tick(sample, None);
+    }
+
+    /// Send `sample` carrying the next sequence number, as written on
+    /// `beat_tick` of the project's beat, or on none.
+    fn send_numbered_written_on_the_beat_tick(
+        &self,
+        sample: &TestChannelSample,
+        beat_tick: Option<i64>,
+    ) {
         let sequence_number = self
             .next_sequence_number
             .replace(self.next_sequence_number.get() + 1);
         let _subscribers_reached = sample.send_under(
             &self.publisher,
-            sample.user_header_numbered(sequence_number),
+            sample
+                .user_header_numbered(sequence_number)
+                .written_on_the_beat_tick(beat_tick),
         );
     }
 }

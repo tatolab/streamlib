@@ -472,11 +472,7 @@ fn a_dispatch_writing_a_tensor_is_answered_only_once_the_gpu_has_run_it() {
     sandbox
         .host_inner()
         .hold_every_compute_batch_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(Some(std::time::Duration::from_millis(200)));

@@ -220,25 +220,6 @@ fn test_config_defaults() {
     assert_eq!(cfg.const_qp_inter_b, 30);
 }
 
-// -- EncodedOutput --
-
-#[test]
-fn test_encoded_output_clone() {
-    let output = EncodedOutput {
-        data: vec![0x00, 0x00, 0x00, 0x01, 0x65],
-        frame_type: FrameType::Idr,
-        pts: 0,
-        encode_order: 0,
-        bitstream_offset: 0,
-        bitstream_size: 5,
-    };
-    let cloned = output.clone();
-    assert_eq!(cloned.data, output.data);
-    assert_eq!(cloned.frame_type, output.frame_type);
-    assert_eq!(cloned.pts, output.pts);
-    assert_eq!(cloned.bitstream_size, 5);
-}
-
 // -- Encoder construction (no GPU) --
 
 #[test]

@@ -21,14 +21,14 @@ use tatolab_module_sdk::module_host_table_abi::{
     ModuleHostTableAudioCaptureStreamRequest, ModuleHostTableAudioPlaybackStreamRequest,
     ModuleHostTableAudioStreamFormat, ModuleHostTableAudioStreamHandle, ModuleHostTableBytes,
     ModuleHostTableCapturedAudioBlock, ModuleHostTableCapturedAudioBlockCallback,
-    ModuleHostTableColorInfo, ModuleHostTableComputedValueEndHandle, ModuleHostTableDmaBufImport,
-    ModuleHostTableErrorMessage, ModuleHostTableHostMemoryPixels,
-    ModuleHostTableHostMemoryPixelsToFill, ModuleHostTableIOSurfaceImport,
-    ModuleHostTableNodeOutputTextureRequest, ModuleHostTableOpenedAudioPlaybackStream,
-    ModuleHostTablePayloadDescriptor, ModuleHostTablePortHandle, ModuleHostTableReadMessage,
-    ModuleHostTableSharedNativeServiceLease, ModuleHostTableSharedNativeServiceLeaseHandle,
-    ModuleHostTableStatus, ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
-    ModuleHostTableVirtualCameraStreamHandle,
+    ModuleHostTableColorInfo, ModuleHostTableComputedValueEndHandle,
+    ModuleHostTableDeviceFrameWrite, ModuleHostTableDmaBufImport, ModuleHostTableErrorMessage,
+    ModuleHostTableHostMemoryPixels, ModuleHostTableHostMemoryPixelsToFill,
+    ModuleHostTableIOSurfaceImport, ModuleHostTableNodeOutputTextureRequest,
+    ModuleHostTableOpenedAudioPlaybackStream, ModuleHostTablePayloadDescriptor,
+    ModuleHostTablePortHandle, ModuleHostTableReadMessage, ModuleHostTableSharedNativeServiceLease,
+    ModuleHostTableSharedNativeServiceLeaseHandle, ModuleHostTableStatus,
+    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8, ModuleHostTableVirtualCameraStreamHandle,
 };
 use tatolab_module_sdk::{
     MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR, ModuleHost,
@@ -77,6 +77,7 @@ struct StoodUpNodeHost {
     given_up_group_declarations: Mutex<Vec<(u64, u64)>>,
     calls_asked_about_in_a_frame: Mutex<Vec<(u32, String)>>,
     computed_value_ends: Mutex<Vec<String>>,
+    device_frames_written: Mutex<Vec<(u64, i64, ModuleHostTableStatus)>>,
 }
 
 /// What the stood-up host knows of the one playback stream it opens.
@@ -648,15 +649,34 @@ unsafe extern "C" fn refuse_a_device_opened_in_a_frame(
     MODULE_HOST_TABLE_STATUS_OK
 }
 
-unsafe extern "C" fn a_verb_added_at_minor_18(_node_host: *mut c_void) -> u32 {
-    18
+unsafe extern "C" fn a_verb_added_at_minor_19(_node_host: *mut c_void) -> u32 {
+    19
 }
 
-/// v1.17's fields, then one verb a later minor appended.
+/// v1.18's fields, then one verb a later minor appended.
 #[repr(C)]
-struct ModuleHostTableAtMinor18 {
-    fields_of_minor_17: ModuleHostTable,
-    a_verb_added_at_minor_18: unsafe extern "C" fn(*mut c_void) -> u32,
+struct ModuleHostTableAtMinor19 {
+    fields_of_minor_18: ModuleHostTable,
+    a_verb_added_at_minor_19: unsafe extern "C" fn(*mut c_void) -> u32,
+}
+
+/// The stood-up host's write of a device frame: it calls the write, then records the frame's
+/// sequence, capture stamp and the status the write answered.
+unsafe extern "C" fn record_a_device_frame_then_write_it(
+    node_host: *mut c_void,
+    sequence: u64,
+    capture_machine_ns: i64,
+    write: ModuleHostTableDeviceFrameWrite,
+    write_context: *mut c_void,
+) -> ModuleHostTableStatus {
+    // SAFETY: the module's write and its context, live for the call.
+    let status = unsafe { write(write_context) };
+    node_host_of(node_host)
+        .device_frames_written
+        .lock()
+        .unwrap()
+        .push((sequence, capture_machine_ns, status));
+    status
 }
 
 /// The handle the stood-up host hands out for the end of a value, in a build alone.
@@ -734,10 +754,10 @@ fn stood_up_node_host() -> &'static StoodUpNodeHost {
     Box::leak(Box::new(StoodUpNodeHost::default()))
 }
 
-fn v1_17_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
+fn v1_18_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
     ModuleHostTable {
         abi_major: 1,
-        abi_minor: 17,
+        abi_minor: 18,
         table_size_bytes: std::mem::size_of::<ModuleHostTable>() as u64,
         node_host: std::ptr::from_ref(node_host).cast_mut().cast(),
         node_host_retain: retain,
@@ -793,5 +813,6 @@ fn v1_17_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
         computed_value_end_of_the_value_being_built: hand_out_computed_value_end_9_in_a_build,
         computed_value_end_by_its_device: record_a_computed_value_ended_once,
         computed_value_end_release: record_a_released_computed_value_end,
+        device_frame_write_on_the_projects_beat: record_a_device_frame_then_write_it,
     }
 }

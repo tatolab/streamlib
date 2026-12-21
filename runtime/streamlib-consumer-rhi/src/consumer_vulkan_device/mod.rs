@@ -43,6 +43,8 @@ use vulkanalia::vk;
 use crate::vulkan_extension_names::vulkan_extension_names_borrowed_from_properties;
 use crate::{ConsumerMarker, ConsumerRhiError, Result, VulkanRhiDevice};
 
+#[cfg(test)]
+mod acquire_from_the_foreign_family_stage_tests;
 mod consumer_vulkan_device_accessors_and_capabilities;
 mod consumer_vulkan_device_creation;
 #[cfg(test)]

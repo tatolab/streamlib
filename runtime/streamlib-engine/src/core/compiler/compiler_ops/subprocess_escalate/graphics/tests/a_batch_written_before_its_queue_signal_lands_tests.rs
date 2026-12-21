@@ -68,11 +68,7 @@ fn drawn_past_the_bound_and_seen_written(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
     );
     host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     let mut batch = batch_of_one_under_test(drawing_into("held-back", kernel_id, SURFACE_ID));
     batch.frame_number = frame_number;
     let held_back = handle_escalate_op(

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::graph::{
+    HowItRunsOnTheBeat, StepProgressOfOneNode, StepProgressOfOneNodeComponent,
+};
 
 fn a_node(step_progress: StepProgressReadingOfOneNode) -> StepLedgerEntryOfOneNode {
     StepLedgerEntryOfOneNode {
@@ -39,6 +42,7 @@ const A_CONTINUOUS_NODE_THAT_FINISHED_STEP_0: StepProgressReadingOfOneNode =
         panicked_mid_callback: false,
         stands_outside_the_step_barrier: false,
         waits_at_depth: 0,
+        how_it_runs_on_the_beat: HowItRunsOnTheBeat::OffIt,
     };
 
 const A_REACTIVE_NODE_IN_A_CALLBACK: StepProgressReadingOfOneNode = StepProgressReadingOfOneNode {
@@ -48,6 +52,7 @@ const A_REACTIVE_NODE_IN_A_CALLBACK: StepProgressReadingOfOneNode = StepProgress
     panicked_mid_callback: false,
     stands_outside_the_step_barrier: false,
     waits_at_depth: 0,
+    how_it_runs_on_the_beat: HowItRunsOnTheBeat::OffIt,
 };
 
 const AN_IDLE_REACTIVE_NODE: StepProgressReadingOfOneNode = StepProgressReadingOfOneNode {
@@ -57,6 +62,7 @@ const AN_IDLE_REACTIVE_NODE: StepProgressReadingOfOneNode = StepProgressReadingO
     panicked_mid_callback: false,
     stands_outside_the_step_barrier: false,
     waits_at_depth: 0,
+    how_it_runs_on_the_beat: HowItRunsOnTheBeat::OffIt,
 };
 
 fn a_link(written_bags: u64, taken_bags: u64, dropped_bags: u64) -> StepLedgerEntryOfOneLink {
@@ -116,6 +122,7 @@ fn a_continuous_node_that_has_not_finished_the_step_holds_it_open() {
             panicked_mid_callback: false,
             stands_outside_the_step_barrier: false,
             waits_at_depth: 0,
+            how_it_runs_on_the_beat: HowItRunsOnTheBeat::OffIt,
         }],
         [],
     );
@@ -230,4 +237,354 @@ fn a_failed_node_is_named() {
         node.has_failed = true;
     }
     assert_eq!(reading.a_failed_node(), Some("node"));
+}
+
+/// A continuous node feeding a windowed port of a reactive node, the
+/// continuous node having finished step 0, and what the test may note of them.
+struct AContinuousNodeFeedingAWindowedPort {
+    graph: Graph,
+    follower_node_run_id: crate::core::graph::NodeRunId,
+    follower: Arc<StepProgressOfOneNode>,
+    bags_written_by_the_source: Arc<crate::iceoryx2::BagCountsByOutputPort>,
+    window_link_id: String,
+}
+
+fn a_continuous_node_that_finished_step_0_feeding_a_windowed_port()
+-> AContinuousNodeFeedingAWindowedPort {
+    use crate::core::compiler::compiler_ops::function_node_island::tests::{
+        a_graph_resolving_these_function_node_types, add_a_node, link,
+    };
+    use crate::core::graph::{LossCountsOfPortsInThisProcess, NodeLossCounts};
+    use crate::core::test_support::{MockNode, MockOutputOnlyNode};
+
+    let mut graph = a_graph_resolving_these_function_node_types([]);
+    let source = add_a_node(
+        &mut graph,
+        MockOutputOnlyNode::node_class_import_path().as_str(),
+        serde_json::Value::Null,
+    );
+    let follower = add_a_node(
+        &mut graph,
+        MockNode::node_class_import_path().as_str(),
+        serde_json::Value::Null,
+    );
+    let window_link = link(&mut graph, (&source, "out1"), (&follower, "in1"));
+    graph
+        .traversal_mut()
+        .e(&window_link)
+        .first_mut()
+        .unwrap()
+        .insert(LinkStateComponent(LinkState::Wired));
+    let window_link_id = window_link.to_string();
+
+    let source_step_progress = Arc::new(StepProgressOfOneNode::default());
+    source_step_progress.note_it_finishes_every_step();
+    source_step_progress.note_step_finished(0);
+    let source_counts = LossCountsOfPortsInThisProcess::default();
+    let bags_written_by_the_source = Arc::clone(&source_counts.bag_counts_by_output_port);
+
+    let follower_step_progress = Arc::new(StepProgressOfOneNode::default());
+    follower_step_progress.note_how_it_runs(&crate::core::execution::ProcessExecution::Reactive);
+    let follower_counts = LossCountsOfPortsInThisProcess::default();
+    follower_counts
+        .dropped_bag_counts_by_inbound_link
+        .counter_for_inbound_link(&window_link_id);
+    follower_counts
+        .discarded_sample_counts_by_inbound_link
+        .counter_for_inbound_link(&window_link_id);
+
+    for (node_id, step_progress, counts) in [
+        (&source, &source_step_progress, source_counts),
+        (&follower, &follower_step_progress, follower_counts),
+    ] {
+        let traversal = graph.traversal_mut();
+        let nodes = traversal.v(node_id);
+        let node = nodes.first_mut().unwrap();
+        node.insert_component_without_rendering_it(StepProgressOfOneNodeComponent(Arc::clone(
+            step_progress,
+        )));
+        node.insert(NodeMetrics {
+            loss_counts: NodeLossCounts::CountedByPortsInThisProcess(counts),
+            loss_counts_noted: true,
+            ..NodeMetrics::default()
+        });
+    }
+    AContinuousNodeFeedingAWindowedPort {
+        graph,
+        follower_node_run_id: follower,
+        follower: follower_step_progress,
+        bags_written_by_the_source,
+        window_link_id,
+    }
+}
+
+#[test]
+fn a_window_reaching_a_follower_before_it_notes_it_follows_the_steps_holds_the_step_open() {
+    let AContinuousNodeFeedingAWindowedPort {
+        graph,
+        follower,
+        bags_written_by_the_source,
+        window_link_id,
+        ..
+    } = a_continuous_node_that_finished_step_0_feeding_a_windowed_port();
+    follower.set_beat_inbound_link_ids(Arc::from([window_link_id.clone()]));
+    let mut baselines = StepLedgerLinkBaselines::default();
+    baselines.follow_the_links_in(&StepLedgerReading::read_off(&graph));
+
+    bags_written_by_the_source
+        .counters_for_output_port("out1")
+        .record_one_written_bag();
+    let held_back_before_it_follows = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&held_back_before_it_follows);
+    assert!(
+        held_back_before_it_follows
+            .links_by_link_id
+            .contains_key(&window_link_id),
+        "the window's link stays on the balance until its node notes it follows the steps"
+    );
+    assert!(
+        !held_back_before_it_follows.lets_the_step_close(0, &baselines),
+        "a window written in step 0 holds step 0 open while its node has not noted it follows"
+    );
+
+    follower.note_whether_it_follows_the_steps(true);
+    let following_and_not_finished = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&following_and_not_finished);
+    assert!(
+        following_and_not_finished
+            .link_ids_off_the_balance
+            .contains(&window_link_id)
+    );
+    assert!(!following_and_not_finished.lets_the_step_close(0, &baselines));
+    assert_eq!(
+        following_and_not_finished.wave_that_may_open(0, &baselines),
+        Some(0),
+        "the follower's wave opens once it follows the steps, so it takes the window in step 0"
+    );
+
+    follower.note_step_finished(0);
+    let finished = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&finished);
+    assert!(finished.lets_the_step_close(0, &baselines));
+}
+
+#[test]
+fn a_window_never_holds_a_step_for_a_node_not_told_it_follows_the_beat() {
+    let AContinuousNodeFeedingAWindowedPort {
+        graph,
+        follower,
+        bags_written_by_the_source,
+        window_link_id,
+        ..
+    } = a_continuous_node_that_finished_step_0_feeding_a_windowed_port();
+    let mut baselines = StepLedgerLinkBaselines::default();
+    baselines.follow_the_links_in(&StepLedgerReading::read_off(&graph));
+    bags_written_by_the_source
+        .counters_for_output_port("out1")
+        .record_one_written_bag();
+
+    let never_told = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&never_told);
+    assert!(
+        never_told
+            .link_ids_off_the_balance
+            .contains(&window_link_id)
+    );
+    assert!(never_told.lets_the_step_close(0, &baselines));
+
+    follower.set_beat_inbound_link_ids(Arc::from([]));
+    let told_it_follows_nothing = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&told_it_follows_nothing);
+    assert!(
+        told_it_follows_nothing
+            .link_ids_off_the_balance
+            .contains(&window_link_id)
+    );
+    assert!(told_it_follows_nothing.lets_the_step_close(0, &baselines));
+}
+
+/// The windowed port's node of
+/// [`a_continuous_node_that_finished_step_0_feeding_a_windowed_port`] placed in
+/// a helper process past its setup command, and what the test may do as that
+/// helper and its host.
+struct AHelperPlacedNodeWithAWindowedPort {
+    graph: Graph,
+    link_wiring: Arc<crate::core::nodes::OutOfProcessLinkWiringEnvelope>,
+    its_helpers_board_writer: Arc<crate::iceoryx2::HelperProcessLossCountBoardWriter>,
+    bags_written_by_the_source: Arc<crate::iceoryx2::BagCountsByOutputPort>,
+    window_link_id: String,
+    _its_helpers_iceoryx2_node: crate::iceoryx2::Iceoryx2Node,
+}
+
+fn a_continuous_node_that_finished_step_0_feeding_a_windowed_port_of_a_helper_placed_node()
+-> AHelperPlacedNodeWithAWindowedPort {
+    use crate::core::graph::{NodeLossCounts, OutOfProcessLinkWiringComponent};
+
+    let AContinuousNodeFeedingAWindowedPort {
+        mut graph,
+        follower_node_run_id,
+        bags_written_by_the_source,
+        window_link_id,
+        ..
+    } = a_continuous_node_that_finished_step_0_feeding_a_windowed_port();
+    let (board, its_helpers_board_writer, its_helpers_iceoryx2_node) =
+        crate::iceoryx2::a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let helper_placed = Arc::new(crate::iceoryx2::HelperPlacedNodeLossCounts::default());
+    helper_placed
+        .assign_inbound_link_slot(&window_link_id, true)
+        .expect("the window's link takes a slot");
+    helper_placed.hold_the_board_of_this_spawn(board);
+    let link_wiring = Arc::new(
+        crate::core::nodes::OutOfProcessLinkWiringEnvelope::for_a_far_side_driven_in(
+            crate::core::execution::ProcessExecution::Reactive,
+        ),
+    );
+    let traversal = graph.traversal_mut();
+    let nodes = traversal.v(&follower_node_run_id);
+    let follower = nodes.first_mut().unwrap();
+    follower.insert(NodeMetrics {
+        loss_counts: NodeLossCounts::CountedInItsHelperProcess(helper_placed),
+        loss_counts_noted: true,
+        ..NodeMetrics::default()
+    });
+    follower.insert_component_without_rendering_it(OutOfProcessLinkWiringComponent(Arc::clone(
+        &link_wiring,
+    )));
+    AHelperPlacedNodeWithAWindowedPort {
+        graph,
+        link_wiring,
+        its_helpers_board_writer,
+        bags_written_by_the_source,
+        window_link_id,
+        _its_helpers_iceoryx2_node: its_helpers_iceoryx2_node,
+    }
+}
+
+fn tell_its_helper_these_beat_inbound_links(
+    link_wiring: &crate::core::nodes::OutOfProcessLinkWiringEnvelope,
+    beat_inbound_link_ids: &[String],
+) {
+    super::the_barriers_part_of_the_graph::tell_a_helper_process_its_place_on_the_beat(
+        "follower",
+        link_wiring,
+        &crate::core::nodes::PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(Arc::from(
+            beat_inbound_link_ids,
+        )),
+        "its beat inbound links",
+    );
+}
+
+/// Fail-without-fix: read only the host's word of what a node was told, and a
+/// window that fills before the helper notes it follows the steps lets the
+/// step close before the helper's node takes it.
+#[test]
+fn a_window_reaching_a_helper_placed_follower_before_its_helper_notes_it_follows_holds_the_step() {
+    let AHelperPlacedNodeWithAWindowedPort {
+        graph,
+        link_wiring,
+        its_helpers_board_writer,
+        bags_written_by_the_source,
+        window_link_id,
+        ..
+    } = a_continuous_node_that_finished_step_0_feeding_a_windowed_port_of_a_helper_placed_node();
+    link_wiring
+        .send_the_setup_command_then_hand_every_later_link_over(
+            |_| Ok(()),
+            crate::core::test_support::RecordingOutOfProcessFarSideLinkDelivery::default(),
+        )
+        .expect("the setup command goes out");
+    tell_its_helper_these_beat_inbound_links(&link_wiring, std::slice::from_ref(&window_link_id));
+    let mut baselines = StepLedgerLinkBaselines::default();
+    baselines.follow_the_links_in(&StepLedgerReading::read_off(&graph));
+
+    bags_written_by_the_source
+        .counters_for_output_port("out1")
+        .record_one_written_bag();
+    let held_back_before_it_follows = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&held_back_before_it_follows);
+    assert!(
+        held_back_before_it_follows
+            .links_by_link_id
+            .contains_key(&window_link_id),
+        "the window's link stays on the balance until the helper notes its node follows the steps"
+    );
+    assert!(
+        !held_back_before_it_follows.lets_the_step_close(0, &baselines),
+        "a window written in step 0 holds step 0 open while the helper has not noted it follows"
+    );
+
+    its_helpers_board_writer.note_whether_it_follows_the_steps(true);
+    let following_and_not_finished = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&following_and_not_finished);
+    assert!(
+        following_and_not_finished
+            .link_ids_off_the_balance
+            .contains(&window_link_id)
+    );
+    assert!(!following_and_not_finished.lets_the_step_close(0, &baselines));
+
+    its_helpers_board_writer.note_a_callback_started();
+    its_helpers_board_writer.note_a_callback_returned(Some(0));
+    let finished = StepLedgerReading::read_off(&graph);
+    baselines.follow_the_links_in(&finished);
+    assert!(finished.lets_the_step_close(0, &baselines));
+}
+
+/// A helper not set up yet, told no beat inbound link, told an empty set, gone,
+/// or standing in for one that died and not told again, leaves the window's
+/// link off the balance, so a partly filled window never holds a step.
+#[test]
+fn a_window_never_holds_a_step_for_a_helper_placed_node_whose_helper_took_no_beat_inbound_link() {
+    let AHelperPlacedNodeWithAWindowedPort {
+        graph,
+        link_wiring,
+        bags_written_by_the_source,
+        window_link_id,
+        ..
+    } = a_continuous_node_that_finished_step_0_feeding_a_windowed_port_of_a_helper_placed_node();
+    let mut baselines = StepLedgerLinkBaselines::default();
+    baselines.follow_the_links_in(&StepLedgerReading::read_off(&graph));
+    bags_written_by_the_source
+        .counters_for_output_port("out1")
+        .record_one_written_bag();
+    let mut assert_the_window_holds_no_step = |what_its_helper_took: &str| {
+        let reading = StepLedgerReading::read_off(&graph);
+        baselines.follow_the_links_in(&reading);
+        assert!(
+            reading.link_ids_off_the_balance.contains(&window_link_id),
+            "the window's link is off the balance for a helper that {what_its_helper_took}"
+        );
+        assert!(
+            reading.lets_the_step_close(0, &baselines),
+            "no step waits on the window for a helper that {what_its_helper_took}"
+        );
+    };
+
+    tell_its_helper_these_beat_inbound_links(&link_wiring, std::slice::from_ref(&window_link_id));
+    assert_the_window_holds_no_step("was told before its setup command went out");
+
+    link_wiring
+        .send_the_setup_command_then_hand_every_later_link_over(
+            |_| Ok(()),
+            crate::core::test_support::RecordingOutOfProcessFarSideLinkDelivery::default(),
+        )
+        .expect("the setup command goes out");
+    assert_the_window_holds_no_step("was never told its beat inbound links");
+
+    tell_its_helper_these_beat_inbound_links(&link_wiring, &[]);
+    assert_the_window_holds_no_step("was told it follows nothing");
+
+    tell_its_helper_these_beat_inbound_links(&link_wiring, std::slice::from_ref(&window_link_id));
+    link_wiring.reopen_for_a_new_far_side_in_place_of_one_that_died();
+    link_wiring
+        .send_the_setup_command_then_hand_every_later_link_over(
+            |_| Ok(()),
+            crate::core::test_support::RecordingOutOfProcessFarSideLinkDelivery::default(),
+        )
+        .expect("the new helper's setup command goes out");
+    assert_the_window_holds_no_step("stands in for one that died and was not told again");
+
+    tell_its_helper_these_beat_inbound_links(&link_wiring, std::slice::from_ref(&window_link_id));
+    link_wiring.refuse_every_later_link_because_the_far_side_is_gone("it died".to_string());
+    assert_the_window_holds_no_step("is gone");
 }

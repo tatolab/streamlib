@@ -378,11 +378,7 @@ pub(crate) fn rerun_this_test_in_a_child_process_with_environment(
     environment: &[(&str, &std::ffi::OsStr)],
 ) -> std::process::Output {
     let child_process_output = crate::iceoryx2::spawn_outside_every_iceoryx2_listener_bind(
-        std::process::Command::new(std::env::current_exe().expect("the test binary's own path"))
-            .args([test_path, "--exact", "--test-threads=1", "--nocapture"])
-            .envs(environment.iter().copied())
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
+        this_test_in_a_child_process_with_environment(test_path, environment)
             .stderr(std::process::Stdio::piped()),
     )
     .and_then(std::process::Child::wait_with_output)
@@ -395,6 +391,46 @@ pub(crate) fn rerun_this_test_in_a_child_process_with_environment(
         "the child process ran no test named `{test_path}`:\n{child_standard_output}"
     );
     child_process_output
+}
+
+/// Start the test at `test_path` in a child process of this test binary with
+/// every variable in `environment` set, its standard output piped and its
+/// standard error this process's, and return it running — for a test whose
+/// child stays alive beside it. The caller reads the child's output, which
+/// names how many tests it runs.
+pub(crate) fn start_this_test_in_a_child_process_with_environment(
+    test_path: &str,
+    environment: &[(&str, &std::ffi::OsStr)],
+) -> std::process::Child {
+    let mut command = this_test_in_a_child_process_with_environment(test_path, environment);
+    command.stderr(std::process::Stdio::inherit());
+    crate::iceoryx2::spawn_outside_every_iceoryx2_listener_bind(&mut command)
+        .expect("the test binary re-runs this test in a child process")
+}
+
+/// The command re-running the test at `test_path` alone, with every variable
+/// in `environment` set and its standard output piped.
+fn this_test_in_a_child_process_with_environment(
+    test_path: &str,
+    environment: &[(&str, &std::ffi::OsStr)],
+) -> std::process::Command {
+    let mut command =
+        std::process::Command::new(std::env::current_exe().expect("the test binary's own path"));
+    command
+        .args([test_path, "--exact", "--test-threads=1", "--nocapture"])
+        .envs(environment.iter().copied())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped());
+    command
+}
+
+/// The path `cargo test` names the test `test_name` by, in the module whose
+/// `module_path!()` is `module_path`.
+pub(crate) fn path_of_the_test(module_path: &str, test_name: &str) -> String {
+    let in_the_crate = module_path
+        .split_once("::")
+        .map_or("", |(_crate_name, in_the_crate)| in_the_crate);
+    format!("{in_the_crate}::{test_name}")
 }
 
 /// Write `script` to `path` as an executable, from a short-lived shell.
@@ -438,6 +474,7 @@ pub(crate) use crate::core::runtime::a_temporary_directory_for_a_test::{
 pub(crate) struct LiveSurfaceShareServiceForATest {
     pub(crate) state: crate::linux::surface_share::SurfaceShareState,
     service: crate::linux::surface_share::UnixSocketSurfaceService,
+    socket_path: std::path::PathBuf,
     _socket_dir: tempfile::TempDir,
 }
 
@@ -471,8 +508,14 @@ impl LiveSurfaceShareServiceForATest {
         Self {
             state,
             service,
+            socket_path,
             _socket_dir: socket_dir,
         }
+    }
+
+    /// The socket a helper process connects to.
+    pub(crate) fn socket_path(&self) -> &std::path::Path {
+        &self.socket_path
     }
 
     /// The service's lease table.

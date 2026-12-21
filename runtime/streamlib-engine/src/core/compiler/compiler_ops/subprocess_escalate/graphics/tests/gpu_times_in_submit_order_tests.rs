@@ -39,13 +39,8 @@ fn a_waited_batchs_reply_carries_the_times_of_a_batch_handed_off_before_it_first
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
     );
     host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     let (handed_off, waited_on) = std::thread::scope(|scope| {
-        // Dropped before the scope joins the letting-go thread, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
         let handed_off = draw(
             &sandbox,
             &registry,
@@ -53,7 +48,7 @@ fn a_waited_batchs_reply_carries_the_times_of_a_batch_handed_off_before_it_first
         );
         let letting_go = scope.spawn(|| {
             std::thread::sleep(Duration::from_millis(200));
-            gate.signal_host(1).expect("the GPU is let go");
+            gpu.let_go();
         });
         let mut copying_into_a_pixel_buffer = batch_under_test_of(
             "waited-on",
@@ -69,7 +64,6 @@ fn a_waited_batchs_reply_carries_the_times_of_a_batch_handed_off_before_it_first
         let copying_into_a_pixel_buffer = frame_program_of(copying_into_a_pixel_buffer);
         let waited_on = answered(&sandbox, &registry, copying_into_a_pixel_buffer);
         letting_go.join().expect("the letting-go thread");
-        gpu.let_go = true;
         (handed_off, waited_on)
     });
     let EscalateResponse::Ok(handed_off) = handed_off else {

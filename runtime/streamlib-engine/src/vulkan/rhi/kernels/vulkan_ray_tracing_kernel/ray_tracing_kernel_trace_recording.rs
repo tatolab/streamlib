@@ -3,6 +3,8 @@
 
 //! Recording, submitting and waiting on a ray-tracing kernel's trace.
 
+use std::sync::atomic::Ordering;
+
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia::vk::KhrRayTracingPipelineExtensionDeviceCommands as _;
@@ -10,15 +12,37 @@ use vulkanalia::vk::KhrRayTracingPipelineExtensionDeviceCommands as _;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
-use crate::vulkan::rhi::HostVulkanDevice;
+use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanTimelineSemaphore};
 
-use super::{PendingState, VulkanRayTracingKernelInner};
+use super::{BindingResource, PendingState, VulkanRayTracingKernelInner};
 
 impl VulkanRayTracingKernelInner {
     /// Run the kernel: write all staged descriptors, record bind+push+
     /// trace_rays, submit to the device queue, and wait on the kernel
     /// fence before returning.
     pub(crate) fn trace_rays(&self, width: u32, height: u32, depth: u32) -> Result<()> {
+        self.wait_for_the_trace_submitted()?;
+        self.submit_trace_rays(width, height, depth, None, &[])?;
+        self.wait_for_the_trace_submitted()
+    }
+
+    /// Write all staged descriptors, record bind+push+trace_rays and submit
+    /// it to the device queue, GPU-waiting `wait` (`(timeline, value)`) before
+    /// it runs where there is one, and signaling each `(timeline, value)` of
+    /// `signals` once it has completed, without waiting for it: pair with
+    /// [`Self::wait_for_the_trace_submitted`]. The trace submitted before it
+    /// MUST have completed, waited for through
+    /// [`Self::wait_for_the_trace_submitted`], so this waits on nothing. Each
+    /// signal value MUST be strictly greater than its timeline's current
+    /// counter and every value already submitted to it.
+    pub(crate) fn submit_trace_rays(
+        &self,
+        width: u32,
+        height: u32,
+        depth: u32,
+        wait: Option<(&HostVulkanTimelineSemaphore, u64)>,
+        signals: &[(&HostVulkanTimelineSemaphore, u64)],
+    ) -> Result<()> {
         let pending = {
             let mut guard = self.pending.lock();
             PendingState {
@@ -40,23 +64,6 @@ impl VulkanRayTracingKernelInner {
                 "Ray-tracing kernel '{}': push constants not set before trace_rays",
                 self.label
             )));
-        }
-
-        unsafe {
-            self.device
-                .wait_for_every_fence_timed(&[self.fence], u64::MAX)
-                .map_err(|e| {
-                    Error::GpuError(format!(
-                        "Ray-tracing kernel '{}': wait_for_fences failed: {e}",
-                        self.label
-                    ))
-                })?;
-            self.device.reset_fences(&[self.fence]).map_err(|e| {
-                Error::GpuError(format!(
-                    "Ray-tracing kernel '{}': reset_fences failed: {e}",
-                    self.label
-                ))
-            })?;
         }
 
         self.flush_descriptor_writes(&pending)?;
@@ -129,17 +136,78 @@ impl VulkanRayTracingKernelInner {
                 .command_buffer(self.command_buffer)
                 .build();
             let cmd_infos = [cmd_info];
+            let (wait_infos, signal_infos) =
+                crate::vulkan::rhi::timeline_wait_and_signal_submit_infos(wait, signals);
             let submit = vk::SubmitInfo2::builder()
+                .wait_semaphore_infos(&wait_infos)
                 .command_buffer_infos(&cmd_infos)
+                .signal_semaphore_infos(&signal_infos)
                 .build();
 
-            HostVulkanDevice::submit_to_queue(
+            // Reset only once the trace is recorded, right before the submit
+            // that signals it again: a trace refused before it leaves the
+            // fence signaled, so the next wait for it does not hang.
+            self.device.reset_fences(&[self.fence]).map_err(|e| {
+                Error::GpuError(format!(
+                    "Ray-tracing kernel '{}': reset_fences failed: {e}",
+                    self.label
+                ))
+            })?;
+            self.the_fence_awaits_an_accepted_submission
+                .store(false, Ordering::Release);
+            #[cfg(test)]
+            if self.refuse_the_next_submit.swap(false, Ordering::AcqRel) {
+                return Err(Error::GpuError(format!(
+                    "Ray-tracing kernel '{}': a test refused the submit",
+                    self.label
+                )));
+            }
+            let this_submission = HostVulkanDevice::submit_to_queue_naming_its_completion(
                 &self.vulkan_device,
                 self.queue,
                 &[submit],
                 self.fence,
             )?;
+            self.the_fence_awaits_an_accepted_submission
+                .store(true, Ordering::Release);
+            self.submissions_using_it
+                .note_a_submission_using_it(&this_submission);
+            // The structures bound go with `pending` once this returns, while
+            // the trace may still read them.
+            for binding in pending.bindings.values() {
+                if let BindingResource::AccelerationStructure {
+                    structure_kept_alive,
+                    ..
+                } = binding
+                {
+                    structure_kept_alive
+                        .host_inner()
+                        .note_a_submission_reading_it(&this_submission);
+                }
+            }
+        }
 
+        Ok(())
+    }
+
+    /// Have the next trace's submit refused once its fence is reset, as a
+    /// lost device refuses it.
+    #[cfg(test)]
+    pub(crate) fn refuse_the_next_submit(&self) {
+        self.refuse_the_next_submit.store(true, Ordering::Release);
+    }
+
+    /// Wait on the kernel fence until the trace submitted last has completed;
+    /// none to wait for when the queue accepted no trace since the fence was
+    /// last reset.
+    pub(crate) fn wait_for_the_trace_submitted(&self) -> Result<()> {
+        if !self
+            .the_fence_awaits_an_accepted_submission
+            .load(Ordering::Acquire)
+        {
+            return Ok(());
+        }
+        unsafe {
             self.device
                 .wait_for_every_fence_timed(&[self.fence], u64::MAX)
                 .map(|_| ())
@@ -148,9 +216,7 @@ impl VulkanRayTracingKernelInner {
                         "Ray-tracing kernel '{}': wait_for_fences (post-submit) failed: {e}",
                         self.label
                     ))
-                })?;
+                })
         }
-
-        Ok(())
     }
 }

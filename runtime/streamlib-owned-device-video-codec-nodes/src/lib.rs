@@ -54,14 +54,20 @@ pub mod video_encode_on_a_device;
 #[cfg(all(test, target_os = "linux"))]
 mod video_encode_on_a_device_tests;
 pub mod video_encoder_settings;
+#[cfg(target_os = "linux")]
+pub mod video_frames_on_the_gpu;
+#[cfg(all(test, target_os = "linux"))]
+mod video_frames_on_the_gpu_tests;
 #[cfg(target_os = "macos")]
 pub mod videotoolbox;
 #[cfg(target_os = "linux")]
 pub mod vulkan_video_decoder;
 #[cfg(target_os = "linux")]
 pub mod vulkan_video_encoder;
+#[cfg(all(test, target_os = "linux"))]
+mod vulkan_video_encoder_tests;
 
-use crate::encoded_video_publication::EncodedVideoOutputPort;
+use crate::encoded_video_publication::{EncodedFramesCollected, EncodedVideoOutputPort};
 use crate::image_frame_on_the_video_port::ImageFrameReadByTheEncoder;
 use crate::video_codec_retry_gate::VideoCodecRefusal;
 use crate::video_coding_sessions::{
@@ -420,6 +426,14 @@ impl VideoEncoderOnThisPlatform {
     ) -> Result<(), VideoFrameNotEncoded> {
         match *self {}
     }
+
+    fn publish_the_frames_encoded(
+        &mut self,
+        _encoded_video: &dyn EncodedVideoOutputPort,
+        _collected: EncodedFramesCollected,
+    ) -> Result<(), VideoFrameNotEncoded> {
+        match *self {}
+    }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -461,7 +475,7 @@ fn encode_until_stopped(
     let mut sessions = VideoCodingSessionsOfTheThread::default();
     let started = Instant::now();
     let take_the_commands = |sessions: &mut VideoCodingSessionsOfTheThread<_>| {
-        sessions.take_the_commands(
+        sessions.take_the_commands_finishing_each_session_closed(
             commands,
             INPUT_PORT_WAIT,
             |_| true,
@@ -469,21 +483,40 @@ fn encode_until_stopped(
                 open_the_encoder(node, module_host, settings)
                     .map_err(VideoCodingSessionNotOpened::Refused)
             },
+            |closed: &mut VideoEncoderOnThisPlatform| {
+                publish_every_frame_the_session_has_in_flight(node, closed, &encoded_video);
+            },
         );
     };
     let mut its_producer_was_refused = false;
     let mut frames_refused: u64 = 0;
     let mut frames_the_newest_session_refused: u64 = 0;
-    while !stop_requested.load(Ordering::Acquire) && !module_host.stop_requested() {
+    'coding: while !stop_requested.load(Ordering::Acquire) && !module_host.stop_requested() {
         take_the_commands(&mut sessions);
         // Frames wait on `video` for the node's first build, so the stream's first frame
         // is encoded rather than read with no session to take it.
         if !sessions.a_session_was_asked_for() && started.elapsed() < FIRST_BUILD_WAIT {
             continue;
         }
-        if let Err(refusal) = module_host.wait_for_any_input_port(INPUT_PORT_WAIT) {
-            tracing::error!("{node_type_name}: waiting for a frame was refused: {refusal}");
-            return;
+        match module_host.wait_for_any_input_port(INPUT_PORT_WAIT) {
+            Ok(true) => {}
+            // No frame came, so what the GPU has finished is published now
+            // rather than with the next frame's answer.
+            Ok(false) => {
+                if let Some(coding) = sessions.the_session_coding_mut()
+                    && let Err(refusal) = coding.publish_the_frames_encoded(
+                        &encoded_video,
+                        EncodedFramesCollected::ThoseFinished,
+                    )
+                {
+                    tracing::error!("{}", refusal.message());
+                }
+                continue;
+            }
+            Err(refusal) => {
+                tracing::error!("{node_type_name}: waiting for a frame was refused: {refusal}");
+                break 'coding;
+            }
         }
         loop {
             let message = match video_input.read() {
@@ -491,7 +524,7 @@ fn encode_until_stopped(
                 Ok(None) => break,
                 Err(refusal) => {
                     tracing::error!("{node_type_name}: reading `video` was refused: {refusal}");
-                    return;
+                    break 'coding;
                 }
             };
             take_the_commands(&mut sessions);
@@ -508,10 +541,20 @@ fn encode_until_stopped(
                     continue;
                 }
             };
-            let encoded =
-                sessions.encode_a_frame(Instant::now(), NEWER_SESSION_RETRY_INTERVAL, |encoder| {
-                    encoder.encode_and_publish(&frame, &encoded_video)
-                });
+            let now = Instant::now();
+            // Every frame the older session has on the GPU is published before
+            // a newer session's first, so the stream keeps its order.
+            if let Some(older) = sessions.the_older_session_coding_before_the_newest_is_tried(now) {
+                publish_every_frame_the_session_has_in_flight(node, older, &encoded_video);
+            }
+            let frame_started = Instant::now();
+            let encoded = sessions.encode_a_frame(now, NEWER_SESSION_RETRY_INTERVAL, |encoder| {
+                encoder.encode_and_publish(&frame, &encoded_video)
+            });
+            tracing::debug!(
+                held_ms = frame_started.elapsed().as_secs_f64() * 1000.0,
+                "{node_type_name}: a frame held the encode thread"
+            );
             if let Some(refusal) = encoded.newest_refused {
                 frames_the_newest_session_refused += 1;
                 if frames_the_newest_session_refused.is_power_of_two() {
@@ -545,6 +588,28 @@ fn encode_until_stopped(
                 }
             }
         }
+    }
+    if let Some(coding) = sessions.the_session_coding_mut() {
+        publish_every_frame_the_session_has_in_flight(node, coding, &encoded_video);
+    }
+}
+
+/// Publish every frame `encoder` still has on the GPU, waiting for each at
+/// most the encoder's bound: the node stops, or the session closes or hands
+/// over to a newer one.
+fn publish_every_frame_the_session_has_in_flight(
+    node: VideoCodecNodeIdentity,
+    encoder: &mut VideoEncoderOnThisPlatform,
+    encoded_video: &dyn EncodedVideoOutputPort,
+) {
+    if let Err(refusal) = encoder
+        .publish_the_frames_encoded(encoded_video, EncodedFramesCollected::EveryFrameInFlight)
+    {
+        tracing::error!(
+            "{}: the frames still on the GPU were not published: {}",
+            node.node_type_name,
+            refusal.message()
+        );
     }
 }
 

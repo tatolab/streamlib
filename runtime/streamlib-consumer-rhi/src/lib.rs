@@ -109,9 +109,7 @@ pub use runtime_vulkan_device_named_at_spawn::{
 };
 pub use waiting_for_a_producers_write::LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use waiting_for_a_producers_write::{
-    wait_for_the_producers_write, wait_for_the_producers_write_at_most,
-};
+pub use waiting_for_a_producers_write::wait_for_the_producers_write_at_most;
 
 /// This crate's package version, captured at compile time. Folded into
 /// the engine's build fingerprint so a host and plugin that disagree on

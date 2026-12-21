@@ -7,25 +7,30 @@
 //! Uses BT.709 color matrix with TV range (16-235 luma, 16-240 chroma),
 //! 6-tap left-sited chroma filter.
 //!
-//! Two NV12 images are owned: a STORAGE compute-output image (no video
+//! Each slot owns two NV12 images: a STORAGE compute-output image (no video
 //! profile chained) and a VIDEO_ENCODE_SRC_KHR image (profile chained). A
 //! per-plane vkCmdCopyImage moves data from the first to the second every
 //! frame. The split is required because no NVIDIA encode profile reports
 //! `STORAGE` as a supported usage via vkGetPhysicalDeviceVideoFormatPropertiesKHR
 //! (VUID-VkImageCreateInfo-pNext-06811).
 //!
-//! The converter owns its compute pipeline, the per-plane
-//! reinterpreted-format storage views the shader writes through, and its own
-//! command buffer / fence for recording the surrounding barriers + copy.
+//! The converter owns its compute pipeline and a ring of conversion slots,
+//! each with the per-plane reinterpreted-format storage views the shader
+//! writes through and its own command buffer for recording the surrounding
+//! barriers + copy; a timeline, not a fence, says each conversion is done.
 
 use std::sync::Arc;
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
-use vulkanalia_vma::{self as vma, Alloc};
+use vulkanalia_vma as vma;
 
-use streamlib_consumer_rhi::SampledImageReadLayout;
+use streamlib_consumer_rhi::{
+    ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore, SampledImageReadLayout, VulkanLayout,
+};
 
+use crate::encode::{LONGEST_A_TEARDOWN_WAITS, TimelineValueOnTheGpu, create_timeline_at_zero};
+use crate::rgb_to_nv12_conversion_slot::{Nv12ConversionSlot, Nv12ConversionSlotShape};
 use crate::{VideoError, VulkanVideoCodecDevice, VulkanVideoEncodeContext};
 
 /// An RGBA source published in a layout it is not sampled in, which the
@@ -38,7 +43,7 @@ pub struct RgbaSourceImageBarrierIntoItsSampledLayout {
     pub published_layout: vk::ImageLayout,
 }
 
-const SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE: vk::ImageSubresourceRange =
+pub(crate) const SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE: vk::ImageSubresourceRange =
     vk::ImageSubresourceRange {
         aspect_mask: vk::ImageAspectFlags::COLOR,
         base_mip_level: 0,
@@ -67,19 +72,20 @@ struct PushConstants {
     resolution: [i32; 2],
 }
 
-/// The `rgb_to_nv12.comp` pipeline and the one descriptor set its dispatch
-/// binds, rewritten before each dispatch: the converter waits on every
-/// dispatch's fence before the next, so the set is never in flight twice.
+/// The `rgb_to_nv12.comp` pipeline and one descriptor set per conversion
+/// slot, each rewritten before its slot's dispatch: a slot is converted into
+/// again only once the encode that read it completed, so its set is never in
+/// flight twice.
 struct RgbToNv12ComputePipeline {
     descriptor_set_layout: vk::DescriptorSetLayout,
     pipeline_layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
     descriptor_pool: vk::DescriptorPool,
-    descriptor_set: vk::DescriptorSet,
+    descriptor_sets: Vec<vk::DescriptorSet>,
 }
 
 impl RgbToNv12ComputePipeline {
-    unsafe fn new(device: &vulkanalia::Device) -> Result<Self, VideoError> {
+    unsafe fn new(device: &vulkanalia::Device, set_count: u32) -> Result<Self, VideoError> {
         unsafe {
             let layout_bindings = BINDINGS.map(|(binding, descriptor_type)| {
                 vk::DescriptorSetLayoutBinding::builder()
@@ -130,30 +136,31 @@ impl RgbToNv12ComputePipeline {
             let pool_sizes = [
                 vk::DescriptorPoolSize::builder()
                     .type_(vk::DescriptorType::SAMPLED_IMAGE)
-                    .descriptor_count(1)
+                    .descriptor_count(set_count)
                     .build(),
                 vk::DescriptorPoolSize::builder()
                     .type_(vk::DescriptorType::STORAGE_IMAGE)
-                    .descriptor_count(2)
+                    .descriptor_count(2 * set_count)
                     .build(),
             ];
             let descriptor_pool = device.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::builder()
-                    .max_sets(1)
+                    .max_sets(set_count)
                     .pool_sizes(&pool_sizes),
                 None,
             )?;
-            let descriptor_set = device.allocate_descriptor_sets(
+            let every_set_layout = vec![descriptor_set_layout; set_count as usize];
+            let descriptor_sets = device.allocate_descriptor_sets(
                 &vk::DescriptorSetAllocateInfo::builder()
                     .descriptor_pool(descriptor_pool)
-                    .set_layouts(&set_layouts),
-            )?[0];
+                    .set_layouts(&every_set_layout),
+            )?;
             Ok(Self {
                 descriptor_set_layout,
                 pipeline_layout,
                 pipeline,
                 descriptor_pool,
-                descriptor_set,
+                descriptor_sets,
             })
         }
     }
@@ -168,6 +175,7 @@ impl RgbToNv12ComputePipeline {
         &self,
         device: &vulkanalia::Device,
         command_buffer: vk::CommandBuffer,
+        descriptor_set: vk::DescriptorSet,
         rgba_image_view: vk::ImageView,
         rgba_image_layout: SampledImageReadLayout,
         luma_view: vk::ImageView,
@@ -191,19 +199,19 @@ impl RgbToNv12ComputePipeline {
                 .build()];
             let writes = [
                 vk::WriteDescriptorSet::builder()
-                    .dst_set(self.descriptor_set)
+                    .dst_set(descriptor_set)
                     .dst_binding(0)
                     .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                     .image_info(&rgba_image_info)
                     .build(),
                 vk::WriteDescriptorSet::builder()
-                    .dst_set(self.descriptor_set)
+                    .dst_set(descriptor_set)
                     .dst_binding(1)
                     .descriptor_type(vk::DescriptorType::STORAGE_IMAGE)
                     .image_info(&luma_image_info)
                     .build(),
                 vk::WriteDescriptorSet::builder()
-                    .dst_set(self.descriptor_set)
+                    .dst_set(descriptor_set)
                     .dst_binding(2)
                     .descriptor_type(vk::DescriptorType::STORAGE_IMAGE)
                     .image_info(&chroma_image_info)
@@ -220,7 +228,7 @@ impl RgbToNv12ComputePipeline {
                 vk::PipelineBindPoint::COMPUTE,
                 self.pipeline_layout,
                 0,
-                &[self.descriptor_set],
+                &[descriptor_set],
                 &[],
             );
             let push_constant_bytes = std::slice::from_raw_parts(
@@ -248,39 +256,130 @@ impl RgbToNv12ComputePipeline {
     }
 }
 
+/// A texture another process wrote, which a conversion reads: the
+/// conversion's submission waits on the GPU for the write its frame names,
+/// then acquires the texture from the producer's queue family in the layout
+/// it was published in, and releases it back once the dispatch has read it.
+pub struct RgbaTextureProducedInAnotherProcess<'source> {
+    pub texture: &'source ConsumerVulkanTexture,
+    pub published_layout: VulkanLayout,
+    /// The producer's `produce_done` timeline and the value its write
+    /// signals; a value of 0 names a write done before the frame was sent.
+    pub produce_done: Option<&'source ConsumerVulkanTimelineSemaphore>,
+    pub produce_done_value: u64,
+}
+
+/// The RGBA picture one conversion reads: when another queue or process
+/// writes it, the timeline value that write signals, which the conversion
+/// waits for on the GPU, and when it is another process's texture, the
+/// ownership the conversion acquires and releases around its read.
+pub(crate) struct RgbaSourceOfAConversion<'source> {
+    pub(crate) rgba_image_view: vk::ImageView,
+    pub(crate) rgba_image_layout: SampledImageReadLayout,
+    pub(crate) rgba_source_barrier: Option<RgbaSourceImageBarrierIntoItsSampledLayout>,
+    pub(crate) source_width: u32,
+    pub(crate) source_height: u32,
+    pub(crate) producers_write: Option<TimelineValueOnTheGpu>,
+    pub(crate) owned_by_another_process: Option<RgbaTextureOwnedByAnotherProcess<'source>>,
+}
+
+/// A texture another process owns, published in `published_layout`.
+pub(crate) struct RgbaTextureOwnedByAnotherProcess<'source> {
+    pub(crate) texture: &'source ConsumerVulkanTexture,
+    pub(crate) published_layout: VulkanLayout,
+}
+
+impl<'source> RgbaTextureProducedInAnotherProcess<'source> {
+    /// The GPU wait for the write the frame names — none for a write done
+    /// before the frame was sent — and the ownership the conversion takes
+    /// around its read; refused for a frame that names a value its texture
+    /// has no timeline to reach.
+    pub(crate) fn the_write_to_wait_for_and_the_ownership(
+        &self,
+    ) -> Result<
+        (
+            Option<TimelineValueOnTheGpu>,
+            RgbaTextureOwnedByAnotherProcess<'source>,
+        ),
+        VideoError,
+    > {
+        let producers_write = the_producers_write_to_wait_for(
+            self.produce_done_value,
+            self.produce_done
+                .map(ConsumerVulkanTimelineSemaphore::semaphore),
+        )?;
+        Ok((
+            producers_write,
+            RgbaTextureOwnedByAnotherProcess {
+                texture: self.texture,
+                published_layout: self.published_layout,
+            },
+        ))
+    }
+}
+
+/// The write a frame naming `produce_done_value` on the timeline
+/// `produce_done` waits for: none for a value of 0, a write done before the
+/// frame was sent; refused for a value with no timeline to reach it.
+pub(crate) fn the_producers_write_to_wait_for(
+    produce_done_value: u64,
+    produce_done: Option<vk::Semaphore>,
+) -> Result<Option<TimelineValueOnTheGpu>, VideoError> {
+    match (produce_done_value, produce_done) {
+        (0, _) => Ok(None),
+        (value, Some(timeline)) => Ok(Some(TimelineValueOnTheGpu { timeline, value })),
+        (value, None) => Err(VideoError::Configuration(format!(
+            "the frame names produce_done value {value}, but its texture was imported with no \
+             produce_done timeline to wait on"
+        ))),
+    }
+}
+
+/// How many descriptor sets `slot_count` conversion slots take, one each:
+/// refused for none, as Vulkan takes no descriptor pool of zero sets, and for
+/// more than the pool's descriptor counts hold.
+pub(crate) fn the_descriptor_sets_slots_take(slot_count: usize) -> Result<u32, VideoError> {
+    u32::try_from(slot_count)
+        .ok()
+        .filter(|&set_count| set_count > 0 && set_count.checked_mul(2).is_some())
+        .ok_or_else(|| {
+            VideoError::Configuration(format!(
+                "an RGB→NV12 converter takes from 1 to {} conversion slots, not {slot_count}",
+                u32::MAX / 2
+            ))
+        })
+}
+
+/// The encode-src NV12 picture a conversion leaves in
+/// `VIDEO_ENCODE_SRC_KHR`, and the converter's timeline value that says it
+/// is written.
+pub(crate) struct Nv12ConvertedOnTheGpu {
+    pub(crate) nv12_view: vk::ImageView,
+    pub(crate) converted: TimelineValueOnTheGpu,
+}
+
 /// GPU RGB(A) → NV12 converter.
 ///
-/// Owns a compute pipeline plus two NV12 images (compute-output + encode-src)
-/// joined by a per-plane vkCmdCopyImage. The encode-src image uses
-/// `CONCURRENT` sharing between the compute and encode queue families so it
-/// can be used as `VIDEO_ENCODE_SRC` without queue family ownership transfers.
+/// Owns a compute pipeline and a ring of conversion slots, each two NV12
+/// images (compute-output + encode-src) joined by a per-plane
+/// vkCmdCopyImage. The encode-src images use `CONCURRENT` sharing between
+/// the compute and encode queue families so they can be used as
+/// `VIDEO_ENCODE_SRC` without queue family ownership transfers. Nothing here
+/// waits on the CPU: each conversion signals the converter's timeline, which
+/// the encode that reads it waits for on the GPU.
 pub struct RgbToNv12Converter {
     device: vulkanalia::Device,
     allocator: Arc<vma::Allocator>,
 
     compute_pipeline: RgbToNv12ComputePipeline,
-
-    // Compute-output NV12 image — STORAGE + TRANSFER_SRC, no video profile.
-    compute_nv12_image: vk::Image,
-    compute_nv12_allocation: vma::Allocation,
-    luma_view: vk::ImageView,
-    chroma_view: vk::ImageView,
-
-    // Encode-src NV12 image — VIDEO_ENCODE_SRC_KHR + TRANSFER_DST + SAMPLED,
-    // with the encode video profile list chained at create time.
-    encode_nv12_image: vk::Image,
-    encode_nv12_allocation: vma::Allocation,
-    encode_nv12_color_view: vk::ImageView,
-
-    // Command recording: the dispatch, its barriers and the multi-plane copy
-    // land in one submit.
+    conversion_slots: Vec<Nv12ConversionSlot>,
     command_pool: vk::CommandPool,
-    command_buffer: vk::CommandBuffer,
-    fence: vk::Fence,
+    converted_timeline: vk::Semaphore,
+    last_converted_value: u64,
 
     // Queue
     compute_queue: vk::Queue,
-    _compute_queue_family: u32,
+    compute_queue_family: u32,
 
     // The device the converter submits through.
     codec_device: Arc<dyn VulkanVideoCodecDevice>,
@@ -291,7 +390,7 @@ pub struct RgbToNv12Converter {
 }
 
 impl RgbToNv12Converter {
-    /// Create a new RGB→NV12 converter.
+    /// Create a new RGB→NV12 converter with `slot_count` conversion slots.
     ///
     /// # Arguments
     ///
@@ -302,6 +401,8 @@ impl RgbToNv12Converter {
     /// * `compute_queue` - Queue from the compute family
     /// * `encode_queue_family` - Queue family index for video encode (for CONCURRENT sharing)
     /// * `codec_flag` - Codec operation flag for the video profile
+    /// * `slot_count` - How many conversions may be on the GPU at once, at
+    ///   least one
     ///
     /// # Safety
     ///
@@ -315,210 +416,93 @@ impl RgbToNv12Converter {
         compute_queue: vk::Queue,
         encode_queue_family: u32,
         codec_flag: vk::VideoCodecOperationFlagsKHR,
+        slot_count: usize,
     ) -> Result<Self, VideoError> {
         unsafe {
             let device = ctx.device().clone();
             let allocator = ctx.allocator().clone();
             let codec_device = Arc::clone(ctx.codec_device());
-            let compute_pipeline = RgbToNv12ComputePipeline::new(&device)?;
-
-            // --- 2a. Compute-output NV12 image (STORAGE | TRANSFER_SRC) ---
-            // No video profile chained here — STORAGE on a VIDEO_ENCODE_SRC image is
-            // not reported as a supported video format by NVIDIA encode profiles
-            // (VUID-VkImageCreateInfo-pNext-06811). Compute writes go here, then a
-            // per-plane vkCmdCopyImage moves the result to the encode-src image.
-            let queue_families = [compute_queue_family, encode_queue_family];
-            let concurrent = compute_queue_family != encode_queue_family;
-
-            let compute_nv12_image_info = vk::ImageCreateInfo::builder()
-                .image_type(vk::ImageType::_2D)
-                .format(vk::Format::G8_B8R8_2PLANE_420_UNORM)
-                .extent(vk::Extent3D {
-                    width,
-                    height,
-                    depth: 1,
-                })
-                .mip_levels(1)
-                .array_layers(1)
-                .samples(vk::SampleCountFlags::_1)
-                .tiling(vk::ImageTiling::OPTIMAL)
-                .flags(vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE)
-                .usage(vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::TRANSFER_SRC)
-                .sharing_mode(vk::SharingMode::EXCLUSIVE)
-                .initial_layout(vk::ImageLayout::UNDEFINED);
-
-            let alloc_options = vma::AllocationOptions {
-                required_flags: vk::MemoryPropertyFlags::DEVICE_LOCAL,
-                ..Default::default()
+            let set_count = the_descriptor_sets_slots_take(slot_count)?;
+            let compute_pipeline = RgbToNv12ComputePipeline::new(&device, set_count)?;
+            // The converter owns each resource from here on, so a refusal
+            // below drops it and destroys what was built; its destructor
+            // passes over the handles still null.
+            let mut converter = Self {
+                device: device.clone(),
+                allocator,
+                compute_pipeline,
+                conversion_slots: Vec::with_capacity(slot_count),
+                command_pool: vk::CommandPool::null(),
+                converted_timeline: vk::Semaphore::null(),
+                last_converted_value: 0,
+                compute_queue,
+                compute_queue_family,
+                codec_device,
+                width,
+                height,
             };
-            let (compute_nv12_image, compute_nv12_allocation) =
-                allocator.create_image(compute_nv12_image_info, &alloc_options)?;
+            converter.command_pool = device.create_command_pool(
+                &vk::CommandPoolCreateInfo::builder()
+                    .queue_family_index(compute_queue_family)
+                    .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+                None,
+            )?;
+            converter.converted_timeline = create_timeline_at_zero(&device)?;
 
-            // --- 2b. Encode-src NV12 image (VIDEO_ENCODE_SRC | TRANSFER_DST | SAMPLED) ---
-            // Profile list MUST match the video session profile exactly, including
-            // the encode_usage pNext chain. Without this, the validation layer
-            // reports VUID-vkCmdEncodeVideoKHR-pEncodeInfo-08206. Keep every field
-            // here in sync with `encode/session.rs` and `encode/staging.rs`.
+            // The profile list MUST match the video session profile exactly,
+            // including the encode_usage pNext chain. Keep every field here in
+            // sync with `encode/session.rs` and `encode/staging.rs`.
             let mut h264_profile = vk::VideoEncodeH264ProfileInfoKHR::builder()
                 .std_profile_idc(vk::video::STD_VIDEO_H264_PROFILE_IDC_HIGH);
             let mut h265_profile = vk::VideoEncodeH265ProfileInfoKHR::builder()
                 .std_profile_idc(vk::video::STD_VIDEO_H265_PROFILE_IDC_MAIN);
             let mut encode_usage = vk::VideoEncodeUsageInfoKHR::builder()
                 .tuning_mode(vk::VideoEncodeTuningModeKHR::LOW_LATENCY);
-
             let mut profile_info = vk::VideoProfileInfoKHR::builder()
                 .video_codec_operation(codec_flag)
                 .chroma_subsampling(vk::VideoChromaSubsamplingFlagsKHR::_420)
                 .luma_bit_depth(vk::VideoComponentBitDepthFlagsKHR::_8)
                 .chroma_bit_depth(vk::VideoComponentBitDepthFlagsKHR::_8)
                 .push_next(&mut encode_usage);
-
             if codec_flag == vk::VideoCodecOperationFlagsKHR::ENCODE_H264 {
                 profile_info = profile_info.push_next(&mut h264_profile);
             } else {
                 profile_info = profile_info.push_next(&mut h265_profile);
             }
-
             let profile_list = vk::VideoProfileListInfoKHR::builder()
-                .profiles(std::slice::from_ref(&profile_info));
-
-            let mut encode_nv12_image_info = vk::ImageCreateInfo::builder()
-                .image_type(vk::ImageType::_2D)
-                .format(vk::Format::G8_B8R8_2PLANE_420_UNORM)
-                .extent(vk::Extent3D {
-                    width,
-                    height,
-                    depth: 1,
-                })
-                .mip_levels(1)
-                .array_layers(1)
-                .samples(vk::SampleCountFlags::_1)
-                .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(
-                    vk::ImageUsageFlags::VIDEO_ENCODE_SRC_KHR
-                        | vk::ImageUsageFlags::TRANSFER_DST
-                        | vk::ImageUsageFlags::SAMPLED,
-                )
-                .initial_layout(vk::ImageLayout::UNDEFINED);
-
-            if concurrent {
-                encode_nv12_image_info = encode_nv12_image_info
-                    .sharing_mode(vk::SharingMode::CONCURRENT)
-                    .queue_family_indices(&queue_families);
-            } else {
-                encode_nv12_image_info =
-                    encode_nv12_image_info.sharing_mode(vk::SharingMode::EXCLUSIVE);
-            }
-            encode_nv12_image_info.next =
-                &*profile_list as *const vk::VideoProfileListInfoKHR as *const std::ffi::c_void;
-
-            let (encode_nv12_image, encode_nv12_allocation) =
-                allocator.create_image(encode_nv12_image_info, &alloc_options)?;
-
-            // --- 3. Image views ---
-
-            // COLOR view of the encode-src image for vkCmdEncodeVideoKHR.
-            let mut color_view_ycbcr_info =
-                vk::SamplerYcbcrConversionInfo::builder().conversion(ctx.nv12_ycbcr_conversion());
-            let encode_nv12_color_view = device.create_image_view(
-                &vk::ImageViewCreateInfo::builder()
-                    .image(encode_nv12_image)
-                    .view_type(vk::ImageViewType::_2D)
-                    .format(vk::Format::G8_B8R8_2PLANE_420_UNORM)
-                    .subresource_range(vk::ImageSubresourceRange {
-                        aspect_mask: vk::ImageAspectFlags::COLOR,
-                        base_mip_level: 0,
-                        level_count: 1,
-                        base_array_layer: 0,
-                        layer_count: 1,
-                    })
-                    .push_next(&mut color_view_ycbcr_info),
-                None,
-            )?;
-
-            // Per-plane STORAGE views of the compute-output image for the shader.
-            let mut luma_usage =
-                vk::ImageViewUsageCreateInfo::builder().usage(vk::ImageUsageFlags::STORAGE);
-            let luma_view = device.create_image_view(
-                &vk::ImageViewCreateInfo::builder()
-                    .image(compute_nv12_image)
-                    .view_type(vk::ImageViewType::_2D)
-                    .format(vk::Format::R8_UNORM)
-                    .subresource_range(vk::ImageSubresourceRange {
-                        aspect_mask: vk::ImageAspectFlags::PLANE_0,
-                        base_mip_level: 0,
-                        level_count: 1,
-                        base_array_layer: 0,
-                        layer_count: 1,
-                    })
-                    .push_next(&mut luma_usage),
-                None,
-            )?;
-
-            let mut chroma_usage =
-                vk::ImageViewUsageCreateInfo::builder().usage(vk::ImageUsageFlags::STORAGE);
-            let chroma_view = device.create_image_view(
-                &vk::ImageViewCreateInfo::builder()
-                    .image(compute_nv12_image)
-                    .view_type(vk::ImageViewType::_2D)
-                    .format(vk::Format::R8G8_UNORM)
-                    .subresource_range(vk::ImageSubresourceRange {
-                        aspect_mask: vk::ImageAspectFlags::PLANE_1,
-                        base_mip_level: 0,
-                        level_count: 1,
-                        base_array_layer: 0,
-                        layer_count: 1,
-                    })
-                    .push_next(&mut chroma_usage),
-                None,
-            )?;
-
-            // --- 4. Command pool / buffer / fence ---
-            let command_pool = device.create_command_pool(
-                &vk::CommandPoolCreateInfo::builder()
-                    .queue_family_index(compute_queue_family)
-                    .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
-                None,
-            )?;
-
-            let command_buffer = device.allocate_command_buffers(
-                &vk::CommandBufferAllocateInfo::builder()
-                    .command_pool(command_pool)
-                    .level(vk::CommandBufferLevel::PRIMARY)
-                    .command_buffer_count(1),
-            )?[0];
-
-            let fence = device.create_fence(&vk::FenceCreateInfo::default(), None)?;
-
-            Ok(Self {
-                device,
-                allocator,
-                compute_pipeline,
-                compute_nv12_image,
-                compute_nv12_allocation,
-                luma_view,
-                chroma_view,
-                encode_nv12_image,
-                encode_nv12_allocation,
-                encode_nv12_color_view,
-                command_pool,
-                command_buffer,
-                fence,
-                compute_queue,
-                _compute_queue_family: compute_queue_family,
-                codec_device,
+                .profiles(std::slice::from_ref(&profile_info))
+                .build();
+            let shape = Nv12ConversionSlotShape {
                 width,
                 height,
-            })
+                queue_families: [compute_queue_family, encode_queue_family],
+                encode_profile_list: &profile_list,
+            };
+            let command_buffers = device.allocate_command_buffers(
+                &vk::CommandBufferAllocateInfo::builder()
+                    .command_pool(converter.command_pool)
+                    .level(vk::CommandBufferLevel::PRIMARY)
+                    .command_buffer_count(set_count),
+            )?;
+            let descriptor_sets = converter.compute_pipeline.descriptor_sets.clone();
+            for (command_buffer, descriptor_set) in command_buffers.into_iter().zip(descriptor_sets)
+            {
+                let slot = Nv12ConversionSlot::new(ctx, &shape, command_buffer, descriptor_set)?;
+                converter.conversion_slots.push(slot);
+            }
+            Ok(converter)
         }
     }
 
-    /// Convert an RGBA VkImage to NV12.
+    /// Convert `source` into conversion slot `slot_index` on the GPU and
+    /// return once it is submitted: the returned timeline value says the
+    /// encode-src NV12 picture is written and in `VIDEO_ENCODE_SRC_KHR`.
     ///
-    /// The input image is sampled in `rgba_image_layout`, barriered into it
-    /// ahead of the dispatch when `rgba_source_barrier` is given.
-    /// After this call, the encode-src NV12 image is in `VIDEO_ENCODE_SRC_KHR`
-    /// layout and ready for the encoder.
+    /// The caller hands out slot `slot_index` only once the GPU is done with
+    /// the frame that held it before. The submission first waits on the GPU
+    /// for the write a texture from another process names. The input is
+    /// sampled in its sampled layout, barriered into it ahead of the
+    /// dispatch when `rgba_source_barrier` is given.
     ///
     /// `source_width` / `source_height` are the real extent of the image
     /// behind `rgba_image_view`: the shader clamps every fetch to it, so a
@@ -526,24 +510,24 @@ impl RgbToNv12Converter {
     /// edge-replicated padding rows/columns — the region the SPS conformance
     /// crop hides — instead of out-of-bounds fetches of undefined pixels.
     ///
-    /// Returns `(encode_nv12_image, encode_nv12_color_view)` for the caller to
-    /// pass to `Encoder::encode_frame()`.
-    ///
     /// # Safety
     ///
     /// `rgba_image_view` must be a live view on the converter's device over an
-    /// image of `source_width` × `source_height`.
-    pub unsafe fn convert(
+    /// image of `source_width` × `source_height`, live until the conversion
+    /// completes.
+    pub(crate) unsafe fn convert_into_slot(
         &mut self,
-        rgba_image_view: vk::ImageView,
-        rgba_image_layout: SampledImageReadLayout,
-        rgba_source_barrier: Option<RgbaSourceImageBarrierIntoItsSampledLayout>,
-        source_width: u32,
-        source_height: u32,
-    ) -> Result<(vk::Image, vk::ImageView), VideoError> {
+        slot_index: usize,
+        source: &RgbaSourceOfAConversion<'_>,
+    ) -> Result<Nv12ConvertedOnTheGpu, VideoError> {
+        let slot = self.conversion_slots.get(slot_index).ok_or_else(|| {
+            VideoError::Rhi(format!(
+                "the RGB→NV12 converter has {} slots, not slot {slot_index}",
+                self.conversion_slots.len()
+            ))
+        })?;
+        let cb = slot.command_buffer;
         unsafe {
-            let cb = self.command_buffer;
-
             self.device
                 .reset_command_buffer(cb, vk::CommandBufferResetFlags::empty())?;
             self.device.begin_command_buffer(
@@ -551,10 +535,93 @@ impl RgbToNv12Converter {
                 &vk::CommandBufferBeginInfo::builder()
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )?;
+            if let Some(owned) = &source.owned_by_another_process {
+                owned.texture.record_acquire_from_foreign_layout(
+                    cb,
+                    self.compute_queue_family,
+                    owned.published_layout,
+                    vk::PipelineStageFlags2::ALL_COMMANDS,
+                )?;
+            }
+            self.record_the_conversion(slot, source);
+            if let Some(owned) = &source.owned_by_another_process {
+                let layout_left_in = VulkanLayout::from(source.rgba_image_layout);
+                owned.texture.record_release_to_foreign_layout(
+                    cb,
+                    self.compute_queue_family,
+                    layout_left_in,
+                    layout_left_in,
+                )?;
+            }
+            self.device.end_command_buffer(cb)?;
+        }
 
+        let converted = TimelineValueOnTheGpu {
+            timeline: self.converted_timeline,
+            value: self.last_converted_value + 1,
+        };
+        // The producer's write is waited for on the GPU even when its
+        // timeline has already reached it: only a queue's wait makes the
+        // write visible to the conversion's reads, which reading the
+        // counter on the CPU does not. The wait sits on the compute queue
+        // every session on the device shares, so it is only ever for a write
+        // whose signal was submitted before the frame naming it was sent:
+        // every value a frame names comes from the engine's surface
+        // completion timeline, which records a write's value only once the
+        // write is submitted
+        // (`SurfaceCompletionTimeline::value_for_a_write_being_submitted`),
+        // and a run's reply names it only after the run's submission. Such a
+        // wait ends with the producer's GPU work, never with the producer's
+        // process.
+        let waits: Vec<vk::SemaphoreSubmitInfo> = source
+            .producers_write
+            .into_iter()
+            .map(|wait| wait.submit_info(vk::PipelineStageFlags2::ALL_COMMANDS))
+            .collect();
+        let signals = [converted.submit_info(vk::PipelineStageFlags2::ALL_COMMANDS)];
+        let cb_submits = [vk::CommandBufferSubmitInfo::builder()
+            .command_buffer(cb)
+            .build()];
+        let submit = vk::SubmitInfo2::builder()
+            .wait_semaphore_infos(&waits)
+            .command_buffer_infos(&cb_submits)
+            .signal_semaphore_infos(&signals)
+            .build();
+        unsafe {
+            self.codec_device
+                .submit_to_queue(self.compute_queue, &[submit], vk::Fence::null())?;
+        }
+        self.last_converted_value = converted.value;
+        Ok(Nv12ConvertedOnTheGpu {
+            nv12_view: slot.encode_nv12_color_view,
+            converted,
+        })
+    }
+
+    /// The value every conversion submitted signals, `None` before any.
+    pub(crate) fn every_conversion_submitted(&self) -> Option<TimelineValueOnTheGpu> {
+        (self.last_converted_value > 0).then_some(TimelineValueOnTheGpu {
+            timeline: self.converted_timeline,
+            value: self.last_converted_value,
+        })
+    }
+
+    /// Record the source's barrier, the dispatch into the slot's
+    /// compute-output image and the copy into its encode-src image.
+    unsafe fn record_the_conversion(
+        &self,
+        slot: &Nv12ConversionSlot,
+        source: &RgbaSourceOfAConversion<'_>,
+    ) {
+        unsafe {
+            let cb = slot.command_buffer;
             // --- Barrier: compute_nv12 UNDEFINED → GENERAL (for compute writes) ---
+            // The slot's last conversion read this image and the encode after
+            // it read the encode-src one; the submission waits on the GPU for
+            // that encode, and the barriers that rewrite the slot's images
+            // chain after the wait.
             let barrier_compute_to_general = vk::ImageMemoryBarrier2::builder()
-                .src_stage_mask(vk::PipelineStageFlags2::NONE)
+                .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
                 .src_access_mask(vk::AccessFlags2::empty())
                 .dst_stage_mask(vk::PipelineStageFlags2::COMPUTE_SHADER)
                 .dst_access_mask(vk::AccessFlags2::SHADER_STORAGE_WRITE)
@@ -562,29 +629,23 @@ impl RgbToNv12Converter {
                 .new_layout(vk::ImageLayout::GENERAL)
                 .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image(self.compute_nv12_image)
-                .subresource_range(vk::ImageSubresourceRange {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    base_mip_level: 0,
-                    level_count: 1,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                });
+                .image(slot.compute_nv12_image)
+                .subresource_range(SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE);
 
             // A pool slot can be handed back while an earlier reader's submit
             // is still in flight, so the source's barrier waits on every prior
             // stage and write.
-            let source_barrier = rgba_source_barrier.map(|source| {
+            let source_barrier = source.rgba_source_barrier.map(|barrier| {
                 vk::ImageMemoryBarrier2::builder()
                     .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
                     .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
                     .dst_stage_mask(vk::PipelineStageFlags2::COMPUTE_SHADER)
                     .dst_access_mask(vk::AccessFlags2::SHADER_SAMPLED_READ)
-                    .old_layout(source.published_layout)
-                    .new_layout(rgba_image_layout.as_vk())
+                    .old_layout(barrier.published_layout)
+                    .new_layout(source.rgba_image_layout.as_vk())
                     .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                     .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                    .image(source.rgba_image)
+                    .image(barrier.rgba_image)
                     .subresource_range(SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE)
                     .build()
             });
@@ -597,7 +658,7 @@ impl RgbToNv12Converter {
             let pre_dep = vk::DependencyInfo::builder().image_memory_barriers(pre_barriers);
             self.device.cmd_pipeline_barrier2(cb, &pre_dep);
 
-            // --- Bind compute pipeline + push descriptors + push constants + dispatch ---
+            // --- Bind compute pipeline + descriptors + push constants + dispatch ---
             // Each thread handles a 2x2 luma block, so we need
             // (width/2 + 7) / 8 x (height/2 + 7) / 8 workgroups.
             let group_x = (self.width / 2).div_ceil(8);
@@ -605,12 +666,13 @@ impl RgbToNv12Converter {
             self.compute_pipeline.record(
                 &self.device,
                 cb,
-                rgba_image_view,
-                rgba_image_layout,
-                self.luma_view,
-                self.chroma_view,
+                slot.descriptor_set,
+                source.rgba_image_view,
+                source.rgba_image_layout,
+                slot.luma_view,
+                slot.chroma_view,
                 PushConstants {
-                    resolution: [source_width as i32, source_height as i32],
+                    resolution: [source.source_width as i32, source.source_height as i32],
                 },
                 group_x,
                 group_y,
@@ -626,16 +688,11 @@ impl RgbToNv12Converter {
                 .new_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
                 .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image(self.compute_nv12_image)
-                .subresource_range(vk::ImageSubresourceRange {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    base_mip_level: 0,
-                    level_count: 1,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                });
+                .image(slot.compute_nv12_image)
+                .subresource_range(SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE)
+                .build();
             let barrier_encode_to_transfer = vk::ImageMemoryBarrier2::builder()
-                .src_stage_mask(vk::PipelineStageFlags2::NONE)
+                .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
                 .src_access_mask(vk::AccessFlags2::empty())
                 .dst_stage_mask(vk::PipelineStageFlags2::COPY)
                 .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
@@ -643,14 +700,9 @@ impl RgbToNv12Converter {
                 .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
                 .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image(self.encode_nv12_image)
-                .subresource_range(vk::ImageSubresourceRange {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    base_mip_level: 0,
-                    level_count: 1,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                });
+                .image(slot.encode_nv12_image)
+                .subresource_range(SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE)
+                .build();
             let copy_barriers = [barrier_compute_to_transfer, barrier_encode_to_transfer];
             let copy_dep = vk::DependencyInfo::builder().image_memory_barriers(&copy_barriers);
             self.device.cmd_pipeline_barrier2(cb, &copy_dep);
@@ -659,54 +711,19 @@ impl RgbToNv12Converter {
             // Multi-planar copies must specify each plane separately
             // (VUID-vkCmdCopyImage-srcImage-01558). PLANE_0 is full-res luma,
             // PLANE_1 is half-res interleaved chroma.
-            let plane_0_region = vk::ImageCopy::builder()
-                .src_subresource(vk::ImageSubresourceLayers {
-                    aspect_mask: vk::ImageAspectFlags::PLANE_0,
-                    mip_level: 0,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                })
-                .src_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
-                .dst_subresource(vk::ImageSubresourceLayers {
-                    aspect_mask: vk::ImageAspectFlags::PLANE_0,
-                    mip_level: 0,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                })
-                .dst_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
-                .extent(vk::Extent3D {
-                    width: self.width,
-                    height: self.height,
-                    depth: 1,
-                })
-                .build();
-            let plane_1_region = vk::ImageCopy::builder()
-                .src_subresource(vk::ImageSubresourceLayers {
-                    aspect_mask: vk::ImageAspectFlags::PLANE_1,
-                    mip_level: 0,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                })
-                .src_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
-                .dst_subresource(vk::ImageSubresourceLayers {
-                    aspect_mask: vk::ImageAspectFlags::PLANE_1,
-                    mip_level: 0,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                })
-                .dst_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
-                .extent(vk::Extent3D {
-                    width: self.width / 2,
-                    height: self.height / 2,
-                    depth: 1,
-                })
-                .build();
-            let regions = [plane_0_region, plane_1_region];
+            let regions = [
+                plane_copy_region(vk::ImageAspectFlags::PLANE_0, self.width, self.height),
+                plane_copy_region(
+                    vk::ImageAspectFlags::PLANE_1,
+                    self.width / 2,
+                    self.height / 2,
+                ),
+            ];
             self.device.cmd_copy_image(
                 cb,
-                self.compute_nv12_image,
+                slot.compute_nv12_image,
                 vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                self.encode_nv12_image,
+                slot.encode_nv12_image,
                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
                 &regions,
             );
@@ -721,81 +738,59 @@ impl RgbToNv12Converter {
                 .new_layout(vk::ImageLayout::VIDEO_ENCODE_SRC_KHR)
                 .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image(self.encode_nv12_image)
-                .subresource_range(vk::ImageSubresourceRange {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    base_mip_level: 0,
-                    level_count: 1,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                });
-
+                .image(slot.encode_nv12_image)
+                .subresource_range(SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE)
+                .build();
             let post_barriers = [barrier_encode_to_src];
             let post_dep = vk::DependencyInfo::builder().image_memory_barriers(&post_barriers);
             self.device.cmd_pipeline_barrier2(cb, &post_dep);
-
-            self.device.end_command_buffer(cb)?;
-
-            // --- Submit and wait ---
-            let cb_submit = vk::CommandBufferSubmitInfo::builder()
-                .command_buffer(cb)
-                .build();
-            let cb_submits = [cb_submit];
-            let submit = vk::SubmitInfo2::builder()
-                .command_buffer_infos(&cb_submits)
-                .build();
-
-            self.device.reset_fences(&[self.fence])?;
-            self.codec_device
-                .submit_to_queue(self.compute_queue, &[submit], self.fence)?;
-            self.device.wait_for_fences(&[self.fence], true, u64::MAX)?;
-
-            Ok((self.encode_nv12_image, self.encode_nv12_color_view))
         }
     }
+}
 
-    /// Returns the encode-src NV12 image handle (the one bound to the encoder).
-    pub fn nv12_image(&self) -> vk::Image {
-        self.encode_nv12_image
-    }
-
-    /// Returns the encode-src NV12 COLOR image view (combined planes, for encoder).
-    pub fn nv12_color_view(&self) -> vk::ImageView {
-        self.encode_nv12_color_view
-    }
+fn plane_copy_region(plane: vk::ImageAspectFlags, width: u32, height: u32) -> vk::ImageCopy {
+    let plane_subresource = vk::ImageSubresourceLayers {
+        aspect_mask: plane,
+        mip_level: 0,
+        base_array_layer: 0,
+        layer_count: 1,
+    };
+    vk::ImageCopy::builder()
+        .src_subresource(plane_subresource)
+        .src_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
+        .dst_subresource(plane_subresource)
+        .dst_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
+        .extent(vk::Extent3D {
+            width,
+            height,
+            depth: 1,
+        })
+        .build()
 }
 
 impl Drop for RgbToNv12Converter {
     fn drop(&mut self) {
+        let every_conversion_done = match self.every_conversion_submitted() {
+            None => Ok(Some(std::time::Duration::ZERO)),
+            Some(submitted) => submitted.wait_at_most(&self.device, LONGEST_A_TEARDOWN_WAITS),
+        };
+        if !matches!(every_conversion_done, Ok(Some(_))) {
+            tracing::error!(
+                "the GPU still holds the RGB→NV12 converter's conversions after \
+                 {LONGEST_A_TEARDOWN_WAITS:?}; its resources are left as they are"
+            );
+            return;
+        }
         unsafe {
-            let _ = self.codec_device.wait_idle();
-
             self.compute_pipeline.destroy(&self.device);
-
-            if self.fence != vk::Fence::null() {
-                self.device.destroy_fence(self.fence, None);
+            for slot in &mut self.conversion_slots {
+                slot.destroy(&self.device, &self.allocator);
             }
             if self.command_pool != vk::CommandPool::null() {
                 self.device.destroy_command_pool(self.command_pool, None);
             }
-
-            if self.chroma_view != vk::ImageView::null() {
-                self.device.destroy_image_view(self.chroma_view, None);
-            }
-            if self.luma_view != vk::ImageView::null() {
-                self.device.destroy_image_view(self.luma_view, None);
-            }
-            if self.encode_nv12_color_view != vk::ImageView::null() {
-                self.device
-                    .destroy_image_view(self.encode_nv12_color_view, None);
-            }
-            if self.encode_nv12_image != vk::Image::null() {
-                self.allocator
-                    .destroy_image(self.encode_nv12_image, self.encode_nv12_allocation);
-            }
-            if self.compute_nv12_image != vk::Image::null() {
-                self.allocator
-                    .destroy_image(self.compute_nv12_image, self.compute_nv12_allocation);
+            if self.converted_timeline != vk::Semaphore::null() {
+                self.device.destroy_semaphore(self.converted_timeline, None);
             }
         }
     }

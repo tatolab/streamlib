@@ -58,6 +58,7 @@ fn the_tick_is_read_only_while_its_run_lasts() {
         pace_ns: 50_000_000,
         dt_ns: SIXTIETH_NS,
         ticks_skipped: 0,
+        counts: WhatTheTickCounts::TheProjectsBeat,
     };
 
     assert_eq!(tick_of_the_run_in_progress(), None);
@@ -74,10 +75,91 @@ fn a_run_that_panics_leaves_no_tick_behind() {
         pace_ns: 0,
         dt_ns: SIXTIETH_NS,
         ticks_skipped: 0,
+        counts: WhatTheTickCounts::TheProjectsBeat,
     };
 
     let unwound = std::panic::catch_unwind(|| run_on_a_tick(tick, || panic!("the run failed")));
 
     assert!(unwound.is_err());
     assert_eq!(tick_of_the_run_in_progress(), None);
+}
+
+#[test]
+fn only_a_run_on_the_beat_names_the_beat_tick_its_writes_carry() {
+    let on_the_beat = TicksOfANodesRuns::on_the_projects_beat_with_a_period_of(SIXTIETH_NS)
+        .of_a_run_due(7, 7 * SIXTIETH_NS, 0);
+    let on_an_interval =
+        TicksOfANodesRuns::with_a_period_of(SIXTIETH_NS).of_a_run_due(7, 7 * SIXTIETH_NS, 0);
+
+    assert_eq!(beat_tick_of_the_run_in_progress(), None);
+    assert_eq!(
+        run_on_a_tick(on_the_beat, beat_tick_of_the_run_in_progress),
+        Some(7)
+    );
+    assert_eq!(
+        run_on_a_tick(on_an_interval, beat_tick_of_the_run_in_progress),
+        None
+    );
+}
+
+#[test]
+fn only_a_run_a_reactive_node_follows_from_its_inputs_caps_its_newest_reads() {
+    let followed = TicksOfANodesRuns::counting(
+        WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs,
+        SIXTIETH_NS,
+    )
+    .of_a_run_due(7, 7 * SIXTIETH_NS, 0);
+    let on_the_beat = TicksOfANodesRuns::on_the_projects_beat_with_a_period_of(SIXTIETH_NS)
+        .of_a_run_due(7, 7 * SIXTIETH_NS, 0);
+
+    assert_eq!(
+        run_on_a_tick(followed, || (
+            beat_tick_of_the_run_in_progress(),
+            beat_tick_a_run_reads_up_to()
+        )),
+        (Some(7), Some(7))
+    );
+    assert_eq!(
+        run_on_a_tick(on_the_beat, beat_tick_a_run_reads_up_to),
+        None,
+        "a continuous node's newest reads take the newest message, whatever its tick"
+    );
+}
+
+#[test]
+fn a_run_on_the_ticks_of_device_frames_caps_its_newest_reads() {
+    let on_a_device_frame = TicksOfANodesRuns::counting_the_beats_period_per_tick(
+        WhatTheTickCounts::TheProjectsBeatDrivenByDeviceFrames,
+        SIXTIETH_NS,
+    )
+    .of_a_run_due(7, 7 * SIXTIETH_NS + 1_234, 0);
+
+    assert_eq!(
+        run_on_a_tick(on_a_device_frame, || (
+            beat_tick_of_the_run_in_progress(),
+            beat_tick_a_run_reads_up_to()
+        )),
+        (Some(7), Some(7))
+    );
+}
+
+#[test]
+fn a_run_on_the_ticks_of_device_frames_counts_dt_by_the_beats_period_whatever_its_captures() {
+    let mut ticks = TicksOfANodesRuns::counting_the_beats_period_per_tick(
+        WhatTheTickCounts::TheProjectsBeatDrivenByDeviceFrames,
+        SIXTIETH_NS,
+    );
+    let first = ticks.of_a_run_due(100, 1_000_000_000, 0);
+    let jittered_early = ticks.of_a_run_due(101, 1_000_000_000 + SIXTIETH_NS - 2_000_000, 0);
+    let after_a_skipped_tick =
+        ticks.of_a_run_due(103, 1_000_000_000 + 3 * SIXTIETH_NS + 1_500_000, 1);
+
+    assert_eq!(first.dt_ns, SIXTIETH_NS);
+    assert_eq!(jittered_early.dt_ns, SIXTIETH_NS);
+    assert_eq!(
+        jittered_early.pace_ns,
+        1_000_000_000 + SIXTIETH_NS - 2_000_000
+    );
+    assert_eq!(after_a_skipped_tick.dt_ns, 2 * SIXTIETH_NS);
+    assert_eq!(after_a_skipped_tick.ticks_skipped, 1);
 }

@@ -4,6 +4,8 @@
 use serde::de::DeserializeOwned;
 
 use crate::core::error::{Error, Result};
+use crate::core::execution::continuous_schedule::beat_tick_a_run_reads_up_to;
+use crate::core::execution::reactive_runs_on_the_beat::BeatTicksALinkBrought;
 use crate::iceoryx2::channel_name::InboundLinkName;
 use crate::iceoryx2::input_port_message_payload::{BorrowedChannelSample, InputPortMessagePayload};
 use crate::iceoryx2::loss_counters::InboundLinkDroppedBagCounter;
@@ -69,6 +71,13 @@ impl InputMailboxesInner {
                     }
                 };
                 let mut channel_user_header = *sample.user_header();
+                if let Some(beat_tick) = channel_user_header.beat_tick() {
+                    bound.beat_ticks_brought =
+                        Some(BeatTicksALinkBrought::brought_so_far_and_tick(
+                            bound.beat_ticks_brought,
+                            beat_tick,
+                        ));
+                }
                 if bound.bags_the_ring_overwrote.is_the_last_number_received(
                     sample.origin(),
                     channel_user_header.sequence_number,
@@ -229,7 +238,10 @@ impl InputMailboxesInner {
     }
 
     /// Pop the next queued frame for `port` per its read mode and strip its
-    /// header, or `None` when the mailbox is empty — or, bound for a stage, when
+    /// header — on a `newest` port read by a run of a reactive node on a tick
+    /// of the project's beat it follows, the newest frame of that tick or an
+    /// earlier one, the later ones left for a later run — or `None` when the
+    /// mailbox is empty — or, bound for a stage, when
     /// that stage is no longer the one installed on the port, so a read that
     /// outlived a rewire takes none of the new wiring's bags.
     ///
@@ -252,9 +264,15 @@ impl InputMailboxesInner {
             {
                 return Ok(None);
             }
-            let popped = match port_config.mailbox.read_mode() {
-                ReadMode::SkipToLatest => port_config.mailbox.pop_latest(),
-                ReadMode::ReadNextInOrder => port_config.mailbox.pop(),
+            let popped = match (
+                port_config.mailbox.read_mode(),
+                beat_tick_a_run_reads_up_to(),
+            ) {
+                (ReadMode::SkipToLatest, None) => port_config.mailbox.pop_latest(),
+                (ReadMode::SkipToLatest, Some(beat_tick)) => port_config
+                    .mailbox
+                    .pop_latest_written_on_a_beat_tick_at_most(beat_tick),
+                (ReadMode::ReadNextInOrder, _) => port_config.mailbox.pop(),
             };
             let Some(delivered) = popped else {
                 return Ok(None);
@@ -319,6 +337,7 @@ impl InputMailboxesInner {
                 group_boundary: channel_user_header.group_boundary(),
                 lost_since_last_read,
                 payload_descriptor: channel_user_header.payload_descriptor,
+                beat_tick: channel_user_header.beat_tick(),
             },
             inbound_link_name,
         }))
@@ -378,6 +397,8 @@ impl InputMailboxesInner {
     /// The next message on `port`, its payload untouched, or `None` when the
     /// mailbox is empty. A fire queued on an unlinked Trigger input is read as the Trigger
     /// message a link would deliver, stamped with the project time it was fired at.
+    /// A message an island judged it hands on, written on a later tick than a
+    /// follower's run may read, is held for a later run, as a `newest` port's is.
     pub fn read_raw(&self, port: &str) -> Result<Option<MessageReadFromInputPort>> {
         match self.take_a_queued_trigger_fire(port) {
             QueuedTriggerFire::Taken(fire) => return Ok(Some(fire)),
@@ -385,6 +406,14 @@ impl InputMailboxesInner {
             QueuedTriggerFire::NeverFired => {}
         }
         if let Some(island_port) = self.function_node_island_feeding(port) {
+            if self
+                .newest_beat_tick_a_message_handed_on_by_the_island_may_carry(&island_port)
+                .is_some_and(|newest_beat_tick| {
+                    island_port.holds_a_message_handed_on_written_past(newest_beat_tick)
+                })
+            {
+                return Ok(None);
+            }
             return island_port.read_the_island_output(
                 self.a_message_waits_at_a_reader_input_port_of(&island_port),
             );

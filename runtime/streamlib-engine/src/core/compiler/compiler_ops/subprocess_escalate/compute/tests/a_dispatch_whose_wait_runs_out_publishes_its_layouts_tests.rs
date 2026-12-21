@@ -84,11 +84,7 @@ fn a_dispatch_whose_wait_runs_out_publishes_the_layout_it_leaves_its_surface_in(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
     );
     host.hold_every_compute_batch_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     host.wait_on_a_batchs_submission_at_most(Some(A_DISPATCH_WAITS_AT_MOST_WHILE_HELD_BACK));
     let dispatched = run_one_dispatch(
         &sandbox,

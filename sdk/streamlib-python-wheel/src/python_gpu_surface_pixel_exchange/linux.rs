@@ -11,8 +11,8 @@ use pyo3::prelude::*;
 use streamlib_adapter_cuda::dlpack::{self, Device};
 
 use crate::python_helper_process_pixel_exchange::{
-    CpuReadbackCopyDirection, HelperCheckedOutSurface, HelperCpuReadbackExport, HelperDeviceExport,
-    HelperProcessGpuExchangeClient,
+    CpuReadbackCopyDirection, DeviceExportCopy, HelperCheckedOutSurface, HelperCpuReadbackExport,
+    HelperDeviceExport, HelperProcessGpuExchangeClient, SurfaceHandedOutAsARawHandle,
 };
 
 use super::gpu_surface_owned_memory::GpuSurfaceOwnedMemory;
@@ -32,12 +32,20 @@ pub(crate) struct HostVisibleTensorBytes {
 }
 
 impl GpuSurfaceOwnedMemory {
-    /// The id of the texture this surface checked out, whose raw-handle
-    /// export the engine orders after its writes; `None` for any other
-    /// surface, whose writes are each waited on already.
-    pub(crate) fn surface_id_of_a_checked_out_texture(&self) -> Option<&str> {
+    /// The texture or pixel buffer this surface checked out, whose raw-handle
+    /// export the engine orders as
+    /// [`HelperProcessGpuExchangeClient::order_a_raw_handle_export`] states.
+    /// `None` for any other surface, whose export the engine does not order.
+    pub(crate) fn surface_whose_raw_handle_export_the_engine_orders(
+        &self,
+    ) -> Option<SurfaceHandedOutAsARawHandle<'_>> {
         match &self.checked_out_surface {
-            HelperCheckedOutSurface::Texture(texture_surface) => Some(&texture_surface.surface_id),
+            HelperCheckedOutSurface::Texture(texture_surface) => Some(
+                SurfaceHandedOutAsARawHandle::Texture(&texture_surface.surface_id),
+            ),
+            HelperCheckedOutSurface::PixelBuffer(pixel_surface) => Some(
+                SurfaceHandedOutAsARawHandle::PixelBuffer(&pixel_surface.surface_id),
+            ),
             _ => None,
         }
     }
@@ -289,7 +297,7 @@ pub(crate) fn prepare_device_export(
     {
         export.exchange_client.run_device_export_copy(
             python,
-            "refill_device_export_staging",
+            DeviceExportCopy::RefillTheStagingFromTheSurface,
             &export.surface_id,
             &export.helper_device_export,
         )?;
@@ -409,7 +417,7 @@ pub(crate) fn publish_device_write_back_to_surface(
         .map_err(crate::python_node_context::gpu_operation_error)?;
     export.exchange_client.run_device_export_copy(
         python,
-        "copy_device_export_staging_back_to_surface",
+        DeviceExportCopy::CopyTheStagingBackIntoTheSurface,
         &export.surface_id,
         &export.helper_device_export,
     )

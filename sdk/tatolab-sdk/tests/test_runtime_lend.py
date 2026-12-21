@@ -10,6 +10,7 @@ is imported to be compiled, type-checked and tested.
 from __future__ import annotations
 
 import ast
+import dataclasses
 import importlib
 import importlib.abc
 import importlib.util
@@ -160,6 +161,32 @@ def test_a_frame_builds_where_nothing_is_lent_and_refuses_its_pixels_by_name() -
     with pytest.raises(RuntimeError, match="was not built by a typed read"):
         with frame.cpu():
             pass
+
+
+def test_a_frame_holds_the_beat_tick_it_was_written_on_read_only() -> None:
+    """A frame read off a link carries the tick of the project's beat it was written on, which a
+    node reads and cannot change; a frame written on no tick holds None."""
+    frame_on_a_tick = Texture(
+        surface_id="camera#8",
+        width=20,
+        height=12,
+        format="rgba8_unorm",
+        color=ColorInfo(primaries="bt709", range="full"),
+        timestamp_ns=123_456,
+        beat_tick=5_480,
+    )
+    assert frame_on_a_tick.beat_tick == 5_480
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        frame_on_a_tick.beat_tick = 5_481  # type: ignore[misc]
+    frame_on_no_tick = Texture(
+        surface_id="camera#9",
+        width=20,
+        height=12,
+        format="rgba8_unorm",
+        color=ColorInfo(primaries="bt709", range="full"),
+        timestamp_ns=123_456,
+    )
+    assert frame_on_no_tick.beat_tick is None
 
 
 class RuntimeThatFailsToImport(importlib.abc.MetaPathFinder):

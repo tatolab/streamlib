@@ -410,6 +410,34 @@ fn a_projects_clock_loads_renders_and_loads_back() {
     assert_eq!(the_graph_document_of(&second)["clock"], rendered["clock"]);
 }
 
+/// A real clock that names a beat source renders it, and the rendered graph loads back with it.
+///
+/// Fail-without-fix: render no clock for any real one, and the beat source a project's clock
+/// names is lost from its graph, so a client cannot read it and a reload forgets it.
+#[test]
+#[serial]
+fn a_real_clock_naming_a_beat_source_loads_renders_and_loads_back() {
+    let source = register_test_type("BeatSourceClockedSource", "_unused_in", "video");
+    let project_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a project directory");
+    let clock = serde_json::json!({"mode": "real", "beat_source": {"node": "source"}});
+    let graph = serde_json::json!({
+        "project_id": "camera-beat",
+        "clock": clock,
+        "nodes": [{"name": "source", "type": source.as_str()}],
+    });
+
+    let first_runner = Runner::new().unwrap();
+    let first = load(&first_runner, project_directory.path(), graph).expect("the project loads");
+    let rendered = the_graph_document_of(&first);
+    assert_eq!(rendered["clock"], clock);
+
+    let second_runner = Runner::new().unwrap();
+    let second = load(&second_runner, project_directory.path(), rendered.clone())
+        .expect("the rendered graph loads back");
+    assert_eq!(the_graph_document_of(&second)["clock"], clock);
+}
+
 #[test]
 #[serial]
 fn a_project_on_real_time_renders_no_clock_key() {

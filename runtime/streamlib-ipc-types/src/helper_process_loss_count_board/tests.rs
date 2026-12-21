@@ -156,10 +156,10 @@ fn an_output_ports_bag_count_entry_is_three_u64s_at_their_documented_offsets_und
 }
 
 #[test]
-fn a_helpers_step_progress_entry_is_a_u64_and_two_u32s_under_its_pinned_name() {
+fn a_helpers_step_progress_entry_is_a_u64_and_three_u32s_under_its_pinned_name() {
     assert_eq!(
         std::mem::size_of::<HelperProcessStepProgressBoardEntry>(),
-        16
+        24
     );
     assert_eq!(
         std::mem::align_of::<HelperProcessStepProgressBoardEntry>(),
@@ -178,9 +178,13 @@ fn a_helpers_step_progress_entry_is_a_u64_and_two_u32s_under_its_pinned_name() {
         12
     );
     assert_eq!(
+        std::mem::offset_of!(HelperProcessStepProgressBoardEntry, follows_the_steps),
+        16
+    );
+    assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
         unsafe { <HelperProcessStepProgressBoardEntry as ZeroCopySend>::type_name() },
-        "HelperProcessStepProgressBoardEntry"
+        "HelperProcessStepProgressBoardEntryOfANodeThatMayFollowTheSteps"
     );
 }
 

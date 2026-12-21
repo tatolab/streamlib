@@ -52,7 +52,7 @@ use streamlib_ipc_types::{
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
     HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
     InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry, ProjectClockBoardEntry,
-    ProjectClockBoardKey,
+    ProjectClockBoardKey, ProjectRenderSubmissionsBoardEntry,
 };
 
 /// Nodes a channel or notify service admits per subscriber or notifier slot.
@@ -482,6 +482,9 @@ impl Iceoryx2Node {
                 .max_readers(PROJECT_CLOCK_BOARD_MAX_READERS)
                 .max_nodes(PROJECT_CLOCK_BOARD_MAX_NODES)
                 .add::<ProjectClockBoardEntry>(ProjectClockBoardKey::PROJECT_CLOCK, initial)
+                .add_with_default::<ProjectRenderSubmissionsBoardEntry>(
+                    ProjectClockBoardKey::RENDER_SUBMISSIONS,
+                )
                 .create()
                 .map_err(|refusal| {
                     Error::Runtime(format!(

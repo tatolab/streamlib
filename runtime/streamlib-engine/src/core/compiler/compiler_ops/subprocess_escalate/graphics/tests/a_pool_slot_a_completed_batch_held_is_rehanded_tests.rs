@@ -111,6 +111,16 @@ fn a_slot_only_a_completed_batch_held_is_rehanded_to_its_producer() {
             .expect("the GPU runs the fill");
         filled.push(frame);
     }
+    // A batch's holds are let go of once its queue value is reached; a host
+    // can see its tensor value land before that, so the tensor's value alone
+    // does not make the batch completed.
+    helper
+        .sandbox
+        .host_inner()
+        .device()
+        .inner
+        .wait_idle()
+        .expect("the GPU finishes every fill");
 
     let (_, next) = the_next_scores(&helper);
 

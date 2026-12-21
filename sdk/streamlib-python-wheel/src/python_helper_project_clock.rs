@@ -8,19 +8,21 @@
 //! `setup` is the process's own. Before it adopts one, project time is the
 //! machine's monotonic clock.
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use pyo3::prelude::*;
 use streamlib::sdk::context::{
-    ProjectBeat, ProjectClockReading, beat_of_a_published_clock,
-    machine_time_ns_a_published_clock_reaches, pace_time_ns_on_a_published_clock,
-    project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
-    step_open_to_depth_on_a_published_clock,
+    BeatTickPublishedAfter, ProjectBeat, ProjectBeatAsItIsDriven, ProjectClockReading,
+    beat_of_a_published_clock, machine_time_ns_a_published_clock_reaches,
+    pace_time_ns_on_a_published_clock, project_clock_reading_of_a_published_clock,
+    project_time_ns_on_a_published_clock, step_open_to_depth_on_a_published_clock,
 };
 use streamlib::sdk::execution::continuous_schedule::{TickOfARun, tick_of_the_run_in_progress};
 use streamlib::sdk::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
-use streamlib::sdk::iceoryx2::{ProjectClockBoardEntry, ProjectClockBoardReader};
+use streamlib::sdk::iceoryx2::{
+    ProjectClockBoardEntry, ProjectClockBoardReader, ProjectRenderSubmissionsBoardEntry,
+};
 
 use crate::python_logging::monotonic_clock_now_ns;
 
@@ -125,10 +127,37 @@ impl ClockANodeSchedulingLoopPacesOn for HelperProcessProjectClock {
             |_| ProjectBeat::DEFAULT,
         )
     }
+
+    fn beat_as_it_is_driven(&self) -> ProjectBeatAsItIsDriven {
+        on_the_adopted_board_or_the_machine_clock(
+            || 0,
+            |published, _| ProjectBeatAsItIsDriven::read_off_the_board(published),
+            |_| ProjectBeatAsItIsDriven::by_its_timer_from_pace_time_zero(ProjectBeat::DEFAULT),
+        )
+    }
 }
 
-/// How deep this helper's node sits among its project's continuous nodes, as
-/// the runtime last told it; a node runs in a step once the step's open wave
+/// Whether this helper's project clock names a node whose device frames drive its beat, as its
+/// board holds it now; `false` before it adopts a board.
+pub(crate) fn helper_project_clock_names_a_beat_source() -> bool {
+    HelperProcessProjectClock
+        .beat_as_it_is_driven()
+        .names_a_beat_source()
+}
+
+/// The newest tick a device frame brought on this helper's project clock, once it is later
+/// than `after`.
+pub(crate) fn helper_project_clock_beat_tick_published_after(
+    after: Option<i64>,
+) -> BeatTickPublishedAfter {
+    HelperProcessProjectClock
+        .beat_as_it_is_driven()
+        .beat_tick_published_after(after)
+}
+
+/// How deep this helper's node sits among its project's nodes that run in each
+/// step, the continuous nodes and the reactive nodes following them, as the
+/// runtime last told it; a node runs in a step once the step's open wave
 /// reaches its depth.
 static DEPTH_OF_THIS_HELPERS_NODE_IN_EACH_STEP: AtomicU32 = AtomicU32::new(0);
 
@@ -141,6 +170,24 @@ pub(crate) fn set_the_depth_of_this_helpers_node_in_each_step(depth: u32) {
 /// How deep this helper's node sits in each step.
 pub(crate) fn depth_of_this_helpers_node_in_each_step() -> u32 {
     DEPTH_OF_THIS_HELPERS_NODE_IN_EACH_STEP.load(Ordering::Acquire)
+}
+
+/// The inbound links of this helper's reactive node from nodes on its
+/// project's beat, as the runtime last told it; `None` until told.
+static BEAT_INBOUND_LINKS_OF_THIS_HELPERS_NODE: parking_lot::RwLock<Option<Arc<[String]>>> =
+    parking_lot::RwLock::new(None);
+
+/// Note the inbound links from nodes on its project's beat the runtime told
+/// this helper its reactive node waits on for each tick.
+#[pyfunction]
+pub(crate) fn set_the_beat_inbound_links_of_this_helpers_node(link_ids: Vec<String>) {
+    *BEAT_INBOUND_LINKS_OF_THIS_HELPERS_NODE.write() = Some(link_ids.into());
+}
+
+/// The inbound links from nodes on its project's beat this helper's reactive
+/// node waits on for each tick; `None` until the runtime told it.
+pub(crate) fn beat_inbound_links_of_this_helpers_node() -> Option<Arc<[String]>> {
+    BEAT_INBOUND_LINKS_OF_THIS_HELPERS_NODE.read().clone()
 }
 
 /// The step this helper's project clock holds open to its node; `None` when
@@ -258,5 +305,64 @@ impl PythonTickOfARun {
     #[getter]
     fn ticks_skipped(&self) -> u64 {
         self.tick.ticks_skipped
+    }
+}
+
+/// The GPU submissions of the project's renders as its engine last published them on the board
+/// this helper adopted, as `ctx.render_submissions` reads them.
+#[pyclass(name = "RenderSubmissionsReading", module = "tatolab.sdk", frozen)]
+pub(crate) struct PythonRenderSubmissionsReading {
+    published: ProjectRenderSubmissionsBoardEntry,
+}
+
+impl PythonRenderSubmissionsReading {
+    /// The render submissions as they stand now, or `None` before this helper adopts a board.
+    pub(crate) fn now() -> Option<Self> {
+        PROJECT_CLOCK_BOARD_THIS_HELPER_READS
+            .get()
+            .map(|board| Self {
+                published: board.read_the_render_submissions(),
+            })
+    }
+}
+
+#[pymethods]
+impl PythonRenderSubmissionsReading {
+    /// How many render submissions the engine published; 0 before the first.
+    #[getter]
+    fn submissions_published(&self) -> u64 {
+        self.published.submissions_published
+    }
+
+    /// When the newest went to the GPU's queue, on the clock `monotonic_now_ns` reads.
+    #[getter]
+    fn newest_submitted_at_ns(&self) -> i64 {
+        self.published.newest_submitted_at_machine_ns
+    }
+
+    /// How long after the same render's submission before it the newest went; 0 for a render's
+    /// first.
+    #[getter]
+    fn newest_render_cadence_ns(&self) -> i64 {
+        self.published.newest_render_cadence_ns
+    }
+
+    /// How long the GPU is expected to take on the newest; 0 before the render's times came back.
+    #[getter]
+    fn newest_gpu_execution_ns(&self) -> i64 {
+        self.published.newest_gpu_execution_ns
+    }
+
+    /// When the GPU is expected to have finished every render submission published, on the clock
+    /// `monotonic_now_ns` reads.
+    #[getter]
+    fn gpu_free_of_the_renders_at_ns(&self) -> i64 {
+        self.published.gpu_free_of_the_renders_at_machine_ns
+    }
+
+    /// The frames of the newest's render still on the GPU when it went, the newest included.
+    #[getter]
+    fn frames_in_flight_at_the_newest(&self) -> u32 {
+        self.published.frames_in_flight_at_the_newest
     }
 }

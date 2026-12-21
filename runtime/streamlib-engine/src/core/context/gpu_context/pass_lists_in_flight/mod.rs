@@ -46,6 +46,18 @@ impl HeldUntilItsQueueSubmissionsComplete for PassListHold {
     }
 }
 
+/// A batch handed off at its submit whose reader went away before reading its
+/// completion, read at each sweep of the holds until it completes.
+pub(crate) struct PassListWhoseReaderWentAway {
+    in_flight: PassListInFlight,
+    name_of_the_batch: String,
+    tell_its_node_it_failed: Box<dyn Fn(String) + Send + Sync>,
+}
+
+/// Each batch whose reader went away before reading its completion.
+pub(super) type PassListsWhoseReadersWentAway =
+    parking_lot::Mutex<Vec<PassListWhoseReaderWentAway>>;
+
 /// What batches of passes hold for the GPU, each until its batch's
 /// submission has completed.
 pub(super) type PassListHolds = HeldUntilQueueSubmissionsComplete<PassListHold>;
@@ -63,7 +75,9 @@ pub(super) fn pass_list_holds(device: Arc<GpuDevice>) -> PassListHolds {
 /// and each storage buffer it binds that carries a completion timeline, read
 /// or written, whose timeline the batch signals too, so a rewrite of it
 /// outside the engine waits on that timeline for the batch's reads as well
-/// as its writes.
+/// as its writes. A surface-export staging copy notes the surface it copies
+/// through the same rules, so its readers learn when it is done as a batch's
+/// do.
 pub(super) struct SurfacesAPassListWrites {
     /// Each written texture's completion timeline, and each bound storage
     /// buffer's, once, and the value the batch's submission signals on it.
@@ -104,11 +118,7 @@ impl SurfacesAPassListWrites {
         let mut written_textures: Vec<&TextureRegistration> = Vec::new();
         let mut timelines_of_the_storage_buffers_bound: Vec<&Arc<SurfaceCompletionTimeline>> =
             Vec::new();
-        let mut writes = Self {
-            completions_signaled: Vec::new(),
-            touches_a_surface_ordered_against_others_only_by_its_wait: false,
-            writes_a_storage_buffer_carrying_a_completion_timeline: false,
-        };
+        let mut writes = Self::of_nothing_yet();
         for named in passes {
             match &named.pass {
                 LoweredPass::Raster(raster) => {
@@ -184,15 +194,91 @@ impl SurfacesAPassListWrites {
             writes.signal_once(completion_timeline)?;
         }
         for registration in written_textures {
-            match registration.completion_timeline() {
-                Some(completion_timeline) => writes.signal_once(completion_timeline)?,
-                None if registration.may_cross_a_process() => {
-                    writes.touches_a_surface_ordered_against_others_only_by_its_wait = true;
-                }
-                None => {}
-            }
+            writes.note_a_written_texture(registration)?;
         }
         Ok(writes)
+    }
+
+    /// What a submission touching nothing writes, before each surface it
+    /// touches is noted.
+    pub(super) fn of_nothing_yet() -> Self {
+        Self {
+            completions_signaled: Vec::new(),
+            touches_a_surface_ordered_against_others_only_by_its_wait: false,
+            writes_a_storage_buffer_carrying_a_completion_timeline: false,
+        }
+    }
+
+    /// Note a texture the submission writes: one carrying a completion
+    /// timeline is signaled once, and one another process may import that
+    /// carries none is ordered against its readers only by the submission's
+    /// wait. Called under the lock every batch submits under.
+    pub(super) fn note_a_written_texture(
+        &mut self,
+        registration: &TextureRegistration,
+    ) -> Result<()> {
+        match registration.completion_timeline() {
+            Some(completion_timeline) => self.signal_once(completion_timeline)?,
+            None if registration.may_cross_a_process() => {
+                self.touches_a_surface_ordered_against_others_only_by_its_wait = true;
+            }
+            None => {}
+        }
+        Ok(())
+    }
+
+    /// Note a storage buffer a copy only reads: one carrying a completion
+    /// timeline is signaled once, so a rewrite of it outside the engine waits
+    /// for the read; any other is ordered against its rewrite only by the
+    /// submission's wait, as nothing tracks the copy's read of it. Called under
+    /// the lock every batch submits under.
+    #[cfg(target_os = "linux")]
+    pub(super) fn note_a_storage_buffer_a_copy_reads(
+        &mut self,
+        buffer: &crate::core::rhi::Buffer,
+    ) -> Result<()> {
+        match buffer.completion_timeline() {
+            Some(completion_timeline) => self.signal_once(completion_timeline)?,
+            None => self.touches_a_surface_ordered_against_others_only_by_its_wait = true,
+        }
+        Ok(())
+    }
+
+    /// Note a pixel buffer a copy reads or writes: its write through a
+    /// helper's own mapping, and its readers, are ordered against the copy
+    /// only by the submission's wait.
+    #[cfg(target_os = "linux")]
+    pub(super) fn note_a_pixel_buffer_a_copy_touches(&mut self) {
+        self.touches_a_surface_ordered_against_others_only_by_its_wait = true;
+    }
+
+    /// Whether every reader of what the submission writes is told when it is
+    /// done without the submission's own wait: each surface another process
+    /// may import that it writes carries a completion timeline the submission
+    /// signals, and none was handed out as a raw handle. Read once its values
+    /// are recorded, under each timeline's lock, which a raw-handle export
+    /// takes to read the latest value once it has marked the texture: an
+    /// export marked before this read is seen here, and one marked after it
+    /// waits for this value.
+    pub(super) fn its_readers_learn_when_it_is_done_without_its_wait(&self) -> bool {
+        !self.touches_a_surface_ordered_against_others_only_by_its_wait
+            && !self
+                .completions_signaled
+                .iter()
+                .any(|signaled| signaled.completion_timeline.was_exported_as_a_raw_handle())
+    }
+
+    /// The value the submission signals on `registration`'s completion
+    /// timeline; `None` for a texture it does not signal, or one with no
+    /// completion timeline.
+    pub(super) fn completion_value_signaled_for(
+        &self,
+        registration: &TextureRegistration,
+    ) -> Option<u64> {
+        completion_value_among(
+            &self.completions_signaled,
+            registration.completion_timeline()?,
+        )
     }
 
     /// Note a storage buffer `buffer` a pass binds, `written` where the pass
@@ -327,10 +413,11 @@ impl PassListInFlight {
         &self,
         registration: &TextureRegistration,
     ) -> Option<u64> {
-        completion_value_among(
-            self.completions_signaled(),
-            registration.completion_timeline()?,
-        )
+        self.submitted_through
+            .as_ref()?
+            .submitted
+            .writes
+            .completion_value_signaled_for(registration)
     }
 
     /// Whether a pass of the batch may write a storage buffer carrying a
@@ -362,22 +449,13 @@ impl PassListInFlight {
     /// and none was handed out as a raw handle. `None` for a batch that must
     /// be waited on, or a batch of nothing.
     fn submitted_with_every_picture_carrying_its_completion(&self) -> Option<&PassListSubmitted> {
-        // Read after the batch recorded its completion values under each
-        // timeline's lock, which a raw-handle export takes to read the latest
-        // value once it has marked the texture: an export marked before this
-        // read is seen here, and one marked after it waits for this value.
         self.submitted_through
             .as_ref()
             .map(|submitted_through| &submitted_through.submitted)
             .filter(|submitted| {
-                !submitted
+                submitted
                     .writes
-                    .touches_a_surface_ordered_against_others_only_by_its_wait
-                    && !submitted
-                        .writes
-                        .completions_signaled
-                        .iter()
-                        .any(|signaled| signaled.completion_timeline.was_exported_as_a_raw_handle())
+                    .its_readers_learn_when_it_is_done_without_its_wait()
             })
     }
 
@@ -594,7 +672,7 @@ impl GpuContext {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),
         };
-        self.idle_pass_list_recorders.lock().push(recorder);
+        self.hand_a_pass_list_recorder_whose_submission_completed_back(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();
         tracing::debug!(
             rhi_op = "wait_for_the_pass_list",
@@ -694,7 +772,7 @@ impl GpuContext {
             &mut recorder,
             &in_flight.names_of_the_timed_passes,
         );
-        self.idle_pass_list_recorders.lock().push(recorder);
+        self.hand_a_pass_list_recorder_whose_submission_completed_back(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();
         Ok(PassListCompletionRead::Completed(gpu_times))
     }
@@ -731,16 +809,118 @@ impl GpuContext {
         *self.pass_list_submitted_hook.lock() = Some(Box::new(run_once_submitted));
     }
 
+    /// Hand `recorder`, whose submission has completed, back to the pool,
+    /// letting go of the kernels that submission recorded, so an idle recorder
+    /// keeps none alive.
+    fn hand_a_pass_list_recorder_whose_submission_completed_back(
+        &self,
+        mut recorder: RhiCommandRecorder,
+    ) {
+        recorder
+            .host_inner_mut()
+            .let_go_of_the_kernels_its_submission_recorded_once_it_completed();
+        self.idle_pass_list_recorders.lock().push(recorder);
+    }
+
+    /// Hold `held_until_it_completes`, what a submission reads or writes,
+    /// until `submission` has completed, among the holds of batches of passes,
+    /// so it is let go of as theirs are.
+    pub(super) fn hold_until_the_submission_completes(
+        &self,
+        submission: GpuQueueSubmissionsSnapshot,
+        held_until_it_completes: Box<dyn Send>,
+    ) {
+        self.pass_list_holds.hold([PassListHold {
+            submission,
+            held: held_until_it_completes,
+        }]);
+    }
+
     /// Let go of every hold of a batch of passes whose submission has
-    /// completed, without blocking.
+    /// completed, without blocking, reading first the completion of each batch
+    /// whose reader went away.
     pub(crate) fn let_go_of_pass_list_holds_whose_submission_completed(&self) {
+        self.read_the_completion_of_each_pass_list_whose_reader_went_away();
         self.pass_list_holds.let_go_of_the_completed(usize::MAX);
+    }
+
+    /// Keep reading whether `in_flight`, named `name_of_the_batch`, has
+    /// completed once its reader went away, at each sweep of the holds and
+    /// without blocking, as [`Self::read_the_completion_of_a_pass_list`] reads
+    /// it: a batch that fails on the GPU, or is taken for a hung GPU, is told
+    /// to `tell_its_node_it_failed`, once.
+    pub(crate) fn keep_reading_the_completion_of_a_pass_list_whose_reader_went_away(
+        &self,
+        in_flight: PassListInFlight,
+        name_of_the_batch: String,
+        tell_its_node_it_failed: Box<dyn Fn(String) + Send + Sync>,
+    ) {
+        if in_flight.submitted_through.is_none() {
+            return;
+        }
+        self.pass_lists_whose_readers_went_away
+            .lock()
+            .push(PassListWhoseReaderWentAway {
+                in_flight,
+                name_of_the_batch,
+                tell_its_node_it_failed,
+            });
+    }
+
+    /// Read, without blocking, whether each batch whose reader went away has
+    /// completed; one that has, or that failed and is told to its node, is
+    /// let go of, its recorder held until its submission completes.
+    fn read_the_completion_of_each_pass_list_whose_reader_went_away(&self) {
+        let read_now = std::mem::take(&mut *self.pass_lists_whose_readers_went_away.lock());
+        if read_now.is_empty() {
+            return;
+        }
+        let mut still_running = Vec::with_capacity(read_now.len());
+        for whose_reader_went_away in read_now {
+            let Some(submitted_through) = &whose_reader_went_away.in_flight.submitted_through
+            else {
+                continue;
+            };
+            match self.whether_a_pass_list_completed(submitted_through) {
+                Ok(true) => {}
+                Ok(false) => still_running.push(whose_reader_went_away),
+                Err(failed_on_the_gpu) => {
+                    (whose_reader_went_away.tell_its_node_it_failed)(format!(
+                        "{}, answered once the GPU had it, did not complete: {failed_on_the_gpu}",
+                        whose_reader_went_away.name_of_the_batch
+                    ))
+                }
+            }
+        }
+        self.pass_lists_whose_readers_went_away
+            .lock()
+            .extend(still_running);
+    }
+
+    /// How many batches whose reader went away are still read at each sweep.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn pass_lists_whose_readers_went_away_still_read(&self) -> usize {
+        self.pass_lists_whose_readers_went_away.lock().len()
     }
 
     /// How many holds of batches of passes wait for their submission
     /// to complete.
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn pass_list_holds_awaiting_their_submissions(&self) -> usize {
+        self.pass_list_holds.count()
+    }
+
+    /// Block at most `longest_wait` for the submissions naming every hold of
+    /// this context's batches, none of another context's, then let go of the
+    /// completed ones; answers how many are still held.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn let_go_of_the_pass_list_holds_once_their_submissions_complete(
+        &self,
+        longest_wait: std::time::Duration,
+    ) -> usize {
+        self.pass_list_holds
+            .wait_at_most_for_every_one(longest_wait);
+        self.let_go_of_pass_list_holds_whose_submission_completed();
         self.pass_list_holds.count()
     }
 }

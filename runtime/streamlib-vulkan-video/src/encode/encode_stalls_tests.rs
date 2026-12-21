@@ -1,0 +1,400 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The encoder handed a frame whose write is held back past the bound: the
+//! frame is reported stalled and every frame encoded behind it not encoded,
+//! none of their slots is taken again while the GPU still holds them, and
+//! once the GPU lets them go the next frame opens a new group that decodes.
+
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use streamlib_consumer_rhi::SampledImageReadLayout;
+
+use crate::hardware_test_codec_device::owned_video_encode_device_on_the_first_gpu;
+use crate::rgb_to_nv12::RgbaSourceOfAConversion;
+use crate::{
+    Codec, EncodeFinished, FrameType, Preset, SimpleEncoder, SimpleEncoderConfig, VideoError,
+};
+
+use super::encodes_in_flight_tests::{
+    PICTURE_HEIGHT, PICTURE_WIDTH, ProducersWriteTimeline, RgbaPictureOnTheDevice,
+    decodes_to_pictures, encoder_on, submit_the_picture, timestamp_of_frame,
+};
+use super::{ENCODES_IN_FLIGHT, EncodeSubmission, FrameNotHandedToTheEncoder};
+
+/// How long a test lets the encoder wait for a held-back encode.
+const STALL_BOUND: Duration = Duration::from_millis(300);
+
+/// The longest a test polls for the GPU to let go of what it held.
+const LONGEST_THE_GPU_TAKES_TO_LET_GO: Duration = Duration::from_secs(10);
+
+/// Hand the encoder a frame whose write is held back until value 1, then
+/// frames encoded behind it until the ring is full.
+fn a_stalled_frame_with_frames_behind_it(
+    encoder: &mut SimpleEncoder,
+    picture: &RgbaPictureOnTheDevice,
+    producers_write: &ProducersWriteTimeline,
+) -> Vec<EncodeSubmission> {
+    let mut submissions = vec![submit_the_picture(
+        encoder,
+        picture,
+        Some(producers_write.the_write_at(1)),
+        0,
+    )];
+    for frame_index in 1..ENCODES_IN_FLIGHT as u64 {
+        submissions.push(submit_the_picture(encoder, picture, None, frame_index));
+    }
+    submissions
+}
+
+fn assert_stalled_then_not_encoded(finished: &[EncodeFinished], submissions: &[EncodeSubmission]) {
+    let reported: Vec<EncodeSubmission> = finished.iter().map(|f| f.submission).collect();
+    assert_eq!(
+        reported, submissions,
+        "each frame is reported once, in order"
+    );
+    assert!(
+        matches!(
+            finished[0].outcome,
+            Err(VideoError::EncodeStalled { submission_number: 0, waited }) if waited >= STALL_BOUND
+        ),
+        "the held-back frame is reported stalled after the bound: {:?}",
+        finished[0].outcome
+    );
+    for behind in &finished[1..] {
+        assert!(
+            matches!(
+                behind.outcome,
+                Err(VideoError::EncodedFromAFrameNotEncoded {
+                    frame_not_encoded: 0,
+                    ..
+                })
+            ),
+            "a frame encoded behind the stalled one is not published: {:?}",
+            behind.outcome
+        );
+    }
+}
+
+fn a_stalled_frame_keeps_its_slot_and_the_next_group_opens_on_an_idr(codec: Codec) {
+    let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
+        return;
+    };
+    let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
+    let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
+    let mut encoder = encoder_on(&codec_device, codec);
+    let submissions =
+        a_stalled_frame_with_frames_behind_it(&mut encoder, &picture, &producers_write);
+
+    let finished = encoder.wait_for_every_encode_in_flight_at_most(STALL_BOUND);
+    assert_stalled_then_not_encoded(&finished, &submissions);
+    assert_eq!(
+        encoder.frames_in_flight(),
+        ENCODES_IN_FLIGHT,
+        "{codec:?}: the GPU still holds every frame reported, so each keeps its slot"
+    );
+    assert_eq!(
+        encoder.first_frame_the_gpu_still_holds(),
+        Some(submissions[0])
+    );
+
+    let refused = unsafe {
+        encoder.submit_rgba_source(
+            &RgbaSourceOfAConversion {
+                rgba_image_view: picture.view,
+                rgba_image_layout: SampledImageReadLayout::ShaderReadOnlyOptimal,
+                rgba_source_barrier: None,
+                source_width: PICTURE_WIDTH,
+                source_height: PICTURE_HEIGHT,
+                producers_write: None,
+                owned_by_another_process: None,
+            },
+            Some(timestamp_of_frame(ENCODES_IN_FLIGHT as u64)),
+        )
+    };
+    assert!(
+        matches!(
+            refused,
+            Err(FrameNotHandedToTheEncoder {
+                why: VideoError::EncodeSlotStillOnTheGpu {
+                    frame_holding_it: 0
+                },
+                still_read_by_the_gpu: None,
+            })
+        ),
+        "{codec:?}: no frame takes a slot the GPU still holds: {refused:?}"
+    );
+
+    producers_write.signal_the_write_at(1);
+    let polling_since = Instant::now();
+    while encoder.frames_in_flight() > 0 {
+        assert!(
+            encoder.take_the_finished_encodes().is_empty(),
+            "{codec:?}: a frame already reported is not handed out again"
+        );
+        assert!(
+            polling_since.elapsed() < LONGEST_THE_GPU_TAKES_TO_LET_GO,
+            "{codec:?}: the GPU lets the stalled frames go once the write lands"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(encoder.first_frame_the_gpu_still_holds(), None);
+
+    let first_after = ENCODES_IN_FLIGHT as u64;
+    for frame_index in first_after..first_after + ENCODES_IN_FLIGHT as u64 {
+        submit_the_picture(&mut encoder, &picture, None, frame_index);
+    }
+    let packets: Vec<_> = encoder
+        .wait_for_every_encode_in_flight()
+        .into_iter()
+        .map(|encode_finished| encode_finished.outcome.expect("every later frame encodes"))
+        .collect();
+    assert_eq!(packets.len(), ENCODES_IN_FLIGHT);
+    assert_eq!(
+        packets[0].frame_type,
+        FrameType::Idr,
+        "{codec:?}: the first frame after a stall opens a new group"
+    );
+    assert!(
+        packets[1..]
+            .iter()
+            .all(|packet| packet.frame_type != FrameType::Idr),
+        "{codec:?}: the frames after it predict from it"
+    );
+    if let Some(pictures) = decodes_to_pictures(codec, &packets) {
+        assert_eq!(
+            pictures,
+            packets.len(),
+            "{codec:?}: the group opened after a stall decodes on its own"
+        );
+    }
+}
+
+#[test]
+fn h264_a_stalled_frame_keeps_its_slot_and_the_next_group_opens_on_an_idr() {
+    a_stalled_frame_keeps_its_slot_and_the_next_group_opens_on_an_idr(Codec::H264);
+}
+
+#[test]
+fn h265_a_stalled_frame_keeps_its_slot_and_the_next_group_opens_on_an_idr() {
+    a_stalled_frame_keeps_its_slot_and_the_next_group_opens_on_an_idr(Codec::H265);
+}
+
+#[test]
+fn an_encode_held_past_the_bound_is_reported_stalled_instead_of_waited_on() {
+    let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
+        return;
+    };
+    let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
+    let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
+    let mut encoder = encoder_on(&codec_device, Codec::H264);
+    let submissions =
+        a_stalled_frame_with_frames_behind_it(&mut encoder, &picture, &producers_write);
+
+    let (answered, answer) = mpsc::channel();
+    let waiting = std::thread::spawn(move || {
+        let finished = encoder.wait_for_every_encode_in_flight_at_most(STALL_BOUND);
+        let _ = answered.send(finished);
+        encoder
+    });
+    let finished = answer.recv_timeout(STALL_BOUND * 20);
+    // Let the held-back write land, so a wait that never gave up ends and
+    // the encoder tears down.
+    producers_write.signal_the_write_at(1);
+    let _encoder = waiting.join().expect("the waiting thread ends");
+    let finished = finished.expect("the wait for a held-back encode gave up at its bound");
+    assert_stalled_then_not_encoded(&finished, &submissions);
+}
+
+#[test]
+fn a_synchronous_drain_keeps_every_packet_read_back_beside_a_frame_not_encoded() {
+    let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
+        return;
+    };
+    let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
+    let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
+    let mut encoder = encoder_on(&codec_device, Codec::H264);
+    let encoded = submit_the_picture(&mut encoder, &picture, None, 0);
+    let _ = encoder.wait_for_every_encode_in_flight();
+    let read_back = submit_the_picture(&mut encoder, &picture, None, 1);
+    let stalled = submit_the_picture(
+        &mut encoder,
+        &picture,
+        Some(producers_write.the_write_at(1)),
+        2,
+    );
+    assert!(encoded.number < read_back.number);
+
+    let drained = encoder.every_packet_once_every_encode_in_flight_finished();
+    producers_write.signal_the_write_at(1);
+    assert!(
+        matches!(drained, Err(VideoError::EncodeStalled { submission_number, .. }) if submission_number == stalled.number),
+        "the drain answers why the stalled frame has no packet: {drained:?}"
+    );
+    let kept = encoder.take_the_finished_encodes();
+    assert_eq!(
+        kept.iter().map(|f| f.submission).collect::<Vec<_>>(),
+        vec![read_back],
+        "the packet read back beside the stalled frame is kept, not dropped"
+    );
+    assert!(kept[0].outcome.is_ok());
+}
+
+/// An encoder torn down while the GPU holds a frame waiting for a write
+/// that never lands returns at its teardown bound, leaving what the GPU may
+/// still use as it is, instead of waiting on the device for ever.
+#[test]
+fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
+    let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
+        return;
+    };
+    let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
+    let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
+    let mut encoder = encoder_on(&codec_device, Codec::H264);
+    submit_the_picture(
+        &mut encoder,
+        &picture,
+        Some(producers_write.the_write_at(1)),
+        0,
+    );
+
+    let (torn_down, teardown) = mpsc::channel();
+    let tearing_down = std::thread::spawn(move || {
+        let started = Instant::now();
+        drop(encoder);
+        let _ = torn_down.send(started.elapsed());
+    });
+    let took = teardown.recv_timeout(super::LONGEST_A_TEARDOWN_WAITS * 3);
+    // Let the held-back write land, so a teardown that never gave up ends.
+    producers_write.signal_the_write_at(1);
+    tearing_down.join().expect("the teardown thread ends");
+    let took = took.expect("the teardown gave up at its bound");
+    assert!(
+        took >= super::LONGEST_A_TEARDOWN_WAITS,
+        "the teardown waited its bound for the GPU first: {took:?}"
+    );
+}
+
+/// A raw upload refused while the GPU still holds a stalled frame does not
+/// take the IDR the stall owes: the first upload taken after it opens a
+/// new group.
+#[test]
+fn a_raw_upload_refused_behind_a_stall_leaves_the_owed_idr_to_the_next_upload_taken() {
+    let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
+        return;
+    };
+    let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
+    let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
+    let mut encoder = encoder_on(&codec_device, Codec::H264);
+    submit_the_picture(&mut encoder, &picture, None, 0);
+    let _ = encoder.wait_for_every_encode_in_flight();
+    submit_the_picture(
+        &mut encoder,
+        &picture,
+        Some(producers_write.the_write_at(1)),
+        1,
+    );
+    let finished = encoder.wait_for_every_encode_in_flight_at_most(STALL_BOUND);
+    assert!(matches!(
+        finished[0].outcome,
+        Err(VideoError::EncodeStalled { .. })
+    ));
+
+    let nv12_picture = vec![128u8; (PICTURE_WIDTH * PICTURE_HEIGHT * 3 / 2) as usize];
+    for _ in 0..2 {
+        let refused = encoder.submit_frame(&nv12_picture, Some(timestamp_of_frame(2)));
+        assert!(
+            matches!(refused, Err(VideoError::EncodeSlotStillOnTheGpu { .. })),
+            "the upload is refused while the GPU still holds the stalled frame: {refused:?}"
+        );
+    }
+    producers_write.signal_the_write_at(1);
+    let polling_since = Instant::now();
+    while encoder.frames_in_flight() > 0 {
+        let _ = encoder.take_the_finished_encodes();
+        assert!(polling_since.elapsed() < LONGEST_THE_GPU_TAKES_TO_LET_GO);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let packets = encoder
+        .submit_frame(&nv12_picture, Some(timestamp_of_frame(3)))
+        .expect("the upload is taken once the GPU let the stalled frame go");
+    assert_eq!(
+        packets.last().map(|packet| packet.frame_type),
+        Some(FrameType::Idr),
+        "the first upload taken after the stall opens a new group"
+    );
+}
+
+/// With no header before every IDR, the first IDR stalling leaves the
+/// header to the IDR that opens the group after it: the first packet handed
+/// out starts a stream a decoder can open.
+#[test]
+fn the_first_idr_handed_out_after_the_first_one_stalled_carries_the_header() {
+    let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
+        return;
+    };
+    let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
+    let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
+    let mut encoder = SimpleEncoder::new(
+        std::sync::Arc::clone(&codec_device),
+        SimpleEncoderConfig {
+            width: PICTURE_WIDTH,
+            height: PICTURE_HEIGHT,
+            fps: 30,
+            codec: Codec::H264,
+            preset: Preset::Medium,
+            streaming: true,
+            idr_interval_secs: 1,
+            prepend_header_to_idr: Some(false),
+            ..SimpleEncoderConfig::default()
+        },
+    )
+    .expect("an encode session on the owned device");
+    submit_the_picture(
+        &mut encoder,
+        &picture,
+        Some(producers_write.the_write_at(1)),
+        0,
+    );
+    let finished = encoder.wait_for_every_encode_in_flight_at_most(STALL_BOUND);
+    assert!(matches!(
+        finished[0].outcome,
+        Err(VideoError::EncodeStalled { .. })
+    ));
+    producers_write.signal_the_write_at(1);
+    let polling_since = Instant::now();
+    while encoder.frames_in_flight() > 0 {
+        let _ = encoder.take_the_finished_encodes();
+        assert!(polling_since.elapsed() < LONGEST_THE_GPU_TAKES_TO_LET_GO);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    submit_the_picture(&mut encoder, &picture, None, 1);
+    let recovered = encoder.wait_for_every_encode_in_flight();
+    let packet = match &recovered[..] {
+        [
+            EncodeFinished {
+                outcome: Ok(packet),
+                ..
+            },
+        ] => packet,
+        other => panic!("the frame after the stall is encoded: {other:?}"),
+    };
+    assert_eq!(packet.frame_type, FrameType::Idr);
+    assert!(
+        packet.data.starts_with(encoder.header()),
+        "the first IDR handed out carries the header"
+    );
+    submit_the_picture(&mut encoder, &picture, None, 2);
+    encoder.force_idr();
+    submit_the_picture(&mut encoder, &picture, None, 3);
+    for finished in encoder.wait_for_every_encode_in_flight() {
+        let packet = finished.outcome.expect("encoded");
+        assert!(
+            !packet.data.starts_with(encoder.header()),
+            "only the first IDR handed out carries it"
+        );
+    }
+}

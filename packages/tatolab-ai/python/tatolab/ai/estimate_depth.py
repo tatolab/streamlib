@@ -37,6 +37,7 @@ from tatolab.sdk import (
 )
 
 from .each_inference_recorded import RECORD_EACH_INFERENCE_DESCRIPTION, each_inference_recorded
+from .inference_paced_around_the_render import InferencePacedAroundTheRender
 from .depth_estimation_values import (
     DEPTH_ANYTHING_IMAGE_MEAN,
     DEPTH_ANYTHING_IMAGE_STD,
@@ -170,8 +171,9 @@ def EstimateDepth(
     ],
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Hands on one depth texture for each frame it reads. Changing Size loads the new model off
-    the frame thread, and frames keep the last model until it is ready."""
+    """Hands on one depth texture for each frame it reads, each inference paced around the
+    project's renders, a frame skipped while they run behind. Changing Size loads the new model
+    off the frame thread, and frames keep the last model until it is ready."""
     loaded_model = computed(lambda: loaded_depth_model(size.get()))
     depth_textures = NodeOutputTextureRing(
         DEPTH_TEXTURE_FORMAT, ["storage_binding", "texture_binding"]
@@ -189,10 +191,15 @@ def EstimateDepth(
         return model_input_kernel_by_side[side]
 
     model_input_kernel = computed(model_input_kernel_for_the_input_size)
+    inferences = InferencePacedAroundTheRender("estimate depth")
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
         if frame is None:
+            return
+        if not inferences.wait_for_the_turn_of_an_inference(
+            frame_ctx, record_each_inference.get()
+        ):
             return
         with each_inference_recorded("estimate depth", record_each_inference.get()):
             estimate_and_hand_on_depth(frame_ctx, frame)

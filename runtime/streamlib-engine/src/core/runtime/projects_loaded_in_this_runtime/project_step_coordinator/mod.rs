@@ -4,14 +4,18 @@
 //! The step barrier of a project whose clock steps: one thread opens each step
 //! and closes it once every node finished it and nothing written in it is
 //! still in flight. A scaled clock is behind the barrier only while it runs
-//! faster than real time; the thread idles while it runs free.
+//! faster than real time. While the clock runs free, a real clock always, the
+//! thread opens no step and only tells each reactive node which of its inbound
+//! links follow the project's beat, again whenever the graph changes them, and,
+//! on a clock that names a node whose device frames drive its beat, publishes
+//! the tick of each frame that node writes.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crate::core::context::{GpuContext, ProjectClock, ProjectClockSpec};
+use crate::core::context::{GpuContext, ProjectClock};
 use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
 };
@@ -25,9 +29,19 @@ use crate::core::nodes::NodeState;
 use crate::core::runtime::LoadedProjectInThisRuntime;
 use crate::core::{Error, Result};
 
+mod beat_inbound_links;
+mod following_the_beat_source;
+mod the_barriers_part_of_the_graph;
 mod waves;
-pub(crate) use waves::{DepthToTellOneContinuousNode, depths_to_tell_the_continuous_nodes};
-use waves::{step_progress_of_a_node, tell_the_continuous_nodes_their_depths};
+use beat_inbound_links::{
+    beat_inbound_links_to_tell_the_reactive_nodes, tell_the_reactive_nodes_their_beat_inbound_links,
+};
+use following_the_beat_source::FollowingTheBeatSource;
+pub(crate) use the_barriers_part_of_the_graph::{BeatSourceResolution, TheBarriersPartOfTheGraph};
+use the_barriers_part_of_the_graph::{
+    HowTheProjectsClockRuns, beat_inbound_link_ids_told_to_a_node, step_progress_of_a_node,
+};
+use waves::{depths_to_tell_the_nodes_in_each_step, tell_the_nodes_their_depths_in_each_step};
 
 /// Longest the coordinator waits for a node to note progress before it reads
 /// the ledger again.
@@ -96,10 +110,19 @@ impl StepLedgerReading {
     /// each link's producer's written count beside its destination's taken and
     /// dropped counts.
     ///
-    /// A link into a continuous node is left off: such a node
-    /// takes what waits for it when it next runs, never within the step that
-    /// wrote it. So is a link into a windowed port, which takes its bags only
-    /// once they fill a window, however many steps that spans, and a link to
+    /// A link into a node that runs in each step, a continuous node or a
+    /// reactive node following them, is left off. A continuous node takes what
+    /// waits for it when it next runs, never within the step that wrote it. A
+    /// follower takes what reached it only once the step's wave opens to its
+    /// depth, and that wave opens only once the earlier waves' links settle, so
+    /// a link into it on the balance would hold its own wave closed. So is a
+    /// link into a windowed port, which takes its bags only
+    /// once they fill a window, however many steps that spans, unless the
+    /// port's node, on its host or in its helper process, was told and took the
+    /// link as one of its beat inbound links and has not yet noted that it
+    /// follows the steps: until it does, the link holds
+    /// the step as any link into a reactive node does, so a window that fills
+    /// in a step is taken in that step. So is a link to
     /// or from a node paced by real time, which stands outside the barrier.
     /// A link into a function node evaluated in its readers' islands is
     /// balanced once for each reader's read of its channel, under that read's
@@ -112,6 +135,8 @@ impl StepLedgerReading {
         let mut written_bags_by_output_port: HashMap<(String, String), u64> = HashMap::new();
         let mut taken_and_dropped_bags_by_link_id: HashMap<String, (u64, u64)> = HashMap::new();
         let mut link_ids_into_a_windowed_port = std::collections::HashSet::new();
+        let mut beat_inbound_link_ids_of_nodes_not_following_the_steps_yet =
+            std::collections::HashSet::new();
         let mut node_run_ids_paced_by_real_time = std::collections::HashSet::new();
         let mut node_run_ids_restarting_their_helper = std::collections::HashSet::new();
         for node in graph.traversal().v(()).iter() {
@@ -129,6 +154,11 @@ impl StepLedgerReading {
             }
             if step_progress.finishes_every_step {
                 node_run_ids_that_take_bags_on_their_own_pace.insert(node.id().to_string());
+            } else if !step_progress.stands_outside_the_step_barrier
+                && let Some(told_beat_inbound_link_ids) = beat_inbound_link_ids_told_to_a_node(node)
+            {
+                beat_inbound_link_ids_of_nodes_not_following_the_steps_yet
+                    .extend(told_beat_inbound_link_ids.iter().cloned());
             }
             reading.nodes_by_node_run_id.insert(
                 node.id().to_string(),
@@ -203,8 +233,12 @@ impl StepLedgerReading {
                 vec![(link.id.to_string(), link.to_port().node_run_id().as_str())]
             });
             for (balanced_link_id, destination_node_run_id) in balanced_links {
+                let into_a_windowed_port_that_takes_its_bags_on_its_own_pace =
+                    link_ids_into_a_windowed_port.contains(balanced_link_id.as_str())
+                        && !beat_inbound_link_ids_of_nodes_not_following_the_steps_yet
+                            .contains(balanced_link_id.as_str());
                 if node_run_ids_that_take_bags_on_their_own_pace.contains(destination_node_run_id)
-                    || link_ids_into_a_windowed_port.contains(balanced_link_id.as_str())
+                    || into_a_windowed_port_that_takes_its_bags_on_its_own_pace
                     || node_run_ids_paced_by_real_time.contains(source_node_run_id)
                     || node_run_ids_paced_by_real_time.contains(destination_node_run_id)
                 {
@@ -302,7 +336,60 @@ impl StepLedgerLinkBaselines {
     }
 }
 
-/// The thread running the step barrier of one project whose clock is not real.
+/// Tell each node of `project` that runs in each step its depth, and each
+/// reactive node which of its inbound links come from nodes that run in each
+/// step: the depth first, so a node that follows the steps from here on waits
+/// at the wave it was told.
+fn tell_the_nodes_their_places_in_each_step(project: &LoadedProjectInThisRuntime) {
+    let the_barriers_part = project.the_barriers_part_of_its_graph();
+    let by_how_they_run = the_barriers_part
+        .its_nodes_by_how_they_run(HowTheProjectsClockRuns::SteppingBehindTheBarrier);
+    let beat_inbound_links =
+        by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
+    tell_the_nodes_their_depths_in_each_step(depths_to_tell_the_nodes_in_each_step(
+        &by_how_they_run,
+        &beat_inbound_links,
+        &the_barriers_part.links,
+    ));
+    tell_the_reactive_nodes_their_beat_inbound_links(
+        beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+    );
+}
+
+/// Tell each reactive node of `project`, whose clock runs free of the step
+/// barrier, which of its inbound links come from nodes on the beat; the node
+/// its clock's beat source names, as the graph holds it now.
+fn tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
+    project: &LoadedProjectInThisRuntime,
+) -> BeatSourceResolution {
+    let the_barriers_part = project.the_barriers_part_of_its_graph();
+    let by_how_they_run =
+        the_barriers_part.its_nodes_by_how_they_run(HowTheProjectsClockRuns::RunningFree);
+    let beat_inbound_links =
+        by_how_they_run.beat_inbound_links_of_each_reactive_node(&the_barriers_part.links);
+    tell_the_reactive_nodes_their_beat_inbound_links(
+        beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+    );
+    the_barriers_part.beat_source
+}
+
+/// Note on `project_clock` the node its beat source names now, as `resolved`,
+/// warning once each time it comes to name none whose frames can drive the beat.
+fn note_the_node_the_beat_source_names(
+    project_clock: &ProjectClock,
+    resolved: BeatSourceResolution,
+    resolved_before: &mut Option<BeatSourceResolution>,
+) {
+    if resolved_before.as_ref() == Some(&resolved) {
+        return;
+    }
+    project_clock.note_the_node_its_beat_source_resolves_to(resolved.node_run_id());
+    resolved.warn_when_it_drives_nothing();
+    *resolved_before = Some(resolved);
+}
+
+/// The thread running the step barrier of one project, which on a clock that
+/// runs free only tells the reactive nodes their beat inbound links.
 pub(crate) struct ProjectStepCoordinatorOfOneProject {
     stop_requested: crossbeam_channel::Sender<()>,
     thread: Option<JoinHandle<()>>,
@@ -467,6 +554,9 @@ fn run_the_step_barrier(
     };
     let mut baselines = StepLedgerLinkBaselines::default();
     let mut waits_for_every_node_to_start = project_clock.runs_behind_the_step_barrier();
+    let mut following_the_beat_source = FollowingTheBeatSource::default();
+    let mut beat_inbound_links_last_told_at: Option<Instant> = None;
+    let mut beat_source_resolved_before: Option<BeatSourceResolution> = None;
 
     loop {
         if a_stop_was_requested() {
@@ -476,12 +566,37 @@ fn run_the_step_barrier(
             return;
         };
         let Some(step_index) = project_clock.step_open_behind_the_barrier() else {
-            if !project_clock
-                .wait_until_it_runs_behind_the_step_barrier(STEP_COORDINATOR_CLOCK_RECHECK)
+            let runs_free = !project_clock.runs_behind_the_step_barrier();
+            if runs_free
+                && beat_inbound_links_last_told_at.is_none_or(|last_told_at| {
+                    last_told_at.elapsed() >= STEP_COORDINATOR_CLOCK_RECHECK
+                })
             {
+                let resolved =
+                    tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(&project_now);
+                note_the_node_the_beat_source_names(
+                    project_clock,
+                    resolved,
+                    &mut beat_source_resolved_before,
+                );
+                beat_inbound_links_last_told_at = Some(Instant::now());
+            }
+            let still_runs_free = if runs_free && project_clock.names_a_beat_source() {
+                drop(project_now);
+                following_the_beat_source
+                    .follow_for_up_to(project_clock, STEP_COORDINATOR_CLOCK_RECHECK);
+                !project_clock.runs_behind_the_step_barrier()
+            } else {
+                !project_clock
+                    .wait_until_it_runs_behind_the_step_barrier(STEP_COORDINATOR_CLOCK_RECHECK)
+            };
+            if still_runs_free {
                 waits_for_every_node_to_start = false;
                 continue;
             }
+            let Some(project_now) = project.upgrade() else {
+                return;
+            };
             if let Some(failed_node) = project_now.step_ledger_reading().a_failed_node() {
                 ask_for_the_projects_shutdown(&format!(
                     "the node `{failed_node}` failed before the project's next step opened"
@@ -493,9 +608,7 @@ fn run_the_step_barrier(
                     .observable_graph_readiness()
                     .wait_until_every_node_has_finished_setup(STEP_COORDINATOR_START_RECHECK);
             if the_project_runs {
-                tell_the_continuous_nodes_their_depths(
-                    project_now.depths_to_tell_its_continuous_nodes(),
-                );
+                tell_the_nodes_their_places_in_each_step(&project_now);
                 baselines.follow_the_links_in(&project_now.step_ledger_reading());
                 drop(project_now);
                 match open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
@@ -524,7 +637,7 @@ fn run_the_step_barrier(
             }
             continue;
         };
-        tell_the_continuous_nodes_their_depths(project_now.depths_to_tell_its_continuous_nodes());
+        tell_the_nodes_their_places_in_each_step(&project_now);
         drop(project_now);
 
         match watch_the_open_step_until_it_closes(
@@ -540,10 +653,7 @@ fn run_the_step_barrier(
         }
         tracing::trace!("step {step_index} closed");
 
-        if let ProjectClockSpec::Stepped {
-            stop_after_steps: Some(stop_after_steps),
-            ..
-        } = project_clock.spec()
+        if let Some(stop_after_steps) = project_clock.steps_its_spec_stops_after()
             && step_index.saturating_add(1) >= stop_after_steps
         {
             ask_for_the_projects_shutdown(&format!(

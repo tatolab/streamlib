@@ -9,7 +9,7 @@ use crate::core::rhi::Texture;
 use crate::vulkan::rhi::{SampledImageReadLayout, VulkanBufferLike};
 use vulkanalia::vk;
 
-use super::{PendingState, VulkanComputeKernelInner};
+use super::{PendingState, VulkanComputeKernel, VulkanComputeKernelInner};
 
 /// The bindings and push constants of one dispatch, staged apart from the
 /// kernel's own, so threads sharing a kernel never bind into each other's
@@ -19,12 +19,12 @@ use super::{PendingState, VulkanComputeKernelInner};
 /// dispatches at once; a dispatch past that waits for a slot to finish.
 #[must_use = "a dispatch runs nothing until it is dispatched or recorded"]
 pub struct ComputeKernelDispatch<'kernel> {
-    kernel: &'kernel VulkanComputeKernelInner,
+    kernel: &'kernel VulkanComputeKernel,
     staged: PendingState,
 }
 
 impl<'kernel> ComputeKernelDispatch<'kernel> {
-    pub(super) fn of(kernel: &'kernel VulkanComputeKernelInner) -> Self {
+    pub(super) fn of(kernel: &'kernel VulkanComputeKernel) -> Self {
         Self {
             kernel,
             staged: PendingState::default(),
@@ -38,7 +38,7 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
         binding: u32,
         buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
-        self.kernel
+        self.inner()
             .stage_storage_buffer_from_byte_offset(&mut self.staged, binding, buffer, 0)
     }
 
@@ -49,17 +49,17 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
         binding: u32,
         buffer: &(impl VulkanBufferLike + ?Sized),
     ) -> Result<()> {
-        self.kernel
+        self.inner()
             .stage_uniform_buffer(&mut self.staged, binding, buffer)
     }
 
     pub fn set_sampled_texture(&mut self, binding: u32, texture: &Texture) -> Result<()> {
-        self.kernel
+        self.inner()
             .stage_sampled_texture(&mut self.staged, binding, texture)
     }
 
     pub fn set_storage_image(&mut self, binding: u32, texture: &Texture) -> Result<()> {
-        self.kernel
+        self.inner()
             .stage_storage_image(&mut self.staged, binding, texture)
     }
 
@@ -71,7 +71,7 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
         texture: &Texture,
         mip_level: u32,
     ) -> Result<()> {
-        self.kernel
+        self.inner()
             .stage_storage_image_of_level(&mut self.staged, binding, texture, mip_level)
     }
 
@@ -83,23 +83,23 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
         view: vk::ImageView,
         layout: SampledImageReadLayout,
     ) -> Result<()> {
-        self.kernel
+        self.inner()
             .stage_sampled_image_view(&mut self.staged, binding, view, layout)
     }
 
     /// Bind a raw `vk::ImageView` to a storage-image slot, in `GENERAL` at
     /// dispatch time.
     pub fn set_storage_image_view(&mut self, binding: u32, view: vk::ImageView) -> Result<()> {
-        self.kernel
+        self.inner()
             .stage_storage_image_view(&mut self.staged, binding, view)
     }
 
     pub fn set_push_constants(&mut self, bytes: &[u8]) -> Result<()> {
-        self.kernel.stage_push_constants(&mut self.staged, bytes)
+        self.inner().stage_push_constants(&mut self.staged, bytes)
     }
 
     pub fn set_push_constants_value<T: Copy>(&mut self, value: &T) -> Result<()> {
-        self.kernel
+        self.inner()
             .stage_push_constants_value(&mut self.staged, value)
     }
 
@@ -110,8 +110,17 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
         group_count_y: u32,
         group_count_z: u32,
     ) -> Result<()> {
-        self.kernel
+        self.inner()
             .dispatch_staged(self.staged, group_count_x, group_count_y, group_count_z)
+    }
+
+    /// The kernel this dispatch runs.
+    pub(crate) fn kernel(&self) -> &'kernel VulkanComputeKernel {
+        self.kernel
+    }
+
+    fn inner(&self) -> &'kernel VulkanComputeKernelInner {
+        self.kernel.host_inner()
     }
 
     /// Record the dispatch into `command_buffer` through the kernel's batch
@@ -127,7 +136,7 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
         group_count_y: u32,
         group_count_z: u32,
     ) -> Result<()> {
-        self.kernel.record_staged_into_batch_descriptor_set(
+        self.inner().record_staged_into_batch_descriptor_set(
             command_buffer,
             batch_descriptor_set,
             &self.staged,

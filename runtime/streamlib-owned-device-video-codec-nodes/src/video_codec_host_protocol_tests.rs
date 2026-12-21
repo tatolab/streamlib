@@ -7,6 +7,7 @@ use streamlib_consumer_rhi::{H273ColorVui, PixelFormat};
 use streamlib_vulkan_video::DecodedPictureSampleFormat;
 
 use crate::VideoCodecNodeIdentity;
+use crate::encoded_video_publication::EncodedFramesCollected;
 use crate::encoded_video_publication::EncodedVideoAccessUnit;
 use crate::video_codec_host_protocol::{
     DecodedPictureBufferInTheHost, DecodedPictureSamplesInTheHost,
@@ -16,7 +17,7 @@ use crate::video_codec_host_protocol::{
 };
 use crate::video_decoder_settings::VideoDecoderSettings;
 use crate::video_encode_on_a_device::{
-    VideoFrameEncodeOutcome, VideoFrameEncoded, VideoFrameToEncode,
+    VideoEncodeAnswer, VideoFrameEncodeOutcome, VideoFrameEncoded, VideoFrameToEncode,
 };
 use crate::video_encoder_settings::VideoEncoderSettings;
 
@@ -92,39 +93,79 @@ fn a_session_and_a_frame_cross_as_they_were_sent() {
     );
 }
 
+/// An answer carrying `the_frame_sent` and nothing read back.
+fn answering(the_frame_sent: Option<Result<VideoFrameEncodeOutcome, String>>) -> VideoEncodeAnswer {
+    VideoEncodeAnswer {
+        the_frame_sent,
+        frames_encoded: Vec::new(),
+        frames_not_encoded: Vec::new(),
+        frames_in_flight: 0,
+    }
+}
+
 #[test]
 fn an_encode_comes_back_as_the_host_coded_it() {
-    let encoded = VideoFrameEncodeOutcome::Encoded(VideoFrameEncoded {
-        access_units: vec![
-            EncodedVideoAccessUnit {
-                annex_b_access_unit_bytes: vec![0, 0, 0, 1, 0x67, 0x42],
-                is_sync_point: true,
-            },
-            EncodedVideoAccessUnit {
-                annex_b_access_unit_bytes: vec![0, 0, 1, 0x41],
-                is_sync_point: false,
-            },
-        ],
+    let frame_encoded = |timestamp_ns, minted_a_session| VideoFrameEncoded {
+        timestamp_ns,
+        access_units: vec![EncodedVideoAccessUnit {
+            annex_b_access_unit_bytes: vec![0, 0, 0, 1, 0x67, 0x42],
+            is_sync_point: minted_a_session,
+        }],
         coded_extent: (1920, 1088),
-        minted_a_session: true,
-    });
-    let outcomes = [
-        Ok(encoded),
-        Ok(VideoFrameEncodeOutcome::NotCheckedOut),
-        Ok(VideoFrameEncodeOutcome::DiscardedWithoutASession),
-        Ok(VideoFrameEncodeOutcome::RefusedForItsFormat {
+        minted_a_session,
+    };
+    let answers = [
+        VideoEncodeAnswer {
+            the_frame_sent: Some(Ok(VideoFrameEncodeOutcome::Submitted)),
+            frames_encoded: vec![frame_encoded(-7, true), frame_encoded(26, false)],
+            frames_not_encoded: vec!["frame 2 did not finish encoding".to_string()],
+            frames_in_flight: 2,
+        },
+        answering(Some(Ok(VideoFrameEncodeOutcome::NotCheckedOut))),
+        answering(Some(Ok(VideoFrameEncodeOutcome::DiscardedWithoutASession))),
+        answering(Some(Ok(VideoFrameEncodeOutcome::RefusedForItsFormat {
             refusal: "H264Encoder: surface \"s\" is a rgba16_float texture".to_string(),
-        }),
-        Err("H264Encoder: encode failed: device lost".to_string()),
+        }))),
+        answering(Some(Err(
+            "H264Encoder: encode failed: device lost".to_string()
+        ))),
+        answering(None),
     ];
-    let replies: Vec<VideoCodecHostReply> = outcomes
+    let replies: Vec<VideoCodecHostReply> = answers
         .iter()
         .cloned()
-        .map(VideoCodecHostReply::of_the_encode)
+        .map(VideoCodecHostReply::Encode)
         .collect();
-    for (reply, outcome) in read_back(&replies).into_iter().zip(outcomes) {
-        assert_eq!(reply.unwrap().into_the_encode(), outcome);
+    for (reply, answer) in read_back(&replies).into_iter().zip(answers) {
+        assert_eq!(reply.unwrap().into_the_encode(), Ok(answer));
     }
+}
+
+#[test]
+fn an_answer_names_every_refusal_it_carries() {
+    let answer = VideoEncodeAnswer {
+        the_frame_sent: Some(Err("the frame sent".to_string())),
+        frames_not_encoded: vec!["an earlier frame".to_string()],
+        ..answering(None)
+    };
+    assert_eq!(
+        answer.refusals().collect::<Vec<_>>(),
+        ["the frame sent", "an earlier frame"]
+    );
+}
+
+#[test]
+fn a_collection_crosses_as_it_was_sent() {
+    let requests = [
+        EncodedFramesCollected::EveryFrameInFlight,
+        EncodedFramesCollected::ThoseFinished,
+    ]
+    .map(|collected| VideoCodecHostRequest::CollectEncodedFrames { collected });
+    let received = read_back(&requests);
+    assert_eq!(
+        &received[..2],
+        &[Some(requests[0].clone()), Some(requests[1].clone())]
+    );
 }
 
 #[test]
@@ -392,9 +433,10 @@ fn a_decode_refused_for_now_or_for_good_comes_back_as_its_refusal() {
 
 #[test]
 fn an_encode_is_not_taken_for_a_decode() {
-    let refusal = VideoCodecHostReply::Encode(VideoFrameEncodeOutcome::NotCheckedOut)
-        .into_the_decode()
-        .unwrap_err();
+    let refusal =
+        VideoCodecHostReply::Encode(answering(Some(Ok(VideoFrameEncodeOutcome::NotCheckedOut))))
+            .into_the_decode()
+            .unwrap_err();
     assert_eq!(
         refusal,
         "the video codec host answered an access unit with an encode"

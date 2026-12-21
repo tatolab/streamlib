@@ -29,7 +29,8 @@ class Texture(ClaimedSurfacePixelAccess):
 
     `surface_id` names the pooled GPU surface, `format` is its texture format's
     wire name such as `rgba16_float`, and `color` its H.273 description.
-    A Texture output pin's `write(frame)` publishes it again.
+    `beat_tick` is the tick of the project's beat the frame was written on, or None for a frame
+    written on none. A Texture output pin's `write(frame)` publishes it again.
     """
 
     pin_type: ClassVar[Literal["texture"]] = "texture"
@@ -41,6 +42,7 @@ class Texture(ClaimedSurfacePixelAccess):
     format: str
     color: ColorInfo
     timestamp_ns: int
+    beat_tick: "int | None" = None
 
     def __init__(
         self,
@@ -50,6 +52,7 @@ class Texture(ClaimedSurfacePixelAccess):
         format: str,
         color: ColorInfo,
         timestamp_ns: int,
+        beat_tick: "int | None" = None,
     ) -> None:
         """Hold the fields a read's descriptor states, then claim the surface."""
         super().__init__(
@@ -59,6 +62,7 @@ class Texture(ClaimedSurfacePixelAccess):
             format=format,
             color=color,
             timestamp_ns=timestamp_ns,
+            beat_tick=beat_tick,
         )
 
 

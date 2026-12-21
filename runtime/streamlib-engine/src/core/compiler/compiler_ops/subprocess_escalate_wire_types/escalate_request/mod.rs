@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 mod acquisition;
 mod compute;
 mod computed_value_builds_reports;
+mod device_frames_on_the_beat;
 mod device_idle;
 mod export_staging;
 mod failure_the_node_reported_of_itself;
@@ -35,6 +36,7 @@ mod surface_color_conversion;
 pub(crate) use acquisition::*;
 pub(crate) use compute::*;
 pub(crate) use computed_value_builds_reports::*;
+pub(crate) use device_frames_on_the_beat::*;
 pub(crate) use device_idle::*;
 pub(crate) use export_staging::*;
 pub(crate) use failure_the_node_reported_of_itself::*;
@@ -81,6 +83,9 @@ pub(crate) enum EscalateRequest {
 
     #[serde(rename = "create_geometry_buffer")]
     CreateGeometryBuffer(EscalateRequestCreateGeometryBuffer),
+
+    #[serde(rename = "decide_the_beat_tick_of_a_device_frame")]
+    DecideTheBeatTickOfADeviceFrame(EscalateRequestDecideTheBeatTickOfADeviceFrame),
 
     #[serde(rename = "declare_frame_program")]
     DeclareFrameProgram(EscalateRequestDeclareFrameProgram),
@@ -141,6 +146,9 @@ pub(crate) enum EscalateRequest {
 
     #[serde(rename = "remove_node_store_key")]
     RemoveNodeStoreKey(EscalateRequestRemoveNodeStoreKey),
+
+    #[serde(rename = "report_the_device_frame_written")]
+    ReportTheDeviceFrameWritten(EscalateRequestReportTheDeviceFrameWritten),
 
     #[serde(rename = "run_cpu_readback_copy")]
     RunCpuReadbackCopy(EscalateRequestRunCpuReadbackCopy),

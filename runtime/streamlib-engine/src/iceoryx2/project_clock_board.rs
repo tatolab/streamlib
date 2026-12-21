@@ -6,9 +6,11 @@
 //!
 //! One board per project start: the engine creates it before any helper of the
 //! project spawns and is its one writer; every helper opens it by the service
-//! name its `setup` command carries and reads its one entry whole. Each publish
-//! also notifies an event service beside the board, so a helper waiting on a
-//! stepped project's next step wakes as it opens.
+//! name its `setup` command carries and reads each of its entries whole: the
+//! clock, and the GPU submissions of the project's renders. Each publish of the
+//! clock also notifies an event service beside the board, so a helper waiting
+//! on a stepped project's next step wakes as it opens; a render submission
+//! wakes no one.
 
 use iceoryx2::port::listener::Listener;
 use iceoryx2::port::notifier::Notifier;
@@ -18,7 +20,9 @@ use iceoryx2::prelude::*;
 use iceoryx2::service::port_factory::blackboard::PortFactory as BlackboardPortFactory;
 use iceoryx2::service::port_factory::event::PortFactory as EventPortFactory;
 use parking_lot::Mutex;
-use streamlib_ipc_types::{ProjectClockBoardEntry, ProjectClockBoardKey};
+use streamlib_ipc_types::{
+    ProjectClockBoardEntry, ProjectClockBoardKey, ProjectRenderSubmissionsBoardEntry,
+};
 
 use crate::core::error::{Error, Result};
 
@@ -34,19 +38,26 @@ pub(crate) type ProjectClockBoardPublishEventService = EventPortFactory<ipc_thre
 // =============================================================================
 
 /// A project's clock board as its engine holds it: the service it created, and
-/// the one write handle on its entry.
+/// the write handle on each of its entries.
 pub struct ProjectClockBoard {
     service_name: String,
     board_write_handles: Mutex<ProjectClockBoardWriteHandles>,
 }
 
-/// The writer and its entry handle, and the notifier each publish wakes the
-/// helpers through, dropped together.
+/// The writer and its entry handles, the render submissions last published,
+/// and the notifier each publish of the clock wakes the helpers through,
+/// dropped together.
 ///
-/// Fields drop in declaration order: the handle, the writer it came from, the
-/// notifier, then the services.
+/// Fields drop in declaration order: the handles, the writer they came from,
+/// the notifier, then the services.
 struct ProjectClockBoardWriteHandles {
     entry: EntryHandleMut<ipc_threadsafe::Service, ProjectClockBoardKey, ProjectClockBoardEntry>,
+    render_submissions_entry: EntryHandleMut<
+        ipc_threadsafe::Service,
+        ProjectClockBoardKey,
+        ProjectRenderSubmissionsBoardEntry,
+    >,
+    render_submissions_published: ProjectRenderSubmissionsBoardEntry,
     _writer: Writer<ipc_threadsafe::Service, ProjectClockBoardKey>,
     each_publish_notifier: Notifier<ipc_threadsafe::Service>,
     _service: ProjectClockBoardService,
@@ -85,6 +96,14 @@ impl ProjectClockBoard {
                      entry: {refusal:?}"
                 ))
             })?;
+        let render_submissions_entry = writer
+            .entry::<ProjectRenderSubmissionsBoardEntry>(&ProjectClockBoardKey::RENDER_SUBMISSIONS)
+            .map_err(|refusal| {
+                Error::Runtime(format!(
+                    "the project clock board '{service_name}' was created without its render \
+                     submissions entry: {refusal:?}"
+                ))
+            })?;
         let each_publish_notifier =
             publish_event_service
                 .notifier_builder()
@@ -99,6 +118,8 @@ impl ProjectClockBoard {
             service_name,
             board_write_handles: Mutex::new(ProjectClockBoardWriteHandles {
                 entry,
+                render_submissions_entry,
+                render_submissions_published: ProjectRenderSubmissionsBoardEntry::default(),
                 _writer: writer,
                 each_publish_notifier,
                 _service: service,
@@ -123,6 +144,22 @@ impl ProjectClockBoard {
                 self.service_name
             );
         }
+    }
+
+    /// Publish the render submissions `after_one_more` makes of those this board last published,
+    /// to every reader, waking no helper.
+    pub(crate) fn publish_one_more_render_submission(
+        &self,
+        after_one_more: impl FnOnce(
+            ProjectRenderSubmissionsBoardEntry,
+        ) -> ProjectRenderSubmissionsBoardEntry,
+    ) {
+        let mut board_write_handles = self.board_write_handles.lock();
+        let published = after_one_more(board_write_handles.render_submissions_published);
+        board_write_handles.render_submissions_published = published;
+        board_write_handles
+            .render_submissions_entry
+            .update_with_copy(published);
     }
 
     /// Mark `entry`, which must be the entry this board last published, as about to be
@@ -151,9 +188,14 @@ pub struct ProjectClockBoardReader {
     board_read_handles: ProjectClockBoardReadHandles,
 }
 
-/// The reader and its entry handle, dropped together.
+/// The reader and its entry handles, dropped together.
 struct ProjectClockBoardReadHandles {
     entry: EntryHandle<ipc_threadsafe::Service, ProjectClockBoardKey, ProjectClockBoardEntry>,
+    render_submissions_entry: EntryHandle<
+        ipc_threadsafe::Service,
+        ProjectClockBoardKey,
+        ProjectRenderSubmissionsBoardEntry,
+    >,
     _reader: Reader<ipc_threadsafe::Service, ProjectClockBoardKey>,
     _service: ProjectClockBoardService,
 }
@@ -181,10 +223,19 @@ impl ProjectClockBoardReader {
                     "the project clock board '{service_name}' carries no clock entry: {refusal:?}"
                 ))
             })?;
+        let render_submissions_entry = reader
+            .entry::<ProjectRenderSubmissionsBoardEntry>(&ProjectClockBoardKey::RENDER_SUBMISSIONS)
+            .map_err(|refusal| {
+                Error::Runtime(format!(
+                    "the project clock board '{service_name}' carries no render submissions \
+                     entry: {refusal:?}"
+                ))
+            })?;
         Ok(Self {
             service_name,
             board_read_handles: ProjectClockBoardReadHandles {
                 entry,
+                render_submissions_entry,
                 _reader: reader,
                 _service: service,
             },
@@ -199,6 +250,11 @@ impl ProjectClockBoardReader {
     /// The project's clock as its engine last published it.
     pub fn read(&self) -> ProjectClockBoardEntry {
         *self.board_read_handles.entry.get()
+    }
+
+    /// The GPU submissions of the project's renders as its engine last published them.
+    pub fn read_the_render_submissions(&self) -> ProjectRenderSubmissionsBoardEntry {
+        *self.board_read_handles.render_submissions_entry.get()
     }
 
     /// `on_the_clock` of the project's clock at the machine time `machine_ns` reads, read between
@@ -445,10 +501,8 @@ mod tests {
     #[test]
     fn a_helper_reads_the_beat_its_projects_real_clock_names() {
         let ntsc = crate::core::context::ProjectBeat::new(60_000, 1_001).unwrap();
-        let (clock, reader) = a_clock_on_a_board_and_a_helper_reading_it(
-            ProjectClockSpec::Real { beat: ntsc },
-            1_000,
-        );
+        let (clock, reader) =
+            a_clock_on_a_board_and_a_helper_reading_it(ProjectClockSpec::real_at(ntsc), 1_000);
         assert_eq!(clock.beat(), ntsc);
         assert_eq!(
             crate::core::context::beat_of_a_published_clock(&reader.read()),

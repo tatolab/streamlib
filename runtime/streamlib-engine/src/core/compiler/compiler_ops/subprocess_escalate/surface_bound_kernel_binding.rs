@@ -424,6 +424,13 @@ pub(super) fn refuse_one_image_bound_as_two_kinds(
 /// textures already sit in the right layout and that binds no storage image
 /// and no buffer records nothing. The recorder is the family's own, built on
 /// first use, so a run creates no command pool or fence.
+///
+/// The barriers are submitted as a write of each storage image they
+/// transition, under the lock every batch of passes submits under, signaling
+/// the completion timeline each carries, and every layout is published before
+/// those values are recorded, so a reader of the image waits for the barrier
+/// as it does for the run's own write. A sampled texture's layout change is
+/// not a write the run makes, and signals nothing.
 pub(super) fn transition_bound_kernel_inputs_into_descriptor_layouts(
     host_gpu_context: &crate::core::context::GpuContext,
     input_transition_recorder_slot: &mut Option<crate::vulkan::rhi::RhiCommandRecorder>,
@@ -445,27 +452,53 @@ pub(super) fn transition_bound_kernel_inputs_into_descriptor_layouts(
         None => input_transition_recorder_slot
             .insert(host_gpu_context.create_command_recorder(recorder_label)?),
     };
-    recorder.begin()?;
-    if let Err(e) = record_bound_input_barriers(
-        recorder,
-        &textures_to_barrier,
-        &bound_storage_buffers,
-        consuming_stage,
-    ) {
-        recorder.abort_recording();
-        return Err(e);
-    }
-    recorder.submit_and_wait()?;
-    // Published for every binding, not just the ones that were barriered: a
-    // cross-process import synthesizes a fresh registration per resolve, so two
-    // slots naming one surface hold two layout cells for the one image.
-    for (registration, required_layout) in bound_inputs
+    let storage_images_transitioned: Vec<&TextureRegistration> = bound_inputs
         .iter()
-        .filter_map(|binding| binding.surface_bound_resource.texture_and_required_layout())
-    {
-        registration.update_layout(required_layout);
-    }
-    Ok(())
+        .filter_map(|binding| match &binding.surface_bound_resource {
+            SurfaceBoundKernelBindingResource::StorageImage(registration) => Some(registration),
+            SurfaceBoundKernelBindingResource::SampledTexture(_)
+            | SurfaceBoundKernelBindingResource::StorageBuffer(_) => None,
+        })
+        .filter(|registration| {
+            textures_to_barrier
+                .iter()
+                .any(|(barriered, _)| std::ptr::eq(*barriered, *registration))
+        })
+        .collect();
+    // Begun before the lock every batch submits under is taken: beginning
+    // waits for the recorder's previous submission.
+    recorder.begin()?;
+    let ((), _completions) = host_gpu_context
+        .submit_a_write_of_registered_textures(
+            &storage_images_transitioned,
+            |wait_and_signals| {
+                record_bound_input_barriers(
+                    recorder,
+                    &textures_to_barrier,
+                    &bound_storage_buffers,
+                    consuming_stage,
+                )?;
+                recorder
+                    .host_inner_mut()
+                    .submit_waiting_and_signaling_timelines(
+                        wait_and_signals.wait,
+                        wait_and_signals.signals,
+                    )
+            },
+            |()| {
+                // Published for every binding, not just the ones that were
+                // barriered: a cross-process import synthesizes a fresh
+                // registration per resolve, so two slots naming one surface
+                // hold two layout cells for the one image.
+                for (registration, required_layout) in bound_inputs.iter().filter_map(|binding| {
+                    binding.surface_bound_resource.texture_and_required_layout()
+                }) {
+                    registration.update_layout(required_layout);
+                }
+            },
+        )
+        .inspect_err(|_| recorder.abort_recording())?;
+    recorder.wait_for_completion()
 }
 
 /// The bound textures a run barriers before it starts: each one not already in

@@ -601,3 +601,82 @@ fn a_defaulted_texture_member_not_yet_arrived_builds_no_bundle_and_drops_nothing
         )]
     );
 }
+
+/// Publish `value` of `member` of a reading, written on `beat_tick` of the project's beat.
+fn publish_the_member_on_the_beat_tick(
+    publisher: &TestChannelPublisherNumberingItsSends,
+    member: &str,
+    value: Value,
+    beat_tick: i64,
+) {
+    let packed = pack_pin_value(&the_type_of(member), &value, 0).unwrap();
+    publisher.send_numbered_written_on_the_beat_tick(
+        &TestChannelSample {
+            payload_descriptor: packed.payload_descriptor,
+            ..TestChannelSample::carrying(beat_tick, &packed.payload)
+        },
+        Some(beat_tick),
+    );
+}
+
+/// A bundle built from members written on several ticks is written on the latest of them, so a
+/// follower's run on tick 5 of a `newest` bundle input reads the newest bundle holding no
+/// member of tick 6: the level of tick 5 beside the label of tick 4, never the level of tick 6
+/// that arrived before the label of tick 5.
+///
+/// Fail-without-fix: the bundle the label of tick 5 completed is stamped tick 5, so the run on
+/// tick 5 reads the level written on tick 6 inside it.
+#[test]
+fn a_followers_run_on_a_tick_reads_no_bundle_holding_a_member_of_a_later_tick() {
+    use crate::core::execution::continuous_schedule::{
+        TicksOfANodesRuns, WhatTheTickCounts, run_on_a_tick,
+    };
+    const PERIOD_NS: i64 = 50_000_000;
+
+    let mailboxes = InputMailboxesInner::new();
+    mailboxes.add_port("in", 16, ReadMode::SkipToLatest);
+    let into_level = a_link_into_the_member(
+        &mailboxes,
+        "level",
+        WhatTheMembersArePutInto::TheWholeBundle,
+    );
+    let into_label = a_link_into_the_member(
+        &mailboxes,
+        "label",
+        WhatTheMembersArePutInto::TheWholeBundle,
+    );
+    for (into, member, value, beat_tick) in [
+        (&into_label, "label", json!("kitchen"), 4),
+        (&into_level, "level", json!(0.25), 5),
+        (&into_level, "level", json!(0.75), 6),
+        (&into_label, "label", json!("hall"), 5),
+    ] {
+        publish_the_member_on_the_beat_tick(into, member, value, beat_tick);
+        mailboxes.receive_pending();
+    }
+
+    let run_on_tick_five = TicksOfANodesRuns::counting(
+        WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs,
+        PERIOD_NS,
+    )
+    .of_a_run_due(5, 5 * PERIOD_NS, 0);
+    let read_on_tick_five =
+        run_on_a_tick(run_on_tick_five, || mailboxes.read_raw("in").unwrap()).unwrap();
+    let bundle = unpack_pin_value(
+        &a_reading(),
+        PackedPinValueRef {
+            payload_descriptor: &read_on_tick_five.payload_descriptor,
+            payload: &read_on_tick_five.payload,
+        },
+    )
+    .unwrap();
+
+    assert_eq!(bundle, json!({ "level": 0.25, "label": "kitchen" }));
+    assert_eq!(read_on_tick_five.beat_tick, Some(5));
+    let read_after = mailboxes.read_raw("in").unwrap().unwrap();
+    assert_eq!(
+        read_after.beat_tick,
+        Some(6),
+        "the bundles holding the level of tick 6 wait for a later run"
+    );
+}

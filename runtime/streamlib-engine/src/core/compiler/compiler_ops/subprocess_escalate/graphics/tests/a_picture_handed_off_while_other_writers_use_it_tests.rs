@@ -99,11 +99,7 @@ fn while_a_batch_is_held_back(
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
     std::thread::scope(|scope| {
         // Dropped before the scope joins the op's thread, a panic included.
-        let mut gpu = GpuLetGoOnDrop {
-            host_device: &host_device,
-            timeline: &gate,
-            let_go: false,
-        };
+        let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
         let held = draw(sandbox, registry, held_draw);
         assert!(matches!(held, EscalateResponse::Ok(_)), "{held:?}");
         let answering = scope.spawn(|| {

@@ -145,6 +145,52 @@ impl CpuReadbackCopyDirection {
     }
 }
 
+/// Which way a device-export copy runs, which decides whether this helper
+/// waits for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DeviceExportCopy {
+    /// The surface's current pixels into the staging, which CUDA reads and
+    /// writes only once this helper has waited for the copy.
+    RefillTheStagingFromTheSurface,
+    /// The staging's edit back into the surface, not waited for here: what
+    /// reads after it reads the surface, and learns when the copy is done
+    /// from the surface's completion timeline, whose value the reply names;
+    /// and CUDA next writes the staging only after a refill this helper waits
+    /// for, which runs after the copy on the parent's queue.
+    CopyTheStagingBackIntoTheSurface,
+}
+
+impl DeviceExportCopy {
+    fn escalate_op_name(self) -> &'static str {
+        match self {
+            Self::RefillTheStagingFromTheSurface => "refill_device_export_staging",
+            Self::CopyTheStagingBackIntoTheSurface => "copy_device_export_staging_back_to_surface",
+        }
+    }
+
+    fn whether_this_helper_waits_for_it(self) -> WhetherTheHelperWaitsForTheCopy {
+        match self {
+            Self::RefillTheStagingFromTheSurface => {
+                WhetherTheHelperWaitsForTheCopy::WaitsBeforeTouchingTheStaging
+            }
+            Self::CopyTheStagingBackIntoTheSurface => {
+                WhetherTheHelperWaitsForTheCopy::LeavesItToTheSurfacesReaders
+            }
+        }
+    }
+}
+
+/// Whether a helper waits, on its import of the staging's timeline, for a
+/// staging copy it asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WhetherTheHelperWaitsForTheCopy {
+    /// It reads or writes the staging next, so it waits for the copy first.
+    WaitsBeforeTouchingTheStaging,
+    /// What reads after the copy reads the surface, and learns when the copy
+    /// is done from the surface's completion timeline.
+    LeavesItToTheSurfacesReaders,
+}
+
 /// Which of the engine's two export-staging residencies a helper is
 /// opening — the child-side mirror of the parent's own
 /// `SurfaceExportStagingResidency`.
@@ -358,24 +404,37 @@ impl HelperProcessGpuExchangeClient {
         Ok(can_take_write_back)
     }
 
-    /// Ask the parent to run one device-export copy and wait for the
-    /// timeline value it answers with, where it answers one.
+    /// Ask the parent to run one device-export copy, and wait for the
+    /// timeline value it answers with where `copy` is waited for.
     pub(crate) fn run_device_export_copy(
         &self,
         python: Python<'_>,
-        escalate_op: &str,
+        copy: DeviceExportCopy,
         surface_id: &str,
         export: &HelperDeviceExport,
     ) -> PyResult<()> {
+        self.send_a_device_export_copy(python, copy, surface_id, export.refill_done.as_ref())
+    }
+
+    /// [`Self::run_device_export_copy`] over the staging's imported
+    /// `refill_done` timeline, which every copy of the staging signals.
+    fn send_a_device_export_copy(
+        &self,
+        python: Python<'_>,
+        copy: DeviceExportCopy,
+        surface_id: &str,
+        refill_done: Option<&ConsumerVulkanTimelineSemaphore>,
+    ) -> PyResult<()> {
         let op = PyDict::new(python);
-        op.set_item("op", escalate_op)?;
+        op.set_item("op", copy.escalate_op_name())?;
         op.set_item("surface_id", surface_id)?;
-        self.send_the_staging_copy_and_wait_for_its_timeline_value(
+        self.send_a_staging_copy(
             python,
             &op,
-            escalate_op,
+            copy.escalate_op_name(),
             surface_id,
-            export.refill_done.as_ref(),
+            refill_done,
+            copy.whether_this_helper_waits_for_it(),
         )
     }
 
@@ -383,8 +442,9 @@ impl HelperProcessGpuExchangeClient {
     /// the timeline value it answers with.
     ///
     /// The readback twin of [`Self::run_device_export_copy`], differing
-    /// only in that one wire op serves both directions, so the direction
-    /// travels as a field.
+    /// in that one wire op serves both directions, so the direction
+    /// travels as a field, and that every copy is waited for: the CPU writes
+    /// the staging with no wait of its own.
     pub(crate) fn run_cpu_readback_copy(
         &self,
         python: Python<'_>,
@@ -396,33 +456,40 @@ impl HelperProcessGpuExchangeClient {
         op.set_item("op", "run_cpu_readback_copy")?;
         op.set_item("surface_id", surface_id)?;
         op.set_item("direction", direction.wire_name())?;
-        self.send_the_staging_copy_and_wait_for_its_timeline_value(
+        self.send_a_staging_copy(
             python,
             &op,
             "run_cpu_readback_copy",
             surface_id,
             export.copy_done.as_ref(),
+            WhetherTheHelperWaitsForTheCopy::WaitsBeforeTouchingTheStaging,
         )
     }
 
-    /// The round trip both staging-copy arms share: send the op, then wait
-    /// on this child's imported timeline for the value the parent signaled.
+    /// The round trip every staging copy shares: send the op, record the
+    /// layout it left a texture in and the value it signals on the texture's
+    /// completion timeline, which a frame of the texture this helper writes
+    /// carries, then, where `waits` says this helper waits, wait on this child's
+    /// imported timeline for the value the parent signaled on the staging.
     ///
-    /// The parent retires every copy on the host before it replies. Where
-    /// the device exports a timeline the child still waits on its imported
-    /// copy for the answered value; where it exports none the reply carries
-    /// no value and that retirement is the whole ordering contract. A reply
-    /// and a check-out that disagree about whether a timeline crossed are
-    /// refused, never read past.
-    fn send_the_staging_copy_and_wait_for_its_timeline_value(
+    /// The parent answers a device-export copy at its submit where every
+    /// reader after it learns when it is done from a timeline, and retires
+    /// any other on the host before it replies. Where the device exports a
+    /// timeline the reply names a value on it; where it exports none the
+    /// reply carries no value and the parent's retirement is the whole
+    /// ordering contract. A reply and a check-out that disagree about whether
+    /// a timeline crossed are refused, never read past.
+    fn send_a_staging_copy(
         &self,
         python: Python<'_>,
         op: &Bound<'_, PyDict>,
         escalate_op: &str,
         surface_id: &str,
         copy_done: Option<&ConsumerVulkanTimelineSemaphore>,
+        waits: WhetherTheHelperWaitsForTheCopy,
     ) -> PyResult<()> {
         let response = escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, op)?;
+        self.note_the_texture_layouts_a_run_left(&response);
         let answered = optional_decimal_string_field(&response, "timeline_value")?;
         let (copy_done, signaled) = match (copy_done, answered) {
             (None, None) => return Ok(()),
@@ -442,6 +509,9 @@ impl HelperProcessGpuExchangeClient {
                 )));
             }
         };
+        if waits == WhetherTheHelperWaitsForTheCopy::LeavesItToTheSurfacesReaders {
+            return Ok(());
+        }
         python.detach(|| {
             copy_done
                 .wait(signaled, DEVICE_EXPORT_REFILL_WAIT_TIMEOUT_NS)

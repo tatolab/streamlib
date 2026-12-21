@@ -1,74 +1,158 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Submitting a staging copy and waiting on it, publishing the layout it settled, and refusing a surface or texture a staging cannot copy with.
+//! Submitting a staging copy and answering it at its submit or once it has
+//! completed, publishing the layout it settled, and refusing a surface or
+//! texture a staging cannot copy with.
 
 use super::*;
 
+use crate::core::rhi::GpuQueueSubmissionsSnapshot;
+
 impl GpuContext {
-    /// Record + submit one staging copy and wait (bounded) for it to
-    /// land, returning the timeline value a consumer in another process
-    /// waits for — `None` where the staging's timeline does not cross.
+    /// Record + submit one staging copy of `touched`, and answer it as
+    /// `answered` asks where everything reading after it learns when it is
+    /// done without its wait; otherwise wait (bounded) for it to land first.
     ///
-    /// The lock/begin/record/submit/wait choreography lives here once:
-    /// the signal value must be drawn and submitted under the recorder
-    /// lock (strictly-increasing timeline values), the lock must drop
-    /// before the host wait, and any record failure must abort the
-    /// recording — a recorder left mid-recording refuses every later
-    /// `begin`, which would brick this surface's export for the life of
-    /// the cache entry.
-    pub(super) fn submit_staging_copy_and_wait(
+    /// The copy is recorded, takes its values and is submitted under the lock
+    /// every batch of passes submits under, so the layout it transitions from
+    /// is the one the batches before it left, and the value it signals on a
+    /// surface's completion timeline rises in the queue's order with theirs.
+    /// The staging's own timeline value is drawn and submitted under the
+    /// recorder lock (strictly-increasing timeline values), and any record
+    /// failure aborts the recording — a recorder left mid-recording refuses
+    /// every later `begin`, which would brick this surface's export for the
+    /// life of the cache entry. The staging and `touched` are held until the
+    /// copy completes, as what a batch of passes reads is.
+    pub(super) fn submit_staging_copy(
         &self,
-        staging: &SurfaceExportStaging,
+        staging: &Arc<SurfaceExportStaging>,
         surface_id: &str,
         holds_after_this_copy: FrameThisStagingHoldsAfterTheCopy<'_>,
+        touched: SurfaceAStagingCopyTouches,
+        answered: StagingCopyAnswered,
         record_copy: impl FnOnce(
             &mut RhiCommandRecorder,
         ) -> Result<Option<TextureLayoutSettledByThisCopy>>,
-    ) -> Result<Option<u64>> {
+    ) -> Result<StagingCopyAnswer> {
+        self.let_go_of_pass_list_holds_whose_submission_completed();
         let mut submission = staging.refill_submission.lock();
         submission.recorder.begin()?;
-        let texture_layout_settled_by_this_copy = match record_copy(&mut submission.recorder) {
-            Ok(settled) => settled,
-            Err(record_failure) => {
-                submission.recorder.abort_recording();
-                return Err(record_failure);
-            }
-        };
         let signal_value = submission.next_signal_value;
-        submission.next_signal_value += 1;
-        if let Err(submit_failure) = submission
-            .recorder
-            .submit_signaling_timeline(&staging.refill_done_timeline, signal_value)
-        {
-            submission.recorder.abort_recording();
-            return Err(submit_failure);
-        }
-        // Under the recorder guard, with the submit that made it true: the
-        // guard serializes submission order, and these copies retire in that
-        // order on the one queue. Recorded outside it, two refills of the same
-        // slot at different generations could land their copies in one order
-        // and their bookkeeping in the other — leaving the staging holding one
-        // frame while the field named another, which is the write the frame
-        // check exists to refuse.
-        if let FrameThisStagingHoldsAfterTheCopy::TheFrameJustReadIn(surface_id) =
-            holds_after_this_copy
-        {
-            *staging.frame_last_read_into_this_staging.lock() = Some(surface_id.to_string());
+        let (texture_layout_settled_by_this_copy, (), noted) = self
+            .submit_a_write_outside_a_pass_list(
+                &mut *submission,
+                |submission, writes| {
+                    record_copy(&mut submission.recorder).and_then(|settled| {
+                        touched.note_as_a_batch_notes_it(writes).map(|()| settled)
+                    })
+                },
+                Some((staging.refill_done_timeline.as_ref(), signal_value)),
+                |submission, _settled, wait_and_signals| {
+                    submission
+                        .recorder
+                        .host_inner_mut()
+                        .submit_waiting_and_signaling_timelines(
+                            wait_and_signals.wait,
+                            wait_and_signals.signals,
+                        )?;
+                    submission.next_signal_value += 1;
+                    // Under the recorder guard, with the submit that made it true:
+                    // the guard serializes submission order, and these copies
+                    // retire in that order on the one queue. Recorded outside it,
+                    // two refills of the same slot at different generations could
+                    // land their copies in one order and their bookkeeping in the
+                    // other — leaving the staging holding one frame while the field
+                    // named another, which is the write the frame check exists to
+                    // refuse.
+                    if let FrameThisStagingHoldsAfterTheCopy::TheFrameJustReadIn(surface_id) =
+                        holds_after_this_copy
+                    {
+                        *staging.frame_last_read_into_this_staging.lock() =
+                            Some(surface_id.to_string());
+                    }
+                    Ok(())
+                },
+                |settled, ()| {
+                    if let Some(settled) = settled {
+                        settled.registration.update_layout(settled.settled_layout);
+                    }
+                },
+            )
+            // A copy refused anywhere after the recorder began, before its
+            // noting ran included, abandons the recording, so the next copy
+            // through this staging begins clean.
+            .inspect_err(|_| submission.recorder.abort_recording())?;
+        let completion_value_of_the_texture = touched
+            .registered_texture()
+            .and_then(|registration| noted.completion_value_signaled_for(registration));
+        let this_staging_copy_on_its_queue =
+            GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
+                submission.recorder.latest_submission(),
+            );
+        self.hold_until_the_submission_completes(
+            this_staging_copy_on_its_queue,
+            Box::new((Arc::clone(staging), touched)),
+        );
+        drop(submission);
+        let answered_at_its_submit = answered
+            == StagingCopyAnswered::AtItsSubmitWhereItsReadersWaitOnTimelines
+            && staging.refill_done_timeline_crosses_processes
+            && noted.its_readers_learn_when_it_is_done_without_its_wait();
+        if !answered_at_its_submit {
+            let the_refills_bound_ends_at = std::time::Instant::now()
+                + std::time::Duration::from_nanos(STAGING_REFILL_WAIT_TIMEOUT_NS);
+            staging
+                .refill_done_timeline
+                .wait(signal_value, STAGING_REFILL_WAIT_TIMEOUT_NS)?;
+            self.wait_for_a_staging_copy_on_its_queue(
+                &this_staging_copy_on_its_queue,
+                the_refills_bound_ends_at,
+            )?;
+            self.let_go_of_pass_list_holds_whose_submission_completed();
         }
         if let Some(settled) = &texture_layout_settled_by_this_copy {
-            settled.registration.update_layout(settled.settled_layout);
+            self.publish_the_layout_a_staging_copy_settled(surface_id, settled);
         }
-        drop(submission);
-        staging
-            .refill_done_timeline
-            .wait(signal_value, STAGING_REFILL_WAIT_TIMEOUT_NS)?;
-        if let Some(settled) = texture_layout_settled_by_this_copy {
-            self.publish_the_layout_a_staging_copy_settled(surface_id, &settled);
+        Ok(StagingCopyAnswer {
+            value_another_process_waits_for: staging
+                .refill_done_timeline_crosses_processes
+                .then_some(signal_value),
+            texture_after_the_copy: texture_layout_settled_by_this_copy.as_ref().map(|settled| {
+                TextureAfterAStagingCopy {
+                    layout: settled.settled_layout,
+                    completion_value: completion_value_of_the_texture,
+                }
+            }),
+        })
+    }
+
+    /// Block until the staging copy `this_staging_copy_on_its_queue` names has
+    /// completed on its queue's completion timeline, the one its hold is let
+    /// go of by. That timeline is signaled after the staging's own in the same
+    /// submit, and a driver may wake a host waiting on the staging's between
+    /// the two, which would leave the hold, and the frame the copy read, held
+    /// past the answer. Waits only what is left of the refill's one bound,
+    /// which ends at `the_refills_bound_ends_at`, and is refused by name past
+    /// it, as the staging's own wait is, with the hold kept until the copy
+    /// completes.
+    pub(super) fn wait_for_a_staging_copy_on_its_queue(
+        &self,
+        this_staging_copy_on_its_queue: &GpuQueueSubmissionsSnapshot,
+        the_refills_bound_ends_at: std::time::Instant,
+    ) -> Result<()> {
+        let time_left_of_the_refills_bound =
+            the_refills_bound_ends_at.saturating_duration_since(std::time::Instant::now());
+        if self.device.wait_for_every_queue_submission_in_snapshot(
+            this_staging_copy_on_its_queue,
+            time_left_of_the_refills_bound,
+        )? {
+            return Ok(());
         }
-        Ok(staging
-            .refill_done_timeline_crosses_processes
-            .then_some(signal_value))
+        Err(Error::GpuError(format!(
+            "a staging copy did not complete on its queue within the refill's bound of {:?}",
+            std::time::Duration::from_nanos(STAGING_REFILL_WAIT_TIMEOUT_NS)
+        )))
     }
 
     /// Publish the layout a copy left a registered texture in to the

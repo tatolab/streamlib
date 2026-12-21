@@ -11,7 +11,11 @@ use std::process::ExitCode;
 use streamlib_runtime_client_contract::shared_native_service_command_line::SharedNativeServiceCommandLine;
 
 fn main() -> ExitCode {
+    // The runtime hands its own `RUST_LOG` down; with none, info and above.
+    let log_filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     tracing_subscriber::fmt()
+        .with_env_filter(log_filter)
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .init();

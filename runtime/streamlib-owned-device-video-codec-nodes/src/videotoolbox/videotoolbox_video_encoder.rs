@@ -21,7 +21,9 @@ use super::videotoolbox_compression_session::{
     COMPRESSION_SESSION_POOL_PIXEL_FORMAT_WIRE_NAME, VideoToolboxCompressionSession,
     VideoToolboxCompressionSessionRequest,
 };
-use crate::encoded_video_publication::{EncodedVideoOutputPort, EncodedVideoPublication};
+use crate::encoded_video_publication::{
+    EncodedFramesCollected, EncodedVideoOutputPort, EncodedVideoPublication,
+};
 use crate::image_frame_on_the_video_port::{H273ColorVuiWireNames, ImageFrameReadByTheEncoder};
 use crate::video_encoder_settings::VideoEncoderSettings;
 use crate::{VideoCodecNodeIdentity, VideoFrameNotEncoded};
@@ -183,6 +185,16 @@ impl VideoToolboxVideoEncoder {
                 "{node_type_name}: encode progress"
             );
         }
+        Ok(())
+    }
+
+    /// Nothing to publish: each frame's access units are published as it is
+    /// encoded.
+    pub fn publish_the_frames_encoded(
+        &mut self,
+        _encoded_video: &dyn EncodedVideoOutputPort,
+        _collected: EncodedFramesCollected,
+    ) -> Result<(), VideoFrameNotEncoded> {
         Ok(())
     }
 

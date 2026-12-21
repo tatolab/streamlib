@@ -367,6 +367,10 @@ struct ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     /// Of those, the bytes of the requests the subprocess waits on an answer
     /// to, each frame's length prefix and JSON.
     bytes_of_requests_read_from_the_subprocess: AtomicU64,
+    /// The inbound links from nodes on the project's beat last written to this
+    /// subprocess as those its node waits on, so the same set is never sent
+    /// twice and the step ledger reads what the node was told.
+    beat_inbound_link_ids_told: parking_lot::Mutex<Option<Arc<[String]>>>,
 }
 
 impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
@@ -407,6 +411,7 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
             next_out_of_process_command_id: AtomicU64::new(1),
             bytes_read_from_the_subprocess: Arc::default(),
             bytes_of_requests_read_from_the_subprocess: AtomicU64::new(0),
+            beat_inbound_link_ids_told: parking_lot::Mutex::new(None),
         })
     }
 
@@ -556,6 +561,9 @@ impl SubprocessBridge {
     ) -> Result<Self> {
         let shared_native_service_leases =
             Arc::clone(&what_the_node_reaches.shared_native_service_leases);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let render_submissions_of_the_node =
+            what_the_node_reaches.render_submissions_of_the_node.clone();
         let read_half = stream.try_clone().map_err(|e| {
             Error::Runtime(format!(
                 "failed to clone escalate socketpair for reader: {e}"
@@ -625,7 +633,11 @@ impl SubprocessBridge {
                 &registry,
                 frame_program_channel_node,
                 &parent_side,
-                the_engines_frame_program_tick(sandbox.clone(), Arc::downgrade(&registry)),
+                the_engines_frame_program_tick(
+                    sandbox.clone(),
+                    Arc::downgrade(&registry),
+                    render_submissions_of_the_node,
+                ),
                 &frame_program_worker,
             );
         }

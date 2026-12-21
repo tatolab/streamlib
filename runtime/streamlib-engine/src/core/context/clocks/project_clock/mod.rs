@@ -16,8 +16,20 @@ use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
 use crate::iceoryx2::ProjectClockBoard;
 
+mod device_frames_driving_the_beat;
+#[cfg(test)]
+mod device_frames_driving_the_beat_tests;
+pub use device_frames_driving_the_beat::{DeviceFrameReport, DeviceFrameWritesHeldOff};
+mod render_submissions;
+#[cfg(test)]
+mod render_submissions_tests;
+pub(crate) use render_submissions::RenderSubmission;
+
+use super::notes_counted_for_waiters::NotesCountedForWaiters;
+
 pub use streamlib_runtime_client_contract::local_api_wire_contract::{
-    DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectBeat, ProjectBeatTick, ProjectClockSpec,
+    AnchoredProjectBeat, DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectBeat, ProjectBeatAnchor,
+    ProjectBeatSource, ProjectBeatTick, ProjectClockSpec, ticks_passed_over_between,
 };
 
 /// Refuse `spec` when it names a value no clock can run on, or a mode this runtime does not run
@@ -213,8 +225,9 @@ pub struct ProjectClock {
     a_step_opened: Condvar,
     /// How many times a node noted progress on its step, so the step
     /// coordinator wakes for it.
-    step_progress_notes: Mutex<u64>,
-    a_node_noted_step_progress: Condvar,
+    step_progress_notes: NotesCountedForWaiters,
+    device_frames_driving_the_beat:
+        device_frames_driving_the_beat::DeviceFramesDrivingTheBeatOfAProjectClock,
 }
 
 /// Where a clock stands behind the step barrier, as its runners wait on it.
@@ -264,7 +277,7 @@ impl ProjectClock {
     /// The clock `spec` names, started at machine monotonic `machine_now_ns`.
     pub fn starting_at(spec: ProjectClockSpec, machine_now_ns: i64) -> Self {
         let beat = match spec {
-            ProjectClockSpec::Real { beat } => beat,
+            ProjectClockSpec::Real { beat, .. } => beat,
             ProjectClockSpec::Scaled { .. } | ProjectClockSpec::Stepped { .. } => {
                 ProjectBeat::DEFAULT
             }
@@ -295,11 +308,15 @@ impl ProjectClock {
                 ..ProjectClockBoardEntry::default()
             },
         };
-        let published = ProjectClockBoardEntry {
-            beat_frames: beat.frames(),
-            beat_per_seconds: beat.per_seconds(),
-            ..published
-        };
+        let published =
+            super::project_beat_driven_by_its_source::published_with_what_drives_its_beat(
+                ProjectClockBoardEntry {
+                    beat_frames: beat.frames(),
+                    beat_per_seconds: beat.per_seconds(),
+                    ..published
+                },
+                &spec,
+            );
         Self {
             spec: RwLock::new(spec),
             runs_behind_the_step_barrier: AtomicBool::new(
@@ -309,8 +326,8 @@ impl ProjectClock {
             board_read_by_helpers: None,
             step_barrier_position: Mutex::new(StepBarrierPosition::default()),
             a_step_opened: Condvar::new(),
-            step_progress_notes: Mutex::new(0),
-            a_node_noted_step_progress: Condvar::new(),
+            step_progress_notes: NotesCountedForWaiters::default(),
+            device_frames_driving_the_beat: Default::default(),
         }
     }
 
@@ -333,7 +350,27 @@ impl ProjectClock {
 
     /// The spec this clock runs.
     pub fn spec(&self) -> ProjectClockSpec {
-        *self.spec.read()
+        self.spec.read().clone()
+    }
+
+    /// Whether its spec runs it on real time.
+    pub fn spec_is_real(&self) -> bool {
+        self.spec.read().is_real()
+    }
+
+    /// The name of the mode its spec runs it in.
+    pub fn spec_mode_name(&self) -> &'static str {
+        self.spec.read().mode_name()
+    }
+
+    /// How many steps its spec stops after, for a stepped clock that stops.
+    pub fn steps_its_spec_stops_after(&self) -> Option<u64> {
+        match &*self.spec.read() {
+            ProjectClockSpec::Stepped {
+                stop_after_steps, ..
+            } => *stop_after_steps,
+            _ => None,
+        }
     }
 
     /// The beat the project's continuous nodes follow on this clock's pace
@@ -746,8 +783,9 @@ impl ProjectClock {
         self.wait_for_a_step_opened_to_depth_after(after, || 0, longest_wait)
     }
 
-    /// [`Self::wait_for_a_step_opened_after`] for a continuous node at the
-    /// depth `depth` reads among the project's continuous nodes: the step
+    /// [`Self::wait_for_a_step_opened_after`] for a node that runs in each
+    /// step, a continuous node or a reactive node following them, at the depth
+    /// `depth` reads among those nodes: the step
     /// counts as open to it once the step's open wave reaches its depth. The
     /// depth is read again each time the wait wakes, so a depth set while the
     /// node waits holds it for the right wave.
@@ -829,22 +867,14 @@ impl ProjectClock {
     /// Wake the step coordinator: a node's callback started or finished, or it
     /// finished a step.
     pub fn note_step_progress(&self) {
-        *self.step_progress_notes.lock() += 1;
-        self.a_node_noted_step_progress.notify_all();
+        self.step_progress_notes.note();
     }
 
     /// How many step-progress notes there have been, once there are more than
     /// `notes_seen` or `longest_wait` passed.
     pub fn wait_for_step_progress_after(&self, notes_seen: u64, longest_wait: Duration) -> u64 {
-        let mut step_progress_notes = self.step_progress_notes.lock();
-        if *step_progress_notes <= notes_seen {
-            let _ = self.a_node_noted_step_progress.wait_while_for(
-                &mut step_progress_notes,
-                |step_progress_notes| *step_progress_notes <= notes_seen,
-                longest_wait,
-            );
-        }
-        *step_progress_notes
+        self.step_progress_notes
+            .wait_for_a_note_after(notes_seen, longest_wait)
     }
 }
 

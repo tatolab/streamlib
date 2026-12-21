@@ -210,27 +210,6 @@ impl EncodeConfig {
 }
 
 // ---------------------------------------------------------------------------
-// EncodedOutput
-// ---------------------------------------------------------------------------
-
-/// The encoded bitstream chunk for a single frame.
-#[derive(Debug, Clone)]
-pub struct EncodedOutput {
-    /// Raw encoded bitstream data (H.264/H.265 NAL units).
-    pub data: Vec<u8>,
-    /// The type of frame that was encoded.
-    pub frame_type: FrameType,
-    /// Presentation timestamp (frame index in input order).
-    pub pts: u64,
-    /// Encode order (may differ from pts when B-frames are used).
-    pub encode_order: u64,
-    /// Bitstream offset within the output buffer (from query feedback).
-    pub bitstream_offset: u32,
-    /// Bitstream size in bytes (from query feedback).
-    pub bitstream_size: u32,
-}
-
-// ---------------------------------------------------------------------------
 // DPB slot tracking
 // ---------------------------------------------------------------------------
 

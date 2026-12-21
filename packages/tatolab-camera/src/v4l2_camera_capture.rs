@@ -18,7 +18,7 @@ use tatolab_module_sdk::{
 use v4l::FourCC;
 use v4l::buffer::Type;
 use v4l::memory::Memory;
-use v4l::v4l_sys::{v4l2_buffer, v4l2_exportbuffer, v4l2_requestbuffers};
+use v4l::v4l_sys::{v4l2_exportbuffer, v4l2_requestbuffers};
 use v4l::v4l2;
 use v4l::video::Capture;
 
@@ -34,6 +34,9 @@ use crate::captured_frame_color_description::{
     CapturedFrameColorDescription, matrix_name_or_the_players_fallback,
 };
 use crate::v4l2_color_description::V4l2CaptureFormatColorFields;
+use crate::v4l2_driver_buffer_queue::{
+    dequeue_a_filled_buffer, queue_a_driver_buffer, stream_off, v4l2_capture_buffer_description,
+};
 
 /// How many driver buffers rotate: one being filled, one being converted, and
 /// slack for the driver.
@@ -281,8 +284,12 @@ impl ZeroCopyCaptureLoop {
                 filled.timestamp.tv_usec,
                 monotonic_now_ns(),
             );
-            let published =
-                self.publish_one_frame(filled.index, timestamp.timestamp_ns(), conversion_color);
+            let timestamp_ns = timestamp.timestamp_ns();
+            let published = self.module_host.write_on_a_device_frame(
+                u64::from(filled.sequence),
+                timestamp_ns,
+                || self.publish_one_frame(filled.index, timestamp_ns, conversion_color),
+            );
             if let Err(requeue_failure) = queue_a_driver_buffer(&self.device, filled.index) {
                 self.end_the_value_the_camera_ended(
                     why_the_camera_refused(&requeue_failure),
@@ -296,7 +303,7 @@ impl ZeroCopyCaptureLoop {
                     frames_published_in_total += 1;
                     reporting_window
                         .capture_to_publish_ns
-                        .push(monotonic_now_ns() - timestamp.timestamp_ns());
+                        .push(monotonic_now_ns() - timestamp_ns);
                     if frames_published_in_total == 1 {
                         self.module_host.log(
                             ModuleHostLogLevel::Info,
@@ -429,17 +436,6 @@ impl ZeroCopyCaptureLoop {
     }
 }
 
-fn v4l2_capture_buffer_description(index: u32) -> v4l2_buffer {
-    v4l2_buffer {
-        index,
-        type_: Type::VideoCapture as u32,
-        memory: Memory::Mmap as u32,
-        // SAFETY: an all-zero `v4l2_buffer` is a valid request once its type
-        // and memory are named.
-        ..unsafe { std::mem::zeroed() }
-    }
-}
-
 /// Request the driver's buffers, export each as a DMA-BUF and adopt it as a
 /// surface laid out the way the negotiated format lays the pixels out.
 fn export_and_adopt_every_driver_buffer(
@@ -538,18 +534,6 @@ fn export_and_adopt_every_driver_buffer(
         .collect()
 }
 
-fn queue_a_driver_buffer(device: &v4l::Device, index: u32) -> std::io::Result<()> {
-    let mut queued = v4l2_capture_buffer_description(index);
-    // SAFETY: a live request on the stack and the device's open fd.
-    unsafe {
-        v4l2::ioctl(
-            device.handle().fd(),
-            v4l2::vidioc::VIDIOC_QBUF,
-            std::ptr::from_mut(&mut queued).cast(),
-        )
-    }
-}
-
 fn queue_every_driver_buffer_and_stream_on(
     device: &v4l::Device,
     buffer_count: u32,
@@ -573,45 +557,6 @@ fn queue_every_driver_buffer_and_stream_on(
             &stream_on_failure,
             format!("VIDIOC_STREAMON failed: {stream_on_failure}"),
         )
-    })
-}
-
-fn stream_off(device: &v4l::Device) -> std::io::Result<()> {
-    let mut buffer_type = Type::VideoCapture as u32;
-    // SAFETY: as in `queue_a_driver_buffer`.
-    unsafe {
-        v4l2::ioctl(
-            device.handle().fd(),
-            v4l2::vidioc::VIDIOC_STREAMOFF,
-            std::ptr::from_mut(&mut buffer_type).cast(),
-        )
-    }
-}
-
-/// A buffer the driver filled: its index, flags and stamp.
-struct FilledDriverBuffer {
-    index: u32,
-    flags: u32,
-    timestamp: libc::timeval,
-}
-
-fn dequeue_a_filled_buffer(device: &v4l::Device) -> std::io::Result<FilledDriverBuffer> {
-    let mut dequeued = v4l2_capture_buffer_description(0);
-    // SAFETY: as in `queue_a_driver_buffer`.
-    unsafe {
-        v4l2::ioctl(
-            device.handle().fd(),
-            v4l2::vidioc::VIDIOC_DQBUF,
-            std::ptr::from_mut(&mut dequeued).cast(),
-        )
-    }?;
-    Ok(FilledDriverBuffer {
-        index: dequeued.index,
-        flags: dequeued.flags,
-        timestamp: libc::timeval {
-            tv_sec: dequeued.timestamp.tv_sec,
-            tv_usec: dequeued.timestamp.tv_usec,
-        },
     })
 }
 

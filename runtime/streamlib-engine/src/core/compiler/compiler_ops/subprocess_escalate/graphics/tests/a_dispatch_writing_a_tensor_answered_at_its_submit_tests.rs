@@ -74,11 +74,7 @@ fn a_list_writing_a_tensor_carrying_a_completion_timeline_is_answered_at_its_sub
     sandbox
         .host_inner()
         .hold_every_compute_batch_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
@@ -197,11 +193,7 @@ fn a_batch_only_reading_a_tensor_signals_its_completion_timeline() {
     sandbox
         .host_inner()
         .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     let read_while_held_back = draw(&sandbox, &helper.registry, helper.drawing("read-1"));
     let rewrite_while_held_back = a_rewrite_ordered(
         &sandbox,

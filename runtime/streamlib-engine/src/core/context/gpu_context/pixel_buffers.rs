@@ -341,9 +341,12 @@ impl GpuContext {
     /// When `surface_id` resolves to an entry in the texture cache
     /// (e.g. a ring slot pre-registered via
     /// [`crate::core::context::GpuContextFullAccess::create_texture_ring`])
-    /// the registration's `current_layout` is refreshed to that same
-    /// terminal layout, so a consumer barriers out of the layout the
-    /// image is actually in.
+    /// the copy is submitted as a write of that registration, under the lock
+    /// every batch of passes submits under, signaling the completion timeline
+    /// it carries, and the registration's `current_layout` is refreshed to
+    /// that same terminal layout before the value is recorded, so a consumer
+    /// waits for the copy and barriers out of the layout the image is
+    /// actually in. Answers once the copy has completed.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn copy_pixel_buffer_to_texture(
         &self,
@@ -353,23 +356,32 @@ impl GpuContext {
         width: u32,
         height: u32,
     ) -> Result<()> {
-        let upload = unsafe {
-            self.device.inner.upload_buffer_to_image(
-                pixel_buffer.buffer_ref().inner.buffer(),
-                texture.vulkan_inner(),
-                width,
-                height,
-            )
-        }?;
-        // Refresh the registration's layout (no-op for unregistered surface_ids).
-        if let Some(reg) = self
+        let registration = self
             .texture_cache
             .lock()
             .get(pool_slot_key_of_surface_id(surface_id))
-        {
-            reg.update_layout(upload.final_texture_layout);
-        }
-        Ok(())
+            .cloned();
+        let written: Vec<&TextureRegistration> = registration.iter().collect();
+        let ((_final_texture_layout, upload_in_flight), _completions) = self
+            .submit_a_write_of_registered_textures(
+                &written,
+                |wait_and_signals| unsafe {
+                    self.device.inner.submit_an_upload_of_buffer_to_image(
+                        pixel_buffer.buffer_ref().inner.buffer(),
+                        texture.vulkan_inner(),
+                        width,
+                        height,
+                        wait_and_signals.wait,
+                        wait_and_signals.signals,
+                    )
+                },
+                |(upload, _upload_in_flight)| {
+                    for registration in &written {
+                        registration.update_layout(upload.final_texture_layout);
+                    }
+                },
+            )?;
+        upload_in_flight.wait_for_completion()
     }
 
     pub(crate) fn free_every_unheld_shared_pool_entry_the_project_last_acquired(
@@ -410,6 +422,11 @@ impl GpuContext {
             destroyed_pixel_buffer_pool_slot_count = pixel_buffer_pool_slots,
             "freed the shared pool entries a stopped project last acquired"
         );
+        // A stopped project's nodes make no later batch to sweep the holds, so
+        // what they keep for work that completed since their last sweep, such
+        // as a kernel its torn-down helpers released, is let go of here.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        self.let_go_of_pass_list_holds_whose_submission_completed();
     }
 
     /// Free every unheld shared pool entry due to be freed, flagged or idle

@@ -481,3 +481,57 @@ fn a_staging_copy_without_a_timeline_is_retired_before_the_reply() {
         );
     }
 }
+
+/// A staging copy refused after the staging's recorder began, before what it
+/// writes was noted, abandons its recording: the next copy through the same
+/// staging begins, runs and is answered.
+///
+/// Fail-without-fix: abandon the recording only when recording, noting or
+/// submitting the copy is refused, and the refusal ahead of the noting leaves
+/// the recorder recording, so the next copy is refused at its begin.
+#[test]
+fn a_staging_copy_refused_before_its_noting_leaves_the_next_one_free_to_run() {
+    let Some(gpu) =
+        gpu_or_skip("a_staging_copy_refused_before_its_noting_leaves_the_next_one_free_to_run")
+    else {
+        return;
+    };
+    let (pool_id, _pooled_backing) = gpu
+        .acquire_pixel_buffer(64, 64, PixelFormat::Rgba32)
+        .expect("a pooled frame");
+    let surface_id = pool_id.to_string();
+    let sandbox = GpuContextLimitedAccess::new(gpu.clone());
+    let registry = EscalateHandleRegistry::new();
+    let read_back = |request_id: &str| {
+        handle_escalate_op(
+            &sandbox,
+            &registry,
+            &WhatAHelperPlacedNodeReaches::default(),
+            EscalateRequest::RunCpuReadbackCopy(EscalateRequestRunCpuReadbackCopy {
+                request_id: request_id.into(),
+                surface_id: surface_id.clone(),
+                direction: EscalateRequestRunCpuReadbackCopyDirection::ImageToBuffer,
+            }),
+        )
+        .expect("run_cpu_readback_copy always produces a response")
+    };
+    // Mints the staging, so the refused copy below is one through it.
+    let EscalateResponse::Ok(_) = read_back("the-copy-minting-the-staging") else {
+        panic!("the first copy is refused");
+    };
+
+    gpu.refuse_noting_the_next_write_outside_a_pass_list();
+    match read_back("the-copy-whose-noting-is-refused") {
+        EscalateResponse::Err(refusal) => assert!(
+            refusal.message.contains("refused noting"),
+            "the refusal names the noting: {}",
+            refusal.message
+        ),
+        answered => panic!("the copy whose noting is refused was answered: {answered:?}"),
+    }
+
+    match read_back("the-copy-after-the-refused-one") {
+        EscalateResponse::Ok(_) => {}
+        refused => panic!("the copy after the refused one is refused: {refused:?}"),
+    }
+}

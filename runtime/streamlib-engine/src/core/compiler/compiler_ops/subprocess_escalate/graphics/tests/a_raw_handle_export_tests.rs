@@ -28,6 +28,7 @@ fn ordering_its_raw_handle_export(sandbox: &GpuContextLimitedAccess) -> Escalate
         EscalateRequest::OrderARawHandleExport(EscalateRequestOrderARawHandleExport {
             request_id: "export".to_string(),
             surface_id: SURFACE_ID.to_string(),
+            of_a_pixel_buffer: false,
         }),
     )
     .expect("must produce a response")
@@ -58,11 +59,7 @@ fn a_raw_handle_export_waits_for_the_textures_writes_and_every_later_batch_writi
         gate
     };
     let gate = hold_the_next_batch();
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     let before_the_export = draw(
         &sandbox,
         &registry,
@@ -89,11 +86,7 @@ fn a_raw_handle_export_waits_for_the_textures_writes_and_every_later_batch_writi
     );
 
     let gate = hold_the_next_batch();
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     host.wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
     let after_the_export = draw(
         &sandbox,
@@ -139,11 +132,7 @@ fn a_raw_handle_export_landing_as_a_batch_drawing_the_texture_submits_has_the_ba
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
     );
     host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     host.wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
     let drawn_as_it_was_exported = draw(
         &sandbox,

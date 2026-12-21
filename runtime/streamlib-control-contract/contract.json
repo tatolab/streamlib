@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 1
+    "x-contract-revision": 2
   },
   "methods": [
     {
@@ -9216,7 +9216,7 @@
                 "type": "null"
               }
             ],
-            "description": "The clock the project runs on, tagged by its `mode`: a spec key. Absent when it runs on\nreal time."
+            "description": "The clock the project runs on, tagged by its `mode`: a spec key. Absent when it runs on\nreal time at the default beat, driven by its own timer."
           },
           "project_root": {
             "type": "boolean",
@@ -9303,6 +9303,17 @@
               "beat": {
                 "$ref": "#/components/schemas/ProjectBeat",
                 "description": "The project's frame rate: the beat its continuous nodes follow; 60/1 when absent,\nand left out when it is 60/1."
+              },
+              "beat_source": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ProjectBeatSource"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "What drives the beat: the frames a node's device delivers, each one tick; the beat's\nown timer when absent, and left out then."
               },
               "mode": {
                 "type": "string",
@@ -9408,6 +9419,23 @@
           "per_seconds"
         ],
         "description": "An exact rate of `frames` ticks every `per_seconds` seconds, such as 60/1\nor 60000/1001; the graph document writes it `{\"frames\": 60000, \"per_seconds\": 1001}`."
+      },
+      "ProjectBeatSource": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "node": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "node"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "The source a real clock names for its beat, written `{\"node\": \"<node name>\"}`.\n\nWhile the source delivers, each of its frames is one tick of the beat. While it delivers\nnothing, before its first frame or once it falls silent, the beat's own timer drives the\nticks at the beat's rate, counted on from the source's last tick."
       },
       "CompThatDoesNotRead": {
         "type": "object",

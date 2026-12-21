@@ -64,10 +64,14 @@ mod a_batch_written_before_its_queue_signal_lands_tests;
 #[cfg(target_os = "linux")]
 mod a_checkout_is_answered_once_its_surface_is_written_tests;
 #[cfg(target_os = "linux")]
+mod a_copy_or_a_mip_chain_fill_alone_is_answered_at_its_submit_tests;
+#[cfg(target_os = "linux")]
 mod a_dispatch_writing_a_tensor_answered_at_its_submit_tests;
 #[cfg(target_os = "linux")]
 mod a_frame_past_the_budget_tests;
 mod a_frame_program_declared_tests;
+#[cfg(target_os = "linux")]
+mod a_frame_read_across_rates_tests;
 #[cfg(target_os = "linux")]
 mod a_helper_torn_down_while_its_batch_runs_tests;
 #[cfg(target_os = "linux")]
@@ -79,6 +83,8 @@ mod a_picture_handed_off_at_its_submit_tests;
 mod a_picture_handed_off_while_other_writers_use_it_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_read_before_the_gpu_draws_it_tests;
+#[cfg(target_os = "linux")]
+mod a_pixel_buffer_handed_out_as_a_raw_handle_tests;
 #[cfg(target_os = "linux")]
 mod a_pixel_buffer_written_once_the_gpu_read_it_tests;
 #[cfg(target_os = "linux")]

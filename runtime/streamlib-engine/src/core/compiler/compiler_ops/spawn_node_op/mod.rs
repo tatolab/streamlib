@@ -22,8 +22,8 @@ use crate::core::execution::{ProcessExecution, run_node_loop};
 use crate::core::graph::{
     Graph, GraphNodeWithComponents, NodeFailureCause, NodeInstanceWithItsOutOfProcessLinkWiring,
     NodeLossCounts, NodeReadyBarrierComponent, NodeRunId, ObservableNodeState,
-    ShutdownChannelComponent, StateComponent, StepProgressOfOneNodeComponent,
-    ThreadHandleComponent,
+    ShutdownChannelComponent, StateComponent, StepProgressOfOneNode,
+    StepProgressOfOneNodeComponent, ThreadHandleComponent,
 };
 use crate::core::nodes::NodeState;
 use crate::core::runtime::what_a_panic_said;
@@ -247,14 +247,20 @@ fn spawn_dedicated_thread(
                 "[{}] Attaching NodeInstanceComponent to graph",
                 proc_id_clone
             );
-            let (paced_by_real_time, out_of_process_link_wiring) = {
+            let (paced_by_real_time, out_of_process_link_wiring, exec_config) = {
                 let node = node_arc_clone.lock();
                 (
                     node.is_paced_by_real_time(),
                     node.out_of_process_link_wiring(),
+                    node.execution_config(),
                 )
             };
-            let node_timings_reported_in_this_process = {
+            let execution_the_node_runs_in = out_of_process_link_wiring
+                .as_ref()
+                .map_or(exec_config.execution, |wiring| {
+                    wiring.far_side_process_execution()
+                });
+            let (node_timings_reported_in_this_process, its_step_progress) = {
                 let mut graph = graph_arc_clone.write();
                 let node_timings_reported_in_this_process = match out_of_process_link_wiring {
                     Some(out_of_process_link_wiring) => {
@@ -272,56 +278,40 @@ fn spawn_dedicated_thread(
                         &proc_id_clone,
                     ),
                 };
+                let mut its_step_progress = None;
                 if let Some(node) = graph.traversal_mut().v(&proc_id_clone).first_mut() {
-                    if paced_by_real_time
-                        && let Some(step_progress) = node.get::<StepProgressOfOneNodeComponent>()
-                    {
-                        step_progress.0.note_it_stands_outside_the_step_barrier();
+                    // Noted before the node signals ready: the compile that spawned it returns
+                    // only once each of its nodes is ready, and the project's step coordinator
+                    // tells each reactive node its beat inbound links only after that, so it
+                    // tells them once every node has noted how it runs.
+                    if let Some(step_progress) = node.get::<StepProgressOfOneNodeComponent>() {
+                        note_how_the_node_runs(
+                            &step_progress.0,
+                            paced_by_real_time,
+                            &execution_the_node_runs_in,
+                        );
+                        its_step_progress = Some(Arc::clone(&step_progress.0));
                     }
                     node_to_attach.attach_to(node);
                 }
-                node_timings_reported_in_this_process
+                (node_timings_reported_in_this_process, its_step_progress)
             };
             tracing::trace!("[{}] NodeInstanceComponent attached", proc_id_clone);
+            let step_progress = its_step_progress.unwrap_or_default();
 
             // === PHASE 2: Signal ready, wait for wiring ===
-            tracing::trace!(
-                "[{}] Signaling READY to compiler (instance attached)",
-                proc_id_clone
-            );
-            barrier.signal_ready();
-            tracing::trace!(
-                "[{}] Waiting for CONTINUE signal (wiring in progress)...",
-                proc_id_clone
-            );
-            if !barrier.wait_for_continue() {
-                tracing::info!(
-                    "[{}] Its compile failed before its wiring completed; the node never sets up",
-                    proc_id_clone
-                );
+            if !signal_ready_and_wait_for_continue(&mut barrier, &step_progress, &proc_id_clone) {
                 return;
             }
-            tracing::trace!(
-                "[{}] Received CONTINUE signal (wiring complete)",
-                proc_id_clone
-            );
 
             // === PHASE 3: Extract components for setup and loop ===
-            let (
-                state_arc,
-                shutdown_rx,
-                shutdown_wake_fd,
-                step_progress,
-                exec_config,
-                execution_the_node_runs_in,
-                node_display_name,
-                node_uuid,
-            ) = {
+            let (state_arc, shutdown_rx, shutdown_wake_fd, node_display_name, node_uuid) = {
                 let mut graph = graph_arc_clone.write();
                 let node = match graph.traversal_mut().v(&proc_id_clone).first_mut() {
                     Some(n) => n,
                     None => {
                         tracing::error!("[{}] Node not found after wiring", proc_id_clone);
+                        step_progress.note_it_never_runs();
                         return;
                     }
                 };
@@ -332,6 +322,7 @@ fn spawn_dedicated_thread(
                     Some(s) => s.clone_inner(),
                     None => {
                         tracing::error!("[{}] No StateComponent", proc_id_clone);
+                        step_progress.note_it_never_runs();
                         return;
                     }
                 };
@@ -346,6 +337,7 @@ fn spawn_dedicated_thread(
                                         "[{}] Shutdown receiver already taken",
                                         proc_id_clone
                                     );
+                                    step_progress.note_it_never_runs();
                                     return;
                                 }
                             };
@@ -354,34 +346,15 @@ fn spawn_dedicated_thread(
                         }
                         None => {
                             tracing::error!("[{}] No ShutdownChannelComponent", proc_id_clone);
+                            step_progress.note_it_never_runs();
                             return;
                         }
                     };
-
-                let step_progress = node
-                    .get::<StepProgressOfOneNodeComponent>()
-                    .map(|step_progress| Arc::clone(&step_progress.0))
-                    .unwrap_or_default();
-
-                let (exec_config, execution_the_node_runs_in) = {
-                    let node = node_arc_clone.lock();
-                    let exec_config = node.execution_config();
-                    let execution_the_node_runs_in = node.out_of_process_link_wiring().map_or(
-                        exec_config.execution,
-                        |out_of_process_link_wiring| {
-                            out_of_process_link_wiring.far_side_process_execution()
-                        },
-                    );
-                    (exec_config, execution_the_node_runs_in)
-                };
 
                 (
                     state,
                     shutdown_rx,
                     shutdown_wake_fd,
-                    step_progress,
-                    exec_config,
-                    execution_the_node_runs_in,
                     node_display_name,
                     node_uuid,
                 )
@@ -411,14 +384,6 @@ fn spawn_dedicated_thread(
                                 .fail_as(NodeFailureCause::PacesItselfInASteppedClock, refusal);
                             return;
                         }
-                    }
-
-                    if matches!(
-                        execution_the_node_runs_in,
-                        ProcessExecution::Continuous { .. }
-                    ) && !step_progress.stands_outside_the_step_barrier()
-                    {
-                        step_progress.note_it_finishes_every_step();
                     }
 
                     let node_context = runtime_ctx_clone
@@ -527,6 +492,47 @@ fn spawn_dedicated_thread(
     }
 
     Ok(())
+}
+
+/// Note on `step_progress` how its node runs: outside the step barrier when it
+/// is `paced_by_real_time`, finishing every step when it is continuous inside
+/// it, and on the project's beat as `execution` says.
+fn note_how_the_node_runs(
+    step_progress: &StepProgressOfOneNode,
+    paced_by_real_time: bool,
+    execution: &ProcessExecution,
+) {
+    if paced_by_real_time {
+        step_progress.note_it_stands_outside_the_step_barrier();
+    }
+    if matches!(execution, ProcessExecution::Continuous { .. })
+        && !step_progress.stands_outside_the_step_barrier()
+    {
+        step_progress.note_it_finishes_every_step();
+    }
+    step_progress.note_how_it_runs(execution);
+}
+
+/// Signal the compile that spawned the node that it is ready, then wait for the compile's
+/// CONTINUE: whether it came. A node whose compile was abandoned before its wiring completed
+/// never sets up, so it is noted on `step_progress` as never running.
+fn signal_ready_and_wait_for_continue(
+    barrier: &mut NodeReadyBarrierComponent,
+    step_progress: &StepProgressOfOneNode,
+    node_run_id: &NodeRunId,
+) -> bool {
+    tracing::trace!("[{node_run_id}] Signaling READY to compiler (instance attached)");
+    barrier.signal_ready();
+    tracing::trace!("[{node_run_id}] Waiting for CONTINUE signal (wiring in progress)...");
+    if !barrier.wait_for_continue() {
+        tracing::info!(
+            "[{node_run_id}] Its compile failed before its wiring completed; the node never sets up"
+        );
+        step_progress.note_it_never_runs();
+        return false;
+    }
+    tracing::trace!("[{node_run_id}] Received CONTINUE signal (wiring complete)");
+    true
 }
 
 /// Run `the_nodes_thread`, the node's setup and loop, and fail the node for good as panicked

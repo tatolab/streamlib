@@ -29,8 +29,7 @@ use crate::core::runtime::node_interpreters::node_interpreter_launch_record::Nod
 use crate::core::runtime::projects_loaded_in_this_runtime::graph_change_listener::GraphChangeListener;
 use crate::core::runtime::projects_loaded_in_this_runtime::project_actions_of_this_runtime::LoadedProjectHolding;
 use crate::core::runtime::projects_loaded_in_this_runtime::project_step_coordinator::{
-    DepthToTellOneContinuousNode, ProjectStepCoordinatorOfOneProject, StepLedgerReading,
-    depths_to_tell_the_continuous_nodes,
+    ProjectStepCoordinatorOfOneProject, StepLedgerReading, TheBarriersPartOfTheGraph,
 };
 use crate::core::runtime::runtime::EngineResourcesSharedByEveryProject;
 use crate::core::runtime::{
@@ -501,11 +500,11 @@ impl LoadedProjectInThisRuntime {
         self.compiler.scope_reading(StepLedgerReading::read_off)
     }
 
-    /// The depth each continuous node of this project runs at in each step,
-    /// and where it is told.
-    pub(crate) fn depths_to_tell_its_continuous_nodes(&self) -> Vec<DepthToTellOneContinuousNode> {
+    /// The part of this project's graph inside the step barrier: its nodes,
+    /// where each is told its place on the beat, and the links between them.
+    pub(crate) fn the_barriers_part_of_its_graph(&self) -> TheBarriersPartOfTheGraph {
         self.compiler
-            .scope_reading(depths_to_tell_the_continuous_nodes)
+            .scope_reading(TheBarriersPartOfTheGraph::read_off)
     }
 
     pub(in crate::core::runtime) fn publish_on_this_projects_topic(&self, event: RuntimeEvent) {

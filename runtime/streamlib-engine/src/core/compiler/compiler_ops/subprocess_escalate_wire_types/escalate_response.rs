@@ -394,11 +394,12 @@ pub(crate) struct EscalateResponseOk {
     /// Set on `run_cpu_readback_copy` responses, and on
     /// `refill_device_export_staging` / `copy_device_export_staging_back_to_surface`
     /// responses, where the timeline is the staging's own `refill_done`. The
-    /// subprocess waits on its
-    /// imported `ConsumerVulkanTimelineSemaphore` for this value before reading
-    /// or writing the staging buffer mapped at registration time. JSON has no
-    /// 64-bit integer — wire form is decimal-string, parsed back to u64 on
-    /// the subprocess side. Absent on those copy responses where the device
+    /// subprocess waits on its imported `ConsumerVulkanTimelineSemaphore` for
+    /// this value before reading or writing the staging buffer mapped at
+    /// registration time; a device export's copy back it does not wait for,
+    /// as it next writes the staging only after a refill it waits for. JSON
+    /// has no 64-bit integer — wire form is decimal-string, parsed back to u64
+    /// on the subprocess side. Absent on those copy responses where the device
     /// exports no timeline semaphore: the copy was retired on the host before
     /// the reply, and the subprocess waits on nothing. Set too on an
     /// `order_a_storage_buffer_rewrite` beginning a rewrite of a tensor that
@@ -417,7 +418,10 @@ pub(crate) struct EscalateResponseOk {
     pub(crate) tenant_project_id: Option<String>,
 
     /// The layout each bound texture was left in. Set on
-    /// `declare_frame_program` and `run_ray_tracing_kernel` responses.
+    /// `declare_frame_program` and `run_ray_tracing_kernel` responses, and on
+    /// the responses of the surface-export staging copies of a registered
+    /// texture, naming the value a copy back signals on its completion
+    /// timeline.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) texture_layouts_after_the_run: Option<Vec<EscalateResponseTextureLayoutAfterTheRun>>,
 
@@ -525,4 +529,37 @@ pub(crate) struct EscalateResponseOk {
     /// keeps none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) node_store_value: Option<serde_json::Value>,
+
+    /// The tick of the project's beat a `decide_the_beat_tick_of_a_device_frame` decided the
+    /// frame is written on. Absent when the project's beat source does not name the node.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) beat_tick_of_a_device_frame: Option<EscalateResponseBeatTickOfADeviceFrame>,
+
+    /// Whether a `report_the_device_frame_written` reported the frame; `false` when its report no
+    /// longer waited, a later frame's tick decided or the beat handed to its timer meanwhile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) device_frame_reported: Option<bool>,
+}
+
+/// The tick of the project's beat a device frame is written on, as a run on it reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateResponseBeatTickOfADeviceFrame {
+    pub(crate) index: i64,
+    pub(crate) pace_ns: i64,
+    pub(crate) dt_ns: i64,
+    pub(crate) ticks_skipped: u64,
+}
+
+impl From<crate::core::execution::continuous_schedule::TickOfARun>
+    for EscalateResponseBeatTickOfADeviceFrame
+{
+    fn from(tick: crate::core::execution::continuous_schedule::TickOfARun) -> Self {
+        Self {
+            index: tick.index,
+            pace_ns: tick.pace_ns,
+            dt_ns: tick.dt_ns,
+            ticks_skipped: tick.ticks_skipped,
+        }
+    }
 }

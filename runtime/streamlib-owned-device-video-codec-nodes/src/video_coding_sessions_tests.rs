@@ -443,3 +443,44 @@ fn the_first_session_refusing_has_no_session_to_fall_back_on() {
     assert_eq!(encoded.taken, Some(Err("refused")));
     assert_eq!(encoded.newest_refused, None);
 }
+
+/// A session let go of while a newer one waited is finished when it is
+/// dropped because that newer one closed too, so an encoder publishes what
+/// it still had on the GPU.
+#[test]
+fn a_session_let_go_and_dropped_when_the_newer_one_closes_is_finished_first() {
+    let (commands, received) = mpsc::channel();
+    let mut sessions = VideoCodingSessionsOfTheThread::default();
+    let mut finished = Vec::new();
+    let take = |sessions: &mut VideoCodingSessionsOfTheThread<SessionStandIn>,
+                finished: &mut Vec<u32>| {
+        sessions.take_the_commands_finishing_each_session_closed(
+            &received,
+            Duration::ZERO,
+            |_| true,
+            open_unless_zero,
+            |closed: &mut SessionStandIn| finished.push(closed.bitrate_bps),
+        );
+    };
+    let _first = open(&commands, 1, 1_000_000);
+    take(&mut sessions, &mut finished);
+    let encoded = sessions.encode_a_frame(Instant::now(), RETRY_INTERVAL, |_| Ok::<(), ()>(()));
+    assert_eq!(encoded.taken, Some(Ok(())));
+    let _second = open(&commands, 2, 2_000_000);
+    take(&mut sessions, &mut finished);
+    close(&commands, 1);
+    take(&mut sessions, &mut finished);
+    assert!(
+        sessions.is_open(1),
+        "the first codes until the second takes over"
+    );
+    assert!(finished.is_empty());
+    close(&commands, 2);
+    take(&mut sessions, &mut finished);
+    assert!(!sessions.is_open(1));
+    assert_eq!(
+        finished,
+        [2_000_000, 1_000_000],
+        "both are finished before they are dropped"
+    );
+}

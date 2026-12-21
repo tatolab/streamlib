@@ -13,7 +13,7 @@ use crate::core::RuntimeContext;
 use crate::core::child_process_restart_backoff::{
     CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF, ChildProcessRestartBackoff,
 };
-use crate::core::context::ProjectClock;
+use crate::core::context::{BeatTickPublishedAfter, ProjectClock};
 use crate::core::context::{
     FullAccessGrant, IsolationTier, RuntimeContextFullAccess, RuntimeContextLimitedAccess,
 };
@@ -83,7 +83,7 @@ pub fn run_node_loop(
                 &state,
                 &step_progress,
             );
-            run_reactive_scheduling_loop(id.as_str(), &mut host);
+            run_reactive_scheduling_loop(id.as_str(), &mut host, &*runtime_ctx.project_clock);
         }
         ProcessExecution::Manual => {
             run_manual_mode(
@@ -215,6 +215,25 @@ where
             longest_wait,
         )
     }
+
+    fn wait_for_a_beat_tick_published_after(
+        &mut self,
+        after: Option<i64>,
+        longest_wait: Duration,
+    ) -> BeatTickPublishedAfter {
+        self.project_clock
+            .wait_for_a_beat_tick_published_after(after, longest_wait)
+    }
+
+    fn beat_inbound_link_ids(&self) -> Option<Arc<[String]>> {
+        self.step_progress.beat_inbound_link_ids()
+    }
+
+    fn note_whether_it_follows_the_steps(&mut self, follows_the_steps: bool) {
+        self.step_progress
+            .note_whether_it_follows_the_steps(follows_the_steps);
+        self.project_clock.note_step_progress();
+    }
 }
 
 fn dispatch_process_counted_on_the_step_ledger(
@@ -225,7 +244,7 @@ fn dispatch_process_counted_on_the_step_ledger(
     step_progress: &StepProgressOfOneNode,
     counted_on_the_step_ledger: bool,
 ) {
-    let counted = counted_on_the_step_ledger && !runtime_ctx.project_clock.spec().is_real();
+    let counted = counted_on_the_step_ledger && !runtime_ctx.project_clock.spec_is_real();
     {
         let _callback_in_flight = counted.then(|| step_progress.callback_in_flight());
         dispatch_process(id, node, runtime_ctx, state);

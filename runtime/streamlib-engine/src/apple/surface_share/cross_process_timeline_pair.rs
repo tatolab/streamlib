@@ -6,35 +6,32 @@
 //!
 //! The pair crosses as two Metal shared events. When either end cannot carry
 //! one — the export or the helper's import yields nothing — the same pair
-//! orders host-side instead, decided at runtime: the producer host-waits its
-//! own GPU work before the hand-off, and the helper reports its completion
-//! as a message the service turns into a host signal.
+//! orders host-side instead, decided at runtime: the frame's message is
+//! released to the helper only once the engine's own GPU work of it is done,
+//! and the helper reports its completion as a message the service turns into
+//! a host signal.
+//!
+//! The engine never waits for either value on the thread that hands a frame
+//! off: each is held on the [`HelperSignaledValueWatch`], which runs the
+//! hand-off once the value is reached, or forces past a stalled consumer once
+//! the bound has passed.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use parking_lot::{Mutex, RwLock};
 use streamlib_surface_client::OwnedMachSendRight;
 
+pub use crate::core::context::helper_signaled_value_watch::CROSS_PROCESS_TIMELINE_WAIT_BOUND;
+use crate::core::context::helper_signaled_value_watch::{
+    HelperSignaledValueSettled, HelperSignaledValueWatch,
+};
 use crate::core::rhi::pool_slot_key_of_surface_id;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
-/// Upper bound on any engine wait for a value a helper process signals.
-///
-/// IOGPU kills a committed command buffer whose wait on a shared event is not
-/// satisfied within about 5 s, and MoltenVK then marks the `VkDevice` lost for
-/// good. So the engine never puts a device-side wait on a helper's value; it
-/// host-waits at most this long before the submit, and past it signals the
-/// value itself.
-pub const CROSS_PROCESS_TIMELINE_WAIT_BOUND: Duration = Duration::from_secs(2);
-
-const CROSS_PROCESS_TIMELINE_WAIT_BOUND_NS: u64 =
-    CROSS_PROCESS_TIMELINE_WAIT_BOUND.as_nanos() as u64;
-
-/// How a wait for a helper's release of a frame ended.
+/// How a helper's release of a frame was settled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConsumerReleaseOutcome {
     /// The helper signaled the value.
@@ -51,9 +48,9 @@ pub struct CrossProcessTimelinePair {
     consume_done: Arc<HostVulkanTimelineSemaphore>,
     orders_host_side: AtomicBool,
     /// Serializes the engine's host signals of `consume_done`: the service
-    /// thread (a helper's report) and the producer (forcing past a stall)
-    /// each read the counter and then signal, and a host signal at or below
-    /// the counter is invalid.
+    /// thread (a helper's report) and the helper-signaled value watch's
+    /// thread (forcing past a stall) each read the counter and then signal,
+    /// and a host signal at or below the counter is invalid.
     consume_done_host_signal: Mutex<()>,
 }
 
@@ -137,32 +134,74 @@ impl CrossProcessTimelinePair {
             })
     }
 
-    /// Call before handing a helper the frame whose GPU work signals
-    /// `produce_done` at `value`. Host-side, the frame is handed off only once
-    /// that work is done; through shared events the helper waits on the
-    /// timeline itself, and this returns at once.
-    pub fn complete_production_before_hand_off(&self, value: u64) -> Result<()> {
+    /// Run `hand_off` once the frame whose GPU work signals `produce_done` at
+    /// `value` may go to a helper. Through shared events the helper waits on
+    /// the timeline itself, and `hand_off` runs at once on this thread;
+    /// host-side, it runs on `watch`'s thread once that work is done, or with
+    /// the refusal when it is not done within the bound. Returns at once.
+    pub fn hand_off_once_production_completes(
+        &self,
+        watch: &HelperSignaledValueWatch,
+        value: u64,
+        hand_off: impl FnOnce(Result<()>) + Send + 'static,
+    ) {
         if !self.orders_host_side() {
-            return Ok(());
+            hand_off(Ok(()));
+            return;
         }
-        self.produce_done
-            .wait(value, CROSS_PROCESS_TIMELINE_WAIT_BOUND_NS)
+        watch.settle_once_reached_or_past_the_bound(
+            Arc::clone(&self.produce_done),
+            value,
+            CROSS_PROCESS_TIMELINE_WAIT_BOUND,
+            move |settled| {
+                hand_off(match settled {
+                    HelperSignaledValueSettled::Reached => Ok(()),
+                    HelperSignaledValueSettled::PastItsBound { value_reached } => {
+                        Err(Error::GpuError(format!(
+                            "the engine's production of a frame did not complete within \
+                             {CROSS_PROCESS_TIMELINE_WAIT_BOUND:?}: produce_done reached \
+                             {value_reached} of {value}"
+                        )))
+                    }
+                    HelperSignaledValueSettled::CounterUnreadable(refusal) => Err(refusal),
+                })
+            },
+        );
     }
 
-    /// Wait, bounded, for a helper to release the frame it signals
-    /// `consume_done` at `value` for. The one sanctioned engine wait on a
-    /// helper's value on macOS: host-side, ahead of any submit that reuses
-    /// the frame, never a device-side wait.
-    pub fn wait_for_consumer_release(&self, value: u64) -> Result<ConsumerReleaseOutcome> {
-        let Err(wait_failure) = self
-            .consume_done
-            .wait(value, CROSS_PROCESS_TIMELINE_WAIT_BOUND_NS)
-        else {
-            return Ok(ConsumerReleaseOutcome::Released);
-        };
-        // A device that still answers its counter timed out waiting on the
-        // helper; one that does not is the engine's own failure, and is
-        // returned as that rather than blamed on a stalled helper.
+    /// Run `released` once a helper releases the frame it signals
+    /// `consume_done` at `value` for, on `watch`'s thread; a helper that has
+    /// not within [`CROSS_PROCESS_TIMELINE_WAIT_BOUND`] is forced past, the
+    /// engine signaling the value itself. Returns at once. The engine's only
+    /// wait on a helper's value on macOS, and never a device-side one.
+    pub fn release_once_the_consumer_does_or_force_past_the_bound(
+        self: &Arc<Self>,
+        watch: &HelperSignaledValueWatch,
+        value: u64,
+        released: impl FnOnce(Result<ConsumerReleaseOutcome>) + Send + 'static,
+    ) {
+        let pair = Arc::clone(self);
+        watch.settle_once_reached_or_past_the_bound(
+            Arc::clone(&self.consume_done),
+            value,
+            CROSS_PROCESS_TIMELINE_WAIT_BOUND,
+            move |settled| {
+                released(match settled {
+                    HelperSignaledValueSettled::Reached => Ok(ConsumerReleaseOutcome::Released),
+                    HelperSignaledValueSettled::PastItsBound { .. } => {
+                        pair.force_past_a_consumer_stalled_at(value)
+                    }
+                    HelperSignaledValueSettled::CounterUnreadable(refusal) => Err(refusal),
+                })
+            },
+        );
+    }
+
+    /// Signal `consume_done` to `value` past a helper that did not release
+    /// the frame within the bound. A device that no longer answers its
+    /// counter is the engine's own failure, and is returned as that rather
+    /// than blamed on a stalled helper.
+    fn force_past_a_consumer_stalled_at(&self, value: u64) -> Result<ConsumerReleaseOutcome> {
         let Some(reached) = self.advance_consume_done_to_at_least(value)? else {
             return Ok(ConsumerReleaseOutcome::Released);
         };
@@ -170,7 +209,6 @@ impl CrossProcessTimelinePair {
             value,
             reached,
             bound_ms = CROSS_PROCESS_TIMELINE_WAIT_BOUND.as_millis() as u64,
-            error = %wait_failure,
             "a helper did not release a frame within the bound; the engine signaled \
              consume_done itself and the frame is stale"
         );
@@ -259,14 +297,31 @@ impl CrossProcessTimelinePairsBySurface {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
     use super::*;
     use crate::vulkan::rhi::HostVulkanDevice;
 
-    fn a_pair(device: &HostVulkanDevice) -> CrossProcessTimelinePair {
-        CrossProcessTimelinePair::new(
+    fn a_pair(device: &HostVulkanDevice) -> Arc<CrossProcessTimelinePair> {
+        Arc::new(CrossProcessTimelinePair::new(
             Arc::new(HostVulkanTimelineSemaphore::new_exportable(device.device(), 0).unwrap()),
             Arc::new(HostVulkanTimelineSemaphore::new_exportable(device.device(), 0).unwrap()),
-        )
+        ))
+    }
+
+    /// Hold the release of the frame at `value`, answering a receiver of how
+    /// it was settled.
+    fn release_of(
+        pair: &Arc<CrossProcessTimelinePair>,
+        watch: &HelperSignaledValueWatch,
+        value: u64,
+    ) -> mpsc::Receiver<Result<ConsumerReleaseOutcome>> {
+        let (released, release) = mpsc::channel();
+        pair.release_once_the_consumer_does_or_force_past_the_bound(watch, value, move |outcome| {
+            let _ = released.send(outcome);
+        });
+        release
     }
 
     #[cfg_attr(
@@ -274,20 +329,30 @@ mod tests {
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
     )]
     #[test]
-    fn a_stalled_consumer_is_forced_past_within_the_bound_and_a_late_report_is_harmless() {
+    fn a_stalled_consumer_is_forced_past_off_the_callers_thread_and_a_late_report_is_harmless() {
         let device = HostVulkanDevice::new().expect("the rig must produce a Vulkan device");
+        let watch = HelperSignaledValueWatch::start("pair-stall").expect("the watch starts");
         let pair = a_pair(&device);
         pair.produce_done()
             .signal_host(1)
             .expect("produce one frame");
 
-        let started = std::time::Instant::now();
-        let outcome = pair.wait_for_consumer_release(1).expect("bounded wait");
-        let waited = started.elapsed();
+        let started = Instant::now();
+        let release = release_of(&pair, &watch, 1);
+        let returned_after = started.elapsed();
+        let outcome = release
+            .recv()
+            .expect("the watch settles the release")
+            .expect("forced past");
+        let settled_after = started.elapsed();
 
+        assert!(
+            returned_after < Duration::from_millis(50),
+            "{returned_after:?}"
+        );
         assert_eq!(outcome, ConsumerReleaseOutcome::ForcedPastAStalledConsumer);
-        assert!(waited >= CROSS_PROCESS_TIMELINE_WAIT_BOUND);
-        assert!(waited < Duration::from_secs(4), "waited {waited:?}");
+        assert!(settled_after >= CROSS_PROCESS_TIMELINE_WAIT_BOUND);
+        assert!(settled_after < Duration::from_secs(4), "{settled_after:?}");
         assert_eq!(pair.consume_done().current_value().unwrap(), 1);
         pair.record_consumer_release_reported_over_the_channel(1)
             .expect("a late report of a forced value is not an error");
@@ -299,18 +364,63 @@ mod tests {
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
     )]
     #[test]
-    fn a_reported_release_ends_the_wait_without_forcing() {
+    fn a_reported_release_settles_the_release_without_forcing() {
         let device = HostVulkanDevice::new().expect("the rig must produce a Vulkan device");
+        let watch = HelperSignaledValueWatch::start("pair-report").expect("the watch starts");
         let pair = a_pair(&device);
         pair.produce_done()
             .signal_host(3)
             .expect("produce three frames");
+        let release = release_of(&pair, &watch, 3);
+
         pair.record_consumer_release_reported_over_the_channel(3)
             .expect("the report signals");
+
         assert_eq!(
-            pair.wait_for_consumer_release(3).expect("wait"),
+            release
+                .recv_timeout(Duration::from_secs(1))
+                .expect("settled well within the bound")
+                .expect("released"),
             ConsumerReleaseOutcome::Released
         );
+    }
+
+    #[cfg_attr(
+        not(feature = "hardware-tests"),
+        ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+    )]
+    #[test]
+    fn a_host_side_hand_off_runs_once_production_completes_and_a_shared_event_one_at_once() {
+        let device = HostVulkanDevice::new().expect("the rig must produce a Vulkan device");
+        let watch = HelperSignaledValueWatch::start("pair-hand-off").expect("the watch starts");
+        let through_shared_events = a_pair(&device);
+        let (handed_off, hand_off) = mpsc::channel();
+        through_shared_events.hand_off_once_production_completes(&watch, 1, move |outcome| {
+            let _ = handed_off.send(outcome);
+        });
+        hand_off
+            .try_recv()
+            .expect("through shared events the hand-off runs on the caller's thread")
+            .expect("handed off");
+
+        let host_side = a_pair(&device);
+        host_side.fall_back_to_host_side_ordering("a test orders host-side");
+        let (handed_off, hand_off) = mpsc::channel();
+        host_side.hand_off_once_production_completes(&watch, 1, move |outcome| {
+            let _ = handed_off.send(outcome);
+        });
+        assert!(
+            hand_off.recv_timeout(Duration::from_millis(50)).is_err(),
+            "a frame whose production has not completed is not handed off"
+        );
+        host_side
+            .produce_done()
+            .signal_host(1)
+            .expect("production completes");
+        hand_off
+            .recv_timeout(Duration::from_secs(1))
+            .expect("handed off once production completes")
+            .expect("handed off");
     }
 
     #[cfg_attr(

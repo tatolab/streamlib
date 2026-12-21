@@ -23,6 +23,7 @@ impl RhiCommandRecorderInner {
         group_z: u32,
     ) -> Result<()> {
         self.expect_recording("record_dispatch")?;
+        self.keep_a_kernel_recorded(AKernelBeingRecorded::Compute(kernel));
         kernel.record(self.command_buffer, group_x, group_y, group_z)
     }
 
@@ -38,6 +39,7 @@ impl RhiCommandRecorderInner {
         group_z: u32,
     ) -> Result<()> {
         self.expect_recording("record_staged_dispatch")?;
+        self.keep_a_kernel_recorded(AKernelBeingRecorded::Compute(dispatch.kernel()));
         dispatch.record_into_batch_descriptor_set(
             self.command_buffer,
             batch_descriptor_set,
@@ -61,6 +63,7 @@ impl RhiCommandRecorderInner {
     ) -> Result<()> {
         self.expect_recording("record_offscreen_graphics_pass")?;
         let staged = draw_bindings.staged_through_slot(slot)?;
+        self.keep_a_kernel_recorded(AKernelBeingRecorded::Graphics(draw_bindings.kernel()));
         draw_bindings.kernel().host_inner().record_offscreen_pass(
             self.command_buffer,
             slot,
@@ -127,6 +130,7 @@ impl RhiCommandRecorderInner {
         };
 
         self.submission_in_flight = true;
+        self.note_the_submission_on_the_kernels_it_recorded();
         self.note_the_submission_wrote_its_gpu_timestamps();
 
         Ok(())
@@ -151,20 +155,12 @@ impl RhiCommandRecorderInner {
     /// GPU-waiting `wait` (`(timeline, wait_value)`) before the recorded
     /// work runs and optionally signaling `signal`
     /// (`(timeline, signal_value)`) on completion. `None` for either side
-    /// omits that half.
-    ///
-    /// This backs the OPAQUE_FD/CUDA per-frame producer copy
-    /// (`copy_texture_to_storage_buffer_and_signal`): the producer waits
-    /// on the consumer's `consume_done` timeline before overwriting the
-    /// shared buffer, then signals `produce_done` after the copy so the
-    /// consumer's `acquire_read` unblocks. Each signal/wait value MUST be
-    /// strictly greater than its timeline's current counter (Vulkan
-    /// disallows monotonic regressions).
-    ///
-    /// When both sides are `None` the caller gets a bare submission with
-    /// no host wait — use [`Self::submit_and_wait`] if a host-side drain
-    /// is needed instead.
-    #[cfg(target_os = "linux")]
+    /// omits that half. A test holds a submission back on a timeline it
+    /// signals by hand; the engine itself never waits device-side on a value
+    /// another process signals, since a submission's wait has no timeout.
+    /// Each signal/wait value MUST be strictly greater than its timeline's
+    /// current counter (Vulkan disallows monotonic regressions).
+    #[cfg(all(target_os = "linux", test))]
     #[tracing::instrument(level = "trace", skip(self, wait, signal), fields(label = %self.label))]
     pub(crate) fn submit_waiting_and_signaling_timeline(
         &mut self,
@@ -186,17 +182,8 @@ impl RhiCommandRecorderInner {
         wait: Option<(&HostVulkanTimelineSemaphore, u64)>,
         signals: &[(&HostVulkanTimelineSemaphore, u64)],
     ) -> Result<()> {
-        let semaphore_submit_info = |(timeline, value): (&HostVulkanTimelineSemaphore, u64)| {
-            vk::SemaphoreSubmitInfo::builder()
-                .semaphore(timeline.semaphore())
-                .value(value)
-                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                .build()
-        };
-        let waits: Vec<vk::SemaphoreSubmitInfo> =
-            wait.into_iter().map(semaphore_submit_info).collect();
-        let signals: Vec<vk::SemaphoreSubmitInfo> =
-            signals.iter().copied().map(semaphore_submit_info).collect();
+        let (waits, signals) =
+            crate::vulkan::rhi::timeline_wait_and_signal_submit_infos(wait, signals);
         self.submit_with_semaphores(&waits, &signals)
     }
 
@@ -219,10 +206,10 @@ impl RhiCommandRecorderInner {
     }
 
     /// Host-block until this recorder's most recent submission drains,
-    /// via its internal completion fence. Use after a
-    /// [`Self::submit_waiting_and_signaling_timeline`] whose signal side
-    /// is `None`: with no GPU-side signal to order a downstream consumer,
-    /// a host-side drain is the only completion guarantee the caller has.
+    /// via its internal completion fence. Use after a submission that
+    /// signals nothing: with no GPU-side signal to order a downstream
+    /// consumer, a host-side drain is the only completion guarantee the
+    /// caller has.
     /// No-op when nothing is in flight (the fence is already signaled).
     #[tracing::instrument(level = "trace", skip(self), fields(label = %self.label))]
     pub(crate) fn wait_for_completion(&mut self) -> Result<()> {
@@ -256,6 +243,8 @@ impl RhiCommandRecorderInner {
     /// `begin()` blocks a second time on a fence that is already signaled.
     fn drain_completion_fence(&mut self, waited_in: &'static str) -> Result<()> {
         if !self.submission_in_flight {
+            self.kernels_kept_until_the_submission_in_flight_completes
+                .clear();
             return Ok(());
         }
         self.vulkan_device.wait_for_fences_blocking_counted(
@@ -273,7 +262,19 @@ impl RhiCommandRecorderInner {
                 })?;
         }
         self.submission_in_flight = false;
+        self.kernels_kept_until_the_submission_in_flight_completes
+            .clear();
         Ok(())
+    }
+
+    /// Let go of the kernels the latest submission recorded once it has
+    /// completed, read without blocking; kept while it runs, since one let go
+    /// of meanwhile would be destroyed only after waiting for it.
+    pub(crate) fn let_go_of_the_kernels_its_submission_recorded_once_it_completed(&mut self) {
+        if self.the_latest_submission_has_completed() {
+            self.kernels_kept_until_the_submission_in_flight_completes
+                .clear();
+        }
     }
 
     fn submit_inner(&mut self, timeline_signal: Option<(vk::Semaphore, u64)>) -> Result<()> {
@@ -340,8 +341,38 @@ impl RhiCommandRecorderInner {
         // `false` and the next `begin()` skips the fence wait — which
         // would otherwise deadlock on an unsignaled fence.
         self.submission_in_flight = true;
+        self.note_the_submission_on_the_kernels_it_recorded();
         self.note_the_submission_wrote_its_gpu_timestamps();
 
         Ok(())
+    }
+
+    /// Keep `kernel` with the open recording, once however many times the
+    /// recording records it in a row.
+    fn keep_a_kernel_recorded(&mut self, kernel: AKernelBeingRecorded<'_>) {
+        let kept_already = self
+            .kernels_recorded_since_begin
+            .last()
+            .is_some_and(|last| {
+                std::ptr::eq(last.submissions_using_it(), kernel.submissions_using_it())
+            });
+        if !kept_already {
+            self.kernels_recorded_since_begin.push(kernel.kept());
+        }
+    }
+
+    /// Note the latest submission on every kernel it recorded, so each one's
+    /// drop waits for it, and keep the kernels until it has completed: the
+    /// last handle to one, dropped on the submitting thread, would make the
+    /// submit wait for the very work it just submitted. Called once the queue
+    /// took the submission.
+    fn note_the_submission_on_the_kernels_it_recorded(&mut self) {
+        for kernel in self.kernels_recorded_since_begin.drain(..) {
+            kernel
+                .submissions_using_it()
+                .note_a_submission_using_it(&self.latest_submission);
+            self.kernels_kept_until_the_submission_in_flight_completes
+                .push(kernel);
+        }
     }
 }

@@ -10,7 +10,6 @@ import traceback
 from typing import Any, Optional
 
 from tatolab.sdk import (
-    DeviceRefused,
     NodeLinkDataAccess,
     log,
 )
@@ -21,7 +20,6 @@ from tatolab.sdk._node_declaration import (
 )
 
 from tatolab.runtime._engine import (
-    BuildsOfANodeScopeComputedValue,
     contents_report_on_runtime_context,
     not_ready_report_on_runtime_context,
     note_execution_mode_from_parent_on_runtime_context,
@@ -29,7 +27,6 @@ from tatolab.runtime._engine import (
     queue_a_fire_of_each_trigger_input,
     read_each_unlinked_input_port_as_its_pin_value,
     run_the_scheduling_loop_of_this_helper,
-    set_the_depth_of_this_helpers_node_in_each_step,
     take_each_function_node_raise_newly_noted,
     wait_until_readable,
     why_each_function_node_its_islands_call_is_raising,
@@ -55,6 +52,11 @@ from tatolab.runtime._not_ready_placeholder_frames import (
     PLACEHOLDER_FRAMES_PER_SECOND_OF_A_MANUAL_NODE,
     TransparentFramesOnTheImageOutputsOfANodeNotReady,
 )
+from tatolab.runtime._helper_process_replies_to_the_parent import (
+    computed_value_builds_on_the_escalate_wire,
+    setup_refusal_reply_for,
+)
+from tatolab.runtime._helper_project_clock_adoption import ProjectClockAHelperAdopted
 from tatolab.runtime._node_function_pin_group_slots import NodeFunctionPinGroupSlotsFollowed
 from tatolab.runtime._node_hosting import (
     class_node_pin_groups_of,
@@ -64,6 +66,7 @@ from tatolab.runtime._node_hosting import (
 from tatolab.runtime._node_the_wheel_hosts import the_settings_a_node_the_wheel_builds_takes
 from tatolab.runtime._parent_process_bridge import EscalateRequestError, ParentProcessBridge
 from tatolab.runtime._node_class_description import load_node_class
+from tatolab.runtime._place_on_the_beat import COMMANDS_TELLING_A_PLACE_ON_THE_BEAT, take_the_place_told
 from tatolab.runtime._hosted_node import (
     HostedNode,
     construct_hosted_node,
@@ -84,40 +87,6 @@ if sys.platform == "darwin":
 # release still queued then is never taken; bounded well inside the shutdown
 # ladder's five-second teardown budget.
 RELEASES_SENT_BEFORE_TEARDOWN_ANSWERS_TIMEOUT_SECONDS = 1.0
-
-
-def computed_value_builds_on_the_escalate_wire(
-    builds: BuildsOfANodeScopeComputedValue,
-) -> "dict[str, Any]":
-    """How the builds of one computed value stand, as `set_computed_value_builds`
-    carries them: its latest build's failure by its own kind, `None` while none
-    failed."""
-    last_build = builds.last_build
-    latest_build_failed: "Optional[dict[str, Any]]" = None
-    if last_build.state == "failed":
-        latest_build_failed = {"kind": last_build.failure}
-        if last_build.failure != "read_a_computed_value_not_yet_built":
-            latest_build_failed["why"] = last_build.why
-    return {
-        "declared": builds.declared,
-        "has_a_value": builds.has_a_value,
-        "building_again": builds.building_again,
-        "latest_build_failed": latest_build_failed,
-    }
-
-
-def setup_refusal_reply_for(setup_failure: Exception) -> "dict[str, Any]":
-    """The parent's answer to a `setup()` that raised `setup_failure`: its words and traceback,
-    and, for a `tatolab.sdk.DeviceRefused`, why the device refused and the device's own words,
-    so the node shows the device's kind rather than a refused setup."""
-    reply: "dict[str, Any]" = {
-        "rpc": "error",
-        "error": f"{setup_failure}\n{traceback.format_exc()}",
-    }
-    if isinstance(setup_failure, DeviceRefused):
-        reply["device_refused"] = setup_failure.why
-        reply["device_refused_words"] = setup_failure.words
-    return reply
 
 
 class HelperProcessLifecycle:
@@ -141,7 +110,7 @@ class HelperProcessLifecycle:
         self._setup_raised_on_its_own = False
         self._running = False
         self._torn_down = False
-        self._board_service_name_of_a_project_clock_that_may_step: "Optional[str]" = None
+        self._project_clock = ProjectClockAHelperAdopted()
         self._scheduling_loop_runs = False
         self._function_node_islands_it_reads: "Optional[FunctionNodeIslandsFedToTheirPorts]" = None
         self._pin_group_slots_followed: "Optional[NodeFunctionPinGroupSlotsFollowed]" = None
@@ -361,9 +330,8 @@ class HelperProcessLifecycle:
             # Unanswered, like `unwire_link`. Taken here on the main thread,
             # between two `process` calls or at a manual node's steady tick.
             self._set_input_values(command)
-        elif verb == "set_depth_in_each_step":
-            # Unanswered: the node runs in a step once the step's wave reaches its depth.
-            set_the_depth_of_this_helpers_node_in_each_step(int(command.get("depth") or 0))
+        elif verb in COMMANDS_TELLING_A_PLACE_ON_THE_BEAT:
+            take_the_place_told(verb, command)
         else:
             log.warn("the parent sent an unknown lifecycle command", cmd=verb)
 
@@ -419,16 +387,11 @@ class HelperProcessLifecycle:
                     ],
                     loss_count_board.get("function_node_frame_interval_ns"),
                 )
-            project_clock = command.get("project_clock") or {}
-            project_clock_board_service_name = project_clock.get("board_service_name")
-            if project_clock_board_service_name is not None:
-                self._link_data_access.adopt_the_project_clock_board(
-                    project_clock_board_service_name
-                )
-                if project_clock.get("mode") in ("stepped", "scaled") and not self._paced_by_real_time():
-                    self._board_service_name_of_a_project_clock_that_may_step = (
-                        project_clock_board_service_name
-                    )
+            self._project_clock = ProjectClockAHelperAdopted.adopted_off(
+                self._link_data_access,
+                command.get("project_clock") or {},
+                paced_by_real_time=self._paced_by_real_time(),
+            )
             wire_link_data_access(self._link_data_access, port_wiring)
             self._inputs_waited_for_as_it_starts = the_inputs_their_sources_write_as_they_set_up(
                 port_wiring
@@ -573,13 +536,9 @@ class HelperProcessLifecycle:
                 )
 
     def _run_the_scheduling_loop(self, execution_mode: str, interval_ms: int) -> None:
-        board_service_name = self._board_service_name_of_a_project_clock_that_may_step
-        if (
-            execution_mode == "continuous"
-            and board_service_name is not None
-            and self._link_data_access.project_clock_board_publish_listener_fd() is None
-        ):
-            self._link_data_access.listen_for_each_project_clock_board_publish(board_service_name)
+        self._project_clock.listen_for_each_publish_when_continuous(
+            self._link_data_access, execution_mode
+        )
         self._scheduling_loop_runs = True
         try:
             run_the_scheduling_loop_of_this_helper(
@@ -589,7 +548,7 @@ class HelperProcessLifecycle:
                 execution_mode=execution_mode,
                 interval_ms=interval_ms,
                 paced_by_real_time=self._paced_by_real_time(),
-                project_clock_may_step=board_service_name is not None,
+                project_clock_may_step=self._project_clock.may_step,
             )
         finally:
             self._scheduling_loop_runs = False

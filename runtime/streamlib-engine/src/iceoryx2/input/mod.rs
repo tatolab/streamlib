@@ -28,12 +28,16 @@ use super::{
 };
 use crate::core::descriptors::PortStreamFacts;
 use crate::core::error::{Error, Result};
+use crate::core::execution::continuous_schedule::beat_tick_a_run_reads_up_to;
+use crate::core::execution::reactive_runs_on_the_beat::BeatTicksALinkBrought;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::execution::readable_wake_descriptor::ReadableWakeDescriptor;
 use crate::core::graph::cast_exposed_name_to_url_safe;
 use crate::core::output_port_stream_facts::UpstreamStreamFactsByInboundLink;
+use crate::iceoryx2::read_mode::ReadMode;
 use streamlib_ipc_types::BagsAGapInTheNumberingSaysWereLost;
 
+mod beat_ticks_of_inbound_links;
 mod function_node_island_feeding;
 mod inbound_link_accounting;
 mod input_port_mailbox_reads;
@@ -84,6 +88,8 @@ pub struct MessageReadFromInputPort {
     pub lost_since_last_read: u64,
     /// What the payload is: its bytes, or a pooled GPU frame the reader claims.
     pub payload_descriptor: DataChannelPayloadDescriptor,
+    /// The tick of the project's beat the message was written on, if a run on the beat wrote it.
+    pub beat_tick: Option<i64>,
 }
 
 impl From<streamlib_ipc_types::MessageReadFromAReservedSlot> for MessageReadFromInputPort {
@@ -94,6 +100,7 @@ impl From<streamlib_ipc_types::MessageReadFromAReservedSlot> for MessageReadFrom
             group_boundary: message.group_boundary,
             lost_since_last_read: message.lost_since_last_read,
             payload_descriptor: message.payload_descriptor,
+            beat_tick: message.beat_tick,
         }
     }
 }
@@ -167,6 +174,8 @@ struct PortBoundSubscriber {
     /// The samples this link holds, queued or with its reader, held to its
     /// port's mailbox depth plus borrow quota.
     samples_this_link_holds: SamplesOneInboundLinkHolds,
+    /// The ticks of the project's beat the messages on this link were written on.
+    beat_ticks_brought: Option<BeatTicksALinkBrought>,
 }
 
 /// A destination's channel subscribers and its notify-service [`Listener`],
@@ -238,11 +247,22 @@ enum PortReadiness {
 impl PortReadiness {
     fn of(port_config: &PortConfig) -> Self {
         match &port_config.audio_windowing {
+            // A `newest` read in a run capped at a tick of the beat takes no frame written on a
+            // later one, so such a frame alone is nothing waiting for it.
             InstalledInputPortAudioWindowing::NotWindowed => {
-                if port_config.mailbox.is_empty() {
-                    PortReadiness::NothingIsWaiting
-                } else {
+                let a_read_takes_a_frame = match (
+                    port_config.mailbox.read_mode(),
+                    beat_tick_a_run_reads_up_to(),
+                ) {
+                    (ReadMode::SkipToLatest, Some(newest_beat_tick)) => port_config
+                        .mailbox
+                        .holds_a_frame_written_on_a_beat_tick_at_most(newest_beat_tick),
+                    _ => !port_config.mailbox.is_empty(),
+                };
+                if a_read_takes_a_frame {
                     PortReadiness::AFrameIsWaiting
+                } else {
+                    PortReadiness::NothingIsWaiting
                 }
             }
             // A port whose contract is not settled hands a reader nothing at

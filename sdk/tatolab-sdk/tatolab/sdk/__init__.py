@@ -176,6 +176,7 @@ from .claimed_surface_pixel_access import (
 )
 from .clock import MonotonicTimer as MonotonicTimer
 from .clock import ProjectClockReading as ProjectClockReading
+from .clock import RenderSubmissionsReading as RenderSubmissionsReading
 from .clock import TickOfARun as TickOfARun
 from .clock import monotonic_now_ns as monotonic_now_ns
 from .clock import start_monotonic_timer as start_monotonic_timer
@@ -327,6 +328,7 @@ __all__ = [
     "StoreScopedToThisNode",
     "CompBuilder",
     "ProjectClockReading",
+    "RenderSubmissionsReading",
     "TickOfARun",
     "TensorToAudio",
     "TensorToTexture",

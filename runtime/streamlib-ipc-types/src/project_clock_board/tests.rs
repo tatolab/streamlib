@@ -17,7 +17,7 @@ fn the_project_clock_board_key_is_one_u32_under_its_pinned_name() {
 
 #[test]
 fn a_project_clock_board_entry_is_its_u32s_and_eight_byte_fields_under_its_pinned_name() {
-    assert_eq!(std::mem::size_of::<ProjectClockBoardEntry>(), 96);
+    assert_eq!(std::mem::size_of::<ProjectClockBoardEntry>(), 288);
     assert_eq!(std::mem::align_of::<ProjectClockBoardEntry>(), 8);
     assert_eq!(std::mem::offset_of!(ProjectClockBoardEntry, mode), 0);
     assert_eq!(
@@ -61,10 +61,117 @@ fn a_project_clock_board_entry_is_its_u32s_and_eight_byte_fields_under_its_pinne
         84
     );
     assert_eq!(std::mem::offset_of!(ProjectClockBoardEntry, wave_open), 88);
-    assert_eq!(std::mem::offset_of!(ProjectClockBoardEntry, reserved), 92);
+    assert_eq!(
+        std::mem::offset_of!(ProjectClockBoardEntry, beat_source_kind),
+        92
+    );
+    for (offset, expected) in [
+        (
+            std::mem::offset_of!(ProjectClockBoardEntry, beat_source_epoch),
+            96,
+        ),
+        (
+            std::mem::offset_of!(ProjectClockBoardEntry, beat_anchor_tick_index),
+            104,
+        ),
+        (
+            std::mem::offset_of!(ProjectClockBoardEntry, beat_anchor_pace_ns),
+            112,
+        ),
+        (
+            std::mem::offset_of!(ProjectClockBoardEntry, beat_anchor_device_frame_sequence),
+            120,
+        ),
+        (
+            std::mem::offset_of!(ProjectClockBoardEntry, newest_beat_tick),
+            128,
+        ),
+        (
+            std::mem::offset_of!(ProjectClockBoardEntry, beat_ticks_the_source_skipped),
+            144,
+        ),
+        (
+            std::mem::offset_of!(ProjectClockBoardEntry, beat_source_fallbacks),
+            152,
+        ),
+        (
+            std::mem::offset_of!(ProjectClockBoardEntry, recent_beat_ticks),
+            160,
+        ),
+    ] {
+        assert_eq!(offset, expected);
+    }
+    assert_eq!(std::mem::size_of::<ProjectClockBoardBeatTick>(), 16);
+    assert_eq!(
+        ProjectClockBoardEntry::default().recent_beat_ticks,
+        [ProjectClockBoardBeatTick::NONE; RECENT_BEAT_TICKS_ON_A_PROJECT_CLOCK_BOARD],
+        "a board starts holding no recent tick"
+    );
     assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
         unsafe { <ProjectClockBoardEntry as ZeroCopySend>::type_name() },
-        "ProjectClockBoardEntryWithItsWaves"
+        "ProjectClockBoardEntryWithItsBeatSource"
+    );
+}
+
+#[test]
+fn a_render_submissions_entry_is_its_eight_byte_fields_then_two_u32s_under_its_pinned_name() {
+    assert_eq!(
+        std::mem::size_of::<ProjectRenderSubmissionsBoardEntry>(),
+        48
+    );
+    assert_eq!(
+        std::mem::align_of::<ProjectRenderSubmissionsBoardEntry>(),
+        8
+    );
+    assert_eq!(
+        std::mem::offset_of!(ProjectRenderSubmissionsBoardEntry, submissions_published),
+        0
+    );
+    assert_eq!(
+        std::mem::offset_of!(
+            ProjectRenderSubmissionsBoardEntry,
+            newest_submitted_at_machine_ns
+        ),
+        8
+    );
+    assert_eq!(
+        std::mem::offset_of!(ProjectRenderSubmissionsBoardEntry, newest_render_cadence_ns),
+        16
+    );
+    assert_eq!(
+        std::mem::offset_of!(ProjectRenderSubmissionsBoardEntry, newest_gpu_execution_ns),
+        24
+    );
+    assert_eq!(
+        std::mem::offset_of!(
+            ProjectRenderSubmissionsBoardEntry,
+            gpu_free_of_the_renders_at_machine_ns
+        ),
+        32
+    );
+    assert_eq!(
+        std::mem::offset_of!(
+            ProjectRenderSubmissionsBoardEntry,
+            frames_in_flight_at_the_newest
+        ),
+        40
+    );
+    assert_eq!(
+        std::mem::offset_of!(ProjectRenderSubmissionsBoardEntry, reserved),
+        44
+    );
+    assert_eq!(
+        // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
+        unsafe { <ProjectRenderSubmissionsBoardEntry as ZeroCopySend>::type_name() },
+        "ProjectRenderSubmissionsBoardEntry"
+    );
+}
+
+#[test]
+fn the_render_submissions_sit_on_an_entry_of_their_own_beside_the_clock() {
+    assert_ne!(
+        ProjectClockBoardKey::RENDER_SUBMISSIONS,
+        ProjectClockBoardKey::PROJECT_CLOCK
     );
 }

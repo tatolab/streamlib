@@ -3,10 +3,16 @@
 
 pub(crate) mod capture_and_playback_devices;
 mod clocks;
+mod device_frames_on_the_projects_beat;
 pub(crate) mod escalate_gate;
 mod gpu_context;
 pub(crate) mod held_until_queue_submissions_complete;
+#[cfg(any(target_os = "macos", test))]
+pub(crate) mod helper_signaled_value_watch;
 pub(crate) mod isolation;
+mod render_submissions_of_one_node;
+#[cfg(test)]
+mod render_submissions_of_one_node_tests;
 mod runtime_context;
 mod store_scoped_to_this_node;
 pub(crate) mod surfaces_and_their_stores;
@@ -36,10 +42,13 @@ pub use clocks::audio_clock::{
     AudioClock, AudioClockConfig, AudioTickCallback, AudioTickContext, SharedAudioClock,
     SoftwareAudioClock, platform_audio_clock_for_one_stream,
 };
+pub use device_frames_on_the_projects_beat::DeviceFramesOnTheProjectsBeat;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_context::GpuCapabilitiesSnapshot;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use gpu_context::NextBatchCompletionReadUnderTest;
+#[cfg(target_os = "linux")]
+pub(crate) use gpu_context::StagingCopyAnswered;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_context::StorageBufferAllocationFlavor;
 pub(crate) use gpu_context::pass_declaration;
@@ -55,8 +64,8 @@ pub use gpu_context::{
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_context::{
-    BoundKernel, BoundResource, LoweredPassNamed, PassListBoundForOneSubmission,
-    SurfaceHeldByTheEngine,
+    BoundKernel, BoundResource, CompletionsOfAWrite, LoweredPassNamed,
+    PassListBoundForOneSubmission, SurfaceHeldByTheEngine,
 };
 pub(crate) use gpu_context::{
     GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT, GraphicsFrameAdmission, GraphicsFrameReservation,
@@ -67,8 +76,15 @@ pub use gpu_context::{
 };
 #[cfg(target_os = "linux")]
 pub use gpu_context::{StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency};
+// The watch's one public path is `apple_surface_share`; a Linux test build
+// has no such path, so the watch is reached here only there.
+#[cfg(all(test, not(target_os = "macos")))]
+pub use helper_signaled_value_watch::{
+    CROSS_PROCESS_TIMELINE_WAIT_BOUND, HelperSignaledValueWatch,
+};
 pub(crate) use isolation::FullAccessGrant;
 pub use isolation::IsolationTier;
+pub(crate) use render_submissions_of_one_node::RenderSubmissionsOfOneNode;
 pub(crate) use runtime_context::{
     LoadedProjectARuntimeContextBelongsTo, StoreOfOneNodeOpenedOnFirstUse,
 };
@@ -100,18 +116,25 @@ pub use capture_and_playback_devices::video_device_backend::{
     VideoCaptureDevice, VideoCaptureStream, VideoCaptureStreamFormat, VideoDeviceBackend,
     VideoDeviceStreamRequest, probe_video_device_backend,
 };
-pub(crate) use clocks::project_clock::project_time_now_ns_on;
-pub use clocks::project_clock::{
-    DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectBeat, ProjectBeatTick, ProjectClock,
-    ProjectClockReading, ProjectClockSpec, beat_of_a_published_clock,
-    machine_time_ns_a_published_clock_reaches, pace_time_ns_on_a_published_clock,
-    project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
-    refuse_a_project_clock_this_runtime_cannot_run, step_open_to_depth_on_a_published_clock,
+pub use clocks::project_beat_driven_by_its_source::{
+    BeatSourceNameCast, BeatTickPublishedAfter, DeviceFrameAnchor,
+    DeviceFrameCapturesOfABeatSource, DeviceFrameOfABeatSource, DeviceFrameTick, DrivenBy,
+    PERIODS_A_SILENT_BEAT_SOURCE_IS_WAITED_FOR, ProjectBeatAsItIsDriven, ProjectBeatEpoch,
+    WhoseFramesTheAnchorCounts, the_tick_a_device_frame_is_written_on,
 };
 #[cfg(test)]
-pub(crate) use clocks::project_clock::{
-    assert_project_time_never_steps_back_while, machine_monotonic_now_ns,
+pub(crate) use clocks::project_clock::assert_project_time_never_steps_back_while;
+pub(crate) use clocks::project_clock::project_time_now_ns_on;
+pub use clocks::project_clock::{
+    AnchoredProjectBeat, DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectBeat, ProjectBeatAnchor,
+    ProjectBeatSource, ProjectBeatTick, ProjectClock, ProjectClockReading, ProjectClockSpec,
+    beat_of_a_published_clock, machine_time_ns_a_published_clock_reaches,
+    pace_time_ns_on_a_published_clock, project_clock_reading_of_a_published_clock,
+    project_time_ns_on_a_published_clock, refuse_a_project_clock_this_runtime_cannot_run,
+    step_open_to_depth_on_a_published_clock, ticks_passed_over_between,
 };
+pub use clocks::project_clock::{DeviceFrameReport, DeviceFrameWritesHeldOff};
+pub(crate) use clocks::project_clock::{RenderSubmission, machine_monotonic_now_ns};
 pub(crate) use clocks::video_capture_instant_resolver::{
     DeviceReportedCaptureStamp, VideoCaptureInstantResolver,
 };
@@ -126,6 +149,8 @@ pub use surfaces_and_their_stores::rgba_or_bgra_image_frame_to_pooled_rgba_conve
 pub use surfaces_and_their_stores::surface_check_out_lease_registry::{
     SurfaceCheckOutLeaseHandOff, SurfaceCheckOutLeaseHolderId, SurfaceCheckOutLeaseRegistry,
 };
+#[cfg(test)]
+pub(crate) use surfaces_and_their_stores::surface_claimed_against_producer_reuse::ClaimsOfOneFrame;
 pub(crate) use surfaces_and_their_stores::surface_claimed_against_producer_reuse::FrameOfAGpuPoolSlotNotRead;
 pub use surfaces_and_their_stores::surface_claimed_against_producer_reuse::SurfaceClaimedAgainstProducerReuse;
 pub(crate) use surfaces_and_their_stores::surface_share_wire_verbs::SurfaceShareRegistrationsByRuntime;

@@ -19,6 +19,7 @@ use super::frame_program_resolved::{
 use super::frame_programs_of_one_helper::{
     declare_a_retained_frame_program, refuse_a_name_a_retained_program_holds,
 };
+use super::imported_versions_leased::ImportedVersionLease;
 use super::resources_of_a_list::{ResourcesOfAListResolved, resolve_the_resources_of_a_list};
 use super::tick_in_flight::TickInFlight;
 use super::what_a_runs_reply_names::{
@@ -38,7 +39,6 @@ use crate::core::context::surfaces_and_their_stores::surface_backing_resolution:
 use crate::core::context::{
     A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, BoundResource,
     GpuContextLimitedAccess, LoweredPassNamed, PassListBoundForOneSubmission, PassListHandedOff,
-    SurfaceClaimedAgainstProducerReuse,
 };
 use crate::core::error::{Error, Result};
 
@@ -271,7 +271,7 @@ struct WhatAPassListReads {
     textures_resolved: TexturesResolvedOnce,
     /// The imported frames the list reads, each held against its producer's
     /// reuse.
-    imported_frames_claimed: Vec<SurfaceClaimedAgainstProducerReuse>,
+    imported_frames_claimed: Vec<ImportedVersionLease>,
 }
 
 /// Run one tick of `resolved`, each pass with `tick`'s values for it in place
@@ -558,15 +558,12 @@ pub(super) fn run_one_tick(
     {
         helper_buffers.get_or_insert_with(|| registry.hold_the_helper_buffers());
     }
-    // A tensor the helper holds a writable view of may be written while the
-    // list reads it, so such a list is answered only once it is done; one the
+    // A tensor the helper holds a writable view of, or a pixel buffer whose
+    // memory it handed out as a raw handle, may be written while the list
+    // reads it, so such a list is answered only once it is done; one the
     // helper let go of, as by dropping its handle, no longer is written.
     if let Some(held) = helper_buffers.as_mut() {
-        held.forget_the_rewrites_of_tensors_let_go_of(|surface_id| {
-            host_gpu_context
-                .whether_another_process_holds_the_surface(surface_id)
-                .unwrap_or(true)
-        });
+        held.forget_the_writes_of_buffers_let_go_of(host_gpu_context);
     }
     let binds_a_tensor_written_outside_the_engine =
         tracks_reads_of_a_storage_buffer_another_process_may_import
@@ -578,6 +575,12 @@ pub(super) fn run_one_tick(
                         .any(|buffer| held.is_written_outside_the_engine(buffer))
                 })
             });
+    let copies_out_of_a_pixel_buffer_handed_out_as_a_raw_handle =
+        helper_buffers.as_ref().is_some_and(|held| {
+            pixel_buffers_copied_out_of
+                .iter()
+                .any(|surface_id| held.is_a_pixel_buffer_handed_out_as_a_raw_handle(surface_id))
+        });
     let in_flight = host_gpu_context.submit_the_lowered_passes(&passes)?;
     if let Some(submission) = in_flight.submission() {
         if let Some(frame_reservation) = frame_reservation {
@@ -660,13 +663,14 @@ pub(super) fn run_one_tick(
     // A list is handed to its readers at its submit where everything it
     // writes carries its completion, whether it draws, dispatches, copies or
     // fills a mip chain; one reading a tensor the helper may write while it
-    // runs, or a pixel buffer its answer cannot name, is answered once its
-    // work is done.
+    // runs, a pixel buffer handed out as a raw handle, or a pixel buffer its
+    // answer cannot name, is answered once its work is done.
     let reads_a_pixel_buffer_its_answer_cannot_name =
         !the_answer_names_what_the_gpu_reads_and_signals && !pixel_buffers_copied_out_of.is_empty();
     let writes_a_tensor_its_answer_cannot_name = !the_answer_names_what_the_gpu_reads_and_signals
         && in_flight.writes_a_storage_buffer_carrying_a_completion_timeline();
     let handed_off = if !binds_a_tensor_written_outside_the_engine
+        && !copies_out_of_a_pixel_buffer_handed_out_as_a_raw_handle
         && !reads_a_pixel_buffer_its_answer_cannot_name
         && !writes_a_tensor_its_answer_cannot_name
     {

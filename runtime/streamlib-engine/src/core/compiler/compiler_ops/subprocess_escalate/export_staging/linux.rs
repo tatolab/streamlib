@@ -8,9 +8,11 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestRunCpuReadbackCopy, EscalateRequestRunCpuReadbackCopyDirection,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
-    EscalateResponseErr, EscalateResponseOk,
+    EscalateResponseErr, EscalateResponseOk, EscalateResponseTextureLayoutAfterTheRun,
 };
-use crate::core::context::{GpuContextLimitedAccess, SurfaceExportStagingResidency};
+use crate::core::context::{
+    GpuContextLimitedAccess, StagingCopyAnswered, SurfaceExportStagingResidency,
+};
 
 /// The three wire ops that run one surface-export staging copy.
 ///
@@ -49,6 +51,23 @@ impl SurfaceExportStagingCopyOp {
                 "copy_device_export_staging_back_to_surface"
             }
             Self::RunCpuReadbackCopy(_) => "run_cpu_readback_copy",
+        }
+    }
+
+    /// When the copy is answered. A device export's staging is read by CUDA
+    /// in the helper only once it has waited on the staging's exported
+    /// timeline for the value answered, and written by CUDA only after a
+    /// refill it waited on the same way, which runs after the copy on the
+    /// queue; so a device-export copy is answered at its submit wherever
+    /// every reader of the surface also learns when it is done from a
+    /// timeline. A CPU readback's staging is written by the helper's CPU
+    /// with no wait, so its copies are answered once they complete.
+    fn answered(self) -> StagingCopyAnswered {
+        match self {
+            Self::RefillDeviceExportStaging | Self::CopyDeviceExportStagingBackToSurface => {
+                StagingCopyAnswered::AtItsSubmitWhereItsReadersWaitOnTimelines
+            }
+            Self::RunCpuReadbackCopy(_) => StagingCopyAnswered::OnceItCompletes,
         }
     }
 
@@ -150,45 +169,64 @@ pub(super) fn handle_open_surface_export_staging(
 }
 
 /// Run one surface-export staging copy on behalf of a helper process and
-/// answer with the timeline value it signaled.
+/// answer with the timeline value it signals on the staging's `refill_done`,
+/// and, for a registered texture it reads or writes, the layout it leaves the
+/// texture in and the value it signals on the texture's completion timeline.
 ///
-/// The copy is retired on the host before this answers. Where the device
-/// exports a timeline the child still waits for the answered value on its
-/// imported copy of the staging's `refill_done` before touching the memory;
-/// where it exports none the answer carries no value and the host
-/// retirement is the whole ordering contract.
+/// A device-export copy is answered at its submit where every reader after
+/// it learns when it is done from a timeline (see
+/// [`SurfaceExportStagingCopyOp::answered`]); any other copy is retired on
+/// the host before this answers. Where the device exports a timeline the
+/// child still waits on its imported copy of the staging's `refill_done` for
+/// the answered value before reading the staging; where it exports none the
+/// answer carries no value and the host retirement is the whole ordering
+/// contract.
 ///
 /// Always available at either residency: the staging is a `GpuContext`
 /// capability, minted on first ask, with no installation step and
 /// nothing supplied by the application.
 ///
-/// Every copy blocks: a busy recorder is waited for, never reported.
-/// Every refusal — a retired frame id, a read-only export, a geometry
-/// change — is an error for every op, so `ok` and `err` are the only two
-/// answers a child ever has to have an arm for.
+/// A busy recorder is waited for, never reported. Every refusal — a retired
+/// frame id, a read-only export, a geometry change — is an error for every
+/// op, so `ok` and `err` are the only two answers a child ever has to have an
+/// arm for.
 pub(super) fn handle_surface_export_staging_copy(
     sandbox: &GpuContextLimitedAccess,
     request_id: String,
     surface_id: &str,
     op: SurfaceExportStagingCopyOp,
 ) -> EscalateResponse {
-    let copied = sandbox
+    let gpu = sandbox.host_inner();
+    let answered = op.answered();
+    let copied = gpu
         .surface_export_staging(surface_id, op.residency())
         .and_then(|staging| match op.direction() {
             SurfaceExportStagingCopyDirection::SurfaceIntoStaging => {
-                sandbox.refill_surface_export_staging(&staging, surface_id)
+                gpu.refill_surface_export_staging_answered(&staging, surface_id, answered)
             }
-            SurfaceExportStagingCopyDirection::StagingBackIntoSurface => {
-                sandbox.copy_surface_export_staging_back_to_surface(&staging, surface_id)
-            }
-            SurfaceExportStagingCopyDirection::WholeStagingOverTheSurface => sandbox
-                .copy_surface_export_staging_over_every_pixel_of_surface(&staging, surface_id),
+            SurfaceExportStagingCopyDirection::StagingBackIntoSurface => gpu
+                .copy_surface_export_staging_back_to_surface_answered(
+                    &staging, surface_id, answered,
+                ),
+            SurfaceExportStagingCopyDirection::WholeStagingOverTheSurface => gpu
+                .copy_surface_export_staging_over_every_pixel_of_surface_answered(
+                    &staging, surface_id, answered,
+                ),
         });
     match copied {
-        Ok(value_another_process_waits_for) => EscalateResponse::Ok(EscalateResponseOk {
+        Ok(answer) => EscalateResponse::Ok(EscalateResponseOk {
             request_id,
             handle_id: surface_id.to_string(),
-            timeline_value: value_another_process_waits_for.map(|value| value.to_string()),
+            timeline_value: answer
+                .value_another_process_waits_for
+                .map(|value| value.to_string()),
+            texture_layouts_after_the_run: answer.texture_after_the_copy.map(|texture| {
+                vec![EscalateResponseTextureLayoutAfterTheRun {
+                    surface_id: surface_id.to_string(),
+                    image_layout: texture.layout.0,
+                    timeline_value: texture.completion_value.map(|value| value.to_string()),
+                }]
+            }),
             ..Default::default()
         }),
         Err(failure) => EscalateResponse::Err(EscalateResponseErr {

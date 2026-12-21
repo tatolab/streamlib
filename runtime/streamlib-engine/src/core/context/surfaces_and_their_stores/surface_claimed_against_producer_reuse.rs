@@ -12,28 +12,78 @@ use crate::core::error::{Error, Result};
 /// pool that published the frame never rehands its slot.
 #[must_use = "a claim holds the frame only while it is kept"]
 pub struct SurfaceClaimedAgainstProducerReuse {
-    _same_process_backing_share: Option<ResolvedSurfaceBacking>,
+    same_process_backing_share: Option<ResolvedSurfaceBacking>,
+    /// The frame claimed, so a test can count the claims taken on each.
+    #[cfg(test)]
+    surface_id: String,
 }
 
-/// How many claims this process holds, for a test to see one live across a
-/// submission and let go of once it completes; each test runs in a process
-/// of its own.
+impl SurfaceClaimedAgainstProducerReuse {
+    /// Whether the claim holds a share of the frame's backing, and so keeps
+    /// its producer from handing the slot out again; a frame no pool in this
+    /// process published has no backing here to share.
+    pub(crate) fn holds_a_share_of_the_frame(&self) -> bool {
+        self.same_process_backing_share.is_some()
+    }
+}
+
+/// How many claims this process has taken on a frame, and how many of them
+/// it still holds.
 #[cfg(test)]
-static CLAIMS_HELD_IN_THIS_PROCESS: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ClaimsOfOneFrame {
+    pub(crate) taken: usize,
+    pub(crate) held: usize,
+}
+
+/// The claims this process has taken, by the frame they claim; each test runs
+/// in a process of its own.
+#[cfg(test)]
+static CLAIMS_BY_FRAME_IN_THIS_PROCESS: std::sync::Mutex<
+    std::collections::BTreeMap<String, ClaimsOfOneFrame>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+#[cfg(test)]
+fn claims_by_frame_in_this_process()
+-> std::sync::MutexGuard<'static, std::collections::BTreeMap<String, ClaimsOfOneFrame>> {
+    CLAIMS_BY_FRAME_IN_THIS_PROCESS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 #[cfg(test)]
 impl SurfaceClaimedAgainstProducerReuse {
     /// How many claims this process holds.
     pub(crate) fn held_in_this_process() -> usize {
-        CLAIMS_HELD_IN_THIS_PROCESS.load(std::sync::atomic::Ordering::SeqCst)
+        claims_by_frame_in_this_process()
+            .values()
+            .map(|claims| claims.held)
+            .sum()
+    }
+
+    /// The claims this process has taken on the frame `surface_id`, and how
+    /// many it still holds.
+    pub(crate) fn claims_of_the_frame(surface_id: &str) -> ClaimsOfOneFrame {
+        claims_by_frame_in_this_process()
+            .get(surface_id)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    fn note_it_is_taken(surface_id: &str) {
+        let mut claims_by_frame = claims_by_frame_in_this_process();
+        let claims = claims_by_frame.entry(surface_id.to_string()).or_default();
+        claims.taken += 1;
+        claims.held += 1;
     }
 }
 
 #[cfg(test)]
 impl Drop for SurfaceClaimedAgainstProducerReuse {
     fn drop(&mut self) {
-        CLAIMS_HELD_IN_THIS_PROCESS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        if let Some(claims) = claims_by_frame_in_this_process().get_mut(&self.surface_id) {
+            claims.held -= 1;
+        }
     }
 }
 
@@ -60,9 +110,11 @@ impl GpuContext {
         });
         self.refuse_a_retired_frame_id(surface_id)?;
         #[cfg(test)]
-        CLAIMS_HELD_IN_THIS_PROCESS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        SurfaceClaimedAgainstProducerReuse::note_it_is_taken(surface_id);
         Ok(SurfaceClaimedAgainstProducerReuse {
-            _same_process_backing_share: same_process_backing_share,
+            same_process_backing_share,
+            #[cfg(test)]
+            surface_id: surface_id.to_string(),
         })
     }
 }

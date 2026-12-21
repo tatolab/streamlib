@@ -15,8 +15,9 @@ use crate::core::{Error, Result};
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::{
-    HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, HostVulkanTimelineSemaphore,
-    VulkanAccess, VulkanBufferLike, VulkanComputeKernel, VulkanStage,
+    HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, HostVulkanQueueSubmissionsUsingAResource,
+    HostVulkanTimelineSemaphore, VulkanAccess, VulkanBufferLike, VulkanComputeKernel,
+    VulkanGraphicsKernel, VulkanStage,
 };
 
 mod command_recorder_barriers_and_layout_transitions;
@@ -31,6 +32,46 @@ mod tests;
 
 pub(crate) use command_recorder_clears::WholeTextureClearedTo;
 pub use rhi_command_recorder_handle::RhiCommandRecorder;
+
+/// A kernel a recording recorded, kept by the recorder until the recording's
+/// submission has completed: one let go of meanwhile is destroyed only then,
+/// by the recorder, never on a thread that would wait for that submission.
+enum KernelARecordingRecorded {
+    Compute(VulkanComputeKernel),
+    Graphics(VulkanGraphicsKernel),
+}
+
+impl KernelARecordingRecorded {
+    fn submissions_using_it(&self) -> &HostVulkanQueueSubmissionsUsingAResource {
+        match self {
+            Self::Compute(kernel) => kernel.host_inner().submissions_using_it(),
+            Self::Graphics(kernel) => kernel.host_inner().submissions_using_it(),
+        }
+    }
+}
+
+/// A kernel a recording is recording, borrowed until the recorder keeps it.
+#[derive(Clone, Copy)]
+enum AKernelBeingRecorded<'kernel> {
+    Compute(&'kernel VulkanComputeKernel),
+    Graphics(&'kernel VulkanGraphicsKernel),
+}
+
+impl<'kernel> AKernelBeingRecorded<'kernel> {
+    fn submissions_using_it(self) -> &'kernel HostVulkanQueueSubmissionsUsingAResource {
+        match self {
+            Self::Compute(kernel) => kernel.host_inner().submissions_using_it(),
+            Self::Graphics(kernel) => kernel.host_inner().submissions_using_it(),
+        }
+    }
+
+    fn kept(self) -> KernelARecordingRecorded {
+        match self {
+            Self::Compute(kernel) => KernelARecordingRecorded::Compute(kernel.clone()),
+            Self::Graphics(kernel) => KernelARecordingRecorded::Graphics(kernel.clone()),
+        }
+    }
+}
 
 /// Image-to-buffer / buffer-to-image copy region.
 ///
@@ -156,6 +197,12 @@ pub(crate) struct RhiCommandRecorderInner {
     /// The queue completion timeline value the latest accepted submission
     /// signals.
     latest_submission: HostVulkanQueueSubmissionsSnapshot,
+    /// Each kernel the open recording recorded, kept until its submission is
+    /// noted on it once the queue takes it.
+    kernels_recorded_since_begin: Vec<KernelARecordingRecorded>,
+    /// Each kernel the submission in flight recorded, kept until that
+    /// submission has completed.
+    kernels_kept_until_the_submission_in_flight_completes: Vec<KernelARecordingRecorded>,
     /// Set by [`Self::time_each_recording_on_the_gpu`].
     gpu_timestamps: Option<command_recorder_gpu_timing::RecorderGpuTimestamps>,
     state: Mutex<RecorderState>,
@@ -222,6 +269,8 @@ impl RhiCommandRecorderInner {
             completion_fence,
             submission_in_flight: false,
             latest_submission: HostVulkanQueueSubmissionsSnapshot::default(),
+            kernels_recorded_since_begin: Vec::new(),
+            kernels_kept_until_the_submission_in_flight_completes: Vec::new(),
             gpu_timestamps: None,
             state: Mutex::new(RecorderState::Idle),
         })
@@ -308,6 +357,9 @@ impl RhiCommandRecorderInner {
 
         *state = RecorderState::Recording;
         drop(state);
+        self.kernels_recorded_since_begin.clear();
+        self.kernels_kept_until_the_submission_in_flight_completes
+            .clear();
         self.record_the_opening_gpu_timestamp();
         Ok(())
     }
@@ -320,6 +372,13 @@ impl RhiCommandRecorderInner {
     /// Harmless when nothing is recording.
     pub(crate) fn abort_recording(&mut self) {
         *self.state.lock() = RecorderState::Idle;
+        self.kernels_recorded_since_begin.clear();
+    }
+
+    /// The fence the recorder's submissions signal, read by a test.
+    #[cfg(test)]
+    pub(crate) fn completion_fence(&self) -> vk::Fence {
+        self.completion_fence
     }
 
     fn expect_recording(&self, op: &'static str) -> Result<()> {

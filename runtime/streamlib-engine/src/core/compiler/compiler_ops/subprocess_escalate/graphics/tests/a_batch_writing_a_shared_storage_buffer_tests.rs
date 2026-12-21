@@ -209,11 +209,7 @@ fn a_batch_writing_a_storage_buffer_another_process_may_import_waits_for_the_gpu
     sandbox
         .host_inner()
         .hold_every_compute_batch_back_until(Arc::clone(&gate), 1);
-    let mut gpu = GpuLetGoOnDrop {
-        host_device: &host_device,
-        timeline: &gate,
-        let_go: false,
-    };
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));

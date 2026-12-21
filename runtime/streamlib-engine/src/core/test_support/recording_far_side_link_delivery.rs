@@ -55,8 +55,9 @@ pub(crate) struct RecordingOutOfProcessFarSideLinkDelivery {
     /// Whether the handover of a link to the far side fails, as one to a helper whose pipe
     /// broke does.
     pub(crate) refuses_links: Arc<std::sync::atomic::AtomicBool>,
-    /// Every depth in each step the far side was told, in order.
-    pub(crate) depths_in_each_step: Arc<parking_lot::Mutex<Vec<u32>>>,
+    /// Every place on the beat the far side was told, in order.
+    pub(crate) places_on_the_beat_told:
+        Arc<parking_lot::Mutex<Vec<crate::core::nodes::PlaceOnTheBeatToldToAFarSide>>>,
     /// Every contents edit the far side's node was asked for, in order.
     pub(crate) contents_edits_asked:
         Arc<parking_lot::Mutex<Vec<serde_json::Map<String, serde_json::Value>>>>,
@@ -131,9 +132,25 @@ impl crate::core::nodes::OutOfProcessFarSideLinkDelivery
         Ok(())
     }
 
-    fn tell_the_far_side_its_depth_in_each_step(&self, depth: u32) -> crate::core::Result<()> {
-        self.depths_in_each_step.lock().push(depth);
+    fn tell_the_far_side_its_place_on_the_beat(
+        &self,
+        told: &crate::core::nodes::PlaceOnTheBeatToldToAFarSide,
+    ) -> crate::core::Result<()> {
+        self.places_on_the_beat_told.lock().push(told.clone());
         Ok(())
+    }
+
+    fn beat_inbound_link_ids_it_was_told(&self) -> Option<Arc<[String]>> {
+        self.places_on_the_beat_told
+            .lock()
+            .iter()
+            .rev()
+            .find_map(|told| match told {
+                crate::core::nodes::PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(
+                    beat_inbound_link_ids,
+                ) => Some(Arc::clone(beat_inbound_link_ids)),
+                crate::core::nodes::PlaceOnTheBeatToldToAFarSide::ItsDepthInEachStep(_) => None,
+            })
     }
 
     fn hand_over_the_unlinked_input_values(

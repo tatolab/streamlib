@@ -139,7 +139,7 @@ pub struct OutputPortBagCountBoardEntry {
 /// A helper's callbacks in its project's steps, as it last wrote them: what the
 /// step barrier reads before it closes a step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("HelperProcessStepProgressBoardEntry")]
+#[type_name("HelperProcessStepProgressBoardEntryOfANodeThatMayFollowTheSteps")]
 #[repr(C)]
 pub struct HelperProcessStepProgressBoardEntry {
     /// One past the last step the helper's node finished; step `k` is finished
@@ -147,9 +147,12 @@ pub struct HelperProcessStepProgressBoardEntry {
     pub steps_finished: u64,
     /// Callbacks of the node's started and not yet returned.
     pub callbacks_in_flight: u32,
-    /// The depth among the project's continuous nodes the helper's node waits at in each step:
+    /// The depth among the project's nodes that run in each step the helper's node waits at:
     /// it runs once the step's open wave reaches it.
     pub waits_at_depth: u32,
+    /// Nonzero while the helper's reactive node follows the steps of the continuous nodes
+    /// feeding it, so each step waits for it to finish.
+    pub follows_the_steps: u32,
 }
 
 /// The function-node call a helper process has under way, as it last wrote it:

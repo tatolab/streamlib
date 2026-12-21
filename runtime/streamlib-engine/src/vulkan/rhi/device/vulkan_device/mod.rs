@@ -13,6 +13,7 @@ use vulkanalia_vma as vma;
 use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::HostVulkanQueueSubmissionCompletionTimelines;
+use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submissions_using_a_resource::ResourcesDestroyedOnceTheirSubmissionsComplete;
 #[cfg(target_os = "linux")]
 use crate::vulkan::rhi::device::drm_modifier_probe::DrmModifierTable;
 use crate::vulkan::rhi::device::vulkan_device_selection::VulkanDevicePassOverReason;
@@ -49,6 +50,7 @@ mod metal_working_set_readings;
 #[cfg(target_os = "linux")]
 mod opaque_fd_memory_import_and_dma_buf_fd_refusal;
 mod ownership_transfer_and_uploads;
+pub(crate) use ownership_transfer_and_uploads::OneShotSubmissionInFlight;
 #[cfg(target_os = "linux")]
 mod pipeline_prewarm;
 mod queue_submission;
@@ -277,6 +279,10 @@ pub struct HostVulkanDevice {
     /// the engine, and not compute-only — the recorder is what present,
     /// staging and the tone mapper wait on too.
     counted_host_waits_on_gpu_work_count: AtomicUsize,
+    /// How long a kernel or acceleration structure let go of waits for the
+    /// submissions that used it, and how many were leaked when that ran out.
+    pub(crate) resources_destroyed_once_their_submissions_complete:
+        ResourcesDestroyedOnceTheirSubmissionsComplete,
     /// A completion timeline per queue, signaled by every
     /// [`Self::submit_to_queue`]. `None` only once `Drop` has destroyed them.
     queue_submission_completion_timelines: Option<HostVulkanQueueSubmissionCompletionTimelines>,

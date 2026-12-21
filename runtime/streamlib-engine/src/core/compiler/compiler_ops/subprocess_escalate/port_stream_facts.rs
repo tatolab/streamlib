@@ -46,6 +46,14 @@ pub(crate) struct WhatAHelperPlacedNodeReaches {
     /// The id and the latest epoch of each frame program the node declared,
     /// which outlive the helper that declared them.
     pub(crate) frame_program_epochs: Arc<FrameProgramEpochsOfOneNode>,
+    /// How the node writes its device's frames on its project's beat; `None` for a helper no
+    /// node's context spawned.
+    pub(crate) device_frames_on_the_projects_beat:
+        Option<crate::core::context::DeviceFramesOnTheProjectsBeat>,
+    /// How each tick the node's frame programs submit is published as one of its project's
+    /// render submissions; `None` for a helper no node's context spawned.
+    pub(crate) render_submissions_of_the_node:
+        Option<crate::core::context::RenderSubmissionsOfOneNode>,
 }
 
 /// Replace the stream facts the helper's output port carries.

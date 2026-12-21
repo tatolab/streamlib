@@ -68,7 +68,7 @@ impl GpuContextFullAccess {
 
     /// Allocate an OPAQUE_FD-exportable `VkBuffer` as a `Buffer`
     /// (`device_local` picks VRAM-resident vs HOST_VISIBLE). The
-    /// OPAQUE_FD/CUDA producer allocation (#1262).
+    /// OPAQUE_FD/CUDA producer allocation.
     pub fn create_opaque_fd_export_buffer(
         &self,
         byte_size: u64,
@@ -89,7 +89,7 @@ impl GpuContextFullAccess {
 
     /// Wrap an OPAQUE_FD `Buffer` as a `PixelBuffer` sharing the
     /// same allocation so it can register through the surface-store
-    /// `register_pixel_buffer_with_timeline` path (#1262).
+    /// `register_pixel_buffer_with_timeline` path.
     pub fn wrap_storage_buffer_as_pixel_buffer(
         &self,
         storage_buffer: &crate::core::rhi::Buffer,
@@ -108,8 +108,8 @@ impl GpuContextFullAccess {
     }
 
     /// Per-frame CUDA producer copy: image→buffer in one host-device
-    /// submission with optional `consume_done` wait + `produce_done`
-    /// signal (#1262).
+    /// submission signaling `produce_done`, refused while the consumer has
+    /// not reached `consume_done`, which is never waited on.
     pub fn copy_texture_to_storage_buffer_and_signal(
         &self,
         source_texture: &crate::core::rhi::Texture,

@@ -23,6 +23,8 @@ mod frame_program_retained_declared_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod frame_programs_of_one_helper;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod imported_versions_leased;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod linux_and_macos;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod neither_linux_nor_macos;

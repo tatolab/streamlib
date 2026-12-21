@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use streamlib::sdk::context::BeatTickPublishedAfter;
 use streamlib::sdk::execution::node_scheduling_loop::{
     NodeSchedulingLoopControl, NodeSchedulingLoopHost,
     run_continuous_scheduling_loop_on_its_project_clock,
@@ -21,7 +22,8 @@ use streamlib::sdk::execution::node_scheduling_loop::{
 use streamlib::sdk::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 
 use crate::python_helper_project_clock::{
-    HelperProcessProjectClock, depth_of_this_helpers_node_in_each_step,
+    HelperProcessProjectClock, beat_inbound_links_of_this_helpers_node,
+    depth_of_this_helpers_node_in_each_step, helper_project_clock_beat_tick_published_after,
     helper_project_clock_step_open_to_its_node,
 };
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
@@ -104,9 +106,13 @@ pub(crate) fn run_the_scheduling_loop_of_this_helper(
         raised_from_python: None,
     };
     match execution_mode {
-        "reactive" => {
-            python.detach(|| run_reactive_scheduling_loop("this helper's node", &mut host))
-        }
+        "reactive" => python.detach(|| {
+            run_reactive_scheduling_loop(
+                "this helper's node",
+                &mut host,
+                &HelperProcessProjectClock,
+            )
+        }),
         "continuous" if paced_by_real_time => {
             python.detach(|| run_continuous_scheduling_loop_on_real_time(&mut host, interval_ms))
         }
@@ -181,6 +187,54 @@ impl NodeSchedulingLoopHostInThisHelper {
             writer.note_it_waits_at_depth(depth);
             self.depth_noted = Some(depth);
         }
+    }
+
+    /// What `found` finds on this helper's project clock board, waiting up to `longest_wait`
+    /// for the board's next publish when it finds nothing now; `None` when it finds nothing then,
+    /// or a lifecycle command arrived, which this takes.
+    fn wait_on_the_project_clock_board_for<Found>(
+        &mut self,
+        longest_wait: Duration,
+        found: impl Fn() -> Option<Found>,
+    ) -> Option<Found> {
+        if let Some(found_now) = found() {
+            return Some(found_now);
+        }
+        let Some(publish_listener) = self
+            .link_data_access()
+            .project_clock_board_publish_listener_of_this_helper()
+        else {
+            std::thread::sleep(longest_wait);
+            return found();
+        };
+        let mut fds = [
+            libc::pollfd {
+                fd: publish_listener.file_descriptor(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            self.lifecycle_command_arrival_pollfd(),
+        ];
+        match poll_readable(&mut fds, longest_wait) {
+            Ok(_) => {
+                if fds[0].revents & libc::POLLIN != 0 {
+                    publish_listener.take_every_publish_noted();
+                }
+                if fds[1].revents & libc::POLLIN != 0 {
+                    self.take_the_control_its_fd_announced();
+                    return None;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {
+                self.after_a_signal_interrupted_a_wait();
+                return None;
+            }
+            Err(e) => {
+                tracing::warn!("this helper's wait on its project clock board failed: {e}");
+                std::thread::sleep(longest_wait);
+            }
+        }
+        found()
     }
 
     fn lifecycle_command_arrival_pollfd(&self) -> libc::pollfd {
@@ -314,48 +368,37 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         longest_wait: Duration,
     ) -> Option<u64> {
         self.note_the_depth_this_helpers_node_waits_at();
-        let a_step_opened_after = |step_index: Option<u64>| {
-            step_index.filter(|step_index| after.is_none_or(|after| *step_index > after))
+        let a_step_opened_after = || {
+            helper_project_clock_step_open_to_its_node()
+                .filter(|step_index| after.is_none_or(|after| *step_index > after))
         };
-        if let Some(step_index) = a_step_opened_after(helper_project_clock_step_open_to_its_node())
-        {
-            return Some(step_index);
-        }
-        let Some(publish_listener) = self
+        self.wait_on_the_project_clock_board_for(longest_wait, a_step_opened_after)
+    }
+
+    fn wait_for_a_beat_tick_published_after(
+        &mut self,
+        after: Option<i64>,
+        longest_wait: Duration,
+    ) -> BeatTickPublishedAfter {
+        let found = || {
+            Some(helper_project_clock_beat_tick_published_after(after))
+                .filter(|found| *found != BeatTickPublishedAfter::NoneYet)
+        };
+        self.wait_on_the_project_clock_board_for(longest_wait, found)
+            .unwrap_or(BeatTickPublishedAfter::NoneYet)
+    }
+
+    fn beat_inbound_link_ids(&self) -> Option<Arc<[String]>> {
+        beat_inbound_links_of_this_helpers_node()
+    }
+
+    fn note_whether_it_follows_the_steps(&mut self, follows_the_steps: bool) {
+        if let Some(writer) = self
             .link_data_access()
-            .project_clock_board_publish_listener_of_this_helper()
-        else {
-            std::thread::sleep(longest_wait);
-            return a_step_opened_after(helper_project_clock_step_open_to_its_node());
-        };
-        let mut fds = [
-            libc::pollfd {
-                fd: publish_listener.file_descriptor(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            self.lifecycle_command_arrival_pollfd(),
-        ];
-        match poll_readable(&mut fds, longest_wait) {
-            Ok(_) => {
-                if fds[0].revents & libc::POLLIN != 0 {
-                    publish_listener.take_every_publish_noted();
-                }
-                if fds[1].revents & libc::POLLIN != 0 {
-                    self.take_the_control_its_fd_announced();
-                    return None;
-                }
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {
-                self.after_a_signal_interrupted_a_wait();
-                return None;
-            }
-            Err(e) => {
-                tracing::warn!("this helper's wait for its next step failed: {e}");
-                std::thread::sleep(longest_wait);
-            }
+            .loss_count_board_writer_of_this_helper()
+        {
+            writer.note_whether_it_follows_the_steps(follows_the_steps);
         }
-        a_step_opened_after(helper_project_clock_step_open_to_its_node())
     }
 }
 

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, TypedDict
 from ._runtime_lend import runtime_backed_function, runtime_backed_protocol
 
 if TYPE_CHECKING:
-    from .clock import ProjectClockReading, TickOfARun
+    from .clock import ProjectClockReading, RenderSubmissionsReading, TickOfARun
     from ._gpu_protocols import GpuContextFullAccess, GpuContextLimitedAccess
     from .stream_facts import PortStreamFacts
     from ._message import Message
@@ -511,6 +511,13 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
         Every node on one tick reads the same values, so move by `tick.dt` rather than by the
         difference of two `time` readings, which wobbles with when a node reads the clock.
         """
+        ...
+
+    @property
+    def render_submissions(self) -> RenderSubmissionsReading | None:
+        """The GPU submissions of the project's renders as the engine last published them, so
+        work run on the GPU outside the engine runs while the GPU is free of them; `None` where
+        the node's process reads no project clock."""
         ...
 
     @property

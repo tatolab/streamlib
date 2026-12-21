@@ -47,6 +47,29 @@ pub enum VideoError {
         profile: &'static str,
         answer: vk::Result,
     },
+    /// The frame the encoder was handed as `submission_number` did not
+    /// finish encoding within `waited`, so it was let go of unread instead
+    /// of waited on further.
+    EncodeStalled {
+        submission_number: u64,
+        waited: std::time::Duration,
+    },
+    /// The frame handed as `submission_number` predicts from frame
+    /// `frame_not_encoded`, which was not encoded, so it is let go of too.
+    EncodedFromAFrameNotEncoded {
+        submission_number: u64,
+        frame_not_encoded: u64,
+    },
+    /// Every encode slot is held, the next one by frame `frame_holding_it`,
+    /// which the GPU still holds after it was let go of unread, so no frame
+    /// is taken until the GPU is done with it.
+    EncodeSlotStillOnTheGpu { frame_holding_it: u64 },
+    /// A pixel buffer's copy into the encoder's canvas did not land within
+    /// `waited`; the canvas is not written again until it has.
+    PixelBufferCopyStalled { waited: std::time::Duration },
+    /// The last pixel buffer's copy into the encoder's canvas is still on
+    /// the GPU, so the next is not copied over it.
+    PixelBufferCopyStillOnTheGpu,
 }
 
 impl std::fmt::Display for VideoError {
@@ -86,6 +109,38 @@ impl std::fmt::Display for VideoError {
                 f,
                 "the device's Vulkan Video decode does not support {profile} (the capability \
                  query answered {answer:?})"
+            ),
+            Self::EncodeStalled {
+                submission_number,
+                waited,
+            } => write!(
+                f,
+                "frame {submission_number} did not finish encoding within {waited:?}, so it was \
+                 let go of unread; the next frame starts a new group"
+            ),
+            Self::EncodedFromAFrameNotEncoded {
+                submission_number,
+                frame_not_encoded,
+            } => write!(
+                f,
+                "frame {submission_number} predicts from frame {frame_not_encoded}, which was not \
+                 encoded, so it was let go of too; the next frame starts a new group"
+            ),
+            Self::PixelBufferCopyStalled { waited } => write!(
+                f,
+                "a pixel buffer's copy into the encoder's canvas did not land within {waited:?}; \
+                 the canvas is not written again until it has"
+            ),
+            Self::PixelBufferCopyStillOnTheGpu => write!(
+                f,
+                "the last pixel buffer's copy into the encoder's canvas is still on the GPU, so \
+                 the next is not copied over it"
+            ),
+            Self::EncodeSlotStillOnTheGpu { frame_holding_it } => write!(
+                f,
+                "every encode slot is held, the next by frame {frame_holding_it}, which the GPU \
+                 still holds after it was let go of unread; no frame is taken until the GPU is \
+                 done with it"
             ),
         }
     }

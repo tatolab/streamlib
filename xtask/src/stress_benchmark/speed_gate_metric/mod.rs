@@ -7,7 +7,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::measurement::SceneRenderMeasurement;
-use crate::render_score::moving_clip::project_beat_period_ms;
+use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeat;
+
+use crate::render_score::moving_clip::period_ms_of;
 
 /// The metrics of one Scene Render a baseline holds and the gate compares, in milliseconds
 /// unless named otherwise; a metric the run could not measure is absent.
@@ -160,7 +162,9 @@ impl SpeedGateMetric {
     /// ratio to the GPU time. The 99th percentile frame period moves the most: one run on a
     /// loaded box can spike it by two thirds, so its tolerance is set against the medians of
     /// three runs, which is what a stress project past it is read as once it runs twice more.
-    pub fn tolerance(self) -> SpeedGateMetricTolerance {
+    ///
+    /// Frame periods are judged on `beat`, the beat of the runs compared.
+    pub fn tolerance(self, beat: ProjectBeat) -> SpeedGateMetricTolerance {
         let (relative, absolute) = match self {
             Self::Frames => (0.10, 0.0),
             Self::FramePeriodMedian => (0.10, 0.5),
@@ -173,6 +177,7 @@ impl SpeedGateMetric {
             metric: self,
             relative,
             absolute,
+            beat_period_ms: period_ms_of(beat),
         }
     }
 
@@ -189,11 +194,6 @@ impl SpeedGateMetric {
     }
 }
 
-/// The median frame period past which a baseline's frames are taken to miss beats.
-fn median_period_taken_to_miss_beats_ms() -> f64 {
-    1.5 * project_beat_period_ms()
-}
-
 /// How far a metric may move the worse way from its baseline: a share of the baseline and an
 /// absolute amount past it, which keeps a small metric from failing on noise. The median frame
 /// period may move one beat further where the baseline's is past one and a half beats.
@@ -202,18 +202,25 @@ pub struct SpeedGateMetricTolerance {
     pub metric: SpeedGateMetric,
     pub relative: f64,
     pub absolute: f64,
+    /// The period of the beat the runs compared were on.
+    pub beat_period_ms: f64,
 }
 
 impl SpeedGateMetricTolerance {
+    /// The median frame period past which a baseline's frames are taken to miss beats.
+    fn median_period_taken_to_miss_beats_ms(&self) -> f64 {
+        1.5 * self.beat_period_ms
+    }
+
     /// What a median may move past its baseline with nothing slower. Frames that miss beats last
     /// a whole number of them, so runs of one commit have medians a beat apart; the frames drawn
     /// tell a slower run. A baseline does not say whether beats were missed, so one whose median
     /// is long is taken to miss them.
     fn period_the_median_may_land_past(&self, baseline_value: f64) -> f64 {
         if self.metric == SpeedGateMetric::FramePeriodMedian
-            && baseline_value > median_period_taken_to_miss_beats_ms()
+            && baseline_value > self.median_period_taken_to_miss_beats_ms()
         {
-            project_beat_period_ms()
+            self.beat_period_ms
         } else {
             0.0
         }
@@ -256,8 +263,8 @@ impl SpeedGateMetricTolerance {
         if self.metric == SpeedGateMetric::FramePeriodMedian {
             past.push(format!(
                 "+ {:.1} where the baseline's is over {:.1}",
-                project_beat_period_ms(),
-                median_period_taken_to_miss_beats_ms()
+                self.beat_period_ms,
+                self.median_period_taken_to_miss_beats_ms()
             ));
         }
         format!(

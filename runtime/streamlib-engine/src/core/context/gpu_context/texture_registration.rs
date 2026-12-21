@@ -5,6 +5,8 @@ use super::*;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::rhi::split_pool_slot_and_frame_generation;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::vulkan::rhi::OneShotSubmissionInFlight;
 
 impl GpuContext {
     /// Register a texture in the same-process texture cache.
@@ -249,24 +251,74 @@ impl GpuContext {
         ) else {
             return Ok(());
         };
-        let texture_cache = self.texture_cache.lock();
-        let Some(registration) = texture_cache.get(pool_slot_key_of_surface_id(surface_id)) else {
-            return Ok(());
+        let registration = {
+            let texture_cache = self.texture_cache.lock();
+            let Some(registration) = texture_cache.get(pool_slot_key_of_surface_id(surface_id))
+            else {
+                return Ok(());
+            };
+            registration.clone()
         };
-        let Some(layout_the_helper_released_in) = check_out_leases
-            .take_image_layout_a_check_out_holder_released_in(surface_id)?
-            .map(VulkanLayout)
-            .filter(|layout| *layout != VulkanLayout::UNDEFINED)
+        // A resolver finding no release waits for any acquire back of the slot
+        // that took it, so it never reads the layout from before the release
+        // while that acquire has yet to publish the one the helper left.
+        let Some((layout_the_helper_released_in, _acquire_back_running)) = self
+            .textures_acquired_back_in_flight
+            .take_a_release_once_no_acquire_back_of_the_slot_runs(
+                pool_slot_key_of_surface_id(surface_id),
+                || check_out_leases.take_image_layout_a_check_out_holder_released_in(surface_id),
+            )?
         else {
             return Ok(());
         };
-        if let Some(image) = registration.texture().vulkan_inner().image() {
-            self.device
-                .inner
-                .acquire_from_foreign(image, layout_the_helper_released_in.as_vk())?;
+        let layout_the_helper_released_in = VulkanLayout(layout_the_helper_released_in);
+        if layout_the_helper_released_in == VulkanLayout::UNDEFINED {
+            return Ok(());
         }
-        registration.update_layout(layout_the_helper_released_in);
-        Ok(())
+        // The acquire rewrites the image's layout, so it signals the texture's
+        // completion timeline in its own submission, as any write of it does,
+        // and publishes the layout before its value; answered once it has
+        // completed.
+        let Some(image) = registration.texture().vulkan_inner().image() else {
+            registration.update_layout(layout_the_helper_released_in);
+            return Ok(());
+        };
+        let submitted = self.submit_a_write_of_registered_textures(
+            &[&registration],
+            |wait_and_signals| {
+                self.device.inner.submit_an_acquire_from_foreign(
+                    image,
+                    layout_the_helper_released_in.as_vk(),
+                    wait_and_signals.wait,
+                    wait_and_signals.signals,
+                )
+            },
+            |_| registration.update_layout(layout_the_helper_released_in),
+        );
+        // An acquire back refused before it was submitted published no layout,
+        // so the release goes back before the slot stops being marked as
+        // acquired back: a resolver waiting on it, or any after it, takes the
+        // release again rather than reading the layout from before it.
+        let (acquire_in_flight, _completions) = match submitted {
+            Ok(submitted) => submitted,
+            Err(refused) => {
+                if let Err(put_back_refused) = check_out_leases
+                    .put_back_an_image_layout_a_check_out_holder_released_in(
+                        surface_id,
+                        layout_the_helper_released_in.0,
+                    )
+                {
+                    tracing::warn!(
+                        surface_id,
+                        %put_back_refused,
+                        "the release of a texture whose acquire back was refused could not be \
+                         put back, so the texture keeps the layout from before the release"
+                    );
+                }
+                return Err(refused);
+            }
+        };
+        acquire_in_flight.map_or(Ok(()), OneShotSubmissionInFlight::wait_for_completion)
     }
 
     /// The texture a producer registered of its own under `surface_id`

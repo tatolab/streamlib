@@ -4,7 +4,8 @@
 //! The member of a bundle input a link ends at, put into the bundle the input reads as each of
 //! its messages arrives. Every link ending at a member of one input is bound to that input's one
 //! port, which keeps the newest value each has carried, so the reader takes one message built
-//! from all of them, stamped and numbered as the message that arrived last. A bundle holding a
+//! from all of them, stamped and numbered as the message that arrived last, and written on the
+//! latest tick of the project's beat any of them was. A bundle holding a
 //! Texture, Audio or an encoded member is built as one Bundle frame, each such member the newest
 //! message its link carried, a Texture by the pool slot it names.
 
@@ -51,6 +52,9 @@ pub(crate) struct NewestOfEachMemberPutAtTheRead {
     pub(crate) small_members: Map<String, Value>,
     /// Each Texture, Audio or encoded member's newest message, by name.
     heavy_members: BTreeMap<String, HeldHeavyMember>,
+    /// The tick of the project's beat each member's newest message was written on, by name, for
+    /// each written on one.
+    beat_tick_of_each_member: BTreeMap<String, i64>,
 }
 
 /// A Texture, Audio or encoded member's newest message, and the claim on the frame it names.
@@ -74,6 +78,28 @@ impl NewestOfEachMemberPutAtTheRead {
     pub(crate) fn forget_the_member(&mut self, member: &str) {
         self.small_members.remove(member);
         self.heavy_members.remove(member);
+        self.beat_tick_of_each_member.remove(member);
+    }
+
+    /// Note `beat_tick` as the tick of the project's beat the newest message of `member` was
+    /// written on, or that it was written on none.
+    fn note_the_beat_tick_of_the_member(&mut self, member: &str, beat_tick: Option<i64>) {
+        match beat_tick {
+            Some(beat_tick) => {
+                self.beat_tick_of_each_member
+                    .insert(member.to_owned(), beat_tick);
+            }
+            None => {
+                self.beat_tick_of_each_member.remove(member);
+            }
+        }
+    }
+
+    /// The latest tick of the project's beat any member held was written on: the tick of the
+    /// message built from them, so a run capped at an earlier tick reads no member of a later
+    /// one. `None` when no member held was written on a tick.
+    fn the_latest_beat_tick_of_the_members(&self) -> Option<i64> {
+        self.beat_tick_of_each_member.values().max().copied()
     }
 
     /// Hold `payload`, the newest message of the heavy member `member`, of `descriptor`, over
@@ -197,7 +223,8 @@ impl MemberPutAtTheRead {
                 payload_byte_len,
                 payload_descriptor: packed.payload_descriptor,
                 ..*header
-            },
+            }
+            .written_on_the_beat_tick(newest.the_latest_beat_tick_of_the_members()),
             packed.payload,
         )))
     }
@@ -224,6 +251,7 @@ impl MemberPutAtTheRead {
                 },
             )?;
             newest.small_members.insert(self.member.name.clone(), value);
+            newest.note_the_beat_tick_of_the_member(&self.member.name, header.beat_tick());
             return Ok(());
         }
         refuse_a_heavy_member_message_of_another_kind(
@@ -237,6 +265,7 @@ impl MemberPutAtTheRead {
             payload,
             claim_of_a_pooled_gpu_frame,
         );
+        newest.note_the_beat_tick_of_the_member(&self.member.name, header.beat_tick());
         Ok(())
     }
 

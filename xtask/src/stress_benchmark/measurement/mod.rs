@@ -13,7 +13,7 @@ use super::inference_overlap::{
 };
 use super::pacing::StressPacing;
 use super::records::{FrameRecord, InferenceRecord, MeasuredWindow, SubmissionSplit};
-use crate::render_score::moving_clip::FrameTimeSpread;
+use crate::render_score::moving_clip::TimePercentiles;
 
 /// The median, 99th percentile and worst of a series, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -23,8 +23,8 @@ pub struct Spread {
     pub worst_ms: f64,
 }
 
-impl From<FrameTimeSpread> for Spread {
-    fn from(spread: FrameTimeSpread) -> Self {
+impl From<TimePercentiles> for Spread {
+    fn from(spread: TimePercentiles) -> Self {
         Self {
             median_ms: spread.median_ms,
             p99_ms: spread.ninety_ninth_percentile_ms,
@@ -40,7 +40,7 @@ impl Spread {
         if values_ms.is_empty() {
             return Ok(None);
         }
-        Ok(Some(FrameTimeSpread::of(values_ms)?.into()))
+        Ok(Some(TimePercentiles::of(values_ms)?.into()))
     }
 }
 
@@ -284,7 +284,7 @@ fn scene_render_over(
         frames.iter().filter_map(|frame| pick(frame)).collect()
     };
     let spread = |values: &[f64], what: &str| -> Result<Spread> {
-        Ok(FrameTimeSpread::of(values)
+        Ok(TimePercentiles::of(values)
             .with_context(|| format!("{node_run_id}'s {what} over the window"))?
             .into())
     };

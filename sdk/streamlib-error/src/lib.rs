@@ -251,6 +251,16 @@ pub enum Error {
     },
 
     #[error(
+        "the shared buffer's consumer has released up to {released}, short of the \
+         {value_this_write_overwrites} a write overwrites, so the producer drops this frame \
+         rather than wait on another process"
+    )]
+    SharedBufferNotYetReleasedByItsConsumer {
+        released: u64,
+        value_this_write_overwrites: u64,
+    },
+
+    #[error(
         "GPU pool '{pool}' already has {claimant_column_limit} interpreters claiming its frames,          the most its claim table holds, so this interpreter's link to it is refused"
     )]
     GpuPoolClaimantColumnsExhausted {

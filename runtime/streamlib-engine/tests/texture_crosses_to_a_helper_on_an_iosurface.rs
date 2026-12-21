@@ -23,7 +23,8 @@ use std::time::Duration;
 use iosurface_texture_test_pattern::engine_pattern_byte;
 use streamlib_consumer_rhi::VulkanLayout;
 use streamlib_engine::apple_surface_share::{
-    ConsumerReleaseOutcome, CrossProcessTimelinePair, IOSurfaceShareState, MachSurfaceShareService,
+    ConsumerReleaseOutcome, CrossProcessTimelinePair, HelperSignaledValueWatch,
+    IOSurfaceShareState, MachSurfaceShareService,
 };
 use streamlib_engine::core::context::{GpuContext, SurfaceStore};
 use streamlib_engine::core::rhi::{Texture, TextureDescriptor, TextureFormat, TextureUsages};
@@ -262,11 +263,19 @@ fn read_back_through_a_helper(label: &str, write_the_pattern: bool) -> Option<St
 
     let read = helper.next_line();
     assert_eq!(helper.next_line(), "RELEASED");
+    let watch = HelperSignaledValueWatch::start("texture-test-watch")
+        .expect("the helper-signaled value watch starts");
+    let (released, release) = mpsc::channel();
+    engine
+        .pair
+        .release_once_the_consumer_does_or_force_past_the_bound(&watch, 1, move |outcome| {
+            let _ = released.send(outcome);
+        });
     assert!(matches!(
-        engine
-            .pair
-            .wait_for_consumer_release(1)
-            .expect("the engine's wait on the helper's release"),
+        release
+            .recv()
+            .expect("the watch settles the helper's release")
+            .expect("a settled release"),
         ConsumerReleaseOutcome::Released
     ));
     assert!(helper.wait_for_exit().success());
