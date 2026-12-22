@@ -159,7 +159,7 @@ pub(super) fn answered(
     let mut answered =
         FrameProgramTickAnswered::of(delta.program_id, delta.epoch, delta.tick, outcome);
     answered.batch_number = 7;
-    answered.bytes_read_from_the_helpers_socket = 1234;
+    answered.bytes_read_from_the_helpers_sockets = 1234;
     answered
 }
 

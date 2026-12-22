@@ -40,7 +40,7 @@ fn a_frame_answers_its_submission_split_and_each_tick_s_whole_gpu_time() {
         answer.cpu_ns_through_the_submit = 1_000_000;
         answer.gpu_wait_ns = 2_000_000;
         answer.handled_ns = 4_000_000;
-        answer.bytes_of_requests_read_from_the_helpers_socket = 512;
+        answer.bytes_of_requests_read_from_the_helpers_sockets = 512;
         answer.host_waits_on_gpu_work_ns = 1_500_000;
         answer.frames_in_flight = 2;
         if delta.tick == 2 {

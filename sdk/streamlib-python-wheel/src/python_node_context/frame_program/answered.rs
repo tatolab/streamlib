@@ -285,9 +285,9 @@ impl PythonFrameProgram {
                         gpu_times_kept_for_the_next_frame_that_runs,
                     ),
                     bytes_the_engine_read_from_this_helper: answered
-                        .bytes_read_from_the_helpers_socket,
+                        .bytes_read_from_the_helpers_sockets,
                     bytes_of_the_requests_the_engine_read_from_this_helper: answered
-                        .bytes_of_requests_read_from_the_helpers_socket,
+                        .bytes_of_requests_read_from_the_helpers_sockets,
                     host_waits_on_gpu_work_ms: milliseconds(answered.host_waits_on_gpu_work_ns),
                     frames_in_flight: answered.frames_in_flight,
                     split: SubmissionSplit {

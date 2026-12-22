@@ -764,6 +764,55 @@ fn the_native_escalate_socket_answers_escalates_and_refuses_everything_else() {
     tear_the_bridge_down_and_join_its_threads(bridge);
 }
 
+/// What the helper's native code asks over its own socket counts among what
+/// the engine read from the helper, as a request.
+#[test]
+fn a_native_escalate_counts_among_the_requests_read_from_its_helper() {
+    const TEST: &str = "a_native_escalate_counts_among_the_requests_read_from_its_helper";
+    let Some(sandbox) = gpu_sandbox_or_skip(TEST) else {
+        return;
+    };
+
+    let (parent_end, _child_end) = UnixStream::pair().expect("socketpair");
+    let (native_parent_end, native_child_end) = UnixStream::pair().expect("socketpair");
+    let bytes_read_from_the_helper = Arc::new(BytesReadFromAHelperProcess::default());
+    let bridge = SubprocessBridge::new(
+        parent_end,
+        Some(native_parent_end),
+        sandbox,
+        "p-native-count-test".into(),
+        WhatAHelperPlacedNodeReaches {
+            bytes_read_from_the_helper: Arc::clone(&bytes_read_from_the_helper),
+            ..Default::default()
+        },
+        None,
+    )
+    .expect("bridge construction");
+
+    let request = serde_json::json!({
+        "rpc": "escalate_request",
+        "op": "release_handle",
+        "request_id": "r-native-counted",
+        "handle_id": "held-by-no-one",
+    });
+    let mut native_writer = BufWriter::new(native_child_end.try_clone().expect("clone native end"));
+    let mut native_reader = BufReader::new(native_child_end);
+    write_frame(&mut native_writer, &request).expect("write the request");
+    read_frame(&mut native_reader).expect("the request's answer");
+
+    let sent = 4 + serialized_frame(&request)
+        .expect("the request serializes")
+        .len() as u64;
+    assert_eq!(
+        [
+            bytes_read_from_the_helper.every_byte(),
+            bytes_read_from_the_helper.bytes_of_requests()
+        ],
+        [sent; 2]
+    );
+    tear_the_bridge_down_and_join_its_threads(bridge);
+}
+
 /// A helper whose callback waits on a service that never accepts, as a
 /// `BrowserSource`'s does when the browser host cannot start: asked to stop,
 /// or gone, it is waited on no longer.
