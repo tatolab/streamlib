@@ -70,6 +70,13 @@ pub(super) struct ImportedVersionReadByOneSlot {
     awaited: Option<ImportedVersionAwaited>,
 }
 
+impl ImportedVersionReadByOneSlot {
+    /// The version the slot reads, as the delta that named it did.
+    pub(super) fn version_read(&self) -> FrameProgramDeltaImportedSlot {
+        self.read.named
+    }
+}
+
 /// The version each imported slot of one declaration of a program last read,
 /// by the import's place among the program's imports, each leased until its
 /// reader reads another.

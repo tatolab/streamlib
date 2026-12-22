@@ -568,7 +568,7 @@ pub(crate) fn refused_naming_no_program(delta: &FrameProgramDelta) -> FrameProgr
 /// refused or dropped leaves it leasing the versions the last tick that ran
 /// read, and a version the tick claimed is held on only by its submission,
 /// where one was queued before the refusal. The answer names the frame each
-/// export published, the CPU's timings, and the GPU time of each pass of
+/// export published, the frame each import read, the CPU's timings, and the GPU time of each pass of
 /// the program's earlier ticks found complete since its last answer that
 /// carried them, by tick and pass. The answer to a tick that ran also names
 /// how many of the node's frames are on the GPU, and how long the engine
@@ -708,10 +708,10 @@ fn the_tick_answered(
     };
     let mut answered = match run_one_tick(sandbox, registry, &mut current.resolved, tick, turn) {
         Ok(OneTickAnswered::Run(run)) => {
+            let answered = answer_of_a_run(delta, &run, &version_each_slot_reads);
             current
                 .imported_versions_leased
                 .lease_the_versions_read(version_each_slot_reads);
-            let answered = answer_of_a_run(delta, &run);
             ticks_awaiting_their_gpu_times.push_back(TickAwaitingItsGpuTimes {
                 batch_number: run.batch_number,
                 tick: delta.tick,
@@ -924,8 +924,13 @@ fn refuse_a_viewport_or_scissor_of_the_tick(
     Ok(())
 }
 
-/// The answer to the tick `delta` names, which ran as `run`.
-fn answer_of_a_run(delta: &FrameProgramDelta, run: &PassListRun) -> FrameProgramTickAnswered {
+/// The answer to the tick `delta` names, which ran as `run`, each imported
+/// slot reading its version of `version_each_slot_reads`.
+fn answer_of_a_run(
+    delta: &FrameProgramDelta,
+    run: &PassListRun,
+    version_each_slot_reads: &[Option<ImportedVersionReadByOneSlot>],
+) -> FrameProgramTickAnswered {
     let mut answered = FrameProgramTickAnswered::of(
         delta.program_id,
         delta.epoch,
@@ -954,6 +959,16 @@ fn answer_of_a_run(delta: &FrameProgramDelta, run: &PassListRun) -> FrameProgram
         exported_count += 1;
     }
     answered.exported_count = exported_count;
+    for (entry, read) in answered
+        .imports_read
+        .iter_mut()
+        .zip(version_each_slot_reads)
+    {
+        *entry = read.as_ref().map_or(
+            FrameProgramDeltaImportedSlot::NONE,
+            ImportedVersionReadByOneSlot::version_read,
+        );
+    }
     answered
 }
 

@@ -52,8 +52,20 @@ pub(crate) struct FrameRan {
     pub(crate) host_waits_on_gpu_work_ms: f64,
     pub(crate) host_waits_on_gpu_work_in_the_submission_ms: f64,
     pub(crate) frames_in_flight: u32,
+    /// What each imported slot of the declaration read, in the delta's order.
+    pub(crate) read_by_each_import: Vec<FrameReadByOneImport>,
     /// Where the frame's submission spent its time, as a pass list's does.
     pub(crate) split: SubmissionSplit,
+}
+
+/// The frame one imported slot read in a frame that ran.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FrameReadByOneImport {
+    /// The stand-in the declaration names the import by.
+    pub(crate) import: String,
+    /// The surface id of the frame it read; `None` where the frame named none
+    /// for it.
+    pub(crate) surface_id: Option<String>,
 }
 
 /// Where one frame stands: what it sets while its scope is open, whether
@@ -552,6 +564,28 @@ impl PythonFrameProgramFrame {
             });
             Ok(())
         })
+    }
+
+    /// The surface id of the frame the imported slot `imported` read: the one
+    /// this frame named with `import_frame`, or an earlier one of a node on
+    /// another rate whose newer frame the GPU still wrote. `None` until the
+    /// frame ran, and for a slot it named no frame for.
+    fn surface_id_read_by(
+        &self,
+        imported: &Bound<'_, PythonPassListTexture>,
+    ) -> PyResult<Option<String>> {
+        let stand_in = &imported.get().stand_in;
+        self.ran(|ran| {
+            ran.read_by_each_import
+                .iter()
+                .find(|read| read.import == *stand_in)
+                .map(|read| read.surface_id.clone())
+                .ok_or_else(|| {
+                    PyValueError::new_err("this frame's program declared no such imported slot")
+                })
+        })
+        .transpose()
+        .map(Option::flatten)
     }
 
     /// The program's count of this frame; `None` until it ran.

@@ -8,7 +8,7 @@
 use streamlib::sdk::iceoryx2::{FrameProgramDeltaImportedSlot, FrameProgramTickOutcome};
 
 use super::tests::{
-    A_FRAME_THIS_HELPER_READ, StandInEngine, THE_SLOT_OF_A_FRAME_THIS_HELPER_READ,
+    A_FRAME_THIS_HELPER_READ, StandInEngine, THE_SLOT_OF_A_FRAME_THIS_HELPER_READ, answered,
     run_against_a_stand_in_parent, words_at,
 };
 
@@ -190,6 +190,46 @@ with program.frame() as frame:
     assert_eq!(
         delta.imported[1], THE_SLOT_OF_A_FRAME_THIS_HELPER_READ,
         "the frame the second import names, at its own place"
+    );
+}
+
+/// A frame that ran says which frame each import read, by the surface id it is
+/// published under: the one it named, or the one before where the engine
+/// answers that, and none for an import it named no frame for or before it ran.
+///
+/// Red with the frame named answered back: the second frame says it read the
+/// frame the GPU still writes.
+#[test]
+fn a_frame_that_ran_says_which_frame_each_import_read() {
+    let engine = StandInEngine::answering(|delta| {
+        let mut answered = answered(delta, FrameProgramTickOutcome::Submitted);
+        answered.imports_read = delta.imported;
+        if delta.tick == 2 {
+            answered.imports_read[1].generation -= 1;
+        }
+        answered
+    });
+    run_against_a_stand_in_parent(
+        &engine,
+        &format!(
+            r#"
+replies.append(retained(epoch=1, arena_bytes=0, slots=[], imports=[0, 1]))
+with program.declare() as declaration:
+    video = declaration.imported("video", "texture", "rgba8_unorm", ["texture_binding"])
+    mask = declaration.imported("mask", "texture", "rgba8_unorm", ["texture_binding"])
+    held = declaration.transient("held", 8, 8, "rgba8_unorm", ["texture_binding"])
+with program.frame() as frame:
+    frame.import_frame(mask, "{A_FRAME_THIS_HELPER_READ}")
+    assert frame.surface_id_read_by(mask) is None, "it has not run"
+assert frame.surface_id_read_by(mask) == "{A_FRAME_THIS_HELPER_READ}"
+assert frame.surface_id_read_by(video) is None
+with program.frame() as behind:
+    behind.import_frame(mask, "{A_FRAME_THIS_HELPER_READ}")
+assert behind.surface_id_read_by(mask) == "camera-slot-3#6", behind.surface_id_read_by(mask)
+no_import = raised(lambda: behind.surface_id_read_by(held))
+assert isinstance(no_import, ValueError), repr(no_import)
+"#
+        ),
     );
 }
 

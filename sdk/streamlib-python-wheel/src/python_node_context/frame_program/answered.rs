@@ -26,12 +26,13 @@ use super::super::pass_list_textures::{
     what_a_stand_in_names_as,
 };
 use super::super::submission_split::{Exchanged, SubmissionSplit, milliseconds};
-use super::frame::{FramePending, FrameRan};
+use super::frame::{FramePending, FrameRan, FrameReadByOneImport};
 use super::handles::{DeclarationOfAProgram, PythonFrameProgramGpuTimes, extent_shifted};
 use super::{
     FrameOneExportPublished, FrameProgramDeclared, FrameProgramState, FramesTheLatestFrameExported,
     HandleOfAnExportedFrame, PassNamesOfATick, PythonFrameProgram, TICKS_WHOSE_PASS_NAMES_ARE_KEPT,
 };
+use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 
 /// How a refusal names a resource a declaration named by `named_by`: a
 /// surface by its id, a texture the engine holds by its kind and name.
@@ -162,6 +163,27 @@ fn the_resource_a_refusal_names<'declared>(
         .map(|named| named.name())
 }
 
+/// What each imported slot of `declared` read in the tick `answered` answers,
+/// each frame by the id it is published under: `exchange_client` learned its
+/// slot's key as the frame naming it was set.
+fn read_by_each_import(
+    answered: &FrameProgramTickAnswered,
+    declared: &FrameProgramDeclared,
+    exchange_client: &HelperProcessGpuExchangeClient,
+) -> Vec<FrameReadByOneImport> {
+    declared
+        .import_slots
+        .iter()
+        .zip(answered.imports_read)
+        .map(|(import, read)| FrameReadByOneImport {
+            import: import.clone(),
+            surface_id: (read != FrameProgramDeltaImportedSlot::NONE)
+                .then(|| exchange_client.published_frame_id_of_the_pooled_gpu_frame(&read.into()))
+                .flatten(),
+        })
+        .collect()
+}
+
 impl PythonFrameProgram {
     /// Keep `arena`, which no frame holds any more, for the next frame to
     /// copy the held arena into.
@@ -183,6 +205,7 @@ impl PythonFrameProgram {
         python: Python<'_>,
         pending: FramePending,
     ) -> PyResult<FrameRan> {
+        let exchange_client = Arc::clone(self.exchange_client()?);
         let frame_number = crate::python_helper_scheduling_loop::the_frame_this_helper_runs()
             .map_or(0, std::num::NonZeroU64::get);
         let (channel, delta, tick, bound_surface_handles) = {
@@ -296,6 +319,7 @@ impl PythonFrameProgram {
                         answered.host_waits_on_gpu_work_in_the_submission_ns,
                     ),
                     frames_in_flight: answered.frames_in_flight,
+                    read_by_each_import: read_by_each_import(&answered, declared, &exchange_client),
                     split: SubmissionSplit {
                         cpu_ms_through_the_submit: Some(milliseconds(
                             answered.cpu_ns_through_the_submit,
