@@ -468,7 +468,8 @@ fn note_the_node_the_beat_source_names(
 }
 
 /// The thread running the step barrier of one project, which on a clock that
-/// runs free only tells the reactive nodes their beat inbound links.
+/// runs free opens no step: it tells the reactive nodes their beat inbound
+/// links and fails each node whose frame hangs on the GPU.
 pub(crate) struct ProjectStepCoordinatorOfOneProject {
     stop_requested: crossbeam_channel::Sender<()>,
     thread: Option<JoinHandle<()>>,

@@ -28,7 +28,7 @@ use crate::iceoryx2::{
     FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, FrameProgramDelta,
     FrameProgramTickAnswered, Iceoryx2Node,
 };
-use crate::vulkan::rhi::this_threads_host_waits_on_gpu_work;
+use crate::vulkan::rhi::timing_this_threads_host_waits_on_gpu_work;
 
 /// What fails the helper's node, saying why.
 pub(crate) type FailTheNode = Arc<dyn Fn(String) + Send + Sync>;
@@ -149,9 +149,10 @@ impl WhatANodesFrameProgramTicksRunAgainst {
         delta: &FrameProgramDelta,
         turn: FrameProgramTickTurnToSubmit,
     ) -> FrameProgramTickAnswered {
-        let waited_before = this_threads_host_waits_on_gpu_work();
         let tick_began_at_machine_ns = machine_monotonic_now_ns();
-        let answered = run_a_frame_program_tick(&self.sandbox, registry, delta, turn);
+        let (answered, waited) = timing_this_threads_host_waits_on_gpu_work(|| {
+            run_a_frame_program_tick(&self.sandbox, registry, delta, turn)
+        });
         if let Some(render_submissions) = &self.render_submissions {
             render_submissions.publish_the_tick_answered(
                 &answered,
@@ -159,11 +160,7 @@ impl WhatANodesFrameProgramTicksRunAgainst {
                 machine_monotonic_now_ns(),
             );
         }
-        log_a_host_wait_on_the_gpu(
-            &self.node_run_id,
-            A_FRAME_PROGRAM_TICK,
-            this_threads_host_waits_on_gpu_work() - waited_before,
-        );
+        log_a_host_wait_on_the_gpu(&self.node_run_id, A_FRAME_PROGRAM_TICK, waited);
         answered
     }
 }

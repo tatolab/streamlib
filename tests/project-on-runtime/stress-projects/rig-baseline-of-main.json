@@ -55,7 +55,7 @@
           "cpu_wait_median_ms": 0.0,
           "cpu_wait_over_gpu_time": 0.0,
           "cpu_off_the_wait_median_ms": 4.7711670013086405,
-          "ticks_not_run": 200.0
+          "ticks_not_run_a_frame": 0.5012531328320802
         }
       ],
       "gpu_shared": false
@@ -82,7 +82,7 @@
           "cpu_wait_median_ms": 0.178607,
           "cpu_wait_over_gpu_time": 0.01723622468516654,
           "cpu_off_the_wait_median_ms": 26.754296003047457,
-          "ticks_not_run": 0.0
+          "ticks_not_run_a_frame": 0.0
         }
       ],
       "gpu_shared": false
@@ -96,7 +96,7 @@
           "cpu_wait_median_ms": 0.0,
           "cpu_wait_over_gpu_time": 0.0,
           "cpu_off_the_wait_median_ms": 8.469677999528358,
-          "ticks_not_run": 466.0
+          "ticks_not_run_a_frame": 3.4518518518518517
         }
       ],
       "gpu_shared": false

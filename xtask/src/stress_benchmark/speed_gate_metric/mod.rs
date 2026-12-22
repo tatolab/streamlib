@@ -15,6 +15,10 @@ use crate::render_score::moving_clip::period_ms_of;
 /// have dropped a tick now and then.
 const TICKS_NOT_RUN_A_FRAME_ONCE_BEATS_ARE_MISSED: f64 = 0.1;
 
+/// The median frame period, in beats, past which a baseline that does not say its ticks not run
+/// is taken to have missed beats.
+const MEDIAN_PERIOD_IN_BEATS_TAKEN_TO_MISS_BEATS: f64 = 1.5;
+
 /// The metrics of one Scene Render a baseline holds and the gate compares, in milliseconds
 /// unless named otherwise; a metric the run could not measure is absent.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -28,10 +32,11 @@ pub struct GatedMetrics {
     pub cpu_wait_over_gpu_time: Option<f64>,
     /// The median of each frame's whole frame less what its submission blocked on the GPU.
     pub cpu_off_the_wait_median_ms: Option<f64>,
-    /// The frame program's ticks not run between two frames, which says whether the frames missed
-    /// beats. Not gated itself: the frames drawn are.
+    /// The frame program's ticks not run for each frame drawn, which says whether the frames
+    /// missed beats. A share of one Scene Render's own frames, so it holds its meaning once ranked
+    /// apart from them. Not gated itself: the frames drawn are.
     #[serde(default)]
-    pub ticks_not_run: Option<f64>,
+    pub ticks_not_run_a_frame: Option<f64>,
 }
 
 impl GatedMetrics {
@@ -44,7 +49,10 @@ impl GatedMetrics {
             cpu_wait_median_ms: render.cpu_wait.median_ms,
             cpu_wait_over_gpu_time: render.cpu_wait_over_gpu_time,
             cpu_off_the_wait_median_ms: render.cpu_off_the_wait.map(|spread| spread.median_ms),
-            ticks_not_run: render.ticks_not_run.map(|ticks| ticks as f64),
+            ticks_not_run_a_frame: render
+                .ticks_not_run
+                .filter(|_| render.frames > 0)
+                .map(|ticks| ticks as f64 / render.frames as f64),
         }
     }
 
@@ -56,17 +64,23 @@ impl GatedMetrics {
             let values: Option<Vec<f64>> = runs.iter().map(|metrics| metric.of(metrics)).collect();
             metric.set(&mut medians, values.and_then(median));
         }
-        let ticks_not_run: Option<Vec<f64>> =
-            runs.iter().map(|metrics| metrics.ticks_not_run).collect();
-        medians.ticks_not_run = ticks_not_run.and_then(median);
+        let ticks_not_run_a_frame: Option<Vec<f64>> = runs
+            .iter()
+            .map(|metrics| metrics.ticks_not_run_a_frame)
+            .collect();
+        medians.ticks_not_run_a_frame = ticks_not_run_a_frame.and_then(median);
         Some(medians)
     }
 
-    /// Whether the frames missed beats: more ticks not run than a tenth of the frames drawn. Not
-    /// where the ticks not run were not recorded.
-    pub fn missed_beats(&self) -> bool {
-        self.ticks_not_run
-            .is_some_and(|ticks| ticks > self.frames * TICKS_NOT_RUN_A_FRAME_ONCE_BEATS_ARE_MISSED)
+    /// Whether the frames missed beats of `beat_period_ms`: more than a tenth of a tick was not run
+    /// for each frame drawn, or, where the ticks not run were not recorded, as in a baseline of the
+    /// layout before, the median frame is longer than one and a half beats.
+    pub fn missed_beats(&self, beat_period_ms: f64) -> bool {
+        self.ticks_not_run_a_frame.map_or(
+            self.frame_period_median_ms
+                > MEDIAN_PERIOD_IN_BEATS_TAKEN_TO_MISS_BEATS * beat_period_ms,
+            |ticks| ticks > TICKS_NOT_RUN_A_FRAME_ONCE_BEATS_ARE_MISSED,
+        )
     }
 }
 
@@ -93,12 +107,12 @@ pub fn ranked(renders: &[GatedMetrics]) -> Vec<GatedMetrics> {
     // Ranked as the frame periods are, which are longest where the most ticks were not run.
     if let Some(mut ticks) = renders
         .iter()
-        .map(|metrics| metrics.ticks_not_run)
+        .map(|metrics| metrics.ticks_not_run_a_frame)
         .collect::<Option<Vec<f64>>>()
     {
         ticks.sort_by(f64::total_cmp);
         for (metrics, ticks) in ranked.iter_mut().zip(ticks) {
-            metrics.ticks_not_run = Some(ticks);
+            metrics.ticks_not_run_a_frame = Some(ticks);
         }
     }
     ranked
@@ -247,10 +261,11 @@ pub struct SpeedGateMetricTolerance {
 impl SpeedGateMetricTolerance {
     /// What a median may move past its baseline with nothing slower. Frames that miss beats last
     /// a whole number of them, so runs of one commit have medians a beat apart; the frames drawn
-    /// tell a slower run. The median alone does not tell a frame that missed a beat from one the
-    /// CPU was slow to begin.
+    /// tell a slower run.
     fn period_the_median_may_land_past(&self, baseline: &GatedMetrics) -> f64 {
-        if self.metric == SpeedGateMetric::FramePeriodMedian && baseline.missed_beats() {
+        if self.metric == SpeedGateMetric::FramePeriodMedian
+            && baseline.missed_beats(self.beat_period_ms)
+        {
             self.beat_period_ms
         } else {
             0.0
