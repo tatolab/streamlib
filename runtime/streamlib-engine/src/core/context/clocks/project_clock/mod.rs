@@ -33,6 +33,8 @@ pub(crate) use frame_program_compile_point::{
 mod render_submissions;
 #[cfg(test)]
 mod render_submissions_tests;
+#[cfg(test)]
+mod step_progress_noted_in_any_process_tests;
 pub(crate) use render_submissions::RenderSubmission;
 
 use super::notes_counted_for_waiters::NotesCountedForWaiters;
@@ -880,13 +882,28 @@ impl ProjectClock {
     /// finished a step.
     pub fn note_step_progress(&self) {
         self.step_progress_notes.note();
+        if let Some(board) = &self.board_read_by_helpers {
+            board
+                .step_progress_wait()
+                .wake_the_coordinator_if_it_waits();
+        }
     }
 
     /// How many step-progress notes there have been, once there are more than
-    /// `notes_seen` or `longest_wait` passed.
+    /// `notes_seen`, a helper noted progress on its own board, or `longest_wait`
+    /// passed.
     pub fn wait_for_step_progress_after(&self, notes_seen: u64, longest_wait: Duration) -> u64 {
-        self.step_progress_notes
-            .wait_for_a_note_after(notes_seen, longest_wait)
+        let Some(board) = &self.board_read_by_helpers else {
+            return self
+                .step_progress_notes
+                .wait_for_a_note_after(notes_seen, longest_wait);
+        };
+        board
+            .step_progress_wait()
+            .wait_for_a_wake(longest_wait, || {
+                self.step_progress_notes.notes() <= notes_seen
+            });
+        self.step_progress_notes.notes()
     }
 }
 

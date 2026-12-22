@@ -24,6 +24,7 @@ use streamlib_ipc_types::{
     ProjectClockBoardEntry, ProjectClockBoardKey, ProjectRenderSubmissionsBoardEntry,
 };
 
+use super::project_step_progress_event::ProjectStepProgressWait;
 use crate::core::error::{Error, Result};
 
 /// The blackboard service a project clock board is.
@@ -42,6 +43,7 @@ pub(crate) type ProjectClockBoardPublishEventService = EventPortFactory<ipc_thre
 pub struct ProjectClockBoard {
     service_name: String,
     board_write_handles: Mutex<ProjectClockBoardWriteHandles>,
+    step_progress_wait: ProjectStepProgressWait,
 }
 
 /// The writer and its entry handles, the render submissions last published,
@@ -76,11 +78,13 @@ unsafe impl Send for ProjectClockBoardWriteHandles {}
 
 impl ProjectClockBoard {
     /// Take the write handle of the board `service` just created, and the
-    /// notifier of `publish_event_service`.
+    /// notifier of `publish_event_service`; the project's step coordinator
+    /// waits on `step_progress_wait`.
     pub(crate) fn writing(
         service_name: String,
         service: ProjectClockBoardService,
         publish_event_service: ProjectClockBoardPublishEventService,
+        step_progress_wait: ProjectStepProgressWait,
     ) -> Result<Self> {
         let writer = service.writer_builder().create().map_err(|refusal| {
             Error::Runtime(format!(
@@ -125,12 +129,18 @@ impl ProjectClockBoard {
                 _service: service,
                 _publish_event_service: publish_event_service,
             }),
+            step_progress_wait,
         })
     }
 
     /// The name a helper opens this board by.
     pub fn service_name(&self) -> &str {
         &self.service_name
+    }
+
+    /// How the project's step coordinator waits for progress its helpers note.
+    pub(crate) fn step_progress_wait(&self) -> &ProjectStepProgressWait {
+        &self.step_progress_wait
     }
 
     /// Publish `entry` as the project's clock to every reader, and wake every
