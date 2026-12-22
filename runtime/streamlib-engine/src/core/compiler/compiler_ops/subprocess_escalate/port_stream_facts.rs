@@ -60,6 +60,8 @@ pub(crate) struct WhatAHelperPlacedNodeReaches {
     pub(crate) project_clock_of_the_node: Option<Arc<crate::core::context::ProjectClock>>,
     /// What the engine reads from the helper's process over all of its sockets.
     pub(crate) bytes_read_from_the_helper: Arc<BytesReadFromAHelperProcess>,
+    /// Whether the node works on the GPU, set at its helper's first request of it.
+    pub(crate) works_on_the_gpu: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Replace the stream facts the helper's output port carries.

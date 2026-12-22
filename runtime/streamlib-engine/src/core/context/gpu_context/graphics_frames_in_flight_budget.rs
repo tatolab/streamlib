@@ -470,13 +470,6 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         }
     }
 
-    /// Fail every node whose frames are counted, for `reason`.
-    pub(crate) fn fail_every_node(&self, reason: &str) {
-        for node in self.nodes_counted() {
-            (node.tell_the_node_it_failed)(reason.to_string());
-        }
-    }
-
     fn nodes_counted(&self) -> Vec<Arc<GraphicsFramesInFlightOfOneNode>> {
         self.nodes.lock().iter().filter_map(Weak::upgrade).collect()
     }

@@ -12,6 +12,7 @@
 //! that node writes.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -19,11 +20,12 @@ use std::time::{Duration, Instant};
 use parking_lot::RwLock;
 
 use crate::core::context::{GpuContext, ProjectClock};
+use crate::core::descriptors::PinType;
 use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
 };
 use crate::core::graph::{
-    Graph, GraphEdgeWithComponents, GraphNodeWithComponents, GraphWeight,
+    Graph, GraphEdgeWithComponents, GraphNode, GraphNodeWithComponents, GraphWeight,
     LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, LinkState, LinkStateComponent,
     NodeMetrics, StateComponent, StepProgressReadingOfOneNode,
 };
@@ -471,7 +473,8 @@ fn note_the_node_the_beat_source_names(
 /// runs free opens no step: it tells the reactive nodes their beat inbound
 /// links and fails each node whose frame hangs on the GPU. Whatever the clock,
 /// it has each completion value owed to a surface's readers signaled, and shuts
-/// the project down once its GPU is lost.
+/// the project down once the GPU is lost. Every project of the runtime works on
+/// the process's one GPU device, so each one's coordinator then does the same.
 pub(crate) struct ProjectStepCoordinatorOfOneProject {
     stop_requested: crossbeam_channel::Sender<()>,
     thread: Option<JoinHandle<()>>,
@@ -544,13 +547,12 @@ pub(crate) enum NextStepOpening {
     /// longest a batch's submission may run: the GPU is taken for hung, and
     /// the project for failed, for the reason named.
     TheGpuFailed(String),
-    /// A call on the project's GPU answered that it is lost, for the reason
-    /// named.
+    /// The process's one GPU device is lost, for the reason named.
     TheGpuIsLost(String),
 }
 
 /// Why no step opens where reading the project's frames failed with
-/// `gpu_failure`: its GPU is lost, or taken for hung.
+/// `gpu_failure`: the GPU is lost, or taken for hung.
 fn no_step_opens_after(project_gpu: &GpuContext, gpu_failure: Error) -> NextStepOpening {
     match project_gpu.device().refuse_where_it_is_lost() {
         Err(lost) => NextStepOpening::TheGpuIsLost(lost.to_string()),
@@ -558,21 +560,38 @@ fn no_step_opens_after(project_gpu: &GpuContext, gpu_failure: Error) -> NextStep
     }
 }
 
-/// Fail each node of the project whose GPU work is counted for `lost`, then
-/// ask for the project's shutdown for it, which ends the waits of its helper
+/// Fail each node of the project that works on the GPU for `lost`, then ask for
+/// the project's shutdown for it, which ends the waits of its helper
 /// processes on what the lost GPU never signals.
-fn shut_the_project_down_whose_gpu_is_lost(
-    project: &Weak<LoadedProjectInThisRuntime>,
-    project_gpu: &GpuContext,
-    lost: &str,
-) {
-    project_gpu
-        .graphics_frames_in_flight_budget()
-        .fail_every_node(lost);
+fn shut_the_project_down_for_the_lost_gpu(project: &Weak<LoadedProjectInThisRuntime>, lost: &str) {
+    let Some(project) = project.upgrade() else {
+        return;
+    };
+    project.compiler.scope_reading(|graph| {
+        for node in graph.traversal().v(()).iter() {
+            if let Some(state) = node
+                .get::<StateComponent>()
+                .map(StateComponent::clone_inner)
+                && (state.whether_it_works_on_the_gpu().load(Ordering::Relaxed)
+                    || has_a_port_carrying_a_texture(node))
+            {
+                state.fail_for_the_lost_gpu(lost);
+            }
+        }
+    });
     tracing::error!("the project is shut down: {lost}");
-    if let Some(project) = project.upgrade() {
-        project.ask_for_this_projects_shutdown(lost);
-    }
+    project.ask_for_this_projects_shutdown(lost);
+}
+
+/// Whether `node` reads or writes a Texture, which its helper process may map
+/// on the GPU without asking the engine for anything.
+fn has_a_port_carrying_a_texture(node: &GraphNode) -> bool {
+    node.ports
+        .inputs
+        .iter()
+        .chain(&node.ports.outputs)
+        .filter_map(|port| port.pin.as_ref())
+        .any(|pin| matches!(pin.pin_type, PinType::Texture { .. }))
 }
 
 /// Open the step after `step_index` once no node of the project has its
@@ -731,7 +750,7 @@ fn run_the_step_barrier(
                 beat_inbound_links_last_told_at = Some(Instant::now());
             }
             if let Err(lost) = project_gpu.device().signal_every_completion_value_owed() {
-                shut_the_project_down_whose_gpu_is_lost(project, project_gpu, &lost.to_string());
+                shut_the_project_down_for_the_lost_gpu(project, &lost.to_string());
                 return;
             }
             if runs_free {
@@ -759,7 +778,7 @@ fn run_the_step_barrier(
             let reading = project_now.step_ledger_reading();
             // Read after the ledger: a node the loss failed is no reason of its own.
             if let Err(lost) = project_gpu.device().refuse_where_it_is_lost() {
-                shut_the_project_down_whose_gpu_is_lost(project, project_gpu, &lost.to_string());
+                shut_the_project_down_for_the_lost_gpu(project, &lost.to_string());
                 return;
             }
             if let Some(failed_node) = reading.a_failed_node() {
@@ -795,7 +814,7 @@ fn run_the_step_barrier(
                     NextStepOpening::NotOpened => {}
                     NextStepOpening::StopRequested => return,
                     NextStepOpening::TheGpuIsLost(lost) => {
-                        shut_the_project_down_whose_gpu_is_lost(project, project_gpu, &lost);
+                        shut_the_project_down_for_the_lost_gpu(project, &lost);
                         return;
                     }
                     NextStepOpening::TheGpuFailed(gpu_failure) => {
@@ -881,7 +900,7 @@ fn run_the_step_barrier(
             NextStepOpening::NotOpened => {}
             NextStepOpening::StopRequested => return,
             NextStepOpening::TheGpuIsLost(lost) => {
-                shut_the_project_down_whose_gpu_is_lost(project, project_gpu, &lost);
+                shut_the_project_down_for_the_lost_gpu(project, &lost);
                 return;
             }
             NextStepOpening::TheGpuFailed(gpu_failure) => {
@@ -928,7 +947,7 @@ fn watch_the_open_step_until_it_closes(
         let reading = project_now.step_ledger_reading();
         // Read after the ledger: a node the loss failed is no reason of its own.
         if let Err(lost) = project_gpu.device().signal_every_completion_value_owed() {
-            shut_the_project_down_whose_gpu_is_lost(project, project_gpu, &lost.to_string());
+            shut_the_project_down_for_the_lost_gpu(project, &lost.to_string());
             return OpenStepWatchOutcome::StopTheCoordinator;
         }
         if let Some(failed_node) = reading.a_failed_node() {

@@ -448,3 +448,43 @@ fn every_staging_op_and_acquire_image_refuse_on_macos_naming_the_reason() {
     }
     assert_eq!(registry.handle_count(), 0);
 }
+
+/// A helper's first request of the GPU marks its node as working on it, a compute kernel's as a
+/// drawing's; what it says of itself does not.
+///
+/// Fail-without-fix: mark no node, and a compute-only node of a lost GPU is never failed.
+#[test]
+fn a_helpers_compute_kernel_marks_its_node_as_working_on_the_gpu() {
+    use std::sync::atomic::Ordering;
+
+    let Ok(gpu) = crate::core::context::GpuContext::init_for_platform_sync() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let sandbox = crate::core::context::GpuContextLimitedAccess::new(gpu);
+    let registry = EscalateHandleRegistry::new();
+    let what_the_node_reaches = WhatAHelperPlacedNodeReaches::default();
+    let marked_after = |op: serde_json::Value| {
+        let op = try_parse_escalate_request(&op)
+            .expect("escalate-shaped")
+            .unwrap_or_else(|refusal| panic!("the request must decode: {}", refusal.message));
+        handle_escalate_op(&sandbox, &registry, &what_the_node_reaches, op);
+        what_the_node_reaches
+            .works_on_the_gpu
+            .load(Ordering::Relaxed)
+    };
+    assert!(!marked_after(serde_json::json!({
+        "rpc": ESCALATE_REQUEST_RPC,
+        "op": "set_not_ready_because",
+        "request_id": "r-not-ready",
+        "not_ready_because": "it warms up",
+    })));
+    assert!(marked_after(serde_json::json!({
+        "rpc": ESCALATE_REQUEST_RPC,
+        "op": ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
+        "request_id": "r-build",
+        "source": "[numthreads(1, 1, 1)] void main() {}",
+        "bindings": [],
+        "push_constant_size": 0,
+    })));
+}

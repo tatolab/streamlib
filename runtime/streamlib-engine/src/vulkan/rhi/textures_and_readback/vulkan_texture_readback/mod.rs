@@ -33,7 +33,7 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 use crate::host_rhi::HostTextureExt;
-use crate::vulkan::rhi::device::device_loss::refused_where_the_device_is_lost;
+use crate::vulkan::rhi::device::device_loss::refused_where_the_gpu_is_lost;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::HostVulkanDevice;
@@ -352,12 +352,10 @@ impl VulkanTextureReadback {
         self.validate_ticket(ticket)?;
         let read = unsafe { self.device.get_semaphore_counter_value(self.timeline) };
         let current =
-            refused_where_the_device_is_lost(self.device.handle(), read).map_err(|e| {
-                TextureReadbackError::Submit {
-                    label: self.label.clone(),
-                    what: "vkGetSemaphoreCounterValue",
-                    cause: e.to_string(),
-                }
+            refused_where_the_gpu_is_lost(read).map_err(|e| TextureReadbackError::Submit {
+                label: self.label.clone(),
+                what: "vkGetSemaphoreCounterValue",
+                cause: e.to_string(),
             })?;
         if current < ticket.counter {
             return Ok(None);

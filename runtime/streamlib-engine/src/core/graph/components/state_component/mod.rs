@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
@@ -54,6 +54,11 @@ pub struct ObservableNodeState {
     /// with no frame run.
     builds_of_its_computed_values: Mutex<Option<BuildsOfItsComputedValues>>,
     state_changes_published_as: Mutex<Option<NodeStateChangesPublishedOnItsProjectsTopic>>,
+    /// Whether the node asked for the GPU, itself or through its helper process.
+    works_on_the_gpu: Arc<AtomicBool>,
+    /// Whether the node is failed for the loss of the process's GPU, which nothing after it
+    /// undoes or explains better: set and read holding `current`.
+    failed_for_the_lost_gpu: AtomicBool,
 }
 
 struct NodeStateChangesPublishedOnItsProjectsTopic {
@@ -94,6 +99,8 @@ impl ObservableNodeState {
             contents: Mutex::new(None),
             builds_of_its_computed_values: Mutex::new(None),
             state_changes_published_as: Mutex::new(None),
+            works_on_the_gpu: Arc::default(),
+            failed_for_the_lost_gpu: AtomicBool::new(false),
         }
     }
 
@@ -116,6 +123,9 @@ impl ObservableNodeState {
         current: &mut NodeState,
         new_state: NodeState,
     ) {
+        if self.failed_for_the_lost_gpu.load(Ordering::Relaxed) {
+            return;
+        }
         let old_state = std::mem::replace(current, new_state);
         if !new_state.holds_a_not_ready_report() {
             *self.not_ready_because.lock() = None;
@@ -192,6 +202,26 @@ impl ObservableNodeState {
         true
     }
 
+    /// Fail the node in `words` for the loss of the process's GPU, unless it has already failed.
+    /// It stays failed for it while the project ends, whatever becomes of its helper process.
+    pub(crate) fn fail_for_the_lost_gpu(&self, words: &str) {
+        let mut current = self.current.lock();
+        if *current == NodeState::Error {
+            return;
+        }
+        self.fail_holding_its_state(
+            &mut current,
+            NodeFailureCause::FailedItself,
+            words.to_string(),
+        );
+        self.failed_for_the_lost_gpu.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether the node asked for the GPU, shared with what sees it ask.
+    pub(crate) fn whether_it_works_on_the_gpu(&self) -> &Arc<AtomicBool> {
+        &self.works_on_the_gpu
+    }
+
     /// Record why the node failed and move `current`, its state held, to `Error`.
     fn fail_holding_its_state(
         &self,
@@ -199,6 +229,9 @@ impl ObservableNodeState {
         cause: NodeFailureCause,
         words: String,
     ) {
+        if self.failed_for_the_lost_gpu.load(Ordering::Relaxed) {
+            return;
+        }
         *self.failure.lock() = Some(NodeFailure { cause, words });
         self.write_the_state_and_publish_the_change(current, NodeState::Error);
     }
@@ -207,6 +240,9 @@ impl ObservableNodeState {
     /// anew in place.
     pub fn forget_its_failure_to_be_built_anew(&self) {
         let mut current = self.current.lock();
+        if self.failed_for_the_lost_gpu.load(Ordering::Relaxed) {
+            return;
+        }
         if self.failure.lock().take().is_some() {
             let mut retries = self.retries_by_the_runtime.lock();
             retries.made_anew = true;

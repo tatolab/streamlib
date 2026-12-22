@@ -331,9 +331,8 @@ impl RhiCommandRecorderInner {
                 // work has retired, and the fence signal that may trail it is no
                 // stall on GPU work, so that wait is timed and not counted.
                 let read = self.device.get_fence_status(self.completion_fence);
-                let already_signaled =
-                    device_loss::refused_where_the_device_is_lost(self.device.handle(), read)
-                        .is_ok_and(|status| status == vk::SuccessCode::SUCCESS);
+                let already_signaled = device_loss::refused_where_the_gpu_is_lost(read)
+                    .is_ok_and(|status| status == vk::SuccessCode::SUCCESS);
                 if !already_signaled {
                     let completion_timeline_reached = self
                         .vulkan_device

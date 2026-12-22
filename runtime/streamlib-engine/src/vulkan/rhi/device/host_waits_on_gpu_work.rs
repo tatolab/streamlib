@@ -13,7 +13,7 @@ use vulkanalia::VkResult;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
-use super::device_loss::refused_where_the_device_is_lost;
+use super::device_loss::refused_where_the_gpu_is_lost;
 
 thread_local! {
     static THIS_THREADS_HOST_WAITS_ON_GPU_WORK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
@@ -84,13 +84,11 @@ impl HostWaitsOnGpuWorkTimed for vulkanalia::Device {
     ) -> VkResult<vk::SuccessCode> {
         let waited =
             timed_as_a_host_wait(|| unsafe { self.wait_for_fences(fences, true, timeout_ns) });
-        let waited = refused_where_the_device_is_lost(self.handle(), waited)?;
+        let waited = refused_where_the_gpu_is_lost(waited)?;
         if let Some(fence) = fences.first()
             && waited == vk::SuccessCode::SUCCESS
         {
-            refused_where_the_device_is_lost(self.handle(), unsafe {
-                self.get_fence_status(*fence)
-            })?;
+            refused_where_the_gpu_is_lost(unsafe { self.get_fence_status(*fence) })?;
         }
         Ok(waited)
     }
@@ -102,12 +100,12 @@ impl HostWaitsOnGpuWorkTimed for vulkanalia::Device {
     ) -> VkResult<vk::SuccessCode> {
         let waited =
             timed_as_a_host_wait(|| unsafe { self.wait_semaphores(wait_info, timeout_ns) });
-        let waited = refused_where_the_device_is_lost(self.handle(), waited)?;
+        let waited = refused_where_the_gpu_is_lost(waited)?;
         if wait_info.semaphore_count > 0 && waited == vk::SuccessCode::SUCCESS {
             // SAFETY: a valid `VkSemaphoreWaitInfo` points at
             // `semaphore_count` live semaphores.
             let read = unsafe { self.get_semaphore_counter_value(*wait_info.semaphores) };
-            refused_where_the_device_is_lost(self.handle(), read)?;
+            refused_where_the_gpu_is_lost(read)?;
         }
         Ok(waited)
     }

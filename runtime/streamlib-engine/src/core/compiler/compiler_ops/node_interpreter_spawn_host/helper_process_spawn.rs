@@ -316,10 +316,8 @@ impl NodeInterpreterSpawnHost {
         // OPAQUE_FD import binds only on the exporting `deviceUUID`.
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let runtime_vulkan_device_uuid = Some(
-            crate::host_rhi::HostGpuDeviceExt::vulkan_device(
-                ctx.gpu_limited_access().host_inner().device().as_ref(),
-            )
-            .physical_device_uuid(),
+            crate::host_rhi::HostGpuDeviceExt::vulkan_device(ctx.host_base().gpu.device().as_ref())
+                .physical_device_uuid(),
         );
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let runtime_vulkan_device_uuid = None;
@@ -429,7 +427,7 @@ impl NodeInterpreterSpawnHost {
             Some(escalate_transport_parent_ends.native_escalate),
             // Uncounted: the helper's one-offs are counted by its escalate
             // registry, never also against this spawn host.
-            GpuContextLimitedAccess::new(ctx.gpu_limited_access().host_inner().clone()),
+            GpuContextLimitedAccess::new(ctx.host_base().gpu.clone()),
             self.node_run_id.clone(),
             WhatAHelperPlacedNodeReaches {
                 shared_native_service_leases: Arc::new(
@@ -447,6 +445,7 @@ impl NodeInterpreterSpawnHost {
                 ),
                 project_clock_of_the_node: Some(Arc::clone(&ctx.host_base().project_clock)),
                 bytes_read_from_the_helper,
+                works_on_the_gpu: ctx.host_base().whether_its_node_works_on_the_gpu(),
                 ..self.what_the_node_reaches.clone()
             },
             Some(ctx.host_base().iceoryx2_node().clone()),

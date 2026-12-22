@@ -169,10 +169,11 @@ impl HostVulkanDevice {
         self.refuse_where_it_is_lost()
     }
 
-    /// Refused, naming the device, once a call on it answered
-    /// `VK_ERROR_DEVICE_LOST`, from which on it runs nothing.
+    /// Refused, naming the device, once a call answered
+    /// `VK_ERROR_DEVICE_LOST`, from which on the process's one device runs
+    /// nothing, for any project.
     pub(crate) fn refuse_where_it_is_lost(&self) -> Result<()> {
-        if device_loss::is_lost(self.device.handle()) {
+        if device_loss::the_gpu_is_lost() {
             return Err(Error::GpuError(format!(
                 "the GPU `{}` is lost (VK_ERROR_DEVICE_LOST)",
                 self.device_name
@@ -304,7 +305,7 @@ impl HostVulkanDevice {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let waited = timed_as_a_host_wait(|| unsafe { self.device.device_wait_idle() });
-        device_loss::refused_where_the_device_is_lost(self.device.handle(), waited)
+        device_loss::refused_where_the_gpu_is_lost(waited)
             .map_err(|e| Error::GpuError(format!("device_wait_idle failed: {e}")))
     }
 }

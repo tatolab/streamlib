@@ -161,7 +161,7 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
     ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
         let Some(last_submit) = submits.last() else {
             let submit_outcome = unsafe { self.device.queue_submit2(queue, submits, fence) };
-            note_a_loss(self.device.handle(), &submit_outcome);
+            note_a_loss(&submit_outcome);
             return submit_outcome
                 .map(|_| HostVulkanQueueSubmissionsSnapshot::default())
                 .map_err(|e| Error::GpuError(format!("queue_submit2 failed: {e}")));
@@ -227,7 +227,7 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
                     .queue_submit2(queue, &submits_with_completion_signal, fence)
             }
         };
-        note_a_loss(self.device.handle(), &submit_outcome);
+        note_a_loss(&submit_outcome);
         submit_outcome.map_err(|e| Error::GpuError(format!("queue_submit2 failed: {e}")))?;
         completion_timeline
             .latest_submitted_value

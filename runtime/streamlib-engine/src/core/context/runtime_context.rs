@@ -364,6 +364,23 @@ impl RuntimeContext {
         }
     }
 
+    /// Whether this context's node works on the GPU, shared with what sees it ask for the GPU;
+    /// told to no one for a context of no node.
+    pub(crate) fn whether_its_node_works_on_the_gpu(&self) -> Arc<std::sync::atomic::AtomicBool> {
+        self.node_state
+            .as_ref()
+            .map(|node_state| Arc::clone(node_state.whether_it_works_on_the_gpu()))
+            .unwrap_or_default()
+    }
+
+    fn note_that_its_node_works_on_the_gpu(&self) {
+        if let Some(node_state) = &self.node_state {
+            node_state
+                .whether_it_works_on_the_gpu()
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
     pub(crate) fn with_node_state(
         &self,
         node_state: Arc<crate::core::graph::ObservableNodeState>,
@@ -519,6 +536,7 @@ impl<'a> RuntimeContextFullAccess<'a> {
 
     /// Privileged GPU capability — allocations, device-wide ops, escalate.
     pub fn gpu_full_access(&self) -> &GpuContextFullAccess {
+        self.host_base().note_that_its_node_works_on_the_gpu();
         &self.gpu_full
     }
 
@@ -526,6 +544,7 @@ impl<'a> RuntimeContextFullAccess<'a> {
     /// thread during `start()` so it can participate in the hot path with
     /// limited-access operations only.
     pub fn gpu_limited_access(&self) -> &GpuContextLimitedAccess {
+        self.host_base().note_that_its_node_works_on_the_gpu();
         &self.gpu_limited
     }
 
@@ -686,6 +705,7 @@ impl<'a> RuntimeContextLimitedAccess<'a> {
     }
 
     pub fn gpu_limited_access(&self) -> &GpuContextLimitedAccess {
+        self.host_base().note_that_its_node_works_on_the_gpu();
         &self.gpu_limited
     }
 

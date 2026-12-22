@@ -191,7 +191,8 @@ impl GpuDevice {
         Ok(())
     }
 
-    /// Refused, naming the device, once a call on it answered that it is lost.
+    /// Refused, naming the device, once a call on it answered that it is lost,
+    /// which every project of the runtime is told, since they share it.
     pub(crate) fn refuse_where_it_is_lost(&self) -> Result<()> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.inner.refuse_where_it_is_lost()?;

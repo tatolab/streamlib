@@ -657,3 +657,24 @@ fn a_failure_unless_already_failed_keeps_the_failure_a_node_has() {
     ));
     assert_eq!(stopping.current(), NodeState::Error);
 }
+
+/// A node failed for the lost GPU stays failed for it: its helper process dying of the same loss,
+/// started again or made anew does not hide why it failed.
+///
+/// Fail-without-fix: let the death write over it, and the node reads as restarting.
+#[test]
+fn a_node_failed_for_the_lost_gpu_stays_failed_for_it() {
+    let state = ObservableNodeState::new(NodeState::Running);
+    state.fail_for_the_lost_gpu("the GPU `a GPU` is lost");
+    state.transition_to(NodeState::Restarting);
+    state.fail_as(
+        NodeFailureCause::HelperProcessKeepsDying,
+        "its helper process ended 5 times in a row",
+    );
+    state.forget_its_failure_to_be_built_anew();
+    assert_eq!(state.current(), NodeState::Error);
+    assert_eq!(
+        state.failure_reason().as_deref(),
+        Some("the GPU `a GPU` is lost")
+    );
+}
