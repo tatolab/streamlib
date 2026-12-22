@@ -39,14 +39,14 @@ use crate::python_gpu_surface_pixel_exchange::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use crate::python_helper_process_pixel_exchange::TensorRewrite;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::a_tensor_surface_is_not_a_pixel_surface;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::tensor_steps_taken::{
     THE_REWRITES_END_ORDERED, note_a_step_taken,
 };
 use crate::python_helper_process_pixel_exchange::{GpuSurfaceGeometry, PixelSurfaceGeometry};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::python_helper_process_pixel_exchange::{HelperCheckedOutStorageBuffer, TensorRewrite};
 use streamlib::sdk::rhi::TensorStorageBufferLayout;
 
 use super::gpu_surface_device_tensor_scope::PythonGpuSurfaceDeviceTensorScope;
@@ -230,7 +230,7 @@ impl PythonGpuSurfaceHandle {
             // The tensor is written in place, on another API than the
             // engine's queue, so every batch still reading it completes first.
             storage_buffer.order_a_rewrite(python, TensorRewrite::Begins)?;
-            storage_buffer.writable_capsule.note_one_goes_out();
+            self.note_a_writable_capsule_goes_out_unless_closed(python, storage_buffer)?;
         } else {
             // A list of this helper may write a tensor it only resolved; its
             // reads go through CUDA, so they wait for that write first.
@@ -261,6 +261,34 @@ impl PythonGpuSurfaceHandle {
             // the value and the id it travels under.
             GpuSurfaceOwnedMemory::new(checked_out, Some(surface_id)),
         )
+    }
+
+    /// Note that a writable capsule goes out over `storage_buffer`, whose
+    /// rewrite has begun, or, where the handle was closed while it began, end
+    /// the rewrite and refuse the capsule. A close takes the handle's share
+    /// under the same lock, so it sees the capsule noted and ends its rewrite,
+    /// or is seen here.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn note_a_writable_capsule_goes_out_unless_closed(
+        &self,
+        python: Python<'_>,
+        storage_buffer: &HelperCheckedOutStorageBuffer,
+    ) -> PyResult<()> {
+        {
+            let share = self.owned_memory.lock();
+            if share.is_some() {
+                storage_buffer.writable_capsule.note_one_goes_out();
+                return Ok(());
+            }
+        }
+        if let Err(not_ended) = storage_buffer.order_a_rewrite(python, TensorRewrite::Ends) {
+            tracing::warn!(
+                surface_id = %storage_buffer.surface_id,
+                %not_ended,
+                "a rewrite whose handle was closed as it began was not ended"
+            );
+        }
+        Err(this_surface_is_closed())
     }
 
     /// Close a tensor's handle: order the CUDA or Metal writes its writable
@@ -302,10 +330,15 @@ impl PythonGpuSurfaceHandle {
 
     /// Borrow the shared memory anchor, or fail if the handle is closed.
     pub(super) fn owned_memory(&self) -> PyResult<Arc<GpuSurfaceOwnedMemory>> {
-        self.owned_memory.lock().clone().ok_or_else(|| {
-            PyRuntimeError::new_err("this surface is closed; acquire or resolve it again")
-        })
+        self.owned_memory
+            .lock()
+            .clone()
+            .ok_or_else(this_surface_is_closed)
     }
+}
+
+fn this_surface_is_closed() -> PyErr {
+    PyRuntimeError::new_err("this surface is closed; acquire or resolve it again")
 }
 
 /// End the rewrite of the tensor `share` holds that a writable capsule over it

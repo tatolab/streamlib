@@ -274,3 +274,14 @@ fn the_delegate_answers_for_each_frame_the_session_delivers_and_each_it_drops() 
         );
     }
 }
+
+#[test]
+fn a_frame_the_capture_stopped_under_is_no_published_frame() {
+    let is_delivering = AtomicBool::new(true);
+    assert_eq!(refuse_once_stopped(&is_delivering), Ok(()));
+    is_delivering.store(false, Ordering::Release);
+    assert_eq!(
+        refuse_once_stopped(&is_delivering),
+        Err(NoFramePublished::TheCaptureStopped)
+    );
+}

@@ -11,6 +11,8 @@ use super::render_graph_compile::RenderGraphCompilesKept;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::vulkan::rhi::{RewritesUnderWayAtASubmission, hold_rewrites_back_while_submitting};
 
 /// How long one pass list took on the CPU up to its submit, and how long its
 /// reply then waited on the GPU. The GPU's own times on its passes are
@@ -117,12 +119,25 @@ impl GpuContext {
         // a write the queue has taken with the value or layout before it.
         let completions_being_submitted =
             hold_readers_back_while_submitting(&writes.completions_signaled);
+        // A helper's rewrite of a tensor the batch binds begins either before
+        // this, and the batch sees it, or once the batch is noted, and waits.
+        let tensors = tensors_another_process_may_import_bound_by(passes);
+        let rewrites_held_back = hold_rewrites_back_while_submitting(
+            tensors
+                .iter()
+                .map(|tensor| tensor.host_inner().batches_and_rewrites()),
+        );
         self.submit_the_recorded_pass_list(recorder, passes, &writes.completions_signaled)?;
-        #[cfg(all(test, target_os = "linux"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
         if let Some(run_once_submitted) = self.pass_list_submitted_hook.lock().take() {
             run_once_submitted();
         }
         let this_submission = recorder.latest_submission();
+        let rewrites_under_way = rewrites_held_back.note_they_were_submitted_as(
+            crate::core::rhi::GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
+                this_submission,
+            ),
+        );
         for (named, slot) in passes.iter().zip(&slots) {
             if let (Some((kernel_key, _)), Some(slot)) = (named.pass.kernel_and_its_ring(), slot) {
                 latest_submissions
@@ -140,6 +155,11 @@ impl GpuContext {
             submitting,
             writes,
             timed_passes_in_the_order_marked,
+            tensors_being_rewritten:
+                surface_ids_naming_a_tensor_being_rewritten_among_those_bound_by(
+                    passes,
+                    &rewrites_under_way,
+                ),
         })
     }
 
@@ -310,6 +330,37 @@ impl GpuContext {
     }
 }
 
+/// Each storage buffer a pass of `passes` binds that another process may
+/// import.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn tensors_another_process_may_import_bound_by(
+    passes: &[LoweredPassNamed],
+) -> Vec<crate::core::rhi::Buffer> {
+    passes
+        .iter()
+        .flat_map(|named| named.pass.storage_buffers_bound())
+        .filter(|buffer| buffer.may_cross_a_process())
+        .cloned()
+        .collect()
+}
+
+/// The surface id each of `rewrites_under_way` names a tensor `passes` bind
+/// by.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn surface_ids_naming_a_tensor_being_rewritten_among_those_bound_by(
+    passes: &[LoweredPassNamed],
+    rewrites_under_way: &RewritesUnderWayAtASubmission<'_>,
+) -> Vec<std::sync::Arc<str>> {
+    passes
+        .iter()
+        .flat_map(|named| named.pass.storage_buffers_bound())
+        .flat_map(|tensor| {
+            rewrites_under_way.surface_ids_of(tensor.host_inner().batches_and_rewrites())
+        })
+        .cloned()
+        .collect()
+}
+
 /// Whether a pass of `passes` is a compute pass.
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 fn runs_a_compute_pass(passes: &[LoweredPassNamed]) -> bool {
@@ -381,4 +432,7 @@ pub(super) struct PassListSubmitted {
     /// The place among the list's timed passes of the pass each GPU timestamp
     /// mark follows.
     pub(super) timed_passes_in_the_order_marked: Vec<usize>,
+    /// The surface id each rewrite outside the engine under way at the submit
+    /// names a tensor the list binds by.
+    pub(super) tensors_being_rewritten: Vec<std::sync::Arc<str>>,
 }

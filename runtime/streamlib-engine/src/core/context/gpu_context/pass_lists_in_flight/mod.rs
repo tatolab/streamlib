@@ -403,6 +403,16 @@ impl PassListInFlight {
             .map(|submitted_through| submitted_through.submission)
     }
 
+    /// The surface id each rewrite outside the engine under way as the batch
+    /// was submitted names a tensor it binds by; none for a batch of nothing.
+    pub(crate) fn tensors_being_rewritten_at_its_submit(&self) -> &[Arc<str>] {
+        self.submitted_through
+            .as_ref()
+            .map_or(&[], |submitted_through| {
+                &submitted_through.submitted.tensors_being_rewritten
+            })
+    }
+
     /// The value the batch's submission signals on the completion timeline
     /// of each surface it writes; none for a batch of nothing.
     pub(crate) fn completions_signaled(&self) -> &[SurfaceCompletionSignaled] {
@@ -805,7 +815,7 @@ impl GpuContext {
     /// Run `run_once_submitted` on the submitting thread once the next batch
     /// of graphics draws is submitted, before it records its completion
     /// values and the layouts it leaves.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     pub(crate) fn run_once_the_next_pass_list_is_submitted(
         &self,
         run_once_submitted: impl FnOnce() + Send + 'static,

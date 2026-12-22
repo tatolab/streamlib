@@ -555,6 +555,36 @@ unsafe impl Send for SynchronizationClockOfTheSession {}
 // SAFETY: as above.
 unsafe impl Sync for SynchronizationClockOfTheSession {}
 
+/// Why a frame the camera delivered was not published.
+#[derive(Debug, PartialEq)]
+enum NoFramePublished {
+    /// The capture stopped while the frame was converted.
+    TheCaptureStopped,
+    Refused(String),
+}
+
+impl From<String> for NoFramePublished {
+    fn from(refusal: String) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+impl From<&str> for NoFramePublished {
+    fn from(refusal: &str) -> Self {
+        Self::Refused(refusal.to_string())
+    }
+}
+
+/// Refuse to publish a frame once `is_delivering` was cleared: a frame not
+/// written is never reported written, which would advance the project's beat.
+fn refuse_once_stopped(is_delivering: &AtomicBool) -> Result<(), NoFramePublished> {
+    if is_delivering.load(Ordering::Acquire) {
+        Ok(())
+    } else {
+        Err(NoFramePublished::TheCaptureStopped)
+    }
+}
+
 impl AvFoundationFrameDelivery {
     /// Adopt one sample buffer's IOSurface, convert it into a texture from the
     /// node's output pool and publish it, on the project's beat. Runs on the
@@ -597,7 +627,8 @@ impl AvFoundationFrameDelivery {
                     );
                 }
             }
-            Err(refusal) => {
+            Err(NoFramePublished::TheCaptureStopped) => return,
+            Err(NoFramePublished::Refused(refusal)) => {
                 capture_progress.reporting_window.frames_dropped += 1;
                 if capture_progress.last_refusal_logged.as_ref() != Some(&refusal) {
                     self.module_host.log(
@@ -647,7 +678,7 @@ impl AvFoundationFrameDelivery {
         capture_progress: &mut AvFoundationCaptureProgress,
         sample_buffer: &CMSampleBuffer,
         capture_instant_ns: i64,
-    ) -> Result<(), String> {
+    ) -> Result<(), NoFramePublished> {
         // SAFETY: a live sample buffer the output handed the delegate.
         let pixel_buffer =
             unsafe { sample_buffer.image_buffer() }.ok_or("the sample buffer carries no image")?;
@@ -688,9 +719,7 @@ impl AvFoundationFrameDelivery {
                 },
             )
             .map_err(|refusal| refusal.to_string())?;
-        if !self.is_delivering.load(Ordering::Acquire) {
-            return Ok(());
-        }
+        refuse_once_stopped(&self.is_delivering)?;
         let timestamp_ns = self
             .module_host
             .project_time_ns_of_a_machine_instant(capture_instant_ns);
@@ -703,7 +732,7 @@ impl AvFoundationFrameDelivery {
         )?;
         self.video_output_port
             .write_described(&[], Some(timestamp_ns), true, &image_frame)
-            .map_err(|refusal| refusal.to_string())
+            .map_err(|refusal| NoFramePublished::Refused(refusal.to_string()))
     }
 
     /// The extent a frame arrived at, which frames follow when another app

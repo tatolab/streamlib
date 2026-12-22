@@ -37,8 +37,7 @@ use crate::core::context::pass_declaration::{
 };
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::{
-    A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, BoundResource,
-    FrameProgramTickTurnToSubmit, GpuContextLimitedAccess, LoweredPassNamed,
+    BoundResource, FrameProgramTickTurnToSubmit, GpuContextLimitedAccess, LoweredPassNamed,
     PassListBoundForOneSubmission, PassListHandedOff, PassListSubmittedWithOthers,
 };
 use crate::core::error::{Error, Result};
@@ -596,34 +595,21 @@ pub(super) fn run_one_tick(
             host_gpu_context.submit_the_lowered_passes(&passes, compiles_kept.as_ref())?;
         (passes, in_flight)
     };
-    // A list binding a storage buffer another process may import is noted on
-    // it once submitted, for a rewrite of it by any helper to wait for. One
-    // noted while a helper holds a writable view of the buffer is answered
-    // only once it is done; a rewrite noted later waits for the list instead.
-    // Only on the platforms that answer a batch only reading one at its submit.
-    let mut binds_a_tensor_written_outside_the_engine = false;
+    // A list submitted while a helper holds a writable view of a tensor it
+    // binds is answered only once it is done; a rewrite begun later waits for
+    // the list instead.
+    let binds_a_tensor_written_outside_the_engine = in_flight
+        .tensors_being_rewritten_at_its_submit()
+        .iter()
+        .any(|surface_id| {
+            host_gpu_context
+                .whether_another_process_holds_the_surface(surface_id)
+                .unwrap_or(true)
+        });
     if let Some(submission) = in_flight.submission() {
         if let Some(frame_reservation) = frame_reservation {
             frame_reservation
                 .note_the_submission(submission, in_flight.completions_signaled().to_vec());
-        }
-        if A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT {
-            for tensor in passes
-                .iter()
-                .flat_map(|named| named.pass.storage_buffers_bound())
-                .filter(|buffer| buffer.may_cross_a_process())
-            {
-                let rewritten_as = tensor
-                    .host_inner()
-                    .batches_and_rewrites()
-                    .note_bound_by(submission);
-                binds_a_tensor_written_outside_the_engine |=
-                    rewritten_as.iter().any(|surface_id| {
-                        host_gpu_context
-                            .whether_another_process_holds_the_surface(surface_id)
-                            .unwrap_or(true)
-                    });
-            }
         }
         if let Some(helper_buffers) = helper_buffers.as_mut() {
             if passes
