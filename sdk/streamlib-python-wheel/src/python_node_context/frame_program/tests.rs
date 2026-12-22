@@ -39,7 +39,7 @@ pub(super) const THE_SLOT_OF_A_FRAME_THIS_HELPER_READ: FrameProgramDeltaImported
     FrameProgramDeltaImportedSlot {
         pool: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
         slot: 3,
-        pad: 0,
+        ready_or_previous: 0,
         generation: 7,
     };
 

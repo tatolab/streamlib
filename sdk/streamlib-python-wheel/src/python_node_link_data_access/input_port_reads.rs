@@ -410,6 +410,7 @@ fn payload_read_as_its_shape<'py>(
                     payload,
                     ArrayFrameDescriptorBody::from_descriptor_body(&payload_descriptor.body),
                     timestamp_ns,
+                    beat_tick,
                     offered_gpu_limited_access,
                 );
             }
@@ -439,7 +440,7 @@ fn payload_read_as_its_shape<'py>(
     {
         let claimed = gpu_limited_access
             .get()
-            .note_and_claim_the_pooled_gpu_frame_a_read_carries(python, pooled_frame);
+            .note_and_claim_the_pooled_gpu_frame_a_read_carries(python, pooled_frame, beat_tick);
         match claimed {
             Ok(claim) => pooled_gpu_frame_claim = claim,
             Err(refusal) => tracing::warn!(
@@ -462,6 +463,7 @@ fn claimed_pooled_gpu_frame_of_the_read(
     python: Python<'_>,
     port_name: &str,
     pooled_frame: GpuPoolSlotFrameDescriptorBody,
+    beat_tick: Option<i64>,
     offered_gpu_limited_access: Option<&Bound<'_, PythonGpuContextLimitedAccess>>,
     what_the_read_carries: &str,
 ) -> PyResult<(String, Option<PooledGpuFrameClaimHeldByARead>)> {
@@ -473,7 +475,7 @@ fn claimed_pooled_gpu_frame_of_the_read(
     })?;
     let claim = gpu_limited_access
         .get()
-        .note_and_claim_the_pooled_gpu_frame_a_read_carries(python, pooled_frame)?;
+        .note_and_claim_the_pooled_gpu_frame_a_read_carries(python, pooled_frame, beat_tick)?;
     let surface_id = gpu_limited_access
         .get()
         .published_frame_id_of_the_pooled_gpu_frame(&pooled_frame)
@@ -622,6 +624,7 @@ pub(crate) fn image_frame_of_the_read<'py>(
         python,
         port_name,
         image_frame.slot,
+        beat_tick,
         offered_gpu_limited_access,
         "an Image frame",
     )?;
@@ -653,6 +656,7 @@ fn array_frame_of_the_read<'py>(
     payload: InputPortMessagePayload,
     array_frame: ArrayFrameDescriptorBody,
     timestamp_ns: i64,
+    beat_tick: Option<i64>,
     offered_gpu_limited_access: Option<&Bound<'py, PythonGpuContextLimitedAccess>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rows = array_frame_attribute_table_of(array_frame, payload.bytes()).map_err(|refusal| {
@@ -691,6 +695,7 @@ fn array_frame_of_the_read<'py>(
                     python,
                     port_name,
                     pooled_frame,
+                    beat_tick,
                     offered_gpu_limited_access,
                     &format!("Array attribute {:?}", row.name),
                 )?;

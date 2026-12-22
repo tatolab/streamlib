@@ -31,7 +31,7 @@ fn a_frame_program_delta_is_its_header_resets_imports_and_arena_at_their_offsets
         [
             offset_of!(FrameProgramDeltaImportedSlot, pool),
             offset_of!(FrameProgramDeltaImportedSlot, slot),
-            offset_of!(FrameProgramDeltaImportedSlot, pad),
+            offset_of!(FrameProgramDeltaImportedSlot, ready_or_previous),
             offset_of!(FrameProgramDeltaImportedSlot, generation),
         ],
         [0, 16, 20, 24]
@@ -213,7 +213,7 @@ fn an_exported_frame_and_an_imported_slot_carry_a_pool_slot_frame() {
     let imported = FrameProgramDeltaImportedSlot {
         pool: [9; 16],
         slot: 3,
-        pad: 0,
+        ready_or_previous: 0,
         generation: 41,
     };
     assert_eq!(

@@ -10,6 +10,9 @@
 use parking_lot::Mutex;
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use streamlib::sdk::execution::continuous_schedule::{
+    TickOfARun, WhatTheTickCounts, tick_of_the_run_in_progress,
+};
 use streamlib::sdk::iceoryx2::{
     FrameProgramArenaValue, FrameProgramDeltaImportedSlot, FrameProgramDrawCounts,
     FrameProgramGroupCount, FrameProgramViewportScissor,
@@ -496,7 +499,9 @@ impl PythonFrameProgramFrame {
     /// Have the imported slot `imported` read `frame` this frame: a pooled
     /// frame this helper read or acquired, as its surface handle, its surface
     /// id, or a `TensorGpuAttribute` a read returned. A frame of none of these
-    /// kinds is refused with a `TypeError` naming every kind it takes.
+    /// kinds is refused with a `TypeError` naming every kind it takes. A frame
+    /// a node on another rate wrote is read once the GPU has finished it, and
+    /// the slot's frame before it until then.
     fn import_frame(
         &self,
         imported: &Bound<'_, PythonPassListTexture>,
@@ -515,10 +520,13 @@ impl PythonFrameProgramFrame {
                 ))
             })
         })?;
-        let descriptor = self
-            .program
-            .get()
-            .exchange_client()?
+        let program = self.program.get();
+        let exchange_client = program.exchange_client()?;
+        let ready_or_previous = is_of_another_rate(
+            exchange_client.beat_tick_of_the_message_that_brought(&surface_id),
+            tick_of_the_run_in_progress(),
+        );
+        let descriptor = exchange_client
             .descriptor_of_the_pooled_gpu_frame_named(&surface_id)
             .ok_or_else(|| {
                 PyValueError::new_err(format!(
@@ -538,7 +546,7 @@ impl PythonFrameProgramFrame {
             *entry = Some(FrameProgramDeltaImportedSlot {
                 pool: descriptor.pool,
                 slot: descriptor.slot,
-                pad: 0,
+                ready_or_previous: u32::from(ready_or_previous),
                 generation: descriptor.generation,
             });
             Ok(())
@@ -690,4 +698,75 @@ fn surface_id_of_a_tensor_attribute(frame: &Bound<'_, PyAny>) -> PyResult<Option
         return Ok(None);
     }
     frame.getattr("surface_id")?.extract().map(Some)
+}
+
+/// Whether a frame is of a node on another rate than the run reading it, so
+/// the run's tick has no need of that very frame: `written_on` is the tick of
+/// the project's beat the message that brought the frame was written on, as
+/// [`beat_tick_of_the_message_that_brought`](crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient::beat_tick_of_the_message_that_brought)
+/// answers it, and `run` the tick of the run.
+///
+/// A frame written on the run's own tick is this tick's. One no message brought
+/// is the node's own. A run on no tick was started by what it reads, so it
+/// reads that.
+fn is_of_another_rate(written_on: Option<Option<i64>>, run: Option<TickOfARun>) -> bool {
+    match (written_on, run) {
+        (None, _) | (_, None) => false,
+        (Some(written_on), Some(run)) => match run.counts {
+            WhatTheTickCounts::AnIntervalOfItsOwn => true,
+            WhatTheTickCounts::TheProjectsBeat
+            | WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs
+            | WhatTheTickCounts::TheProjectsBeatDrivenByDeviceFrames
+            | WhatTheTickCounts::TheProjectsBeatOnItsTimerWhileItNamesASource => {
+                written_on != Some(run.index)
+            }
+        },
+    }
+}
+
+#[cfg(test)]
+mod another_rate_tests {
+    use super::*;
+
+    fn a_run_on(index: i64, counts: WhatTheTickCounts) -> Option<TickOfARun> {
+        Some(TickOfARun {
+            index,
+            pace_ns: 0,
+            dt_ns: 0,
+            ticks_skipped: 0,
+            counts,
+        })
+    }
+
+    /// Red with a frame of the run's own tick taken for another rate's: a node
+    /// fed by one on its own beat would draw a frame behind it.
+    #[test]
+    fn a_frame_of_the_runs_own_tick_is_of_its_rate_and_any_other_message_s_is_not() {
+        let on_the_beat = a_run_on(8, WhatTheTickCounts::TheProjectsBeat);
+        assert!(!is_of_another_rate(Some(Some(8)), on_the_beat));
+        assert!(is_of_another_rate(Some(Some(5)), on_the_beat));
+        assert!(is_of_another_rate(Some(None), on_the_beat));
+        let following = a_run_on(8, WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs);
+        assert!(!is_of_another_rate(Some(Some(8)), following));
+        assert!(is_of_another_rate(Some(None), following));
+        assert!(
+            is_of_another_rate(
+                Some(Some(8)),
+                a_run_on(8, WhatTheTickCounts::AnIntervalOfItsOwn)
+            ),
+            "a count of the node's own runs is no tick of the beat"
+        );
+    }
+
+    /// Red with a run on no tick taken for a beat's: a node an arriving frame
+    /// started would draw the frame before the one that started it.
+    #[test]
+    fn a_node_s_own_frame_and_the_one_that_started_its_run_are_of_its_rate() {
+        assert!(!is_of_another_rate(
+            None,
+            a_run_on(8, WhatTheTickCounts::TheProjectsBeat)
+        ));
+        assert!(!is_of_another_rate(Some(None), None));
+        assert!(!is_of_another_rate(Some(Some(8)), None));
+    }
 }

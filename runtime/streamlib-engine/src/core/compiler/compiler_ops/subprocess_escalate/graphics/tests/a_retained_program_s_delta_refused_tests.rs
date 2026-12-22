@@ -90,7 +90,7 @@ fn a_delta_of_another_layout_or_naming_a_flag_or_a_pad_is_refused() {
         (|delta| delta.flags = 1, "a flag"),
         (|delta| delta.pad = 1, "the header's pad filled"),
         (
-            |delta| delta.imported[3].pad = 1,
+            |delta| delta.imported[3].ready_or_previous = 2,
             "an imported slot's pad filled",
         ),
     ];

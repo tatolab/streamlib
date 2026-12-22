@@ -23,7 +23,7 @@ use super::frame_program_resolved::{
     RegistrationReleased, resolve_a_frame_program,
 };
 use super::imported_versions_leased::{
-    ImportedVersionNamedByOneSlot, ImportedVersionsLeasedByEachSlot,
+    ImportedVersionReadByOneSlot, ImportedVersionsLeasedByEachSlot,
 };
 use super::linux_and_macos::{
     OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, WhatRefusedATick, run_one_tick,
@@ -558,9 +558,9 @@ pub(crate) fn refused_naming_no_program(delta: &FrameProgramDelta) -> FrameProgr
 /// [`tick_of_the_delta`] refuses a delta, leaving the program as it was
 /// apart from installing the declaration the delta's epoch names. A tick
 /// refused as it runs names the pass that refused it. The program leases
-/// the version each imported slot names only once the tick runs: a tick
+/// the version each imported slot reads only once the tick runs: a tick
 /// refused or dropped leaves it leasing the versions the last tick that ran
-/// named, and a version the tick claimed is held on only by its submission,
+/// read, and a version the tick claimed is held on only by its submission,
 /// where one was queued before the refusal. The answer names the frame each
 /// export published, the CPU's timings, and the GPU time of each pass of
 /// the program's earlier ticks found complete since its last answer that
@@ -683,11 +683,11 @@ fn the_tick_answered(
     let decode_started = std::time::Instant::now();
     let read_from_the_delta = tick_of_the_delta(sandbox, current, delta);
     let decode_ns = nanoseconds_of(decode_started.elapsed());
-    let (tick, version_each_slot_named) = match read_from_the_delta {
+    let (tick, version_each_slot_reads) = match read_from_the_delta {
         Ok(TickOfTheDelta {
             tick,
-            version_each_slot_named,
-        }) => (tick, version_each_slot_named),
+            version_each_slot_reads,
+        }) => (tick, version_each_slot_reads),
         Err(refusal) => {
             tracing::debug!(
                 program = name.as_str(),
@@ -704,7 +704,7 @@ fn the_tick_answered(
         Ok(OneTickAnswered::Run(run)) => {
             current
                 .imported_versions_leased
-                .lease_the_versions_named(version_each_slot_named);
+                .lease_the_versions_read(version_each_slot_reads);
             let answered = answer_of_a_run(delta, &run);
             ticks_awaiting_their_gpu_times.push_back(TickAwaitingItsGpuTimes {
                 batch_number: run.batch_number,
@@ -783,7 +783,7 @@ fn the_tick_answered(
 /// the program cannot follow, which the tick carries for [`run_one_tick`]
 /// to follow. Each imported frame is held against its producer's reuse by
 /// the one lease on its version, taken by the first tick naming it, and the
-/// tick answers the version each import named, for the program to lease in
+/// tick answers the version each import reads, for the program to lease in
 /// place of those it leased before once the tick runs; an imported
 /// slot that is all zero names no frame, and the tick imports nothing for it.
 fn tick_of_the_delta<'delta>(
@@ -797,7 +797,7 @@ fn tick_of_the_delta<'delta>(
     let resolved = &current.resolved;
     if delta.flags != 0
         || delta.pad != 0
-        || delta.imported.iter().any(|slot| slot.pad != 0)
+        || delta.imported.iter().any(|slot| slot.ready_or_previous > 1)
         || delta.layout_version != FRAME_PROGRAM_DELTA_LAYOUT_VERSION
         || delta.arena_bytes_used != layout.arena_bytes
     {
@@ -829,16 +829,16 @@ fn tick_of_the_delta<'delta>(
         }
     }
     refuse_a_viewport_or_scissor_of_the_tick(resolved, &values_by_pass)?;
-    let mut version_each_slot_named = Vec::with_capacity(resolved.imports.len());
+    let mut version_each_slot_reads = Vec::with_capacity(resolved.imports.len());
     for (import, ((_, expected), slot)) in resolved.imports.iter().zip(&delta.imported).enumerate()
     {
-        version_each_slot_named.push(if *slot == FrameProgramDeltaImportedSlot::NONE {
+        version_each_slot_reads.push(if *slot == FrameProgramDeltaImportedSlot::NONE {
             None
         } else {
             Some(
                 current
                     .imported_versions_leased
-                    .version_named(sandbox, import, *slot, expected)
+                    .version_read(sandbox, import, *slot, expected)
                     .map_err(|refusal| DeltaRefused::naming_the_subject(refusal, import))?,
             )
         });
@@ -846,11 +846,14 @@ fn tick_of_the_delta<'delta>(
     let (imported_surface_ids, imported_frames_claimed) = resolved
         .imports
         .iter()
-        .zip(&version_each_slot_named)
+        .zip(&version_each_slot_reads)
         .filter_map(|((place, _), named)| {
-            named
-                .as_ref()
-                .map(|named| ((*place, named.surface_id.clone()), Arc::clone(&named.lease)))
+            named.as_ref().map(|slot| {
+                (
+                    (*place, slot.read.surface_id.clone()),
+                    Arc::clone(&slot.read.lease),
+                )
+            })
         })
         .unzip();
     let extent_to_follow = follows_an_extent.then_some(EscalateRequestExtent { width, height });
@@ -871,16 +874,16 @@ fn tick_of_the_delta<'delta>(
     };
     Ok(TickOfTheDelta {
         tick,
-        version_each_slot_named,
+        version_each_slot_reads,
     })
 }
 
-/// A tick read from its delta, and the version each imported slot named,
+/// A tick read from its delta, and the version each imported slot reads,
 /// by the slot's place among the program's imports, for the program to
 /// lease once the tick runs.
 struct TickOfTheDelta<'delta> {
     tick: FrameProgramTick<'delta>,
-    version_each_slot_named: Vec<Option<ImportedVersionNamedByOneSlot>>,
+    version_each_slot_reads: Vec<Option<ImportedVersionReadByOneSlot>>,
 }
 
 /// Refuse a viewport and scissor among `values_by_pass` that

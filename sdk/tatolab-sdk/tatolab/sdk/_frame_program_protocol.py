@@ -397,7 +397,9 @@ class FrameProgramFrame(Protocol):
     ) -> None:
         """Have the imported slot `imported` read `frame` this frame: a pooled frame this node
         read or acquired, as its surface handle, its surface id, or the GPU attribute of a
-        Tensor a read returned. A slot the frame names no
+        Tensor a read returned. A frame a node on another rate wrote is read once the GPU has
+        finished it, and the slot's frame before it until then, so this frame never waits for
+        that node. A slot the frame names no
         frame for imports nothing, and the frame runs where no pass it runs reads the slot: each
         pass naming it disabled, or reading another candidate its selector chooses."""
         ...
