@@ -21,7 +21,7 @@ use std::time::Instant;
 use super::batch_descriptor_sets::{LatestSubmissionPerBatchDescriptorSet, WhatABatchWaitsFor};
 use super::pass_list_planned::PlannedPassList;
 use super::pass_list_submission::{
-    PassListSubmitted, SlotsOfTheRingsLookedOver,
+    PassListSubmitted, SlotsOfTheRingsLookedOver, hold_rewrites_of_tensors_back,
     surface_ids_naming_a_tensor_being_rewritten_among_those_bound_by,
     tensors_another_process_may_import_bound_by, the_timelines_signaled,
 };
@@ -32,10 +32,8 @@ use super::render_graph_of_the_lowered_passes::StatesTheListsBeforeLeave;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
 };
-use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 use crate::vulkan::rhi::{
-    ARecordingSubmittedWithOthers, RhiCommandRecorder, hold_rewrites_back_while_submitting,
-    submit_each_recording_with_the_others,
+    ARecordingSubmittedWithOthers, RhiCommandRecorder, submit_each_recording_with_the_others,
 };
 
 /// One pass list of a compile, prepared on its own tick's thread to be
@@ -79,8 +77,8 @@ struct PassListRecorded {
     /// The value its batch signals on the completion timeline of each
     /// surface it writes, once taken at the submit.
     writes: Option<SurfacesAPassListWrites>,
-    /// The surface id each rewrite outside the engine under way at the submit
-    /// names a tensor the list binds by, once submitted.
+    /// Surface ids of the bound tensors a helper was rewriting when the list
+    /// was submitted; none before.
     tensors_being_rewritten: Vec<Arc<str>>,
 }
 
@@ -397,21 +395,13 @@ impl GpuContext {
             .iter()
             .filter(|list| list.recorded().is_some())
             .flat_map(|list| tensors_another_process_may_import_bound_by(&list.passes))
+            .cloned()
             .collect();
-        let rewrites_held_back = hold_rewrites_back_while_submitting(
-            tensors
-                .iter()
-                .map(|tensor| tensor.host_inner().batches_and_rewrites()),
-        );
+        let rewrites_held_back = hold_rewrites_of_tensors_back(&tensors);
         match self.submit_each_recorded_list_at_once(&mut lists) {
             Some(Ok(submission)) => {
-                #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-                if let Some(run_once_submitted) = self.pass_list_submitted_hook.lock().take() {
-                    run_once_submitted();
-                }
-                let rewrites_under_way = rewrites_held_back.note_they_were_submitted_as(
-                    GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(submission),
-                );
+                let rewrites_under_way =
+                    self.note_the_tensors_bound_were_submitted(rewrites_held_back, submission);
                 for (passes, recorded) in lists
                     .iter_mut()
                     .filter_map(PassListPrepared::passes_and_the_list_recorded)

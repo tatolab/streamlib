@@ -12,7 +12,10 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use crate::vulkan::rhi::{RewritesUnderWayAtASubmission, hold_rewrites_back_while_submitting};
+use crate::vulkan::rhi::{
+    RewritesHeldBackWhileSubmitting, RewritesUnderWayAtASubmission,
+    hold_rewrites_back_while_submitting,
+};
 
 /// How long one pass list took on the CPU up to its submit, and how long its
 /// reply then waited on the GPU. The GPU's own times on its passes are
@@ -121,23 +124,12 @@ impl GpuContext {
             hold_readers_back_while_submitting(&writes.completions_signaled);
         // A helper's rewrite of a tensor the batch binds begins either before
         // this, and the batch sees it, or once the batch is noted, and waits.
-        let tensors = tensors_another_process_may_import_bound_by(passes);
-        let rewrites_held_back = hold_rewrites_back_while_submitting(
-            tensors
-                .iter()
-                .map(|tensor| tensor.host_inner().batches_and_rewrites()),
-        );
+        let rewrites_held_back =
+            hold_rewrites_of_tensors_back(tensors_another_process_may_import_bound_by(passes));
         self.submit_the_recorded_pass_list(recorder, passes, &writes.completions_signaled)?;
-        #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-        if let Some(run_once_submitted) = self.pass_list_submitted_hook.lock().take() {
-            run_once_submitted();
-        }
         let this_submission = recorder.latest_submission();
-        let rewrites_under_way = rewrites_held_back.note_they_were_submitted_as(
-            crate::core::rhi::GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
-                this_submission,
-            ),
-        );
+        let rewrites_under_way =
+            self.note_the_tensors_bound_were_submitted(rewrites_held_back, this_submission);
         for (named, slot) in passes.iter().zip(&slots) {
             if let (Some((kernel_key, _)), Some(slot)) = (named.pass.kernel_and_its_ring(), slot) {
                 latest_submissions
@@ -161,6 +153,23 @@ impl GpuContext {
                     &rewrites_under_way,
                 ),
         })
+    }
+
+    /// Note `submission`, just handed to the queue, on each tensor held back
+    /// for it, and answer the rewrites it found under way.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(super) fn note_the_tensors_bound_were_submitted<'tensors>(
+        &self,
+        rewrites_held_back: RewritesHeldBackWhileSubmitting<'tensors>,
+        submission: crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot,
+    ) -> RewritesUnderWayAtASubmission<'tensors> {
+        #[cfg(test)]
+        if let Some(run_once_submitted) = self.pass_list_submitted_hook.lock().take() {
+            run_once_submitted();
+        }
+        rewrites_held_back.note_they_were_submitted_as(
+            crate::core::rhi::GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(submission),
+        )
     }
 
     /// A slot of each raster or compute pass's kernel's ring for each such
@@ -335,25 +344,33 @@ impl GpuContext {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn tensors_another_process_may_import_bound_by(
     passes: &[LoweredPassNamed],
-) -> Vec<crate::core::rhi::Buffer> {
+) -> impl Iterator<Item = &crate::core::rhi::Buffer> {
     passes
         .iter()
         .flat_map(|named| named.pass.storage_buffers_bound())
         .filter(|buffer| buffer.may_cross_a_process())
-        .cloned()
-        .collect()
 }
 
-/// The surface id each of `rewrites_under_way` names a tensor `passes` bind
-/// by.
+/// Hold every helper's rewrite of each of `tensors` back until the submission
+/// binding them is noted or refused.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn hold_rewrites_of_tensors_back<'tensors>(
+    tensors: impl IntoIterator<Item = &'tensors crate::core::rhi::Buffer>,
+) -> RewritesHeldBackWhileSubmitting<'tensors> {
+    hold_rewrites_back_while_submitting(
+        tensors
+            .into_iter()
+            .map(|tensor| tensor.host_inner().batches_and_rewrites()),
+    )
+}
+
+/// The surface ids, from `rewrites_under_way`, of the tensors `passes` bind.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn surface_ids_naming_a_tensor_being_rewritten_among_those_bound_by(
     passes: &[LoweredPassNamed],
     rewrites_under_way: &RewritesUnderWayAtASubmission<'_>,
 ) -> Vec<std::sync::Arc<str>> {
-    passes
-        .iter()
-        .flat_map(|named| named.pass.storage_buffers_bound())
+    tensors_another_process_may_import_bound_by(passes)
         .flat_map(|tensor| {
             rewrites_under_way.surface_ids_of(tensor.host_inner().batches_and_rewrites())
         })
@@ -432,7 +449,7 @@ pub(super) struct PassListSubmitted {
     /// The place among the list's timed passes of the pass each GPU timestamp
     /// mark follows.
     pub(super) timed_passes_in_the_order_marked: Vec<usize>,
-    /// The surface id each rewrite outside the engine under way at the submit
-    /// names a tensor the list binds by.
+    /// Surface ids of the bound tensors a helper was rewriting when the list
+    /// was submitted.
     pub(super) tensors_being_rewritten: Vec<std::sync::Arc<str>>,
 }

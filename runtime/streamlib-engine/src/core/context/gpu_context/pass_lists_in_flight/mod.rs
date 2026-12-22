@@ -331,8 +331,7 @@ impl SurfacesAPassListWrites {
 
 /// Whether, on the platform `target_os` names as `std::env::consts::OS`
 /// does, a batch only reading a storage buffer another process may import
-/// is answered at its submit, and the reads of such buffers are tracked for
-/// a rewrite to wait for: on Linux and macOS, whose helpers order their
+/// is answered at its submit: on Linux and macOS, whose helpers order their
 /// rewrites of a tensor after the reads of it.
 pub(crate) const fn a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(
     target_os: &str,
@@ -342,7 +341,7 @@ pub(crate) const fn a_batch_only_reading_a_shared_storage_buffer_returns_at_its_
 
 /// [`a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on`]
 /// this platform.
-pub(crate) const A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT: bool =
+const A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT: bool =
     a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(std::env::consts::OS);
 
 /// Whether a raster pass binding `bound` makes its batch wait before its
@@ -403,8 +402,8 @@ impl PassListInFlight {
             .map(|submitted_through| submitted_through.submission)
     }
 
-    /// The surface id each rewrite outside the engine under way as the batch
-    /// was submitted names a tensor it binds by; none for a batch of nothing.
+    /// Surface ids of the bound tensors a helper was rewriting when the batch
+    /// was submitted; none for a batch of nothing.
     pub(crate) fn tensors_being_rewritten_at_its_submit(&self) -> &[Arc<str>] {
         self.submitted_through
             .as_ref()

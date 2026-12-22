@@ -24,7 +24,8 @@ use crate::vulkan::rhi::HostVulkanDevice;
 use batches_and_rewrites_of_a_buffer::BatchesAndRewritesOfABuffer;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use batches_and_rewrites_of_a_buffer::{
-    RewritesUnderWayAtASubmission, hold_rewrites_back_while_submitting,
+    RewritesHeldBackWhileSubmitting, RewritesUnderWayAtASubmission,
+    hold_rewrites_back_while_submitting,
 };
 #[cfg(target_os = "linux")]
 use linux_opaque_fd_and_dma_buf_export_and_import::teardown_imported_plane;

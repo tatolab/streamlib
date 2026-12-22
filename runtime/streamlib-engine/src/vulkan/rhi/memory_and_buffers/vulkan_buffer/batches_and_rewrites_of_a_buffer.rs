@@ -8,8 +8,8 @@
 //! for the batches noted before it, and a batch noted during a rewrite is
 //! waited on before its reply. A batch's step is its submission to the queue:
 //! every rewrite is held back from just before it until the batch is noted.
-//! Nothing else a batch waits for happens in that step, which a rewrite held
-//! back could otherwise keep from ever ending.
+//! Nothing in that step may wait on a rewrite, or on another batch that does:
+//! a rewrite held back could never end.
 
 use std::sync::{Arc, Weak};
 

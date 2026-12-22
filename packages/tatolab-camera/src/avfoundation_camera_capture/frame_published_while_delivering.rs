@@ -25,8 +25,9 @@ impl From<&str> for NoFramePublished {
     }
 }
 
-/// Run `publish` unless `is_delivering` was cleared, which is no frame
-/// published: one reported written advances the project's beat.
+/// Run `publish` only while `is_delivering` is set. A frame skipped here is
+/// not reported as written, because a written frame advances the project's
+/// beat.
 pub(super) fn publish_unless_the_capture_stopped(
     is_delivering: &AtomicBool,
     publish: impl FnOnce() -> Result<(), String>,

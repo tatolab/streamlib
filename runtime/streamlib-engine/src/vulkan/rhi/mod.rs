@@ -63,7 +63,8 @@ pub(crate) use frame_conversion::vulkan_tone_mapper::VulkanToneMapper;
 pub use memory_and_buffers::vulkan_buffer::HostVulkanBuffer;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use memory_and_buffers::vulkan_buffer::{
-    RewritesUnderWayAtASubmission, hold_rewrites_back_while_submitting,
+    RewritesHeldBackWhileSubmitting, RewritesUnderWayAtASubmission,
+    hold_rewrites_back_while_submitting,
 };
 
 pub use memory_and_buffers::vulkan_buffer_binding::VulkanBufferLike;
