@@ -154,10 +154,15 @@ impl PythonNodeLinkDataAccess {
         if board_reader.read().mode != PROJECT_CLOCK_BOARD_MODE_REAL
             && let Some(board_writer) = self.loss_count_board_writer.get()
         {
-            let step_progress_notifier = python
-                .detach(|| node.open_project_step_progress_notifier(service_name))
-                .map_err(|open_failure| PyRuntimeError::new_err(open_failure.to_string()))?;
-            board_writer.wake_the_step_coordinator_through(step_progress_notifier);
+            match python.detach(|| node.open_project_step_progress_notifier(service_name)) {
+                Ok(step_progress_notifier) => {
+                    board_writer.wake_the_step_coordinator_through(step_progress_notifier);
+                }
+                // The coordinator reads the progress at its next recheck.
+                Err(open_failure) => tracing::warn!(
+                    "this helper's step progress wakes no step coordinator: {open_failure}"
+                ),
+            }
         }
         crate::python_helper_project_clock::adopt_the_project_clock_board(board_reader)
             .map_err(PyRuntimeError::new_err)

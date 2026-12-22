@@ -150,10 +150,20 @@ impl GraphicsFramesInFlightOfOneNode {
         Ok(Self::frames_counted_against_the_budget(&frames))
     }
 
-    /// The oldest of the node's frames counted against its budget, as last read.
-    fn its_oldest_frame_still_running(&self) -> Option<FrameHoldingANodeAtItsBudget> {
-        self.frames
-            .lock()
+    /// The oldest of the node's frames still running, where `budget` of them
+    /// or more are; `None` while the node is under it. Read as
+    /// [`Self::frames_still_running`] reads them, counted and picked at once.
+    fn its_oldest_frame_holding_it_at(
+        &self,
+        budget: usize,
+        gpu: &GpuContext,
+    ) -> Result<Option<FrameHoldingANodeAtItsBudget>> {
+        let mut frames = self.frames.lock();
+        Self::let_go_of_the_completed(&mut frames, gpu)?;
+        if Self::frames_counted_against_the_budget(&frames) < budget {
+            return Ok(None);
+        }
+        Ok(frames
             .iter()
             .find(|frame| frame.counts_against_the_budget())
             .map(|frame| FrameHoldingANodeAtItsBudget {
@@ -161,7 +171,7 @@ impl GraphicsFramesInFlightOfOneNode {
                     .latest_submission
                     .as_ref()
                     .map(|submitted| submitted.submission),
-            })
+            }))
     }
 
     /// How many of the node's frames are tracked, those whose writes are seen
@@ -340,9 +350,9 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         let nodes: Vec<_> = self.nodes.lock().iter().filter_map(Weak::upgrade).collect();
         let mut holding_a_node_at_its_budget = None;
         for node in nodes {
-            if node.frames_still_running(gpu)? >= self.frames_each_node_may_have_in_flight {
-                holding_a_node_at_its_budget = node.its_oldest_frame_still_running();
-            }
+            let holding_this_node =
+                node.its_oldest_frame_holding_it_at(self.frames_each_node_may_have_in_flight, gpu)?;
+            holding_a_node_at_its_budget = holding_a_node_at_its_budget.or(holding_this_node);
         }
         Ok(holding_a_node_at_its_budget)
     }

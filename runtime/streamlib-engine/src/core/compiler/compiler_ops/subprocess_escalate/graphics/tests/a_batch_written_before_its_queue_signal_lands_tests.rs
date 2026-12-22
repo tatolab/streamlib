@@ -301,6 +301,7 @@ fn the_steps_after_a_frame_held_back_opening<const OPENINGS: usize>(
             &project_clock,
             host,
             step_index,
+            std::time::Duration::from_millis(20),
             &stop_request_arrival,
         );
         step_index += 1;

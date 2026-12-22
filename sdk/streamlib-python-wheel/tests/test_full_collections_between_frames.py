@@ -155,3 +155,19 @@ def test_stopping_gives_python_its_full_collections_back():
 
     assert gc.get_threshold() == thresholds
     assert gc.get_freeze_count() == 0
+
+
+def test_a_python_that_collects_its_oldest_objects_a_little_at_a_time_is_left_to_it():
+    """Python 3.14.0 has no full collections of its own and reads as a threshold of 0 for its
+    oldest objects."""
+    thresholds = gc.get_threshold()
+    frozen = gc.get_freeze_count()
+    gc.set_threshold(thresholds[0], thresholds[1], 0)
+    try:
+        collections = FullCollectionsBetweenFrames()
+        collections.start()
+        collections.collect_when_due()
+        assert gc.get_threshold() == (thresholds[0], thresholds[1], 0)
+        assert gc.get_freeze_count() == frozen
+    finally:
+        gc.set_threshold(*thresholds)
