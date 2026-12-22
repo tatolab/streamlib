@@ -13,17 +13,13 @@ use streamlib_consumer_rhi::{SampledImageReadLayout, VulkanLayout};
 use vulkanalia::prelude::v1_4::*;
 
 use crate::hardware_test_codec_device::owned_video_encode_device_on_the_first_gpu;
-use crate::rgb_to_nv12::RgbaSourceOfAConversion;
 use crate::{Codec, FrameType, SimpleEncoder, VideoError};
 
 use super::encodes_in_flight_tests::{
-    PICTURE_HEIGHT, PICTURE_WIDTH, ProducersWriteTimeline, RgbaPictureOnTheDevice, encoder_on,
-    submit_the_picture, timestamp_of_frame,
+    ProducersWriteTimeline, RgbaPictureOnTheDevice, encoder_on, hand_over_the_picture,
+    submit_the_picture,
 };
-use super::{
-    ENCODES_IN_FLIGHT, EncodeSubmission, FrameNotHandedToTheEncoder, SourceStillReadByTheGpu,
-    TimelineValueOnTheGpu,
-};
+use super::{ENCODES_IN_FLIGHT, FrameNotHandedToTheEncoder, SourceStillReadByTheGpu};
 
 /// The longest a test polls for the GPU to let go of what it held.
 const LONGEST_THE_GPU_TAKES_TO_LET_GO: Duration = Duration::from_secs(10);
@@ -31,29 +27,7 @@ const LONGEST_THE_GPU_TAKES_TO_LET_GO: Duration = Duration::from_secs(10);
 /// How long a test lets the encoder wait for the frame after the refusals.
 const LONGEST_THE_NEXT_FRAME_IS_WAITED_FOR: Duration = Duration::from_secs(2);
 
-fn submit_refused(
-    encoder: &mut SimpleEncoder,
-    picture: &RgbaPictureOnTheDevice,
-    producers_write: Option<TimelineValueOnTheGpu>,
-    frame_index: u64,
-) -> Result<EncodeSubmission, FrameNotHandedToTheEncoder> {
-    unsafe {
-        encoder.submit_rgba_source(
-            &RgbaSourceOfAConversion {
-                rgba_image_view: picture.view,
-                rgba_image_layout: SampledImageReadLayout::ShaderReadOnlyOptimal,
-                rgba_source_barrier: None,
-                source_width: PICTURE_WIDTH,
-                source_height: PICTURE_HEIGHT,
-                producers_write,
-                owned_by_another_process: None,
-            },
-            Some(timestamp_of_frame(frame_index)),
-        )
-    }
-}
-
-fn wait_until_the_gpu_lets_every_frame_go(encoder: &mut SimpleEncoder) {
+pub(super) fn wait_until_the_gpu_lets_every_frame_go(encoder: &mut SimpleEncoder) {
     let polling_since = Instant::now();
     while encoder.first_frame_the_gpu_still_holds().is_some() {
         assert!(
@@ -78,7 +52,7 @@ fn a_frame_refused_after_its_conversion_keeps_its_slot_until_the_conversion_is_d
     let mut encoder = encoder_on(&codec_device, Codec::H264);
     encoder.refuse_the_next_encode_queue_submits(1);
 
-    let refused = submit_refused(
+    let refused = hand_over_the_picture(
         &mut encoder,
         &picture,
         Some(producers_write.the_write_at(1)),
@@ -140,7 +114,7 @@ fn a_slot_freed_after_the_queue_refused_even_its_signal_waits_for_nothing_never_
     // slot are refused, so nothing ever signals the encoder's timeline.
     encoder.refuse_the_next_encode_queue_submits(2 * ENCODES_IN_FLIGHT as u32);
     for frame_index in 0..ENCODES_IN_FLIGHT as u64 {
-        let refused = submit_refused(&mut encoder, &picture, None, frame_index);
+        let refused = hand_over_the_picture(&mut encoder, &picture, None, frame_index);
         assert!(
             matches!(
                 refused,

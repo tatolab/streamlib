@@ -29,7 +29,10 @@ use streamlib_consumer_rhi::{
     ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore, SampledImageReadLayout, VulkanLayout,
 };
 
-use crate::encode::{LONGEST_A_TEARDOWN_WAITS, TimelineValueOnTheGpu, create_timeline_at_zero};
+use crate::encode::{
+    KeptUntilTheGpuIsDoneWithIt, LONGEST_A_TEARDOWN_WAITS, TimelineValueOnTheGpu,
+    create_timeline_at_zero,
+};
 use crate::rgb_to_nv12_conversion_slot::{Nv12ConversionSlot, Nv12ConversionSlotShape};
 use crate::{VideoError, VulkanVideoCodecDevice, VulkanVideoEncodeContext};
 
@@ -260,13 +263,18 @@ impl RgbToNv12ComputePipeline {
 /// conversion's submission waits on the GPU for the write its frame names,
 /// then acquires the texture from the producer's queue family in the layout
 /// it was published in, and releases it back once the dispatch has read it.
-pub struct RgbaTextureProducedInAnotherProcess<'source> {
-    pub texture: &'source ConsumerVulkanTexture,
+///
+/// The encoder keeps all of it until the GPU is done with the frame.
+pub struct RgbaTextureProducedInAnotherProcess {
+    pub texture: Arc<ConsumerVulkanTexture>,
     pub published_layout: VulkanLayout,
     /// The producer's `produce_done` timeline and the value its write
     /// signals; a value of 0 names a write done before the frame was sent.
-    pub produce_done: Option<&'source ConsumerVulkanTimelineSemaphore>,
+    pub produce_done: Option<Arc<ConsumerVulkanTimelineSemaphore>>,
     pub produce_done_value: u64,
+    /// What holds the texture's surface checked out, so its producer leaves
+    /// it unwritten.
+    pub check_out: Option<KeptUntilTheGpuIsDoneWithIt>,
 }
 
 /// The RGBA picture one conversion reads: when another queue or process
@@ -289,7 +297,7 @@ pub(crate) struct RgbaTextureOwnedByAnotherProcess<'source> {
     pub(crate) published_layout: VulkanLayout,
 }
 
-impl<'source> RgbaTextureProducedInAnotherProcess<'source> {
+impl RgbaTextureProducedInAnotherProcess {
     /// The GPU wait for the write the frame names — none for a write done
     /// before the frame was sent — and the ownership the conversion takes
     /// around its read; refused for a frame that names a value its texture
@@ -299,19 +307,20 @@ impl<'source> RgbaTextureProducedInAnotherProcess<'source> {
     ) -> Result<
         (
             Option<TimelineValueOnTheGpu>,
-            RgbaTextureOwnedByAnotherProcess<'source>,
+            RgbaTextureOwnedByAnotherProcess<'_>,
         ),
         VideoError,
     > {
         let producers_write = the_producers_write_to_wait_for(
             self.produce_done_value,
             self.produce_done
+                .as_deref()
                 .map(ConsumerVulkanTimelineSemaphore::semaphore),
         )?;
         Ok((
             producers_write,
             RgbaTextureOwnedByAnotherProcess {
-                texture: self.texture,
+                texture: &self.texture,
                 published_layout: self.published_layout,
             },
         ))

@@ -44,6 +44,8 @@ mod rgb_to_nv12_conversion_slot;
 #[cfg(all(test, target_os = "linux"))]
 mod rgb_to_nv12_producers_write_tests;
 #[cfg(target_os = "linux")]
+mod rgba_image_on_the_codec_device;
+#[cfg(target_os = "linux")]
 mod rgba_pixel_buffer_video_encoder;
 #[cfg(target_os = "linux")]
 mod video_error;
@@ -82,7 +84,7 @@ pub use decode::{
 #[cfg(target_os = "linux")]
 pub use encode::{
     Codec, ENCODES_IN_FLIGHT, EncodeFinished, EncodePacket, EncodeSubmission,
-    FrameNotHandedToTheEncoder, FrameType, LONGEST_A_TEARDOWN_WAITS,
+    FrameNotHandedToTheEncoder, FrameType, KeptUntilTheGpuIsDoneWithIt, LONGEST_A_TEARDOWN_WAITS,
     LONGEST_AN_ENCODE_IS_WAITED_FOR, Preset, SimpleEncoder, SimpleEncoderConfig,
     SourceStillReadByTheGpu,
 };
@@ -91,7 +93,11 @@ pub use nv12_to_rgb::Nv12ToRgbConverter;
 #[cfg(target_os = "linux")]
 pub use rgb_to_nv12::{RgbToNv12Converter, RgbaTextureProducedInAnotherProcess};
 #[cfg(target_os = "linux")]
-pub use rgba_pixel_buffer_video_encoder::RgbaPixelBufferVideoEncoder;
+pub use rgba_image_on_the_codec_device::RgbaImageOnTheCodecDevice;
+#[cfg(target_os = "linux")]
+pub use rgba_pixel_buffer_video_encoder::{
+    RgbaPixelBufferProducedInAnotherProcess, RgbaPixelBufferVideoEncoder,
+};
 #[cfg(target_os = "linux")]
 pub use video_error::{VideoError, VideoResult};
 #[cfg(target_os = "linux")]

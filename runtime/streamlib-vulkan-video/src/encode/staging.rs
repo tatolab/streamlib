@@ -19,7 +19,8 @@ use super::SimpleEncoder;
 use super::config::{Codec, EncodePacket, FrameType, SimpleEncoderConfig};
 use super::encodes_in_flight::{
     EncodeInFlight, EncodeSubmission, FrameNotHandedToTheEncoder, FrameSubmittedForEncode,
-    NextEncodeSlot, SourceStillReadByTheGpu, TimelineValueOnTheGpu, submit_the_encode,
+    KeptUntilTheGpuIsDoneWithIt, NextEncodeSlot, SourceStillReadByTheGpu, TimelineValueOnTheGpu,
+    submit_the_encode,
 };
 
 impl SimpleEncoder {
@@ -434,6 +435,7 @@ impl SimpleEncoder {
                 timestamp_ns,
                 slot,
                 source_written_on_the_gpu: None,
+                source: None,
             })?;
             self.every_packet_once_every_encode_in_flight_finished()
         }
@@ -445,12 +447,17 @@ impl SimpleEncoder {
     /// whose encode did not reach the queue after its conversion did keeps
     /// its slot, and its source stays read, until the conversion is done.
     ///
+    /// `source_kept` is dropped once the GPU is done with the frame, or here
+    /// when the frame is refused before any of it reached the GPU.
+    ///
     /// # Safety
-    /// `source.rgba_image_view` is a live view on the encoder's device over
-    /// an image of the source's extent, live until the GPU lets the frame go.
+    /// `source.rgba_image_view` is a view on the encoder's device over an
+    /// image of the source's extent, in the layout `source` states; it, the
+    /// image and every timeline `source` names live as long as `source_kept`.
     pub(crate) unsafe fn submit_rgba_source(
         &mut self,
         source: &crate::rgb_to_nv12::RgbaSourceOfAConversion<'_>,
+        source_kept: KeptUntilTheGpuIsDoneWithIt,
         timestamp_ns: Option<i64>,
     ) -> Result<EncodeSubmission, FrameNotHandedToTheEncoder> {
         let slot = self.free_the_next_encode_slot()?;
@@ -471,6 +478,7 @@ impl SimpleEncoder {
                 timestamp_ns,
                 slot,
                 source_written_on_the_gpu: Some(converted.converted),
+                source: Some(source_kept.clone()),
             })
         };
         let submission = match submitted {
@@ -484,7 +492,12 @@ impl SimpleEncoder {
                     converted.converted,
                     frame_type,
                     display_pts,
+                    source_kept.clone(),
                 );
+                if held.is_err() {
+                    // Nothing says when the conversion is done with it.
+                    std::mem::forget(source_kept);
+                }
                 return Err(FrameNotHandedToTheEncoder {
                     why,
                     still_read_by_the_gpu: held.ok().map(|submission| SourceStillReadByTheGpu {
@@ -499,15 +512,17 @@ impl SimpleEncoder {
     }
 
     /// Keep `slot`, whose conversion signals `converted` and whose encode
-    /// did not reach the queue, until the GPU is done with it: the encode
-    /// queue signals the slot's value once the conversion is done, or, where
-    /// even that submit is refused, the slot waits on the conversion itself.
+    /// did not reach the queue, and the `source` it reads, until the GPU is
+    /// done with them: the encode queue signals the slot's value once the
+    /// conversion is done, or, where even that submit is refused, the slot
+    /// waits on the conversion itself.
     fn hold_the_slot_of_a_frame_converted_and_not_encoded(
         &mut self,
         slot: NextEncodeSlot,
         converted: TimelineValueOnTheGpu,
         frame_type: FrameType,
         display_pts: u64,
+        source: KeptUntilTheGpuIsDoneWithIt,
     ) -> VideoResult<EncodeSubmission> {
         let encoded = self.the_encodes_in_flight()?.encoded_at(slot.encoded_value);
         let signaled_in_the_queues_order = self
@@ -542,6 +557,7 @@ impl SimpleEncoder {
                 timestamp_ns: None,
                 handed_out: true,
                 predicts_from_a_frame_not_encoded: None,
+                _source: Some(source),
             },
             slot.encoded_value,
         );

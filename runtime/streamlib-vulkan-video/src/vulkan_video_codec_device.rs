@@ -5,6 +5,7 @@
 
 use std::sync::{Arc, MutexGuard};
 
+use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma as vma;
 
@@ -132,6 +133,25 @@ fn the_import_queue_of(owned_device: &OwnedVulkanVideoCodecDevice) -> VulkanVide
         queue: owned_device.consumer_vulkan_device().queue(),
         queue_family_index: owned_device.consumer_vulkan_device().queue_family_index(),
     }
+}
+
+/// Refused, naming `refusing_entry_point` and `source`, unless `source` lives
+/// on `encode_device`: a handle of another device means nothing there.
+pub(crate) fn refuse_a_source_of_another_device(
+    refusing_entry_point: &str,
+    source: &str,
+    source_device: &vulkanalia::Device,
+    encode_device: &vulkanalia::Device,
+) -> VideoResult<()> {
+    if source_device.handle() == encode_device.handle() {
+        return Ok(());
+    }
+    Err(VideoError::Configuration(format!(
+        "{refusing_entry_point}: the {source} is on another Vulkan device than the encoder, \
+         {:?} and not {:?}",
+        source_device.handle(),
+        encode_device.handle()
+    )))
 }
 
 /// Whether the device enabled Vulkan Video encode.

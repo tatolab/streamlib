@@ -6,6 +6,7 @@
 //! a frame over the slot waits on, on the GPU, for the write the frame names.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use streamlib_consumer_rhi::{ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore};
 use streamlib_surface_client::pool_slot_key_of_surface_id;
@@ -13,10 +14,11 @@ use streamlib_surface_client::pool_slot_key_of_surface_id;
 use crate::video_encode_on_a_device::VideoFrameToEncode;
 
 /// A pool slot's texture on the encode device and its `produce_done`
-/// timeline, imported once and read by every frame over the slot.
+/// timeline, imported once and read by every frame over the slot, each of
+/// which shares them until the GPU is done with it.
 pub struct TextureImportedOntoTheEncodeDevice {
-    pub texture: ConsumerVulkanTexture,
-    pub produce_done: Option<ConsumerVulkanTimelineSemaphore>,
+    pub texture: Arc<ConsumerVulkanTexture>,
+    pub produce_done: Option<Arc<ConsumerVulkanTimelineSemaphore>>,
 }
 
 /// The textures imported onto the encode device, by producer pool slot.
@@ -37,7 +39,7 @@ impl TexturesImportedOntoTheEncodeDevice {
         self.by_pool_slot.len()
     }
 
-    /// Let go of every import.
+    /// Let go of every import; the GPU may still read any of them.
     pub fn let_go_of_every_one(&mut self) {
         self.by_pool_slot.clear();
     }
