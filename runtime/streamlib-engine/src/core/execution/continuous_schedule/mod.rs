@@ -10,6 +10,7 @@ use crate::core::context::{AnchoredProjectBeat, ProjectBeatTick};
 mod tests;
 mod tick_of_a_run;
 
+pub(crate) use tick_of_a_run::beat_tick_a_message_written_now_carries;
 pub use tick_of_a_run::{
     HowDtIsCounted, TickOfARun, TicksOfANodesRuns, WhatTheTickCounts, beat_tick_a_run_reads_up_to,
     beat_tick_of_the_run_in_progress, run_on_a_tick, tick_of_the_run_in_progress,

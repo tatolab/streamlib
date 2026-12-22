@@ -237,7 +237,13 @@ fn no_tick_is_brought_since_a_run_on_the_newest_or_a_later_one() {
 
 #[test]
 fn only_a_run_or_a_drain_is_a_run() {
-    assert!(WhatThisLookFound::RunOnTheTick(3, a_beat_on_its_timer()).is_a_run());
+    assert!(
+        WhatThisLookFound::RunOnTheTick(
+            the_beats_own_tick(3, &a_beat_on_its_timer()),
+            a_beat_on_its_timer()
+        )
+        .is_a_run()
+    );
     assert!(
         WhatThisLookFound::DrainOnTheTick(
             crate::core::context::ProjectBeatTick {
@@ -292,6 +298,8 @@ fn a_beat_driven_by_device_frames(
 #[derive(Default)]
 struct ItsHost {
     ticks_run: Vec<crate::core::execution::continuous_schedule::TickOfARun>,
+    input_mailboxes: Option<std::sync::Arc<crate::iceoryx2::InputMailboxesInner>>,
+    beat_inbound_link_ids: Option<std::sync::Arc<[String]>>,
 }
 
 impl NodeSchedulingLoopHost for ItsHost {
@@ -305,7 +313,11 @@ impl NodeSchedulingLoopHost for ItsHost {
     fn note_step_finished(&mut self, _step_index: u64) {}
 
     fn input_mailboxes(&self) -> Option<std::sync::Arc<crate::iceoryx2::InputMailboxesInner>> {
-        None
+        self.input_mailboxes.clone()
+    }
+
+    fn beat_inbound_link_ids(&self) -> Option<std::sync::Arc<[String]>> {
+        self.beat_inbound_link_ids.clone()
     }
 
     fn output_writer(&self) -> Option<std::sync::Arc<crate::iceoryx2::OutputWriterInner>> {
@@ -358,7 +370,13 @@ fn a_followers_run_on_a_frames_tick_is_timed_by_the_beat_it_was_chosen_on() {
     let mut host = ItsHost::default();
     let mut runs = ReactiveRunsOnTheBeat::default();
 
-    runs.run(Some(WhatThisLookFound::RunOnTheTick(11, chosen)), &mut host);
+    runs.run(
+        Some(WhatThisLookFound::RunOnTheTick(
+            the_beats_own_tick(11, &chosen),
+            chosen,
+        )),
+        &mut host,
+    );
 
     let ticks_run = &host.ticks_run;
     assert_eq!(ticks_run[0].pace_ns, the_frames_capture_ns);
@@ -376,7 +394,13 @@ fn a_followers_run_again_on_the_same_frames_tick_spans_no_time() {
     let mut host = ItsHost::default();
     let mut runs = ReactiveRunsOnTheBeat::default();
 
-    runs.run(Some(WhatThisLookFound::RunOnTheTick(10, driven)), &mut host);
+    runs.run(
+        Some(WhatThisLookFound::RunOnTheTick(
+            the_beats_own_tick(10, &driven),
+            driven,
+        )),
+        &mut host,
+    );
     runs.run(
         Some(WhatThisLookFound::DrainOnTheTick(
             runs.last_run_on_the_beat.expect("it ran on tick 10"),
@@ -384,7 +408,13 @@ fn a_followers_run_again_on_the_same_frames_tick_spans_no_time() {
         )),
         &mut host,
     );
-    runs.run(Some(WhatThisLookFound::RunOnTheTick(11, driven)), &mut host);
+    runs.run(
+        Some(WhatThisLookFound::RunOnTheTick(
+            the_beats_own_tick(11, &driven),
+            driven,
+        )),
+        &mut host,
+    );
 
     let dts: Vec<i64> = host.ticks_run.iter().map(|tick| tick.dt_ns).collect();
     let period_ns = driven.beat.period_ns_rounded();
@@ -408,7 +438,10 @@ fn a_followers_run_again_on_a_frames_tick_keeps_its_time_once_the_timer_drives_t
     let mut runs = ReactiveRunsOnTheBeat::default();
 
     runs.run(
-        Some(WhatThisLookFound::RunOnTheTick(10, on_the_cameras_frames)),
+        Some(WhatThisLookFound::RunOnTheTick(
+            the_beats_own_tick(10, &on_the_cameras_frames),
+            on_the_cameras_frames,
+        )),
         &mut host,
     );
     runs.run(
@@ -439,11 +472,17 @@ fn a_followers_dt_spans_the_ticks_since_its_run_before_as_the_beat_changes_hands
     let mut runs = ReactiveRunsOnTheBeat::default();
 
     runs.run(
-        Some(WhatThisLookFound::RunOnTheTick(10, on_its_timer)),
+        Some(WhatThisLookFound::RunOnTheTick(
+            the_beats_own_tick(10, &on_its_timer),
+            on_its_timer,
+        )),
         &mut host,
     );
     runs.run(
-        Some(WhatThisLookFound::RunOnTheTick(13, on_the_cameras_frames)),
+        Some(WhatThisLookFound::RunOnTheTick(
+            the_beats_own_tick(13, &on_the_cameras_frames),
+            on_the_cameras_frames,
+        )),
         &mut host,
     );
 
@@ -452,5 +491,103 @@ fn a_followers_dt_spans_the_ticks_since_its_run_before_as_the_beat_changes_hands
     assert_eq!(
         run_on_the_cameras_tick.dt_ns,
         3 * on_the_cameras_frames.beat.period_ns_rounded()
+    );
+}
+
+/// Tick `index` at the time the beat, as `driven` drives it, has for it.
+fn the_beats_own_tick(index: i64, driven: &ProjectBeatAsItIsDriven) -> ProjectBeatTick {
+    ProjectBeatTick {
+        index,
+        pace_ns: driven.pace_ns_of_tick(index),
+    }
+}
+
+/// A link's ticks keep the time each was first brought with, for as many of the newest as a
+/// follower may still run on.
+#[test]
+fn a_links_ticks_keep_the_time_each_was_brought_with() {
+    let mut times = TimesOfTheTicksALinkBrought::default();
+    for index in 0..=i64::from(u64::BITS) {
+        times.note(BeatTickAMessageWasWrittenOn {
+            index,
+            pace_ns: index * 17,
+        });
+    }
+    times.note(BeatTickAMessageWasWrittenOn {
+        index: 5,
+        pace_ns: 1,
+    });
+
+    assert_eq!(times.time_ns_of(0), None, "past what a follower may run on");
+    assert_eq!(times.time_ns_of(5), Some(85));
+    assert_eq!(times.time_ns_of(64), Some(64 * 17));
+    assert_eq!(times.time_ns_of(65), None);
+}
+
+/// A follower reads a camera's frame before the engine publishes the frame's tick, the camera's
+/// frames coming unevenly: its run on that tick has the time the frame was captured at, the time
+/// every node running on the tick once it is published has.
+///
+/// Fail-without-fix: time the run by the beat as it stands, and it gets one period past the
+/// newest frame published, 7 ms from the time the frame was captured at.
+#[test]
+fn a_followers_run_on_a_frame_not_yet_published_has_the_frames_capture_time() {
+    use crate::core::context::{ProjectClock, ProjectClockSpec};
+    use crate::core::execution::continuous_schedule::beat_tick_a_message_written_now_carries;
+    use crate::iceoryx2::channel_sample_test_support::{
+        TestChannelSample, TestLinkIntoAnInputPort,
+    };
+    use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeatSource;
+
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::Real {
+        beat: ProjectBeat::DEFAULT,
+        beat_source: Some(ProjectBeatSource::Node("camera".to_string())),
+    });
+    project_clock.note_the_node_its_beat_source_resolves_to(Some("camera-node-run"));
+    let mailboxes = std::sync::Arc::new(crate::iceoryx2::InputMailboxesInner::new());
+    mailboxes.add_port("beat", 16, crate::iceoryx2::ReadMode::SkipToLatest);
+    let link = TestLinkIntoAnInputPort::bound_into(&mailboxes, "beat", 16);
+    let host = ItsHost {
+        input_mailboxes: Some(mailboxes),
+        beat_inbound_link_ids: Some(std::sync::Arc::from(["L-test-beat".to_string()])),
+        ..Default::default()
+    };
+    // A real clock's pace time is the machine's time.
+    let write_the_frame = |sequence: u64, captured_at_ns: i64| {
+        project_clock
+            .write_on_a_device_frame("camera-node-run", sequence, captured_at_ns, || {
+                let tick = beat_tick_a_message_written_now_carries();
+                link.send_written_on_the_timed_beat_tick(
+                    &TestChannelSample::carrying(0, &[0; 4]),
+                    tick,
+                );
+                tick.ok_or("the frame is written on no tick")
+            })
+            .expect("the frame is written on a tick of the beat")
+    };
+
+    let first_captured_at_ns = project_clock.pace_now_ns();
+    write_the_frame(0, first_captured_at_ns);
+    let mut reports = Vec::new();
+    project_clock.take_the_device_frame_reports_waiting_up_to(Duration::ZERO, &mut reports);
+    for report in reports {
+        project_clock.publish_the_tick_of_a_device_frame(report);
+    }
+    let captured_at_ns = first_captured_at_ns + PERIOD_NS + 7_000_000;
+    let tick_of_the_frame = write_the_frame(1, captured_at_ns);
+    assert_eq!(tick_of_the_frame.pace_ns, captured_at_ns);
+
+    let found = ReactiveRunsOnTheBeat::default().look(&host, &project_clock);
+    let Some(WhatThisLookFound::RunOnTheTick(tick, driven)) = found else {
+        panic!("the follower runs on the frame's tick: {found:?}");
+    };
+    assert_ne!(
+        driven.pace_ns_of_tick(tick.index),
+        captured_at_ns,
+        "the beat does not have the frame's time yet"
+    );
+    assert_eq!(
+        (tick.index, tick.pace_ns),
+        (tick_of_the_frame.index, captured_at_ns)
     );
 }

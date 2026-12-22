@@ -8,6 +8,8 @@
 
 use std::cell::Cell;
 
+use streamlib_ipc_types::BeatTickAMessageWasWrittenOn;
+
 use crate::core::context::{ProjectBeatAsItIsDriven, ProjectBeatTick};
 
 #[cfg(test)]
@@ -182,12 +184,22 @@ pub fn tick_of_the_run_in_progress() -> Option<TickOfARun> {
     THE_TICK_OF_THE_RUN_IN_PROGRESS.with(Cell::get)
 }
 
-/// The tick of the project's beat the run in progress on this thread is on,
-/// which every message it writes carries; `None` outside a run on the beat.
+/// The index of the tick of the project's beat the run in progress on this
+/// thread is on; `None` outside a run on the beat.
 pub fn beat_tick_of_the_run_in_progress() -> Option<i64> {
+    beat_tick_a_message_written_now_carries().map(|tick| tick.index)
+}
+
+/// The tick of the project's beat the run in progress on this thread is on,
+/// with the time it has there, which every message it writes carries; `None`
+/// outside a run on the beat.
+pub(crate) fn beat_tick_a_message_written_now_carries() -> Option<BeatTickAMessageWasWrittenOn> {
     tick_of_the_run_in_progress()
         .filter(|tick| tick.counts != WhatTheTickCounts::AnIntervalOfItsOwn)
-        .map(|tick| tick.index)
+        .map(|tick| BeatTickAMessageWasWrittenOn {
+            index: tick.index,
+            pace_ns: tick.pace_ns,
+        })
 }
 
 /// The tick of the project's beat the run in progress on this thread is on,

@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn the_channel_sample_user_header_sits_at_its_documented_offsets_under_its_pinned_name() {
-    assert_eq!(size_of::<DataChannelSampleUserHeader>(), 104);
+    assert_eq!(size_of::<DataChannelSampleUserHeader>(), 112);
     assert_eq!(align_of::<DataChannelSampleUserHeader>(), 8);
     assert_eq!(
         [
@@ -19,12 +19,13 @@ fn the_channel_sample_user_header_sits_at_its_documented_offsets_under_its_pinne
             std::mem::offset_of!(DataChannelSampleUserHeader, flags),
             std::mem::offset_of!(DataChannelSampleUserHeader, payload_descriptor),
             std::mem::offset_of!(DataChannelSampleUserHeader, beat_tick_index),
+            std::mem::offset_of!(DataChannelSampleUserHeader, beat_tick_pace_ns),
         ],
-        [0, 8, 16, 24, 28, 32, 96]
+        [0, 8, 16, 24, 28, 32, 96, 104]
     );
     assert_eq!(
         unsafe { <DataChannelSampleUserHeader as ZeroCopySend>::type_name() },
-        "DataChannelSampleUserHeaderWithItsBeatTick",
+        "DataChannelSampleUserHeaderWithItsBeatTickAndTheTicksTime",
     );
 }
 
@@ -38,13 +39,20 @@ fn the_beat_tick_rides_bit_one_and_its_own_field_beside_the_group_flag() {
         DataChannelPayloadDescriptor::bytes(),
     );
     assert_eq!(header.beat_tick(), None);
-    let on_a_tick = header.written_on_the_beat_tick(Some(-3));
+    let on_a_tick = header.written_on_the_beat_tick(Some(BeatTickAMessageWasWrittenOn {
+        index: -3,
+        pace_ns: 70,
+    }));
     assert_eq!(on_a_tick.beat_tick(), Some(-3));
+    assert_eq!(on_a_tick.beat_tick_pace_ns, 70);
     assert_eq!(
         on_a_tick.group_boundary(),
         MessageGroupBoundary::StartsGroup
     );
-    let on_tick_zero = header.written_on_the_beat_tick(Some(0));
+    let on_tick_zero = header.written_on_the_beat_tick(Some(BeatTickAMessageWasWrittenOn {
+        index: 0,
+        pace_ns: 70,
+    }));
     assert_eq!(on_tick_zero.beat_tick(), Some(0));
     let off_the_beat = on_a_tick.written_on_the_beat_tick(None);
     assert_eq!(off_the_beat.beat_tick(), None);

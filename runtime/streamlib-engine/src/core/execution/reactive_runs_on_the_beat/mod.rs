@@ -30,7 +30,10 @@
 //! queued once a newer tick is due is taken by that tick's run, or a run again
 //! on it, never lost.
 
+use std::collections::VecDeque;
 use std::time::Duration;
+
+use streamlib_ipc_types::BeatTickAMessageWasWrittenOn;
 
 use super::continuous_schedule::{
     HowDtIsCounted, TicksOfANodesRuns, WhatTheTickCounts, run_on_a_tick,
@@ -51,6 +54,9 @@ mod tests;
 /// upstream run that went past its tick to deliver, short enough that an
 /// upstream that stopped writing delays one run only briefly.
 pub(crate) const TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR: i64 = 4;
+
+/// The ticks [`BeatTicksALinkBrought`] tells apart: one for each of its bits.
+const TICKS_A_LINKS_BITS_REACH_BACK: usize = u64::BITS as usize;
 
 /// The ticks of the beat one inbound link, or every one of several, brought:
 /// the newest, and which of the 63 before it were brought too. A link brings
@@ -124,6 +130,35 @@ impl BeatTicksALinkBrought {
             self.newest
                 .saturating_sub(i64::from(brought_after_the_last_run.trailing_zeros()))
         })
+    }
+}
+
+/// The ticks of the beat one inbound link brought that a node may still run on, each with the
+/// time its message carried: as many of the newest as [`BeatTicksALinkBrought`] reaches back.
+#[derive(Debug, Default)]
+pub(crate) struct TimesOfTheTicksALinkBrought {
+    newest_last: VecDeque<BeatTickAMessageWasWrittenOn>,
+}
+
+impl TimesOfTheTicksALinkBrought {
+    /// Note that the link brought `tick`; one it brought before keeps the time it first had.
+    pub(crate) fn note(&mut self, tick: BeatTickAMessageWasWrittenOn) {
+        if self.time_ns_of(tick.index).is_some() {
+            return;
+        }
+        if self.newest_last.len() == TICKS_A_LINKS_BITS_REACH_BACK {
+            self.newest_last.pop_front();
+        }
+        self.newest_last.push_back(tick);
+    }
+
+    /// The pace time the message that brought tick `tick` carried, in nanoseconds.
+    pub(crate) fn time_ns_of(&self, tick: i64) -> Option<i64> {
+        self.newest_last
+            .iter()
+            .rev()
+            .find(|brought| brought.index == tick)
+            .map(|brought| brought.pace_ns)
     }
 }
 
@@ -252,9 +287,10 @@ pub(crate) fn what_a_follower_runs_on_next(
 pub(crate) enum WhatThisLookFound {
     /// Its clock runs behind the step barrier and it follows the steps.
     FollowTheSteps,
-    /// Run on this tick of the beat, the next its inputs all brought, timed
-    /// by the beat as it was driven when the tick was chosen.
-    RunOnTheTick(i64, ProjectBeatAsItIsDriven),
+    /// Run on this tick of the beat, the next its inputs all brought, at the
+    /// time the messages of the tick carried, counted on the beat as it was
+    /// driven when the tick was chosen.
+    RunOnTheTick(ProjectBeatTick, ProjectBeatAsItIsDriven),
     /// Run again on this tick, the one it last ran on, at the time that run
     /// had, to take what an in-order port still holds; its runs counted on the
     /// beat as it is driven now.
@@ -346,8 +382,13 @@ impl ReactiveRunsOnTheBeat {
                 live,
                 self.last_run_on_the_beat.map(|last| last.index),
             ) {
-                WhatAFollowerRunsOnNext::TheTick(tick) => {
-                    WhatThisLookFound::RunOnTheTick(tick, driven)
+                WhatAFollowerRunsOnNext::TheTick(index) => {
+                    // A camera's frame is read before the engine publishes its tick, whose time
+                    // the beat only estimates until then; the frame carries its capture's.
+                    let pace_ns = mailboxes
+                        .time_ns_a_beat_tick_was_brought_with(&beat_inbound_link_ids, index)
+                        .unwrap_or_else(|| driven.pace_ns_of_tick(index));
+                    WhatThisLookFound::RunOnTheTick(ProjectBeatTick { index, pace_ns }, driven)
                 }
                 WhatAFollowerRunsOnNext::NothingYet {
                     a_link_brought_a_newer_tick,
@@ -386,27 +427,22 @@ impl ReactiveRunsOnTheBeat {
     /// Run the run `found` names: on its tick, the ticks between it and the
     /// node's run before counted skipped, or on what arrived. `found` that is
     /// no run, or `None` for a node with no input mailboxes, runs on what
-    /// arrived. A run on a tick is timed by the beat as it was driven when the
-    /// tick was chosen, so a tick chosen on a device frame keeps its frame's
-    /// time once the timer drives the beat; a run again on a tick at the time
-    /// it ran on it. Its `dt` and skipped ticks count from its run before,
-    /// whatever drove the beat then.
+    /// arrived. A run on a tick has the time the tick was chosen with, so a
+    /// tick chosen on a device frame keeps its frame's time once the timer
+    /// drives the beat; a run again on a tick has the time it ran on it.
+    /// Its `dt` and skipped ticks count from its run before, whatever drove
+    /// the beat then.
     pub(crate) fn run(
         &mut self,
         found: Option<WhatThisLookFound>,
         host: &mut impl NodeSchedulingLoopHost,
     ) {
         let (tick_index, pace_ns, ticks_skipped, driven) = match found {
-            Some(WhatThisLookFound::RunOnTheTick(tick_index, driven)) => {
+            Some(WhatThisLookFound::RunOnTheTick(tick, driven)) => {
                 let ticks_skipped = self.last_run_on_the_beat.map_or(0, |last_run| {
-                    ticks_passed_over_between(last_run.index, tick_index)
+                    ticks_passed_over_between(last_run.index, tick.index)
                 });
-                (
-                    tick_index,
-                    driven.pace_ns_of_tick(tick_index),
-                    ticks_skipped,
-                    driven,
-                )
+                (tick.index, tick.pace_ns, ticks_skipped, driven)
             }
             Some(WhatThisLookFound::DrainOnTheTick(last_run, driven)) => {
                 (last_run.index, last_run.pace_ns, 0, driven)

@@ -71,11 +71,12 @@ impl InputMailboxesInner {
                     }
                 };
                 let mut channel_user_header = *sample.user_header();
-                if let Some(beat_tick) = channel_user_header.beat_tick() {
+                if let Some(beat_tick) = channel_user_header.beat_tick_and_its_time() {
+                    bound.times_of_the_beat_ticks_brought.note(beat_tick);
                     bound.beat_ticks_brought =
                         Some(BeatTicksALinkBrought::brought_so_far_and_tick(
                             bound.beat_ticks_brought,
-                            beat_tick,
+                            beat_tick.index,
                         ));
                 }
                 if bound.bags_the_ring_overwrote.is_the_last_number_received(

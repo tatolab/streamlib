@@ -624,7 +624,9 @@ mod tests {
                     crate::iceoryx2::MessageGroupBoundary::StartsGroup,
                     crate::iceoryx2::DataChannelPayloadDescriptor::bytes(),
                 )
-                .written_on_the_beat_tick(beat_tick),
+                .written_on_the_beat_tick(beat_tick.map(|index| {
+                    streamlib_ipc_types::BeatTickAMessageWasWrittenOn { index, pace_ns: 0 }
+                })),
                 &counter,
                 &any_inbound_link_name(),
             );

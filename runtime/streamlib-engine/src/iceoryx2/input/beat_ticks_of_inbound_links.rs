@@ -30,6 +30,22 @@ impl InputMailboxesInner {
         )
     }
 
+    /// The pace time tick `tick` had in the message that brought it on one of the inbound links
+    /// `link_ids`, in nanoseconds: every message of a tick carries the time of the run or the
+    /// device frame the tick began with. `None` when none of the links brought it.
+    pub(crate) fn time_ns_a_beat_tick_was_brought_with(
+        &self,
+        link_ids: &[String],
+        tick: i64,
+    ) -> Option<i64> {
+        self.inbound_link_subscribers_and_listener
+            .lock()
+            .subscribers
+            .iter()
+            .filter(|bound| link_ids.contains(&bound.link_id))
+            .find_map(|bound| bound.times_of_the_beat_ticks_brought.time_ns_of(tick))
+    }
+
     /// Whether a port read in order, and not into an audio window, still holds
     /// a message, after receiving what is pending.
     pub(crate) fn an_in_order_port_holds_a_message(&self) -> bool {
