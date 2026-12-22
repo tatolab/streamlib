@@ -233,20 +233,22 @@ mod link_delivery_to_a_subprocess_past_its_setup_command {
         } = link_delivery_with_the_subprocess_end_in_hand();
         let envelope =
             OutOfProcessLinkWiringEnvelope::for_a_far_side_driven_in(ProcessExecution::Reactive);
+        let link_ids =
+            |ids: &[&str]| -> Arc<[String]> { ids.iter().map(|id| id.to_string()).collect() };
+        envelope
+            .tell_the_far_side_its_beat_inbound_links_on_a_free_clock(link_ids(&["L-a"]))
+            .expect("a helper not set up yet takes them with its setup command");
         envelope
             .send_the_setup_command_then_hand_every_later_link_over(|_| Ok(()), delivery)
             .expect("the setup command goes out");
-        let link_ids =
-            |ids: &[&str]| -> Arc<[String]> { ids.iter().map(|id| id.to_string()).collect() };
         for told in [
+            link_ids(&["L-a"]),
             link_ids(&["L-a", "L-b"]),
             link_ids(&["L-a", "L-b"]),
             link_ids(&["L-a"]),
         ] {
             envelope
-                .tell_a_far_side_past_its_setup_command_its_place_on_the_beat(
-                    &crate::core::nodes::PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(told),
-                )
+                .tell_the_far_side_its_beat_inbound_links_on_a_free_clock(told)
                 .expect("a live helper is told");
         }
 

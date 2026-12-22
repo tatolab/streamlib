@@ -464,7 +464,7 @@ fn tell_its_helper_these_beat_inbound_links(
     link_wiring: &crate::core::nodes::OutOfProcessLinkWiringEnvelope,
     beat_inbound_link_ids: &[String],
 ) {
-    super::the_barriers_part_of_the_graph::tell_a_helper_process_its_place_on_the_beat(
+    super::the_barriers_part_of_the_graph::tell_a_helper_process_its_place_in_each_step(
         "follower",
         link_wiring,
         &crate::core::nodes::PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(Arc::from(

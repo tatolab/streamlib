@@ -386,6 +386,7 @@ fn tell_the_nodes_their_places_in_each_step(
                 .tell_the_depths_on_the_beat(depths);
             tell_the_reactive_nodes_their_beat_inbound_links(
                 beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+                HowTheProjectsClockRuns::SteppingBehindTheBarrier,
             );
         },
     );
@@ -416,6 +417,7 @@ pub(crate) fn tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
                 .tell_the_depths_on_the_beat(depths);
             tell_the_reactive_nodes_their_beat_inbound_links(
                 beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+                HowTheProjectsClockRuns::RunningFree,
             );
             the_barriers_part.beat_source.clone()
         },

@@ -427,15 +427,29 @@ pub(super) struct TheBarriersNodesByHowTheyRun<'part> {
 }
 
 /// Tell the helper process of the node `node_run_id`, through `link_wiring`,
-/// its place on the beat: a helper not set up yet is told with its setup
-/// command, and a refusal is logged as `what_it_is_told` not told.
-pub(super) fn tell_a_helper_process_its_place_on_the_beat(
+/// its place in each step: a helper not set up yet is told once it is, as the
+/// next step opens, and a refusal is logged as `what_it_is_told` not told.
+pub(super) fn tell_a_helper_process_its_place_in_each_step(
     node_run_id: &str,
     link_wiring: &OutOfProcessLinkWiringEnvelope,
     told: &PlaceOnTheBeatToldToAFarSide,
     what_it_is_told: &str,
 ) {
-    match link_wiring.tell_a_far_side_past_its_setup_command_its_place_on_the_beat(told) {
+    log_what_a_helper_process_was_not_told(
+        node_run_id,
+        link_wiring.tell_a_far_side_past_its_setup_command_its_place_in_each_step(told),
+        what_it_is_told,
+    );
+}
+
+/// Log a refusal of the helper process of the node `node_run_id` as `what_it_is_told` not told;
+/// a helper not set up yet refused nothing.
+pub(super) fn log_what_a_helper_process_was_not_told(
+    node_run_id: &str,
+    told: std::result::Result<(), NotHandedToTheFarSide>,
+    what_it_is_told: &str,
+) {
+    match told {
         Ok(()) | Err(NotHandedToTheFarSide::NotSetUpYet) => {}
         Err(NotHandedToTheFarSide::Refused(refusal)) => {
             tracing::debug!(

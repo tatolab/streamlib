@@ -58,6 +58,9 @@ pub(crate) struct RecordingOutOfProcessFarSideLinkDelivery {
     /// Every place on the beat the far side was told, in order.
     pub(crate) places_on_the_beat_told:
         Arc<parking_lot::Mutex<Vec<crate::core::nodes::PlaceOnTheBeatToldToAFarSide>>>,
+    /// The beat inbound links its setup command carried.
+    pub(crate) beat_inbound_link_ids_its_setup_command_carried:
+        Arc<parking_lot::Mutex<Option<Arc<[String]>>>>,
     /// Every contents edit the far side's node was asked for, in order.
     pub(crate) contents_edits_asked:
         Arc<parking_lot::Mutex<Vec<serde_json::Map<String, serde_json::Value>>>>,
@@ -140,6 +143,13 @@ impl crate::core::nodes::OutOfProcessFarSideLinkDelivery
         Ok(())
     }
 
+    fn note_the_beat_inbound_links_its_setup_command_carried(
+        &self,
+        beat_inbound_link_ids: Arc<[String]>,
+    ) {
+        *self.beat_inbound_link_ids_its_setup_command_carried.lock() = Some(beat_inbound_link_ids);
+    }
+
     fn beat_inbound_link_ids_it_was_told(&self) -> Option<Arc<[String]>> {
         self.places_on_the_beat_told
             .lock()
@@ -150,6 +160,11 @@ impl crate::core::nodes::OutOfProcessFarSideLinkDelivery
                     beat_inbound_link_ids,
                 ) => Some(Arc::clone(beat_inbound_link_ids)),
                 crate::core::nodes::PlaceOnTheBeatToldToAFarSide::ItsDepthInEachStep(_) => None,
+            })
+            .or_else(|| {
+                self.beat_inbound_link_ids_its_setup_command_carried
+                    .lock()
+                    .clone()
             })
     }
 
