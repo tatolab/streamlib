@@ -43,8 +43,10 @@ use crate::core::compiler::compiler_ops::unlinked_input_values_delivery::deliver
 use crate::core::compiler::compiler_transaction::CompilerTransactionHandle;
 use crate::core::compiler::node_thread_shutdown::{
     AbandonedNodeThreadStillRunning, DescriptionOfTheAbandonedNodeThreads, NodeDisplayNameAndId,
-    NodeThreadJoinBudgets, remove_nodes_signaling_every_thread_before_joining_any,
+    NodeThreadJoinBudgets, NodeThreadsAProjectAbandoned,
+    remove_nodes_signaling_every_thread_before_joining_any,
     stop_node_threads_signaling_every_thread_before_joining_any,
+    the_abandoned_node_threads_still_running,
 };
 use crate::core::context::RuntimeContext;
 use crate::core::error::{Error, Result};
@@ -83,7 +85,7 @@ pub(crate) struct Compiler {
     /// Held for the whole of a commit: two batches compiling at once would
     /// interleave their spawn and wire phases against one graph.
     one_commit_at_a_time: Mutex<()>,
-    abandoned_node_threads: Mutex<Vec<AbandonedNodeThreadStillRunning>>,
+    abandoned_node_threads: NodeThreadsAProjectAbandoned,
     /// While held, how many operations the transaction logged before the hold: a commit asked
     /// for meanwhile compiles nothing, so the operations logged under the hold are compiled
     /// together, as one commit, once it is released.
@@ -121,16 +123,19 @@ impl Compiler {
             ))),
             transaction: Arc::new(Mutex::new(Vec::new())),
             one_commit_at_a_time: Mutex::new(()),
-            abandoned_node_threads: Mutex::new(Vec::new()),
+            abandoned_node_threads: NodeThreadsAProjectAbandoned::default(),
             transaction_held_for_one_commit: Mutex::new(None),
             the_turn_of_each_telling_of_the_places_on_the_beat: Default::default(),
         }
     }
 
     pub(crate) fn node_threads_abandoned_and_still_running(&self) -> Vec<NodeDisplayNameAndId> {
-        let mut abandoned = self.abandoned_node_threads.lock();
-        abandoned.retain(|thread| !thread.join_handle.is_finished());
-        abandoned.iter().map(|thread| thread.node.clone()).collect()
+        the_abandoned_node_threads_still_running(&self.abandoned_node_threads)
+    }
+
+    /// The node threads this compiler abandoned, for the engine to outlive.
+    pub(crate) fn node_threads_it_abandoned(&self) -> NodeThreadsAProjectAbandoned {
+        Arc::clone(&self.abandoned_node_threads)
     }
 
     // =========================================================================
