@@ -284,6 +284,7 @@ impl GpuContext {
                 Ok(Some(TextureLayoutSettledByThisCopy {
                     registration: registration.clone(),
                     settled_layout,
+                    wrote_the_texture: true,
                 }))
             }
         }

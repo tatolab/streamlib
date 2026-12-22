@@ -685,6 +685,7 @@ impl HelperProcessGpuExchangeClient {
             HelperPoolSlotImport::StorageBuffer(storage_buffer_pool_slot_import) => {
                 Ok(HelperCheckedOutSurface::StorageBuffer(
                     storage_buffer::storage_buffer_frame_over_a_pool_slot_import(
+                        Arc::clone(self),
                         surface_id,
                         storage_buffer_pool_slot_import,
                         held_against_producer_reuse,

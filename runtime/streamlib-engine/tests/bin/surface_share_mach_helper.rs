@@ -187,7 +187,10 @@ mod mach_helper {
             "com.tatolab.streamlib.surface-share-test.engine.{}",
             std::process::id()
         );
-        let mut service = MachSurfaceShareService::new(IOSurfaceShareState::new(), service_name);
+        let mut service = MachSurfaceShareService::new(
+            IOSurfaceShareState::new().expect("the share state's watch starts"),
+            service_name,
+        );
         service.start().expect("the engine's service starts");
         let rendezvous = service.rendezvous();
 

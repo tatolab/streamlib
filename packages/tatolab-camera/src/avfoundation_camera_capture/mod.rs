@@ -5,22 +5,23 @@
 //! delivers is adopted once through the module host table and converted on the
 //! GPU into the node's output texture, on the session's own sample-buffer queue.
 
+mod camera_access;
+mod place_in_the_cameras_sequence;
 mod session_ends;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
-use objc2::runtime::{Bool, ProtocolObject};
+use objc2::runtime::ProtocolObject;
 use objc2::{AnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_av_foundation::{
-    AVAuthorizationStatus, AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession,
-    AVCaptureDeviceFormat, AVCaptureDeviceInput, AVCaptureDevicePosition,
-    AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceWasDisconnectedNotification,
-    AVCaptureOutput, AVCaptureSession, AVCaptureSessionRuntimeErrorNotification,
-    AVCaptureVideoDataOutput, AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
+    AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession, AVCaptureDeviceFormat,
+    AVCaptureDeviceInput, AVCaptureDevicePosition, AVCaptureDeviceTypeBuiltInWideAngleCamera,
+    AVCaptureOutput, AVCaptureSession, AVCaptureVideoDataOutput,
+    AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_media::{
@@ -31,12 +32,15 @@ use objc2_core_video::{CVPixelBufferGetHeight, CVPixelBufferGetIOSurface, CVPixe
 use objc2_foundation::{NSArray, NSNotificationCenter, NSObject, NSObjectProtocol};
 use objc2_io_surface::{IOSurfaceID, IOSurfaceRef};
 use tatolab_module_sdk::{
-    ModuleHost, ModuleHostColorInfo, ModuleHostDeviceStoppedServing, ModuleHostEndOfADevicesValue,
-    ModuleHostForeignIOSurface, ModuleHostLogLevel, ModuleHostNodeOutputTextureRequest,
-    ModuleHostOutputPort, ModuleHostSurface, ModuleHostWhyTheDeviceRefused,
+    ModuleHost, ModuleHostColorInfo, ModuleHostEndOfADevicesValue, ModuleHostForeignIOSurface,
+    ModuleHostLogLevel, ModuleHostNodeOutputTextureRequest, ModuleHostOutputPort,
+    ModuleHostSurface, ModuleHostWhyTheDeviceRefused,
 };
 
-use crate::avfoundation_camera_access_refusal::camera_access_refusal;
+use self::camera_access::{
+    CameraAccess, CameraAccessPrompting, authorize_the_camera_without_waiting_for_the_user,
+};
+use self::place_in_the_cameras_sequence::PlaceInTheCamerasSequence;
 use crate::avfoundation_video_output_settings::{
     ensure_core_video_pixel_format_dictionary_is_built, video_settings_delivering,
 };
@@ -62,12 +66,6 @@ const CORE_VIDEO_NV12_FULL_RANGE: u32 = u32::from_be_bytes(*b"420f");
 /// from its own pool, so a capture past this is churning surfaces and starts
 /// over rather than growing.
 const MOST_ADOPTED_IOSURFACES_KEPT: usize = 16;
-
-/// The capture-device access policy the host states under this key in its
-/// capabilities.
-const CAPTURE_DEVICE_ACCESS_PROMPTING_CAPABILITY: &str = "capture_device_access_prompting";
-/// The policy value that lets this node ask the user for camera access.
-const CAPTURE_DEVICE_ACCESS_MAY_ASK_THE_USER: &str = "may_ask_the_user";
 
 /// Every video capture device AVFoundation lists, as `(unique id, name)`:
 /// built-in cameras first, then external ones.
@@ -276,45 +274,6 @@ impl NegotiatedAvFoundationCaptureFormat {
             _ => "420v",
         }
     }
-}
-
-/// How the host lets this node treat a camera nobody has answered for yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CameraAccessPrompting {
-    /// Someone loaded or started the project, so macOS may ask the user.
-    MayAskTheUser,
-    /// The runtime re-loaded the project on its own, so nobody is asked out of
-    /// nowhere.
-    RefuseWhatWasNeverAskedFor,
-}
-
-impl CameraAccessPrompting {
-    /// The policy the host's capabilities state; one that states none, or one
-    /// this module does not know, never asks.
-    fn stated_by(module_host: &ModuleHost) -> Self {
-        let stated =
-            serde_json::from_str::<serde_json::Value>(module_host.host_capabilities_json())
-                .ok()
-                .and_then(|capabilities| {
-                    capabilities
-                        .get(CAPTURE_DEVICE_ACCESS_PROMPTING_CAPABILITY)
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_string)
-                });
-        match stated.as_deref() {
-            Some(CAPTURE_DEVICE_ACCESS_MAY_ASK_THE_USER) => Self::MayAskTheUser,
-            _ => Self::RefuseWhatWasNeverAskedFor,
-        }
-    }
-}
-
-/// Where camera access stands for one capture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CameraAccess {
-    Granted,
-    /// macOS is asking the user; a started capture's session starts once they
-    /// allow it.
-    AwaitingTheUsersAnswer,
 }
 
 /// The camera a capture opened, in the format it negotiated. Messaged only on
@@ -573,6 +532,7 @@ struct AvFoundationCaptureProgress {
     /// Logged once while it repeats.
     last_refusal_logged: Option<String>,
     delivered_extent: CameraDeliveredExtent,
+    place_in_the_cameras_sequence: PlaceInTheCamerasSequence,
 }
 
 /// What the sample-buffer delegate delivers each frame through.
@@ -597,25 +557,31 @@ unsafe impl Sync for SynchronizationClockOfTheSession {}
 
 impl AvFoundationFrameDelivery {
     /// Adopt one sample buffer's IOSurface, convert it into a texture from the
-    /// node's output pool and publish it. Runs on the session's serial
-    /// sample-buffer queue.
+    /// node's output pool and publish it, on the project's beat. Runs on the
+    /// session's serial sample-buffer queue.
     fn deliver(&self, sample_buffer: &CMSampleBuffer) {
         let dequeue_instant_ns = monotonic_now_ns();
         if !self.is_delivering.load(Ordering::Acquire) || self.module_host.stop_requested() {
             return;
         }
-        let timestamp = resolve_a_monotonic_device_stamp(
-            self.device_capture_stamp_ns_of(sample_buffer),
-            dequeue_instant_ns,
-        );
+        let device_stamp_ns = self.device_capture_stamp_ns_of(sample_buffer);
+        let timestamp = resolve_a_monotonic_device_stamp(device_stamp_ns, dequeue_instant_ns);
         let Ok(mut capture_progress) = self.capture_progress.lock() else {
             return;
         };
-        match self.publish_one_frame(
-            &mut capture_progress,
-            sample_buffer,
-            timestamp.timestamp_ns(),
-        ) {
+        let place = capture_progress
+            .place_in_the_cameras_sequence
+            .of_a_delivered_frame(device_stamp_ns, dequeue_instant_ns);
+        let published =
+            self.module_host
+                .write_on_a_device_frame(place, timestamp.timestamp_ns(), || {
+                    self.publish_one_frame(
+                        &mut capture_progress,
+                        sample_buffer,
+                        timestamp.timestamp_ns(),
+                    )
+                });
+        match published {
             Ok(()) => {
                 capture_progress.reporting_window.frames_published += 1;
                 capture_progress.frames_published_in_total += 1;
@@ -643,7 +609,27 @@ impl AvFoundationFrameDelivery {
                 }
             }
         }
-        let reporting_window = &mut capture_progress.reporting_window;
+        self.report_a_full_window(&mut capture_progress.reporting_window);
+    }
+
+    /// Count a frame the session says it dropped, so the project's beat skips its tick. Runs on
+    /// the session's serial sample-buffer queue.
+    fn pass_over_a_drop(&self) {
+        if !self.is_delivering.load(Ordering::Acquire) {
+            return;
+        }
+        let Ok(mut capture_progress) = self.capture_progress.lock() else {
+            return;
+        };
+        capture_progress
+            .place_in_the_cameras_sequence
+            .pass_over_a_drop();
+        capture_progress.reporting_window.frames_dropped += 1;
+        self.report_a_full_window(&mut capture_progress.reporting_window);
+    }
+
+    /// Log what a reporting window saw once it is full, and start the next.
+    fn report_a_full_window(&self, reporting_window: &mut CaptureLoopReportingWindow) {
         if reporting_window.frames_published + reporting_window.frames_dropped
             >= FRAMES_BETWEEN_REPORTS
         {
@@ -859,8 +845,8 @@ fn nanoseconds_of_a_host_time(host_time: CMTime) -> Option<i64> {
 }
 
 define_class!(
-    /// The data output's delegate: hands every sample buffer to the capture's
-    /// frame delivery.
+    /// The data output's delegate: hands every sample buffer, and every drop the
+    /// session tells of, to the capture's frame delivery.
     #[unsafe(super(NSObject))]
     #[name = "TatolabCameraSampleBufferDelegate"]
     #[ivars = Arc<AvFoundationFrameDelivery>]
@@ -877,6 +863,16 @@ define_class!(
             _connection: &AVCaptureConnection,
         ) {
             self.ivars().deliver(sample_buffer);
+        }
+
+        #[unsafe(method(captureOutput:didDropSampleBuffer:fromConnection:))]
+        fn capture_output_did_drop_sample_buffer(
+            &self,
+            _output: &AVCaptureOutput,
+            _dropped: &CMSampleBuffer,
+            _connection: &AVCaptureConnection,
+        ) {
+            self.ivars().pass_over_a_drop();
         }
     }
 );
@@ -960,6 +956,7 @@ impl AvFoundationZeroCopyCameraCapture {
                 frames_published_in_total: 0,
                 last_refusal_logged: None,
                 delivered_extent: CameraDeliveredExtent::negotiated(format.width, format.height),
+                place_in_the_cameras_sequence: PlaceInTheCamerasSequence::default(),
             }),
         });
         let capture_session_control = Arc::new(Mutex::new(AvFoundationCaptureSessionControl {
@@ -1035,108 +1032,6 @@ impl Drop for AvFoundationZeroCopyCameraCapture {
 
 fn poisoned_control_lock() -> CameraCaptureRefusal {
     CameraCaptureRefusal::new("the capture's control lock is poisoned")
-}
-
-/// Make sure camera access has been requested, never waiting on the user: a
-/// request still with the user answers only when they do, so the session
-/// starts from the answer, whenever it arrives. A refusal already on record
-/// is refused here, and so is an access never asked for when the host may not
-/// ask.
-fn authorize_the_camera_without_waiting_for_the_user(
-    module_host: &ModuleHost,
-    camera_access_prompting: CameraAccessPrompting,
-    capture_session_control: Weak<Mutex<AvFoundationCaptureSessionControl>>,
-) -> Result<CameraAccess, CameraCaptureRefusal> {
-    // SAFETY: `AVMediaTypeVideo` is an AVFoundation-exported constant.
-    let Some(video) = (unsafe { AVMediaTypeVideo }) else {
-        return Err(camera_access_refusal(AVAuthorizationStatus::Restricted));
-    };
-    // SAFETY: a status read, callable from any thread.
-    let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(video) };
-    match status {
-        AVAuthorizationStatus::Authorized => Ok(CameraAccess::Granted),
-        AVAuthorizationStatus::NotDetermined
-            if camera_access_prompting == CameraAccessPrompting::MayAskTheUser =>
-        {
-            module_host.log(
-                ModuleHostLogLevel::Info,
-                CAMERA_LOG_TARGET,
-                "Camera access requested: macOS is asking whether the application that \
-                 launched the runtime may use the camera. Frames start as soon as you allow it.",
-            );
-            let answering_module_host = module_host.clone();
-            let answer_reaches = Mutex::new(Some(capture_session_control));
-            let completion_handler = block2::RcBlock::new(move |granted: Bool| {
-                let Some(capture_session_control) =
-                    answer_reaches.lock().ok().and_then(|mut weak| weak.take())
-                else {
-                    return;
-                };
-                the_users_camera_answer_arrived(
-                    &answering_module_host,
-                    &capture_session_control,
-                    granted.as_bool(),
-                );
-            });
-            // SAFETY: documented not to block while the user is asked, and to
-            // run the handler once on an arbitrary queue, which it is `Send` for.
-            unsafe {
-                AVCaptureDevice::requestAccessForMediaType_completionHandler(
-                    video,
-                    &completion_handler,
-                )
-            };
-            Ok(CameraAccess::AwaitingTheUsersAnswer)
-        }
-        refused => Err(camera_access_refusal(refused)),
-    }
-}
-
-/// Record a grant and start the session if the capture was started and has
-/// not stopped meanwhile; a denial ends the capture's value as not permitted,
-/// naming what to change, so the runtime opens the camera again until access
-/// is allowed.
-fn the_users_camera_answer_arrived(
-    module_host: &ModuleHost,
-    capture_session_control: &Weak<Mutex<AvFoundationCaptureSessionControl>>,
-    granted: bool,
-) {
-    let reached = capture_session_control.upgrade();
-    let Some(mut control) = reached.as_ref().and_then(|control| control.lock().ok()) else {
-        if !granted {
-            module_host.log(
-                ModuleHostLogLevel::Error,
-                CAMERA_LOG_TARGET,
-                &camera_access_refusal(AVAuthorizationStatus::Denied).words,
-            );
-        }
-        return;
-    };
-    if !granted {
-        let end_of_its_value = Arc::clone(&control.end_of_its_value);
-        drop(control);
-        end_of_its_value.ended_by_its_device(
-            CAMERA_SOURCE,
-            &ModuleHostDeviceStoppedServing {
-                why: ModuleHostWhyTheDeviceRefused::NotPermitted,
-                words: camera_access_refusal(AVAuthorizationStatus::Denied).words,
-            },
-        );
-        return;
-    }
-    module_host.log(
-        ModuleHostLogLevel::Info,
-        CAMERA_LOG_TARGET,
-        "camera access allowed",
-    );
-    control.camera_access = CameraAccess::Granted;
-    if let Err(start_refusal) = control.configure_and_start_the_session() {
-        module_host.log(
-            ModuleHostLogLevel::Error,
-            CAMERA_LOG_TARGET,
-            &format!("the camera could not start: {start_refusal}"),
-        );
-    }
 }
 
 #[cfg(test)]

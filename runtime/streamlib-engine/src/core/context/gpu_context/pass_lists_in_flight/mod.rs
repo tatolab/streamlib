@@ -30,7 +30,7 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
     SurfaceCompletionSignaled, SurfaceCompletionTimeline, a_value_signaled_is_reached,
 };
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
-use crate::vulkan::rhi::{RhiCommandRecorder, this_threads_host_waits_on_gpu_work};
+use crate::vulkan::rhi::{RhiCommandRecorder, timing_this_threads_host_waits_on_gpu_work};
 
 /// What one pass list holds, and the submission it waits on.
 pub(super) struct PassListHold {
@@ -330,12 +330,12 @@ impl SurfacesAPassListWrites {
 /// Whether, on the platform `target_os` names as `std::env::consts::OS`
 /// does, a batch only reading a storage buffer another process may import
 /// is answered at its submit, and the reads of such buffers are tracked for
-/// a rewrite to wait for: only on Linux, the one platform whose helpers order
-/// their rewrites of a tensor after the reads of it.
+/// a rewrite to wait for: on Linux and macOS, whose helpers order their
+/// rewrites of a tensor after the reads of it.
 pub(crate) const fn a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(
     target_os: &str,
 ) -> bool {
-    matches!(target_os.as_bytes(), b"linux")
+    matches!(target_os.as_bytes(), b"linux" | b"macos")
 }
 
 /// [`a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on`]
@@ -346,7 +346,7 @@ pub(crate) const A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUB
 /// Whether a raster pass binding `bound` makes its batch wait before its
 /// reply: where the buffer may cross a process and the pass may write it, or
 /// where `a_batch_only_reading_one_returns_at_its_submit` is false, as off
-/// Linux.
+/// Linux and macOS.
 fn a_bound_storage_buffer_needs_the_batchs_wait(
     bound: &LoweredBoundStorageBuffer,
     a_batch_only_reading_one_returns_at_its_submit: bool,
@@ -579,7 +579,9 @@ impl GpuContext {
             .iter()
             .filter(|named| named.pass.is_timed_on_its_own())
             .count();
-        recorder.time_each_recording_on_the_gpu(timed_passes as u32)?;
+        if let Err(no_room) = recorder.time_each_recording_on_the_gpu(timed_passes as u32) {
+            tracing::warn!(%no_room, "a list's passes past the room there is go untimed");
+        }
         Ok(recorder)
     }
 
@@ -646,17 +648,18 @@ impl GpuContext {
                 PassListGpuTimes::of_a_batch_of_nothing(),
             ));
         };
-        let blocked_before = this_threads_host_waits_on_gpu_work();
-        if let Err(refusal) = self.wait_for_a_batchs_submission_before(
-            &submitted_through.submission,
-            "a batch of passes",
-            Instant::now(),
-        ) {
+        let (waited, blocked_on_the_gpu) = timing_this_threads_host_waits_on_gpu_work(|| {
+            self.wait_for_a_batchs_submission_before(
+                &submitted_through.submission,
+                "a batch of passes",
+                Instant::now(),
+            )
+        });
+        if let Err(refusal) = waited {
             // Handed back, so the recorder is held until the submission completes.
             in_flight.submitted_through = Some(submitted_through);
             return Err(refusal);
         }
-        let blocked_on_the_gpu = this_threads_host_waits_on_gpu_work() - blocked_before;
         let PassListSubmittedThroughARecorder {
             mut recorder,
             submitted,
@@ -726,14 +729,19 @@ impl GpuContext {
                     },
                 );
         };
-        let blocked_before = this_threads_host_waits_on_gpu_work();
-        #[cfg(target_os = "macos")]
-        for signaled in &submitted.writes.completions_signaled {
-            signaled
-                .completion_timeline
-                .wait_for_every_submitted_write_at_most(LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION)?;
-        }
-        let blocked_on_the_gpu = this_threads_host_waits_on_gpu_work() - blocked_before;
+        let (waited, blocked_on_the_gpu) =
+            timing_this_threads_host_waits_on_gpu_work(|| -> Result<()> {
+                #[cfg(target_os = "macos")]
+                for signaled in &submitted.writes.completions_signaled {
+                    signaled
+                        .completion_timeline
+                        .wait_for_every_submitted_write_at_most(
+                            LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION,
+                        )?;
+                }
+                Ok(())
+            });
+        waited?;
         let times = PassListTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),

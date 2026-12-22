@@ -10,12 +10,12 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use super::a_picture_handed_off_at_its_submit_tests::{
-    AHelperReadingATensor, assert_the_batch_waited_on_the_gpu_while_held_back,
-    picture_whose_writes_signal,
-};
 use super::a_tensor_rewritten_while_a_batch_reads_it_tests::{
     a_read_of_the_tensor_held_back_on_the_gpu, a_rewrite_ordered,
+};
+use super::batches_held_back_under_test::{
+    AHelperReadingATensor, a_picture_no_other_process_reads,
+    assert_the_batch_waited_on_the_gpu_while_held_back,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu;
@@ -31,7 +31,7 @@ use crate::core::test_support::LiveSurfaceShareServiceForATest;
 #[test]
 fn releasing_a_one_off_tensor_written_outside_the_engine_ends_its_rewrite() {
     let sandbox = a_gpu_sandbox();
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-released-tensor");
+    let _picture = a_picture_no_other_process_reads(&sandbox, "picture-beside-a-released-tensor");
     let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-a-released-tensor");
     let tensor = sandbox
         .host_inner()
@@ -44,10 +44,10 @@ fn releasing_a_one_off_tensor_written_outside_the_engine_ends_its_rewrite() {
         &helper.tensor_surface_id,
         EscalateStorageBufferRewrite::Begins,
     );
-    let written_once_begun = helper
-        .registry
-        .hold_the_helper_buffers()
-        .is_written_outside_the_engine(&tensor);
+    let written_once_begun = tensor
+        .host_inner()
+        .batches_and_rewrites()
+        .is_being_rewritten();
 
     let released = answered(
         &sandbox,
@@ -57,10 +57,10 @@ fn releasing_a_one_off_tensor_written_outside_the_engine_ends_its_rewrite() {
             handle_id: helper.tensor_surface_id.clone(),
         }),
     );
-    let written_once_released = helper
-        .registry
-        .hold_the_helper_buffers()
-        .is_written_outside_the_engine(&tensor);
+    let written_once_released = tensor
+        .host_inner()
+        .batches_and_rewrites()
+        .is_being_rewritten();
 
     assert!(matches!(begun, EscalateResponse::Ok(_)), "{begun:?}");
     assert!(matches!(released, EscalateResponse::Ok(_)), "{released:?}");
@@ -74,7 +74,7 @@ fn releasing_a_one_off_tensor_written_outside_the_engine_ends_its_rewrite() {
 /// A frame of a node output pool the helper writes outside the engine,
 /// which the helper holds as `held_by` holds it: a batch reading it waits
 /// while it is held, and once `let_go` lets it go, with no end ordered, a
-/// batch reading it is answered at its submit.
+/// batch reading it, of another helper or this one, is answered at its submit.
 fn a_pool_frame_written_outside_the_engine_is_waited_on_until_let_go(
     label: &str,
     held_by: impl FnOnce(&LiveSurfaceShareServiceForATest, &str),
@@ -84,8 +84,9 @@ fn a_pool_frame_written_outside_the_engine_is_waited_on_until_let_go(
     let live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let sandbox = GpuContextLimitedAccess::new(gpu);
     let picture = format!("picture-beside-a-{label}");
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, &picture);
+    let _picture = a_picture_no_other_process_reads(&sandbox, &picture);
     let helper = AHelperReadingATensor::drawing_over_a_frame_of_the_pool(&sandbox, &picture, label);
+    let another = helper.another_helper_reading_the_same_tensor(&sandbox);
     held_by(&live_service, &helper.tensor_surface_id);
     let begun = a_rewrite_ordered(
         &sandbox,
@@ -97,13 +98,21 @@ fn a_pool_frame_written_outside_the_engine_is_waited_on_until_let_go(
 
     let read_while_held = a_read_of_the_tensor_held_back_on_the_gpu(&sandbox, &helper, "frame-1");
     let_go(&live_service, &helper.tensor_surface_id);
-    let read_once_let_go = a_read_of_the_tensor_held_back_on_the_gpu(&sandbox, &helper, "frame-2");
+    // The other helper's first: the writer's own batch forgets its rewrite.
+    let anothers_read_once_let_go =
+        a_read_of_the_tensor_held_back_on_the_gpu(&sandbox, &another, "frame-2");
+    let read_once_let_go = a_read_of_the_tensor_held_back_on_the_gpu(&sandbox, &helper, "frame-3");
 
     assert!(matches!(begun, EscalateResponse::Ok(_)), "{begun:?}");
     assert_the_batch_waited_on_the_gpu_while_held_back(
         read_while_held,
         "the batch reading a pool frame the helper holds and writes outside the engine was \
          answered before the GPU read it",
+    );
+    assert!(
+        matches!(anothers_read_once_let_go, EscalateResponse::Ok(_)),
+        "another helper's batch reading a pool frame its writer let go of was not answered at its \
+         submit: {anothers_read_once_let_go:?}"
     );
     assert!(
         matches!(read_once_let_go, EscalateResponse::Ok(_)),

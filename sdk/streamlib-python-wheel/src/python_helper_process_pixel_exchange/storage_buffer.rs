@@ -5,17 +5,17 @@
 //! escalate op, then a checkout whose platform arm imports the memory.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use streamlib::sdk::rhi::TensorStorageBufferLayout;
 
-#[cfg(target_os = "linux")]
-use super::escalate_round_trip_waiting_on_the_gpu_to_parent;
 use super::{
     HelperCheckedOutStorageBuffer, HelperCheckedOutSurface, HelperProcessGpuExchangeClient,
-    NodeOutputPoolRequest, escalate_round_trip_to_parent, pooled_frame_an_acquire_answered,
+    NodeOutputPoolRequest, escalate_round_trip_to_parent,
+    escalate_round_trip_waiting_on_the_gpu_to_parent, pooled_frame_an_acquire_answered,
     response_field,
 };
 
@@ -65,16 +65,13 @@ impl HelperProcessGpuExchangeClient {
     /// or a frame of a node output pool this helper acquired, with the
     /// engine: as it begins, answer the value on the tensor's `produce_done`
     /// timeline the helper waits for before it writes, where the tensor
-    /// carries one, and otherwise return once every submission of this
-    /// helper's batches reading a storage buffer another process may import
-    /// has completed; after which every batch binding the tensor is answered
-    /// once it is done, until the rewrite ends.
+    /// carries one, and otherwise return once every batch binding the tensor,
+    /// of this helper or another, has completed; after which every batch
+    /// binding the tensor is answered once it is done, until the rewrite ends.
     //
-    // Linux alone: the engine answers a batch only reading such a tensor at
-    // its submit only where its
+    // Every platform where the engine's
     // `A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT`
-    // holds, and this gate must name the same platforms.
-    #[cfg(target_os = "linux")]
+    // holds must order its rewrites here.
     pub(crate) fn order_a_tensor_rewrite(
         &self,
         python: Python<'_>,
@@ -101,7 +98,6 @@ impl HelperProcessGpuExchangeClient {
 }
 
 /// Where a helper's rewrite in place of a tensor it acquired stands.
-#[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TensorRewrite {
     /// A writable view of the tensor is about to be handed out.
@@ -110,7 +106,71 @@ pub(crate) enum TensorRewrite {
     Ends,
 }
 
-#[cfg(target_os = "linux")]
+/// Whether a writable capsule over a tensor went out whose writes, which the
+/// engine knows nothing of, may still be on the device.
+#[derive(Debug, Default)]
+pub(crate) struct WritableCapsuleGoneOut(AtomicBool);
+
+impl WritableCapsuleGoneOut {
+    /// Note that a writable capsule goes out.
+    pub(crate) fn note_one_goes_out(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether one went out whose writes are not known to be ordered.
+    pub(crate) fn went_out(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    /// Note that every write taken through one is ordered and no capsule is
+    /// left to take another.
+    pub(crate) fn note_every_one_gone_and_its_writes_ordered(&self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+impl HelperCheckedOutStorageBuffer {
+    /// Order `rewrite` of this tensor with the engine, as
+    /// [`HelperProcessGpuExchangeClient::order_a_tensor_rewrite`] orders it,
+    /// and, as it begins, wait detached from the interpreter for the value
+    /// the engine names on the tensor's `produce_done` timeline, so the
+    /// writes it lets through land after every batch of the engine binding
+    /// the tensor. A wait that fails ends the rewrite again before it raises,
+    /// unless a writable view this handle handed out earlier is still out.
+    /// Only a handle handing out a writable view of the tensor orders one.
+    pub(crate) fn order_a_rewrite(
+        &self,
+        python: Python<'_>,
+        rewrite: TensorRewrite,
+    ) -> PyResult<()> {
+        let Some(value_to_wait_for) =
+            self.exchange_client
+                .order_a_tensor_rewrite(python, &self.surface_id, rewrite)?
+        else {
+            return Ok(());
+        };
+        let waited =
+            python.detach(|| self.wait_for_the_engines_batches_binding_it(value_to_wait_for));
+        if let Err(unwaited) = waited {
+            if !self.writable_capsule.went_out()
+                && let Err(not_ended) = self.exchange_client.order_a_tensor_rewrite(
+                    python,
+                    &self.surface_id,
+                    TensorRewrite::Ends,
+                )
+            {
+                tracing::warn!(
+                    surface_id = %self.surface_id,
+                    %not_ended,
+                    "a rewrite whose wait failed was not ended"
+                );
+            }
+            return Err(crate::python_node_context::gpu_operation_error(unwaited));
+        }
+        Ok(())
+    }
+}
+
 impl TensorRewrite {
     fn wire_name(self) -> &'static str {
         match self {

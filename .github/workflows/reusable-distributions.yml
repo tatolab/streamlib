@@ -78,7 +78,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
@@ -117,7 +117,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
@@ -150,7 +150,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
@@ -212,7 +212,7 @@ jobs:
 
     steps:
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version: ${{ env.PINNED_UV_VERSION }}
           # No checkout and nothing to resolve, so nothing to cache.
@@ -297,7 +297,7 @@ jobs:
           sparse-checkout: scripts
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version: ${{ env.PINNED_UV_VERSION }}
           enable-cache: false

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use parking_lot::Mutex;
@@ -136,13 +137,15 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
 #[derive(Default)]
 pub(crate) struct ThreadsEndedProjectsAbandoned {
     node_threads: Vec<NodeThreadsAProjectAbandoned>,
-    a_teardown_was_abandoned: bool,
+    teardown_threads: Vec<JoinHandle<()>>,
 }
 
 impl ThreadsEndedProjectsAbandoned {
     /// Whether one of them may still be running.
-    fn may_one_still_run(&self) -> bool {
-        self.a_teardown_was_abandoned
+    pub(super) fn may_one_still_run(&self) -> bool {
+        self.teardown_threads
+            .iter()
+            .any(|teardown| !teardown.is_finished())
             || self
                 .node_threads
                 .iter()
@@ -152,16 +155,21 @@ impl ThreadsEndedProjectsAbandoned {
 
 impl EngineResourcesSharedByEveryProject {
     /// Note the threads a project that ends abandoned: `node_threads`, and the
-    /// one tearing it down where `its_teardown_was_abandoned`.
+    /// `teardown_thread` tearing it down, where its watchdog abandoned that.
     pub(crate) fn note_the_threads_an_ended_project_abandoned(
         &self,
         node_threads: NodeThreadsAProjectAbandoned,
-        its_teardown_was_abandoned: bool,
+        teardown_thread: Option<JoinHandle<()>>,
     ) {
-        let still_running = !the_abandoned_node_threads_still_running(&node_threads).is_empty();
+        // A teardown still going on may yet abandon a node thread of its own.
+        let one_may_still_run = teardown_thread.is_some()
+            || !the_abandoned_node_threads_still_running(&node_threads).is_empty();
         let mut abandoned = self.threads_ended_projects_abandoned.lock();
-        abandoned.a_teardown_was_abandoned |= its_teardown_was_abandoned;
-        if still_running {
+        abandoned
+            .teardown_threads
+            .retain(|teardown| !teardown.is_finished());
+        abandoned.teardown_threads.extend(teardown_thread);
+        if one_may_still_run {
             abandoned.node_threads.push(node_threads);
         }
     }
@@ -181,10 +189,10 @@ impl EngineResourcesSharedByEveryProject {
             "a thread a project abandoned is still running, so the engine is kept until this \
              process exits"
         );
-        // An engine never dropped never gives the standard streams back.
+        // An engine never dropped would keep the standard streams from the
+        // process, and leave with its last records unwritten.
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-        self.process_logging_pathway_hold
-            .stop_intercepting_the_standard_streams();
+        self.process_logging_pathway_hold.let_go();
         std::mem::forget(Arc::clone(self));
     }
 

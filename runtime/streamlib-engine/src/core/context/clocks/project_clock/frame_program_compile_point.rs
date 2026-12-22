@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use super::frame_program_ticks_submitted_together::TurnsOfOneCompile;
 pub(crate) use super::frame_program_ticks_submitted_together::{
-    FrameProgramTickTurnToSubmit, TickOfTheBeatAtOneDepth,
+    FrameProgramTickTurnToSubmit, TickOfTheBeatAtOneDepth, WhetherATickOfTheBeatRuns,
 };
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -105,6 +105,28 @@ struct FrameProgramTickCollected {
     node_run_id: String,
     worker_number: FrameProgramWorkerNumber,
     program_id: u64,
+    /// The node's frame the tick is of; 0 for one that names none.
+    frame_number: u64,
+}
+
+/// The tick of the beat the latest collection compiled at one depth was of, and
+/// the frame each member that had a tick in it, or in one before it of the same
+/// tick, ran it as.
+struct LatestTickOfTheBeatAtOneDepth {
+    tick: Arc<TickOfTheBeatAtOneDepth>,
+    frame_of_each_member: HashMap<String, u64>,
+}
+
+impl LatestTickOfTheBeatAtOneDepth {
+    /// Whether `ticks`, collected after it, are of it too: each the first of a
+    /// member late for it, or another program of a frame it already ran.
+    fn goes_on_with(&self, ticks: &[FrameProgramTickCollected]) -> bool {
+        ticks.iter().all(|tick| {
+            self.frame_of_each_member
+                .get(&tick.node_run_id)
+                .is_none_or(|frame| *frame != 0 && *frame == tick.frame_number)
+        })
+    }
 }
 
 /// The ticks handed in at one depth since its last compile.
@@ -135,6 +157,7 @@ struct WhatTheCompilePointHolds {
     /// How many collections have compiled at each depth; the one open is
     /// numbered so.
     collections_compiled_by_depth: BTreeMap<u32, u64>,
+    latest_tick_of_the_beat_by_depth: BTreeMap<u32, LatestTickOfTheBeatAtOneDepth>,
     /// The depth and the number of the latest collection each member had a
     /// tick compiled in.
     latest_collection_of_each_member: HashMap<String, (u32, u64)>,
@@ -265,6 +288,35 @@ impl WhatTheCompilePointHolds {
             .map(|(depth, collection)| (*depth, collection.opened_at))
     }
 
+    /// The tick of the beat `ticks`, collection `number` at `depth`, are of: the
+    /// one the collection before was of, where they go on with it, or the next.
+    fn the_tick_of_the_beat_of(
+        &mut self,
+        (depth, number): (u32, u64),
+        ticks: &[FrameProgramTickCollected],
+    ) -> Arc<TickOfTheBeatAtOneDepth> {
+        if self
+            .latest_tick_of_the_beat_by_depth
+            .get(&depth)
+            .is_some_and(|latest| !latest.goes_on_with(ticks))
+        {
+            self.latest_tick_of_the_beat_by_depth.remove(&depth);
+        }
+        let latest = self
+            .latest_tick_of_the_beat_by_depth
+            .entry(depth)
+            .or_insert_with(|| LatestTickOfTheBeatAtOneDepth {
+                tick: Arc::new(TickOfTheBeatAtOneDepth::numbered(depth, number)),
+                frame_of_each_member: HashMap::new(),
+            });
+        latest.frame_of_each_member.extend(
+            ticks
+                .iter()
+                .map(|tick| (tick.node_run_id.clone(), tick.frame_number)),
+        );
+        Arc::clone(&latest.tick)
+    }
+
     /// Compile the collection open at `depth`: hand each tick in it its turn
     /// to submit, in node order, for its own thread to read, counting the
     /// collection compiled and noting each program in it as compiled in it.
@@ -304,7 +356,7 @@ impl WhatTheCompilePointHolds {
         );
         let turns = TurnsOfOneCompile::of_ticks(
             ticks.len(),
-            TickOfTheBeatAtOneDepth::numbered(depth, number),
+            self.the_tick_of_the_beat_of((depth, number), &ticks),
             #[cfg(test)]
             Arc::clone(&self.ticks_that_waited_for_the_rest_of_their_compile),
         );
@@ -384,7 +436,8 @@ impl FrameProgramCompilePoint {
             .load(Ordering::Relaxed)
     }
 
-    /// Hand in a tick of the program `program_id` of the node `node_run_id`
+    /// Hand in a tick of the program `program_id` of the node `node_run_id`,
+    /// of its frame `frame_number`, or 0 where it names none,
     /// from its worker `worker_number`, compiling as `how_it_compiles_now`
     /// says each time it is read, and once its collection compiles run
     /// `the_tick` on this thread with the turn to submit its compile handed
@@ -397,7 +450,7 @@ impl FrameProgramCompilePoint {
         &self,
         node_run_id: &str,
         worker_number: FrameProgramWorkerNumber,
-        program_id: u64,
+        (program_id, frame_number): (u64, u64),
         how_it_compiles_now: impl Fn() -> HowACollectionCompiles,
         the_tick: impl FnOnce(FrameProgramTickTurnToSubmit) -> FrameProgramTickAnswered,
     ) -> FrameProgramTickAtTheCompilePoint {
@@ -433,6 +486,7 @@ impl FrameProgramCompilePoint {
                 node_run_id: node_run_id.to_owned(),
                 worker_number,
                 program_id,
+                frame_number,
             });
         self.a_collection_changed.notify_all();
         loop {
@@ -521,6 +575,13 @@ impl FrameProgramCompilePoint {
         if holds.the_latest_worker_of_the_member_has_left(node_run_id) {
             holds.members_handing_ticks_in.remove(node_run_id);
             holds.latest_collection_of_each_member.remove(node_run_id);
+            for latest in holds.latest_tick_of_the_beat_by_depth.values_mut() {
+                // Its frames are counted anew by the worker after this one, so
+                // one numbered as a frame of this worker's is not that frame.
+                if let Some(frame) = latest.frame_of_each_member.get_mut(node_run_id) {
+                    *frame = 0;
+                }
+            }
         }
         holds.counted.workers_left += 1;
         let mut withdrawn = Vec::new();

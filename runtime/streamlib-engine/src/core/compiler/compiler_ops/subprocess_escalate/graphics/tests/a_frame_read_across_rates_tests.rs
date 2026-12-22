@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
 use super::a_retained_program_across_frames_tests::{a_texture_the_helper_acquires, release};
 use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_runs};
+use super::frame_programs_on_the_beat_compiled_at_one_point_tests::a_stepped_clock_with_on_its_beat;
 use super::retained_frame_program_under_test::{
     GREEN, HelperDeclaringPrograms, RED, a_camera_frame_painted, a_delta_of, a_draw, a_draw_pass,
     a_fixed_square, a_program, a_registered_texture, a_surface, an_imported_texture, enabled_by,
@@ -418,6 +419,36 @@ fn a_frame_of_the_tick_s_own_rate_is_read_though_the_gpu_still_writes_it() {
         version_whose_inverse_is(helper.pixels_of("same-rate-seen")[0]),
         2,
         "the tick draws the frame of its own rate, ordered after its writes"
+    );
+}
+
+/// Behind the step barrier a frame of another rate is read as it is named,
+/// though the GPU still writes it, so a stepped project draws the same pictures
+/// however fast its GPU is.
+///
+/// Red with the barrier not asked after: the tick draws the version before,
+/// which a faster GPU would not.
+#[test]
+fn a_frame_of_another_rate_is_read_as_named_behind_the_step_barrier() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    gpu.graphics_frames_in_flight_budget()
+        .follow_the_project_clock(a_stepped_clock_with_on_its_beat(&[]));
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let producer = HelperDeclaringPrograms::of_the_node_over("stepped_producer", sandbox.clone());
+    let helper = HelperDeclaringPrograms::of_the_node_over("stepped_reader", sandbox);
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "stepped-seen");
+    let reader = an_inverting_reader_into(&helper, "stepped-seen");
+    let first = a_camera_frame_painted(&producer, painted_as_the_version(1));
+    helper.tick_ran(&naming_as_it_is_ready(&reader, 1, &first));
+    read_until_no_list_runs(&helper);
+
+    let next = FrameTheGpuStillWrites::painted_as(&producer, 2);
+    helper.tick_ran(&naming_as_it_is_ready(&reader, 2, &next.frame));
+    read_until_no_list_runs(&helper);
+    assert_eq!(
+        version_whose_inverse_is(helper.pixels_of("stepped-seen")[0]),
+        2
     );
 }
 

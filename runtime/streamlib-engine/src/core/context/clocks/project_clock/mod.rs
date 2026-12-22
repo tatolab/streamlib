@@ -32,7 +32,7 @@ mod frame_program_ticks_submitted_together;
 pub(crate) use frame_program_compile_point::HowACollectionCompiles;
 pub(crate) use frame_program_compile_point::{
     FrameProgramCompilePoint, FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit,
-    FrameProgramWorkerNumber, TickOfTheBeatAtOneDepth,
+    FrameProgramWorkerNumber, TickOfTheBeatAtOneDepth, WhetherATickOfTheBeatRuns,
 };
 mod render_submissions;
 #[cfg(test)]
@@ -140,6 +140,21 @@ pub fn project_time_ns_on_a_published_clock(
     }
     pace_time_ns_on_a_published_clock(published, machine_now_ns)
         .saturating_sub(published.project_ns_behind_the_pace)
+}
+
+/// Project time at the pace time `pace_ns` a tick was due at: where project time was held, for a
+/// tick due while it is or last was held, and the pace time less the time project time spent held
+/// otherwise.
+pub fn project_time_ns_at_a_pace_time_on_a_published_clock(
+    published: &ProjectClockBoardEntry,
+    pace_ns: i64,
+) -> i64 {
+    let had_it_run_on = pace_ns.saturating_sub(published.project_ns_behind_the_pace);
+    if published.project_time_is_held() {
+        had_it_run_on.min(published.held_at_project_ns)
+    } else {
+        had_it_run_on.max(published.held_at_project_ns)
+    }
 }
 
 /// Pace time on a published clock, at machine monotonic time `machine_now_ns`: where its scale
@@ -636,7 +651,6 @@ impl ProjectClock {
         let pace_now_ns = pace_time_ns_on_a_published_clock(&published, machine_now_ns);
         let carried_on = ProjectClockBoardEntry {
             time_is_held: 0,
-            held_at_project_ns: 0,
             project_ns_behind_the_pace: pace_now_ns.saturating_sub(published.held_at_project_ns),
             ..*published
         };
@@ -962,56 +976,15 @@ pub(crate) fn machine_monotonic_now_ns() -> i64 {
     MediaClock::now().as_nanos() as i64
 }
 
-/// Read project time with `read_project_time` over and over for 300 ms while another thread
-/// changes the clock with `the_engine_changes_the_clock`, and assert no read is earlier than
-/// the one before it, over enough reads to have raced the changes.
-#[cfg(test)]
-pub(crate) fn assert_project_time_never_steps_back_while(
-    the_engine_changes_the_clock: impl Fn() + Sync,
-    mut read_project_time: impl FnMut() -> i64,
-) {
-    let the_engine_changes_it = AtomicBool::new(true);
-    let (first_step_back, reads_taken) = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            while the_engine_changes_it.load(Ordering::Relaxed) {
-                the_engine_changes_the_clock();
-                // A helper waits out a marked board, so a change back to back with the next
-                // could starve it of a steady read.
-                std::thread::sleep(Duration::from_micros(20));
-            }
-        });
-        let mut last_read = i64::MIN;
-        let mut first_step_back = None;
-        let mut reads_taken = 0;
-        let reading_until = std::time::Instant::now() + Duration::from_millis(300);
-        while first_step_back.is_none() && std::time::Instant::now() < reading_until {
-            let read = read_project_time();
-            if read < last_read {
-                first_step_back = Some((last_read, read));
-            }
-            last_read = read;
-            reads_taken += 1;
-        }
-        the_engine_changes_it.store(false, Ordering::Relaxed);
-        (first_step_back, reads_taken)
-    });
-
-    assert_eq!(
-        first_step_back, None,
-        "project time stepped back (from, to)"
-    );
-    assert!(
-        reads_taken > 100,
-        "project time was read {reads_taken} times while the engine changed the clock, too few to \
-         have raced a change"
-    );
-}
-
 /// Project time now on `project_clock`, in nanoseconds; media time where no project clock is
 /// reached yet.
 pub(crate) fn project_time_now_ns_on(project_clock: Option<&ProjectClock>) -> i64 {
     project_clock.map_or_else(machine_monotonic_now_ns, ProjectClock::now_ns)
 }
 
+#[cfg(test)]
+mod project_time_never_steps_back_test_support;
+#[cfg(test)]
+pub(crate) use project_time_never_steps_back_test_support::assert_project_time_never_steps_back_while;
 #[cfg(test)]
 mod tests;

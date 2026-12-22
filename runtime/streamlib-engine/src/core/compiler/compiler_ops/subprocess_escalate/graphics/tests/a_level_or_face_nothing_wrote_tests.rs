@@ -5,12 +5,12 @@
 //! nothing wrote, kept or filled from by the next.
 
 use super::*;
-use crate::core::compiler::compiler_ops::subprocess_escalate::pass_lists::one_pass_lists_for_tests::a_mip_chain_fill_of;
+use crate::core::compiler::compiler_ops::subprocess_escalate::pass_lists::one_pass_lists_for_tests::{a_copy_of, a_mip_chain_fill_of};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestKernelSampler, EscalateRequestKernelSamplerAddress,
     EscalateRequestKernelSamplerFilter, EscalateRequestKernelSamplerMipmap,
 };
-use crate::core::context::TextureAccessLeft;
+use crate::core::context::{SurfaceExportStagingResidency, TextureAccessLeft};
 use crate::core::rhi::TextureDescriptor;
 
 /// The side of the texture's first level.
@@ -95,6 +95,14 @@ fn kernel_of(
     .handle_id
 }
 
+/// What happens to a texture between the two lists that draw into it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BetweenTheLists {
+    Nothing,
+    /// A node's `read()` of it, which copies its first level out.
+    ItIsReadOut,
+}
+
 /// The middle of `kept`, once one list drew into level 0 of layer 0 and the
 /// next into the left edge of `kept`, keeping what it held, over a texture
 /// whose memory held white already and which nothing had written.
@@ -103,6 +111,7 @@ fn middle_of_the_one_kept(
     described: &TextureDescriptor,
     kept: LevelAndLayer,
     sampling_the_middle_of_it: &str,
+    between: BetweenTheLists,
 ) -> [u8; 4] {
     let registry = EscalateHandleRegistry::new();
     let texture = sandbox
@@ -134,6 +143,18 @@ fn middle_of_the_one_kept(
         LEVEL_0,
         false,
     );
+    if between == BetweenTheLists::ItIsReadOut {
+        sandbox
+            .escalate(|full| {
+                let gpu = full.host_inner();
+                let staging = gpu.surface_export_staging(
+                    "never-written",
+                    SurfaceExportStagingResidency::HostVisible,
+                )?;
+                gpu.refill_surface_export_staging(&staging, "never-written")
+            })
+            .expect("its first level is read out");
+    }
     drawn_into(
         sandbox,
         &registry,
@@ -173,15 +194,17 @@ fn middle_of_the_one_kept(
         .0[0]
 }
 
-/// Fail-without-fix: hold one state for the whole image between lists, and
-/// the second list loads the white the memory happened to hold.
+/// Fail-without-fix: hold one state for the whole image between lists, or have
+/// a read of its first level count it as written whole, and the second list
+/// loads the white the memory happened to hold.
 #[test]
 fn a_kept_level_or_face_nothing_wrote_starts_cleared_once_an_earlier_list_wrote_another() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a_kept_level_or_face_nothing_wrote: no GPU — skipping");
         return;
     };
-    let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+    let usage =
+        TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC;
     let flat = TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm).with_usage(usage);
     let two_levels = flat.clone().with_mip_level_count(2);
     let cube = flat.with_cube_faces();
@@ -194,12 +217,79 @@ fn a_kept_level_or_face_nothing_wrote_starts_cleared_once_an_earlier_list_wrote_
         ),
         ("face 1", &cube, FACE_1, SAMPLE_THE_MIDDLE_OF_FACE_1_SLANG),
     ] {
-        assert_eq!(
-            middle_of_the_one_kept(&sandbox, described, kept, sampling_the_middle_of_it),
-            [0; 4],
-            "{what} starts from the value a target nothing wrote is cleared to"
-        );
+        for between in [BetweenTheLists::Nothing, BetweenTheLists::ItIsReadOut] {
+            assert_eq!(
+                middle_of_the_one_kept(
+                    &sandbox,
+                    described,
+                    kept,
+                    sampling_the_middle_of_it,
+                    between
+                ),
+                [0; 4],
+                "{what} starts from the value a target nothing wrote is cleared to"
+            );
+        }
     }
+}
+
+/// Fail-without-fix: take the layout a list sampled a texture of one level in
+/// for a write of it, and the copy hands on pixels nothing wrote.
+#[test]
+fn a_texture_of_one_level_sampled_before_anything_wrote_it_is_not_copied_from() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_texture_of_one_level_sampled_before: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let described = TextureDescriptor::new(4, 4, TextureFormat::Rgba8Unorm).with_usage(
+        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC | TextureUsages::COPY_DST,
+    );
+    for surface_id in ["sampled-only", "destination"] {
+        sandbox
+            .escalate(|full| {
+                let gpu = full.host_inner();
+                let texture = gpu.device().create_texture_local(&described)?;
+                gpu.register_texture_left_as(
+                    surface_id,
+                    texture,
+                    TextureAccessLeft::never_written(),
+                );
+                Ok(())
+            })
+            .expect("a texture nothing wrote");
+    }
+    let sample = kernel_of(
+        &sandbox,
+        &registry,
+        "sample-one-level",
+        &SAMPLE_THE_MIDDLE_OF_LEVEL_1_SLANG.replace("1.0)", "0.0)"),
+    );
+    let _targets = registered_color_and_depth_targets(&sandbox, "seen", "seen-depth", 4, 4);
+    let mut run = make_run_req("sample", &sample, "seen");
+    run.bindings = vec![DrawBindingUnderTest {
+        element: 0,
+        kind: EscalateGraphicsBindingKind::SampledTexture,
+        name: "sampled".to_string(),
+        surface_uuid: "sampled-only".to_string(),
+    }];
+    run.extent_width = 4;
+    run.extent_height = 4;
+    let response = draw(&sandbox, &registry, run);
+    assert!(
+        matches!(response, EscalateResponse::Ok(_)),
+        "a texture nothing wrote may be sampled: {response:?}"
+    );
+
+    let refusal = refusal_message(answered(
+        &sandbox,
+        &registry,
+        a_copy_of("copy", "sampled-only", "destination"),
+    ));
+    assert!(
+        refusal.contains("surface sampled-only has never been written"),
+        "{refusal}"
+    );
 }
 
 /// Fail-without-fix: count the whole chain as written once level 1 is, and

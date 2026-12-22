@@ -8,9 +8,10 @@
 
 use std::sync::Arc;
 
-use super::a_picture_handed_off_at_its_submit_tests::{
+use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
+use super::batches_held_back_under_test::{
     A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, assert_the_batch_waited_on_the_gpu_while_held_back,
-    drawing_into, kernels_drawing_frames, picture_whose_writes_signal,
+    drawing_into, kernels_drawing_frames,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;

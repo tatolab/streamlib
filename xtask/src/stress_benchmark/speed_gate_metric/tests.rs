@@ -12,7 +12,7 @@ fn metrics(frames: f64, cpu_wait_median_ms: f64, cpu_off: Option<f64>) -> GatedM
         cpu_wait_median_ms,
         cpu_wait_over_gpu_time: Some(cpu_wait_median_ms / 6.0),
         cpu_off_the_wait_median_ms: cpu_off,
-        ticks_not_run: None,
+        ticks_not_run_a_frame: None,
     }
 }
 
@@ -90,7 +90,7 @@ fn each_metric_s_tolerance_is_its_own() {
 fn paced(frames: f64, median_ms: f64, ticks_not_run: Option<f64>) -> GatedMetrics {
     GatedMetrics {
         frame_period_median_ms: median_ms,
-        ticks_not_run,
+        ticks_not_run_a_frame: ticks_not_run.map(|ticks| ticks / frames),
         ..metrics(frames, 0.0, None)
     }
 }
@@ -123,8 +123,8 @@ fn a_median_frame_period_may_land_one_beat_later_only_where_the_baseline_missed_
         "a tick dropped now and then is not a scene that misses beats"
     );
     assert!(
-        !within(82.96, &paced(135.0, 67.34, None)),
-        "a baseline that does not say is given no extra beat"
+        within(82.96, &paced(135.0, 67.34, None)) && !within(32.5, &paced(399.0, 17.3, None)),
+        "a baseline that does not say is judged by whether its median is over one and a half beats"
     );
     let period = SpeedGateMetric::FramePeriodMedian.tolerance(ProjectBeat::DEFAULT);
     assert!(
@@ -152,16 +152,40 @@ fn a_median_frame_period_is_judged_on_the_beat_of_the_runs_compared() {
 /// run lacks them, and ranked as the frame periods are.
 #[test]
 fn the_ticks_not_run_are_taken_as_a_median_and_ranked() {
-    let runs = [200.0, 190.0, 203.0].map(|ticks| paced(399.0, 32.5, Some(ticks)));
-    let median_of = |runs: &[GatedMetrics]| GatedMetrics::median_of(runs).unwrap().ticks_not_run;
-    assert_eq!(median_of(&runs), Some(200.0));
+    let runs = [200.0, 190.0, 203.0].map(|ticks| paced(400.0, 32.5, Some(ticks)));
+    let median_of =
+        |runs: &[GatedMetrics]| GatedMetrics::median_of(runs).unwrap().ticks_not_run_a_frame;
+    assert_eq!(median_of(&runs), Some(0.5));
     assert_eq!(median_of(&[runs[0], paced(399.0, 32.5, None)]), None);
     let places: Vec<(f64, Option<f64>)> = ranked(&[
-        paced(300.0, 32.5, Some(200.0)),
+        paced(300.0, 32.5, Some(150.0)),
         paced(600.0, 16.7, Some(0.0)),
     ])
     .iter()
-    .map(|place| (place.frame_period_median_ms, place.ticks_not_run))
+    .map(|place| (place.frame_period_median_ms, place.ticks_not_run_a_frame))
     .collect();
-    assert_eq!(places, [(16.7, Some(0.0)), (32.5, Some(200.0))]);
+    assert_eq!(places, [(16.7, Some(0.0)), (32.5, Some(0.5))]);
+}
+
+/// Of two Scene Renders drawing at different rates, the one that misses beats is told from the one
+/// that does not once each metric is ranked on its own.
+///
+/// Mental-revert: rank the count of ticks not run beside the frames drawn, and the slow Scene
+/// Render's 90 ticks land beside the fast one's 1,000 frames, a share under a tenth.
+#[test]
+fn ranked_scene_renders_of_unequal_rates_still_say_which_missed_beats() {
+    let beat_period_ms = period_ms_of(ProjectBeat::DEFAULT);
+    let missed: Vec<(f64, bool)> = ranked(&[
+        paced(1000.0, 16.7, Some(10.0)),
+        paced(300.0, 33.3, Some(90.0)),
+    ])
+    .iter()
+    .map(|place| {
+        (
+            place.frame_period_median_ms,
+            place.missed_beats(beat_period_ms),
+        )
+    })
+    .collect();
+    assert_eq!(missed, [(16.7, false), (33.3, true)]);
 }

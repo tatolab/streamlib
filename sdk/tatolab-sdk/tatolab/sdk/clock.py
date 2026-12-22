@@ -155,13 +155,15 @@ class TickOfARun(Protocol):
 
     @property
     def time_ns(self) -> int:
-        """The project time the run was due at, in nanoseconds, however late the node started."""
+        """The project time the run was due at, in nanoseconds, however late the node started;
+        where project time was held, for a run due while it is held."""
         ...
 
     @property
     def dt_ns(self) -> int:
-        """Project nanoseconds since this node's previous run was due, skipped ticks included;
-        one period for its first run."""
+        """Nanoseconds since this node's previous run was due, skipped ticks included; one period
+        for its first run. Counted at the project's pace, so it goes on while project time is
+        held."""
         ...
 
     @property

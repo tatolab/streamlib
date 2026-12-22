@@ -404,6 +404,7 @@ impl RhiCommandRecorderInner {
     pub(crate) fn abort_recording(&mut self) {
         *self.state.lock() = RecorderState::Idle;
         self.kernels_recorded_since_begin.clear();
+        self.forget_the_gpu_timestamps_of_the_recording();
     }
 
     /// The fence the recorder's submissions signal, read by a test.

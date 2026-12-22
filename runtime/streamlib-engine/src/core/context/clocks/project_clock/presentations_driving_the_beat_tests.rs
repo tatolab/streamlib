@@ -56,6 +56,7 @@ fn report(
             sent_at_ns: sent - MACHINE_LESS_PRESENTER_NS,
         },
         sent + SOONEST_ARRIVAL_NS + later_ns,
+        || sent + SOONEST_ARRIVAL_NS + later_ns,
     )
 }
 
@@ -146,10 +147,35 @@ fn the_presentation_that_takes_the_beat_is_later_than_the_timers_tick_before_it(
             sent_at_ns: 2_000_000,
         },
         timers_tick_ns + 1_000_000,
+        || timers_tick_ns + 1_000_000,
     );
     let taken = ticks_published(&project_clock)[0];
     assert_eq!(taken.index, timers_tick + 1);
     assert!(taken.pace_ns > timers_tick_ns);
+}
+
+/// A report that waited on the clock while its timer ticked on takes the beat after the timer's
+/// newest tick, not after the one that was newest when it was received.
+///
+/// Fail-without-fix: decide the tick at the time the report was received, and it is given an
+/// index the timer already published.
+#[test]
+fn a_report_that_waited_on_the_clock_takes_the_beat_after_the_timers_newest_tick() {
+    let project_clock = a_clock_naming_a_presenter();
+    let pace_ns_of_tick = |index| project_clock.beat_as_it_is_driven().pace_ns_of_tick(index);
+    let received_machine_ns = pace_ns_of_tick(100) + 1_000_000;
+    let decided_at_machine_ns = pace_ns_of_tick(102) + 1_000_000;
+    project_clock.take_a_presentation_reported_when(
+        "viewer",
+        PresentationReported {
+            sequence: 1,
+            presented_at_ns: 0,
+            sent_at_ns: 2_000_000,
+        },
+        received_machine_ns,
+        || decided_at_machine_ns,
+    );
+    assert_eq!(ticks_published(&project_clock)[0].index, 103);
 }
 
 /// One presenter drives the beat at a time, and a report that comes out of its turn changes

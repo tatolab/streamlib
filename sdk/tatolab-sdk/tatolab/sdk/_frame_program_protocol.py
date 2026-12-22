@@ -399,9 +399,10 @@ class FrameProgramFrame(Protocol):
         read or acquired, as its surface handle, its surface id, or the GPU attribute of a
         Tensor a read returned. A frame a node on another rate wrote is read once the GPU has
         finished it, and the slot's frame before it until then, so this frame never waits for
-        that node. A slot the frame names no
-        frame for imports nothing, and the frame runs where no pass it runs reads the slot: each
-        pass naming it disabled, or reading another candidate its selector chooses."""
+        that node; a node that writes one every tick of the beat is on this one's rate, however
+        far behind its frames are read. A slot the frame names no frame for imports nothing, and
+        the frame runs where no pass it runs reads the slot: each pass naming it disabled, or
+        reading another candidate its selector chooses."""
         ...
 
     @property
@@ -497,8 +498,8 @@ class FrameProgramFrame(Protocol):
     @property
     def bytes_the_engine_read_from_this_helper(self) -> int | None:
         """A diagnostic: the bytes the engine had read from this node, over every socket it reaches
-        the engine by, when it answered the frame, counted from the node's start. A frame sends none, so the count holds from one
-        frame to the next while the node sends nothing else."""
+        the engine by, when it answered the frame, counted from the node's start. A frame sends
+        none, so the count holds from one frame to the next while the node sends nothing else."""
         ...
 
 

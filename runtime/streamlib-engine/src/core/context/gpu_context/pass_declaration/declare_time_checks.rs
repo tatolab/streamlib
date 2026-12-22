@@ -80,7 +80,7 @@ impl OneAccessUnderCheck<'_> {
             // The clear of a previous view no frame has written is the one
             // write a previous view takes, recorded before any pass reads it.
             (DeclaredResource::TemporalHistory(_), Some(HistoryView::Previous))
-                if (self.access.usage.writes() || self.access.usage.is_attachment())
+                if self.access.usage.writes_or_is_attachment()
                     && !matches!(self.pass.kind, PassKind::Clear(_)) =>
             {
                 Err(PassDeclarationRefused::WriteOfThePreviousFramesHistory {
@@ -476,10 +476,9 @@ fn refuse_one_subresource_read_and_written(
             {
                 continue;
             }
-            let writes_or_targets = |usage: AccessUsage| usage.writes() || usage.is_attachment();
             let (first_writes, second_writes) = (
-                writes_or_targets(first.usage),
-                writes_or_targets(second.usage),
+                first.usage.writes_or_is_attachment(),
+                second.usage.writes_or_is_attachment(),
             );
             let subresources = format!("{}", overlap_of(&first.subresources, &second.subresources));
             let resource = resource_named(resources, first.resource);

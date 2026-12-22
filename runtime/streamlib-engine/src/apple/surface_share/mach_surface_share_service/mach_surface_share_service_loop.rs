@@ -3,6 +3,10 @@
 
 //! The service loop: answering connects, admitting and refusing connections, and routing each peer's requests until the service stops.
 
+use super::surface_share_request_decoding_and_answers::{
+    WriteACheckOutIsHeldUntil, refuse_a_check_out_whose_surface_was_not_written_or_was_replaced,
+    write_a_check_out_is_held_until,
+};
 use super::surface_share_request_dispatch_and_gpu_pool_handlers::answer_a_connected_peers_request;
 use super::*;
 
@@ -31,6 +35,7 @@ impl MachSurfaceShareServiceLoop {
                             break;
                         } else {
                             self.settle_connections_waiting_for_admission();
+                            self.answer_check_outs_whose_wait_is_settled();
                         }
                     } else if message.received_on_port == self.connect_receive_right.as_raw_name() {
                         self.answer_connect(message);
@@ -245,6 +250,17 @@ impl MachSurfaceShareServiceLoop {
             match serde_json::from_slice::<serde_json::Value>(&message.json_payload) {
                 Ok(request) => {
                     latch_the_first_named_runtime_id(&mut peer.observed_runtime_id, &request);
+                    if let Some(held_until) = write_a_check_out_is_held_until(&self.state, &request)
+                    {
+                        let lease_holder = peer.lease_holder;
+                        self.hold_a_check_out_until_its_surface_is_written(
+                            message.received_on_port,
+                            lease_holder,
+                            request,
+                            held_until,
+                        );
+                        return;
+                    }
                     answer_a_connected_peers_request(&self.state, &request, message.ports, peer)
                 }
                 Err(invalid_json) => (
@@ -252,6 +268,91 @@ impl MachSurfaceShareServiceLoop {
                     Vec::new(),
                 ),
             };
+        self.send_a_peer_its_answer(message.received_on_port, &response, reply_ports);
+    }
+
+    /// Hold `request`, a `check_out`, on the timeline pairs' watch until the
+    /// write `held_until` names completes: this thread answers every helper, so
+    /// it never waits for one's frame.
+    fn hold_a_check_out_until_its_surface_is_written(
+        &self,
+        request_port: mach_port_name_t,
+        lease_holder: SurfaceCheckOutLeaseHolderId,
+        request: serde_json::Value,
+        held_until: WriteACheckOutIsHeldUntil,
+    ) {
+        let WriteACheckOutIsHeldUntil {
+            surface_id,
+            timeline_pair,
+            value,
+        } = held_until;
+        let settled_check_outs_sender = self.settled_check_outs_sender.clone();
+        let service_waker = self.helper_process_admissions.service_waker().clone();
+        let waited_for = Arc::clone(&timeline_pair);
+        waited_for.run_once_produce_done_reaches(
+            self.state
+                .cross_process_timeline_pairs()
+                .helper_signaled_value_watch(),
+            value,
+            move |written| {
+                // A service that has stopped answers no checkout.
+                let _ = settled_check_outs_sender.send(CheckOutHeldUntilItsSurfaceIsWritten {
+                    request_port,
+                    lease_holder,
+                    request,
+                    surface_id,
+                    timeline_pair,
+                    written,
+                });
+                service_waker.wake_the_service();
+            },
+        );
+    }
+
+    /// Answer every held checkout whose wait is settled, from the table as it
+    /// stands now. One whose connection has closed since is let go.
+    fn answer_check_outs_whose_wait_is_settled(&mut self) {
+        while let Ok(settled) = self.settled_check_outs_receiver.try_recv() {
+            let Some(peer) = self
+                .connected_peers
+                .get_mut(&settled.request_port)
+                .filter(|peer| peer.lease_holder == settled.lease_holder)
+            else {
+                continue;
+            };
+            let (response, reply_ports) =
+                match refuse_a_check_out_whose_surface_was_not_written_or_was_replaced(
+                    &self.state,
+                    settled.surface_id,
+                    &settled.timeline_pair,
+                    settled.written,
+                ) {
+                    Err(refusal) => (
+                        serde_json::json!({"error": refusal.to_string()}),
+                        Vec::new(),
+                    ),
+                    Ok(()) => answer_a_connected_peers_request(
+                        &self.state,
+                        &settled.request,
+                        Vec::new(),
+                        peer,
+                    ),
+                };
+            self.send_a_peer_its_answer(settled.request_port, &response, reply_ports);
+        }
+    }
+
+    /// Send the peer connected on `request_port` its answer, closing the
+    /// connection of one that does not take it.
+    fn send_a_peer_its_answer(
+        &mut self,
+        request_port: mach_port_name_t,
+        response: &serde_json::Value,
+        reply_ports: Vec<OwnedMachSendRight>,
+    ) {
+        let Some(peer) = self.connected_peers.get(&request_port) else {
+            return;
+        };
         let answered = send_surface_share_mach_message(
             &peer.reply_send_right,
             None,
@@ -263,10 +364,10 @@ impl MachSurfaceShareServiceLoop {
         if let Err(unsent) = answered {
             tracing::warn!(
                 "[Surface share] could not answer pid {}; closing its connection: {}",
-                message.sender.pid,
+                peer.sender.pid,
                 unsent
             );
-            self.close_connection(message.received_on_port, true);
+            self.close_connection(request_port, true);
         }
     }
 

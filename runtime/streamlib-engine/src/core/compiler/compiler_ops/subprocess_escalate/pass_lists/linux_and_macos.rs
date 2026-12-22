@@ -6,7 +6,7 @@ use super::super::compute::declare_one_dispatch_for_a_tick;
 use super::super::graphics::{
     GpuTimesKeptFor, PassListAdmission, declare_one_graphics_draw_for_a_tick, every_subresource_of,
 };
-use super::super::handle_lifecycle::{EscalateHandleRegistry, HelperBufferKind};
+use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     TexturesResolvedOnce, publish_bound_surface_layouts_to_surface_share,
@@ -364,7 +364,12 @@ pub(super) fn run_one_tick(
     // of the tick where that one is asking.
     let admission_of_its_tick = turn
         .tick_of_the_beat()
-        .map(|tick_of_the_beat| budget.admit_a_member_of(host_gpu_context, tick_of_the_beat))
+        .map(|tick_of_the_beat| {
+            let was_begun = registry
+                .pass_lists_of_the_helper()
+                .the_frame_was_begun(tick.frame_number);
+            budget.admit_a_member_of(host_gpu_context, tick_of_the_beat, was_begun)
+        })
         .transpose();
     let mut tick_reservation = None;
     let (numbered, admission) = {
@@ -590,40 +595,18 @@ pub(super) fn run_one_tick(
     }
     let passes = host_gpu_context.lower_the_pass_list(&bound)?;
     let binding_resolution = resolution_started.elapsed();
-    // A list binding a storage buffer another process may import holds the
-    // helper's buffers through its submit too, and its submission is noted as
-    // one reading such a buffer, which a rewrite of one waits for; only on
-    // the platforms that answer a batch only reading one at its submit.
-    let tracks_reads_of_a_storage_buffer_another_process_may_import =
-        A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT
-            && passes
-                .iter()
-                .any(|named| named.pass.binds_a_storage_buffer_that_may_cross_a_process());
-    // A list copying out of a pixel buffer holds them through its submit too,
-    // and its submission is noted as one reading each, which the helper's
-    // write of one waits for.
-    if tracks_reads_of_a_storage_buffer_another_process_may_import
-        || !pixel_buffers_copied_out_of.is_empty()
-    {
+    // A list copying out of a pixel buffer holds the helper's buffers through
+    // its submit too, and its submission is noted as one reading each, which
+    // the helper's write of one waits for.
+    if !pixel_buffers_copied_out_of.is_empty() {
         helper_buffers.get_or_insert_with(|| registry.hold_the_helper_buffers());
     }
-    // A tensor the helper holds a writable view of, or a pixel buffer whose
-    // memory it handed out as a raw handle, may be written while the list
-    // reads it, so such a list is answered only once it is done; one the
-    // helper let go of, as by dropping its handle, no longer is written.
+    // A pixel buffer whose memory the helper handed out as a raw handle may be
+    // written while the list reads it, so such a list is answered only once it
+    // is done; one the helper let go of no longer is written.
     if let Some(held) = helper_buffers.as_mut() {
         held.forget_the_writes_of_buffers_let_go_of(host_gpu_context);
     }
-    let binds_a_tensor_written_outside_the_engine =
-        tracks_reads_of_a_storage_buffer_another_process_may_import
-            && helper_buffers.as_ref().is_some_and(|held| {
-                passes.iter().any(|named| {
-                    named
-                        .pass
-                        .storage_buffers_bound()
-                        .any(|buffer| held.is_written_outside_the_engine(buffer))
-                })
-            });
     let copies_out_of_a_pixel_buffer_handed_out_as_a_raw_handle =
         helper_buffers.as_ref().is_some_and(|held| {
             pixel_buffers_copied_out_of
@@ -645,22 +628,40 @@ pub(super) fn run_one_tick(
             host_gpu_context.submit_the_lowered_passes(&passes, compiles_kept.as_ref())?;
         (passes, in_flight)
     };
+    // A list binding a storage buffer another process may import is noted on
+    // it once submitted, for a rewrite of it by any helper to wait for. One
+    // noted while a helper holds a writable view of the buffer is answered
+    // only once it is done; a rewrite noted later waits for the list instead.
+    // Only on the platforms that answer a batch only reading one at its submit.
+    let mut binds_a_tensor_written_outside_the_engine = false;
     if let Some(submission) = in_flight.submission() {
         for reservation in frame_reservation.into_iter().chain(tick_reservation) {
             reservation.note_the_submission(submission, in_flight.completions_signaled().to_vec());
+        }
+        if A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT {
+            for tensor in passes
+                .iter()
+                .flat_map(|named| named.pass.storage_buffers_bound())
+                .filter(|buffer| buffer.may_cross_a_process())
+            {
+                let rewritten_as = tensor
+                    .host_inner()
+                    .batches_and_rewrites()
+                    .note_bound_by(submission);
+                binds_a_tensor_written_outside_the_engine |=
+                    rewritten_as.iter().any(|surface_id| {
+                        host_gpu_context
+                            .whether_another_process_holds_the_surface(surface_id)
+                            .unwrap_or(true)
+                    });
+            }
         }
         if let Some(helper_buffers) = helper_buffers.as_mut() {
             if passes
                 .iter()
                 .any(|named| named.pass.reads_geometry_buffers())
             {
-                helper_buffers.read_by(HelperBufferKind::Geometry, submission);
-            }
-            if tracks_reads_of_a_storage_buffer_another_process_may_import {
-                helper_buffers.read_by(
-                    HelperBufferKind::StorageBufferAnotherProcessMayImport,
-                    submission,
-                );
+                helper_buffers.geometry_buffers_read_by(submission);
             }
             if !pixel_buffers_copied_out_of.is_empty() {
                 helper_buffers.pixel_buffers_read_by(
@@ -724,7 +725,7 @@ pub(super) fn run_one_tick(
     }));
     // A list is handed to its readers at its submit where everything it
     // writes carries its completion, whether it draws, dispatches, copies or
-    // fills a mip chain; one reading a tensor the helper may write while it
+    // fills a mip chain; one reading a tensor a helper may write while it
     // runs, a pixel buffer handed out as a raw handle, or a pixel buffer its
     // answer cannot name, is answered once its work is done.
     let reads_a_pixel_buffer_its_answer_cannot_name =

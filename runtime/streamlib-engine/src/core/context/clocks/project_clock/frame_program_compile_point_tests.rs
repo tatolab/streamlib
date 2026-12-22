@@ -12,6 +12,7 @@ use streamlib_ipc_types::{FrameProgramTickAnswered, FrameProgramTickOutcome};
 use super::frame_program_compile_point::{
     FrameProgramCompilePoint, FrameProgramCompilesCounted, FrameProgramTickAtTheCompilePoint,
     FrameProgramTickTurnToSubmit, FrameProgramWorkerNumber, HowACollectionCompiles,
+    WhetherATickOfTheBeatRuns,
 };
 
 const CUTOFF: Duration = Duration::from_millis(150);
@@ -133,7 +134,7 @@ fn hand_in_from_the_worker(
         match compile_point.run_in_its_compile(
             &node,
             worker_number,
-            program_id,
+            (program_id, 0),
             move || how,
             the_tick,
         ) {
@@ -211,7 +212,7 @@ fn a_tick_of_a_node_not_on_the_beat_is_left_to_its_caller() {
     let left_to_its_caller = compile_point.run_in_its_compile(
         "off_the_beat",
         THE_FIRST_WORKER,
-        1,
+        (1, 0),
         || FREE_OF_THE_BARRIER,
         |_| panic!("the tick of a node off the beat is never run"),
     );
@@ -365,7 +366,7 @@ fn a_member_leaving_releases_the_collection_and_takes_its_tick_back() {
             compile_point.run_in_its_compile(
                 "leaving",
                 started_again,
-                1,
+                (1, 0),
                 || HowACollectionCompiles::ByTheLedger,
                 |_turn| panic!("a tick taken back never runs"),
             )
@@ -661,11 +662,91 @@ fn a_tick_refused_or_panicking_before_its_turn_holds_back_no_member_after_it() {
 /// the GPU stands by then.
 #[test]
 fn every_member_of_a_tick_is_answered_alike_whether_it_is_skipped() {
+    let skipped = WhetherATickOfTheBeatRuns::IsSkipped {
+        earlier_ticks_running: 2,
+    };
     let tick = super::TickOfTheBeatAtOneDepth::numbered(0, 7);
     assert_eq!(
-        tick.is_skipped(|| Err("the GPU was not read")),
+        tick.whether_it_runs(|| Err("the GPU was not read")),
         Err("the GPU was not read")
     );
-    assert_eq!(tick.is_skipped(|| Ok::<_, &str>(true)), Ok(true));
-    assert_eq!(tick.is_skipped(|| Ok::<_, &str>(false)), Ok(true));
+    assert_eq!(tick.whether_it_runs(|| Ok::<_, &str>(skipped)), Ok(skipped));
+    assert_eq!(
+        tick.whether_it_runs(|| Ok::<_, &str>(WhetherATickOfTheBeatRuns::Runs)),
+        Ok(skipped)
+    );
+}
+
+/// Hand in a tick of the frame `frame_number` of `node`, on a thread of its
+/// own, which answers the number of the tick of the beat it was of.
+fn the_tick_of_the_beat_a_frame_is_of(
+    compile_point: &Arc<FrameProgramCompilePoint>,
+    node: &str,
+    (program_id, frame_number): (u64, u64),
+) -> JoinHandle<u64> {
+    let compile_point = Arc::clone(compile_point);
+    let node = node.to_owned();
+    std::thread::spawn(move || {
+        let mut number = None;
+        compile_point.run_in_its_compile(
+            &node,
+            THE_FIRST_WORKER,
+            (program_id, frame_number),
+            || FREE_OF_THE_BARRIER,
+            |turn| {
+                number = turn.tick_of_the_beat().map(|tick| tick.number);
+                FrameProgramTickAnswered::of(
+                    program_id,
+                    1,
+                    frame_number,
+                    FrameProgramTickOutcome::Submitted,
+                )
+            },
+        );
+        number.expect("a member's tick is of a tick of the beat")
+    })
+}
+
+/// A frame of three programs, each compiled in a collection of its own, is one
+/// tick of the beat, and so counts once against the budget; the next frame is
+/// the next tick.
+///
+/// Fail-without-fix: number a tick by its collection, and a node of three
+/// programs has its third dropped in a frame its first two were drawn in.
+#[test]
+fn every_program_of_one_frame_is_of_one_tick_of_the_beat() {
+    let compile_point = Arc::new(FrameProgramCompilePoint::default());
+    compile_point.tell_the_depths_on_the_beat(the_depths(&[("three", 0)]));
+    let tick_of = |program_id, frame_number| {
+        the_tick_of_the_beat_a_frame_is_of(&compile_point, "three", (program_id, frame_number))
+            .join()
+            .unwrap()
+    };
+    let first = [1, 2, 3].map(|program_id| tick_of(program_id, 1));
+    assert_eq!(first, [first[0]; 3]);
+    let next = [1, 2, 3].map(|program_id| tick_of(program_id, 2));
+    assert_eq!(next, [next[0]; 3]);
+    assert_ne!(first[0], next[0]);
+}
+
+/// A member late for its tick's cutoff, in a collection after it, is of that
+/// tick, and the next tick the members run is another.
+///
+/// Fail-without-fix: number a tick by its collection, and one late member has
+/// one tick of the beat take both places of the budget.
+#[test]
+fn a_member_late_for_its_collection_is_of_the_tick_it_was_late_for() {
+    let compile_point = Arc::new(FrameProgramCompilePoint::default());
+    compile_point.tell_the_depths_on_the_beat(the_depths(&[("prompt", 0), ("late", 0)]));
+    let tick_of = |node, frame_number| {
+        the_tick_of_the_beat_a_frame_is_of(&compile_point, node, (1, frame_number))
+    };
+    let prompt = tick_of("prompt", 1).join().unwrap();
+    let late = tick_of("late", 1).join().unwrap();
+    assert_eq!(late, prompt);
+    let [prompt, late] = [("prompt", 2), ("late", 2)]
+        .map(|(node, frame_number)| tick_of(node, frame_number))
+        .map(|ticking| ticking.join().unwrap());
+    assert_eq!(late, prompt);
+    assert_ne!(prompt, 0);
 }

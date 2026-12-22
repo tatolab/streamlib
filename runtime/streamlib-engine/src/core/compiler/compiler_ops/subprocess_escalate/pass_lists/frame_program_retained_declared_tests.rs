@@ -13,8 +13,8 @@ use super::frame_program_declared_tests::{
     a_brightening_choosing_by, a_color_shape, a_dispatch, a_history_view, a_one_shot, a_surface,
     assert_refused_with, fixed, previous,
 };
-use super::frame_program_resolved::{HowThePlaceNamesIt, WhatASelectorsPlaceTakes};
 use super::resources_of_a_list::ResourceKnownAtDeclaration;
+use super::what_a_selectors_place_takes::{HowThePlaceNamesIt, WhatASelectorsPlaceTakes};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram, EscalateRequestExportedTexture,
     EscalateRequestFrameProgramResource, EscalateRequestHistoryView, EscalateRequestImportedKind,

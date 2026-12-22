@@ -54,6 +54,32 @@ pub(crate) trait SurfaceShareRegistrationsByRuntime {
     fn release_surface(&self, surface_id: &str, runtime_id: &str) -> bool;
 }
 
+/// Why a checkout that waited for its surface's writes hands nothing out.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum RefusalOfACheckOutThatWaitedForItsWrites {
+    /// The writes did not complete.
+    #[error("surface {surface_id:?} is not handed out before its writes complete: {unwritten}")]
+    Unwritten {
+        surface_id: String,
+        unwritten: crate::core::Error,
+    },
+    /// The registration the checkout began on was released before it was
+    /// handed out.
+    #[error(
+        "surface {surface_id:?} was released while its checkout waited for its writes, so \
+         nothing is handed out"
+    )]
+    Released { surface_id: String },
+    /// The registration the checkout began on was released, and another made
+    /// under the same id, before it was handed out.
+    #[error(
+        "surface {surface_id:?} was registered anew while its checkout waited for the writes \
+         of the registration before; check the new registration out"
+    )]
+    RegisteredAnew { surface_id: String },
+}
+
 /// The surface a request names, or `None` when it names none.
 pub(crate) fn requested_surface_id(request: &Value) -> Option<&str> {
     request.get("surface_id").and_then(Value::as_str)

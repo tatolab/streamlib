@@ -119,7 +119,8 @@ pub struct ProjectClockBoardEntry {
     pub scale_f64_bits: u64,
     /// Steps paced to this multiple of real time, as `f64::to_bits`; zero when unpaced.
     pub pace_f64_bits: u64,
-    /// Project time while it is held, in nanoseconds; zero unless held.
+    /// Project time while it is held, in nanoseconds; afterwards where it last was, zero before
+    /// any hold.
     pub held_at_project_ns: i64,
     /// How far project time runs behind the pace time: the pace time that passed while comp
     /// time was held, in nanoseconds.

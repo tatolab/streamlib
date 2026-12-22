@@ -121,7 +121,6 @@ impl StateOfOneResource {
     pub(super) fn subresources_written(&self, resource: &GraphResource) -> SubresourcesWritten {
         let subresource_count = resource.subresource_count();
         let each_written: Vec<bool> = match &self.0 {
-            _ if subresource_count == 1 => return SubresourcesWritten::AsTheirStateSays,
             KeptForEachSubresource::AlikeThroughout(alike)
                 if alike.written != alike.state.was_never_written() =>
             {
@@ -134,10 +133,7 @@ impl StateOfOneResource {
                 each.iter().map(|kept| kept.written).collect()
             }
         };
-        if each_written.iter().all(|written| *written) {
-            return SubresourcesWritten::AsTheirStateSays;
-        }
-        SubresourcesWritten::Each(each_written.into())
+        SubresourcesWritten::of_each(each_written)
     }
 
     /// Whether it entered as nothing had written it, and nothing has touched

@@ -59,6 +59,7 @@ impl<'test> GpuLetGoOnDrop<'test> {
 
     /// When the held-back work began to be let go, read before the GPU could
     /// run it; `None` until it is.
+    #[cfg(target_os = "linux")]
     pub(crate) fn let_go_at(&self) -> Option<Instant> {
         *self.let_go_at.lock()
     }
@@ -82,10 +83,12 @@ impl Drop for GpuLetGoOnDrop<'_> {
 /// device once where it let any go, as each one's own drop would: dropped
 /// first, a panic included, it keeps one's drain from waiting on work only a
 /// later one lets go, and the test still ends only once that work has run.
+#[cfg(target_os = "linux")]
 pub(crate) struct GpuLetGoOfEveryOneOnDrop<'held, 'test>(
     pub(crate) &'held [&'held GpuLetGoOnDrop<'test>],
 );
 
+#[cfg(target_os = "linux")]
 impl Drop for GpuLetGoOfEveryOneOnDrop<'_, '_> {
     fn drop(&mut self) {
         let mut let_any_go = false;

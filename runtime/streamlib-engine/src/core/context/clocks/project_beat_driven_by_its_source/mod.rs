@@ -318,10 +318,10 @@ impl ProjectBeatAsItIsDriven {
         }
     }
 
-    /// This beat with device frames, which `frames` says what they are, driving it from `anchor`
-    /// on, a new epoch. Ticks published
-    /// already are kept, so a frame written before the anchor is still published; from the
-    /// timer, the newest tick is the one before the anchor's, where the timer stood.
+    /// This beat driven from `anchor` on by a source's frames, captured by a device or shown by a
+    /// presenter as `frames` says, a new epoch. Ticks published already are kept, so a frame
+    /// written before the anchor is still published; from the timer, the newest tick is the one
+    /// before the anchor's, where the timer stood.
     pub fn anchored_on_a_device_frame(
         &self,
         frames: FramesOfABeatSource,

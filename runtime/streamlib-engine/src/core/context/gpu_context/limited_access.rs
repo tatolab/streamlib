@@ -146,7 +146,8 @@ impl GpuContextLimitedAccess {
 
     /// [`Self::escalate`] for an `allocate` that submits no GPU work: once it
     /// returns there is nothing of its own to wait for, so this waits for no
-    /// other work on the device either, and holds up no queue.
+    /// other work on the device either, and holds up no queue. One that
+    /// submits any must use [`Self::escalate`].
     pub(crate) fn escalate_to_allocate_with_no_gpu_work<F, T>(&self, allocate: F) -> Result<T>
     where
         F: FnOnce(&GpuContextFullAccess) -> Result<T>,

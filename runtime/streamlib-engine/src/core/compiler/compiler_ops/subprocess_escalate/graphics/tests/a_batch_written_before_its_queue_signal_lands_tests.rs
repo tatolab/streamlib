@@ -19,9 +19,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::super::PassListAdmission;
-use super::a_picture_handed_off_at_its_submit_tests::{
+use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
+use super::batches_held_back_under_test::{
     A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, drawing_into, kernels_drawing_frames,
-    picture_whose_writes_signal,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
@@ -301,6 +301,7 @@ fn the_steps_after_a_frame_held_back_opening<const OPENINGS: usize>(
             &project_clock,
             host,
             step_index,
+            std::time::Duration::from_millis(20),
             &stop_request_arrival,
         );
         step_index += 1;

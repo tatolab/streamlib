@@ -4,19 +4,18 @@
 //! A batch that draws and dispatches a kernel writing a tensor storage buffer
 //! another process may import, where the tensor carries no completion
 //! timeline, as on a device that exports none, is answered only once the GPU
-//! has run it, though the picture it draws carries one: the batch's own wait
+//! has run it, whatever picture it draws: the batch's own wait
 //! is all that orders a reader of the tensor in another process after the
 //! write.
 
 use std::sync::Arc;
 
-use super::a_picture_handed_off_at_its_submit_tests::{
-    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, assert_the_batch_waited_on_the_gpu_while_held_back,
-    drawing_into, kernels_drawing_frames, picture_whose_writes_signal,
+use super::batches_held_back_under_test::{
+    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, a_picture_no_other_process_reads,
+    assert_the_batch_waited_on_the_gpu_while_held_back, drawing_into, kernels_drawing_frames,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::compute::handle_register_compute_kernel;
-use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateComputeBindingKind, EscalateRequestDeclareFrameProgram, EscalateRequestDispatchPass,
     EscalateRequestDispatchPassBinding, EscalateRequestFrameProgramResource, EscalateRequestPass,
@@ -24,6 +23,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+use crate::vulkan::rhi::gpu_let_go_on_drop_test_fixture::GpuLetGoOnDrop;
 
 /// Writes each of the four scores of the tensor it binds its index.
 const FILL_THE_SCORES_SLANG: &str = "\
@@ -35,8 +35,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 ";
 
 /// A helper that acquired a tensor and registered a kernel drawing frame 1
-/// into a picture whose writes signal a completion timeline, and one filling
-/// the tensor.
+/// into a picture, and one filling the tensor.
 pub(super) struct AHelperDrawingAndFillingATensor {
     pub(super) registry: Arc<EscalateHandleRegistry>,
     pub(super) tensor_surface_id: String,
@@ -83,6 +82,7 @@ impl AHelperDrawingAndFillingATensor {
     ) -> Self {
         let registry = EscalateHandleRegistry::new();
         if !carries_a_completion_timeline {
+            #[cfg(target_os = "linux")]
             sandbox
                 .host_inner()
                 .have_tensors_acquired_carry_no_completion_timeline();
@@ -187,16 +187,16 @@ impl AHelperDrawingAndFillingATensor {
     }
 }
 
-/// A batch drawing frame 1 into a picture whose writes signal a completion
-/// timeline, then dispatching a kernel that fills a tensor the helper
-/// acquired carrying no completion timeline, is held back on the GPU: it is
-/// refused once its wait runs out, so it waited for the GPU before its reply.
-/// Let go, the same batch is answered.
+/// A batch drawing frame 1 into a picture no other process reads, then
+/// dispatching a kernel that fills a tensor the helper acquired carrying no
+/// completion timeline, is held back on the GPU: it is refused once its wait
+/// runs out, so it waited for the GPU before its reply. Let go, the same batch
+/// is answered.
 #[test]
 fn a_batch_writing_a_storage_buffer_another_process_may_import_waits_for_the_gpu() {
     let sandbox = a_gpu_sandbox();
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-filled-tensor");
+    let _picture = a_picture_no_other_process_reads(&sandbox, "picture-beside-a-filled-tensor");
     let helper = AHelperDrawingAndFillingATensor::acquiring(
         &sandbox,
         "picture-beside-a-filled-tensor",

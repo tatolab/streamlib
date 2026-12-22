@@ -103,8 +103,9 @@ jobs:
       - name: The check on what the stress speed gate judges by
         run: bash scripts/check-speed-gate-changes-ship-alone.test.sh
 
-      # The base branch's copy of the check decides, so a pull request cannot loosen it; a base
-      # without one has no check yet. The checkout is the merge commit alone, whose first parent
+      # The base branch's copy of the check decides, so a pull request cannot loosen it; this step
+      # is the pull request's own, which this workflow's code owner guards. A base without a copy
+      # has no check yet. The checkout is the merge commit alone, whose first parent
       # is the base it was merged onto.
       - name: What the stress speed gate judges by changes in a pull request of its own
         if: github.event_name == 'pull_request'
@@ -112,7 +113,8 @@ jobs:
           base="$(git cat-file commit HEAD | sed -n 's/^parent //p' | head -n 1)"
           git fetch -q --depth=1 origin "$base"
           check=scripts/check-speed-gate-changes-ship-alone.sh
-          if [ -z "$(git ls-tree --name-only "$base" -- "$check")" ]; then
+          of_the_base="$(git ls-tree --name-only "$base" -- "$check")"
+          if [ -z "$of_the_base" ]; then
             echo "the base branch has no $check yet"
             exit 0
           fi
@@ -238,7 +240,7 @@ jobs:
         run: node --test 'sdk/tatolab-runtime-client/client_tests/*.test.mjs'
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           prune-cache: true
 
@@ -610,7 +612,7 @@ jobs:
             packages/tatolab-scene -> target
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           prune-cache: true
 
@@ -932,7 +934,7 @@ jobs:
         run: bash scripts/stage_slang_compiler_libraries.sh
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           prune-cache: true
 
@@ -1216,7 +1218,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           prune-cache: true
 

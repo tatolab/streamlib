@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod batches_and_rewrites_of_a_buffer;
 mod device_local_buffer_creation_and_gpu_side_writes;
 #[cfg(test)]
 mod gpu_write_failing_after_submission;
@@ -20,6 +21,7 @@ use vulkanalia_vma as vma;
 
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::vulkan::rhi::HostVulkanDevice;
+use batches_and_rewrites_of_a_buffer::BatchesAndRewritesOfABuffer;
 #[cfg(target_os = "linux")]
 use linux_opaque_fd_and_dma_buf_export_and_import::teardown_imported_plane;
 
@@ -94,6 +96,9 @@ pub struct HostVulkanBuffer {
     /// which another process imports with it; unset on a buffer no reader in
     /// another process waits on.
     completion_timeline: std::sync::OnceLock<Arc<SurfaceCompletionTimeline>>,
+    /// The batches of any helper binding the buffer, and the helpers' rewrites
+    /// of it outside the engine.
+    batches_and_rewrites: BatchesAndRewritesOfABuffer,
 }
 
 /// Where a [`HostVulkanBuffer`]'s memory came from.
@@ -257,6 +262,7 @@ impl HostVulkanBuffer {
             size,
             usage,
             completion_timeline: std::sync::OnceLock::new(),
+            batches_and_rewrites: BatchesAndRewritesOfABuffer::default(),
         }
     }
 
@@ -281,6 +287,12 @@ impl HostVulkanBuffer {
     /// one.
     pub(crate) fn completion_timeline(&self) -> Option<&Arc<SurfaceCompletionTimeline>> {
         self.completion_timeline.get()
+    }
+
+    /// The batches of any helper binding the buffer, and the helpers' rewrites
+    /// of it outside the engine.
+    pub(crate) fn batches_and_rewrites(&self) -> &BatchesAndRewritesOfABuffer {
+        &self.batches_and_rewrites
     }
 
     /// Whether another process may import this buffer's memory: an OPAQUE_FD

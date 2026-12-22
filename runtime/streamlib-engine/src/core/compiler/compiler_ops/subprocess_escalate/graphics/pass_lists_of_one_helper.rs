@@ -49,6 +49,8 @@ pub(crate) struct PassListsOfOneHelper {
     /// them.
     gpu_times_kept_for_their_programs: HashMap<u64, PassListGpuTimes>,
     frames_in_flight: Option<Arc<GraphicsFramesInFlightOfOneNode>>,
+    /// The frame of the node a batch was last admitted for.
+    latest_frame_admitted: Option<u64>,
 }
 
 /// Whether a batch may submit: admitted, with its frame's reservation where it
@@ -119,6 +121,12 @@ impl PassListsOfOneHelper {
             .map(|handed_off| (handed_off.batch_number, handed_off.in_flight))
     }
 
+    /// Whether a batch of the node's frame `frame_number` was admitted already;
+    /// never for one that names no frame.
+    pub(crate) fn the_frame_was_begun(&self, frame_number: Option<u64>) -> bool {
+        frame_number.is_some() && frame_number == self.latest_frame_admitted
+    }
+
     /// Number the next batch, counted in `frame_number`.
     pub(crate) fn number_the_next_batch(&mut self, frame_number: Option<u64>) -> PassListNumbered {
         let batch_number = self.next_batch_number;
@@ -154,6 +162,7 @@ impl PassListsOfOneHelper {
                 past_the_budget,
             )? {
                 GraphicsFrameAdmission::Admitted(reservation) => {
+                    self.latest_frame_admitted = Some(frame_number);
                     PassListAdmission::Admitted(Some(reservation))
                 }
                 GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget { frames_in_flight } => {

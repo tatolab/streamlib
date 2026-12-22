@@ -405,6 +405,16 @@ fn a_tick_of_more_passes_than_an_answer_times_says_how_many_are_left_out() {
         .collect(),
         Vec::new(),
     ));
+    let the_queue_writes_timestamps = helper
+        .sandbox
+        .host_inner()
+        .create_command_recorder("many passes timing support")
+        .and_then(|mut recorder| recorder.time_each_recording_on_the_gpu(1))
+        .expect("whether the queue writes timestamps");
+    if !the_queue_writes_timestamps {
+        println!("Skipping - this queue writes no timestamps");
+        return;
+    }
     let mut carried = Vec::new();
     for tick in 1..=4 {
         carried.extend_from_slice(

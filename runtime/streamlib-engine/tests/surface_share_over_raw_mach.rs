@@ -55,7 +55,7 @@ struct EngineWithOneSharedSurface {
 
 impl EngineWithOneSharedSurface {
     fn start(label: &str, surface_id: &str, unadmitted_connection_wait_budget: Duration) -> Self {
-        let state = IOSurfaceShareState::new();
+        let state = IOSurfaceShareState::new().expect("the share state's watch starts");
         let mut service = MachSurfaceShareService::new(state.clone(), a_unique_service_name(label))
             .with_unadmitted_connection_wait_budget(unadmitted_connection_wait_budget);
         service.start().expect("the service starts");

@@ -17,6 +17,8 @@ mod one_graphics_draw;
 mod pass_lists_of_one_helper;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pipeline_state_from_wire;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod target_of_one_draw;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

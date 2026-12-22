@@ -92,13 +92,14 @@ impl Runner {
             .handle()
     }
 
-    /// Hand fds 1 and 2 back to the process now, for a caller about to leave
-    /// this engine alive rather than drop it.
-    pub fn stop_intercepting_the_standard_streams(&self) {
+    /// Let go of the process's logging now, for a caller about to leave this
+    /// engine alive rather than drop it: its queued records are written, and
+    /// fds 1 and 2 are handed back once no other engine holds them.
+    pub fn let_go_of_the_process_logging(&self) {
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         self.engine_resources_shared_by_every_project
             .process_logging_pathway_hold
-            .stop_intercepting_the_standard_streams();
+            .let_go();
     }
 
     pub fn set_node_interpreter_lend_directory(&self, lend_directory: PathBuf) -> Result<()> {

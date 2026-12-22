@@ -8,6 +8,7 @@ use std::os::fd::{BorrowedFd, OwnedFd};
 use std::sync::atomic::Ordering;
 
 use super::{SurfaceMetadata, SurfacePlaneCheckout, SurfaceShareState};
+use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::RefusalOfACheckOutThatWaitedForItsWrites;
 use crate::core::rhi::pool_slot_key_of_surface_id;
 
 /// Why the table refuses a checkout of a surface's registration.
@@ -16,20 +17,9 @@ pub(crate) enum SurfaceCheckOutOfARegistrationRefusal {
     /// Nothing is registered under the surface id.
     #[error("surface not found")]
     NotRegistered,
-    /// The registration the checkout began on was released before it was
-    /// handed out.
-    #[error(
-        "surface {surface_id:?} was released while its checkout waited for its writes, so \
-         nothing is handed out"
-    )]
-    ReleasedDuringTheCheckout { surface_id: String },
-    /// The registration the checkout began on was released, and another made
-    /// under the same id, before it was handed out.
-    #[error(
-        "surface {surface_id:?} was registered anew while its checkout waited for the writes \
-         of the registration before; check the new registration out"
-    )]
-    RegisteredAnewDuringTheCheckout { surface_id: String },
+    /// The registration the checkout began on is gone or replaced.
+    #[error(transparent)]
+    AfterItsWait(#[from] RefusalOfACheckOutThatWaitedForItsWrites),
     /// A handle of the registration could not be duplicated for the reply.
     #[error("failed to dup {handle_name} FD: {os_error}")]
     HandleNotDuplicated {
@@ -128,18 +118,16 @@ impl SurfaceShareState {
                 metadata
             }
             (Some(_), Some(_)) => {
-                return Err(
-                    SurfaceCheckOutOfARegistrationRefusal::RegisteredAnewDuringTheCheckout {
-                        surface_id: surface_id.to_string(),
-                    },
-                );
+                return Err(RefusalOfACheckOutThatWaitedForItsWrites::RegisteredAnew {
+                    surface_id: surface_id.to_string(),
+                }
+                .into());
             }
             (None, Some(_)) => {
-                return Err(
-                    SurfaceCheckOutOfARegistrationRefusal::ReleasedDuringTheCheckout {
-                        surface_id: surface_id.to_string(),
-                    },
-                );
+                return Err(RefusalOfACheckOutThatWaitedForItsWrites::Released {
+                    surface_id: surface_id.to_string(),
+                }
+                .into());
             }
             (None, None) => return Err(SurfaceCheckOutOfARegistrationRefusal::NotRegistered),
         };

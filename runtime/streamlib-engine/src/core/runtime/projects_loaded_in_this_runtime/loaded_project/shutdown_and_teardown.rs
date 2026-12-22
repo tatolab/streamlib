@@ -50,17 +50,22 @@ impl LoadedProjectInThisRuntime {
         let Some(this_project) = self.this_project.upgrade() else {
             return;
         };
+        // Held until its handle is kept, so a watchdog that fires finds it.
+        let mut shutdown_thread = self.shutdown_thread.lock();
         let started = std::thread::Builder::new()
             .name(format!("project-shutdown-{}", self.project_id()))
             .spawn(move || this_project.shut_this_project_down_under_its_watchdog());
-        if let Err(spawn_failure) = started {
-            // Released so the next request, or the engine's next walk, retries.
-            self.shutdown_thread_started.store(false, Ordering::SeqCst);
-            tracing::error!(
-                "the shutdown thread of the project `{}` could not start; the next request \
-                 retries it: {spawn_failure}",
-                self.project_id()
-            );
+        match started {
+            Ok(started) => *shutdown_thread = Some(started),
+            Err(spawn_failure) => {
+                // Released so the next request, or the engine's next walk, retries.
+                self.shutdown_thread_started.store(false, Ordering::SeqCst);
+                tracing::error!(
+                    "the shutdown thread of the project `{}` could not start; the next request \
+                     retries it: {spawn_failure}",
+                    self.project_id()
+                );
+            }
         }
     }
 
@@ -180,10 +185,12 @@ impl LoadedProjectInThisRuntime {
         self.engine_resources_shared_by_every_project
             .note_the_threads_an_ended_project_abandoned(
                 self.compiler.node_threads_it_abandoned(),
-                matches!(
-                    how_it_ended,
-                    HowALoadedProjectEnded::AbandonedByItsTeardownWatchdog { .. }
-                ),
+                match how_it_ended {
+                    HowALoadedProjectEnded::AbandonedByItsTeardownWatchdog { .. } => {
+                        self.shutdown_thread.lock().take()
+                    }
+                    _ => None,
+                },
             );
         let the_end_of_this_project = Arc::clone(&self.the_end_of_this_project);
         drop(self);

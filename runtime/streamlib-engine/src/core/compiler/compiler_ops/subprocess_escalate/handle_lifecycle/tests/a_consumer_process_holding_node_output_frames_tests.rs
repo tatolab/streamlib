@@ -6,7 +6,7 @@
 //! back within the bound the engine gives any value a helper signals.
 //!
 //! The consumer is this test binary re-run as a child process, which checks
-//! the frames out over the surface-share socket and then holds them until it
+//! the frames out over the surface-share service and then holds them until it
 //! is killed.
 
 use std::collections::HashSet;
@@ -19,15 +19,14 @@ use uuid::Uuid;
 
 use super::super::release_everything_a_torn_down_helper_held;
 use super::*;
+use crate::core::context::helper_signaled_value_watch::CROSS_PROCESS_TIMELINE_WAIT_BOUND;
 use crate::core::context::texture_pools_and_rings::node_output_surface_pool::NODE_OUTPUT_SURFACE_POOL_CAPACITY;
-use crate::core::context::{
-    CROSS_PROCESS_TIMELINE_WAIT_BOUND, GpuContext, GpuContextLimitedAccess,
-};
+use crate::core::context::{GpuContext, GpuContextLimitedAccess};
 use crate::core::rhi::pool_slot_key_of_surface_id;
 
-/// The socket a re-run child connects to as the consumer.
-const CONSUMER_PROCESS_SOCKET_ENVIRONMENT_VARIABLE: &str =
-    "STREAMLIB_TEST_CONSUMER_PROCESS_SURFACE_SHARE_SOCKET";
+/// The surface-share service a re-run child connects to as the consumer.
+const CONSUMER_PROCESS_SERVICE_ENVIRONMENT_VARIABLE: &str =
+    "STREAMLIB_TEST_CONSUMER_PROCESS_SURFACE_SHARE_SERVICE";
 
 /// The frames a re-run child checks out and holds, comma-separated.
 const CONSUMER_PROCESS_FRAMES_ENVIRONMENT_VARIABLE: &str =
@@ -142,11 +141,13 @@ impl NodeOutputPoolProducer {
 /// This test binary re-run as a consumer process holding frames.
 struct ConsumerProcess {
     child: Child,
+    #[cfg(target_os = "macos")]
+    _admission: crate::apple::surface_share::SurfaceShareHelperProcessAdmission,
 }
 
 impl ConsumerProcess {
     /// Re-run the test `test_name` of this module as a consumer that checks
-    /// `frames` out over `producer`'s socket, returning once it holds them
+    /// `frames` out from `producer`'s service, returning once it holds them
     /// all.
     fn holding(producer: &NodeOutputPoolProducer, test_name: &str, frames: &[String]) -> Self {
         let test_path = crate::core::test_support::path_of_the_test(module_path!(), test_name);
@@ -156,8 +157,8 @@ impl ConsumerProcess {
                 &test_path,
                 &[
                     (
-                        CONSUMER_PROCESS_SOCKET_ENVIRONMENT_VARIABLE,
-                        producer.service.socket_path().as_os_str(),
+                        CONSUMER_PROCESS_SERVICE_ENVIRONMENT_VARIABLE,
+                        producer.service.address_a_consumer_process_connects_to(),
                     ),
                     (
                         CONSUMER_PROCESS_FRAMES_ENVIRONMENT_VARIABLE,
@@ -165,6 +166,8 @@ impl ConsumerProcess {
                     ),
                 ],
             );
+        #[cfg(target_os = "macos")]
+        let admission = producer.service.admit_consumer_process(child.id());
         let stdout = child.stdout.take().expect("the consumer's stdout");
         let (reported, report) = mpsc::channel();
         std::thread::spawn(move || {
@@ -182,7 +185,11 @@ impl ConsumerProcess {
             }
         });
         let report = report.recv_timeout(Duration::from_secs(30));
-        let consumer = Self { child };
+        let consumer = Self {
+            #[cfg(target_os = "macos")]
+            _admission: admission,
+            child,
+        };
         let report = report.expect("the consumer reported the frames it holds");
         assert_eq!(
             report,
@@ -205,31 +212,72 @@ impl Drop for ConsumerProcess {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn connect_to_the_surface_share_service(
+    socket_path: &std::ffi::OsStr,
+) -> std::os::unix::net::UnixStream {
+    streamlib_surface_client::connect_to_surface_share_socket(std::path::Path::new(socket_path))
+        .expect("the consumer connects to the surface-share socket")
+}
+
+#[cfg(target_os = "macos")]
+fn connect_to_the_surface_share_service(
+    service_name: &std::ffi::OsStr,
+) -> streamlib_surface_client::SurfaceShareMachServiceConnection {
+    streamlib_surface_client::SurfaceShareMachServiceConnection::connect(
+        service_name.to_str().expect("a UTF-8 service name"),
+        Duration::from_secs(10),
+    )
+    .expect("the consumer connects to the surface-share Mach service")
+}
+
+/// The service's answer to `request`, with the handles it carried let go of.
+#[cfg(target_os = "linux")]
+fn answer_to(
+    connection: &std::os::unix::net::UnixStream,
+    request: &serde_json::Value,
+) -> serde_json::Value {
+    let (response, reply_fds) = streamlib_surface_client::send_request_with_fds(
+        connection,
+        request,
+        &[],
+        streamlib_surface_client::MAX_DMA_BUF_PLANES,
+    )
+    .expect("the request round-trips");
+    for fd in reply_fds {
+        // SAFETY: the reply handed this process each fd to own.
+        unsafe { libc::close(fd) };
+    }
+    response
+}
+
+/// The service's answer to `request`, with the handles it carried let go of.
+#[cfg(target_os = "macos")]
+fn answer_to(
+    connection: &streamlib_surface_client::SurfaceShareMachServiceConnection,
+    request: &serde_json::Value,
+) -> serde_json::Value {
+    connection
+        .send_request_with_ports(request, Vec::new())
+        .expect("the request round-trips")
+        .0
+}
+
 /// When this process is a re-run consumer, check out the frames it was
 /// named, report that it holds them, and hold them until it is killed.
 fn hold_the_named_frames_until_killed_when_run_as_the_consumer() {
-    let Some(socket_path) = std::env::var_os(CONSUMER_PROCESS_SOCKET_ENVIRONMENT_VARIABLE) else {
+    let Some(service) = std::env::var_os(CONSUMER_PROCESS_SERVICE_ENVIRONMENT_VARIABLE) else {
         return;
     };
     let frames = std::env::var(CONSUMER_PROCESS_FRAMES_ENVIRONMENT_VARIABLE)
         .expect("the consumer is named the frames it holds");
-    let connection = streamlib_surface_client::connect_to_surface_share_socket(
-        std::path::Path::new(&socket_path),
-    )
-    .expect("the consumer connects to the surface-share socket");
+    let connection = connect_to_the_surface_share_service(&service);
     let frames: Vec<&str> = frames.split(',').collect();
     for frame in &frames {
-        let (response, reply_fds) = streamlib_surface_client::send_request_with_fds(
+        let response = answer_to(
             &connection,
             &serde_json::json!({"op": "check_out", "surface_id": frame}),
-            &[],
-            streamlib_surface_client::MAX_DMA_BUF_PLANES,
-        )
-        .expect("the check_out round-trips");
-        for fd in reply_fds {
-            // SAFETY: the reply handed this process each fd to own.
-            unsafe { libc::close(fd) };
-        }
+        );
         assert!(
             response.get("error").is_none(),
             "the consumer could not check {frame} out: {response}"
@@ -293,7 +341,8 @@ fn a_consumer_process_stalled_for_three_seconds_delays_no_frame_its_producer_han
             "hand-off {frames_handed_off} inside the stall window grew the pool with the fresh \
              slot of {frame}, after {hand_off_took:?}"
         );
-        std::thread::sleep(FRAME_INTERVAL.saturating_sub(hand_off_took));
+        let next_frame_due = stall_began + FRAME_INTERVAL * frames_handed_off;
+        std::thread::sleep(next_frame_due.saturating_duration_since(Instant::now()));
     }
     println!(
         "pool_settled_after_hand_offs={hand_offs_the_pool_took_to_settle} slots={} \

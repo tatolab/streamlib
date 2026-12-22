@@ -85,16 +85,12 @@ struct SharedWithTheWatchThread {
     a_value_was_added_or_the_watch_stops: Condvar,
 }
 
-/// The watch's thread and the values it holds; drop it before the device
-/// whose timelines it holds, since each held value keeps its timeline alive.
-///
-/// Dropping it stops the thread and releases every value still held, never
-/// settled, with what it would have run dropped unrun. A settled hand-off may
-/// drop the watch from the watch's own thread, which then stops once that
-/// hand-off returns.
+/// The watch's thread and the values it holds; stop or drop it before the
+/// device whose timelines it holds, since each held value keeps its timeline
+/// alive.
 pub struct HelperSignaledValueWatch {
     shared: Arc<SharedWithTheWatchThread>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl HelperSignaledValueWatch {
@@ -115,13 +111,14 @@ impl HelperSignaledValueWatch {
             })?;
         Ok(Self {
             shared,
-            thread: Some(thread),
+            thread: Mutex::new(Some(thread)),
         })
     }
 
     /// Hold `value` on `timeline` until it is reached or `bound` has passed,
     /// then run `run_once_settled` with how it was settled, on the watch's
-    /// thread. Returns at once, whatever the timeline does.
+    /// thread. Returns at once, whatever the timeline does. A stopped watch
+    /// holds nothing: `run_once_settled` is dropped unrun.
     pub(crate) fn settle_once_reached_or_past_the_bound(
         &self,
         timeline: Arc<impl TimelineTheWatchReads + 'static>,
@@ -135,24 +132,35 @@ impl HelperSignaledValueWatch {
             bound_passes_at: Instant::now() + bound,
             run_once_settled: Box::new(run_once_settled),
         };
-        self.shared.values.lock().held.push(held);
+        {
+            let mut values = self.shared.values.lock();
+            if values.stopping {
+                drop(values);
+                drop(held);
+                return;
+            }
+            values.held.push(held);
+        }
         self.shared
             .a_value_was_added_or_the_watch_stops
             .notify_one();
     }
-}
 
-impl Drop for HelperSignaledValueWatch {
-    fn drop(&mut self) {
+    /// Stop the thread and release every value still held, never settled, with
+    /// what it would have run dropped unrun. A settled hand-off may stop the
+    /// watch from the watch's own thread, which then ends once that hand-off
+    /// returns. Idempotent.
+    pub(crate) fn stop(&self) {
         self.shared.values.lock().stopping = true;
         self.shared
             .a_value_was_added_or_the_watch_stops
             .notify_one();
-        if let Some(thread) = self.thread.take() {
-            // Dropped by one of its own hand-offs, the thread cannot join
+        let thread = self.thread.lock().take();
+        if let Some(thread) = thread {
+            // Stopped by one of its own hand-offs, the thread cannot join
             // itself; it stops once that hand-off returns.
-            let dropped_on_the_watch_thread = thread.thread().id() == std::thread::current().id();
-            if !dropped_on_the_watch_thread && thread.join().is_err() {
+            let stopped_on_the_watch_thread = thread.thread().id() == std::thread::current().id();
+            if !stopped_on_the_watch_thread && thread.join().is_err() {
                 tracing::error!("the helper-signaled value watch's thread panicked");
             }
         }
@@ -163,10 +171,21 @@ impl Drop for HelperSignaledValueWatch {
     }
 }
 
+impl Drop for HelperSignaledValueWatch {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 fn settle_held_values_until_stopped(shared: &SharedWithTheWatchThread) {
     let mut values = shared.values.lock();
     loop {
         if values.stopping {
+            // A hand-off that stopped the watch ran while the values still held
+            // were out of the watch's hands, so the stop released none of them.
+            let released_unsettled = std::mem::take(&mut values.held);
+            drop(values);
+            drop(released_unsettled);
             return;
         }
         if values.held.is_empty() {

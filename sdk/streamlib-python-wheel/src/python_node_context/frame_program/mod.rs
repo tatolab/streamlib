@@ -7,6 +7,8 @@
 //! as the declaration's reply lays it out, with nothing sent over the
 //! helper's socket.
 
+#[cfg(test)]
+mod another_rate_tests;
 mod answered;
 mod declaration;
 mod declaration_pass_recording;
@@ -37,11 +39,11 @@ mod layout;
 mod tests;
 
 use std::collections::VecDeque;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Once};
 
 use parking_lot::Mutex;
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyAttributeError, PyImportError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use streamlib::sdk::context::GpuPoolSlotFrameDescriptorBody;
 use streamlib::sdk::iceoryx2::FrameProgramPassEnableBits;
@@ -68,6 +70,54 @@ fn frame_program_refused_class(python: Python<'_>) -> PyResult<Bound<'_, PyAny>>
     python
         .import("tatolab.sdk._frame_program_refused")?
         .getattr("FrameProgramRefused")
+}
+
+/// The refusal of `program` for `reason` as an exception of `refused_class`. A
+/// project's SDK may be older than that class: the refusal is then a
+/// `RuntimeError` with the same message, `reason` and `refused_resource`.
+fn a_refusal_raised_as(
+    python: Python<'_>,
+    refused_class: PyResult<Bound<'_, PyAny>>,
+    program: &str,
+    reason: &str,
+    refused_resource: Option<&str>,
+) -> PyErr {
+    static WARNED_OF_AN_OLDER_SDK: Once = Once::new();
+
+    let not_made = match refused_class {
+        Ok(class) => {
+            return class
+                .call1((program, reason, refused_resource))
+                .map_or_else(|not_made| not_made, PyErr::from_value);
+        }
+        Err(not_made) => not_made,
+    };
+    if !not_made.is_instance_of::<PyImportError>(python)
+        && !not_made.is_instance_of::<PyAttributeError>(python)
+    {
+        return not_made;
+    }
+    WARNED_OF_AN_OLDER_SDK.call_once(|| {
+        tracing::warn!(
+            program,
+            %not_made,
+            "a frame program's refusal is raised as a RuntimeError, as each after it: this \
+             project's SDK has no FrameProgramRefused"
+        );
+    });
+    let refusal = PyRuntimeError::new_err(format!("frame program {program:?}: {reason}"));
+    let raised = refusal.value(python);
+    if let Err(attribute_refused) = raised
+        .setattr("reason", reason)
+        .and_then(|()| raised.setattr("refused_resource", refused_resource))
+    {
+        tracing::warn!(
+            program,
+            %attribute_refused,
+            "a frame program's refusal is raised without its reason or resource"
+        );
+    }
+    refusal
 }
 
 /// The number the next frame program made in this process is told apart by.
@@ -297,16 +347,21 @@ impl PythonFrameProgram {
 
     /// The refusal of this program for `why`, naming `resource`, the name its
     /// declaration gave the texture the engine refused, where one was: the
-    /// SDK's `FrameProgramRefused`, or what stopped it being made.
+    /// SDK's `FrameProgramRefused`, or a `RuntimeError` saying the same where
+    /// the project's SDK has no such class.
     pub(crate) fn refused_naming_a_resource(
         &self,
         python: Python<'_>,
         why: impl std::fmt::Display,
         resource: Option<&str>,
     ) -> PyErr {
-        frame_program_refused_class(python)
-            .and_then(|refused| refused.call1((&self.name, why.to_string(), resource)))
-            .map_or_else(|not_made| not_made, PyErr::from_value)
+        a_refusal_raised_as(
+            python,
+            frame_program_refused_class(python),
+            &self.name,
+            &why.to_string(),
+            resource,
+        )
     }
 }
 

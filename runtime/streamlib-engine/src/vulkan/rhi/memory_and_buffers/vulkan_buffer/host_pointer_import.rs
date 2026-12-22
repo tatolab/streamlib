@@ -12,7 +12,10 @@ use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::HostVulkanDevice;
 
-use super::{HostVulkanBuffer, HostVulkanBufferMemoryOrigin, TRANSFER_AND_STORAGE_BUFFER_USAGE};
+use super::{
+    BatchesAndRewritesOfABuffer, HostVulkanBuffer, HostVulkanBufferMemoryOrigin,
+    TRANSFER_AND_STORAGE_BUFFER_USAGE,
+};
 
 impl HostVulkanBuffer {
     /// Import a caller-owned host range as a `STORAGE_BUFFER` through
@@ -152,6 +155,7 @@ impl HostVulkanBuffer {
             size: buffer_byte_len,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
+            batches_and_rewrites: BatchesAndRewritesOfABuffer::default(),
         })
     }
 }

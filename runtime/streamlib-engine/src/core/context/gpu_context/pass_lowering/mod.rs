@@ -613,7 +613,7 @@ fn refuse_one_image_written_under_two_resources(
                 && (earlier.resource, earlier.history) != (access.resource, access.history)
                 && [earlier.usage, access.usage]
                     .into_iter()
-                    .any(|usage| usage.writes() || usage.is_attachment())
+                    .any(AccessUsage::writes_or_is_attachment)
                 && !(matches!(earlier.usage, AccessUsage::StorageImage { .. })
                     && matches!(access.usage, AccessUsage::StorageImage { .. }))
                 && earlier.subresources.overlaps(&access.subresources)

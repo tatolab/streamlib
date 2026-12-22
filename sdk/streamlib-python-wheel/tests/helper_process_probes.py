@@ -242,6 +242,26 @@ def CycleMakingProbe(
     return each_frame
 
 
+class CyclesMadeOnAThreadOfItsOwn:
+    """Lets go of one cycle, and makes enough objects for Python to come to a full collection,
+    over and over on a thread no scheduling loop runs."""
+
+    def __init__(self) -> None:
+        self._stopping = threading.Event()
+        self._thread = threading.Thread(target=self._make_cycles, daemon=True)
+        self._thread.start()
+
+    def _make_cycles(self) -> None:
+        while not self._stopping.wait(0.001):
+            CYCLES_THE_CYCLE_MAKING_PROBE_LET_GO_OF.append(weakref.ref(InACycle()))
+            made = [[index] for index in range(20_000)]
+            made.clear()
+
+    def stop(self) -> None:
+        self._stopping.set()
+        self._thread.join()
+
+
 # Whether `RaisesUntilToldNotToProbe.process()` raises on its next call; a
 # test flips it to end a run of raises.
 RAISES_UNTIL_TOLD_NOT_TO_PROBE_RAISES = [True]

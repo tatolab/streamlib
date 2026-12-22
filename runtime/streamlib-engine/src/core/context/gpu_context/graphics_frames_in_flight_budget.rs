@@ -36,7 +36,7 @@ use crate::core::Result;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, a_value_signaled_is_reached,
 };
-use crate::core::context::{ProjectClock, TickOfTheBeatAtOneDepth};
+use crate::core::context::{ProjectClock, TickOfTheBeatAtOneDepth, WhetherATickOfTheBeatRuns};
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 
 /// The frames each node of a project may have in flight on the GPU.
@@ -173,10 +173,20 @@ impl GraphicsFramesInFlightOfOneNode {
         Ok(Self::frames_counted_against_the_budget(&frames))
     }
 
-    /// The oldest of the node's frames counted against its budget, as last read.
-    fn its_oldest_frame_still_running(&self) -> Option<FrameHoldingANodeAtItsBudget> {
-        self.frames
-            .lock()
+    /// The oldest of the node's frames still running, where `budget` of them
+    /// or more are; `None` while the node is under it. Read as
+    /// [`Self::frames_still_running`] reads them, counted and picked at once.
+    fn its_oldest_frame_holding_it_at(
+        &self,
+        budget: usize,
+        gpu: &GpuContext,
+    ) -> Result<Option<FrameHoldingANodeAtItsBudget>> {
+        let mut frames = self.frames.lock();
+        Self::let_go_of_the_completed(&mut frames, gpu)?;
+        if Self::frames_counted_against_the_budget(&frames) < budget {
+            return Ok(None);
+        }
+        Ok(frames
             .iter()
             .find(|frame| frame.counts_against_the_budget())
             .map(|frame| FrameHoldingANodeAtItsBudget {
@@ -184,7 +194,7 @@ impl GraphicsFramesInFlightOfOneNode {
                     .latest_submission
                     .as_ref()
                     .map(|submitted| submitted.submission),
-            })
+            }))
     }
 
     /// How many of the node's frames are tracked, those whose writes are seen
@@ -358,6 +368,9 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     /// depth, or any deeper, still have the budget's count of earlier ticks
     /// running. Deeper ones are read too, so a tick is skipped from its roots
     /// on rather than half way down. None is skipped behind the step barrier.
+    /// A member whose frame `was_begun`, an earlier batch of it submitted, goes
+    /// on with it whatever the tick is answered, so it never draws a part of a
+    /// frame.
     /// A tick skipped is counted once, and each member's frame of it as one
     /// dropped. Read without blocking, refused as
     /// [`GraphicsFramesInFlightOfOneNode::frames_still_running`] refuses.
@@ -365,6 +378,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         &self,
         gpu: &GpuContext,
         tick: &TickOfTheBeatAtOneDepth,
+        was_begun: bool,
     ) -> Result<GraphicsFrameAdmission> {
         let ticks_from_its_depth_down: Vec<_> = {
             let mut at_each_depth = self.ticks_of_the_beat_at_each_depth.lock();
@@ -385,18 +399,27 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
                 Ok::<_, crate::core::Error>(ticks.frames_still_running(gpu)?.max(most))
             })
         };
-        let skipped = tick.is_skipped(|| {
-            let skipped = !self.holds_the_next_step_rather_than_drop()
-                && most_still_running()? >= self.frames_each_node_may_have_in_flight;
-            if skipped {
-                self.ticks_skipped.fetch_add(1, Ordering::Relaxed);
+        let whether_it_runs = tick.whether_it_runs(|| {
+            if was_begun || self.holds_the_next_step_rather_than_drop() {
+                return Ok(WhetherATickOfTheBeatRuns::Runs);
             }
-            Ok::<_, crate::core::Error>(skipped)
+            let earlier_ticks_running = most_still_running()?;
+            if earlier_ticks_running < self.frames_each_node_may_have_in_flight {
+                return Ok(WhetherATickOfTheBeatRuns::Runs);
+            }
+            self.ticks_skipped.fetch_add(1, Ordering::Relaxed);
+            Ok::<_, crate::core::Error>(WhetherATickOfTheBeatRuns::IsSkipped {
+                earlier_ticks_running,
+            })
         })?;
-        if skipped {
+        if let WhetherATickOfTheBeatRuns::IsSkipped {
+            earlier_ticks_running,
+        } = whether_it_runs
+            && !was_begun
+        {
             self.frames_dropped.fetch_add(1, Ordering::Relaxed);
             return Ok(GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget {
-                frames_in_flight: most_still_running()?,
+                frames_in_flight: earlier_ticks_running,
             });
         }
         self.admit(
@@ -428,9 +451,9 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     ) -> Result<Option<FrameHoldingANodeAtItsBudget>> {
         let mut holding_a_node_at_its_budget = None;
         for node in self.nodes_counted() {
-            if node.frames_still_running(gpu)? >= self.frames_each_node_may_have_in_flight {
-                holding_a_node_at_its_budget = node.its_oldest_frame_still_running();
-            }
+            let holding_this_node =
+                node.its_oldest_frame_holding_it_at(self.frames_each_node_may_have_in_flight, gpu)?;
+            holding_a_node_at_its_budget = holding_a_node_at_its_budget.or(holding_this_node);
         }
         Ok(holding_a_node_at_its_budget)
     }

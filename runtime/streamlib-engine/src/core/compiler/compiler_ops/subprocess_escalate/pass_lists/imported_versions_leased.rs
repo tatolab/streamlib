@@ -11,9 +11,9 @@
 //! its reader names the version, and each tick reading it holds it with what
 //! its submission reads, so once the reader names another version the claim
 //! is let go only as the last submission that sampled the frame completes.
-//! A tick reads exactly the version it names: while the claim is held its
-//! producer cannot hand the slot out again, so the id never names newer
-//! pixels.
+//! A version read is never a newer one's pixels: while the claim is held its
+//! producer cannot hand the slot out again. A tick reads exactly the version it
+//! names, but for a frame named ready-or-previous, as below.
 //!
 //! A frame a delta marks ready-or-previous comes from a node on another rate,
 //! so the tick has nothing to wait for it with: while the GPU still writes it,

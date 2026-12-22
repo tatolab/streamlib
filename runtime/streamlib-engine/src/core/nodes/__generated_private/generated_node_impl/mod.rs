@@ -72,8 +72,7 @@ pub trait OutOfProcessFarSideLinkDelivery: Send {
         told: &PlaceOnTheBeatToldToAFarSide,
     ) -> Result<()>;
 
-    /// Note the beat inbound links the far side's setup command carried, which it holds as if
-    /// told them.
+    /// Note the beat inbound links the far side's setup command carried, held as if told them.
     fn note_the_beat_inbound_links_its_setup_command_carried(
         &self,
         beat_inbound_link_ids: Arc<[String]>,

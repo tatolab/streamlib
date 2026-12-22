@@ -407,6 +407,31 @@ fn a_timed_recorder_reads_one_gpu_time_per_mark() {
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
+/// Fail-without-fix: keep counting the abandoned recording's timestamps, and
+/// room for more marks is refused as if it were still in progress.
+#[test]
+fn a_recorder_makes_room_for_more_marks_after_a_recording_is_abandoned() {
+    let device = match try_vulkan_device() {
+        Some(device) => device,
+        None => {
+            println!("Skipping - no Vulkan device available");
+            return;
+        }
+    };
+    let mut timed = RhiCommandRecorder::new(&device, "abandoned").expect("create");
+    if !timed.time_each_recording_on_the_gpu(1).expect("timing") {
+        println!("Skipping - this queue writes no timestamps");
+        return;
+    }
+    timed.begin().expect("begin");
+    timed.abort_recording();
+    assert!(
+        timed
+            .time_each_recording_on_the_gpu(200)
+            .expect("room for more marks is made")
+    );
+}
+
 #[test]
 fn a_waited_out_timed_submission_reads_its_marks_while_the_completion_timeline_lags() {
     let device = match try_vulkan_device() {

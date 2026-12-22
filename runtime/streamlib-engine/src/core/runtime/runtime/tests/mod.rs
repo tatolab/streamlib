@@ -27,6 +27,7 @@ mod a_start_whose_wiring_fails_tests;
 mod loaded_projects_shutdown_and_wait_tests;
 mod runner_construction_and_description_tests;
 mod surface_share_service_tests;
+mod threads_ended_projects_abandoned_tests;
 mod two_projects_sharing_one_engine_tests;
 
 /// An empty comp named `project_id` loaded into `runner`, its project in

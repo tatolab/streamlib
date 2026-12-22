@@ -291,13 +291,6 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         if let Some(step_ledger) = step_ledger {
             step_ledger.note_a_callback_returned(None);
         }
-        let called = called.and_then(|()| {
-            Python::attach(|python| {
-                self.node_interpreter
-                    .call_method0(python, BETWEEN_TWO_FRAMES_OF_THE_SCHEDULING_LOOP_METHOD)
-                    .map(drop)
-            })
-        });
         if let Err(raised) = called {
             self.stop_on(raised);
         }
@@ -328,6 +321,16 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
     fn take_arrived_control(&mut self) -> NodeSchedulingLoopControl {
         if self.stopped {
             return NodeSchedulingLoopControl::Stop;
+        }
+        // Every loop looks for a command on each pass, idle ones included, and
+        // once a step it ran is noted finished.
+        let called = Python::attach(|python| {
+            self.node_interpreter
+                .call_method0(python, BETWEEN_TWO_FRAMES_OF_THE_SCHEDULING_LOOP_METHOD)
+                .map(drop)
+        });
+        if let Err(raised) = called {
+            return self.stop_on(raised);
         }
         self.wait_for_a_lifecycle_command(Duration::ZERO)
     }

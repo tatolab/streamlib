@@ -17,7 +17,9 @@ use streamlib_surface_client::{
 
 use super::HelperProcessGpuExchangeClient;
 use super::parent_and_surface_share_round_trips::optional_decimal_string_field;
-use streamlib_gpu_frame_import_client::GpuPoolSlotFrameClaimOfThisImporter;
+use streamlib_gpu_frame_import_client::{
+    BeatOfTheMessageThatBroughtAFrame, GpuPoolSlotFrameClaimOfThisImporter,
+};
 
 /// The pool-slot descriptor a parent's answer to an acquire carries, `None`
 /// where it carries none, as an acquire from no pool answers.
@@ -87,15 +89,15 @@ impl HelperProcessGpuExchangeClient {
             .note_the_message_that_brought_a_frame(pooled_frame, beat_tick);
     }
 
-    /// The tick of the project's beat the message that brought this helper
-    /// the frame `published_frame_id` names was written on, `Some(None)` for
-    /// one written on none; `None` for a frame no message brought.
-    pub(crate) fn beat_tick_of_the_message_that_brought(
+    /// When on the project's beat the message that brought this helper the
+    /// frame `published_frame_id` names was written; `None` for a frame no
+    /// message brought.
+    pub(crate) fn beat_of_the_message_that_brought(
         &self,
         published_frame_id: &str,
-    ) -> Option<Option<i64>> {
+    ) -> Option<BeatOfTheMessageThatBroughtAFrame> {
         self.gpu_pool_claim_tables
-            .beat_tick_of_the_message_that_brought(published_frame_id)
+            .beat_of_the_message_that_brought(published_frame_id)
     }
 
     /// Remember `pooled_frame`, the descriptor an acquire from this helper's

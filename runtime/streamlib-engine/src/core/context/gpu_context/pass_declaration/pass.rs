@@ -298,6 +298,12 @@ impl AccessUsage {
         )
     }
 
+    /// Whether this writes its subresources, or is a target, which a raster
+    /// pass stores even where it only tests it.
+    pub(crate) fn writes_or_is_attachment(self) -> bool {
+        self.writes() || self.is_attachment()
+    }
+
     /// The kernel binding this usage names; `None` for one no binding names.
     pub(crate) fn kernel_binding(self) -> Option<u32> {
         match self {

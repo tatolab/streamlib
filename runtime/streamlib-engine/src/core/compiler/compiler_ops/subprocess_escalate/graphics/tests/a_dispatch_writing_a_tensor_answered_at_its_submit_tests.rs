@@ -17,12 +17,13 @@ use std::sync::Arc;
 use super::a_batch_writing_a_shared_storage_buffer_tests::{
     AHelperDrawingAndFillingATensor, the_completion_timeline_of_the_tensor,
 };
-use super::a_picture_handed_off_at_its_submit_tests::{
-    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, AHelperReadingATensor, picture_whose_writes_signal,
-};
+use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
 use super::a_pixel_buffer_written_once_the_gpu_read_it_tests::answered_while_held_back_or_once_let_go;
 use super::a_retained_program_s_imported_storage_buffer_tests::a_dispatch;
 use super::a_tensor_rewritten_while_a_batch_reads_it_tests::a_rewrite_ordered;
+use super::batches_held_back_under_test::{
+    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, AHelperReadingATensor,
+};
 use super::retained_frame_program_under_test::{
     HelperDeclaringPrograms, a_compute_kernel, a_delta_of, a_program,
 };

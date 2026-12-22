@@ -579,7 +579,9 @@ class HelperProcessLifecycle:
         self._tell_the_parent_whether_the_node_is_ready()
 
     def between_two_frames_of_the_scheduling_loop(self) -> None:
-        """Do what must not run inside a frame, once `process` returned and the engine heard so."""
+        """Do what must not run inside a frame. The engine's scheduling loop calls it on each pass,
+        before it looks for a command: once `process` returned and the step it ran in, where
+        there is one, is noted finished, and each time a wait with nothing to run ends."""
         self._full_collections.collect_when_due()
 
     def _tell_the_parent_when_process_starts_or_stops_raising(

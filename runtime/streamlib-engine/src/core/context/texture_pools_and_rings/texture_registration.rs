@@ -219,15 +219,47 @@ impl TextureRegistration {
     }
 
     /// Note what a submission touching the texture outside a pass list left
-    /// it in. Such a submission writes or reads the texture whole, so every
-    /// level and layer counts as written from here on, or none where nothing
-    /// wrote the texture.
+    /// it in, the texture whole: every level and layer counts as written from
+    /// here on, or none where nothing wrote the texture. One that only read it
+    /// leaves which of them were written as it was.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn note_the_access_left(&self, access_left: TextureAccessLeft) {
         if self.handle.is_null() {
             return;
         }
-        *self.host_inner().access_left.lock() = (access_left, SubresourcesWritten::default());
+        let mut kept = self.host_inner().access_left.lock();
+        let written = if access_left.state().is_left_by_a_read() {
+            kept.1.clone()
+        } else {
+            SubresourcesWritten::default()
+        };
+        *kept = (access_left, written);
+    }
+
+    /// Note that a copy of level 0 of layer 0, outside a pass list, left the
+    /// texture as `access_left` names: that one counts as written, where the
+    /// copy `wrote` it, and every other as it did.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn note_the_access_a_copy_of_its_first_level_left(
+        &self,
+        access_left: TextureAccessLeft,
+        wrote: bool,
+    ) {
+        if self.handle.is_null() {
+            return;
+        }
+        use crate::host_rhi::HostTextureExt as _;
+
+        let texture = self.texture().vulkan_inner();
+        let subresources = (texture.mip_level_count() * texture.array_layer_count()) as usize;
+        let mut kept = self.host_inner().access_left.lock();
+        let (state_before, written_before) = &*kept;
+        let written = written_before.once_the_first_is(
+            wrote,
+            subresources,
+            state_before.state().was_never_written(),
+        );
+        *kept = (access_left, written);
     }
 
     /// Note the state a pass list left the texture in, and which of its
@@ -271,6 +303,8 @@ impl Clone for TextureRegistration {
 pub(crate) struct TextureLayoutSettledByThisCopy {
     pub(crate) registration: TextureRegistration,
     pub(crate) settled_layout: VulkanLayout,
+    /// Whether the copy wrote the texture, not read it.
+    pub(crate) wrote_the_texture: bool,
 }
 
 impl Drop for TextureRegistration {

@@ -22,7 +22,7 @@ fn metrics(frames: f64, cpu_wait_median_ms: f64) -> GatedMetrics {
         cpu_wait_median_ms,
         cpu_wait_over_gpu_time: Some(1.02),
         cpu_off_the_wait_median_ms: Some(4.5),
-        ticks_not_run: Some(0.0),
+        ticks_not_run_a_frame: Some(0.0),
     }
 }
 
@@ -348,6 +348,31 @@ fn a_fail_against_any_baseline_fails_and_a_metric_a_baseline_lacks_is_not_compar
             .metrics
             .iter()
             .all(|comparison| comparison.metric != SpeedGateMetric::CpuOffTheWaitMedian)
+    );
+}
+
+/// A metric the baseline holds and the run could not measure is named in the verdict.
+///
+/// Mental-revert: skip it without a word, and a run whose records lost a metric passes as one that
+/// was compared on everything.
+#[test]
+fn a_metric_the_run_lacks_and_the_baseline_holds_is_named() {
+    let mut without = metrics(624.0, 6.6);
+    without.cpu_off_the_wait_median_ms = None;
+    let measured = verdict(
+        &measured_run(vec![without], false),
+        &[baseline("main", false, vec![metrics(624.0, 6.6)])],
+    );
+    assert_eq!(
+        measured.standing,
+        StressProjectStandingAgainstBaselines::Pass
+    );
+    assert_eq!(
+        measured.against[0].notes,
+        [
+            "the baseline holds its CPU off the wait median ms and the run measured none, so it is not \
+          compared"
+        ]
     );
 }
 
@@ -733,7 +758,7 @@ fn a_run_of_a_scene_that_misses_beats_passes_with_its_median_a_beat_later() {
     let at_4k = |median_ms| GatedMetrics {
         frame_period_median_ms: median_ms,
         frame_period_p99_ms: 34.2,
-        ticks_not_run: Some(200.0),
+        ticks_not_run_a_frame: Some(0.5),
         ..metrics(399.0, 0.0)
     };
     assert_eq!(

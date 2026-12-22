@@ -28,7 +28,7 @@ use crate::iceoryx2::{
     FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, FrameProgramDelta,
     FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal, Iceoryx2Node,
 };
-use crate::vulkan::rhi::this_threads_host_waits_on_gpu_work;
+use crate::vulkan::rhi::timing_this_threads_host_waits_on_gpu_work;
 
 /// What fails the helper's node, saying why.
 pub(crate) type FailTheNode = Arc<dyn Fn(String) + Send + Sync>;
@@ -149,9 +149,10 @@ impl WhatANodesFrameProgramTicksRunAgainst {
         delta: &FrameProgramDelta,
         turn: FrameProgramTickTurnToSubmit,
     ) -> FrameProgramTickAnswered {
-        let waited_before = this_threads_host_waits_on_gpu_work();
         let tick_began_at_machine_ns = machine_monotonic_now_ns();
-        let answered = run_a_frame_program_tick(&self.sandbox, registry, delta, turn);
+        let (answered, waited) = timing_this_threads_host_waits_on_gpu_work(|| {
+            run_a_frame_program_tick(&self.sandbox, registry, delta, turn)
+        });
         if answered.outcome() == Some(FrameProgramTickOutcome::StaleEpoch)
             || answered.refusal() == Some(FrameProgramTickRefusal::TickAlreadyPast)
         {
@@ -171,11 +172,7 @@ impl WhatANodesFrameProgramTicksRunAgainst {
                 machine_monotonic_now_ns(),
             );
         }
-        log_a_host_wait_on_the_gpu(
-            &self.node_run_id,
-            A_FRAME_PROGRAM_TICK,
-            this_threads_host_waits_on_gpu_work() - waited_before,
-        );
+        log_a_host_wait_on_the_gpu(&self.node_run_id, A_FRAME_PROGRAM_TICK, waited);
         answered
     }
 }
@@ -221,7 +218,7 @@ pub(crate) fn the_engines_frame_program_tick(
             .run_in_its_compile(
                 &run_against.node_run_id,
                 *worker_number,
-                delta.program_id,
+                (delta.program_id, delta.frame_number),
                 || project_clock.how_a_collection_of_frame_program_ticks_compiles(),
                 |turn| run_against.run_the_tick(&registry, delta, turn),
             ) {

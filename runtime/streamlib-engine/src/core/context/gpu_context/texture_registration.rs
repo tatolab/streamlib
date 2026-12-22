@@ -44,18 +44,35 @@ impl GpuContext {
     /// writing the texture then signals as part of its submission, so a reader
     /// there waits on the GPU rather than on this process. Its layout starts
     /// `UNDEFINED`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
     pub(crate) fn register_texture_with_completion_timeline(
         &self,
         id: &str,
         texture: Texture,
         produce_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
     ) {
+        self.register_texture_whose_writes_signal(
+            id,
+            texture,
+            produce_done
+                .map(|produce_done| Arc::new(SurfaceCompletionTimeline::over(produce_done))),
+        );
+    }
+
+    /// Register a texture another process imports, its layout `UNDEFINED`,
+    /// together with the completion timeline every batch writing it signals,
+    /// which the caller reads too.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn register_texture_whose_writes_signal(
+        &self,
+        id: &str,
+        texture: Texture,
+        completion_timeline: Option<Arc<SurfaceCompletionTimeline>>,
+    ) {
         let registration = TextureRegistration::with_completion_timeline(
             texture,
             TextureAccessLeft::never_written(),
-            produce_done
-                .map(|produce_done| Arc::new(SurfaceCompletionTimeline::over(produce_done))),
+            completion_timeline,
         );
         self.cache_the_registration(id, registration);
     }

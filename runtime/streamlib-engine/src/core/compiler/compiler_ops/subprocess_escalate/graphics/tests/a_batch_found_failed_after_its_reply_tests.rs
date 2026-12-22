@@ -5,9 +5,8 @@
 //! on a lost device, fails its node: at the helper's next batch, or at the
 //! helper's teardown when no batch comes after it.
 
-use super::a_picture_handed_off_at_its_submit_tests::{
-    drawing_into, kernels_drawing_frames, picture_whose_writes_signal,
-};
+use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
+use super::batches_held_back_under_test::{drawing_into, kernels_drawing_frames};
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::release_everything_a_torn_down_helper_held;
 use crate::core::context::NextBatchCompletionReadUnderTest;

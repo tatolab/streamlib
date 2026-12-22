@@ -51,6 +51,38 @@ pub(crate) enum SubresourcesWritten {
     Each(Arc<[bool]>),
 }
 
+impl SubresourcesWritten {
+    /// Which of a resource's `subresource_count` subresources anything wrote
+    /// once a copy touched its first, and `wrote` it or only read it; none was
+    /// before where `none_was_before` and no list says otherwise.
+    pub(crate) fn once_the_first_is(
+        &self,
+        wrote: bool,
+        subresource_count: usize,
+        none_was_before: bool,
+    ) -> Self {
+        let mut each_written: Vec<bool> = match self {
+            Self::AsTheirStateSays if !none_was_before => return Self::AsTheirStateSays,
+            Self::AsTheirStateSays => vec![false; subresource_count],
+            Self::Each(each_written) => each_written.to_vec(),
+        };
+        if let Some(first) = each_written.first_mut() {
+            *first |= wrote;
+        }
+        Self::of_each(each_written)
+    }
+
+    /// Whether each was, told apart only where some was not: the state of one
+    /// touched otherwise says it was written.
+    pub(super) fn of_each(each_written: Vec<bool>) -> Self {
+        if each_written.iter().all(|written| *written) {
+            Self::AsTheirStateSays
+        } else {
+            Self::Each(each_written.into())
+        }
+    }
+}
+
 /// The barrier one subresource needs before an access: wait for `src`, make
 /// it visible to `dst`, and move it from `old_layout` to `new_layout`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -79,6 +111,13 @@ impl SubresourceState {
             visible_to: StagesAndAccesses::NOTHING,
             reads: StagesAndAccesses::NOTHING,
         }
+    }
+
+    /// Whether the last access was a read behind a barrier, which wrote
+    /// nothing: [`Self::visible_to`] with the read noted.
+    pub(crate) fn is_left_by_a_read(&self) -> bool {
+        !self.reads.is_nothing()
+            && matches!(self.last_write, LastWrite::In(written) if written.accesses == VulkanAccess::NONE)
     }
 
     /// A subresource in `layout` that `written` wrote, made visible to nothing yet.

@@ -58,6 +58,32 @@ fn a_helper_process_becomes_collectable_within(process_id: u32, budget: Duration
     false
 }
 
+/// Fail-without-fix: on macOS a helper a signal stopped for a moment reads as
+/// dead, and its process group is taken down.
+#[test]
+fn a_helper_a_signal_stopped_has_not_exited_until_it_is_killed() {
+    let mut helper = Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .expect("sleep starts");
+    let process_id = helper.id();
+    let signal_the_helper = |signal| {
+        // SAFETY: the child is not yet collected, so its pid is still its own.
+        assert_eq!(unsafe { libc::kill(process_id as libc::pid_t, signal) }, 0);
+    };
+
+    signal_the_helper(libc::SIGSTOP);
+    let read_as_exited_while_stopped =
+        a_helper_process_becomes_collectable_within(process_id, Duration::from_millis(200));
+    signal_the_helper(libc::SIGKILL);
+    let read_as_exited_once_killed =
+        a_helper_process_becomes_collectable_within(process_id, Duration::from_secs(5));
+    helper.wait().expect("the helper is collected");
+
+    assert!(!read_as_exited_while_stopped);
+    assert!(read_as_exited_once_killed);
+}
+
 #[test]
 fn nothing_a_helper_starts_can_hold_the_apps_output_open_past_its_own_exit() {
     // Asserted the way it bites: the app's standard

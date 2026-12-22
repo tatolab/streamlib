@@ -28,12 +28,10 @@ pub(super) struct RecorderGpuTimestamps {
     written_by_the_latest_submission: u32,
 }
 
-impl RecorderGpuTimestamps {
-    /// How many timestamps the pool holds: a recording's opening one, its
-    /// marks and its closing one.
-    fn timestamps_a_recording(&self) -> u32 {
-        self.most_marks + 2
-    }
+/// How many timestamps a pool holds for recordings of up to `most_marks` marks:
+/// the opening one, the marks and the closing one.
+const fn timestamps_of_a_recording_of(most_marks: u32) -> u32 {
+    most_marks + 2
 }
 
 /// The fewest marks a pool is made for, so a recorder handed lists of a few
@@ -88,7 +86,7 @@ impl RhiCommandRecorderInner {
             .next_power_of_two();
         let pool_info = vk::QueryPoolCreateInfo::builder()
             .query_type(vk::QueryType::TIMESTAMP)
-            .query_count(most_marks + 2)
+            .query_count(timestamps_of_a_recording_of(most_marks))
             .build();
         let query_pool =
             unsafe { self.device.create_query_pool(&pool_info, None) }.map_err(|e| {
@@ -124,7 +122,7 @@ impl RhiCommandRecorderInner {
                 self.command_buffer,
                 timestamps.query_pool,
                 0,
-                timestamps.timestamps_a_recording(),
+                timestamps_of_a_recording_of(timestamps.most_marks),
             );
             self.device.cmd_write_timestamp2(
                 self.command_buffer,
@@ -177,6 +175,14 @@ impl RhiCommandRecorderInner {
                 timestamps.query_pool,
                 written,
             );
+        }
+    }
+
+    /// Forget the timestamps of a recording abandoned before its submit: it is
+    /// in progress no more, and none of them is ever written.
+    pub(super) fn forget_the_gpu_timestamps_of_the_recording(&mut self) {
+        if let Some(timestamps) = &mut self.gpu_timestamps {
+            timestamps.written_in_this_recording = 0;
         }
     }
 

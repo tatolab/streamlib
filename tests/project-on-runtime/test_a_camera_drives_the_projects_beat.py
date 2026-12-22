@@ -6,20 +6,29 @@ frames: a continuous node on the beat runs once on each tick a frame brings and 
 frame, a reactive node following the camera reads it on the same tick, and the frames the camera
 drops are counted as ticks skipped, never caught up.
 
-The camera is `vivid` at 1280x720 NV12 and 60 frames a second, dropping a share of its frames,
-which advances its sequence past each frame it drops."""
+On Linux the camera is `vivid` at 1280x720 NV12 and 60 frames a second, dropping a share of its
+frames, which advances its sequence past each frame it drops. On a Mac it is Tato Studio Camera, the
+virtual camera the runtime's camera extension serves at 30 frames a second, so no camera of the
+Mac's own is opened; the suite runs from an application allowed the camera, and drops frames by
+holding the camera's helper process still for a moment."""
 
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import signal
 import subprocess
+import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from camera_under_test import reason_this_rig_has_no_camera, the_camera_under_test
+from conftest import TatolabdUnderTest
+from device_nodes_on_a_mac_projects import TATO_STUDIO_CAMERA_DEVICE_UID
 from helper_placement_observation import StartTatolabdRunningProject
 from project_runs_on_tatolabd import PROJECT_FILE_NAME, write_a_hand_written_graph_project
 
@@ -34,12 +43,26 @@ PERCENT_OF_FRAMES_THE_CAMERA_DROPS = 5
 #: skipped.
 PERCENT_OF_TICKS_A_LATE_WAKE_MAY_PASS_OVER = 2
 
-#: A real clock on a beat of 60 ticks a second, driven by the frames of the node `camera`.
-CLOCK_DRIVEN_BY_THE_CAMERA = {
-    "mode": "real",
-    "beat": {"frames": 60, "per_seconds": 1},
-    "beat_source": {"node": "camera"},
-}
+#: How long the runtime is held still, and how often. The camera's delegate waits on the runtime for
+#: each frame's tick, and AVFoundation drops the frames that arrive while it waits, past the one it
+#: keeps: a hold of over two frame intervals drops some, and one that ends within four of the last
+#: frame ends before the beat's timer takes over.
+RUNTIME_HELD_STILL_FOR_SECONDS = 0.09
+TIMES_THE_RUNTIME_IS_HELD_STILL = 8
+RUNTIME_RUNS_BETWEEN_HOLDS_SECONDS = 0.7
+RUNS_BEFORE_THE_RUNTIME_IS_HELD_STILL = 60
+
+#: The rate every camera of Tato Studio Camera serves.
+TATO_STUDIO_CAMERA_FRAMES_PER_SECOND = 30
+
+
+def clock_driven_by_the_camera(frames_per_second: int) -> "dict[str, object]":
+    """A real clock on a beat of the camera's rate, driven by the frames of the node `camera`."""
+    return {
+        "mode": "real",
+        "beat": {"frames": frames_per_second, "per_seconds": 1},
+        "beat_source": {"node": "camera"},
+    }
 
 
 def graph_of_a_camera_driving_the_beat(camera_device: str) -> "dict[str, object]":
@@ -141,28 +164,31 @@ def assert_each_run_reads_the_frame_of_its_own_tick(name: str, reads: "list[dict
     )
 
 
-@pytest.mark.requires_gpu
-@pytest.mark.rig_only_capability(reason="a camera")
-def test_a_camera_drives_the_beat_so_frame_n_is_read_on_tick_n_and_its_drops_are_counted(
+def run_the_camera_driving_the_beat(
     start_tatolabd_running_project: StartTatolabdRunningProject,
-    vivid_at_720p_60_dropping_frames: str,
-    tmp_path: Path,
-):
-    """Mental-revert: a helper that waits on its timer instead of the published ticks runs on
-    ticks no frame brought and reads a frame written on another; one that does not wake on each
-    tick published runs on only some of the ticks the frames bring; a camera that writes outside
-    the beat writes frames on no tick at all."""
+    project_directory: Path,
+    camera_device: str,
+    frames_per_second: int,
+) -> TatolabdUnderTest:
+    """`tatolabd` with the project running, its beat driven by the frames of `camera_device`."""
     project = write_a_hand_written_graph_project(
-        tmp_path / "project", graph_of_a_camera_driving_the_beat(vivid_at_720p_60_dropping_frames)
+        project_directory, graph_of_a_camera_driving_the_beat(camera_device)
     )
     project_file = project.project_directory / PROJECT_FILE_NAME
     written = json.loads(project_file.read_text(encoding="utf-8"))
     project_file.write_text(
-        json.dumps({**written, "clock": CLOCK_DRIVEN_BY_THE_CAMERA}), encoding="utf-8"
+        json.dumps({**written, "clock": clock_driven_by_the_camera(frames_per_second)}),
+        encoding="utf-8",
     )
-
     tatolabd = start_tatolabd_running_project(project.tatolab_run)
     tatolabd.await_the_latest_project_loaded()
+    return tatolabd
+
+
+def assert_the_beat_followed_the_cameras_frames(tatolabd: TatolabdUnderTest) -> "list[dict]":
+    """The continuous node's reads, once both probes reported their runs: each run read the frame
+    of its own tick, the continuous node ran on each tick a frame brought, and it counted the
+    ticks skipped."""
     tatolabd.await_marker("FOLLOWER_READ", occurrence=RUNS_READ * 2)
     tatolabd.await_marker("CONTINUOUS_READ", occurrence=RUNS_READ * 2)
     continuous_reads = the_reads_once_frames_arrive(tatolabd.marker_payloads("CONTINUOUS_READ"))
@@ -199,6 +225,59 @@ def test_a_camera_drives_the_beat_so_frame_n_is_read_on_tick_n_and_its_drops_are
         )
         skips_counted += passed_over
     assert skips_counted > 0, (
-        f"the camera drops {PERCENT_OF_FRAMES_THE_CAMERA_DROPS}% of its frames, so ticks are "
-        f"skipped: {[read['tick'] for read in continuous_reads]}"
+        "the camera dropped frames, so ticks are skipped: "
+        f"{[read['tick'] for read in continuous_reads]}"
+    )
+    return continuous_reads
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.rig_only_capability(reason="a camera")
+def test_a_camera_drives_the_beat_so_frame_n_is_read_on_tick_n_and_its_drops_are_counted(
+    start_tatolabd_running_project: StartTatolabdRunningProject,
+    vivid_at_720p_60_dropping_frames: str,
+    tmp_path: Path,
+):
+    """Mental-revert: a helper that waits on its timer instead of the published ticks runs on
+    ticks no frame brought and reads a frame written on another; one that does not wake on each
+    tick published runs on only some of the ticks the frames bring; a camera that writes outside
+    the beat writes frames on no tick at all."""
+    tatolabd = run_the_camera_driving_the_beat(
+        start_tatolabd_running_project, tmp_path / "project", vivid_at_720p_60_dropping_frames, 60
+    )
+    assert_the_beat_followed_the_cameras_frames(tatolabd)
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.rig_only_capability(reason="a camera")
+@pytest.mark.skipif(sys.platform != "darwin", reason="Tato Studio Camera is a Mac's")
+def test_a_macs_camera_drives_the_beat_so_frame_n_is_read_on_tick_n_and_its_drops_are_counted(
+    start_tatolabd_running_project: StartTatolabdRunningProject, tmp_path: Path
+):
+    """Mental-revert: a camera that writes outside the beat writes frames on no tick at all, and
+    one that counts only the frames delivered to it, and the drops AVFoundation tells it of, skips
+    no tick for a frame dropped without a word."""
+    tatolabd = run_the_camera_driving_the_beat(
+        start_tatolabd_running_project,
+        tmp_path / "project",
+        str(TATO_STUDIO_CAMERA_DEVICE_UID).upper(),
+        TATO_STUDIO_CAMERA_FRAMES_PER_SECOND,
+    )
+    tatolabd.await_marker("CONTINUOUS_READ", occurrence=RUNS_BEFORE_THE_RUNTIME_IS_HELD_STILL)
+    for _ in range(TIMES_THE_RUNTIME_IS_HELD_STILL):
+        os.kill(tatolabd.process.pid, signal.SIGSTOP)
+        try:
+            time.sleep(RUNTIME_HELD_STILL_FOR_SECONDS)
+        finally:
+            os.kill(tatolabd.process.pid, signal.SIGCONT)
+        time.sleep(RUNTIME_RUNS_BETWEEN_HOLDS_SECONDS)
+    continuous_reads = assert_the_beat_followed_the_cameras_frames(tatolabd)
+
+    first, last = continuous_reads[0], continuous_reads[-1]
+    frames_the_camera_captured_between = round(
+        (last["frame_ns"] - first["frame_ns"]) * TATO_STUDIO_CAMERA_FRAMES_PER_SECOND / 1e9
+    )
+    assert last["tick"] - first["tick"] == frames_the_camera_captured_between, (
+        "the beat drifts from the camera: it advances one tick for each frame the camera "
+        f"captured, the dropped ones too, between {first} and {last}"
     )

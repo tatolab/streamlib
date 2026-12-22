@@ -16,6 +16,7 @@ import pytest
 from helper_process_probes import (
     CYCLES_THE_CYCLE_MAKING_PROBE_LET_GO_OF,
     THREADS_RUNNING_A_FRAME_OF_THE_CYCLE_MAKING_PROBE,
+    CyclesMadeOnAThreadOfItsOwn,
     InACycle,
 )
 from helper_process_test_support import PROBE_MODULE, drive_lifecycle_on_a_thread
@@ -94,6 +95,44 @@ def test_no_full_collection_runs_inside_a_frame(stand_in_parent):
     assert first_cycle() is None, "a cycle the first frame let go of was never collected"
 
 
+@pytest.mark.usefixtures(
+    "private_iceoryx2_domain_for_this_test_process",
+    "log_records_this_process_sends_its_stand_in_parent",
+)
+def test_a_node_no_message_reaches_still_has_its_cycles_collected(stand_in_parent):
+    """A reactive node nothing is sent to runs no frame, and its full collections still run.
+
+    Fail-without-fix: run them only as `process` returns, and a node whose input stopped keeps
+    every cycle a thread of its own lets go of.
+    """
+    CYCLES_THE_CYCLE_MAKING_PROBE_LET_GO_OF.clear()
+    ran_inside_a_frame: "list[bool]" = []
+    bridge = ParentProcessBridge(stand_in_parent.child_end)
+    bridge.start_reading()
+    lifecycle_thread = drive_lifecycle_on_a_thread(
+        bridge, load_node_class(f"{PROBE_MODULE}:PassThroughProbe")
+    )
+    stand_in_parent.send({"cmd": "setup", "capability": "full", "ports": {}})
+    assert stand_in_parent.receive() == {"rpc": "ready"}
+    with noting_where_each_full_collection_runs(ran_inside_a_frame):
+        stand_in_parent.send({"cmd": "run", "execution": "reactive", "interval_ms": 0})
+        cycles = CyclesMadeOnAThreadOfItsOwn()
+        try:
+            deadline = time.monotonic() + 20.0
+            # The first is the one the run began with.
+            while len(ran_inside_a_frame) < 3:
+                assert time.monotonic() < deadline, "no full collection ran while it was idle"
+                time.sleep(0.01)
+        finally:
+            cycles.stop()
+        stand_in_parent.send({"cmd": "stop", "capability": "full"})
+        stand_in_parent.send({"cmd": "teardown", "capability": "full"})
+        assert stand_in_parent.receive()["rpc"] == "stopped"
+        assert stand_in_parent.receive()["rpc"] == "done"
+    lifecycle_thread.join(timeout=5.0)
+    assert not lifecycle_thread.is_alive()
+
+
 def test_a_collection_scans_none_of_what_the_node_already_held(full_collections):
     """What a full collection found alive is set aside, so the next one doesn't scan it."""
     held = [[index] for index in range(200_000)]
@@ -155,3 +194,19 @@ def test_stopping_gives_python_its_full_collections_back():
 
     assert gc.get_threshold() == thresholds
     assert gc.get_freeze_count() == 0
+
+
+def test_a_python_that_collects_its_oldest_objects_a_little_at_a_time_is_left_to_it():
+    """Python 3.14.0 has no full collections of its own and reads as a threshold of 0 for its
+    oldest objects."""
+    thresholds = gc.get_threshold()
+    frozen = gc.get_freeze_count()
+    gc.set_threshold(thresholds[0], thresholds[1], 0)
+    try:
+        collections = FullCollectionsBetweenFrames()
+        collections.start()
+        collections.collect_when_due()
+        assert gc.get_threshold() == (thresholds[0], thresholds[1], 0)
+        assert gc.get_freeze_count() == frozen
+    finally:
+        gc.set_threshold(*thresholds)

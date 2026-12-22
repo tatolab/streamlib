@@ -599,7 +599,8 @@ fn a_hung_frame_of_a_quiet_node_on_a_real_clock_fails_the_node() {
     use crate::core::context::{GraphicsFrameAdmission, NextBatchCompletionReadUnderTest};
     use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 
-    let project_directory = tempfile::tempdir().expect("a project directory");
+    let project_directory =
+        crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = crate::core::runtime::Runner::new().expect("Runner::new");
     let project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(

@@ -3,17 +3,17 @@
 
 //! What a helper's batches and its rewrites of the buffers they read share:
 //! the host copy of each index buffer a draw checks its indices against; for
-//! its geometry buffers and for the storage buffers another process may
-//! import, the latest submission that read any of them, which a rewrite of
-//! one lets complete before it writes; for each pixel buffer a batch copied
-//! out of, the submissions that did, which a write of it through the helper's
-//! own mapping lets complete first; and the buffers the helper writes outside
-//! the engine: each tensor it holds a writable view of, which a batch binding
-//! one waits for, and each pixel buffer it handed out as a raw handle, which a
-//! batch copying out of one waits for.
+//! its geometry buffers, the latest submission that read any of them, which a
+//! refill of one lets complete before it writes; for each pixel buffer a batch
+//! copied out of, the submissions that did, which a write of it through the
+//! helper's own mapping lets complete first; and the buffers the helper writes
+//! outside the engine: each tensor it holds a writable view of, whose rewrite
+//! is under way for every helper's batches binding it while the record of it is
+//! kept, and each pixel buffer it handed out as a raw handle, which a batch
+//! copying out of one waits for.
 
 use std::collections::HashMap;
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 
 use super::{EscalateHandleRegistry, IndexBytesKeptOnTheHost, RegisteredHandle};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -21,51 +21,13 @@ use crate::core::context::GpuContext;
 use crate::core::rhi::{Buffer, GpuQueueSubmissionsSnapshot};
 use crate::vulkan::rhi::HostVulkanBuffer;
 
-/// A kind of buffer a helper rewrites while its batches may still read it,
-/// each tracked apart so a rewrite of one kind waits only for the
-/// submissions reading that kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HelperBufferKind {
-    /// A vertex or index buffer a draw pulls from, which the engine refills.
-    Geometry,
-    /// A storage buffer another process may import, which a helper holding
-    /// one as a tensor writes in place.
-    StorageBufferAnotherProcessMayImport,
-}
-
-impl HelperBufferKind {
-    const COUNT: usize = 2;
-
-    fn index(self) -> usize {
-        match self {
-            Self::Geometry => 0,
-            Self::StorageBufferAnotherProcessMayImport => 1,
-        }
-    }
-
-    /// What a rewrite of a buffer of this kind waits for, as a refusal of a
-    /// wait that runs out names it.
-    pub(crate) fn what_a_rewrite_waits_for(self) -> &'static str {
-        match self {
-            Self::Geometry => {
-                "a refill of a geometry buffer, for the draws reading the helper's geometry buffers"
-            }
-            Self::StorageBufferAnotherProcessMayImport => {
-                "a rewrite of a tensor storage buffer, for the batches reading the helper's \
-                 storage buffers another process may import"
-            }
-        }
-    }
-}
-
 /// One helper's buffers as its batches and its rewrites share them.
 #[derive(Default)]
 pub(crate) struct HelperBuffersReadOrWritten {
     index_bytes_kept_on_the_host: IndexBytesKeptOnTheHost,
-    /// For each kind, by its index, what covers every submission that read
-    /// buffers of that kind and may still run; `None` once a rewrite saw
-    /// them all complete.
-    latest_submissions_reading: [Option<GpuQueueSubmissionsSnapshot>; HelperBufferKind::COUNT],
+    /// What covers every submission that read any of the geometry buffers and
+    /// may still run; `None` once a refill saw them all complete.
+    submissions_reading_geometry_buffers: Option<GpuQueueSubmissionsSnapshot>,
     /// For each pixel buffer, by its surface id, what covers every
     /// submission that copied out of it and was last seen running.
     submissions_reading_each_pixel_buffer: HashMap<String, GpuQueueSubmissionsSnapshot>,
@@ -83,7 +45,7 @@ pub(crate) struct HelperBuffersReadOrWritten {
 /// A buffer a helper writes outside the engine, by the surface id it names
 /// the buffer by, and what it is written as.
 struct BufferWrittenOutsideTheEngine {
-    surface_id: String,
+    surface_id: Arc<str>,
     written_as: WrittenOutsideTheEngineAs,
 }
 
@@ -133,28 +95,29 @@ impl HelperBuffersReadOrWritten {
         &mut self.index_bytes_kept_on_the_host
     }
 
-    /// Note that `submission` reads buffers of `kind`.
-    pub(crate) fn read_by(
-        &mut self,
-        kind: HelperBufferKind,
-        submission: GpuQueueSubmissionsSnapshot,
-    ) {
-        let latest = &mut self.latest_submissions_reading[kind.index()];
+    /// Note that `submission` reads geometry buffers.
+    pub(crate) fn geometry_buffers_read_by(&mut self, submission: GpuQueueSubmissionsSnapshot) {
+        let latest = &mut self.submissions_reading_geometry_buffers;
         *latest = Some(latest.map_or(submission, |earlier| earlier.covering_both(&submission)));
     }
 
-    /// The submissions that read buffers of `kind` and may still run.
-    pub(crate) fn latest_submissions_reading(
+    /// The submissions a refill of a geometry buffer waits for, which may still
+    /// run.
+    pub(crate) fn submissions_reading_geometry_buffers(
         &self,
-        kind: HelperBufferKind,
     ) -> Option<GpuQueueSubmissionsSnapshot> {
-        self.latest_submissions_reading[kind.index()]
+        self.submissions_reading_geometry_buffers
     }
 
-    /// Note that every submission that read buffers of `kind` so far has
-    /// completed.
-    pub(crate) fn note_every_submission_reading_completed(&mut self, kind: HelperBufferKind) {
-        self.latest_submissions_reading[kind.index()] = None;
+    /// Note that `seen_complete`, the submissions reading geometry buffers,
+    /// have completed; one noted since is kept.
+    pub(crate) fn note_the_reads_of_geometry_buffers_completed(
+        &mut self,
+        seen_complete: &GpuQueueSubmissionsSnapshot,
+    ) {
+        if self.submissions_reading_geometry_buffers.as_ref() == Some(seen_complete) {
+            self.submissions_reading_geometry_buffers = None;
+        }
     }
 
     /// Note that `submission` copies out of each pixel buffer
@@ -201,17 +164,29 @@ impl HelperBuffersReadOrWritten {
         }
     }
 
+    /// Whether the helper is noted holding a writable view of `tensor`.
+    pub(crate) fn a_rewrite_outside_the_engine_is_under_way(&self, tensor: &Buffer) -> bool {
+        self.written_outside_the_engine
+            .iter()
+            .any(|written| written.is_the_tensor(tensor))
+    }
+
     /// Note that the helper holds a writable view of `tensor`, named by
-    /// `surface_id`, that it writes outside the engine's queue.
+    /// `surface_id`, that it writes outside the engine's queue, and answer the
+    /// batches of any helper binding the tensor that may still run.
     pub(crate) fn note_a_rewrite_outside_the_engine_begun(
         &mut self,
         surface_id: &str,
         tensor: &Buffer,
-    ) {
-        self.note_written_outside_the_engine(
+    ) -> Option<GpuQueueSubmissionsSnapshot> {
+        let noted_as = self.note_written_outside_the_engine(
             surface_id,
             WrittenOutsideTheEngineAs::Tensor(tensor.weak_reference()),
         );
+        tensor
+            .host_inner()
+            .batches_and_rewrites()
+            .note_a_rewrite_begun(noted_as)
     }
 
     /// Note that the helper handed out the memory of the pixel buffer
@@ -225,24 +200,29 @@ impl HelperBuffersReadOrWritten {
     }
 
     /// Note the buffer `surface_id` names written outside the engine as
-    /// `written_as`, once per surface id and kind.
+    /// `written_as`, once per surface id and kind, and answer the surface id
+    /// its record keeps.
     fn note_written_outside_the_engine(
         &mut self,
         surface_id: &str,
         written_as: WrittenOutsideTheEngineAs,
-    ) {
-        let noted_already = self.written_outside_the_engine.iter().any(|written| {
-            written.surface_id == surface_id
-                && std::mem::discriminant(&written.written_as)
-                    == std::mem::discriminant(&written_as)
-        });
-        if !noted_already {
-            self.written_outside_the_engine
-                .push(BufferWrittenOutsideTheEngine {
-                    surface_id: surface_id.to_string(),
+    ) -> &Arc<str> {
+        let noted = &mut self.written_outside_the_engine;
+        let place = noted
+            .iter()
+            .position(|written| {
+                *written.surface_id == *surface_id
+                    && std::mem::discriminant(&written.written_as)
+                        == std::mem::discriminant(&written_as)
+            })
+            .unwrap_or_else(|| {
+                noted.push(BufferWrittenOutsideTheEngine {
+                    surface_id: surface_id.into(),
                     written_as,
                 });
-        }
+                noted.len() - 1
+            });
+        &noted[place].surface_id
     }
 
     /// Whether the helper handed out the memory of the pixel buffer
@@ -250,7 +230,7 @@ impl HelperBuffersReadOrWritten {
     /// batch copying out of it is waited on before its reply.
     pub(crate) fn is_a_pixel_buffer_handed_out_as_a_raw_handle(&self, surface_id: &str) -> bool {
         self.written_outside_the_engine.iter().any(|written| {
-            written.surface_id == surface_id
+            *written.surface_id == *surface_id
                 && written.is_a_pixel_buffer_handed_out_as_a_raw_handle()
         })
     }
@@ -259,7 +239,7 @@ impl HelperBuffersReadOrWritten {
     /// handle, the helper having released its handle of it.
     pub(crate) fn forget_a_pixel_buffer_handed_out_as_a_raw_handle(&mut self, surface_id: &str) {
         self.written_outside_the_engine.retain(|written| {
-            written.surface_id != surface_id
+            *written.surface_id != *surface_id
                 || !written.is_a_pixel_buffer_handed_out_as_a_raw_handle()
         });
     }
@@ -290,15 +270,6 @@ impl HelperBuffersReadOrWritten {
                     .whether_another_process_holds_the_surface(&written.surface_id)
                     .unwrap_or(true)
         });
-    }
-
-    /// Whether the helper holds a writable view of the tensor `buffer` it
-    /// writes outside the engine's queue, so a batch binding it is waited on
-    /// before its reply.
-    pub(crate) fn is_written_outside_the_engine(&self, buffer: &Buffer) -> bool {
-        self.written_outside_the_engine
-            .iter()
-            .any(|written| written.is_the_tensor(buffer))
     }
 
     /// The refill generation of the geometry buffers: the same until one of

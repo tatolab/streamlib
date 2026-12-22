@@ -44,7 +44,8 @@ class RecordingParent:
 /// A writable capsule over a tensor whose completion timeline stands short of
 /// the value the parent names raises once the helper's wait for it runs out,
 /// having ended the rewrite it began; once the timeline reaches the value, the
-/// capsule is handed out.
+/// capsule is handed out. A second capsule refused while the first is out ends
+/// nothing.
 ///
 /// Mental-revert: mint the capsule as the order is answered, without waiting
 /// for the value it names, and the first capsule is handed out while the
@@ -119,6 +120,15 @@ fn a_writable_capsule_waits_for_the_engines_batches_binding_the_tensor() {
             .signal_host(THE_VALUE_THE_ENGINES_BATCHES_SIGNAL)
             .expect("the timeline signals");
         let once_they_completed = handle.call_method0("__dlpack__");
+        parent
+            .bind(python)
+            .setattr(
+                "timeline_value",
+                (THE_VALUE_THE_ENGINES_BATCHES_SIGNAL + 1).to_string(),
+            )
+            .expect("the fake parent names a later value");
+        let another_before_later_batches = handle.call_method0("__dlpack__");
+        let ordered_with_the_first_still_out = rewrites_ordered();
         handle.call_method0("close").expect("the handle closes");
 
         let refusal = before_the_engines_batches
@@ -135,5 +145,12 @@ fn a_writable_capsule_waits_for_the_engines_batches_binding_the_tensor() {
             "the rewrite whose wait ran out was not ended"
         );
         once_they_completed.expect("the capsule is handed out once the engine's batches completed");
+        another_before_later_batches
+            .expect_err("a second capsule was handed out before later batches completed");
+        assert_eq!(
+            ordered_with_the_first_still_out,
+            ["begins", "ends", "begins", "begins"],
+            "a second capsule's refusal ended the rewrite of the first, still out"
+        );
     });
 }

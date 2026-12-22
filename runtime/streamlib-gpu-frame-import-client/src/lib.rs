@@ -29,9 +29,9 @@ pub use apple::{
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_pool_claim_tables_of_this_importer::{
-    GpuPoolClaimTableOfThisImporter, GpuPoolClaimTablesOfThisImporter,
-    GpuPoolFrameClaimAttemptOfThisImporter, GpuPoolFrameHoldRefusal,
-    GpuPoolSlotFrameClaimOfThisImporter,
+    BeatOfTheMessageThatBroughtAFrame, GpuPoolClaimTableOfThisImporter,
+    GpuPoolClaimTablesOfThisImporter, GpuPoolFrameClaimAttemptOfThisImporter,
+    GpuPoolFrameHoldRefusal, GpuPoolSlotFrameClaimOfThisImporter,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_pool_frame_importer_of_a_viewer::{

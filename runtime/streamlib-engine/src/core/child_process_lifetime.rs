@@ -160,7 +160,14 @@ pub fn a_child_process_has_exited_without_being_reaped(process_id: u32) -> bool 
     };
     // `WNOHANG` returns 0 with nothing reported while the child is still
     // running, and the zeroed pid is how that case is told from a real one.
-    waited == 0 && reported_process_id(&reported) == process_id as libc::pid_t
+    // macOS reports a child a signal stopped too, though only `WEXITED` is
+    // asked for, so the code says whether it exited.
+    waited == 0
+        && reported_process_id(&reported) == process_id as libc::pid_t
+        && matches!(
+            reported.si_code,
+            libc::CLD_EXITED | libc::CLD_KILLED | libc::CLD_DUMPED
+        )
 }
 
 /// Whether child `process_id` crashed and the kernel is still writing its core
