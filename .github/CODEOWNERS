@@ -11,6 +11,19 @@
 /.github/workflows/ci.yml         @tato123
 /.github/CODEOWNERS               @tato123
 
+# What the stress speed gate judges a pull request by: its baselines, stress set,
+# limits and verdict, the workflow that runs it, and the check that they change alone.
+/tests/project-on-runtime/stress-projects/rig-baseline-*.json  @tato123
+/tests/project-on-runtime/stress-projects/stress-set.json      @tato123
+/xtask/src/stress_benchmark/baseline/                          @tato123
+/xtask/src/stress_benchmark/gate/                              @tato123
+/xtask/src/stress_benchmark/speed_gate_metric/                 @tato123
+/xtask/src/stress_benchmark/stress_set/                        @tato123
+/xtask/src/stress_benchmark/verdict/                           @tato123
+/.github/workflows/examples-on-the-gpu-rig.yml                 @tato123
+/scripts/check-speed-gate-changes-ship-alone.sh                @tato123
+/scripts/check-speed-gate-changes-ship-alone.test.sh           @tato123
+
 # Crates that don't inherit [workspace.lints] write their own lint table.
 /runtime/streamlib-api-server/Cargo.toml  @tato123
 /runtime/tatolab-cli/Cargo.toml           @tato123
