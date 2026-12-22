@@ -26,6 +26,9 @@ use super::helper_process_loss_count_board::{
 use super::project_clock_board::{
     ProjectClockBoard, ProjectClockBoardPublishListener, ProjectClockBoardReader,
 };
+use super::project_step_progress_event::{
+    ProjectStepProgressEventService, ProjectStepProgressNotifier, ProjectStepProgressWait,
+};
 use super::{
     DataChannelPayloadCacheLine, DataChannelSampleUserHeader, MAX_INPUT_PORT_BORROW_QUOTA,
     MAX_PUBLISHERS_PER_CHANNEL,
@@ -501,7 +504,88 @@ impl Iceoryx2Node {
                     ))
                 })
             })??;
-        ProjectClockBoard::writing(service_name.to_string(), service, publish_event_service)
+        ProjectClockBoard::writing(
+            service_name.to_string(),
+            service,
+            publish_event_service,
+            self.create_the_step_progress_wait_beside(service_name)?,
+        )
+    }
+
+    /// Create the event step progress notifies beside the clock board named
+    /// `board_service_name`, as the step coordinator waits on it.
+    fn create_the_step_progress_wait_beside(
+        &self,
+        board_service_name: &str,
+    ) -> Result<ProjectStepProgressWait> {
+        let step_progress_event_service =
+            self.with_project_step_progress_event_service(board_service_name, |builder| {
+                builder.create().map_err(|refusal| {
+                    Error::Runtime(format!(
+                        "could not create the event step progress on the project clock board \
+                         '{board_service_name}' notifies: {refusal:?}"
+                    ))
+                })
+            })??;
+        let listener =
+            crate::iceoryx2::bind_an_iceoryx2_listener_outside_every_child_process_start(
+                &step_progress_event_service,
+            )
+            .map_err(|refusal| {
+                Error::Runtime(format!(
+                    "the event step progress on the project clock board '{board_service_name}' \
+                     notifies refused its engine the listener: {refusal:?}"
+                ))
+            })?;
+        Ok(ProjectStepProgressWait::listening(
+            listener,
+            ProjectStepProgressNotifier::notifying(
+                board_service_name,
+                step_progress_event_service,
+            )?,
+        ))
+    }
+
+    /// Wake the step coordinator of the project whose clock board is named
+    /// `board_service_name` through what this hands back, as a helper does once it
+    /// wrote its step's progress.
+    pub fn open_project_step_progress_notifier(
+        &self,
+        board_service_name: &str,
+    ) -> Result<ProjectStepProgressNotifier> {
+        let step_progress_event_service =
+            self.with_project_step_progress_event_service(board_service_name, |builder| {
+                builder.open().map_err(|refusal| {
+                    Error::Runtime(format!(
+                        "could not open the event step progress on the project clock board \
+                         '{board_service_name}' notifies: {refusal:?}"
+                    ))
+                })
+            })??;
+        ProjectStepProgressNotifier::notifying(board_service_name, step_progress_event_service)
+    }
+
+    /// Hand `create_or_open` the builder of the event step progress notifies beside
+    /// the clock board named `board_service_name`, with the limits every opener
+    /// presents: a notifier for the engine and each helper, and the coordinator's
+    /// listener.
+    fn with_project_step_progress_event_service(
+        &self,
+        board_service_name: &str,
+        create_or_open: impl FnOnce(
+            iceoryx2::service::builder::event::Builder<ipc_threadsafe::Service>,
+        ) -> Result<ProjectStepProgressEventService>,
+    ) -> Result<Result<ProjectStepProgressEventService>> {
+        let node = self.inner.lock();
+        let iceoryx2_service_name =
+            iceoryx2_service_name_of(&format!("{board_service_name}/step-progress"))?;
+        Ok(create_or_open(
+            node.service_builder(&iceoryx2_service_name)
+                .event()
+                .max_notifiers(PROJECT_CLOCK_BOARD_MAX_READERS + 1)
+                .max_listeners(1)
+                .max_nodes(PROJECT_CLOCK_BOARD_MAX_NODES),
+        ))
     }
 
     /// Listen for each publish on the clock board a helper's project published.

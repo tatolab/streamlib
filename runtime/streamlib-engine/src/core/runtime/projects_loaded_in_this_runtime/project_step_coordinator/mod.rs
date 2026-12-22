@@ -585,8 +585,9 @@ pub(crate) fn open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
 }
 
 /// Wait while a node of the project has its budget of graphics frames still
-/// running on the GPU, reading again every [`STEP_COORDINATOR_LEDGER_RECHECK`]
-/// on this thread, so no frame of a project behind the step barrier is
+/// running on the GPU, reading again as soon as a frame holding one there
+/// completes, and every [`STEP_COORDINATOR_LEDGER_RECHECK`] on this thread, so
+/// no frame of a project behind the step barrier is
 /// dropped and nothing else waits on the GPU for it. `None` once no node is at
 /// its budget; otherwise why no step may open.
 fn wait_while_a_node_is_at_its_graphics_budget(
@@ -594,18 +595,33 @@ fn wait_while_a_node_is_at_its_graphics_budget(
     stop_request_arrival: &crossbeam_channel::Receiver<()>,
 ) -> Option<NextStepOpening> {
     loop {
-        match project_gpu
+        let submission_it_waits_for = match project_gpu
             .graphics_frames_in_flight_budget()
-            .a_node_is_at_its_budget(project_gpu)
+            .a_frame_holding_a_node_at_its_budget(project_gpu)
         {
-            Ok(false) => return None,
-            Ok(true) => {}
+            Ok(None) => return None,
+            Ok(Some(frame)) => frame.submission,
             Err(gpu_failure) => {
                 return Some(NextStepOpening::TheGpuFailed(gpu_failure.to_string()));
             }
-        }
+        };
+        let wait_on_the_stop_request = match submission_it_waits_for {
+            Some(submission) => {
+                if let Err(gpu_failure) = project_gpu
+                    .device()
+                    .wait_for_every_queue_submission_in_snapshot(
+                        &submission,
+                        STEP_COORDINATOR_LEDGER_RECHECK,
+                    )
+                {
+                    return Some(NextStepOpening::TheGpuFailed(gpu_failure.to_string()));
+                }
+                Duration::ZERO
+            }
+            None => STEP_COORDINATOR_LEDGER_RECHECK,
+        };
         if !matches!(
-            stop_request_arrival.recv_timeout(STEP_COORDINATOR_LEDGER_RECHECK),
+            stop_request_arrival.recv_timeout(wait_on_the_stop_request),
             Err(crossbeam_channel::RecvTimeoutError::Timeout)
         ) {
             return Some(NextStepOpening::StopRequested);

@@ -139,6 +139,59 @@ fn a_helper_listening_on_its_project_clock_wakes_when_a_step_opens() {
     });
 }
 
+/// A helper that adopted a stepped project's clock wakes the project's step
+/// coordinator as its node's callback returns, rather than leaving it to read
+/// the ledger at its next recheck.
+#[test]
+fn a_helper_that_adopted_a_stepped_clock_wakes_the_step_coordinator_as_its_callback_returns() {
+    use std::time::{Duration, Instant};
+    use streamlib::sdk::context::{ProjectClock, ProjectClockSpec};
+
+    const NOTHING_WOKE_THE_WAIT: Duration = Duration::from_secs(20);
+
+    Python::initialize();
+    Python::attach(|python| {
+        let clock_board_name = format!("wiring{}_progress/project-clock", std::process::id());
+        let loss_count_board_name = format!("wiring{}_progress/loss-counts", std::process::id());
+        let clock = ProjectClock::starting_at(
+            ProjectClockSpec::Stepped {
+                step_ns: 1_000_000,
+                pace: None,
+                stop_after_steps: None,
+            },
+            10,
+        );
+        let clock_board = Iceoryx2Node::for_this_test_process()
+            .create_project_clock_board(&clock_board_name, clock.published())
+            .unwrap();
+        let clock = clock.published_on(clock_board);
+        let _parent_board = Iceoryx2Node::for_this_test_process()
+            .create_helper_process_loss_count_board(&loss_count_board_name, Vec::new(), Vec::new())
+            .unwrap();
+        let helper = helper_plane();
+        helper
+            .open_loss_count_board(python, &loss_count_board_name, Vec::new(), Vec::new(), None)
+            .expect("the helper opens the board its parent named");
+        helper
+            .adopt_the_project_clock_board(python, &clock_board_name)
+            .expect("the helper adopts its project's clock");
+        let step_ledger = helper
+            .loss_count_board_writer_of_this_helper()
+            .expect("a helper with its board open writes its step progress on it");
+
+        step_ledger.note_a_callback_started();
+        step_ledger.note_a_callback_returned(Some(0));
+        let waiting_since = Instant::now();
+        clock.wait_for_step_progress_after(0, NOTHING_WOKE_THE_WAIT);
+
+        let waited = waiting_since.elapsed();
+        assert!(
+            waited < NOTHING_WOKE_THE_WAIT / 2,
+            "the coordinator waited {waited:?} past the helper's callback returning"
+        );
+    });
+}
+
 #[test]
 fn a_helper_that_opened_its_board_mirrors_its_losses_as_its_reads_and_writes_count_them() {
     Python::initialize();

@@ -81,6 +81,13 @@ struct GraphicsFrameSubmission {
     completions_signaled: Vec<SurfaceCompletionSignaled>,
 }
 
+/// A frame that holds its node at its budget until it completes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FrameHoldingANodeAtItsBudget {
+    /// Its latest submission; `None` for a frame admitted and not submitted yet.
+    pub(crate) submission: Option<GpuQueueSubmissionsSnapshot>,
+}
+
 /// One node's frames with graphics work admitted and whose queue value has
 /// not been read reached.
 #[derive(Default)]
@@ -141,6 +148,20 @@ impl GraphicsFramesInFlightOfOneNode {
         let mut frames = self.frames.lock();
         Self::let_go_of_the_completed(&mut frames, gpu)?;
         Ok(Self::frames_counted_against_the_budget(&frames))
+    }
+
+    /// The oldest of the node's frames counted against its budget, as last read.
+    fn its_oldest_frame_still_running(&self) -> Option<FrameHoldingANodeAtItsBudget> {
+        self.frames
+            .lock()
+            .iter()
+            .find(|frame| frame.counts_against_the_budget())
+            .map(|frame| FrameHoldingANodeAtItsBudget {
+                submission: frame
+                    .latest_submission
+                    .as_ref()
+                    .map(|submitted| submitted.submission),
+            })
     }
 
     /// How many of the node's frames are tracked, those whose writes are seen
@@ -305,21 +326,25 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
             .is_some_and(|project_clock| project_clock.runs_behind_the_step_barrier())
     }
 
-    /// Whether any node of the project has its budget of frames still
-    /// running; read without blocking, refused as
+    /// A frame of a node that has its budget of frames still running, which has
+    /// to complete before the node is under it; `None` while no node of the
+    /// project is at its budget. Read without blocking, refused as
     /// [`GraphicsFramesInFlightOfOneNode::frames_still_running`] refuses.
     /// Every node's frames are read, so a frame whose writes are seen complete
     /// is taken for a hung GPU here, twice the bound after its submit, with no
     /// further batch of its node.
-    pub(crate) fn a_node_is_at_its_budget(&self, gpu: &GpuContext) -> Result<bool> {
+    pub(crate) fn a_frame_holding_a_node_at_its_budget(
+        &self,
+        gpu: &GpuContext,
+    ) -> Result<Option<FrameHoldingANodeAtItsBudget>> {
         let nodes: Vec<_> = self.nodes.lock().iter().filter_map(Weak::upgrade).collect();
-        let mut a_node_is_at_its_budget = false;
+        let mut holding_a_node_at_its_budget = None;
         for node in nodes {
             if node.frames_still_running(gpu)? >= self.frames_each_node_may_have_in_flight {
-                a_node_is_at_its_budget = true;
+                holding_a_node_at_its_budget = node.its_oldest_frame_still_running();
             }
         }
-        Ok(a_node_is_at_its_budget)
+        Ok(holding_a_node_at_its_budget)
     }
 
     /// How many frames past the budget the project has dropped.
