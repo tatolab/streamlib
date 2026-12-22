@@ -89,6 +89,7 @@ mod a_pixel_buffer_handed_out_as_a_raw_handle_tests;
 mod a_pixel_buffer_written_once_the_gpu_read_it_tests;
 #[cfg(target_os = "linux")]
 mod a_pool_slot_a_completed_batch_held_is_rehanded_tests;
+mod a_program_declared_before_its_kernel_is_registered_tests;
 #[cfg(target_os = "linux")]
 mod a_raster_pass_reads_what_a_compute_pass_wrote_tests;
 #[cfg(target_os = "linux")]

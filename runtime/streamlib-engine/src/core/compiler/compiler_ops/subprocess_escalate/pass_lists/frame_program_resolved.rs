@@ -133,6 +133,35 @@ impl FrameProgramResolved {
             })
     }
 
+    /// Run each pass whose kernel the helper has registered since the program
+    /// was resolved through the helper's own kernel from now on. A compute
+    /// kernel so registered is then one the program was resolved against.
+    pub(super) fn run_through_the_kernels_the_helper_registered_since(
+        &mut self,
+        registry: &EscalateHandleRegistry,
+    ) {
+        for (place, pass) in self.passes.iter_mut().enumerate() {
+            match &mut pass.resolved {
+                PassKindResolvedOnce::Draw(draw) => {
+                    draw.draw_through_the_helpers_own_kernel_once_registered(registry);
+                }
+                PassKindResolvedOnce::Dispatch(dispatch) => {
+                    if let Some(hold) =
+                        dispatch.dispatch_through_the_helpers_own_kernel_once_registered(registry)
+                    {
+                        self.resolved_against
+                            .push(RegistrationResolvedAgainst::ComputeKernel {
+                                pass: place,
+                                kernel_id: dispatch.kernel_id().to_string(),
+                                hold,
+                            });
+                    }
+                }
+                PassKindResolvedOnce::Copy { .. } | PassKindResolvedOnce::FillMipChain { .. } => {}
+            }
+        }
+    }
+
     /// Whether any texture or render area of the program follows its
     /// extent.
     pub(super) fn follows_an_extent(&self) -> bool {

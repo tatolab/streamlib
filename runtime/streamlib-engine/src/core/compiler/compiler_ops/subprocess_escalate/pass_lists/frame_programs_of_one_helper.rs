@@ -648,6 +648,9 @@ fn the_tick_answered(
             invalidated.written_into(answer(FrameProgramTickOutcome::Invalidated)),
         );
     }
+    current
+        .resolved
+        .run_through_the_kernels_the_helper_registered_since(registry);
     let decode_started = std::time::Instant::now();
     let read_from_the_delta = tick_of_the_delta(sandbox, current, delta);
     let decode_ns = nanoseconds_of(decode_started.elapsed());
